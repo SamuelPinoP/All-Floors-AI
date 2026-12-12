@@ -1,0 +1,327 @@
+export type Theme =
+  | "cyberpunk"
+  | "coastal"
+  | "natural"
+  | "industrial"
+  | "fantasy"
+  | "modern"
+  | "post_apocalyptic";
+
+export interface Blueprint {
+  name: string;
+  summary: string;
+  theme: Theme;
+  terrain: {
+    preset: string;
+    size_m: number;
+    relief_m: number;
+    water_coverage: number;
+    roughness: number;
+    seed: number;
+  };
+  buildings: {
+    count: number;
+    style: string;
+    min_height_m: number;
+    max_height_m: number;
+    footprint_m: number;
+    district: string;
+  };
+  roads: { network: string; width_m: number; main_roads: number; sidewalks: boolean };
+  props: { kind: string; count: number }[];
+  vegetation: { species: string; count: number };
+  water: { sea: boolean; river: boolean; lake: boolean };
+  lighting: { time_of_day: string; weather: string; fog: number; neon: boolean };
+  district_focus: string;
+  key_landmarks: string[];
+  assumptions: string[];
+}
+
+export interface SceneObject {
+  id: string;
+  label: string;
+  kind: "building" | "tree" | "streetlight" | "vehicle" | "sign" | "prop";
+  prop_kind?: string;
+  category: string;
+  position: [number, number, number];
+  size: [number, number, number];
+  rotation_y: number;
+  color: string;
+  accent: string;
+  emissive: number;
+  neon?: boolean;
+  detail?: string;
+}
+
+export interface Road {
+  id: string;
+  label: string;
+  width_m: number;
+  points: [number, number, number][];
+}
+
+export interface River extends Road {
+  flow?: string;
+  flow_direction?: [number, number];
+  source_accumulation?: number;
+  length_m?: number;
+}
+
+export interface WaterBody {
+  kind: string;
+  level_m: number;
+  center: [number, number];
+  radius_m: number;
+}
+
+export interface TerrainErosion {
+  hydraulic_droplets: number;
+  hydraulic_steps: number;
+  hydraulic_moved_m3: number;
+  thermal_iterations: number;
+  thermal_moved_m3: number;
+  duration_ms: number;
+}
+
+export interface TerrainHydrology {
+  method: string;
+  river_count: number;
+  flow_direction: string;
+  max_flow: number;
+  river_threshold: number;
+  lake_count: number;
+  mask_summary: Record<string, number>;
+}
+
+export interface Preview {
+  version: number;
+  generator: string;
+  theme: Theme;
+  source: { name: string; seed: number; milestone: string };
+  terrain: {
+    engine?: string;
+    size_m: number;
+    resolution: number;
+    heights: number[];
+    water_level_m: number;
+    relief_m: number;
+    preset: string;
+    seed: number;
+    min_height_m?: number;
+    max_height_m?: number;
+    mask_encoding?: string;
+    masks?: Partial<Record<"water" | "sand" | "grass" | "rock" | "snow", string>>;
+    erosion?: TerrainErosion;
+    hydrology?: TerrainHydrology;
+  };
+  water: { visible: boolean; level_m: number; kind: string; coverage: number; bodies?: WaterBody[] };
+  roads: Road[];
+  rivers: River[];
+  objects: SceneObject[];
+  lighting: {
+    sky_top: string;
+    sky_horizon: string;
+    fog_color: string;
+    sun: string;
+    sun_intensity: number;
+    ambient: string;
+    ambient_intensity: number;
+    direction: [number, number, number];
+    exposure: number;
+    time_of_day: string;
+    weather: string;
+    fog_density: number;
+    neon: boolean;
+    rain: boolean;
+  };
+  stats: {
+    object_count: number;
+    by_category: Record<string, number>;
+    requested_objects: number;
+    truncated_objects: number;
+    object_budget: number;
+    terrain_triangles: number;
+    terrain_engine?: string;
+    terrain_resolution?: number;
+    erosion_ms?: number;
+    river_count?: number;
+    river_length_m?: number;
+    road_count: number;
+    seed: number;
+  };
+  stage_ms: Record<string, number>;
+  total_ms: number;
+}
+
+export interface PlanTask {
+  id: string;
+  op: string;
+  title: string;
+  subsystem: string;
+  status: "planned" | "running" | "done" | "deferred" | "failed";
+  depends_on: string[];
+  params: string;
+  milestone: string;
+  implemented: boolean;
+  duration_ms: number | null;
+  detail: string | null;
+}
+
+export interface TaskPlan {
+  seed: number;
+  tasks: PlanTask[];
+  summary: {
+    tasks: number;
+    implemented: number;
+    deferred: number;
+    requested_objects: number;
+    preview_budget: number;
+    executed?: number;
+  };
+}
+
+export interface EngineInfo {
+  kind: "llm" | "heuristic";
+  ai: boolean;
+  name: string;
+  provider: string;
+  local: boolean;
+  model_file?: string | null;
+  duration_ms?: number | null;
+  load_ms?: number | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
+  tokens_per_second?: number | null;
+  attempts: number;
+  fallback_reason?: string | null;
+}
+
+export interface ValidationCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+}
+
+export interface ValidationReport {
+  ok: boolean;
+  checks: ValidationCheck[];
+  repairs: string[];
+  errors: string[];
+}
+
+export interface HistoryEntry {
+  prompt: string;
+  name: string;
+  engine: string;
+  ai: boolean;
+  at: string;
+  objects: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  prompt: string;
+  blueprint: Blueprint | null;
+  plan: TaskPlan | null;
+  preview: Preview | null;
+  validation: ValidationReport | null;
+  engine: EngineInfo | null;
+  history: HistoryEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  prompt: string;
+  updated_at: string;
+  object_count: number;
+  engine: string | null;
+  has_preview: boolean;
+}
+
+export interface ModelStatus {
+  state: "ready" | "loading" | "stopped" | "error" | "not_configured";
+  message: string;
+  provider: string;
+  model: string | null;
+  model_path: string | null;
+  model_size_gb: number | null;
+  context: number;
+  load_ms: number | null;
+  url: string;
+  local: boolean;
+  managed: boolean;
+  configured: boolean;
+  vision_projector: string | null;
+  vision_enabled: boolean;
+  license: string;
+  setup_script: string;
+  vram_hint_gb: number;
+}
+
+export interface Hardware {
+  name: string;
+  vram_total_mb: number | null;
+  vram_used_mb: number | null;
+  utilization_percent: number | null;
+  available: boolean;
+  cpu_percent: number | null;
+  ram_total_mb: number | null;
+  ram_used_mb: number | null;
+  platform: string;
+  python: string;
+}
+
+export interface SystemInfo {
+  app: {
+    name: string;
+    version: string;
+    milestone: string;
+    license: string;
+    local_only: boolean;
+  };
+  hardware: Hardware;
+  model: ModelStatus;
+  capabilities: {
+    local_llm: boolean;
+    vision_projector: boolean;
+    vision_enabled: boolean;
+    heuristic_fallback: boolean;
+    blockout_preview: boolean;
+    glb_export: boolean;
+  };
+  demo: { sample_prompt: string };
+}
+
+export interface StageEvent {
+  event: "stage";
+  stage: string;
+  status: "running" | "done" | "warning";
+  message: string;
+  duration_ms?: number;
+  ts?: number;
+}
+
+export interface ResultEvent {
+  event: "result";
+  project: Project;
+}
+
+export interface ErrorEvent {
+  event: "error";
+  message: string;
+}
+
+export type StreamEvent = StageEvent | ResultEvent | ErrorEvent;
+
+export interface StageRow {
+  key: string;
+  label: string;
+  status: "idle" | "running" | "done" | "warning";
+  message?: string;
+  duration_ms?: number;
+}

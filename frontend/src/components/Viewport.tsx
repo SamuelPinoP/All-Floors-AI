@@ -1,0 +1,170 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Preview, StageRow, SystemInfo } from "../types";
+import type { PromptPreset } from "../lib/presets";
+import { SceneView, type ViewportStats } from "../viewport/SceneView";
+import { Orbit, Reset, Sparkles, TopView, Wireframe } from "./Icons";
+import { PerfPanel } from "./PerfPanel";
+import { GenerationProgress } from "./GenerationProgress";
+
+export interface ViewportHandle {
+  reset: () => void;
+  top: () => void;
+  focus: (id: string) => void;
+}
+
+interface Props {
+  preview: Preview | null;
+  selectedId: string | null;
+  busy: boolean;
+  stages: StageRow[];
+  headline: string;
+  stats: ViewportStats;
+  system: SystemInfo | null;
+  projectName: string;
+  presets: PromptPreset[];
+  onSelect: (id: string | null) => void;
+  onStats: (stats: ViewportStats) => void;
+  onUsePrompt: (text: string) => void;
+}
+
+export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
+  {
+    preview,
+    selectedId,
+    busy,
+    stages,
+    headline,
+    stats,
+    system,
+    projectName,
+    presets,
+    onSelect,
+    onStats,
+    onUsePrompt,
+  },
+  ref,
+) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<SceneView | null>(null);
+  const selectRef = useRef(onSelect);
+  const statsRef = useRef(onStats);
+  const [wireframe, setWireframe] = useState(false);
+  const [orbiting, setOrbiting] = useState(false);
+
+  selectRef.current = onSelect;
+  statsRef.current = onStats;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const view = new SceneView(host, {
+      onSelect: (id) => selectRef.current(id),
+      onStats: (value) => statsRef.current(value),
+    });
+    viewRef.current = view;
+    return () => {
+      view.dispose();
+      viewRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!viewRef.current) return;
+    if (preview) viewRef.current.load(preview);
+    else viewRef.current.clear();
+  }, [preview]);
+
+  useEffect(() => {
+    viewRef.current?.setSelection(selectedId);
+  }, [selectedId]);
+
+  useImperativeHandle(ref, () => ({
+    reset: () => viewRef.current?.resetView(),
+    top: () => viewRef.current?.topView(),
+    focus: (id: string) => viewRef.current?.focus(id),
+  }));
+
+  const toggleWireframe = () => {
+    const next = !wireframe;
+    setWireframe(next);
+    viewRef.current?.setWireframe(next);
+  };
+
+  return (
+    <div className="viewport">
+      <div ref={hostRef} className="viewport-host" />
+
+      <div className="viewport-bar">
+        <div className={`render-badge ${preview ? "" : "empty"}`}>
+          <i />
+          {preview ? (preview.terrain.engine ? "TERRAIN v2 · BLOCKOUT" : "BLOCKOUT PREVIEW") : "NO SCENE"}
+        </div>
+        {preview && (
+          <div className="render-meta">
+            {preview.terrain.size_m} m · seed {preview.terrain.seed} · {preview.terrain.engine ?? preview.generator}
+          </div>
+        )}
+        <div className="topbar-spacer" />
+        <div className="view-tools">
+          <button className="tool" onClick={() => viewRef.current?.resetView()} title="Frame the scene">
+            <Reset size={14} />
+          </button>
+          <button className="tool" onClick={() => viewRef.current?.topView()} title="Top-down view">
+            <TopView size={14} />
+          </button>
+          <button
+            className={`tool ${wireframe ? "active" : ""}`}
+            onClick={toggleWireframe}
+            title="Wireframe display"
+          >
+            <Wireframe size={14} />
+          </button>
+          <button
+            className={`tool ${orbiting ? "active" : ""}`}
+            onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}
+            title="Auto-orbit camera"
+          >
+            <Orbit size={14} />
+          </button>
+        </div>
+      </div>
+
+      {preview ? (
+        <PerfPanel stats={stats} system={system} preview={preview} />
+      ) : (
+        <div className="empty-scene">
+          <div className="empty-icon">
+            <Sparkles size={24} />
+          </div>
+          <div className="empty-eyebrow">{projectName}</div>
+          <h2>A blank world, ready for a prompt.</h2>
+          <p>
+            Describe terrain, buildings, water and props. The local model returns a validated blueprint,
+            then the M2 terrain engine and deterministic blockout build a scene you can inspect here.
+          </p>
+          <div className="empty-suggestions">
+            {presets.slice(0, 3).map((preset) => (
+              <button key={preset.title} onClick={() => onUsePrompt(preset.text)}>
+                <span>{preset.title}</span>
+                <small>{preset.tag}</small>
+              </button>
+            ))}
+          </div>
+          <div className="empty-hint">Use the prompt bar below to start.</div>
+        </div>
+      )}
+
+      {busy && <GenerationProgress stages={stages} headline={headline} />}
+
+      {preview && (
+        <div className="viewport-legend">
+          <span><i className="legend-terrain" /> terrain</span>
+          <span><i className="legend-water" /> water</span>
+          <span><i className="legend-road" /> roads</span>
+          <span><i className="legend-bld" /> objects</span>
+          <span className="legend-note">Click any object to inspect it</span>
+        </div>
+      )}
+    </div>
+  );
+});

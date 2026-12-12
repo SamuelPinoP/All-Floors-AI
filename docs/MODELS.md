@@ -1,0 +1,92 @@
+# Models, Runtime and License Verification
+
+**Verified:** 2026-12-11
+**Scope:** the models and runtime used by Milestones 0 and 1.
+
+## 1. Integrated components
+
+| Component | Version / file | License | Source | Commercial use |
+|---|---|---|---|---|
+| Qwen3-VL-8B-Instruct weights | `Qwen3VL-8B-Instruct-Q4_K_M.gguf` | **Apache-2.0** | [Model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) · [GGUF repo](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) | Permitted by Apache-2.0; keep notices |
+| Qwen3-VL vision projector | `mmproj-Qwen3VL-8B-Instruct-F16.gguf` | **Apache-2.0** (same release) | [GGUF repo](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) | Permitted; installed for M6, not enabled yet |
+| llama.cpp runtime | `b13171`, Windows CUDA 12.4 x64 | **MIT** | [Repository](https://github.com/ggml-org/llama.cpp) · [LICENSE](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE) | Permitted; keep copyright notice |
+| CUDA runtime DLLs | bundled `cudart` release asset | NVIDIA CUDA Toolkit license | [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) | Downloaded, not redistributed by this repository; review NVIDIA terms for redistribution |
+
+The Qwen3-VL model card and repository both state `License: apache-2.0`. The llama.cpp repository and LICENSE file state MIT. These were checked against the official sources above, not assumed from "free to download".
+
+## 2. Hardware fit
+
+Test machine: Windows 11, NVIDIA RTX 4070 Laptop, 8 GB VRAM, 32 GB RAM.
+
+| Measurement | Value |
+|---|---|
+| Model file | 5.03 GB (4.7 GiB) |
+| Vision projector | 1.16 GB (1.1 GiB) |
+| Context | 8192 tokens |
+| GPU layers | 99 (all) |
+| Measured VRAM while loaded | 6.4–6.5 GB / 8.0 GB |
+| Measured load time | 3.77–4.06 s |
+| VRAM after unload | 0.0 GB |
+| Inference speed | 39.1–45.1 output tokens/s |
+
+The vision projector is installed but not loaded by the current server command. Image input is a Milestone 6 feature.
+
+## 3. File hashes
+
+SHA-256 of the downloaded files:
+
+```
+67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2  Qwen3VL-8B-Instruct-Q4_K_M.gguf
+ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38  mmproj-Qwen3VL-8B-Instruct-F16.gguf
+```
+
+These hashes identify the files used for the measurements and screenshots. They are not published checksums from the model authors; compare against the Hugging Face file metadata if you need upstream verification.
+
+## 4. Setup
+
+```bash
+bash scripts/setup-local-model.sh
+```
+
+The script:
+
+1. Downloads `llama-b13171-bin-win-cuda-12.4-x64.zip` and the matching `cudart` archive from the official `ggml-org/llama.cpp` release.
+2. Extracts them into `.runtime/llama/`.
+3. Downloads the Q4_K_M model and F16 projector from `Qwen/Qwen3-VL-8B-Instruct-GGUF`.
+4. Leaves everything inside `.runtime/`, which is gitignored.
+
+No administrator rights are required. Nothing is installed system-wide.
+
+## 5. Runtime behavior
+
+- The backend starts `llama-server` with `-m`, `-c 8192`, `-ngl 99`, `--parallel 1`, `--host 127.0.0.1`, `--port 8080`, `--jinja`.
+- The server is stopped when the user clicks **Unload** or when the backend shuts down.
+- An external server already listening on port 8080 is reused and is **not** killed.
+- Inference is serialized with a lock; one request at a time.
+- The model returns JSON via `response_format: json_object`. If the runtime rejects that field, the request is retried without it; the prompt still enforces JSON.
+
+## 6. License compliance notes
+
+- The application code is MIT. The model weights and llama.cpp keep their own licenses.
+- Model files are not committed to this repository. The setup script downloads them from the official sources.
+- Apache-2.0 permits commercial use, modification and redistribution, with the license, copyright notices and NOTICE requirements. If you redistribute a quantized model, include the upstream license and state changes.
+- MIT requires the copyright and permission notice in copies or substantial portions of the runtime.
+- The CUDA runtime is redistributed by the llama.cpp release, not by Prompt2World. If you package the application for distribution, review the NVIDIA CUDA Toolkit redistribution terms.
+- This document is an engineering record, not legal advice.
+
+## 7. Not integrated yet
+
+These are candidates for later milestones. They are **not** dependencies today, and their licenses must be verified before integration:
+
+| Candidate | Milestone | Status |
+|---|---|---|
+| SAM 2 (segmentation) | M4/M6 | Candidate; verify code and weight licenses |
+| Depth Anything V2 Small | M6 | Candidate; verify code and weight licenses |
+| TripoSR or another image-to-3D model | M4 | Candidate; verify code and weight licenses, VRAM fit and output quality |
+| A smaller Qwen3-VL variant | Fallback | Candidate; the current manager supports one model at a time |
+
+No candidate is presented as integrated or verified.
+
+## 8. Reproducibility caveat
+
+The model seed is fixed, but token sampling and runtime versions can change output. The validated blueprint, not the raw text, is the reproducibility boundary. The deterministic engines produce the same preview from the same blueprint and seed.

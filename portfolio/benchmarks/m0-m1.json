@@ -1,0 +1,132 @@
+{
+  "milestone": "M0-M1",
+  "measured_at": "2026-12-11",
+  "machine": {
+    "os": "Windows 11",
+    "gpu": "NVIDIA RTX 4070 Laptop",
+    "vram_total_gb": 8.0,
+    "ram_total_gb": 31.7
+  },
+  "model": {
+    "name": "Qwen3-VL-8B-Instruct",
+    "quantization": "Q4_K_M",
+    "runtime": "llama.cpp b13171 CUDA 12.4",
+    "context": 8192,
+    "gpu_layers": 99,
+    "model_file_gb": 5.03,
+    "mmproj_file_gb": 1.16,
+    "sha256_model": "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2",
+    "sha256_mmproj": "ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38"
+  },
+  "runs": [
+    {
+      "project": "Pine Lake Isle",
+      "engine": "llm",
+      "completion_tokens": 289,
+      "tokens_per_second": 39.1,
+      "inference_ms": 7396,
+      "load_ms": 3978,
+      "attempts": 1,
+      "objects": 277,
+      "buildings_placed": 8,
+      "buildings_requested": 8,
+      "preview_ms": 241
+    },
+    {
+      "project": "Neon Harbor AI",
+      "engine": "llm",
+      "completion_tokens": 267,
+      "tokens_per_second": 41.5,
+      "inference_ms": 6429,
+      "load_ms": 4058,
+      "attempts": 1,
+      "objects": 125,
+      "buildings_placed": 12,
+      "buildings_requested": 12,
+      "preview_ms": 148
+    },
+    {
+      "project": "Canyon Outpost",
+      "engine": "llm",
+      "completion_tokens": 263,
+      "tokens_per_second": 44.2,
+      "inference_ms": 5948,
+      "load_ms": 4058,
+      "attempts": 1,
+      "objects": 55,
+      "buildings_placed": 6,
+      "buildings_requested": 6,
+      "preview_ms": 145
+    },
+    {
+      "project": "Foggy Pine Valley Dawn",
+      "engine": "llm",
+      "completion_tokens": 259,
+      "tokens_per_second": 45.1,
+      "inference_ms": 5747,
+      "load_ms": 4058,
+      "attempts": 2,
+      "objects": 201,
+      "buildings_placed": 1,
+      "buildings_requested": 1,
+      "preview_ms": 126
+    },
+    {
+      "project": "Dusk Desert Outpost",
+      "engine": "llm",
+      "completion_tokens": 241,
+      "tokens_per_second": 44.9,
+      "inference_ms": 5365,
+      "load_ms": 3771,
+      "attempts": 1,
+      "objects": 44,
+      "buildings_placed": 4,
+      "buildings_requested": 4,
+      "preview_ms": 97
+    },
+    {
+      "project": "Neon Harbor Sample",
+      "engine": "heuristic",
+      "completion_tokens": null,
+      "tokens_per_second": null,
+      "inference_ms": null,
+      "load_ms": null,
+      "attempts": 1,
+      "objects": 150,
+      "buildings_placed": 14,
+      "buildings_requested": 14,
+      "preview_ms": 127
+    }
+  ],
+  "memory": {
+    "vram_loaded_gb": [6.4, 6.5],
+    "vram_unloaded_gb": 0.0,
+    "ram_used_gb": [22, 23],
+    "ram_total_gb": 31.7,
+    "cpu_percent": [43, 64]
+  },
+  "viewport": {
+    "fps": null,
+    "triangles": 31800,
+    "draw_calls": 396,
+    "terrain_grid": 97,
+    "terrain_triangles": 18432,
+    "resolution": "1600x900 CSS",
+    "capture_resolution": "2000x1125"
+  },
+  "checks": {
+    "backend_tests_passed": 66,
+    "frontend_build": "passed",
+    "build_seconds": 2.99,
+    "js_kb": 725.62,
+    "js_gzip_kb": 195.08,
+    "css_kb": 34.67,
+    "css_gzip_kb": 7.58
+  },
+  "notes": [
+    "Single-machine measurements, not a hardware benchmark.",
+    "FPS is measured live in the UI but is not recorded here; hidden-tab captures pause animation frames.",
+    "The island preview rebuild took longer because relaxed placement retries ran.",
+    "Model output can vary across runtime versions; the validated blueprint is the reproducibility boundary."
+  ]
+}

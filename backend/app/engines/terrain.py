@@ -1,0 +1,471 @@
+"""Procedural terrain engine (Milestone 2).
+
+Builds a deterministic heightfield from the validated blueprint:
+gradient-noise fBm and ridged multifractal, hydraulic and thermal erosion,
+priority-flood hydrology with D8 flow, rivers, lakes, slope/curvature analysis,
+biome masks and vertex normals.
+
+The placement code keeps the same queries: ``height_at``, ``slope`` and
+``is_land``. All outputs are reproducible from the blueprint seed.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.engines import hydrology
+from app.engines.erosion import hydraulic_erosion, thermal_erosion
+from app.engines.noise import clamp, fbm_perlin, perlin, ridged, smoothstep
+from app.schemas import TerrainSpec, WaterSpec
+
+DEFAULT_RESOLUTION = 129
+MASK_NAMES = ("water", "sand", "grass", "rock", "snow")
+
+
+@dataclass
+class Heightfield:
+    resolution: int
+    size_m: float
+    heights: list[float]
+    water_level_m: float
+    water_visible: bool
+    seed: int
+    preset: str = ""
+    min_height_m: float = 0.0
+    max_height_m: float = 0.0
+    water_kind: str = "none"
+    water_bodies: list[dict[str, Any]] = field(default_factory=list)
+    rivers: list[dict[str, Any]] = field(default_factory=list)
+    masks: dict[str, list[int]] = field(default_factory=dict)
+    normals: list[tuple[float, float, float]] = field(default_factory=list)
+    curvature: list[float] = field(default_factory=list)
+    erosion: dict[str, Any] = field(default_factory=dict)
+    hydrology: dict[str, Any] = field(default_factory=dict)
+    stage_ms: dict[str, int] = field(default_factory=dict)
+
+    def height_at(self, x: float, z: float) -> float:
+        """Bilinear sample in world metres (terrain centred on the origin)."""
+        n = self.resolution
+        half = self.size_m / 2.0
+        u = clamp((x + half) / self.size_m, 0.0, 1.0) * (n - 1)
+        v = clamp((z + half) / self.size_m, 0.0, 1.0) * (n - 1)
+        x0, z0 = int(math.floor(u)), int(math.floor(v))
+        x1, z1 = min(x0 + 1, n - 1), min(z0 + 1, n - 1)
+        fx, fz = u - x0, v - z0
+        h00 = self.heights[z0 * n + x0]
+        h10 = self.heights[z0 * n + x1]
+        h01 = self.heights[z1 * n + x0]
+        h11 = self.heights[z1 * n + x1]
+        top = h00 + (h10 - h00) * fx
+        bottom = h01 + (h11 - h01) * fx
+        return top + (bottom - top) * fz
+
+    def is_land(self, x: float, z: float, margin_m: float = 1.0) -> bool:
+        return self.water_visible is False or self.height_at(x, z) > self.water_level_m + margin_m
+
+    def slope(self, x: float, z: float) -> float:
+        d = max(1.0, self.size_m / self.resolution)
+        dx = abs(self.height_at(x + d, z) - self.height_at(x - d, z)) / (2 * d)
+        dz = abs(self.height_at(x, z + d) - self.height_at(x, z - d)) / (2 * d)
+        return math.hypot(dx, dz)
+
+    def normal_at(self, x: float, z: float) -> tuple[float, float, float]:
+        n = self.resolution
+        half = self.size_m / 2.0
+        ix = int(clamp((x + half) / self.size_m, 0.0, 1.0) * (n - 1))
+        iz = int(clamp((z + half) / self.size_m, 0.0, 1.0) * (n - 1))
+        return self.normals[iz * n + ix]
+
+
+def _shape_noise(u: float, v: float, seed: int, roughness: float) -> tuple[float, float]:
+    """Warped fBm and ridge values shared by every preset."""
+    warp_x = fbm_perlin(u * 2.7 + 3.1, v * 2.7 + 8.2, seed + 311, octaves=2)
+    warp_y = fbm_perlin(u * 2.7 + 7.4, v * 2.7 + 1.6, seed + 727, octaves=2)
+    strength = 0.04 + 0.18 * roughness
+    x = u * 4.6 + warp_x * strength * 1.6
+    y = v * 4.6 + warp_y * strength * 1.6
+    fbm = fbm_perlin(x, y, seed, octaves=4, gain=0.52)
+    ridge = ridged(x * 1.15 + 4.0, y * 1.15 + 9.0, seed + 157, octaves=4)
+    return fbm, ridge
+
+
+def _shape(preset: str, u: float, v: float, seed: int, roughness: float) -> float:
+    """Base landform in [0, 1]. Water levels are chosen later from coverage."""
+    fbm, ridge = _shape_noise(u, v, seed, roughness)
+    p = (u - 0.5) * 2.0
+    q = (v - 0.5) * 2.0
+    d = math.hypot(p, q)
+    base = 0.5 + 0.5 * fbm
+    crest = clamp(0.5 + 0.5 * ridge, 0.0, 1.0)
+    coast = 0.72 + 0.14 * fbm_perlin(u * 3.4 + 1.7, v * 3.4 + 5.3, seed + 991, octaves=3)
+
+    if preset == "island":
+        land = 1.0 - smoothstep(coast - 0.22, coast + 0.06, d)
+        value = 0.12 + land * (0.46 + 0.34 * base + 0.10 * crest) - (1.0 - land) * 0.10
+    elif preset == "mountainous_island":
+        land = 1.0 - smoothstep(coast - 0.20, coast + 0.05, d)
+        value = 0.08 + land * (0.24 + 0.50 * crest + 0.22 * base) - (1.0 - land) * 0.08
+    elif preset == "coastal":
+        shoreline = 0.36 + 0.14 * fbm_perlin(v * 3.0 + 2.1, u * 1.1 + 7.7, seed + 41, octaves=3)
+        land = smoothstep(shoreline - 0.05, shoreline + 0.13, u)
+        value = 0.06 + land * (0.28 + 0.38 * base + 0.22 * crest)
+    elif preset == "mountains":
+        value = 0.16 + 0.52 * crest + 0.26 * base
+    elif preset == "hills":
+        value = 0.32 + 0.34 * base + 0.08 * crest
+    elif preset == "valley":
+        corridor = 1.0 - smoothstep(
+            0.06, 0.40, abs(v - 0.5 + fbm_perlin(u * 2.2, 3.7, seed + 19, octaves=2) * 0.04)
+        )
+        value = 0.14 + 0.56 * crest * (1.0 - corridor * 0.78) + 0.20 * base
+    elif preset == "canyon":
+        centre = 0.5 + 0.10 * math.sin(u * 6.2 + (seed % 29) * 0.11) + 0.035 * fbm_perlin(
+            u * 4.0, 2.3, seed + 73, octaves=2
+        )
+        gorge = 1.0 - smoothstep(0.012, 0.085, abs(v - centre))
+        terrace = round(base * 6.0) / 6.0
+        value = 0.58 + 0.24 * terrace + 0.10 * crest - gorge * 0.54
+    elif preset == "plateau":
+        edge = max(abs(p), abs(q))
+        top = 1.0 - smoothstep(0.52, 0.78, edge)
+        value = 0.20 + 0.52 * top + 0.12 * base + 0.06 * crest
+    elif preset == "lake":
+        bowl = 1.0 - smoothstep(0.0, 0.56, d)
+        value = 0.50 + 0.22 * base + 0.14 * crest - bowl * 0.42
+    elif preset == "flat":
+        value = 0.44 + 0.08 * base
+    else:
+        value = 0.32 + 0.40 * base
+    return clamp(value, 0.0, 1.0)
+
+
+def _lake_site(preset: str, seed: int) -> tuple[float, float]:
+    if preset == "coastal":
+        return 0.64, 0.5
+    if preset in ("island", "mountainous_island"):
+        offset_x = 0.06 * perlin(seed * 0.001, 4.2, seed + 3)
+        offset_y = 0.06 * perlin(seed * 0.001, 8.7, seed + 11)
+        return 0.50 + offset_x, 0.50 + offset_y
+    return 0.5, 0.5
+
+
+def _depress_lake(
+    heights: list[float],
+    n: int,
+    centre: tuple[float, float],
+    radius_norm: float,
+    depth: float,
+) -> None:
+    cx, cz = centre
+    for y in range(n):
+        v = y / (n - 1)
+        for x in range(n):
+            u = x / (n - 1)
+            distance = math.hypot(u - cx, v - cz)
+            if distance < radius_norm * 1.7:
+                heights[y * n + x] -= depth * math.exp(-((distance / radius_norm) ** 2) * 1.5)
+
+
+def _quantile(values: list[float], ratio: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = int(clamp(ratio, 0.0, 1.0) * (len(ordered) - 1))
+    return ordered[index]
+
+
+def surface_maps(
+    heights: list[float], n: int, size_m: float
+) -> tuple[list[tuple[float, float, float]], list[float], list[float]]:
+    """Per-vertex Y-up normals, curvature and raw slope from central differences."""
+    cell = size_m / max(1, n - 1)
+    normals: list[tuple[float, float, float]] = []
+    curvature: list[float] = []
+    slopes: list[float] = []
+    for y in range(n):
+        for x in range(n):
+            index = y * n + x
+            height = heights[index]
+            left = heights[y * n + max(0, x - 1)]
+            right = heights[y * n + min(n - 1, x + 1)]
+            up = heights[max(0, y - 1) * n + x]
+            down = heights[min(n - 1, y + 1) * n + x]
+            nx = (left - right) / (2 * cell)
+            nz = (up - down) / (2 * cell)
+            inv = 1.0 / math.sqrt(nx * nx + 1.0 + nz * nz)
+            normals.append((nx * inv, inv, nz * inv))
+            curvature.append((left + right + up + down - 4.0 * height) / (cell * cell))
+            slopes.append(math.hypot(nx, nz))
+    return normals, curvature, slopes
+
+
+def _analysis(
+    heights: list[float],
+    n: int,
+    size_m: float,
+    relief_m: float,
+    water_level_m: float,
+    sea_level_m: float,
+    lake: dict[str, Any] | None,
+    has_water: bool,
+    preset: str,
+) -> tuple[list[tuple[float, float, float]], list[float], dict[str, list[int]], dict[str, float]]:
+    raw_normals, raw_curvature, raw_slopes = surface_maps(heights, n, size_m)
+    normals: list[tuple[float, float, float]] = []
+    curvature: list[float] = []
+    masks = {name: [0] * (n * n) for name in MASK_NAMES}
+    lake_cx = lake["center"][0] if lake else 0.0
+    lake_cz = lake["center"][1] if lake else 0.0
+    lake_radius = lake["radius_m"] if lake else 0.0
+    lake_level = lake["level_m"] if lake else water_level_m
+    half = size_m / 2.0
+    # Snow only on high, cold peaks. Warm presets never reach the snowline.
+    warm = preset in ("island", "coastal", "lake", "flat", "canyon", "plateau")
+    snowline = 500.0 if warm else max(180.0, relief_m * 0.62)
+    snow_end = snowline + max(60.0, relief_m * 0.18)
+
+    for y in range(n):
+        for x in range(n):
+            index = y * n + x
+            height = heights[index]
+            nx, ny, nz = raw_normals[index]
+            normals.append((round(nx, 5), round(ny, 5), round(nz, 5)))
+            curvature.append(round(raw_curvature[index], 5))
+
+            slope = raw_slopes[index]
+            world_x = (x / (n - 1)) * size_m - half
+            world_z = (y / (n - 1)) * size_m - half
+            in_lake = lake is not None and math.hypot(world_x - lake_cx, world_z - lake_cz) <= lake_radius * 1.12
+            local_water = lake_level if in_lake else sea_level_m
+            submerged = has_water and height <= local_water + 0.05
+            above = height - local_water
+            water = 255 if submerged else 0
+            shore = (
+                (1.0 - smoothstep(0.8, 5.0, above))
+                if has_water and (submerged or above < 6.0)
+                else 0.0
+            )
+            sand = 0.0 if submerged or not has_water else shore * 220.0
+            snow = smoothstep(snowline, snow_end, height) * (
+                1.0 - smoothstep(1.5, 2.6, slope)
+            )
+            rock = clamp(smoothstep(0.42, 1.05, slope) * (0.0 if submerged else 1.0), 0.0, 1.0)
+            grass = clamp((1.0 - rock) * (1.0 - snow) * smoothstep(0.2, 2.2, above), 0.0, 1.0)
+            if not submerged and above < 0.4:
+                grass = 0.0
+            if preset in ("canyon", "plateau"):
+                grass *= 0.25
+            masks["water"][index] = water
+            masks["sand"][index] = int(round(sand))
+            masks["grass"][index] = int(round(grass * 255.0))
+            masks["rock"][index] = int(round(rock * 255.0))
+            masks["snow"][index] = int(round(snow * 255.0))
+
+    count = n * n
+    summary = {
+        "slope_mean": round(sum(math.hypot(normals[i][0], normals[i][2]) for i in range(count)) / count, 4),
+        "curvature_mean": round(sum(curvature) / count, 5) or 0.0,
+        "curvature_abs_mean": round(sum(abs(value) for value in curvature) / count, 5),
+        "sand_fraction": round(sum(1 for value in masks["sand"] if value > 127) / count, 3),
+        "grass_fraction": round(sum(1 for value in masks["grass"] if value > 127) / count, 3),
+        "rock_fraction": round(sum(1 for value in masks["rock"] if value > 127) / count, 3),
+        "snow_fraction": round(sum(1 for value in masks["snow"] if value > 127) / count, 3),
+        "water_fraction": round(sum(1 for value in masks["water"] if value > 127) / count, 3),
+    }
+    return normals, curvature, masks, summary
+
+
+def build_terrain(
+    spec: TerrainSpec,
+    water: WaterSpec,
+    resolution: int | None = None,
+) -> Heightfield:
+    """Run the full terrain pipeline. Deterministic for a given blueprint."""
+    started = time.perf_counter()
+    stage_ms: dict[str, int] = {}
+    n = max(33, min(257, int(resolution or DEFAULT_RESOLUTION)))
+    size_m = float(spec.size_m)
+    relief_m = float(spec.relief_m)
+    seed = int(spec.seed)
+    roughness = float(spec.roughness)
+    coverage = float(spec.water_coverage)
+
+    tick = time.perf_counter()
+    heights = [
+        _shape(spec.preset, x / (n - 1), y / (n - 1), seed, roughness)
+        for y in range(n)
+        for x in range(n)
+    ]
+    lake_centre = _lake_site(spec.preset, seed)
+    lake_radius_norm = clamp(0.10 + coverage * 0.10, 0.08, 0.20)
+    lake_depth = 0.14 + coverage * 0.10
+    if water.lake:
+        _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.8)
+    stage_ms["terrain"] = int((time.perf_counter() - tick) * 1000)
+
+    tick = time.perf_counter()
+    droplets = min(18000, max(5000, int(n * n * 0.55)))
+    hydraulic = hydraulic_erosion(heights, n, seed + 101, droplets)
+    thermal = thermal_erosion(hydraulic.heights, n, iterations=2, talus=0.018)
+    heights = thermal.heights
+    if water.lake:
+        _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.45)
+    stage_ms["erosion"] = int((time.perf_counter() - tick) * 1000)
+
+    tick = time.perf_counter()
+    flow = hydrology.analyse(
+        heights,
+        n,
+        max_rivers=3 if water.river else 0,
+        carve_depth=0.012,
+    )
+    stage_ms["hydrology"] = int((time.perf_counter() - tick) * 1000)
+
+    low = min(heights)
+    high = max(heights)
+    span = max(1e-9, high - low)
+    heights_m = [round(((value - low) / span) * relief_m, 2) for value in heights]
+    min_height = min(heights_m)
+    max_height = max(heights_m)
+
+    sea_level = 0.0
+    if water.sea:
+        sea_level = _quantile(heights_m, coverage)
+        sea_level = clamp(sea_level, min_height + relief_m * 0.015, max_height - relief_m * 0.02)
+        sea_level = round(sea_level, 2)
+
+    lake_body: dict[str, Any] | None = None
+    if water.lake:
+        cx, cz = lake_centre
+        centre_x = (cx - 0.5) * size_m
+        centre_z = (cz - 0.5) * size_m
+        radius_m = lake_radius_norm * size_m
+        inner = []
+        for y in range(n):
+            for x in range(n):
+                wx = (x / (n - 1)) * size_m - size_m / 2
+                wz = (y / (n - 1)) * size_m - size_m / 2
+                if math.hypot(wx - centre_x, wz - centre_z) <= radius_m:
+                    inner.append(heights_m[y * n + x])
+        lake_level = _quantile(inner, 0.52)
+        if water.sea:
+            lake_level = max(lake_level, sea_level + relief_m * 0.02)
+        lake_level = clamp(lake_level, min_height + relief_m * 0.01, max_height - relief_m * 0.01)
+        below = []
+        for y in range(n):
+            for x in range(n):
+                wx = (x / (n - 1)) * size_m - size_m / 2
+                wz = (y / (n - 1)) * size_m - size_m / 2
+                distance = math.hypot(wx - centre_x, wz - centre_z)
+                if distance <= radius_m * 1.7 and heights_m[y * n + x] <= lake_level:
+                    below.append(distance)
+        if below:
+            radius_m = clamp(max(below) * 1.02, size_m * 0.045, size_m * 0.30)
+        lake_body = {
+            "kind": "lake",
+            "level_m": round(lake_level, 2),
+            "center": [round(centre_x, 1), round(centre_z, 1)],
+            "radius_m": round(radius_m, 1),
+        }
+
+    water_visible = bool(water.sea or water.lake)
+    water_level = sea_level if water.sea else (lake_body["level_m"] if lake_body else 0.0)
+    if water.sea and water.lake:
+        water_kind = "sea_and_lake"
+    elif water.sea:
+        water_kind = "sea"
+    elif water.lake:
+        water_kind = "lake"
+    elif water.river:
+        water_kind = "river"
+    else:
+        water_kind = "none"
+
+    tick = time.perf_counter()
+    normals, curvature, masks, mask_summary = _analysis(
+        heights_m,
+        n,
+        size_m,
+        relief_m,
+        water_level,
+        sea_level,
+        lake_body,
+        water_visible,
+        spec.preset,
+    )
+    stage_ms["analysis"] = int((time.perf_counter() - tick) * 1000)
+
+    rivers: list[dict[str, Any]] = []
+    if water.river:
+        for index, path in enumerate(flow.paths):
+            points = hydrology.path_points(path, heights_m, n, size_m, flow.accumulation)
+            if len(points) < 2:
+                continue
+            dx = points[-1][0] - points[0][0]
+            dz = points[-1][2] - points[0][2]
+            length = math.hypot(dx, dz) or 1.0
+            rivers.append(
+                {
+                    "id": f"river_{index + 1}",
+                    "label": f"River {index + 1}",
+                    "width_m": hydrology.river_width(flow.accumulation[path[0]], flow.max_flow, size_m),
+                    "points": points,
+                    "flow": "downhill",
+                    "flow_direction": [round(dx / length, 3), round(dz / length, 3)],
+                    "source_accumulation": round(flow.accumulation[path[0]], 1),
+                    "length_m": round(sum(
+                        math.hypot(points[i + 1][0] - points[i][0], points[i + 1][2] - points[i][2])
+                        for i in range(len(points) - 1)
+                    ), 1),
+                }
+            )
+
+    cell_area = (size_m / max(1, n - 1)) ** 2
+    erosion_stats = {
+        "hydraulic_droplets": hydraulic.stats["hydraulic_droplets"],
+        "hydraulic_steps": hydraulic.stats["hydraulic_steps"],
+        "hydraulic_moved_m3": round(float(hydraulic.stats["hydraulic_moved"]) * relief_m * cell_area, 1),
+        "thermal_iterations": thermal.stats["thermal_iterations"],
+        "thermal_moved_m3": round(float(thermal.stats["thermal_moved"]) * relief_m * cell_area, 1),
+        "duration_ms": stage_ms["erosion"],
+    }
+    hydrology_stats = {
+        "method": "priority-flood + D8",
+        "river_count": len(rivers),
+        "flow_direction": "downhill",
+        "max_flow": round(flow.max_flow, 1),
+        "river_threshold": flow.threshold,
+        "lake_count": 1 if lake_body else 0,
+        "mask_summary": mask_summary,
+    }
+    stage_ms["total"] = int((time.perf_counter() - started) * 1000)
+    return Heightfield(
+        resolution=n,
+        size_m=size_m,
+        heights=heights_m,
+        water_level_m=round(water_level, 2),
+        water_visible=water_visible,
+        seed=seed,
+        preset=spec.preset,
+        min_height_m=round(min_height, 2),
+        max_height_m=round(max_height, 2),
+        water_kind=water_kind,
+        water_bodies=[lake_body] if lake_body else [],
+        rivers=rivers,
+        masks=masks,
+        normals=normals,
+        curvature=curvature,
+        erosion=erosion_stats,
+        hydrology=hydrology_stats,
+        stage_ms=stage_ms,
+    )
+
+
+def build_heightfield(
+    spec: TerrainSpec, water: WaterSpec, resolution: int = DEFAULT_RESOLUTION
+) -> Heightfield:
+    """Backward-compatible wrapper for the M0/M1 name."""
+    return build_terrain(spec, water, resolution=resolution)

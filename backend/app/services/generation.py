@@ -1,0 +1,460 @@
+"""Service layer: prompt -> validated blueprint -> plan -> preview -> project."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from typing import Any, Awaitable, Callable
+
+from pydantic import ValidationError
+
+from app.config import Settings
+from app.engines.blockout import build_preview
+from app.llm.client import LocalModelManager, ModelError, ModelUnavailable
+from app.llm.prompts import messages_for, repair_messages
+from app.orchestrator import signals
+from app.orchestrator.heuristic import heuristic_blueprint
+from app.orchestrator.normalize import normalize_blueprint
+from app.orchestrator.planner import build_plan, execute_plan
+from app.orchestrator.validation import validate_blueprint
+from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
+from app.store import Store
+
+log = logging.getLogger("prompt2world.generation")
+
+EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+class GenerationError(RuntimeError):
+    """A user-facing generation failure."""
+
+
+class ProjectNotFound(GenerationError):
+    pass
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("the response did not contain a JSON object")
+    try:
+        data = json.loads(cleaned[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON ({exc.msg} at character {exc.pos})") from exc
+    if not isinstance(data, dict):
+        raise ValueError("the JSON root was not an object")
+    return data
+
+
+def _validation_messages(exc: ValidationError) -> list[str]:
+    messages = []
+    for error in exc.errors()[:8]:
+        location = ".".join(str(part) for part in error.get("loc", ())) or "root"
+        messages.append(f"{location}: {error.get('msg', 'invalid value')}")
+    return messages
+
+
+def _validate(raw: Any, prompt: str) -> tuple[EnvironmentBlueprint, list[str]]:
+    normalized, repairs = normalize_blueprint(raw, prompt)
+    if not normalized:
+        raise ValueError("; ".join(repairs) or "empty blueprint")
+    blueprint = EnvironmentBlueprint.model_validate(normalized)
+    return blueprint, repairs
+
+
+def add_placement_checks(
+    report: ValidationReport, blueprint: EnvironmentBlueprint, preview: dict[str, Any]
+) -> ValidationReport:
+    """Report what the engines actually placed, not only what was requested."""
+    counts = preview.get("stats", {}).get("by_category", {})
+    if blueprint.buildings.count > 0:
+        placed = int(counts.get("Buildings", 0))
+        report.checks.append(
+            ValidationCheck(
+                id="placement_buildings",
+                label="Building placement",
+                status="pass" if placed >= blueprint.buildings.count else "warn",
+                detail=(
+                    f"{placed} of {blueprint.buildings.count} buildings placed on buildable land."
+                    + (
+                        " Steep slopes, water or road clearances rejected the other sites."
+                        if placed < blueprint.buildings.count
+                        else ""
+                    )
+                ),
+            )
+        )
+    steep = sum(
+        1
+        for obj in preview.get("objects", [])
+        if obj.get("kind") == "building" and "steep site" in (obj.get("detail") or "")
+    )
+    if steep:
+        report.checks.append(
+            ValidationCheck(
+                id="placement_steep",
+                label="Steep building sites",
+                status="warn",
+                detail=(
+                    f"{steep} buildings sit on slopes above 0.60. Their bases extend to the "
+                    "lowest corner; the M2 terrain engine will flatten proper pads."
+                ),
+            )
+        )
+    requested_props = sum(prop.count for prop in blueprint.props)
+    if requested_props > 0:
+        placed_props = int(counts.get("Props", 0)) + int(counts.get("Vehicles", 0))
+        report.checks.append(
+            ValidationCheck(
+                id="placement_props",
+                label="Prop placement",
+                status="pass" if placed_props >= requested_props else "warn",
+                detail=(
+                    f"{placed_props} of {requested_props} props placed."
+                    + (
+                        " Road access or the preview object budget limited placement."
+                        if placed_props < requested_props
+                        else ""
+                    )
+                ),
+            )
+        )
+    terrain = preview.get("terrain") or {}
+    if terrain.get("engine"):
+        erosion = terrain.get("erosion") or {}
+        hydrology = terrain.get("hydrology") or {}
+        report.checks.append(
+            ValidationCheck(
+                id="terrain_output",
+                label="Terrain output",
+                status="pass",
+                detail=(
+                    f"{terrain.get('resolution')}² grid · {preview['stats'].get('terrain_triangles', 0):,} triangles · "
+                    f"{erosion.get('hydraulic_droplets', 0):,} erosion droplets · "
+                    f"{hydrology.get('river_count', 0)} rivers · {terrain.get('hydrology', {}).get('method', 'D8 flow')}."
+                ),
+            )
+        )
+
+    if blueprint.vegetation.count > 0:
+        placed_trees = int(counts.get("Vegetation", 0))
+        report.checks.append(
+            ValidationCheck(
+                id="placement_vegetation",
+                label="Vegetation placement",
+                status="pass" if placed_trees >= blueprint.vegetation.count else "warn",
+                detail=(
+                    f"{placed_trees} of {blueprint.vegetation.count} trees placed."
+                    + (
+                        " Water, roads, buildings or the object budget reduced the count."
+                        if placed_trees < blueprint.vegetation.count
+                        else ""
+                    )
+                ),
+            )
+        )
+    return report
+
+
+class GenerationService:
+    def __init__(self, settings: Settings, store: Store, manager: LocalModelManager):
+        self.settings = settings
+        self.store = store
+        self.manager = manager
+        self.lock = asyncio.Lock()
+
+    async def _model_call(
+        self,
+        prompt: str,
+        seed: int,
+        errors: list[str] | None,
+        progress: Callable[[str], Awaitable[None]] | None,
+    ) -> tuple[dict[str, Any] | None, EngineInfo, str | None]:
+        """Try the local model. Return (blueprint dict, engine info, failure reason)."""
+        if not prompt.strip():
+            return None, self._heuristic_engine("Empty prompt."), "Empty prompt."
+        try:
+            status = await self.manager.ensure_ready(progress)
+            if progress:
+                await progress(
+                    f"{status.model or 'Local model'} is ready. Planning the environment…"
+                )
+            result = await self.manager.complete(
+                repair_messages(prompt, errors) if errors else messages_for(prompt),
+                seed=seed,
+                max_tokens=2000,
+            )
+            raw = _extract_json(result["text"])
+            if errors and "blueprint" in raw and isinstance(raw["blueprint"], dict):
+                raw = raw["blueprint"]
+            engine = EngineInfo(
+                kind="llm",
+                ai=True,
+                name="Qwen3-VL 8B Instruct · Q4_K_M",
+                provider="llama.cpp",
+                model_file=self.settings.model_path.name,
+                duration_ms=result["duration_ms"],
+                load_ms=status.load_ms,
+                prompt_tokens=result.get("prompt_tokens"),
+                completion_tokens=result.get("completion_tokens"),
+                tokens_per_second=result.get("tokens_per_second"),
+                attempts=2 if errors else 1,
+            )
+            return raw, engine, None
+        except (ModelUnavailable, ModelError, ValueError, KeyError) as exc:
+            reason = str(exc)
+            log.warning("Local model unavailable, using deterministic planner: %s", reason)
+            return None, self._heuristic_engine(reason), reason
+
+    def _heuristic_engine(self, reason: str) -> EngineInfo:
+        return EngineInfo(
+            kind="heuristic",
+            ai=False,
+            name="Deterministic signal planner",
+            provider="built-in",
+            fallback_reason=reason,
+        )
+
+    async def generate(
+        self, project_id: str, prompt: str, emit: EventEmitter | None = None
+    ) -> dict[str, Any]:
+        project = self.store.get(project_id)
+        if project is None:
+            raise ProjectNotFound("Project not found.")
+        prompt = prompt.strip()
+        if len(prompt) < 8:
+            raise GenerationError("Describe the environment in at least a few words.")
+        if len(prompt) > 2000:
+            raise GenerationError("Keep the prompt under 2000 characters.")
+        seed = signals.seed_from_prompt(prompt)
+        started = time.perf_counter()
+
+        async def send(event: dict[str, Any]) -> None:
+            if emit is not None:
+                await emit(event)
+
+        async def stage(stage_id: str, status: str, message: str, **extra: Any) -> None:
+            await send(
+                {
+                    "event": "stage",
+                    "stage": stage_id,
+                    "status": status,
+                    "message": message,
+                    "ts": time.time(),
+                    **extra,
+                }
+            )
+
+        async def progress(message: str) -> None:
+            await stage("model", "running", message)
+
+        async with self.lock:
+            await stage("parse", "running", "Reading the environment request…")
+            await stage("parse", "done", f"Prompt accepted · {len(prompt)} characters.", duration_ms=0)
+
+            await stage("model", "running", "Checking the local model runtime…")
+            model_status = await self.manager.probe()
+            if model_status.state == "ready":
+                await stage(
+                    "model",
+                    "done",
+                    f"{model_status.model or 'Local model'} is already in VRAM.",
+                    duration_ms=0,
+                )
+            elif model_status.configured:
+                await stage("model", "running", "Local model found. Loading weights…")
+            else:
+                await stage("model", "warning", model_status.message)
+
+            engine = self._heuristic_engine("Local AI model not used.")
+            raw: dict[str, Any] | None = None
+            repairs: list[str] = []
+            fallback_reason: str | None = None
+            inference_started = time.perf_counter()
+
+            if self.settings.model_configured and self.settings.allow_heuristic_fallback:
+                raw_model, engine, fallback_reason = await self._model_call(
+                    prompt, seed, None, progress
+                )
+            elif self.settings.model_configured:
+                raw_model, engine, fallback_reason = await self._model_call(
+                    prompt, seed, None, progress
+                )
+            else:
+                raw_model = None
+
+            inference_ms = int((time.perf_counter() - inference_started) * 1000)
+            if raw_model is not None:
+                await stage(
+                    "model",
+                    "done",
+                    f"{engine.name} finished inference in {engine.duration_ms or inference_ms} ms.",
+                    duration_ms=engine.duration_ms or inference_ms,
+                )
+            else:
+                await stage(
+                    "model",
+                    "warning",
+                    fallback_reason or "Local model unavailable; using the deterministic planner.",
+                )
+            blueprint: EnvironmentBlueprint | None = None
+            if raw_model is not None:
+                await stage("validate", "running", "Validating the blueprint against the schema…")
+                try:
+                    blueprint, repairs = _validate(raw_model, prompt)
+                except (ValueError, ValidationError) as first_error:
+                    problems = (
+                        _validation_messages(first_error)
+                        if isinstance(first_error, ValidationError)
+                        else [str(first_error)]
+                    )
+                    await stage(
+                        "validate",
+                        "warning",
+                        "First blueprint failed validation. Requesting one repair…",
+                    )
+                    try:
+                        raw_retry, retry_engine, retry_reason = await self._model_call(
+                            prompt, seed, problems, progress
+                        )
+                        if raw_retry is None:
+                            raise ValueError(retry_reason or "model retry failed")
+                        blueprint, repairs = _validate(raw_retry, prompt)
+                        retry_engine.attempts = 2
+                        engine = retry_engine
+                        await stage(
+                            "model",
+                            "done",
+                            f"Repair inference finished in {retry_engine.duration_ms or 0} ms.",
+                            duration_ms=retry_engine.duration_ms or 0,
+                        )
+                        await stage("validate", "done", "Repaired blueprint is valid.", duration_ms=0)
+                    except (ValueError, ValidationError, ModelError) as second_error:
+                        problems = (
+                            _validation_messages(second_error)
+                            if isinstance(second_error, ValidationError)
+                            else [str(second_error)]
+                        )
+                        fallback_reason = (
+                            "The local model returned an invalid blueprint twice: "
+                            + "; ".join(problems[:3])
+                        )
+                        engine = self._heuristic_engine(fallback_reason)
+                        raw_model = None
+                        await stage("validate", "warning", fallback_reason)
+
+            if blueprint is None:
+                if not self.settings.allow_heuristic_fallback:
+                    raise GenerationError(
+                        "The local AI model is unavailable and the deterministic fallback is disabled. "
+                        + (fallback_reason or "Start the local model and try again.")
+                    )
+                blueprint = EnvironmentBlueprint.model_validate(heuristic_blueprint(prompt))
+                repairs = [fallback_reason or "Deterministic planner used."]
+                if engine.kind != "heuristic":
+                    engine = self._heuristic_engine(fallback_reason or "Deterministic planner used.")
+                await stage(
+                    "inference",
+                    "warning",
+                    "Using the deterministic planner. This output is NOT AI-generated.",
+                )
+            else:
+                token_note = (
+                    f" · {engine.completion_tokens} output tokens"
+                    if engine.completion_tokens
+                    else ""
+                )
+                await stage(
+                    "inference",
+                    "done",
+                    f"Blueprint received from {engine.name}{token_note}.",
+                    duration_ms=engine.duration_ms or inference_ms,
+                )
+                await stage("validate", "done", "Blueprint schema and ranges are valid.", duration_ms=0)
+
+            if engine.kind == "heuristic" and engine.fallback_reason is None:
+                engine.fallback_reason = fallback_reason
+
+            await stage("validation", "running", "Running semantic checks…")
+            report = validate_blueprint(blueprint, repairs)
+            await stage(
+                "validation",
+                "done" if report.ok else "warning",
+                f"{sum(1 for c in report.checks if c.status == 'pass')} passed · "
+                f"{sum(1 for c in report.checks if c.status == 'warn')} warnings · "
+                f"{len(report.errors)} errors.",
+                duration_ms=0,
+            )
+
+            await stage("planning", "running", "Building the registered task plan…")
+            plan = build_plan(blueprint)
+            await stage(
+                "planning",
+                "done",
+                f"{plan['summary']['implemented']} executable tasks · "
+                f"{plan['summary']['deferred']} reserved for later milestones.",
+                duration_ms=0,
+            )
+
+            await stage("build", "running", "Building terrain, water and blockout…")
+            preview = await asyncio.to_thread(build_preview, blueprint)
+            await stage(
+                "build",
+                "done",
+                f"{preview['stats']['object_count']} objects · "
+                f"terrain {preview['terrain']['resolution']}² · {preview['total_ms']} ms.",
+                duration_ms=preview["total_ms"],
+            )
+
+            plan = execute_plan(plan, preview)
+            report = add_placement_checks(report, blueprint, preview)
+            await stage("save", "running", "Saving the project…")
+            project = self.store.save_generation(
+                project_id,
+                name=blueprint.name,
+                prompt=prompt,
+                blueprint=blueprint.model_dump(),
+                plan=plan,
+                preview=preview,
+                validation=report.model_dump(),
+                engine=engine.model_dump(),
+            )
+            await stage("save", "done", "Project saved locally in SQLite.", duration_ms=0)
+
+            return project
+
+    async def rebuild(self, project_id: str) -> dict[str, Any]:
+        project = self.store.get(project_id)
+        if project is None:
+            raise ProjectNotFound("Project not found.")
+        blueprint_payload = project.get("blueprint")
+        if not blueprint_payload:
+            raise GenerationError("This project has no blueprint yet. Generate an environment first.")
+        if project.get("preview"):
+            # Rebuilds are explicit: use the previous preview only as the plan source.
+            pass
+        blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
+        plan = build_plan(blueprint)
+        preview = await asyncio.to_thread(build_preview, blueprint)
+        plan = execute_plan(plan, preview)
+        report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
+        report = add_placement_checks(report, blueprint, preview)
+        return self.store.save_generation(
+            project_id,
+            name=blueprint.name,
+            prompt=project.get("prompt", ""),
+            blueprint=blueprint.model_dump(),
+            plan=plan,
+            preview=preview,
+            validation=report.model_dump(),
+            engine=project.get("engine") or {},
+            record_history=False,
+        )

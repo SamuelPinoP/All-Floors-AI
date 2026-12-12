@@ -1,0 +1,243 @@
+"""HTTP API. Local-only by default: bind the server to 127.0.0.1."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from contextlib import suppress
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+
+from app import __version__
+from app.config import Settings
+from app.engines.terrain_export import export_terrain_zip
+from app.hardware import snapshot
+from app.llm.client import ModelError, ModelUnavailable
+from app.sample import SAMPLE_PROMPT
+from app.services.generation import GenerationError, ProjectNotFound
+
+log = logging.getLogger("prompt2world.api")
+router = APIRouter(prefix="/api")
+
+
+class CreateProjectRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=60)
+
+
+class RenameProjectRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class GenerateRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+
+
+def _settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+@router.get("/health")
+async def health() -> dict[str, Any]:
+    return {"status": "ok", "service": "prompt2world", "version": __version__}
+
+
+@router.get("/system")
+async def system(request: Request) -> dict[str, Any]:
+    settings = _settings(request)
+    manager = request.app.state.manager
+    model = await manager.probe()
+    return {
+        "app": {
+            "name": "Prompt2World",
+            "version": __version__,
+            "milestone": "Milestones 0-2",
+            "license": "MIT",
+            "local_only": True,
+        },
+        "hardware": snapshot(),
+        "model": model.to_dict(),
+        "capabilities": {
+            "local_llm": settings.model_configured,
+            "vision_projector": settings.mmproj_path.is_file(),
+            "vision_enabled": False,
+            "heuristic_fallback": settings.allow_heuristic_fallback,
+            "blockout_preview": True,
+            "glb_export": False,
+        },
+        "demo": {"sample_prompt": SAMPLE_PROMPT},
+    }
+
+
+@router.post("/system/model/load")
+async def load_model(request: Request) -> dict[str, Any]:
+    manager = request.app.state.manager
+    try:
+        status = await manager.start()
+        return status.to_dict()
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - surface a clear runtime message
+        log.exception("Model load failed")
+        raise HTTPException(status_code=500, detail=f"Model load failed: {exc}") from exc
+
+
+@router.post("/system/model/unload")
+async def unload_model(request: Request) -> dict[str, Any]:
+    status = await request.app.state.manager.stop()
+    return status.to_dict()
+
+
+@router.get("/projects")
+async def list_projects(request: Request) -> dict[str, Any]:
+    store = request.app.state.store
+    return {"projects": store.list_projects()}
+
+
+@router.post("/projects", status_code=201)
+async def create_project(body: CreateProjectRequest, request: Request) -> dict[str, Any]:
+    store = request.app.state.store
+    return store.create(name=body.name or "Untitled Environment")
+
+
+@router.get("/projects/{project_id}")
+async def get_project(project_id: str, request: Request) -> dict[str, Any]:
+    project = request.app.state.store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return project
+
+
+@router.patch("/projects/{project_id}")
+async def rename_project(project_id: str, body: RenameProjectRequest, request: Request) -> dict[str, Any]:
+    project = request.app.state.store.rename(project_id, body.name)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return project
+
+
+@router.delete("/projects/{project_id}")
+async def delete_project(project_id: str, request: Request) -> dict[str, Any]:
+    if not request.app.state.store.delete(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return {"deleted": project_id}
+
+
+@router.get("/projects/{project_id}/export")
+async def export_project(project_id: str, request: Request) -> Response:
+    project = request.app.state.store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    filename = "".join(c if c.isalnum() or c in "-_" else "-" for c in project["name"]).strip("-").lower()
+    return Response(
+        content=json.dumps(project, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename or project_id}.p2w.json"'},
+    )
+
+
+@router.get("/projects/{project_id}/terrain/export")
+async def export_terrain(project_id: str, request: Request) -> Response:
+    project = request.app.state.store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    try:
+        content = export_terrain_zip(project)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    filename = "".join(
+        c if c.isalnum() or c in "-_" else "-" for c in project["name"]
+    ).strip("-").lower()
+    return Response(
+        content=content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{(filename or project_id)}-terrain.zip"'
+        },
+    )
+
+
+@router.post("/projects/{project_id}/blueprint")
+async def generate_blueprint(project_id: str, body: GenerateRequest, request: Request) -> dict[str, Any]:
+    store = request.app.state.store
+    if store.get(project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    service = request.app.state.generation
+    try:
+        return await service.generate(project_id, body.prompt)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except GenerationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/blueprint/stream")
+async def generate_blueprint_stream(project_id: str, body: GenerateRequest, request: Request):
+    store = request.app.state.store
+    if store.get(project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    service = request.app.state.generation
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def emit(event: dict[str, Any]) -> None:
+        await queue.put(event)
+
+    async def runner() -> None:
+        try:
+            project = await service.generate(project_id, body.prompt, emit)
+            await queue.put({"event": "result", "project": project})
+        except GenerationError as exc:
+            await queue.put({"event": "error", "message": str(exc)})
+        except Exception:  # noqa: BLE001 - never leak a stack trace to the UI
+            log.exception("Generation failed")
+            await queue.put(
+                {
+                    "event": "error",
+                    "message": "Generation failed unexpectedly. See backend/app logs for details.",
+                }
+            )
+
+    task = asyncio.create_task(runner())
+
+    async def stream():
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": keep-alive\n\n"
+                    continue
+                yield f"event: {event['event']}\ndata: {json.dumps(event)}\n\n"
+                if event["event"] in ("result", "error"):
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@router.post("/projects/{project_id}/rebuild")
+async def rebuild_project(project_id: str, request: Request) -> dict[str, Any]:
+    store = request.app.state.store
+    if store.get(project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    try:
+        return await request.app.state.generation.rebuild(project_id)
+    except GenerationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

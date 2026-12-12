@@ -1,0 +1,342 @@
+"""Managed llama.cpp runtime.
+
+Prompt2World starts and stops its own llama-server process, so the 5 GB of
+weights only occupy VRAM while planning. External llama.cpp / LM Studio servers
+on the same port are detected and reused, never killed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from app.config import Settings
+
+ProgressCallback = Callable[[str], Awaitable[None]]
+
+
+class ModelError(RuntimeError):
+    """A local model runtime could not complete the request."""
+
+
+class ModelUnavailable(ModelError):
+    """No usable local model is installed or running."""
+
+
+@dataclass
+class ModelStatus:
+    state: str
+    message: str
+    provider: str = "llama.cpp"
+    model: str | None = None
+    model_path: str | None = None
+    model_size_gb: float | None = None
+    context: int = 8192
+    load_ms: int | None = None
+    url: str = ""
+    local: bool = True
+    managed: bool = False
+    configured: bool = False
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "state": self.state,
+            "message": self.message,
+            "provider": self.provider,
+            "model": self.model,
+            "model_path": self.model_path,
+            "model_size_gb": self.model_size_gb,
+            "context": self.context,
+            "load_ms": self.load_ms,
+            "url": self.url,
+            "local": self.local,
+            "managed": self.managed,
+            "configured": self.configured,
+            **self.extra,
+        }
+
+
+class LocalModelManager:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._log = None
+        self._model_id: str | None = None
+        self._load_ms: int | None = None
+        self._message = "Not started"
+        self._state = "stopped"
+        self._start_lock = asyncio.Lock()
+        self._infer_lock = asyncio.Lock()
+        self._external = False
+
+    # ---------------------------------------------------------------- status
+    def _base_status(self) -> ModelStatus:
+        size_gb = None
+        if self.settings.model_path.is_file():
+            size_gb = round(self.settings.model_path.stat().st_size / 1e9, 2)
+        return ModelStatus(
+            state=self._state,
+            message=self._message,
+            model=self._model_id or (self.settings.model_path.name if self.settings.model_configured else None),
+            model_path=str(self.settings.model_path) if self.settings.model_path.is_file() else None,
+            model_size_gb=size_gb,
+            context=self.settings.llama_ctx,
+            load_ms=self._load_ms,
+            url=self.settings.llama_url,
+            managed=self._proc is not None,
+            configured=self.settings.model_configured,
+            extra={
+                "vision_projector": str(self.settings.mmproj_path) if self.settings.mmproj_path.is_file() else None,
+                "vision_enabled": False,
+                "license": "Apache-2.0 (weights) · MIT (llama.cpp)",
+                "setup_script": "scripts/setup-local-model.sh",
+                "vram_hint_gb": round((size_gb or 0) + 1.2, 1),
+            },
+        )
+
+    async def _http_ready(self, timeout: float = 2.0) -> tuple[bool, str | None]:
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.get(f"{self.settings.llama_url}/v1/models")
+                if response.status_code != 200:
+                    return False, None
+                data = response.json()
+                models = data.get("data") or []
+                model_id = models[0].get("id") if models else None
+                return True, model_id
+        except (httpx.HTTPError, ValueError, KeyError):
+            return False, None
+
+    async def probe(self) -> ModelStatus:
+        if self._state == "loading":
+            return self._base_status()
+        ready, model_id = await self._http_ready()
+        if ready:
+            self._state = "ready"
+            self._model_id = model_id or self._model_id
+            self._message = "Local model server is ready."
+            return self._base_status()
+        if not self.settings.model_configured:
+            self._state = "not_configured"
+            self._message = (
+                "No local model found. Run scripts/setup-local-model.sh, "
+                "or use the deterministic planner."
+            )
+        elif self._state not in ("error",):
+            self._state = "stopped"
+            self._message = "Local model installed but not loaded."
+        return self._base_status()
+
+    # ---------------------------------------------------------------- runtime
+    def _tail_log(self, lines: int = 12) -> str:
+        path = self.settings.log_path
+        if not path.is_file():
+            return ""
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return ""
+        return "\n".join(content[-lines:])
+
+    async def start(self, progress: ProgressCallback | None = None) -> ModelStatus:
+        async with self._start_lock:
+            ready, model_id = await self._http_ready()
+            if ready:
+                self._state = "ready"
+                self._model_id = model_id
+                self._external = True
+                self._message = "Using the llama.cpp server already running on this machine."
+                return self._base_status()
+
+            if not self.settings.model_configured:
+                self._state = "not_configured"
+                self._message = (
+                    "Model files are missing. Run scripts/setup-local-model.sh and restart the app."
+                )
+                raise ModelUnavailable(self._message)
+            if not self.settings.auto_start_model:
+                raise ModelUnavailable("Automatic model loading is disabled in settings.")
+
+            self._state = "loading"
+            started = time.perf_counter()
+            self._message = "Loading Qwen3-VL 8B into VRAM…"
+            if progress:
+                await progress(f"Loading {self.settings.model_path.name} into VRAM (one-time, about 15–40 s)…")
+
+            self.settings.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._log = open(self.settings.log_path, "a", encoding="utf-8", errors="replace")
+            self._log.write(f"\n--- Prompt2World starting llama-server {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+            self._log.flush()
+
+            command = [
+                str(self.settings.llama_server),
+                "-m",
+                str(self.settings.model_path),
+                "-c",
+                str(self.settings.llama_ctx),
+                "-ngl",
+                "99",
+                "--parallel",
+                "1",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.settings.llama_port),
+                "--jinja",
+            ]
+            creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+            try:
+                self._proc = subprocess.Popen(  # noqa: S603 - fixed binary and local paths
+                    command,
+                    cwd=str(self.settings.llama_server.parent),
+                    stdout=self._log,
+                    stderr=subprocess.STDOUT,
+                    creationflags=creationflags,
+                )
+            except OSError as exc:
+                self._state = "error"
+                self._message = f"Could not start llama-server: {exc}"
+                raise ModelUnavailable(self._message) from exc
+
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                await asyncio.sleep(0.75)
+                if self._proc.poll() is not None:
+                    tail = self._tail_log()
+                    self._state = "error"
+                    self._message = (
+                        "llama-server exited while loading. See .runtime/logs/llama-server.log."
+                        + (f" Last output: {tail[-300:]}" if tail else "")
+                    )
+                    raise ModelUnavailable(self._message)
+                ready, model_id = await self._http_ready(timeout=1.0)
+                if ready:
+                    self._model_id = model_id
+                    self._load_ms = int((time.perf_counter() - started) * 1000)
+                    self._state = "ready"
+                    self._external = False
+                    self._message = (
+                        f"Loaded in {self._load_ms / 1000:.1f} s with {self.settings.llama_ctx} token context."
+                    )
+                    if progress:
+                        await progress(f"Model ready in {self._load_ms / 1000:.1f} s.")
+                    return self._base_status()
+
+            self._state = "error"
+            self._message = "llama-server did not become ready within 180 s. Check the runtime log."
+            raise ModelUnavailable(self._message)
+
+    async def ensure_ready(self, progress: ProgressCallback | None = None) -> ModelStatus:
+        status = await self.probe()
+        if status.state == "ready":
+            return status
+        return await self.start(progress)
+
+    async def stop(self) -> ModelStatus:
+        if self._external:
+            self._message = (
+                "This llama.cpp server was started outside Prompt2World. "
+                "Stop it from its own terminal to free VRAM."
+            )
+            return self._base_status()
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                await asyncio.to_thread(self._proc.wait, 10)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+        self._proc = None
+        if self._log is not None:
+            self._log.close()
+            self._log = None
+        self._state = "stopped"
+        self._model_id = None
+        self._load_ms = None
+        self._message = "Model unloaded. VRAM is free."
+        return self._base_status()
+
+    async def shutdown(self) -> None:
+        await self.stop()
+
+    # ---------------------------------------------------------------- inference
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        seed: int = 0,
+        max_tokens: int = 1800,
+        temperature: float = 0.2,
+    ) -> dict[str, Any]:
+        ready, model_id = await self._http_ready()
+        if not ready:
+            raise ModelUnavailable("The local model server is not ready.")
+        self._model_id = model_id or self._model_id
+
+        payload: dict[str, Any] = {
+            "model": model_id or "local-model",
+            "messages": messages,
+            "temperature": temperature,
+            "top_p": 0.9,
+            "max_tokens": max_tokens,
+            "seed": seed,
+            "stream": False,
+            "response_format": {"type": "json_object"},
+            "cache_prompt": True,
+        }
+        timeout = httpx.Timeout(self.settings.llm_timeout_s, connect=5.0)
+        started = time.perf_counter()
+        try:
+            async with self._infer_lock:
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    response = await client.post(
+                        f"{self.settings.llama_url}/v1/chat/completions", json=payload
+                    )
+                    if response.status_code == 400:
+                        # Older builds may not accept response_format; the prompt still enforces JSON.
+                        payload.pop("response_format", None)
+                        response = await client.post(
+                            f"{self.settings.llama_url}/v1/chat/completions", json=payload
+                        )
+                    if response.status_code != 200:
+                        raise ModelError(
+                            f"Local model request failed with HTTP {response.status_code}: "
+                            f"{response.text[:300]}"
+                        )
+                    data = response.json()
+        except httpx.HTTPError as exc:
+            raise ModelError(
+                f"Could not reach the local model server at {self.settings.llama_url}: {exc}"
+            ) from exc
+
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        try:
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
+            finish_reason = choice.get("finish_reason")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ModelError("The local model returned an unexpected response shape.") from exc
+        if not isinstance(content, str) or not content.strip():
+            raise ModelError("The local model returned an empty response.")
+        usage = data.get("usage") or {}
+        completion_tokens = usage.get("completion_tokens")
+        return {
+            "text": content,
+            "model": data.get("model") or model_id,
+            "finish_reason": finish_reason,
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": completion_tokens,
+            "duration_ms": duration_ms,
+            "tokens_per_second": (
+                round(completion_tokens / (duration_ms / 1000), 1)
+                if completion_tokens and duration_ms > 0
+                else None
+            ),
+        }

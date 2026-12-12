@@ -1,0 +1,274 @@
+# Prompt2World Architecture
+
+**Version:** 0.2.0 (Milestones 0, 1 and 2)
+**Last updated:** 2026-12-11
+
+## 1. Context and constraints
+
+Prompt2World turns natural-language requests into editable 3D game environments. The first three milestones establish the application shell, the local AI prompt interpreter, and the project's own procedural terrain engine. The asset, material, image-input and engine-integration systems are later milestones.
+
+The long-term product direction includes images, video and other media. The current build produces a 3D terrain, blockout and terrain export. It does not generate images or video.
+
+Hard constraints:
+
+- Windows 11, RTX 4070 Laptop with 8 GB VRAM, 32 GB RAM.
+- All inference and generation run locally. No paid APIs, cloud inference or credits.
+- Quantized models and sequential model execution.
+- The model must never execute arbitrary code.
+- The application must remain useful without the model (deterministic fallback, clearly labelled).
+- Every generation must be reproducible from a seed.
+
+## 2. Subsystems
+
+The product vision defines five subsystems. Their current state:
+
+| Subsystem | Current implementation | Future |
+|---|---|---|
+| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history | Multi-turn memory, reference images, incremental edits (M6, M8) |
+| **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | LOD, streaming, collision meshes, engine adapters (M9) |
+| **C. 3D asset engine** | Parametric blockout massing for buildings, trees, streetlights, vehicles, signs and props | Detailed procedural meshes, independent GLB assets (M3), image-to-3D adapter (M4) |
+| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; object IDs | Scene graph, collision, selective regeneration, road splines as first-class data (M5) |
+| **E. Export and preview** | Three.js viewport, selection, hierarchy, project JSON export, terrain ZIP export | GLB export, PBR materials, Godot/Unreal/Unity adapters (M7, M9) |
+
+## 3. Runtime diagram
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Browser: React 18 + TypeScript + Vite + Three.js            │
+│  project rail · viewport · inspector · performance panel    │
+└───────────────┬───────────────────────────────┬─────────────┘
+                │ REST                          │ SSE
+                ▼                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│ FastAPI (127.0.0.1:8000)                                    │
+│  api.py ── GenerationService ── LocalModelManager           │
+│              │                       │                      │
+│              ├── schemas.py          └── llama-server       │
+│              ├── normalize.py            127.0.0.1:8080     │
+│              ├── validation.py             │                │
+│              ├── planner.py                ▼                │
+│              ├── engines/terrain.py    Qwen3-VL 8B Q4_K_M   │
+│              ├── engines/erosion.py                         │
+│              ├── engines/hydrology.py                       │
+│              ├── engines/blockout.py                        │
+│              ├── engines/terrain_export.py                  │
+│              └── store.py (SQLite)                          │
+└─────────────────────────────────────────────────────────────┘
+```
+
+The backend serves the built frontend from `frontend/dist` at `/`. In development, Vite runs on 5173 and proxies `/api` to 8000.
+
+## 4. Backend modules
+
+| Module | Responsibility |
+|---|---|
+| `app/main.py` | App factory, lifespan, sample seeding, static mount, CORS |
+| `app/api.py` | REST and SSE routes, request models, error mapping, terrain export |
+| `app/config.py` | Paths, ports, context size, timeouts, feature flags; all overridable by environment variables |
+| `app/store.py` | SQLite schema, project CRUD, generation history |
+| `app/schemas.py` | `EnvironmentBlueprint`, plan, validation and engine contracts |
+| `app/llm/client.py` | Managed `llama-server` lifecycle, health probe, inference, unload |
+| `app/llm/prompts.py` | System prompt, JSON schema description, example blueprint |
+| `app/orchestrator/signals.py` | Prompt signals, seed derivation, count parsing |
+| `app/orchestrator/normalize.py` | Tolerant normalization of model output |
+| `app/orchestrator/heuristic.py` | Deterministic fallback blueprint |
+| `app/orchestrator/validation.py` | Semantic checks and validation report |
+| `app/orchestrator/planner.py` | Registered operations, dependencies, execution status |
+| `app/engines/noise.py` | Perlin-style gradient noise, fBm, ridged multifractal, smoothing |
+| `app/engines/terrain.py` | M2 heightfield pipeline, presets, water bodies, analysis, masks, normals and stage timings |
+| `app/engines/erosion.py` | Hydraulic droplet erosion and thermal talus erosion with measured statistics |
+| `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river extraction |
+| `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
+| `app/engines/blockout.py` | Roads, buildings, props, vegetation, lighting, preview payload |
+| `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
+| `app/hardware.py` | VRAM, RAM, CPU and platform telemetry |
+| `app/sample.py` | Curated Neon Harbor sample |
+
+## 5. Generation data flow
+
+1. **Parse.** Validate prompt length; derive a deterministic seed from the prompt.
+2. **Model probe.** `LocalModelManager.probe()` checks `127.0.0.1:8080/v1/models`.
+3. **Load if needed.** Start `llama-server` with the pinned model, context 8192, `-ngl 99`, one parallel slot. Wait up to 180 s. Reuse an external server without killing it.
+4. **Inference.** Send the system prompt and user prompt with `response_format: json_object`, temperature 0.2, fixed seed, max 2000 tokens.
+5. **Extract and normalize.** Strip code fences, find the JSON object, repair enums, counts and prop names.
+6. **Validate.** `EnvironmentBlueprint.model_validate`. On failure, send the validation messages back once for a repair.
+7. **Semantic checks.** Object budget, road access, street props, placement, reproducibility, terrain output and generation scope.
+8. **Plan.** Build 11 registered tasks with dependencies. 9 are executable; 2 are reserved for M3 and M7.
+9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, roads, buildings, props, vegetation, lighting and assembly. Measure each stage.
+10. **Execute plan.** Attach measured durations; only implemented tasks become `done`.
+11. **Save.** Write blueprint, plan, preview, validation, engine and a history entry to SQLite.
+12. **Stream.** SSE events for every stage, then a final `result` event with the project.
+
+The terrain ZIP is generated on request from the saved preview. It is not part of the generation stream.
+
+The UI never invents progress. Stage timings come from the backend.
+
+## 6. Blueprint contract
+
+`EnvironmentBlueprint` is the only interface between the model and the engines.
+
+- `theme`: cyberpunk, coastal, natural, industrial, fantasy, modern, post_apocalyptic.
+- `terrain`: preset, size 100–2000 m, relief 4–450 m, water coverage 0–1, roughness 0–1, seed.
+- Terrain presets: mountains, hills, valley, canyon, plateau, island, mountainous island, coastal, lake and flat.
+- `buildings`: count 0–60, style, height range, footprint, district.
+- `roads`: network, width, main roads, sidewalks.
+- `props`: up to 10 entries from a fixed prop enum, count 0–120 each.
+- `vegetation`: species, count 0–400.
+- `water`: sea, river, lake.
+- `lighting`: time of day, weather, fog, neon.
+- `key_landmarks`, `assumptions`: display-only text.
+
+Unknown fields are ignored. Out-of-range values are clamped by the normalizer or rejected by Pydantic. The model cannot add new operation names, file paths or code.
+
+## 7. Registered operations
+
+| Operation | Subsystem | Status |
+|---|---|---|
+| `terrain.heightfield` | Terrain Engine | Implemented (M2) |
+| `terrain.hydrology` | Terrain Engine | Implemented (M2) |
+| `terrain.erosion` | Terrain Engine | Implemented (M2) |
+| `roads.network` | Assembly Engine | Implemented (preview) |
+| `assets.buildings` | Asset Engine | Implemented (massing) |
+| `props.scatter` | Assembly Engine | Implemented (preview) |
+| `vegetation.scatter` | Assembly Engine | Implemented (preview) |
+| `lighting.setup` | Export & Preview | Implemented |
+| `preview.assemble` | Export & Preview | Implemented |
+| `assets.detailed_mesh` | Asset Engine | Deferred (M3) |
+| `materials.pbr` | Asset Engine | Deferred (M7) |
+
+Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **9 implemented, 2 deferred**.
+
+## 8. Engines
+
+### Terrain engine (M2)
+
+- **Grid:** 129×129 by default; 33–257 configurable. 32,768 triangles at the default resolution.
+- **Shape:** deterministic gradient noise with domain warp, fBm and ridged multifractal. Ten presets: mountains, hills, valley, canyon, plateau, island, mountainous island, coastal, lake and flat.
+- **Erosion:** hydraulic droplets carry sediment downhill and deposit it; thermal talus moves material off steep slopes. Two thermal iterations. Statistics report moved material in approximate cubic metres, not a net volume.
+- **Hydrology:** priority-flood fills closed basins; D8 flow directions route water downhill; flow accumulation extracts up to three river polylines with downstream points, width, length and flow direction. Lake depressions and a sea level are derived from the requested coverage. A lake is a finite disc at its own level; the sea is a global plane.
+- **Analysis:** slope, elevation, curvature, vertex normals and five 8-bit masks: water, sand, grass, rock and snow. The Terrain tab and export metadata report slope mean, curvature mean and mean absolute curvature. Snow requires high absolute elevation and is disabled for warm presets; canyon and plateau presets reduce grass.
+- **Mesh:** the viewport builds a terrain mesh from the heightfield, uses the masks for vertex colors, and renders rivers and lake discs separately. River-only scenes do not show a sea plane.
+- **Placement contract:** `height_at(x, z)`, `slope(x, z)`, `is_land(x, z)` and water queries are unchanged, so blockout placement uses the M2 terrain directly.
+- **Export:** `GET /api/projects/{id}/terrain/export` creates a ZIP with `heightmap.png` (16-bit grayscale), `normal_map.png` (8-bit OpenGL-style tangent-space RGB), `masks/*.png` (8-bit grayscale), `terrain.obj` (vertices, UVs, vertex normals and triangles) and `metadata.json` (settings, water, erosion, hydrology, rivers and counts, including normal-map space).
+- **Performance:** pure Python on the test machine. A 129×129 build takes 1.16–1.32 s; a 193×193 build takes 2.59–2.77 s. Full stage timings are in `portfolio/benchmarks/m2-terrain.md`.
+
+The preview payload (`version: 2`) stores heights, masks as base64 u8 bytes, erosion and hydrology; water bodies and rivers are top-level preview data. Normals and curvature stay in the `Heightfield` for placement and display. The export regenerates normals and the normal map from the saved heights. Rebuilds use the saved blueprint and seed.
+
+### Blockout
+
+- Roads: grid, radial, organic, minimal or none; clipped to land.
+- Buildings: deterministic massing with window and neon materials; slope, water, road and spacing constraints; relaxed fallback when sites are scarce; steep sites are flagged and their bases extend to the lowest corner.
+- Props: streetlights follow roads; signs, vehicles, benches, planters, crates, antennas, dumpsters and vending machines.
+- Vegetation: species-aware trees avoiding water, roads and buildings.
+- Lighting: time-of-day and weather presets, fog, neon accents, rain flag.
+- Object budget: 320 preview objects; truncation is reported.
+
+Every object has a stable ID, label, category, position, size, rotation and color. The viewport uses these IDs for selection and focus.
+
+## 9. Model manager
+
+- Starts its own `llama-server` process with a fixed command line.
+- Writes the runtime log to `.runtime/logs/llama-server.log`.
+- Probes `/v1/models`; reuses an external server and marks it `managed: false`.
+- `stop()` terminates its own process and frees VRAM; it does not kill an external server.
+- Serializes inference with a lock; one request at a time.
+- Timeout: 240 s for inference, 180 s for load.
+- Reports model file size, context, load time, VRAM hint and license in the UI.
+
+## 10. API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Liveness |
+| GET | `/api/system` | App, hardware, model and capability status |
+| POST | `/api/system/model/load` | Load the local model |
+| POST | `/api/system/model/unload` | Unload the local model |
+| GET | `/api/projects` | Project summaries |
+| POST | `/api/projects` | Create a project |
+| GET | `/api/projects/{id}` | Full project document |
+| PATCH | `/api/projects/{id}` | Rename |
+| DELETE | `/api/projects/{id}` | Delete |
+| GET | `/api/projects/{id}/export` | Download project JSON |
+| GET | `/api/projects/{id}/terrain/export` | Download terrain ZIP (heightmap, normal map, masks, OBJ, metadata) |
+| POST | `/api/projects/{id}/blueprint` | Generate (non-streaming) |
+| POST | `/api/projects/{id}/blueprint/stream` | Generate with SSE stages |
+| POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
+
+Errors use clear HTTP codes: 400 for invalid prompts or missing terrain output, 404 for missing projects, 503 for model unavailability, 500 for unexpected runtime failures. The SSE stream sends an `error` event instead of a stack trace.
+
+## 11. Storage
+
+SQLite, one file at `backend/data/prompt2world.db` (override with `P2W_DATA_DIR`).
+
+```
+projects(
+  id TEXT PRIMARY KEY,
+  name TEXT,
+  prompt TEXT,
+  blueprint TEXT,      -- JSON
+  plan TEXT,           -- JSON
+  preview TEXT,        -- JSON, version 2 with terrain masks
+  validation TEXT,     -- JSON
+  engine TEXT,         -- JSON
+  history TEXT,        -- JSON array, max 20 entries
+  created_at TEXT,
+  updated_at TEXT
+)
+```
+
+The schema is created on startup. A missing `history` column is added with `ALTER TABLE` for older databases. WAL mode is enabled. Older M1 previews remain readable but do not have masks; rebuilding them upgrades the preview.
+
+## 12. Frontend
+
+- `App.tsx`: project state, SSE consumption, model actions, rebuild, error toast.
+- `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colors, water, rivers, lake discs, roads, objects, selection, camera and stats.
+- `Inspector.tsx`: Blueprint, Terrain, Plan, Model, Checks and History panels.
+- Terrain panel: biome canvas, mask thumbnails with percentages, erosion, slope/curvature and hydrology statistics, and the Export ZIP link.
+- `PerfPanel.tsx`: FPS, triangles, draw calls, build time, VRAM.
+- `PromptComposer.tsx`: prompt input and presets.
+- `styles.css`: studio layout and components.
+
+The viewport clears when a project has no preview, so an empty project never shows the previous scene. Hidden tabs report `—` FPS instead of a misleading paused-frame value. The viewport badge reads **TERRAIN v2 · BLOCKOUT**.
+
+## 13. Determinism and reproducibility
+
+- The seed is derived from the prompt (or supplied by the blueprint) and stored.
+- The same blueprint and seed produce the same terrain heights, masks, normals, rivers, water level and object JSON across runs; tests compare them.
+- The hydraulic erosion random generator is seeded from the terrain seed.
+- Rebuilds use the saved blueprint and do not append a history entry.
+- Model sampling uses a fixed seed, but model output can still vary across runtime versions. The blueprint is the reproducibility boundary.
+
+## 14. Security and robustness
+
+- The model emits data, never code. Only the fixed operation registry can run.
+- All paths are local and configurable; no user-supplied file paths reach the model.
+- The server binds to `127.0.0.1`; CORS allows localhost origins only.
+- The model process is started with a fixed binary and arguments; no shell interpolation.
+- Project JSON is parsed defensively; malformed JSON is treated as missing data, and the blueprint is re-validated on rebuild.
+- Terrain export rejects a project without a complete M2 terrain grid and returns HTTP 400 with a rebuild hint.
+- The UI never claims AI when the fallback ran.
+
+## 15. Decisions and trade-offs
+
+| Decision | Reason |
+|---|---|
+| `llama.cpp` instead of PyTorch for inference | Fits 8 GB VRAM with Q4_K_M, fast startup, no Python CUDA stack, MIT license |
+| Qwen3-VL 8B instead of a larger model | Fits the hardware; Apache-2.0 weights; vision capability for M6 |
+| Blueprint + registered planner instead of model-generated code | Safety, determinism, testability |
+| Pure-Python terrain and erosion at 129×129 | No NumPy/Rust dependency yet; measured 1.16–1.32 s is acceptable for preview and keeps the build simple |
+| Terrain engine before detailed assets | Terrain drives placement, water, roads and masks; it is the base contract for every later asset |
+| Lake as a disc and sea as a plane | Keeps the preview readable; full water simulation is not required for M2 |
+| SQLite instead of a server database | Local-first, zero installation, inspectable |
+| SSE instead of WebSockets | One-way progress, simpler recovery, works through the Vite proxy |
+| History as a record, not a chat | M1 needs traceability; multi-turn editing is M8 |
+
+## 16. Interfaces for future milestones
+
+- **M3 (next):** replace blockout massing with independent procedural meshes; keep object IDs and transforms. The deferred `assets.detailed_mesh` task becomes executable.
+- **M4:** add an image-to-3D adapter behind a model-manager slot; one large inference at a time.
+- **M5:** add scene graph, collision and selective regeneration; keep the blueprint contract.
+- **M6:** enable the installed vision projector; add image upload and observation/inference separation.
+- **M7:** add PBR materials, UV validation, LODs and an asset-quality report. The deferred `materials.pbr` task becomes executable.
+- **M8:** add persistent scene memory, undo/redo and incremental edits; history becomes conversational.
+- **M9:** add GLB export, terrain LOD/collision and engine adapters.
+- **M10:** package the runtime, add a hardware check and a public demo gallery. Images, video and other media are future work after the 3D pipeline; no delivery date is promised.

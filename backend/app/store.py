@@ -1,0 +1,180 @@
+"""SQLite project store.
+
+One file, no server to install. Project documents are stored as JSON so the
+format stays inspectable and portable.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL DEFAULT '',
+    blueprint TEXT,
+    plan TEXT,
+    preview TEXT,
+    validation TEXT,
+    engine TEXT,
+    history TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _loads(raw: str | None) -> Any:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+
+
+class Store:
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _connect(self) -> sqlite3.Connection:
+        con = sqlite3.connect(self.db_path, timeout=20)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA journal_mode=WAL")
+        return con
+
+    def init(self) -> None:
+        with self._connect() as con:
+            con.executescript(SCHEMA)
+            columns = {row[1] for row in con.execute("PRAGMA table_info(projects)")}
+            if "history" not in columns:
+                con.execute("ALTER TABLE projects ADD COLUMN history TEXT")
+
+    def count(self) -> int:
+        with self._connect() as con:
+            return int(con.execute("SELECT COUNT(*) FROM projects").fetchone()[0])
+
+    def _row_to_project(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "prompt": row["prompt"],
+            "blueprint": _loads(row["blueprint"]),
+            "plan": _loads(row["plan"]),
+            "preview": _loads(row["preview"]),
+            "validation": _loads(row["validation"]),
+            "engine": _loads(row["engine"]),
+            "history": _loads(row["history"]) or [],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        with self._connect() as con:
+            rows = con.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
+        items = []
+        for row in rows:
+            preview = _loads(row["preview"]) or {}
+            engine = _loads(row["engine"]) or {}
+            items.append(
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "prompt": row["prompt"],
+                    "updated_at": row["updated_at"],
+                    "object_count": (preview.get("stats") or {}).get("object_count", 0),
+                    "engine": engine.get("kind"),
+                    "has_preview": bool(preview),
+                }
+            )
+        return items
+
+    def get(self, project_id: str) -> dict[str, Any] | None:
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        return self._row_to_project(row) if row else None
+
+    def create(self, name: str | None = None, prompt: str = "") -> dict[str, Any]:
+        project_id = "p_" + uuid.uuid4().hex[:10]
+        stamp = _now()
+        name = (name or "Untitled Environment").strip()[:60] or "Untitled Environment"
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO projects (id, name, prompt, created_at, updated_at) VALUES (?,?,?,?,?)",
+                (project_id, name, prompt, stamp, stamp),
+            )
+        project = self.get(project_id)
+        assert project is not None
+        return project
+
+    def save_generation(
+        self,
+        project_id: str,
+        *,
+        name: str,
+        prompt: str,
+        blueprint: dict[str, Any],
+        plan: dict[str, Any],
+        preview: dict[str, Any],
+        validation: dict[str, Any],
+        engine: dict[str, Any],
+        record_history: bool = True,
+    ) -> dict[str, Any]:
+        with self._connect() as con:
+            row = con.execute("SELECT history FROM projects WHERE id=?", (project_id,)).fetchone()
+            history = (_loads(row["history"]) if row else None) or []
+            if record_history:
+                history.append(
+                    {
+                        "prompt": prompt,
+                        "name": name,
+                        "engine": engine.get("kind", "unknown"),
+                        "ai": bool(engine.get("ai")),
+                        "at": _now(),
+                        "objects": int((preview.get("stats") or {}).get("object_count", 0)),
+                    }
+                )
+                history = history[-20:]
+            con.execute(
+                """UPDATE projects SET name=?, prompt=?, blueprint=?, plan=?, preview=?,
+                   validation=?, engine=?, history=?, updated_at=? WHERE id=?""",
+                (
+                    name,
+                    prompt,
+                    json.dumps(blueprint),
+                    json.dumps(plan),
+                    json.dumps(preview),
+                    json.dumps(validation),
+                    json.dumps(engine),
+                    json.dumps(history),
+                    _now(),
+                    project_id,
+                ),
+            )
+        project = self.get(project_id)
+        assert project is not None
+        return project
+
+    def rename(self, project_id: str, name: str) -> dict[str, Any] | None:
+        with self._connect() as con:
+            con.execute(
+                "UPDATE projects SET name=?, updated_at=? WHERE id=?",
+                (name.strip()[:60] or "Untitled Environment", _now(), project_id),
+            )
+        return self.get(project_id)
+
+    def delete(self, project_id: str) -> bool:
+        with self._connect() as con:
+            cursor = con.execute("DELETE FROM projects WHERE id=?", (project_id,))
+        return cursor.rowcount > 0

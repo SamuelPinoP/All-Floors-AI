@@ -1,0 +1,260 @@
+{
+  "machine": "Windows 11 \u00b7 RTX 4070 Laptop 8 GB \u00b7 32 GB RAM",
+  "engine": "p2w-terrain-v2",
+  "python": "3.14.0",
+  "generated_at": "2026-12-11T15:57:57",
+  "rows": [
+    {
+      "case": "Alpine Range",
+      "preset": "mountains",
+      "resolution": 97,
+      "triangles": 18432,
+      "total_ms": 716,
+      "stages_ms": {
+        "terrain": 375,
+        "erosion": 286,
+        "hydrology": 20,
+        "analysis": 30,
+        "total": 716
+      },
+      "rivers": 3,
+      "water": "river",
+      "erosion": {
+        "hydraulic_droplets": 5174,
+        "hydraulic_steps": 124073,
+        "hydraulic_moved_m3": 19337006.7,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 1132305.0,
+        "duration_ms": 286
+      },
+      "hydrology": {
+        "max_flow": 3939.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Alpine Range",
+      "preset": "mountains",
+      "resolution": 129,
+      "triangles": 32768,
+      "total_ms": 1187,
+      "stages_ms": {
+        "terrain": 626,
+        "erosion": 463,
+        "hydrology": 38,
+        "analysis": 54,
+        "total": 1186
+      },
+      "rivers": 3,
+      "water": "river",
+      "erosion": {
+        "hydraulic_droplets": 9152,
+        "hydraulic_steps": 227545,
+        "hydraulic_moved_m3": 16924018.9,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 773164.6,
+        "duration_ms": 463
+      },
+      "hydrology": {
+        "max_flow": 6860.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Alpine Range",
+      "preset": "mountains",
+      "resolution": 193,
+      "triangles": 73728,
+      "total_ms": 2586,
+      "stages_ms": {
+        "terrain": 1399,
+        "erosion": 957,
+        "hydrology": 93,
+        "analysis": 123,
+        "total": 2583
+      },
+      "rivers": 3,
+      "water": "river",
+      "erosion": {
+        "hydraulic_droplets": 18000,
+        "hydraulic_steps": 463924,
+        "hydraulic_moved_m3": 12079354.1,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 406049.7,
+        "duration_ms": 957
+      },
+      "hydrology": {
+        "max_flow": 15425.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Desert Canyon",
+      "preset": "canyon",
+      "resolution": 97,
+      "triangles": 18432,
+      "total_ms": 707,
+      "stages_ms": {
+        "terrain": 412,
+        "erosion": 235,
+        "hydrology": 23,
+        "analysis": 30,
+        "total": 705
+      },
+      "rivers": 3,
+      "water": "river",
+      "erosion": {
+        "hydraulic_droplets": 5174,
+        "hydraulic_steps": 118766,
+        "hydraulic_moved_m3": 11794554.0,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 1766466.2,
+        "duration_ms": 235
+      },
+      "hydrology": {
+        "max_flow": 4082.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Desert Canyon",
+      "preset": "canyon",
+      "resolution": 129,
+      "triangles": 32768,
+      "total_ms": 1315,
+      "stages_ms": {
+        "terrain": 738,
+        "erosion": 464,
+        "hydrology": 41,
+        "analysis": 65,
+        "total": 1313
+      },
+      "rivers": 3,
+      "water": "river",
+      "erosion": {
+        "hydraulic_droplets": 9152,
+        "hydraulic_steps": 220690,
+        "hydraulic_moved_m3": 9205164.2,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 1382427.9,
+        "duration_ms": 464
+      },
+      "hydrology": {
+        "max_flow": 4652.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Desert Canyon",
+      "preset": "canyon",
+      "resolution": 193,
+      "triangles": 73728,
+      "total_ms": 2771,
+      "stages_ms": {
+        "terrain": 1614,
+        "erosion": 946,
+        "hydrology": 78,
+        "analysis": 118,
+        "total": 2768
+      },
+      "rivers": 3,
+      "water": "river",
+      "erosion": {
+        "hydraulic_droplets": 18000,
+        "hydraulic_steps": 457818,
+        "hydraulic_moved_m3": 5664901.5,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 916442.9,
+        "duration_ms": 946
+      },
+      "hydrology": {
+        "max_flow": 12276.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Lake Island",
+      "preset": "island",
+      "resolution": 97,
+      "triangles": 18432,
+      "total_ms": 657,
+      "stages_ms": {
+        "terrain": 393,
+        "erosion": 204,
+        "hydrology": 20,
+        "analysis": 31,
+        "total": 655
+      },
+      "rivers": 3,
+      "water": "sea_and_lake",
+      "erosion": {
+        "hydraulic_droplets": 5174,
+        "hydraulic_steps": 101829,
+        "hydraulic_moved_m3": 5084583.5,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 2200771.7,
+        "duration_ms": 204
+      },
+      "hydrology": {
+        "max_flow": 1501.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Lake Island",
+      "preset": "island",
+      "resolution": 129,
+      "triangles": 32768,
+      "total_ms": 1164,
+      "stages_ms": {
+        "terrain": 657,
+        "erosion": 408,
+        "hydrology": 34,
+        "analysis": 52,
+        "total": 1162
+      },
+      "rivers": 3,
+      "water": "sea_and_lake",
+      "erosion": {
+        "hydraulic_droplets": 9152,
+        "hydraulic_steps": 201422,
+        "hydraulic_moved_m3": 4467125.7,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 1500196.4,
+        "duration_ms": 408
+      },
+      "hydrology": {
+        "max_flow": 2784.0,
+        "river_count": 3
+      }
+    },
+    {
+      "case": "Lake Island",
+      "preset": "island",
+      "resolution": 193,
+      "triangles": 73728,
+      "total_ms": 2664,
+      "stages_ms": {
+        "terrain": 1411,
+        "erosion": 1008,
+        "hydrology": 90,
+        "analysis": 126,
+        "total": 2660
+      },
+      "rivers": 3,
+      "water": "sea_and_lake",
+      "erosion": {
+        "hydraulic_droplets": 18000,
+        "hydraulic_steps": 403230,
+        "hydraulic_moved_m3": 3061750.8,
+        "thermal_iterations": 2,
+        "thermal_moved_m3": 818462.5,
+        "duration_ms": 1008
+      },
+      "hydrology": {
+        "max_flow": 7352.0,
+        "river_count": 3
+      }
+    }
+  ]
+}

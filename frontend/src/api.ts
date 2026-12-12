@@ -1,0 +1,86 @@
+import type { Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const body = await response.json();
+    if (typeof body.detail === "string") return body.detail;
+    if (Array.isArray(body.detail)) return body.detail.map((d: { msg?: string }) => d.msg).join("; ");
+  } catch {
+    /* ignore */
+  }
+  return `Request failed (HTTP ${response.status}).`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (!response.ok) throw new Error(await errorMessage(response));
+  return (await response.json()) as T;
+}
+
+export const api = {
+  system: () => request<SystemInfo>("/api/system"),
+  projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),
+  project: (id: string) => request<Project>(`/api/projects/${id}`),
+  createProject: (name?: string) =>
+    request<Project>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify({ name: name ?? null }),
+    }),
+  deleteProject: (id: string) =>
+    request<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
+  rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
+  loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
+  unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
+};
+
+/** Stream generation progress over POST + server-sent events. */
+export async function generateStream(
+  projectId: string,
+  prompt: string,
+  onEvent: (event: StreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(`/api/projects/${projectId}/blueprint/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({ prompt }),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw new Error(await errorMessage(response));
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const flush = (chunk: string) => {
+    const data = chunk
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
+    if (!data) return;
+    try {
+      onEvent(JSON.parse(data) as StreamEvent);
+    } catch {
+      /* malformed event: ignore keep-alive comments */
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+    let index = buffer.indexOf("\n\n");
+    while (index >= 0) {
+      flush(buffer.slice(0, index));
+      buffer = buffer.slice(index + 2);
+      index = buffer.indexOf("\n\n");
+    }
+  }
+  if (buffer.trim()) flush(buffer);
+}

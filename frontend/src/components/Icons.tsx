@@ -1,0 +1,194 @@
+import type { ReactNode, SVGProps } from "react";
+
+type IconProps = SVGProps<SVGSVGElement> & { size?: number };
+
+function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...rest}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const Sparkles = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8L12 3z" />
+    <path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" />
+    <path d="M5 16l.5 1.4L7 18l-1.5.6L5 20l-.5-1.4L3 18l1.5-.6L5 16z" />
+  </Svg>
+);
+
+export const Plus = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Svg>
+);
+
+export const Trash = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  </Svg>
+);
+
+export const Cube = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 2.8l8.5 4.9v9.4L12 22l-8.5-4.9V7.7L12 2.8z" />
+    <path d="M3.5 7.7L12 12.6l8.5-4.9M12 12.6V22" />
+  </Svg>
+);
+
+export const Layers = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3l9 5-9 5-9-5 9-5z" />
+    <path d="M3 12l9 5 9-5M3 16l9 5 9-5" />
+  </Svg>
+);
+
+export const Cpu = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="7" y="7" width="10" height="10" rx="2" />
+    <path d="M10 3v2M14 3v2M10 19v2M14 19v2M3 10h2M3 14h2M19 10h2M19 14h2" />
+    <rect x="10.5" y="10.5" width="3" height="3" rx="0.5" />
+  </Svg>
+);
+
+export const Check = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 12.5l5 5L20 6.5" />
+  </Svg>
+);
+
+export const Alert = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3L2.8 20h18.4L12 3z" />
+    <path d="M12 9v5M12 17.2v.2" />
+  </Svg>
+);
+
+export const Info = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 7.5v.2" />
+  </Svg>
+);
+
+export const X = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Svg>
+);
+
+export const ChevronDown = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 9l6 6 6-6" />
+  </Svg>
+);
+
+export const ChevronRight = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 6l6 6-6 6" />
+  </Svg>
+);
+
+export const Play = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 5.5l11 6.5-11 6.5v-13z" />
+  </Svg>
+);
+
+export const Refresh = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M20 11a8 8 0 10-2.4 6.3M20 5v6h-6" />
+  </Svg>
+);
+
+export const Copy = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M15 5H6a2 2 0 00-2 2v9" />
+  </Svg>
+);
+
+export const Download = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />
+  </Svg>
+);
+
+export const Orbit = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M4 12c0-4.4 3.6-8 8-8 3.7 0 6.9 2.5 7.8 5.9M20 12c0 4.4-3.6 8-8 8-3.7 0-6.9-2.5-7.8-5.9" />
+  </Svg>
+);
+
+export const TopView = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="2" />
+    <path d="M3.5 9h17M9 3.5v17" />
+  </Svg>
+);
+
+export const Wireframe = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 2.8l8.5 4.9v9.4L12 22l-8.5-4.9V7.7L12 2.8z" />
+    <path d="M3.5 7.7L12 12.6l8.5-4.9M12 12.6V22M3.5 17.1L12 12.6l8.5 4.5" />
+  </Svg>
+);
+
+export const Reset = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </Svg>
+);
+
+export const Server = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="6" rx="2" />
+    <rect x="3" y="14" width="18" height="6" rx="2" />
+    <path d="M7 7h.2M7 17h.2M12 7h5M12 17h5" />
+  </Svg>
+);
+
+export const Folder = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+  </Svg>
+);
+
+export const Focus = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9V5a1 1 0 011-1h4M20 9V5a1 1 0 00-1-1h-4M4 15v4a1 1 0 001 1h4M20 15v4a1 1 0 01-1 1h-4" />
+    <circle cx="12" cy="12" r="2.6" />
+  </Svg>
+);
+
+export const ArrowRight = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 12h15M13 6l6 6-6 6" />
+  </Svg>
+);
+
+export const Clock = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3.5 2" />
+  </Svg>
+);
+
+export const Code = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 4l-3 16" />
+  </Svg>
+);

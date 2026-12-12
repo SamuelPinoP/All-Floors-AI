@@ -1,0 +1,451 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, generateStream } from "./api";
+import { PRESETS } from "./lib/presets";
+import { number } from "./lib/format";
+import type {
+  Project,
+  ProjectSummary,
+  StageEvent,
+  StageRow,
+  SystemInfo,
+} from "./types";
+import type { ViewportStats } from "./viewport/SceneView";
+import { TopBar } from "./components/TopBar";
+import { ProjectRail } from "./components/ProjectRail";
+import { Viewport, type ViewportHandle } from "./components/Viewport";
+import { PromptComposer } from "./components/PromptComposer";
+import { Inspector, type InspectorTab } from "./components/Inspector";
+import { StatusBar } from "./components/StatusBar";
+import { Alert, X } from "./components/Icons";
+
+const STAGE_DEFS: Array<{ key: string; label: string }> = [
+  { key: "parse", label: "Parse request" },
+  { key: "model", label: "Local model" },
+  { key: "inference", label: "AI blueprint" },
+  { key: "validate", label: "Schema validation" },
+  { key: "validation", label: "Semantic checks" },
+  { key: "planning", label: "Task planning" },
+  { key: "build", label: "Terrain + blockout" },
+  { key: "save", label: "Save project" },
+];
+
+function initialStages(): StageRow[] {
+  return STAGE_DEFS.map((stage) => ({ ...stage, status: "idle" }));
+}
+
+function mergeStage(rows: StageRow[], event: StageEvent): StageRow[] {
+  return rows.map((row) =>
+    row.key === event.stage
+      ? {
+          ...row,
+          status: event.status,
+          message: event.message,
+          duration_ms: event.duration_ms ?? row.duration_ms,
+        }
+      : row,
+  );
+}
+
+const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 };
+
+export default function App() {
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [project, setProject] = useState<Project | null>(null);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [tab, setTab] = useState<InspectorTab>("blueprint");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [modelBusy, setModelBusy] = useState(false);
+  const [booting, setBooting] = useState(true);
+  const [connected, setConnected] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [stages, setStages] = useState<StageRow[]>(initialStages);
+  const [headline, setHeadline] = useState("Reading the request…");
+  const [lastMessage, setLastMessage] = useState("Ready. All generation runs on this machine.");
+  const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
+  const viewportRef = useRef<ViewportHandle>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const selectedObject = useMemo(
+    () => project?.preview?.objects.find((object) => object.id === selection) ?? null,
+    [project, selection],
+  );
+
+  const refreshProjects = async (): Promise<ProjectSummary[]> => {
+    const list = await api.projects();
+    setProjects(list.projects);
+    return list.projects;
+  };
+
+  const openProject = async (id: string) => {
+    try {
+      const loaded = await api.project(id);
+      setProject(loaded);
+      setSelection(null);
+      setPrompt(loaded.prompt ?? "");
+      setTab("blueprint");
+      setLastMessage(`Opened ${loaded.name}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not open the project.");
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [sys, list] = await Promise.all([api.system(), api.projects()]);
+        if (!active) return;
+        setSystem(sys);
+        setProjects(list.projects);
+        setConnected(true);
+        if (list.projects[0]) {
+          const first = await api.project(list.projects[0].id);
+          if (!active) return;
+          setProject(first);
+          setPrompt(first.prompt ?? "");
+        }
+      } catch (cause) {
+        if (!active) return;
+        setConnected(false);
+        setError(
+          cause instanceof Error
+            ? `Cannot reach the local backend: ${cause.message}`
+            : "Cannot reach the local backend.",
+        );
+      } finally {
+        if (active) setBooting(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await api.system();
+        if (active) {
+          setSystem(next);
+          setConnected(true);
+        }
+      } catch {
+        if (active) setConnected(false);
+      }
+    }, 7000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = project ? `${project.name} · Prompt2World` : "Prompt2World";
+  }, [project]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setError(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  async function createProject() {
+    try {
+      const created = await api.createProject();
+      setProject(created);
+      setSelection(null);
+      setPrompt("");
+      setTab("blueprint");
+      setStages(initialStages());
+      setLastMessage("New project created.");
+      await refreshProjects();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create a project.");
+    }
+  }
+
+  async function deleteProject(id: string) {
+    const target = projects.find((item) => item.id === id);
+    if (!target) return;
+    if (!window.confirm(`Delete "${target.name}"? This removes its saved blueprint and preview.`)) return;
+    try {
+      await api.deleteProject(id);
+      const remaining = await refreshProjects();
+      if (project?.id === id) {
+        setSelection(null);
+        if (remaining[0]) await openProject(remaining[0].id);
+        else {
+          setProject(null);
+          setPrompt("");
+        }
+      }
+      setLastMessage(`Deleted ${target.name}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the project.");
+    }
+  }
+
+  async function runGeneration(active: Project, text: string) {
+    setBusy(true);
+    setError(null);
+    setStages(initialStages());
+    setHeadline("Reading the request…");
+    setLastMessage("Starting generation…");
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const outcome: { project: Project | null; failed: boolean } = { project: null, failed: false };
+
+    try {
+      await generateStream(
+        active.id,
+        text,
+        (event) => {
+          if (event.event === "stage") {
+            setStages((current) => mergeStage(current, event));
+            if (event.status === "running") {
+              setHeadline(event.message);
+              setLastMessage(event.message);
+            } else {
+              setLastMessage(event.message);
+            }
+          } else if (event.event === "result") {
+            outcome.project = event.project;
+            setProject(event.project);
+            setSelection(null);
+            setPrompt(event.project.prompt);
+            setHeadline("Scene ready.");
+            setLastMessage(
+              `Generated ${number(event.project.preview?.stats.object_count ?? 0)} objects in ${number(
+                event.project.preview?.total_ms ?? 0,
+              )} ms.`,
+            );
+          } else {
+            outcome.failed = true;
+            setError(event.message);
+          }
+        },
+        controller.signal,
+      );
+      if (outcome.project) {
+        await refreshProjects();
+        setTab("blueprint");
+      } else if (!controller.signal.aborted && !outcome.failed) {
+        throw new Error("The stream ended before a scene was produced.");
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(cause instanceof Error ? cause.message : "Generation failed.");
+      }
+    } finally {
+      setBusy(false);
+      abortRef.current = null;
+      api.system().then(setSystem).catch(() => undefined);
+    }
+  }
+
+  async function handleGenerate() {
+    if (busy) return;
+    const text = prompt.trim();
+    if (text.length < 8) {
+      setError("Describe the environment in at least a few words.");
+      return;
+    }
+    let active = project;
+    if (!active) {
+      try {
+        active = await api.createProject();
+        setProject(active);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not create a project.");
+        return;
+      }
+    }
+    await runGeneration(active, text);
+  }
+
+  async function handleRebuild() {
+    if (!project || busy) return;
+    setBusy(true);
+    setError(null);
+    setLastMessage("Rebuilding blockout from the saved blueprint…");
+    try {
+      const rebuilt = await api.rebuild(project.id);
+      setProject(rebuilt);
+      await refreshProjects();
+      setLastMessage(
+        `Rebuilt ${number(rebuilt.preview?.stats.object_count ?? 0)} objects in ${number(
+          rebuilt.preview?.total_ms ?? 0,
+        )} ms.`,
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Rebuild failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLoadModel() {
+    setModelBusy(true);
+    setError(null);
+    setLastMessage("Loading the local model into VRAM…");
+    try {
+      await api.loadModel();
+      const next = await api.system();
+      setSystem(next);
+      setLastMessage(
+        next.model.load_ms
+          ? `Model ready in ${(next.model.load_ms / 1000).toFixed(1)} s.`
+          : "Model ready.",
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load the model.");
+      api.system().then(setSystem).catch(() => undefined);
+    } finally {
+      setModelBusy(false);
+    }
+  }
+
+  async function handleUnloadModel() {
+    setModelBusy(true);
+    try {
+      await api.unloadModel();
+      const next = await api.system();
+      setSystem(next);
+      setLastMessage("Model unloaded. VRAM is free.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not unload the model.");
+    } finally {
+      setModelBusy(false);
+    }
+  }
+
+  function usePrompt(text: string) {
+    setPrompt(text);
+    setError(null);
+  }
+
+  function selectObjectFromTree(id: string) {
+    setSelection(id);
+    viewportRef.current?.focus(id);
+  }
+
+  const aiAvailable = Boolean(system?.capabilities.local_llm);
+
+  if (booting) {
+    return (
+      <div className="boot-screen">
+        <div className="boot-mark">
+          <svg viewBox="0 0 32 32" width="42" height="42" aria-hidden="true">
+            <path d="M16 4.5 27 10.6v10.8L16 27.5 5 21.4V10.6L16 4.5z" fill="none" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M16 10.5v11M10.5 13.4l11 5.2" stroke="currentColor" strokeWidth="1.3" opacity="0.6" />
+          </svg>
+        </div>
+        <div className="boot-name">Prompt2World</div>
+        <div className="boot-sub">Starting the local environment studio…</div>
+        <div className="boot-loader">
+          <span />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <TopBar system={system} project={project} onOpenModel={() => setTab("model")} />
+
+      <main className="workspace">
+        <ProjectRail
+          projects={projects}
+          currentId={project?.id ?? null}
+          objects={project?.preview?.objects ?? []}
+          selectedId={selection}
+          busy={busy}
+          presets={PRESETS}
+          onSelectProject={openProject}
+          onCreateProject={createProject}
+          onDeleteProject={deleteProject}
+          onSelectObject={selectObjectFromTree}
+          onUsePrompt={usePrompt}
+        />
+
+        <section className="stage-column">
+          <Viewport
+            ref={viewportRef}
+            preview={project?.preview ?? null}
+            selectedId={selection}
+            busy={busy}
+            stages={stages}
+            headline={headline}
+            stats={stats}
+            system={system}
+            projectName={project?.name ?? "New project"}
+            presets={PRESETS}
+            onSelect={setSelection}
+            onStats={setStats}
+            onUsePrompt={usePrompt}
+          />
+          <div className="composer-dock">
+            <PromptComposer
+              value={prompt}
+              busy={busy}
+              aiAvailable={aiAvailable}
+              modelState={system?.model.state ?? "stopped"}
+              presets={PRESETS}
+              onChange={setPrompt}
+              onSubmit={handleGenerate}
+              onUsePrompt={usePrompt}
+            />
+          </div>
+        </section>
+
+        <Inspector
+          project={project}
+          system={system}
+          tab={tab}
+          onTab={setTab}
+          selectedObject={selectedObject}
+          onFocusSelected={() => selection && viewportRef.current?.focus(selection)}
+          onRebuild={handleRebuild}
+          onLoadModel={handleLoadModel}
+          onUnloadModel={handleUnloadModel}
+          busy={busy}
+          modelBusy={modelBusy}
+        />
+      </main>
+
+      <StatusBar
+        system={system}
+        connected={connected}
+        message={lastMessage}
+        busy={busy}
+      />
+
+      {error && (
+        <div className="toast-error" role="alert">
+          <span className="toast-icon">
+            <Alert size={15} />
+          </span>
+          <div className="toast-copy">
+            <div className="toast-title">Action needed</div>
+            <div className="toast-message">{error}</div>
+          </div>
+          <button className="icon-btn" onClick={() => setError(null)} aria-label="Dismiss error">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

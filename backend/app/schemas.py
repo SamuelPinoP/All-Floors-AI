@@ -1,0 +1,176 @@
+"""Validated scene specification (the contract between AI and engines).
+
+The language model never calls code. It emits this structure, the backend
+validates it, and only registered operations can act on it.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+Theme = Literal[
+    "cyberpunk", "coastal", "natural", "industrial", "fantasy", "modern", "post_apocalyptic"
+]
+TerrainPreset = Literal[
+    "island",
+    "mountainous_island",
+    "coastal",
+    "mountains",
+    "hills",
+    "valley",
+    "canyon",
+    "plateau",
+    "lake",
+    "flat",
+]
+BuildingStyle = Literal[
+    "futuristic", "cyberpunk", "industrial", "modular", "residential", "brutalist"
+]
+RoadNetwork = Literal["grid", "radial", "organic", "minimal", "none"]
+PropKind = Literal[
+    "streetlight",
+    "vending_machine",
+    "neon_sign",
+    "billboard",
+    "bench",
+    "vehicle",
+    "planter",
+    "crate",
+    "antenna",
+    "dumpster",
+]
+VegetationSpecies = Literal["pine", "broadleaf", "palm", "mixed", "dead"]
+TimeOfDay = Literal["dawn", "day", "dusk", "night"]
+Weather = Literal["clear", "overcast", "foggy", "rain"]
+District = Literal["core", "waterfront", "spread"]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+class TerrainSpec(StrictModel):
+    preset: TerrainPreset = "hills"
+    size_m: float = Field(default=800, ge=100, le=2000)
+    relief_m: float = Field(default=120, ge=4, le=450)
+    water_coverage: float = Field(default=0.35, ge=0, le=1)
+    roughness: float = Field(default=0.55, ge=0, le=1)
+    seed: int = Field(default=20261, ge=0, le=2_147_483_647)
+
+
+class BuildingSpec(StrictModel):
+    count: int = Field(default=12, ge=0, le=60)
+    style: BuildingStyle = "futuristic"
+    min_height_m: float = Field(default=18, ge=4, le=200)
+    max_height_m: float = Field(default=90, ge=4, le=260)
+    footprint_m: float = Field(default=18, ge=6, le=60)
+    district: District = "core"
+
+    @model_validator(mode="after")
+    def _order_heights(self) -> "BuildingSpec":
+        if self.max_height_m < self.min_height_m:
+            self.max_height_m = self.min_height_m
+        return self
+
+
+class RoadSpec(StrictModel):
+    network: RoadNetwork = "grid"
+    width_m: float = Field(default=12, ge=4, le=30)
+    main_roads: int = Field(default=4, ge=0, le=8)
+    sidewalks: bool = True
+
+
+class PropSpec(StrictModel):
+    kind: PropKind
+    count: int = Field(default=6, ge=0, le=120)
+
+
+class VegetationSpec(StrictModel):
+    species: VegetationSpecies = "mixed"
+    count: int = Field(default=120, ge=0, le=400)
+
+
+class WaterSpec(StrictModel):
+    sea: bool = False
+    river: bool = False
+    lake: bool = False
+
+
+class LightingSpec(StrictModel):
+    time_of_day: TimeOfDay = "day"
+    weather: Weather = "clear"
+    fog: float = Field(default=0.25, ge=0, le=1)
+    neon: bool = False
+
+
+class EnvironmentBlueprint(StrictModel):
+    name: str = Field(default="Untitled Environment", min_length=1, max_length=60)
+    summary: str = Field(default="", max_length=400)
+    theme: Theme = "natural"
+    terrain: TerrainSpec = Field(default_factory=TerrainSpec)
+    buildings: BuildingSpec = Field(default_factory=BuildingSpec)
+    roads: RoadSpec = Field(default_factory=RoadSpec)
+    props: list[PropSpec] = Field(default_factory=list, max_length=10)
+    vegetation: VegetationSpec = Field(default_factory=VegetationSpec)
+    water: WaterSpec = Field(default_factory=WaterSpec)
+    lighting: LightingSpec = Field(default_factory=LightingSpec)
+    district_focus: str = Field(default="city center", max_length=80)
+    key_landmarks: list[str] = Field(default_factory=list, max_length=8)
+    assumptions: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("name", "summary", "district_focus", mode="before")
+    @classmethod
+    def _text(cls, value: object) -> str:
+        return str(value).strip() if value is not None else ""
+
+
+class ValidationCheck(StrictModel):
+    id: str
+    label: str
+    status: Literal["pass", "warn", "fail"]
+    detail: str
+
+
+class ValidationReport(StrictModel):
+    ok: bool
+    checks: list[ValidationCheck]
+    repairs: list[str]
+    errors: list[str]
+
+
+class PlanTask(StrictModel):
+    id: str
+    op: str
+    title: str
+    subsystem: str
+    status: Literal["planned", "running", "done", "deferred", "failed"] = "planned"
+    depends_on: list[str] = Field(default_factory=list)
+    params: str = ""
+    milestone: str = "M0"
+    implemented: bool = True
+    duration_ms: int | None = None
+    detail: str | None = None
+
+
+class TaskPlan(StrictModel):
+    seed: int
+    tasks: list[PlanTask]
+    summary: dict[str, int]
+
+
+class EngineInfo(StrictModel):
+    kind: Literal["llm", "heuristic"]
+    ai: bool
+    name: str
+    provider: str
+    local: bool = True
+    model_file: str | None = None
+    duration_ms: int | None = None
+    load_ms: int | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    tokens_per_second: float | None = None
+    attempts: int = 1
+    fallback_reason: str | None = None
