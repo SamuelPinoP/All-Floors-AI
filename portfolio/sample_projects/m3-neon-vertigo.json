@@ -1,5 +1,5 @@
 {
-  "id": "p_0368a06d69",
+  "id": "p_27ea01db43",
   "name": "Neon Vertigo",
   "prompt": "Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline of 18 towers of different heights, a river through the district, magenta and cyan neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few planters. Use a neon palette, a vivid night skyline and no uniform building blocks.",
   "blueprint": {
@@ -95,7 +95,7 @@
         "params": "800 m \u00b7 coastal \u00b7 60 m relief \u00b7 gradient fBm \u00b7 seed 20261",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 865,
+        "duration_ms": 867,
         "detail": "Gradient-noise heightfield shaped from preset, relief and seed."
       },
       {
@@ -110,7 +110,7 @@
         "params": "hydraulic droplets + thermal talus \u00b7 coastal \u00b7 seed 20261",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 505,
+        "duration_ms": 513,
         "detail": "Hydraulic droplets and thermal talus move real material."
       },
       {
@@ -126,7 +126,7 @@
         "params": "sea + river \u00b7 D8 flow \u00b7 320 m coverage hint",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 35,
+        "duration_ms": 39,
         "detail": "Flow routing, river channels and lake surfaces derived from the terrain."
       },
       {
@@ -189,7 +189,7 @@
         "params": "60 \u00d7 mixed",
         "milestone": "M0 preview \u00b7 M3 engine",
         "implemented": true,
-        "duration_ms": 1,
+        "duration_ms": 2,
         "detail": "Trees avoid water, roads and building footprints."
       },
       {
@@ -206,7 +206,7 @@
         "params": "158 objects \u00b7 19 archetypes \u00b7 cyberpunk buildings \u00b7 mixed vegetation \u00b7 neon palette",
         "milestone": "M3",
         "implemented": true,
-        "duration_ms": 24,
+        "duration_ms": 25,
         "detail": "Parametric buildings, vegetation and props with per-object export."
       },
       {
@@ -238,7 +238,7 @@
         "params": "scene graph \u00b7 158 of 158 objects in preview budget",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 24,
+        "duration_ms": 26,
         "detail": "Detailed procedural assets assembled into the scene graph."
       },
       {
@@ -16947,7 +16947,7 @@
         "hydraulic_moved_m3": 1055329.6,
         "thermal_iterations": 2,
         "thermal_moved_m3": 161076.1,
-        "duration_ms": 505
+        "duration_ms": 513
       },
       "hydrology": {
         "method": "priority-flood + D8",
@@ -18703,9 +18703,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 40,
-            "bays": 4,
             "seed": 6749,
+            "floors": 40,
             "tiers": 3,
             "crown": "ring"
           },
@@ -18748,9 +18747,8 @@
           "category": "High-rise",
           "variant": 1,
           "params": {
-            "floors": 20,
-            "bays": 4,
             "seed": 33853,
+            "floors": 20,
             "tiers": 3,
             "crown": "spire"
           },
@@ -18793,9 +18791,8 @@
           "category": "High-rise",
           "variant": 0,
           "params": {
-            "floors": 43,
-            "bays": 4,
             "seed": 82878,
+            "floors": 43,
             "tiers": 3,
             "crown": "ring"
           },
@@ -18838,9 +18835,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 33,
-            "bays": 4,
             "seed": 79613,
+            "floors": 33,
             "crown": "ring"
           },
           "materials": {
@@ -18882,9 +18878,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 28,
-            "bays": 4,
             "seed": 31187,
+            "floors": 28,
             "crown": "spire"
           },
           "materials": {
@@ -18926,9 +18921,8 @@
           "category": "High-rise",
           "variant": 1,
           "params": {
-            "floors": 56,
-            "bays": 5,
             "seed": 84298,
+            "floors": 56,
             "crown": "spire"
           },
           "materials": {
@@ -18970,9 +18964,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 19,
-            "bays": 4,
             "seed": 54770,
+            "floors": 19,
             "crown": "spire"
           },
           "materials": {
@@ -19014,9 +19007,8 @@
           "category": "High-rise",
           "variant": 0,
           "params": {
-            "floors": 32,
-            "bays": 4,
             "seed": 89883,
+            "floors": 32,
             "crown": "flat"
           },
           "materials": {
@@ -19058,9 +19050,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 15,
-            "bays": 4,
             "seed": 19991,
+            "floors": 15,
             "crown": "spire"
           },
           "materials": {
@@ -19102,9 +19093,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 42,
-            "bays": 5,
             "seed": 64004,
+            "floors": 42,
             "crown": "flat"
           },
           "materials": {
@@ -19146,9 +19136,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 57,
-            "bays": 4,
             "seed": 83435,
+            "floors": 57,
             "crown": "spire"
           },
           "materials": {
@@ -19190,9 +19179,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 13,
-            "bays": 5,
             "seed": 41213,
+            "floors": 13,
             "crown": "ring"
           },
           "materials": {
@@ -19234,9 +19222,8 @@
           "category": "High-rise",
           "variant": 0,
           "params": {
-            "floors": 49,
-            "bays": 5,
             "seed": 7431,
+            "floors": 49,
             "crown": "spire"
           },
           "materials": {
@@ -19278,9 +19265,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 19,
-            "bays": 5,
             "seed": 47000,
+            "floors": 19,
             "crown": "flat"
           },
           "materials": {
@@ -19322,9 +19308,8 @@
           "category": "High-rise",
           "variant": 2,
           "params": {
-            "floors": 60,
-            "bays": 5,
             "seed": 64415,
+            "floors": 60,
             "tiers": 3,
             "crown": "antenna"
           },
@@ -19367,9 +19352,8 @@
           "category": "High-rise",
           "variant": 0,
           "params": {
-            "floors": 19,
-            "bays": 4,
             "seed": 4731,
+            "floors": 19,
             "crown": "flat"
           },
           "materials": {
@@ -19411,9 +19395,8 @@
           "category": "High-rise",
           "variant": 0,
           "params": {
-            "floors": 23,
-            "bays": 4,
             "seed": 23148,
+            "floors": 23,
             "tiers": 3,
             "crown": "ring"
           },
@@ -19456,9 +19439,8 @@
           "category": "High-rise",
           "variant": 1,
           "params": {
-            "floors": 46,
-            "bays": 5,
             "seed": 44473,
+            "floors": 46,
             "crown": "spire"
           },
           "materials": {
@@ -23459,9 +23441,7 @@
           "variant": 0,
           "params": {
             "seed": 14256,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#cdd5e0",
@@ -23501,9 +23481,7 @@
           "variant": 2,
           "params": {
             "seed": 50261,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#38fcc9",
@@ -23543,9 +23521,7 @@
           "variant": 0,
           "params": {
             "seed": 32346,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#9338fc",
@@ -23585,9 +23561,7 @@
           "variant": 2,
           "params": {
             "seed": 73610,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#9338fc",
@@ -23627,9 +23601,7 @@
           "variant": 0,
           "params": {
             "seed": 28599,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#cdd5e0",
@@ -23669,9 +23641,7 @@
           "variant": 2,
           "params": {
             "seed": 48239,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#3893fc",
@@ -23711,9 +23681,7 @@
           "variant": 2,
           "params": {
             "seed": 54833,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#3893fc",
@@ -23753,9 +23721,7 @@
           "variant": 0,
           "params": {
             "seed": 15594,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#fc385e",
@@ -23795,9 +23761,7 @@
           "variant": 2,
           "params": {
             "seed": 39521,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#9338fc",
@@ -23837,9 +23801,7 @@
           "variant": 2,
           "params": {
             "seed": 8780,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#cdd5e0",
@@ -23879,9 +23841,7 @@
           "variant": 0,
           "params": {
             "seed": 15528,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#3893fc",
@@ -23921,9 +23881,7 @@
           "variant": 1,
           "params": {
             "seed": 46798,
-            "type": "van",
-            "wheels": 4,
-            "lights": true
+            "type": "van"
           },
           "materials": {
             "body": "#38fcc9",
@@ -25200,7 +25158,7 @@
       "asset_engine": "p2w-assets-v1",
       "asset_triangles": 37842,
       "asset_archetypes": 19,
-      "asset_unique_meshes": 156,
+      "asset_unique_meshes": 100,
       "asset_categories": {
         "building": 18,
         "vegetation": 60,
@@ -25208,7 +25166,7 @@
       },
       "terrain_engine": "p2w-terrain-v2",
       "terrain_resolution": 129,
-      "erosion_ms": 505,
+      "erosion_ms": 513,
       "river_count": 3,
       "river_length_m": 2111.6,
       "road_count": 3,
@@ -25218,7 +25176,7 @@
       "engine": "p2w-assets-v1",
       "archetypes": 19,
       "used_archetypes": 10,
-      "unique_meshes": 156,
+      "unique_meshes": 100,
       "triangles": 37842,
       "categories": {
         "building": 18,
@@ -25241,19 +25199,19 @@
       "render": "merged vertex-colour geometry with a glow pass"
     },
     "stage_ms": {
-      "terrain": 865,
-      "erosion": 505,
-      "hydrology": 35,
-      "analysis": 51,
+      "terrain": 867,
+      "erosion": 513,
+      "hydrology": 39,
+      "analysis": 57,
       "roads": 0,
       "buildings": 2,
       "props": 1,
-      "vegetation": 1,
+      "vegetation": 2,
       "lighting": 0,
-      "assets": 24,
-      "assemble": 24
+      "assets": 25,
+      "assemble": 26
     },
-    "total_ms": 1495
+    "total_ms": 1517
   },
   "validation": {
     "ok": true,
@@ -25335,11 +25293,11 @@
     "provider": "llama.cpp",
     "local": true,
     "model_file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
-    "duration_ms": 8310,
-    "load_ms": 4889,
+    "duration_ms": 8351,
+    "load_ms": 5744,
     "prompt_tokens": 1984,
     "completion_tokens": 341,
-    "tokens_per_second": 41.0,
+    "tokens_per_second": 40.8,
     "attempts": 1,
     "fallback_reason": null
   },
@@ -25349,10 +25307,10 @@
       "name": "Neon Vertigo",
       "engine": "llm",
       "ai": true,
-      "at": "2026-12-15T19:36:58+00:00",
+      "at": "2026-12-15T20:05:10+00:00",
       "objects": 156
     }
   ],
-  "created_at": "2026-12-15T19:36:37+00:00",
-  "updated_at": "2026-12-15T19:36:58+00:00"
+  "created_at": "2026-12-15T20:04:48+00:00",
+  "updated_at": "2026-12-15T20:05:10+00:00"
 }

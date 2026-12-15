@@ -1,5 +1,5 @@
 {
-  "id": "p_4cbe32639e",
+  "id": "p_dcbea79d81",
   "name": "Whitewashed Harbor",
   "prompt": "Generate a Mediterranean harbor town on a clear late afternoon on lush green coastal hills with 20 whitewashed residential buildings 12-24 m tall with balconies, a curved waterfront road, 90 palm trees, benches, planters, streetlights, a few vehicles and a turquoise bay. Use a natural palette with white walls and turquoise accents.",
   "blueprint": {
@@ -93,7 +93,7 @@
         "params": "800 m \u00b7 coastal \u00b7 120 m relief \u00b7 gradient fBm \u00b7 seed 20261",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 818,
+        "duration_ms": 978,
         "detail": "Gradient-noise heightfield shaped from preset, relief and seed."
       },
       {
@@ -108,7 +108,7 @@
         "params": "hydraulic droplets + thermal talus \u00b7 coastal \u00b7 seed 20261",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 465,
+        "duration_ms": 491,
         "detail": "Hydraulic droplets and thermal talus move real material."
       },
       {
@@ -124,7 +124,7 @@
         "params": "sea \u00b7 D8 flow \u00b7 240 m coverage hint",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 35,
+        "duration_ms": 45,
         "detail": "Flow routing, river channels and lake surfaces derived from the terrain."
       },
       {
@@ -155,7 +155,7 @@
         "params": "20 \u00d7 residential \u00b7 12\u201324 m \u00b7 16 m footprints \u00b7 waterfront",
         "milestone": "M0 preview \u00b7 M3 engine",
         "implemented": true,
-        "duration_ms": 2,
+        "duration_ms": 3,
         "detail": "Buildings placed on buildable land, kept off roads."
       },
       {
@@ -204,7 +204,7 @@
         "params": "180 objects \u00b7 19 archetypes \u00b7 residential buildings \u00b7 palm vegetation \u00b7 cinematic palette",
         "milestone": "M3",
         "implemented": true,
-        "duration_ms": 37,
+        "duration_ms": 53,
         "detail": "Parametric buildings, vegetation and props with per-object export."
       },
       {
@@ -236,7 +236,7 @@
         "params": "scene graph \u00b7 180 of 180 objects in preview budget",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 38,
+        "duration_ms": 54,
         "detail": "Detailed procedural assets assembled into the scene graph."
       },
       {
@@ -16945,7 +16945,7 @@
         "hydraulic_moved_m3": 2125580.1,
         "thermal_iterations": 2,
         "thermal_moved_m3": 322571.2,
-        "duration_ms": 465
+        "duration_ms": 491
       },
       "hydrology": {
         "method": "priority-flood + D8",
@@ -17296,10 +17296,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 7,
-            "bays": 5,
             "seed": 84234,
-            "balconies": true,
+            "floors": 7,
             "roof": "flat",
             "wing": false
           },
@@ -17342,10 +17340,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 5,
-            "bays": 5,
             "seed": 13575,
-            "balconies": true,
+            "floors": 5,
             "roof": "gable",
             "wing": false
           },
@@ -17388,10 +17384,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 5,
-            "bays": 4,
             "seed": 32302,
-            "balconies": true,
+            "floors": 5,
             "roof": "flat",
             "wing": true
           },
@@ -17434,10 +17428,8 @@
           "category": "Residential",
           "variant": 2,
           "params": {
-            "floors": 7,
-            "bays": 4,
             "seed": 51830,
-            "balconies": true,
+            "floors": 7,
             "roof": "flat",
             "wing": false
           },
@@ -17480,10 +17472,8 @@
           "category": "Residential",
           "variant": 2,
           "params": {
-            "floors": 7,
-            "bays": 4,
             "seed": 58733,
-            "balconies": true,
+            "floors": 7,
             "roof": "flat",
             "wing": false
           },
@@ -17526,10 +17516,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 4,
-            "bays": 5,
             "seed": 89518,
-            "balconies": true,
+            "floors": 4,
             "roof": "gable",
             "wing": true
           },
@@ -17572,10 +17560,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 7,
-            "bays": 5,
             "seed": 65230,
-            "balconies": true,
+            "floors": 7,
             "roof": "gable",
             "wing": true
           },
@@ -17618,10 +17604,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 5,
-            "bays": 4,
             "seed": 89322,
-            "balconies": true,
+            "floors": 5,
             "roof": "gable",
             "wing": false
           },
@@ -17664,10 +17648,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 4,
-            "bays": 4,
             "seed": 45346,
-            "balconies": true,
+            "floors": 4,
             "roof": "flat",
             "wing": true
           },
@@ -17710,10 +17692,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 6,
-            "bays": 4,
             "seed": 56362,
-            "balconies": true,
+            "floors": 6,
             "roof": "gable",
             "wing": true
           },
@@ -17756,10 +17736,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 4,
-            "bays": 4,
             "seed": 54909,
-            "balconies": true,
+            "floors": 4,
             "roof": "gable",
             "wing": false
           },
@@ -17802,10 +17780,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 4,
-            "bays": 4,
             "seed": 79191,
-            "balconies": true,
+            "floors": 4,
             "roof": "gable",
             "wing": false
           },
@@ -17848,10 +17824,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 5,
-            "bays": 5,
             "seed": 60607,
-            "balconies": true,
+            "floors": 5,
             "roof": "flat",
             "wing": true
           },
@@ -17894,10 +17868,8 @@
           "category": "Residential",
           "variant": 2,
           "params": {
-            "floors": 6,
-            "bays": 4,
             "seed": 70649,
-            "balconies": true,
+            "floors": 6,
             "roof": "gable",
             "wing": false
           },
@@ -17940,10 +17912,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 6,
-            "bays": 4,
             "seed": 10305,
-            "balconies": true,
+            "floors": 6,
             "roof": "gable",
             "wing": false
           },
@@ -17986,10 +17956,8 @@
           "category": "Residential",
           "variant": 2,
           "params": {
-            "floors": 5,
-            "bays": 4,
             "seed": 88019,
-            "balconies": true,
+            "floors": 5,
             "roof": "gable",
             "wing": false
           },
@@ -18032,10 +18000,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 8,
-            "bays": 4,
             "seed": 11338,
-            "balconies": true,
+            "floors": 8,
             "roof": "flat",
             "wing": true
           },
@@ -18078,10 +18044,8 @@
           "category": "Residential",
           "variant": 0,
           "params": {
-            "floors": 7,
-            "bays": 5,
             "seed": 62100,
-            "balconies": true,
+            "floors": 7,
             "roof": "gable",
             "wing": false
           },
@@ -18124,10 +18088,8 @@
           "category": "Residential",
           "variant": 2,
           "params": {
-            "floors": 8,
-            "bays": 4,
             "seed": 6842,
-            "balconies": true,
+            "floors": 8,
             "roof": "flat",
             "wing": false
           },
@@ -18170,10 +18132,8 @@
           "category": "Residential",
           "variant": 1,
           "params": {
-            "floors": 5,
-            "bays": 4,
             "seed": 98341,
-            "balconies": true,
+            "floors": 5,
             "roof": "gable",
             "wing": true
           },
@@ -24548,9 +24508,7 @@
           "variant": 1,
           "params": {
             "seed": 74515,
-            "type": "van",
-            "wheels": 4,
-            "lights": true
+            "type": "van"
           },
           "materials": {
             "body": "#8c4ad8",
@@ -24590,9 +24548,7 @@
           "variant": 2,
           "params": {
             "seed": 88067,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#4a8cd8",
@@ -24632,9 +24588,7 @@
           "variant": 1,
           "params": {
             "seed": 45379,
-            "type": "van",
-            "wheels": 4,
-            "lights": true
+            "type": "van"
           },
           "materials": {
             "body": "#d84a66",
@@ -24674,9 +24628,7 @@
           "variant": 2,
           "params": {
             "seed": 77138,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#d8c04b",
@@ -24716,9 +24668,7 @@
           "variant": 2,
           "params": {
             "seed": 29183,
-            "type": "car",
-            "wheels": 4,
-            "lights": true
+            "type": "car"
           },
           "materials": {
             "body": "#4ad8b3",
@@ -24765,7 +24715,7 @@
       "asset_engine": "p2w-assets-v1",
       "asset_triangles": 60970,
       "asset_archetypes": 19,
-      "asset_unique_meshes": 178,
+      "asset_unique_meshes": 128,
       "asset_categories": {
         "building": 20,
         "vegetation": 90,
@@ -24773,7 +24723,7 @@
       },
       "terrain_engine": "p2w-terrain-v2",
       "terrain_resolution": 129,
-      "erosion_ms": 465,
+      "erosion_ms": 491,
       "river_count": 0,
       "river_length_m": 0,
       "road_count": 2,
@@ -24783,7 +24733,7 @@
       "engine": "p2w-assets-v1",
       "archetypes": 19,
       "used_archetypes": 6,
-      "unique_meshes": 178,
+      "unique_meshes": 128,
       "triangles": 60970,
       "categories": {
         "building": 20,
@@ -24802,19 +24752,19 @@
       "render": "merged vertex-colour geometry with a glow pass"
     },
     "stage_ms": {
-      "terrain": 818,
-      "erosion": 465,
-      "hydrology": 35,
-      "analysis": 53,
+      "terrain": 978,
+      "erosion": 491,
+      "hydrology": 45,
+      "analysis": 63,
       "roads": 0,
-      "buildings": 2,
+      "buildings": 3,
       "props": 0,
       "vegetation": 2,
       "lighting": 0,
-      "assets": 37,
-      "assemble": 38
+      "assets": 53,
+      "assemble": 54
     },
-    "total_ms": 1424
+    "total_ms": 1646
   },
   "validation": {
     "ok": true,
@@ -24902,11 +24852,11 @@
     "provider": "llama.cpp",
     "local": true,
     "model_file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
-    "duration_ms": 11791,
-    "load_ms": 4889,
+    "duration_ms": 11769,
+    "load_ms": 5744,
     "prompt_tokens": 1979,
     "completion_tokens": 517,
-    "tokens_per_second": 43.8,
+    "tokens_per_second": 43.9,
     "attempts": 1,
     "fallback_reason": null
   },
@@ -24916,10 +24866,10 @@
       "name": "Whitewashed Harbor",
       "engine": "llm",
       "ai": true,
-      "at": "2026-12-15T19:37:21+00:00",
+      "at": "2026-12-15T20:05:34+00:00",
       "objects": 178
     }
   ],
-  "created_at": "2026-12-15T19:37:08+00:00",
-  "updated_at": "2026-12-15T19:37:21+00:00"
+  "created_at": "2026-12-15T20:05:20+00:00",
+  "updated_at": "2026-12-15T20:05:34+00:00"
 }

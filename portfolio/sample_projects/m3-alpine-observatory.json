@@ -1,5 +1,5 @@
 {
-  "id": "p_602bfcb226",
+  "id": "p_2b699d7c5e",
   "name": "Glacier Research Valley",
   "prompt": "Generate a remote alpine research valley at dawn with steep snow-capped peaks, a clear river, a dense pine forest, one small research pavilion with antennas, wooden crates and no roads or vehicles. Use a cinematic palette with cool glacier accents.",
   "blueprint": {
@@ -82,7 +82,7 @@
         "params": "1200 m \u00b7 valley \u00b7 350 m relief \u00b7 gradient fBm \u00b7 seed 20261",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 795,
+        "duration_ms": 914,
         "detail": "Gradient-noise heightfield shaped from preset, relief and seed."
       },
       {
@@ -97,7 +97,7 @@
         "params": "hydraulic droplets + thermal talus \u00b7 valley \u00b7 seed 20261",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 580,
+        "duration_ms": 532,
         "detail": "Hydraulic droplets and thermal talus move real material."
       },
       {
@@ -113,7 +113,7 @@
         "params": "river \u00b7 D8 flow \u00b7 180 m coverage hint",
         "milestone": "M2",
         "implemented": true,
-        "duration_ms": 37,
+        "duration_ms": 39,
         "detail": "Flow routing, river channels and lake surfaces derived from the terrain."
       },
       {
@@ -176,7 +176,7 @@
         "params": "200 \u00d7 pine",
         "milestone": "M0 preview \u00b7 M3 engine",
         "implemented": true,
-        "duration_ms": 1,
+        "duration_ms": 3,
         "detail": "Trees avoid water, roads and building footprints."
       },
       {
@@ -16934,7 +16934,7 @@
         "hydraulic_moved_m3": 15949638.7,
         "thermal_iterations": 2,
         "thermal_moved_m3": 669876.0,
-        "duration_ms": 580
+        "duration_ms": 532
       },
       "hydrology": {
         "method": "priority-flood + D8",
@@ -17778,8 +17778,6 @@
           "category": "Low-rise",
           "variant": 0,
           "params": {
-            "floors": 5,
-            "bays": 3,
             "seed": 84234,
             "chimney": false
           },
@@ -26637,7 +26635,7 @@
       "asset_engine": "p2w-assets-v1",
       "asset_triangles": 27858,
       "asset_archetypes": 19,
-      "asset_unique_meshes": 211,
+      "asset_unique_meshes": 199,
       "asset_categories": {
         "building": 1,
         "vegetation": 200,
@@ -26645,7 +26643,7 @@
       },
       "terrain_engine": "p2w-terrain-v2",
       "terrain_resolution": 129,
-      "erosion_ms": 580,
+      "erosion_ms": 532,
       "river_count": 3,
       "river_length_m": 1763.2,
       "road_count": 0,
@@ -26655,7 +26653,7 @@
       "engine": "p2w-assets-v1",
       "archetypes": 19,
       "used_archetypes": 4,
-      "unique_meshes": 211,
+      "unique_meshes": 199,
       "triangles": 27858,
       "categories": {
         "building": 1,
@@ -26672,19 +26670,19 @@
       "render": "merged vertex-colour geometry with a glow pass"
     },
     "stage_ms": {
-      "terrain": 795,
-      "erosion": 580,
-      "hydrology": 37,
-      "analysis": 66,
+      "terrain": 914,
+      "erosion": 532,
+      "hydrology": 39,
+      "analysis": 73,
       "roads": 0,
       "buildings": 0,
       "props": 0,
-      "vegetation": 1,
+      "vegetation": 3,
       "lighting": 0,
       "assets": 19,
       "assemble": 20
     },
-    "total_ms": 1507
+    "total_ms": 1590
   },
   "validation": {
     "ok": true,
@@ -26766,11 +26764,11 @@
     "provider": "llama.cpp",
     "local": true,
     "model_file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
-    "duration_ms": 6928,
-    "load_ms": 4889,
+    "duration_ms": 7023,
+    "load_ms": 5744,
     "prompt_tokens": 1955,
     "completion_tokens": 304,
-    "tokens_per_second": 43.9,
+    "tokens_per_second": 43.3,
     "attempts": 1,
     "fallback_reason": null
   },
@@ -26780,10 +26778,10 @@
       "name": "Glacier Research Valley",
       "engine": "llm",
       "ai": true,
-      "at": "2026-12-15T19:37:08+00:00",
+      "at": "2026-12-15T20:05:20+00:00",
       "objects": 211
     }
   ],
-  "created_at": "2026-12-15T19:36:59+00:00",
-  "updated_at": "2026-12-15T19:37:08+00:00"
+  "created_at": "2026-12-15T20:05:11+00:00",
+  "updated_at": "2026-12-15T20:05:20+00:00"
 }
