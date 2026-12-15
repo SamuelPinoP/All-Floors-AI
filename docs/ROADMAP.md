@@ -55,9 +55,9 @@ Acceptance criteria and delivered evidence:
 - **Asset preview and per-object export.** Three.js shows all 19 archetypes; the Inspector shows art direction, asset statistics and a **Download OBJ** action.
 - **Make `assets.detailed_mesh` executable.** Plan: 11 registered, **10 executable, 1 deferred**. Only `materials.pbr` remains for M7.
 - **Art direction improves the AI result.** New `art_direction` blueprint block; prompt contract and examples; normalizer repairs palettes and colours; the heuristic fallback also emits art direction.
-- **Tests, docs, samples and screenshots.** 109 backend tests, the CI asset parity check (583 objects, 1,166 meshes, 19 archetypes), the M3 report, three real local-AI samples and eleven screenshots.
+- **Tests, docs, samples and screenshots.** 111 backend tests, the CI asset parity check (583 objects, 1,166 meshes, 19 archetypes), the M3 report, three real local-AI samples and eleven screenshots.
 
-**Technical result:** the asset stage takes 19–37 ms in the three samples and the preview build 1.42–1.51 s. The samples use 156, 211 and 178 objects, 4–10 archetypes and 27,858–60,970 exact export triangles. Request wall time was 21.8 s on the run that loaded the model, then 9.0 s and 13.8 s with it loaded; inference alone was 6.93–11.79 s. A real normalizer bug was fixed: a `no roads` prompt now clears a road grid even when the model returns one. Review fixes closed builder drift, an OBJ normal-index bug, a lost steep-site warning and a blocking export call.
+**Technical result:** the asset stage takes 19–53 ms in the three samples and the preview build 1.52–1.65 s. The samples use 156, 211 and 178 objects, 4–10 archetypes and 27,858–60,970 exact export triangles. Request wall time was 22.5 s on the run that loaded the model, then 9.2 s and 14.0 s with it loaded; inference alone was 7.02–11.77 s. A real normalizer bug was fixed: a `no roads` prompt now clears a road grid even when the model returns one. Review fixes closed builder drift, an OBJ normal-index bug, a lost steep-site warning, incorrect unique-mesh counts, unused recipe parameters and blocking export calls.
 
 **Evidence:** `docs/MILESTONE_3.md`, `portfolio/release_notes/M3.md`, `portfolio/sample_projects/m3-*.json`, nine per-object asset ZIPs, and screenshots 19–29.
 

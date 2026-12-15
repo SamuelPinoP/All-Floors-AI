@@ -25,7 +25,7 @@ The AI also gained an **art direction** block. Palette, accent colour and second
 | Replace blockout massing behind the same contract | Done | Preview `version: 3`; the viewport reads `object.asset` and builds detailed geometry; selection still maps to the same object ID |
 | Asset preview | Done | Browser and Python builders support all 19 archetypes; the three samples exercise 15 and the builder tests cover all 19. The Inspector shows the archetype, category, export triangles and parameters |
 | Make `assets.detailed_mesh` executable | Done | Plan reports **11 registered, 10 executable, 1 deferred**; only `materials.pbr` stays reserved for M7 |
-| Tests, docs, samples and screenshots | In review | 109 backend tests including 23 asset tests, the CI parity check, this report, three real local-AI samples, eleven screenshots |
+| Tests, docs, samples and screenshots | In review | 111 backend tests including 24 asset tests, the CI parity check, this report, three real local-AI samples, eleven screenshots |
 | Improve the AI's visual direction | Done | New `art_direction` contract, richer prompt guidance and a second alpine example; normalizer repairs palettes and colours; the `no roads` prompt contradiction is fixed |
 
 ## Architecture
@@ -77,11 +77,11 @@ Every object receives:
 
 - `engine: "p2w-assets-v1"`
 - `archetype`, `label`, `group`, `category`, `variant`
-- `params` such as floors, bays, tiers, crown, fronds, canopy, wings, roof and seed
+- `params` such as floors, bays, tiers, crown, fronds, canopy, wings, roof and seed; builders read only the parameters relevant to their archetype, plus the seed that sets `variant`
 - `materials`: body, trim, glass and glow
 - `triangles` for the exported mesh
 
-Materials follow the art direction. The body colour is tinted by the palette; trim mixes the palette accent with the art accent; glass stays dark; glow uses the trim colour. If the art accent is near-white, building walls are lightened toward a whitewash. This is what makes the harbour sample read as whitewashed buildings and the cyberpunk sample as magenta/cyan towers.
+Materials follow the art direction. The body colour is tinted by the palette; trim mixes the palette accent with the art accent; glass stays dark; glow uses the trim colour. If the art accent is near-white, building walls are lightened toward a warm off-white. This is what gives the harbor sample its light-walled residences and the cyberpunk sample its magenta/cyan towers.
 
 ### Rendering
 
@@ -101,11 +101,11 @@ This is a deliberate trade-off. Merging keeps the draw-call count low (8–24 dr
 ```text
 asset.obj       geometry for one object, in local object space
 asset.mtl       one material per surface group the object uses: body, trim, glass, glow, foliage
-metadata.json   project, object ID, label, archetype, params, materials,
-                triangles, seed and engine
+metadata.json   project, object ID, label, archetype, params (including seed),
+                materials, triangles, groups and engine
 ```
 
-The endpoint returns 404 when the object or its recipe is missing. The Inspector shows a **Download OBJ** action for the selected object. Export runs in a worker thread so it does not block other requests.
+The endpoint returns 404 when the project or object is missing, and 400 when the object has no M3 asset recipe or the project has no preview. The Inspector shows a **Download OBJ** action for the selected object. Terrain and per-object export run in worker threads so they do not block other requests.
 
 ## Art direction and the AI
 
@@ -140,9 +140,9 @@ All three samples are real local-AI runs with the real Qwen3-VL 8B Instruct Q4_K
 
 | Sample | Terrain | Objects | Asset types | Export triangles | Tokens | Tok/s | One-shot |
 |---|---|---:|---:|---:|---:|---:|---|
-| Neon Vertigo | coastal, 800 m, 60 m relief, 40% water, night rain | 156 | 10 of 19 | 37,842 | 341 | 41.0 | yes |
-| Glacier Research Valley | valley, 1,200 m, 350 m relief, 15% water, dawn | 211 | 4 of 19 | 27,858 | 304 | 43.9 | yes |
-| Whitewashed Harbor | coastal, 1,200 m, 120 m relief, 30% water, dusk | 178 | 6 of 19 | 60,970 | 517 | 43.8 | yes |
+| Neon Vertigo | coastal, 800 m, 60 m relief, 40% water, night rain | 156 | 10 of 19 | 37,842 | 341 | 40.8 | yes |
+| Glacier Research Valley | valley, 1,200 m, 350 m relief, 15% water, dawn | 211 | 4 of 19 | 27,858 | 304 | 43.3 | yes |
+| Whitewashed Harbor | coastal, 1,200 m, 120 m relief, 30% water, dusk | 178 | 6 of 19 | 60,970 | 517 | 43.9 | yes |
 
 Placed content:
 
@@ -150,13 +150,13 @@ Placed content:
 - **Glacier Research Valley:** 1 pitched pavilion, 200 pines, 2 antennas and 8 crates. 4 archetypes. No roads, as requested.
 - **Whitewashed Harbor:** 20 balcony residences, 90 palms, 30 streetlights, 19 planters, 14 benches and 5 vehicles. 6 archetypes. 180 objects were requested; 178 passed placement.
 
-The request wall time was **21.8 s** for Neon Vertigo (which loaded the model), then **9.0 s** for Glacier Research Valley and **13.8 s** for Whitewashed Harbor with the model already loaded. Inference alone was **6.93–11.79 s**; the asset stage took **19–37 ms** and the full preview build took **1.42–1.51 s**. These are single-machine measurements, not a benchmark of other hardware. The three samples exercise 15 of the 19 archetypes; `hall_industrial`, `dead_tree`, `billboard` and `dumpster` are covered by builder tests and the parity check but do not appear in a saved sample.
+The request wall time was **22.5 s** for Neon Vertigo (which loaded the model), then **9.2 s** for Glacier Research Valley and **14.0 s** for Whitewashed Harbor with the model already loaded. Inference alone was **7.02–11.77 s**; the asset stage took **19–53 ms** and the full preview build took **1.52–1.65 s**. These are single-machine measurements, not a benchmark of other hardware. The three samples exercise 15 of the 19 archetypes; `hall_industrial`, `dead_tree`, `billboard` and `dumpster` are covered by builder tests and the parity check but do not appear in a saved sample.
 
 Validation passed on the first attempt for all three. Warnings stay visible in the saved Checks tab where they occurred: Glacier Research Valley has a road-access warning because it asks for no roads; Neon Vertigo placed 78 of 80 props; Whitewashed Harbor placed 68 of 70 props and reports 2 buildings on slopes above 0.60.
 
 Prompt texts:
 
-- `Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline of 18 towers of different heights, a river through the district, magenta and cyan neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few planters. Use a neon palette with magenta and cyan accents.`
+- `Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline of 18 towers of different heights, a river through the district, magenta and cyan neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few planters. Use a neon palette, a vivid night skyline and no uniform building blocks.`
 - `Generate a remote alpine research valley at dawn with steep snow-capped peaks, a clear river, a dense pine forest, one small research pavilion with antennas, wooden crates and no roads or vehicles. Use a cinematic palette with cool glacier accents.`
 - `Generate a Mediterranean harbor town on a clear late afternoon on lush green coastal hills with 20 whitewashed residential buildings 12-24 m tall with balconies, a curved waterfront road, 90 palm trees, benches, planters, streetlights, a few vehicles and a turquoise bay. Use a natural palette with white walls and turquoise accents.`
 
@@ -168,7 +168,7 @@ Files:
 
 ## UI
 
-- **Blueprint tab:** art direction with two colour swatches, palette name, asset engine version, used archetypes, unique meshes, exact export triangles and per-object export note.
+- **Blueprint tab:** art direction with two colour swatches, palette name, asset engine version, used archetypes, unique meshes (distinct built geometry), exact export triangles and per-object export note.
 - **Selection strip:** **Download OBJ** for the selected object.
 - **Plan tab:** 11 registered operations, 10 executable, 1 reserved; the detailed-asset row is done with its measured duration.
 - **Viewport badge:** `TERRAIN v2 · ASSETS v1`.
@@ -200,14 +200,14 @@ In the captured views the viewport reported **60.9k–100.2k triangles** includi
 ```bash
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
-# 109 passed
+# 111 passed
 ```
 
-The 23 tests in `backend/tests/test_assets.py` cover:
+The 24 tests in `backend/tests/test_assets.py` cover:
 
 - All 19 archetypes are valid and build the expected material buckets.
 - Recipes are deterministic for the same object and seed, and `variant` equals `seed % 3`.
-- Builders emit only the parameters they read.
+- Recipes carry only the builder parameters they read, plus the seed that sets `variant`; `unique_meshes` equals the number of distinct built geometries.
 - Towers, residences, vegetation and props have plausible triangle counts.
 - Art-direction colours reach body, trim, glow and glass materials.
 - A near-white accent lightens building walls.
@@ -219,7 +219,7 @@ The 23 tests in `backend/tests/test_assets.py` cover:
 - The asset validation check reports the exact export triangle count.
 - The asset ZIP rejects an object without a recipe.
 - The API returns a ZIP for a seeded sample and 404 for an unknown object.
-- The API runs asset export off the event loop (`backend/tests/test_api.py`).
+- The API runs terrain and asset export off the event loop (`backend/tests/test_api.py`).
 - The three saved M3 samples and nine ZIPs match the current Python builder, metadata and face counts.
 
 The rest of the suite covers the API, planner, normalization, placement, blockout, terrain, noise and the model path. The `no roads` regression test is in `test_normalize.py`. CI also runs `scripts/check_asset_parity.py`, which compares both builders on 583 objects / 1,166 meshes, and `scripts/smoke_test.py`, which downloads a per-object OBJ/MTL ZIP from the running app.
@@ -227,7 +227,7 @@ The rest of the suite covers the API, planner, normalization, placement, blockou
 Frontend production build:
 
 ```text
-757.69 kB JS (204.46 kB gzip)
+757.93 kB JS (204.53 kB gzip)
 36.28 kB CSS (7.86 kB gzip)
 ```
 
@@ -248,7 +248,7 @@ Vite reports a chunk-size warning only.
 ## Reproduce
 
 ```bash
-# backend tests (109)
+# backend tests (111)
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
 

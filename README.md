@@ -104,7 +104,7 @@ Open **http://127.0.0.1:5173**. Vite proxies `/api` to port 8000.
 ### 7. Test it
 
 ```bash
-# backend: 109 tests
+# backend: 111 tests
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
 
@@ -192,7 +192,7 @@ The model never executes code. It emits a validated blueprint; only registered o
 
 ```
 backend/app/          FastAPI app, schemas, store, model manager, engines, orchestrator
-backend/tests/        109 backend tests
+backend/tests/        111 backend tests
 frontend/src/         React studio, Three.js viewport, detailed asset builders, styles
 scripts/              model setup, benchmarks, sample generation, screenshot capture, asset parity check
 docs/                 architecture, milestone reports, model licences, demo script, roadmap
@@ -206,7 +206,7 @@ portfolio/            screenshots, sample projects, benchmarks, release notes, v
 
 ```bash
 cd backend
-../.venv/Scripts/python.exe -m pytest -q      # 109 passed
+../.venv/Scripts/python.exe -m pytest -q      # 111 passed
 
 cd ..
 .venv/Scripts/python.exe -m ruff check backend
@@ -218,7 +218,7 @@ cd frontend
 npm run build                                  # production build passes
 ```
 
-The production build is **757.69 kB JS (204.46 kB gzip)** and **36.28 kB CSS (7.86 kB gzip)**. Vite reports a chunk-size warning only.
+The production build is **757.93 kB JS (204.53 kB gzip)** and **36.28 kB CSS (7.86 kB gzip)**. Vite reports a chunk-size warning only.
 
 The asset parity check rebuilds the saved samples with both builders and reports **583 objects, 1,166 meshes, 19 archetypes; Python export and browser builders match**. The smoke test starts the real app with the local model off, generates a scene and downloads both the terrain export and one per-object OBJ + MTL ZIP.
 
@@ -230,12 +230,12 @@ Test machine: Windows 11, RTX 4070 Laptop 8 GB, 32 GB RAM. Model: Qwen3-VL 8B In
 
 | Run | Output tokens | Tokens/s | Inference | Objects | Asset types | Export triangles | Attempts |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Neon Vertigo | 341 | 41.0 | 8.31 s | 156 | 10 of 19 | 37,842 | 1 |
-| Glacier Research Valley | 304 | 43.9 | 6.93 s | 211 | 4 of 19 | 27,858 | 1 |
-| Whitewashed Harbor | 517 | 43.8 | 11.79 s | 178 | 6 of 19 | 60,970 | 1 |
+| Neon Vertigo | 341 | 40.8 | 8.35 s | 156 | 10 of 19 | 37,842 | 1 |
+| Glacier Research Valley | 304 | 43.3 | 7.02 s | 211 | 4 of 19 | 27,858 | 1 |
+| Whitewashed Harbor | 517 | 43.9 | 11.77 s | 178 | 6 of 19 | 60,970 | 1 |
 
-- The asset stage (recipe generation plus exact export-mesh triangle counts) took **19–37 ms** in these runs. The full preview build took **1.42–1.51 s**.
-- The full request wall time was **21.8 s** for Neon Vertigo, which loaded the model, then **9.0 s** for Glacier Research Valley and **13.8 s** for Whitewashed Harbor with the model already loaded. Inference alone was 6.93–11.79 s. All figures include preview assembly, save and sample export.
+- The asset stage (recipe generation plus exact export-mesh triangle counts) took **19–53 ms** in these runs. The full preview build took **1.52–1.65 s**.
+- The full request wall time was **22.5 s** for Neon Vertigo, which loaded the model, then **9.2 s** for Glacier Research Valley and **14.0 s** for Whitewashed Harbor with the model already loaded. Inference alone was 7.02–11.77 s. All figures include preview assembly, save and sample export.
 - In the captured views the viewport reported **60.9k–100.2k triangles** including terrain and **8–24 draw calls**. Export triangles are the exact Python mesh counts for the summed per-object meshes, not the browser merge count.
 - All three samples passed validation on the first attempt. The Checks tab keeps the warnings visible: road access on the roadless alpine scene, a few unplaced props in the two dense scenes, and two steep building sites in Whitewashed Harbor.
 - FPS is measured live in the performance panel; it is not quoted here because screenshot captures can pause animation frames.

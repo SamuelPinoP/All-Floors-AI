@@ -26,11 +26,11 @@ Screenshots are 2000×1125 captures (1600×900 CSS pixels at 1.25× device pixel
 
 | Project | File | Terrain | Objects | Asset types | Export triangles | Tokens | Tok/s | Attempts |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| Neon Vertigo | `m3-neon-vertigo.json` | coastal, 800 m, 60 m, night rain | 156 | 10 | 37,842 | 341 | 41.0 | 1 |
-| Glacier Research Valley | `m3-alpine-observatory.json` | valley, 1,200 m, 350 m, dawn | 211 | 4 | 27,858 | 304 | 43.9 | 1 |
-| Whitewashed Harbor | `m3-harbor-terraces.json` | coastal, 1,200 m, 120 m, dusk | 178 | 6 | 60,970 | 517 | 43.8 | 1 |
+| Neon Vertigo | `m3-neon-vertigo.json` | coastal, 800 m, 60 m, night rain | 156 | 10 | 37,842 | 341 | 40.8 | 1 |
+| Glacier Research Valley | `m3-alpine-observatory.json` | valley, 1,200 m, 350 m, dawn | 211 | 4 | 27,858 | 304 | 43.3 | 1 |
+| Whitewashed Harbor | `m3-harbor-terraces.json` | coastal, 1,200 m, 120 m, dusk | 178 | 6 | 60,970 | 517 | 43.9 | 1 |
 
-All three used the real Qwen3-VL 8B Instruct Q4_K_M model and passed validation on the first attempt. The request wall time was 21.8 s for Neon Vertigo (which loaded the model), then 9.0 s for Glacier Research Valley and 13.8 s for Whitewashed Harbor with the model loaded; inference alone was 6.93–11.79 s, the asset stage 19–37 ms and the preview build 1.42–1.51 s. These are single-machine measurements. Warnings remain visible in the saved Checks data: the road-access warning on the roadless alpine scene, 78 of 80 props placed in Neon Vertigo, and 68 of 70 props plus 2 steep building sites in Whitewashed Harbor.
+All three used the real Qwen3-VL 8B Instruct Q4_K_M model and passed validation on the first attempt. The request wall time was 22.5 s for Neon Vertigo (which loaded the model), then 9.2 s for Glacier Research Valley and 14.0 s for Whitewashed Harbor with the model loaded; inference alone was 7.02–11.77 s, the asset stage 19–53 ms and the preview build 1.52–1.65 s. These are single-machine measurements. Warnings remain visible in the saved Checks data: the road-access warning on the roadless alpine scene, 78 of 80 props placed in Neon Vertigo, and 68 of 70 props plus 2 steep building sites in Whitewashed Harbor.
 
 Each project has three exported assets. The ZIPs contain `asset.obj`, `asset.mtl` and `metadata.json` for one object. Every `usemtl` group has a matching `newmtl` and the body colour matches the recipe. The asset engine supports 19 archetypes across 12 category labels; the three samples exercise 15, and builder tests cover all 19. The Python export builders mirror the TypeScript viewport builders step for step; `scripts/check_asset_parity.py` compares 583 objects / 1,166 meshes in CI. The plan runs 10 of 11 operations; only `materials.pbr` remains reserved for M7.
 
@@ -113,7 +113,7 @@ No video has been recorded. `videos/README.md` explains the status and links to 
 ## Reproduce
 
 ```bash
-# backend tests (109 passed)
+# backend tests (111 passed)
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
 

@@ -23,7 +23,7 @@ The recording must show the real application, the real local model and real timi
 | 0:00–0:06 | Open the app | Studio, project rail, **TERRAIN v2 · ASSETS v1** | "Prompt2World turns a sentence into an editable 3D game environment. Everything runs on this laptop." |
 | 0:06–0:15 | Open **Neon Vertigo**; orbit slowly | 18 towers, magenta and cyan bands, water, rain and light points | "The local model wrote this blueprint. The M3 asset engine built every tower, tree, sign and streetlight from a recipe." |
 | 0:15–0:23 | Select **Block 01**; focus | Tiered tower closeup; façade grid, crown and selection box | "Buildings are not one box with a texture. This tower has setbacks, window bands, mullions, a lobby and a crown." |
-| 0:23–0:32 | Open **Blueprint**; scroll to Art direction and Asset engine | Palette swatches, 10 of 19 archetypes, 156 unique meshes, 37,842 export triangles | "Art direction is part of the blueprint. The accent colours change real windows, neon and trim, not just a label." |
+| 0:23–0:32 | Open **Blueprint**; scroll to Art direction and Asset engine | Palette swatches, 10 of 19 archetypes, 100 unique meshes, 37,842 export triangles | "Art direction is part of the blueprint. The accent colours change real windows, neon and trim, not just a label." |
 | 0:32–0:40 | Open **Glacier Research Valley**; orbit | Green valley, snow peaks, river, 200 pines, no roads | "A different prompt gives a different palette and a different asset mix: one pitched pavilion and 200 layered pines." |
 | 0:40–0:47 | Focus **Pine 001**; then **Residence 01** | Pine branches and crown; pavilion roof, porch and antennas | "The same object contract covers trees and buildings. Each object keeps an ID, transform, materials and a recipe." |
 | 0:47–0:55 | Open **Whitewashed Harbor**; orbit, then focus a balcony residence | Bay in front of a green hillside town, 20 light-walled residences, 90 palms | "The harbour asks for white walls and balconies. The asset chooser selects balcony residences, and the palette keeps the walls light." |
@@ -55,7 +55,7 @@ The model may need a repair attempt. Show it if it happens; do not hide it. If t
 - Do not say "photoreal", "production-ready meshes" or "final game assets". The meshes are stylized and low-poly.
 - Do not say "PBR materials". Materials are simple colors; PBR is Milestone 7.
 - Do not say "GLB export". Per-object export is OBJ + MTL; GLB is Milestone 9.
-- Do not say "instant" or "real-time" for generation. Inference alone was 6.93–11.79 s in the samples.
+- Do not say "instant" or "real-time" for generation. Inference alone was 7.02–11.77 s in the samples.
 - Do not quote FPS from a hidden or captured tab. The field shows `—` when frames are paused.
 - Do not say the viewport draws every object separately. It merges geometry by material; the data stays independent.
 - Do not say the AI "understands" the scene. It fills a validated blueprint; deterministic engines build the result.
