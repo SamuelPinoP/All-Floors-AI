@@ -82,15 +82,18 @@ def test_asset_recipes_and_stats_are_deterministic():
 def test_asset_stats_match_objects():
     preview = _preview()
     objects = preview["objects"]
+    signatures: set[str] = set()
     for obj in objects:
         recipe = obj["asset"]
         size = tuple(float(value) for value in obj["size"])
         mesh = build_asset_mesh(recipe, size)  # type: ignore[arg-type]
         assert recipe["triangles"] == len(mesh.triangles), obj["id"]
+        signatures.add(repr(mesh.triangles))
     expected = sum(obj["asset"]["triangles"] for obj in objects)
     assert preview["assets"]["triangles"] == expected
     assert preview["stats"]["asset_triangles"] == expected
-    assert preview["assets"]["unique_meshes"] >= 1
+    assert preview["assets"]["unique_meshes"] == len(signatures)
+    assert preview["assets"]["unique_meshes"] <= len(objects)
     assert preview["assets"]["used_archetypes"] >= 4
     assert sum(preview["assets"]["categories"].values()) == len(objects)
 
@@ -293,16 +296,53 @@ def test_recipe_variant_matches_its_seed_for_every_object():
         assert asset["variant"] == asset["params"]["seed"] % 3, obj["id"]
 
 
+EXPECTED_PARAMS = {
+    "tower_setback": {"floors", "tiers", "crown"},
+    "tower_glass": {"floors", "crown"},
+    "slab_residential": {"floors", "roof", "wing"},
+    "hall_industrial": {"bays", "vents", "chimney"},
+    "pavilion": {"chimney"},
+    "pine_tree": {"layers", "segments"},
+    "broadleaf_tree": {"canopy", "branches"},
+    "palm_tree": {"fronds", "lean"},
+    "dead_tree": {"branches"},
+    "streetlight": {"banner"},
+    "vehicle": {"type"},
+    "neon_sign": {"bars"},
+    "billboard": {"catwalk"},
+    "bench": {"slats"},
+    "planter": {"flowers"},
+    "crate": {"braces"},
+    "vending_machine": {"rows"},
+    "dumpster": {"wheels"},
+    "antenna": {"crossbars"},
+}
+
+
 def test_builders_emit_only_parameters_they_use():
+    assert set(EXPECTED_PARAMS) == set(ASSET_ARCHETYPES)
     for obj in _preview()["objects"]:
         asset = obj["asset"]
-        params = asset["params"]
-        if asset["archetype"] == "tower_glass":
-            assert "segments" not in params and "fins" not in params
-        if asset["archetype"] == "streetlight":
-            assert "arm" not in params
-        if asset["archetype"] == "pavilion":
-            assert "porch" not in params
+        archetype = asset["archetype"]
+        assert set(asset["params"]) == EXPECTED_PARAMS[archetype] | {"seed"}, (obj["id"], archetype)
+
+
+def test_near_white_accent_lightens_building_walls():
+    def mean(hex_colour: str) -> float:
+        red, green, blue = (int(hex_colour[index : index + 2], 16) for index in (1, 3, 5))
+        return (red + green + blue) / (3 * 255)
+
+    dark = build_preview(
+        _blueprint(art_direction={"palette": "cinematic", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"})
+    )
+    light = build_preview(
+        _blueprint(art_direction={"palette": "cinematic", "accent_color": "#fffaf0", "secondary_color": "#4ff0ff"})
+    )
+    dark_walls = [obj["color"] for obj in dark["objects"] if obj["kind"] == "building"]
+    light_walls = [obj["color"] for obj in light["objects"] if obj["kind"] == "building"]
+    assert dark_walls and light_walls
+    assert all(mean(colour) > 0.7 for colour in light_walls)
+    assert all(mean(light_colour) > mean(dark_colour) for light_colour, dark_colour in zip(light_walls, dark_walls))
 
 
 def test_gable_roof_ridge_reaches_both_x_ends():
@@ -421,12 +461,15 @@ def test_saved_m3_samples_match_the_current_asset_builder():
         preview = project["preview"]
         assert preview["version"] == 3
         total = 0
+        signatures: set[str] = set()
         for obj in preview["objects"]:
             recipe = obj["asset"]
             mesh = build_asset_mesh(recipe, tuple(obj["size"]))
             assert recipe["triangles"] == len(mesh.triangles), (path.name, obj["id"])
             total += recipe["triangles"]
+            signatures.add(repr(mesh.triangles))
         assert preview["assets"]["triangles"] == preview["stats"]["asset_triangles"] == total
+        assert preview["assets"]["unique_meshes"] == len(signatures), path.name
         assert sum(preview["stats"]["by_category"].values()) == len(preview["objects"])
         for zip_path in sorted(folder.glob(f"{path.stem}-asset-*.zip")):
             with zipfile.ZipFile(zip_path) as archive:

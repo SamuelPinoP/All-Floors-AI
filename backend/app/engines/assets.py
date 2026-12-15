@@ -148,17 +148,19 @@ def _building_recipe(bp: EnvironmentBlueprint, obj: dict[str, Any], rng: random.
     accent_base = art["accent_color"] if variant != 1 else art["secondary_color"]
     trim = mix_color(style_color(accents[(floors + variant) % len(accents)], palette), accent_base, 0.55)
     glass = mix_color("#101722", trim, 0.22)
-    params: dict[str, Any] = {"floors": floors, "bays": bays, "seed": seed}
+    params: dict[str, Any] = {"seed": seed}
     label = ASSET_ARCHETYPES[archetype][0]
     if archetype == "tower_setback":
+        params["floors"] = floors
         params["tiers"] = 3 if height > 55 else 2
         params["crown"] = rng.choice(["spire", "ring", "antenna", "flat"])
         detail = f"{floors} floors · {bays} bays · {params['tiers']} setbacks · {params['crown']} crown"
     elif archetype == "tower_glass":
+        params["floors"] = floors
         params["crown"] = rng.choice(["ring", "spire", "flat"])
         detail = f"{floors} floors · curtain-wall strips · corner fins"
     elif archetype == "slab_residential":
-        params["balconies"] = True
+        params["floors"] = floors
         params["roof"] = rng.choice(["flat", "gable"])
         params["wing"] = variant % 2 == 1
         detail = f"{floors} floors · balconies · {params['roof']} roof"
@@ -185,9 +187,7 @@ def _vegetation_recipe(obj: dict[str, Any], rng: random.Random, art: dict[str, s
     seed = rng.randrange(100000)
     variant = seed % 3
     green = style_color(str(obj["color"]), "cinematic")
-    if art["palette"] in ("vivid", "neon"):
-        green = style_color(green, art["palette"])
-    elif art["palette"] in ("muted", "noir", "pastel"):
+    if art["palette"] != "cinematic":
         green = style_color(green, art["palette"])
     if species == "pine":
         green = mix_color(green, "#7fa86a", 0.3)
@@ -245,8 +245,6 @@ def _prop_recipe(obj: dict[str, Any], rng: random.Random, art: dict[str, str]) -
     label = ASSET_ARCHETYPES[archetype][0]
     if archetype == "vehicle":
         params["type"] = "van" if variant == 1 else "car"
-        params["wheels"] = 4
-        params["lights"] = True
         detail = f"{params['type']} · 4 wheels · lights"
     elif archetype == "streetlight":
         params["banner"] = variant == 2
@@ -328,7 +326,13 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
         }
         used[archetype] = used.get(archetype, 0) + 1
         total += triangles
-        unique.add(json.dumps([archetype, params, materials], sort_keys=True))
+        geometry_params = {key: value for key, value in params.items() if key != "seed"}
+        unique.add(
+            json.dumps(
+                [archetype, [round(float(value), 3) for value in obj["size"]], geometry_params, materials],
+                sort_keys=True,
+            )
+        )
     categories: dict[str, int] = {}
     for obj in objects:
         group = obj.get("asset", {}).get("group", "prop")

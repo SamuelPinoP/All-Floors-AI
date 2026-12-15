@@ -160,3 +160,27 @@ def test_asset_export_does_not_block_the_event_loop(client, monkeypatch):
     response = client.get(f"/api/projects/{project['id']}/objects/{building['id']}/asset")
     assert response.status_code == 200
     assert seen == {"in_event_loop": False}
+
+
+def test_terrain_export_does_not_block_the_event_loop(client, monkeypatch):
+    import asyncio
+
+    import app.api as api_module
+
+    projects = client.get("/api/projects").json()["projects"]
+    real_export = api_module.export_terrain_zip
+    seen: dict[str, bool] = {}
+
+    def wrapped(project_data):
+        try:
+            asyncio.get_running_loop()
+            seen["in_event_loop"] = True
+        except RuntimeError:
+            seen["in_event_loop"] = False
+        return real_export(project_data)
+
+    monkeypatch.setattr(api_module, "export_terrain_zip", wrapped)
+    response = client.get(f"/api/projects/{projects[0]['id']}/terrain/export")
+    assert response.status_code == 200
+    assert response.content[:2] == b"PK"
+    assert seen == {"in_event_loop": False}

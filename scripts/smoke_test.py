@@ -189,8 +189,10 @@ def main() -> int:
             assert metadata["triangles"] == obj["asset"]["triangles"], "export and preview counts differ"
             assert metadata["triangles"] > 0
             return (
-                f"{obj['asset']['archetype']}, {metadata['triangles']:,} triangles,"
-                f" {len(names)} files, {len(response.content) / 1024:,.1f} KB ZIP",
+                (
+                    f"{obj['asset']['archetype']}, {metadata['triangles']:,} triangles, "
+                    f"{len(names)} files, {len(response.content) / 1024:,.1f} KB ZIP"
+                ),
                 None,
             )
 

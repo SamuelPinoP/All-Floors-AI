@@ -243,7 +243,7 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
       group: "building",
       category: "Low-rise",
       variant: 0,
-      params: { floors: Math.max(2, Math.round(object.size[1] / 3.2)), balconies: true, roof: "flat", wing: false },
+      params: { floors: Math.max(2, Math.round(object.size[1] / 3.2)), roof: "flat", wing: false },
       materials,
       triangles: 0,
     };
@@ -258,7 +258,14 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
       group: "vegetation",
       category: "Conifer",
       variant: 0,
-      params: { layers: 5, segments: 8, canopy: 6, branches: 5, fronds: 9, lean: 0.05, seed: 7 },
+      params:
+        archetype === "pine_tree"
+          ? { layers: 5, segments: 8 }
+          : archetype === "broadleaf_tree"
+            ? { canopy: 6, branches: 5 }
+            : archetype === "palm_tree"
+              ? { fronds: 9, lean: 0.05 }
+              : { branches: 5 },
       materials: { ...materials, trim: object.accent },
       triangles: 0,
     };
@@ -284,6 +291,27 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
                     : propKind === "antenna"
                       ? "antenna"
                       : "crate";
+  const propParams: Params = (
+    archetype === "vehicle"
+      ? { type: "car" }
+      : archetype === "streetlight"
+        ? { banner: false }
+        : archetype === "neon_sign"
+          ? { bars: 3 }
+          : archetype === "billboard"
+            ? { catwalk: true }
+            : archetype === "bench"
+              ? { slats: 4 }
+              : archetype === "planter"
+                ? { flowers: 5 }
+                : archetype === "vending_machine"
+                  ? { rows: 3 }
+                  : archetype === "dumpster"
+                    ? { wheels: 4 }
+                    : archetype === "antenna"
+                      ? { crossbars: 3 }
+                      : { braces: true }
+  );
   return {
     engine: "fallback",
     archetype,
@@ -291,7 +319,7 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
     group: "prop",
     category: "Utility",
     variant: 0,
-    params: { type: "car", wheels: 4, rows: 3, bars: 3, slats: 4, flowers: 5, crossbars: 3, seed: 3 },
+    params: propParams,
     materials,
     triangles: 0,
   };

@@ -148,7 +148,7 @@ async def export_terrain(project_id: str, request: Request) -> Response:
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     try:
-        content = export_terrain_zip(project)
+        content = await asyncio.to_thread(export_terrain_zip, project)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(

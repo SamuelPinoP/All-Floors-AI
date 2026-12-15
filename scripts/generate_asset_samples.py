@@ -9,7 +9,6 @@ the asset catalog is exercised across all three asset groups.
 from __future__ import annotations
 
 import json
-import re
 import sys
 import time
 from pathlib import Path
@@ -23,31 +22,32 @@ OUT = ROOT / "portfolio" / "sample_projects"
 CASES = [
     (
         "m3-neon-vertigo",
-        "Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline "
-        "of 18 towers of different heights, a river through the district, magenta and cyan "
-        "neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few "
-        "planters. Use a neon palette, a vivid night skyline and no uniform building blocks.",
+        (
+            "Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline "
+            "of 18 towers of different heights, a river through the district, magenta and cyan "
+            "neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few "
+            "planters. Use a neon palette, a vivid night skyline and no uniform building blocks."
+        ),
     ),
     (
         "m3-alpine-observatory",
-        "Generate a remote alpine research valley at dawn with steep snow-capped peaks, a "
-        "clear river, a dense pine forest, one small research pavilion with antennas, wooden "
-        "crates and no roads or vehicles. Use a cinematic palette with cool glacier accents.",
+        (
+            "Generate a remote alpine research valley at dawn with steep snow-capped peaks, a "
+            "clear river, a dense pine forest, one small research pavilion with antennas, wooden "
+            "crates and no roads or vehicles. Use a cinematic palette with cool glacier accents."
+        ),
     ),
     (
         "m3-harbor-terraces",
-        "Generate a Mediterranean harbor town on a clear late afternoon on lush green "
-        "coastal hills with 20 whitewashed residential buildings 12-24 m tall with balconies, "
-        "a curved waterfront road, 90 palm trees, benches, planters, streetlights, a few "
-        "vehicles and a turquoise bay. Use a natural palette with white walls and turquoise "
-        "accents.",
+        (
+            "Generate a Mediterranean harbor town on a clear late afternoon on lush green "
+            "coastal hills with 20 whitewashed residential buildings 12-24 m tall with balconies, "
+            "a curved waterfront road, 90 palm trees, benches, planters, streetlights, a few "
+            "vehicles and a turquoise bay. Use a natural palette with white walls and turquoise "
+            "accents."
+        ),
     ),
 ]
-
-
-def slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-
 
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)

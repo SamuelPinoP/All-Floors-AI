@@ -784,8 +784,6 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         "glass": colors["glass"],
         "glow": colors["glow"],
         "foliage": colors["trim"],
-        "wood": mix_color(colors["body"], "#6b4a2f", 0.45),
-        "metal": mix_color(colors["glass"], colors["trim"], 0.25),
     }
     solid = MeshData(materials=palette)
     glow = MeshData(materials=palette)
