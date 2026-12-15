@@ -1,0 +1,10 @@
+# Ruff settings for the backend. CI runs `ruff check backend`.
+#
+# The selection starts with errors that break code at runtime (syntax errors,
+# undefined names, invalid comparisons). It widens to unused code, imports and
+# bug-prone patterns once Milestone 3 has landed: see the "full lint" issue.
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

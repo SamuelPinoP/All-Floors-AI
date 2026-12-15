@@ -1,0 +1,4 @@
+# Every issue starts from a template, so each ticket has the sections AGENTS.md
+# ("Issues") asks for. Issues created with `gh issue create` aren't affected:
+# write the same sections yourself.
+blank_issues_enabled: false

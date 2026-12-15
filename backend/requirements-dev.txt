@@ -1,0 +1,3 @@
+# Everything the app needs, plus the tools CI and contributors use.
+-r requirements.txt
+ruff==0.17.7
