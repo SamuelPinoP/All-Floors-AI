@@ -65,6 +65,9 @@ class ModelStatus:
 
 
 class LocalModelManager:
+    # How long a freshly started llama-server may take to answer before the load is abandoned.
+    load_timeout_s = 180.0
+
     def __init__(self, settings: Settings):
         self.settings = settings
         self._proc: subprocess.Popen[bytes] | None = None
@@ -146,12 +149,34 @@ class LocalModelManager:
             return ""
         return "\n".join(content[-lines:])
 
+    def _owns_running_process(self) -> bool:
+        """True while the llama-server this manager started is still running."""
+        return self._proc is not None and self._proc.poll() is None
+
+    async def _discard_process(self) -> None:
+        """Stop the llama-server this manager started, if it still runs, and close its log."""
+        proc, self._proc = self._proc, None
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                await asyncio.to_thread(proc.wait, 10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if self._log is not None:
+            self._log.close()
+            self._log = None
+
     async def start(self, progress: ProgressCallback | None = None) -> ModelStatus:
         async with self._start_lock:
             ready, model_id = await self._http_ready()
             if ready:
                 self._state = "ready"
-                self._model_id = model_id
+                self._model_id = model_id or self._model_id
+                if self._owns_running_process():
+                    # The app's own server finished loading, for example because Load model
+                    # was pressed while a generation was loading it. It stays ours to stop.
+                    self._external = False
+                    return self._base_status()
                 self._external = True
                 self._message = "Using the llama.cpp server already running on this machine."
                 return self._base_status()
@@ -165,6 +190,9 @@ class LocalModelManager:
             if not self.settings.auto_start_model:
                 raise ModelUnavailable("Automatic model loading is disabled in settings.")
 
+            # Never run two servers: drop one of ours that is still running but not answering.
+            await self._discard_process()
+            self._external = False
             self._state = "loading"
             started = time.perf_counter()
             self._message = "Loading Qwen3-VL 8B into VRAM…"
@@ -202,36 +230,50 @@ class LocalModelManager:
                     creationflags=creationflags,
                 )
             except OSError as exc:
+                await self._discard_process()
                 self._state = "error"
                 self._message = f"Could not start llama-server: {exc}"
                 raise ModelUnavailable(self._message) from exc
 
-            deadline = time.monotonic() + 180
-            while time.monotonic() < deadline:
-                await asyncio.sleep(0.75)
-                if self._proc.poll() is not None:
-                    tail = self._tail_log()
-                    self._state = "error"
-                    self._message = (
-                        "llama-server exited while loading. See .runtime/logs/llama-server.log."
-                        + (f" Last output: {tail[-300:]}" if tail else "")
-                    )
-                    raise ModelUnavailable(self._message)
-                ready, model_id = await self._http_ready(timeout=1.0)
-                if ready:
-                    self._model_id = model_id
-                    self._load_ms = int((time.perf_counter() - started) * 1000)
-                    self._state = "ready"
-                    self._external = False
-                    self._message = (
-                        f"Loaded in {self._load_ms / 1000:.1f} s with {self.settings.llama_ctx} token context."
-                    )
-                    if progress:
-                        await progress(f"Model ready in {self._load_ms / 1000:.1f} s.")
-                    return self._base_status()
+            # Every way out of this wait either returns a ready server or stops the
+            # process and closes its log, so a failed load never holds VRAM.
+            try:
+                deadline = time.monotonic() + self.load_timeout_s
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(0.75)
+                    if self._proc.poll() is not None:
+                        tail = self._tail_log()
+                        await self._discard_process()
+                        self._state = "error"
+                        self._message = (
+                            "llama-server exited while loading. See .runtime/logs/llama-server.log."
+                            + (f" Last output: {tail[-300:]}" if tail else "")
+                        )
+                        raise ModelUnavailable(self._message)
+                    ready, model_id = await self._http_ready(timeout=1.0)
+                    if ready:
+                        self._model_id = model_id
+                        self._load_ms = int((time.perf_counter() - started) * 1000)
+                        self._state = "ready"
+                        self._message = (
+                            f"Loaded in {self._load_ms / 1000:.1f} s with {self.settings.llama_ctx} token context."
+                        )
+                        if progress:
+                            await progress(f"Model ready in {self._load_ms / 1000:.1f} s.")
+                        return self._base_status()
+            except asyncio.CancelledError:
+                # The request that triggered the load went away (for example, the browser
+                # closed the progress stream). Free the VRAM; the next request loads again.
+                await self._discard_process()
+                self._state = "stopped"
+                self._message = "Model loading was cancelled. VRAM is free."
+                raise
 
+            await self._discard_process()
             self._state = "error"
-            self._message = "llama-server did not become ready within 180 s. Check the runtime log."
+            self._message = (
+                f"llama-server did not become ready within {self.load_timeout_s:.0f} s. Check the runtime log."
+            )
             raise ModelUnavailable(self._message)
 
     async def ensure_ready(self, progress: ProgressCallback | None = None) -> ModelStatus:
@@ -241,22 +283,14 @@ class LocalModelManager:
         return await self.start(progress)
 
     async def stop(self) -> ModelStatus:
-        if self._external:
+        if self._external and not self._owns_running_process():
             self._message = (
                 "This llama.cpp server was started outside Prompt2World. "
                 "Stop it from its own terminal to free VRAM."
             )
             return self._base_status()
-        if self._proc is not None and self._proc.poll() is None:
-            self._proc.terminate()
-            try:
-                await asyncio.to_thread(self._proc.wait, 10)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()
-        self._proc = None
-        if self._log is not None:
-            self._log.close()
-            self._log = None
+        await self._discard_process()
+        self._external = False
         self._state = "stopped"
         self._model_id = None
         self._load_ms = None

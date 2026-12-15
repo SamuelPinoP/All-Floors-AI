@@ -349,6 +349,131 @@ def test_start_reports_a_process_that_exits_while_loading(settings, tmp_path, mo
     asyncio.run(manager.stop())
 
 
+# ------------------------------------------------- the app owns what it starts
+class _RunningProcess:
+    """A llama-server stand-in that keeps running until it is told to stop."""
+
+    def __init__(self) -> None:
+        self.returncode: int | None = None
+        self.terminated = False
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.terminated = True
+        self.returncode = 0
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+
+
+def _spawning_manager(settings, tmp_path, monkeypatch, ready_replies):
+    """A manager whose Popen returns fake processes and whose readiness follows `ready_replies`."""
+    tuned = replace(_with_model_files(settings, tmp_path), auto_start_model=True)
+    manager = LocalModelManager(tuned)
+    processes: list[_RunningProcess] = []
+
+    def fake_popen(command, **kwargs):
+        processes.append(_RunningProcess())
+        return processes[-1]
+
+    monkeypatch.setattr("app.llm.client.subprocess.Popen", fake_popen)
+    replies = iter(ready_replies)
+
+    async def fake_ready(timeout=2.0):
+        return next(replies, (False, None))
+
+    monkeypatch.setattr(manager, "_http_ready", fake_ready)
+    return manager, processes
+
+
+def test_a_second_load_keeps_ownership_so_unload_frees_vram(settings, tmp_path, monkeypatch):
+    # Load model pressed while a generation is loading the model: the second
+    # start() finds the app's own server ready and must not call it external.
+    manager, processes = _spawning_manager(
+        settings, tmp_path, monkeypatch, [(False, None), (True, "qwen-test"), (True, "qwen-test")]
+    )
+
+    async def scenario():
+        await manager.start()
+        again = await manager.start()
+        stopped = await manager.stop()
+        return again, stopped
+
+    again, stopped = asyncio.run(scenario())
+
+    assert len(processes) == 1
+    assert again.managed is True
+    assert "started outside" not in again.message
+    assert "VRAM is free" in stopped.message
+    assert processes[0].terminated is True
+
+
+def test_app_shutdown_after_a_second_load_stops_the_server(settings, tmp_path, monkeypatch):
+    manager, processes = _spawning_manager(
+        settings, tmp_path, monkeypatch, [(False, None), (True, "qwen-test"), (True, "qwen-test")]
+    )
+
+    async def scenario():
+        await manager.start()
+        await manager.start()
+        await manager.shutdown()
+
+    asyncio.run(scenario())
+
+    assert processes[0].terminated is True
+
+
+def test_a_load_that_times_out_stops_the_process_and_closes_the_log(settings, tmp_path, monkeypatch):
+    manager, processes = _spawning_manager(settings, tmp_path, monkeypatch, [])
+    manager.load_timeout_s = 0.0
+
+    with pytest.raises(ModelUnavailable, match="did not become ready"):
+        asyncio.run(manager.start())
+
+    assert processes[0].terminated is True
+    assert manager._log is None
+    assert manager._base_status().managed is False
+
+
+def test_a_server_that_exits_while_loading_is_no_longer_reported_as_managed(settings, tmp_path, monkeypatch):
+    manager, processes = _spawning_manager(settings, tmp_path, monkeypatch, [])
+
+    async def scenario():
+        task = asyncio.create_task(manager.start())
+        await asyncio.sleep(0.05)
+        processes[0].returncode = 3  # llama-server crashed while loading
+        with pytest.raises(ModelUnavailable, match="exited while loading"):
+            await task
+
+    asyncio.run(scenario())
+
+    assert manager._log is None
+    assert manager._base_status().managed is False
+
+
+def test_a_cancelled_load_stops_the_process(settings, tmp_path, monkeypatch):
+    # The browser closed the progress stream while the weights were loading.
+    manager, processes = _spawning_manager(settings, tmp_path, monkeypatch, [])
+
+    async def scenario():
+        task = asyncio.create_task(manager.start())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    assert processes[0].terminated is True
+    assert manager._log is None
+    assert asyncio.run(manager.probe()).state == "stopped"
+
+
 # ----------------------------------------------------------------------- service
 class FakeManager:
     """Stands in for LocalModelManager without loading 5 GB of weights."""
