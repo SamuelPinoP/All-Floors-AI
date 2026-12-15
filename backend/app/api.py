@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app import __version__
 from app.config import Settings
+from app.engines.assets import export_object_zip
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelError, ModelUnavailable
@@ -54,7 +55,7 @@ async def system(request: Request) -> dict[str, Any]:
         "app": {
             "name": "Prompt2World",
             "version": __version__,
-            "milestone": "Milestones 0-2",
+            "milestone": "Milestones 0-3",
             "license": "MIT",
             "local_only": True,
         },
@@ -65,7 +66,9 @@ async def system(request: Request) -> dict[str, Any]:
             "vision_projector": settings.mmproj_path.is_file(),
             "vision_enabled": False,
             "heuristic_fallback": settings.allow_heuristic_fallback,
-            "blockout_preview": True,
+            "procedural_assets": True,
+            "asset_export": True,
+            "blockout_preview": False,
             "glb_export": False,
         },
         "demo": {"sample_prompt": SAMPLE_PROMPT},
@@ -145,7 +148,7 @@ async def export_terrain(project_id: str, request: Request) -> Response:
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     try:
-        content = export_terrain_zip(project)
+        content = await asyncio.to_thread(export_terrain_zip, project)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(
@@ -156,6 +159,32 @@ async def export_terrain(project_id: str, request: Request) -> Response:
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{(filename or project_id)}-terrain.zip"'
+        },
+    )
+
+
+@router.get("/projects/{project_id}/objects/{object_id}/asset")
+async def export_object_asset(project_id: str, object_id: str, request: Request) -> Response:
+    """Download one detailed asset as OBJ + MTL + metadata."""
+    project = request.app.state.store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    objects = (project.get("preview") or {}).get("objects") or []
+    obj = next((item for item in objects if item.get("id") == object_id), None)
+    if obj is None:
+        raise HTTPException(status_code=404, detail="Object not found in this project.")
+    try:
+        content = await asyncio.to_thread(export_object_zip, project, object_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    label = "".join(
+        char if char.isalnum() or char in "-_" else "-" for char in str(obj.get("label") or object_id)
+    ).strip("-").lower()
+    return Response(
+        content=content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{(label or object_id)}-asset.zip"'
         },
     )
 

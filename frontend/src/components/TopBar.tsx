@@ -46,7 +46,7 @@ export function TopBar({ system, project, onOpenModel }: Props) {
         <span className="topbar-project-name">{project?.name ?? "No project"}</span>
         <span className="topbar-project-meta">
           {project?.preview
-            ? `${project.preview.terrain.engine ? "terrain v2" : "blockout"} · ${number(
+            ? `${project.preview.assets ? `assets v1 · ${project.preview.assets.used_archetypes} types` : "blockout"} · ${number(
                 project.preview.stats.object_count,
               )} objects`
             : "no scene yet"}

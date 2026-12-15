@@ -1,13 +1,13 @@
 # Prompt2World Architecture
 
-**Version:** 0.2.0 (Milestones 0, 1 and 2)
-**Last updated:** 2026-12-11
+**Version:** 0.3.0 (Milestones 0–2 released; Milestone 3 in review, issue #9)
+**Last updated:** 2026-12-15
 
 ## 1. Context and constraints
 
-Prompt2World turns natural-language requests into editable 3D game environments. The first three milestones establish the application shell, the local AI prompt interpreter, and the project's own procedural terrain engine. The asset, material, image-input and engine-integration systems are later milestones.
+Prompt2World turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Materials, image-to-3D, image input and engine integration are later milestones.
 
-The long-term product direction includes images, video and other media. The current build produces a 3D terrain, blockout and terrain export. It does not generate images or video.
+The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP and per-object OBJ/MTL exports. It does not generate images or video.
 
 Hard constraints:
 
@@ -26,9 +26,9 @@ The product vision defines five subsystems. Their current state:
 |---|---|---|
 | **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history | Multi-turn memory, reference images, incremental edits (M6, M8) |
 | **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | LOD, streaming, collision meshes, engine adapters (M9) |
-| **C. 3D asset engine** | Parametric blockout massing for buildings, trees, streetlights, vehicles, signs and props | Detailed procedural meshes, independent GLB assets (M3), image-to-3D adapter (M4) |
+| **C. 3D asset engine** | M3 engine: 19 parametric archetypes, art-directed materials, per-object OBJ + MTL export | Image-to-3D adapter (M4), PBR materials (M7) |
 | **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; object IDs | Scene graph, collision, selective regeneration, road splines as first-class data (M5) |
-| **E. Export and preview** | Three.js viewport, selection, hierarchy, project JSON export, terrain ZIP export | GLB export, PBR materials, Godot/Unreal/Unity adapters (M7, M9) |
+| **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export, PBR materials, Godot/Unreal/Unity adapters (M7, M9) |
 
 ## 3. Runtime diagram
 
@@ -51,6 +51,7 @@ The product vision defines five subsystems. Their current state:
 │              ├── engines/erosion.py                         │
 │              ├── engines/hydrology.py                       │
 │              ├── engines/blockout.py                        │
+│              ├── engines/assets.py                           │
 │              ├── engines/terrain_export.py                  │
 │              └── store.py (SQLite)                          │
 └─────────────────────────────────────────────────────────────┘
@@ -79,7 +80,9 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/erosion.py` | Hydraulic droplet erosion and thermal talus erosion with measured statistics |
 | `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river extraction |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
-| `app/engines/blockout.py` | Roads, buildings, props, vegetation, lighting, preview payload |
+| `app/engines/asset_mesh.py` | Python twin of the browser asset builders: 19 archetype mesh builders, shared shading rule, solid and glow meshes |
+| `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use, OBJ/MTL/metadata ZIP |
+| `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/hardware.py` | VRAM, RAM, CPU and platform telemetry |
 | `app/sample.py` | Curated Neon Harbor sample |
@@ -93,9 +96,9 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 5. **Extract and normalize.** Strip code fences, find the JSON object, repair enums, counts and prop names.
 6. **Validate.** `EnvironmentBlueprint.model_validate`. On failure, send the validation messages back once for a repair.
 7. **Semantic checks.** Object budget, road access, street props, placement, reproducibility, terrain output and generation scope.
-8. **Plan.** Build 11 registered tasks with dependencies. 9 are executable; 2 are reserved for M3 and M7.
-9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, roads, buildings, props, vegetation, lighting and assembly. Measure each stage.
-10. **Execute plan.** Attach measured durations; only implemented tasks become `done`.
+8. **Plan.** Build 11 registered tasks with dependencies. 10 are executable; 1 is reserved for M7.
+9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, placement, detailed asset recipes, lighting and assembly. Measure each stage.
+10. **Execute plan.** Attach measured durations; only implemented tasks become `done`. Preview version 3 stores object recipes and asset statistics.
 11. **Save.** Write blueprint, plan, preview, validation, engine and a history entry to SQLite.
 12. **Stream.** SSE events for every stage, then a final `result` event with the project.
 
@@ -116,6 +119,7 @@ The UI never invents progress. Stage timings come from the backend.
 - `vegetation`: species, count 0–400.
 - `water`: sea, river, lake.
 - `lighting`: time of day, weather, fog, neon.
+- `art_direction`: palette, accent colour and secondary colour. Supported palettes are cinematic, vivid, muted, noir, neon and pastel. Colours are normalized to hex.
 - `key_landmarks`, `assumptions`: display-only text.
 
 Unknown fields are ignored. Out-of-range values are clamped by the normalizer or rejected by Pydantic. The model cannot add new operation names, file paths or code.
@@ -133,10 +137,10 @@ Unknown fields are ignored. Out-of-range values are clamped by the normalizer or
 | `vegetation.scatter` | Assembly Engine | Implemented (preview) |
 | `lighting.setup` | Export & Preview | Implemented |
 | `preview.assemble` | Export & Preview | Implemented |
-| `assets.detailed_mesh` | Asset Engine | Deferred (M3) |
+| `assets.detailed_mesh` | Asset Engine | Implemented (M3) |
 | `materials.pbr` | Asset Engine | Deferred (M7) |
 
-Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **9 implemented, 2 deferred**.
+Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **10 implemented, 1 deferred**.
 
 ## 8. Engines
 
@@ -149,21 +153,31 @@ Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The P
 - **Analysis:** slope, elevation, curvature, vertex normals and five 8-bit masks: water, sand, grass, rock and snow. The Terrain tab and export metadata report slope mean, curvature mean and mean absolute curvature. Snow requires high absolute elevation and is disabled for warm presets; canyon and plateau presets reduce grass.
 - **Mesh:** the viewport builds a terrain mesh from the heightfield, uses the masks for vertex colors, and renders rivers and lake discs separately. River-only scenes do not show a sea plane.
 - **Placement contract:** `height_at(x, z)`, `slope(x, z)`, `is_land(x, z)` and water queries are unchanged, so blockout placement uses the M2 terrain directly.
-- **Export:** `GET /api/projects/{id}/terrain/export` creates a ZIP with `heightmap.png` (16-bit grayscale), `normal_map.png` (8-bit OpenGL-style tangent-space RGB), `masks/*.png` (8-bit grayscale), `terrain.obj` (vertices, UVs, vertex normals and triangles) and `metadata.json` (settings, water, erosion, hydrology, rivers and counts, including normal-map space).
+- **Export:** `GET /api/projects/{id}/terrain/export` creates a ZIP with `heightmap.png` (16-bit grayscale), `normal_map.png` (8-bit OpenGL-style tangent-space RGB), `masks/*.png` (8-bit grayscale), `terrain.obj` (vertices, UVs, vertex normals and triangles) and `metadata.json` (settings, water, erosion, hydrology, rivers and counts, including normal-map space). The handler runs the export in a worker thread.
 - **Performance:** pure Python on the test machine. A 129×129 build takes 1.16–1.32 s; a 193×193 build takes 2.59–2.77 s. Full stage timings are in `portfolio/benchmarks/m2-terrain.md`.
 
-The preview payload (`version: 2`) stores heights, masks as base64 u8 bytes, erosion and hydrology; water bodies and rivers are top-level preview data. Normals and curvature stay in the `Heightfield` for placement and display. The export regenerates normals and the normal map from the saved heights. Rebuilds use the saved blueprint and seed.
+The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, erosion and hydrology; water bodies and rivers are top-level preview data. It also stores per-object asset recipes and asset statistics. Normals and curvature stay in the `Heightfield` for placement and display. The export regenerates normals and the normal map from the saved heights. Rebuilds use the saved blueprint and seed.
 
-### Blockout
+### Asset engine (M3)
 
-- Roads: grid, radial, organic, minimal or none; clipped to land.
-- Buildings: deterministic massing with window and neon materials; slope, water, road and spacing constraints; relaxed fallback when sites are scarce; steep sites are flagged and their bases extend to the lowest corner.
+- **Catalog:** 19 archetypes in 12 category labels. Buildings: tiered tower, curtain-wall tower, balcony residence, industrial hall, pitched pavilion. Vegetation: pine, broadleaf, palm, dead tree. Props: streetlight, vehicle, neon sign, billboard, bench, planter, crate, vending machine, dumpster, antenna.
+- **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the browser and the Python exporter use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
+- **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
+- **Builders:** `frontend/src/viewport/assets.ts` builds the real-time geometry; `backend/app/engines/asset_mesh.py` mirrors it step for step for OBJ export. Both cover all 19 archetypes. `scripts/check_asset_parity.py` compares both builders in CI on 38 direct cases and every saved sample object (583 objects, 1,166 meshes) using triangle counts, 1 mm-quantised positions and sRGB vertex colours.
+- **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
+- **Export:** `GET /api/projects/{id}/objects/{object_id}/asset` returns `asset.obj`, `asset.mtl` (one material per used surface group) and `metadata.json`. The handler runs the export in a worker thread.
+- **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.
+
+### Placement and blockout
+
+- Roads: grid, radial, organic, minimal or none; clipped to land. A `no roads` prompt keeps the network at none.
+- Buildings: deterministic type and placement with window and neon materials; slope, water, road and spacing constraints; relaxed fallback when sites are scarce; steep sites are flagged and their bases extend to the lowest corner.
 - Props: streetlights follow roads; signs, vehicles, benches, planters, crates, antennas, dumpsters and vending machines.
 - Vegetation: species-aware trees avoiding water, roads and buildings.
-- Lighting: time-of-day and weather presets, fog, neon accents, rain flag.
+- Lighting: time-of-day and weather presets, fog, neon accents, rain flag, moon fill, light points.
 - Object budget: 320 preview objects; truncation is reported.
 
-Every object has a stable ID, label, category, position, size, rotation and color. The viewport uses these IDs for selection and focus.
+Every object has a stable ID, label, category, position, size, rotation, colour and asset recipe. The viewport uses these IDs for selection and focus.
 
 ## 9. Model manager
 
@@ -190,6 +204,7 @@ Every object has a stable ID, label, category, position, size, rotation and colo
 | DELETE | `/api/projects/{id}` | Delete |
 | GET | `/api/projects/{id}/export` | Download project JSON |
 | GET | `/api/projects/{id}/terrain/export` | Download terrain ZIP (heightmap, normal map, masks, OBJ, metadata) |
+| GET | `/api/projects/{id}/objects/{object_id}/asset` | Download one object as OBJ + MTL + metadata ZIP |
 | POST | `/api/projects/{id}/blueprint` | Generate (non-streaming) |
 | POST | `/api/projects/{id}/blueprint/stream` | Generate with SSE stages |
 | POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
@@ -207,7 +222,7 @@ projects(
   prompt TEXT,
   blueprint TEXT,      -- JSON
   plan TEXT,           -- JSON
-  preview TEXT,        -- JSON, version 2 with terrain masks
+  preview TEXT,        -- JSON, version 3 with terrain masks, asset recipes and stats
   validation TEXT,     -- JSON
   engine TEXT,         -- JSON
   history TEXT,        -- JSON array, max 20 entries
@@ -221,14 +236,15 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 ## 12. Frontend
 
 - `App.tsx`: project state, SSE consumption, model actions, rebuild, error toast.
-- `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colors, water, rivers, lake discs, roads, objects, selection, camera and stats.
-- `Inspector.tsx`: Blueprint, Terrain, Plan, Model, Checks and History panels.
+- `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colours, water, rivers, lake discs, roads, merged detailed assets, light points, rain, selection, camera and stats. For low-rise coastal towns the reset view frames the densest building cluster from the water side; focusing a low-rise building looks at its front (+Z local axis) from a near-street angle.
+- `viewport/assets.ts`: detailed builders for all 19 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
+- `Inspector.tsx`: Blueprint, Terrain, Plan, Model, Checks and History panels, plus art direction, asset statistics and the per-object download link.
 - Terrain panel: biome canvas, mask thumbnails with percentages, erosion, slope/curvature and hydrology statistics, and the Export ZIP link.
 - `PerfPanel.tsx`: FPS, triangles, draw calls, build time, VRAM.
 - `PromptComposer.tsx`: prompt input and presets.
 - `styles.css`: studio layout and components.
 
-The viewport clears when a project has no preview, so an empty project never shows the previous scene. Hidden tabs report `—` FPS instead of a misleading paused-frame value. The viewport badge reads **TERRAIN v2 · BLOCKOUT**.
+The viewport clears when a project has no preview, so an empty project never shows the previous scene. Hidden tabs report `—` FPS instead of a misleading paused-frame value. The viewport badge reads **TERRAIN v2 · ASSETS v1**.
 
 ## 13. Determinism and reproducibility
 
@@ -257,6 +273,8 @@ The viewport clears when a project has no preview, so an empty project never sho
 | Blueprint + registered planner instead of model-generated code | Safety, determinism, testability |
 | Pure-Python terrain and erosion at 129×129 | No NumPy/Rust dependency yet; measured 1.16–1.32 s is acceptable for preview and keeps the build simple |
 | Terrain engine before detailed assets | Terrain drives placement, water, roads and masks; it is the base contract for every later asset |
+| Shared asset recipe, two mirrored builders | The browser needs real-time geometry; the export needs a file. The Python twin and a CI parity check keep both sides aligned without shipping a model runtime |
+| Merge geometry by material | Keeps draw calls at 8–24 in captured views while objects stay independent data; selective material edits wait for M5/M8 |
 | Lake as a disc and sea as a plane | Keeps the preview readable; full water simulation is not required for M2 |
 | SQLite instead of a server database | Local-first, zero installation, inspectable |
 | SSE instead of WebSockets | One-way progress, simpler recovery, works through the Vite proxy |
@@ -264,8 +282,8 @@ The viewport clears when a project has no preview, so an empty project never sho
 
 ## 16. Interfaces for future milestones
 
-- **M3 (next):** replace blockout massing with independent procedural meshes; keep object IDs and transforms. The deferred `assets.detailed_mesh` task becomes executable.
-- **M4:** add an image-to-3D adapter behind a model-manager slot; one large inference at a time.
+- **M3 (in review, issue #9):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
+- **M4 (next):** add an image-to-3D adapter behind a model-manager slot; one large inference at a time. Keep the procedural asset engine as the fallback.
 - **M5:** add scene graph, collision and selective regeneration; keep the blueprint contract.
 - **M6:** enable the installed vision projector; add image upload and observation/inference separation.
 - **M7:** add PBR materials, UV validation, LODs and an asset-quality report. The deferred `materials.pbr` task becomes executable.

@@ -65,7 +65,7 @@ def test_steep_building_sites_are_reported():
     report = add_placement_checks(validate_blueprint(blueprint, []), blueprint, preview)
     steep_check = next(check for check in report.checks if check.id == "placement_steep")
     assert steep_check.status == "warn"
-    assert "1 buildings" in steep_check.detail
+    assert "1 building sits" in steep_check.detail
 
 
 def test_organic_roads_respect_main_roads():

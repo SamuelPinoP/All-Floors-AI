@@ -32,9 +32,29 @@ export interface Blueprint {
   vegetation: { species: string; count: number };
   water: { sea: boolean; river: boolean; lake: boolean };
   lighting: { time_of_day: string; weather: string; fog: number; neon: boolean };
+  art_direction?: { palette: string; accent_color: string; secondary_color: string };
   district_focus: string;
   key_landmarks: string[];
   assumptions: string[];
+}
+
+export interface AssetMaterials {
+  body: string;
+  trim: string;
+  glass: string;
+  glow: string;
+}
+
+export interface AssetRecipe {
+  engine: string;
+  archetype: string;
+  label: string;
+  group: "building" | "vegetation" | "prop";
+  category: string;
+  variant: number;
+  params: Record<string, number | string | boolean>;
+  materials: AssetMaterials;
+  triangles: number;
 }
 
 export interface SceneObject {
@@ -42,6 +62,7 @@ export interface SceneObject {
   label: string;
   kind: "building" | "tree" | "streetlight" | "vehicle" | "sign" | "prop";
   prop_kind?: string;
+  species?: string;
   category: string;
   position: [number, number, number];
   size: [number, number, number];
@@ -51,6 +72,7 @@ export interface SceneObject {
   emissive: number;
   neon?: boolean;
   detail?: string;
+  asset?: AssetRecipe;
 }
 
 export interface Road {
@@ -93,11 +115,25 @@ export interface TerrainHydrology {
   mask_summary: Record<string, number>;
 }
 
+export interface AssetSummary {
+  engine: string;
+  archetypes: number;
+  used_archetypes: number;
+  unique_meshes: number;
+  triangles: number;
+  categories: Record<string, number>;
+  counts: Record<string, number>;
+  export: string;
+  render: string;
+}
+
 export interface Preview {
   version: number;
   generator: string;
   theme: Theme;
   source: { name: string; seed: number; milestone: string };
+  art?: { palette: string; accent: string; secondary: string };
+  assets?: AssetSummary;
   terrain: {
     engine?: string;
     size_m: number;
@@ -141,6 +177,11 @@ export interface Preview {
     truncated_objects: number;
     object_budget: number;
     terrain_triangles: number;
+    asset_engine?: string;
+    asset_triangles?: number;
+    asset_archetypes?: number;
+    asset_unique_meshes?: number;
+    asset_categories?: Record<string, number>;
     terrain_engine?: string;
     terrain_resolution?: number;
     erosion_ms?: number;
@@ -291,6 +332,8 @@ export interface SystemInfo {
     vision_projector: boolean;
     vision_enabled: boolean;
     heuristic_fallback: boolean;
+    procedural_assets: boolean;
+    asset_export: boolean;
     blockout_preview: boolean;
     glb_export: boolean;
   };

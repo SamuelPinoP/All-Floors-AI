@@ -2,8 +2,8 @@
 
 Starts the real backend with the built studio, then walks the main path the way
 a person would: open the studio, create a project, turn a prompt into a scene
-and download the terrain export. It uses a throwaway data folder, so your own
-projects are never touched.
+and download the terrain export plus one detailed per-object OBJ/MTL export.
+It uses a throwaway data folder, so your own projects are never touched.
 
 By default the local AI model is switched off, so the test is fast, needs no
 GPU and checks the labelled deterministic fallback that every user gets
@@ -21,12 +21,15 @@ Exits 0 when every step passes and 1 otherwise. CI runs it on every PR.
 from __future__ import annotations
 
 import argparse
+import io
+import json
 import os
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -170,6 +173,30 @@ def main() -> int:
             return f"{len(response.content) / 1024:,.0f} KB ZIP", None
 
         steps.run("Terrain export", terrain_zip)
+
+        def asset_zip():
+            project = client.get(f"/api/projects/{project_id}").json()
+            obj = next((item for item in project["preview"]["objects"] if item.get("asset")), None)
+            assert obj is not None, "the scene has no detailed asset recipe"
+            response = client.get(
+                f"/api/projects/{project_id}/objects/{obj['id']}/asset", timeout=60.0
+            )
+            assert response.status_code == 200, f"HTTP {response.status_code}: {response.text[:300]}"
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                names = set(archive.namelist())
+                assert names == {"asset.obj", "asset.mtl", "metadata.json"}, names
+                metadata = json.loads(archive.read("metadata.json").decode("utf-8"))
+            assert metadata["triangles"] == obj["asset"]["triangles"], "export and preview counts differ"
+            assert metadata["triangles"] > 0
+            return (
+                (
+                    f"{obj['asset']['archetype']}, {metadata['triangles']:,} triangles, "
+                    f"{len(names)} files, {len(response.content) / 1024:,.1f} KB ZIP"
+                ),
+                None,
+            )
+
+        steps.run("Object export", asset_zip)
     finally:
         client.close()
         server.terminate()

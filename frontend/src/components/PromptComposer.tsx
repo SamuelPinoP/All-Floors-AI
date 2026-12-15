@@ -50,7 +50,7 @@ export function PromptComposer({
           </span>
           Describe a world
         </div>
-        <div className="composer-flow">text → validated blueprint → terrain + blockout</div>
+        <div className="composer-flow">text → validated blueprint → terrain + detailed assets</div>
       </div>
 
       <textarea

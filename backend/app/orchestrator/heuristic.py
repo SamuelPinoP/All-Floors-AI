@@ -45,6 +45,16 @@ DEFAULT_VEGETATION = {
     "post_apocalyptic": 25,
 }
 
+ART_BY_THEME = {
+    "cyberpunk": ("neon", "#ff4fd8", "#4ff0ff"),
+    "coastal": ("vivid", "#4fd8ff", "#ffd9a1"),
+    "natural": ("cinematic", "#8fd8d0", "#ffd0ae"),
+    "industrial": ("muted", "#ffb347", "#d9d2c5"),
+    "fantasy": ("pastel", "#b9a5ff", "#8fe6ff"),
+    "modern": ("cinematic", "#7fe8ff", "#d8e6ff"),
+    "post_apocalyptic": ("muted", "#e08a3c", "#a8a49a"),
+}
+
 
 def _prop_count(prompt: str, words: list[str], default: int) -> int:
     found = signals.count_near(prompt, words)
@@ -161,13 +171,20 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
 
     assumptions = [
         "Milestone 2 terrain engine: gradient-noise fBm, erosion, hydrology and biome masks are active.",
-        "Detailed procedural assets and PBR materials are Milestones 3 and 7.",
+        "Milestone 3 detailed procedural assets: parametric buildings, vegetation and props are active.",
+        "PBR materials and game-ready LODs are Milestone 7.",
         f"Seed {seed} makes this scene reproducible.",
     ]
     if river:
         assumptions.append("Hydrology routes rivers downhill with D8 flow and carves channels.")
     if buildings == 0:
         assumptions.append("No buildings were requested, so the scene stays natural.")
+
+    palette, accent, secondary = ART_BY_THEME.get(theme, ("cinematic", "#7fe8ff", "#ffd9a1"))
+    if tod == "night" and theme == "cyberpunk":
+        palette, accent, secondary = "neon", "#ff4fd8", "#4ff0ff"
+    elif weather == "foggy" and theme not in ("fantasy",):
+        palette = "muted"
 
     return {
         "name": name[:60],
@@ -203,6 +220,11 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
             "weather": weather,
             "fog": 0.75 if weather == "foggy" else 0.5 if tod == "night" else 0.2,
             "neon": theme == "cyberpunk" or "neon" in text,
+        },
+        "art_direction": {
+            "palette": palette,
+            "accent_color": accent,
+            "secondary_color": secondary,
         },
         "district_focus": "waterfront" if sea and buildings else "city center" if buildings else "natural landscape",
         "key_landmarks": (

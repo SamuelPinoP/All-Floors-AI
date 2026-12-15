@@ -23,7 +23,7 @@ OPERATIONS: dict[str, tuple[str, str, str, bool]] = {
     "lighting.setup": ("Configure lighting and atmosphere", "Export & Preview", "M0/M1", True),
     "preview.assemble": ("Assemble preview scene graph", "Export & Preview", "M2", True),
     "terrain.erosion": ("Hydraulic + thermal erosion pass", "Terrain Engine", "M2", True),
-    "assets.detailed_mesh": ("Generate detailed asset meshes", "Asset Engine", "M3", False),
+    "assets.detailed_mesh": ("Generate detailed asset meshes", "Asset Engine", "M3", True),
     "materials.pbr": ("Assign PBR materials and UVs", "Asset Engine", "M7", False),
 }
 
@@ -36,6 +36,7 @@ STAGE_BY_OP = {
     "props.scatter": "props",
     "vegetation.scatter": "vegetation",
     "lighting.setup": "lighting",
+    "assets.detailed_mesh": "assets",
     "preview.assemble": "assemble",
 }
 
@@ -79,7 +80,12 @@ def _params(op: str, bp: EnvironmentBlueprint) -> str:
         total = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
         return f"scene graph · {min(total, MAX_OBJECTS)} of {total} objects in preview budget"
     if op == "assets.detailed_mesh":
-        return "waiting for the M3 procedural asset engine"
+        total = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
+        return (
+            f"{min(total, MAX_OBJECTS)} objects · 19 archetypes · "
+            f"{bp.buildings.style} buildings · {bp.vegetation.species} vegetation · "
+            f"{bp.art_direction.palette} palette"
+        )
     if op == "materials.pbr":
         return "waiting for the M7 material pipeline"
     return ""
@@ -94,9 +100,9 @@ def build_plan(bp: EnvironmentBlueprint) -> dict[str, Any]:
         ("t04", "assets.buildings", ["t01", "t03"], "Buildings placed on buildable land, kept off roads."),
         ("t05", "props.scatter", ["t03", "t04"], "Streetlights follow roads; signs and props anchor to buildings."),
         ("t06", "vegetation.scatter", ["t01", "t04"], "Trees avoid water, roads and building footprints."),
+        ("t10", "assets.detailed_mesh", ["t04", "t05", "t06"], "Parametric buildings, vegetation and props with per-object export."),
         ("t07", "lighting.setup", [], "Sun, sky, fog and neon accents."),
-        ("t08", "preview.assemble", ["t02", "t05", "t06", "t07"], "Deterministic scene graph for the viewport."),
-        ("t10", "assets.detailed_mesh", ["t04"], "Reserved interface; procedural asset meshes arrive in Milestone 3."),
+        ("t08", "preview.assemble", ["t02", "t05", "t06", "t07", "t10"], "Detailed procedural assets assembled into the scene graph."),
         ("t11", "materials.pbr", ["t10"], "Reserved interface; PBR materials arrive in Milestone 7."),
     ]
     tasks = []

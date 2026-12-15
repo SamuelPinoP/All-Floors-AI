@@ -134,7 +134,7 @@ def validate_blueprint(bp: EnvironmentBlueprint, repairs: list[str]) -> Validati
             id="reproducibility",
             label="Reproducibility",
             status="pass",
-            detail=f"Fixed seed {bp.terrain.seed}; the same blueprint rebuilds the same terrain and blockout.",
+            detail=f"Fixed seed {bp.terrain.seed}; the same blueprint rebuilds the same terrain and detailed assets.",
         )
     )
 
@@ -142,10 +142,10 @@ def validate_blueprint(bp: EnvironmentBlueprint, repairs: list[str]) -> Validati
         ValidationCheck(
             id="scope",
             label="Generation scope",
-            status="warn" if bp.buildings.count + bp.vegetation.count > 0 else "pass",
+            status="pass",
             detail=(
-                "This build produces an M2 procedural terrain plus blockout massing and placements. "
-                "Detailed meshes (M3) and PBR materials (M7) are planned, not implemented."
+                "This build produces an M3 procedural terrain with detailed procedural assets and placements. "
+                "PBR materials (M7) are planned, not implemented."
             ),
         )
     )

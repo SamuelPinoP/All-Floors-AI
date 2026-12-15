@@ -54,11 +54,13 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Backend lint | `.\.venv\Scripts\python.exe -m ruff check backend` |
 | Backend tests | `cd backend; ..\.venv\Scripts\python.exe -m pytest; cd ..` |
 | Studio type-check and build | `npm --prefix frontend run build` |
+| Asset builder parity | `.\.venv\Scripts\python.exe scripts\check_asset_parity.py` |
 | Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
 | Demo smoke test | `.\.venv\Scripts\python.exe scripts\smoke_test.py` |
 
 - The backend tests take a few minutes because the terrain engine is pure Python. Send the output to a file outside the repository and read its last line: `..\.venv\Scripts\python.exe -m pytest > $env:TEMP\pytest.log 2>&1`. `pytest.ini` already passes `-q`, so don't add another: a second one hides the "N passed" line.
-- The smoke test needs the studio build. It starts the real app on a free port with a throwaway data folder, opens the studio, turns a prompt into a scene and downloads the terrain export. By default it switches the local model off so it's fast and repeatable; add `--use-local-model` to run the same path through the model.
+- The asset parity check needs Node.js and the studio's packages (`npm --prefix frontend ci`). It builds 38 direct cases plus every object in the saved M3 samples (583 objects, 1,166 meshes) with the TypeScript viewport builders and the Python export builders, then compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. Run it after changing either builder.
+- The smoke test needs the studio build. It starts the real app on a free port with a throwaway data folder, opens the studio, turns a prompt into a scene and downloads the terrain export and one per-object OBJ + MTL ZIP. By default it switches the local model off so it's fast and repeatable; add `--use-local-model` to run the same path through the model.
 - No test downloads or loads model weights. The model path is tested against a small fake llama-server.
 
 ## Continuous integration
@@ -70,7 +72,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1 |
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
-| Build the studio and smoke-test the app | The studio type-checks and builds, and the app goes from prompt to scene end to end |
+| Build the studio and smoke-test the app | The studio type-checks and builds, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |
 
 The smoke test writes a table to the run's summary page. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.
 

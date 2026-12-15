@@ -55,6 +55,20 @@ def test_plateau_alias_maps_to_plateau():
     assert blueprint.terrain.preset == "plateau"
 
 
+def test_no_roads_prompt_keeps_network_none():
+    for network in ("none", "grid"):
+        normalized, _ = normalize_blueprint(
+            {
+                "name": "Quiet Valley",
+                "buildings": {"count": 1, "style": "residential"},
+                "roads": {"network": network, "main_roads": 4},
+            },
+            "A quiet valley with one research station and no roads or vehicles.",
+        )
+        assert normalized["roads"]["network"] == "none"
+        assert normalized["roads"]["main_roads"] == 0
+
+
 def test_lake_prompt_enables_lake_water():
     normalized, _ = normalize_blueprint(
         {"name": "Lake", "terrain": {"preset": "lake"}},

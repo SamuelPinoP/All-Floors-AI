@@ -17,7 +17,7 @@ from app.store import Store
 SAMPLE_PROMPT = (
     "Create an 800m × 800m cyberpunk city at night. Generate an interconnected road network, "
     "a central plaza, 12 futuristic buildings, a river, neon signs, vehicles, streetlights, "
-    "vending machines and vegetation. Use realistic PBR materials and make all objects independently editable."
+    "vending machines and vegetation. Use a cinematic neon look and keep every object independently editable."
 )
 
 SAMPLE_BLUEPRINT: dict[str, Any] = {
@@ -51,11 +51,12 @@ SAMPLE_BLUEPRINT: dict[str, Any] = {
     "vegetation": {"species": "mixed", "count": 60},
     "water": {"sea": True, "river": True, "lake": False},
     "lighting": {"time_of_day": "night", "weather": "clear", "fog": 0.45, "neon": True},
+    "art_direction": {"palette": "neon", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"},
     "district_focus": "waterfront",
     "key_landmarks": ["Central plaza", "Neon skyline", "River promenade"],
     "assumptions": [
         "Bundled sample blueprint, not AI-generated.",
-        "M2 terrain engine with erosion and hydrology; detailed assets and PBR materials arrive in M3 and M7.",
+        "M2 terrain engine with erosion and hydrology; M3 detailed procedural assets; PBR materials arrive in M7.",
     ],
 }
 

@@ -56,7 +56,7 @@ def test_generation_without_model_uses_labelled_heuristic(client):
     tasks = project["plan"]["tasks"]
     assert any(task["status"] == "done" for task in tasks)
     assert any(task["status"] == "deferred" for task in tasks)
-    assert project["plan"]["summary"]["executed"] == 9
+    assert project["plan"]["summary"]["executed"] == 10
     assert project["preview"]["total_ms"] >= 0
 
 
@@ -134,3 +134,53 @@ def test_export_and_delete(client):
 def test_unknown_project_returns_404(client):
     assert client.get("/api/projects/missing").status_code == 404
     assert client.post("/api/projects/missing/blueprint", json={"prompt": PROMPT}).status_code == 404
+    assert client.get("/api/projects/missing/objects/any/asset").status_code == 404
+
+
+def test_asset_export_does_not_block_the_event_loop(client, monkeypatch):
+    import asyncio
+
+    import app.api as api_module
+
+    projects = client.get("/api/projects").json()["projects"]
+    project = client.get(f"/api/projects/{projects[0]['id']}").json()
+    building = next(obj for obj in project["preview"]["objects"] if obj["kind"] == "building")
+    real_export = api_module.export_object_zip
+    seen: dict[str, bool] = {}
+
+    def wrapped(project_data, object_id):
+        try:
+            asyncio.get_running_loop()
+            seen["in_event_loop"] = True
+        except RuntimeError:
+            seen["in_event_loop"] = False
+        return real_export(project_data, object_id)
+
+    monkeypatch.setattr(api_module, "export_object_zip", wrapped)
+    response = client.get(f"/api/projects/{project['id']}/objects/{building['id']}/asset")
+    assert response.status_code == 200
+    assert seen == {"in_event_loop": False}
+
+
+def test_terrain_export_does_not_block_the_event_loop(client, monkeypatch):
+    import asyncio
+
+    import app.api as api_module
+
+    projects = client.get("/api/projects").json()["projects"]
+    real_export = api_module.export_terrain_zip
+    seen: dict[str, bool] = {}
+
+    def wrapped(project_data):
+        try:
+            asyncio.get_running_loop()
+            seen["in_event_loop"] = True
+        except RuntimeError:
+            seen["in_event_loop"] = False
+        return real_export(project_data)
+
+    monkeypatch.setattr(api_module, "export_terrain_zip", wrapped)
+    response = client.get(f"/api/projects/{projects[0]['id']}/terrain/export")
+    assert response.status_code == 200
+    assert response.content[:2] == b"PK"
+    assert seen == {"in_event_loop": False}
