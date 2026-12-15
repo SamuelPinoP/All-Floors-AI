@@ -52,12 +52,12 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Check | Command (from the repository folder) |
 |---|---|
 | Backend lint | `.\.venv\Scripts\python.exe -m ruff check backend` |
-| Backend tests | `cd backend; ..\.venv\Scripts\python.exe -m pytest -q; cd ..` |
+| Backend tests | `cd backend; ..\.venv\Scripts\python.exe -m pytest; cd ..` |
 | Studio type-check and build | `npm --prefix frontend run build` |
 | Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
 | Demo smoke test | `.\.venv\Scripts\python.exe scripts\smoke_test.py` |
 
-- The backend tests take a few minutes because the terrain engine is pure Python. Send the output to a file and read the summary: `..\.venv\Scripts\python.exe -m pytest -q > ..\pytest.log 2>&1`.
+- The backend tests take a few minutes because the terrain engine is pure Python. Send the output to a file outside the repository and read its last line: `..\.venv\Scripts\python.exe -m pytest > $env:TEMP\pytest.log 2>&1`. `pytest.ini` already passes `-q`, so don't add another: a second one hides the "N passed" line.
 - The smoke test needs the studio build. It starts the real app on a free port with a throwaway data folder, opens the studio, turns a prompt into a scene and downloads the terrain export. By default it switches the local model off so it's fast and repeatable; add `--use-local-model` to run the same path through the model.
 - No test downloads or loads model weights. The model path is tested against a small fake llama-server.
 

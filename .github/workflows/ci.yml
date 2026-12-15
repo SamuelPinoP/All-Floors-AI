@@ -70,9 +70,10 @@ jobs:
         run: python -m ruff check .
       # The terrain engine is pure Python, so the suite takes a few minutes.
       # One that hangs fails the step at 15 minutes instead of the job's limit.
+      # pytest.ini already passes -q; a second -q would hide the "N passed" line.
       - name: Run the tests
         timeout-minutes: 15
-        run: python -m pytest -q -ra --durations=5
+        run: python -m pytest -ra --durations=5
 
   studio:
     name: Build the studio and smoke-test the app
