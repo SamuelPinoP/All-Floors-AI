@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
+import { buildAssetGeometry } from "./assets";
 
 export interface ViewportStats {
   fps: number;
@@ -12,6 +13,19 @@ export interface ViewportStats {
 interface Callbacks {
   onSelect: (id: string | null) => void;
   onStats: (stats: ViewportStats) => void;
+}
+
+interface PickRange {
+  start: number;
+  count: number;
+  id: string;
+}
+
+interface MergedBuffers {
+  positions: number[];
+  normals: number[];
+  colors: number[];
+  ranges: PickRange[];
 }
 
 const PALETTES: Record<string, { shore: string; low: string; mid: string; high: string; peak: string }> = {
@@ -74,8 +88,13 @@ export class SceneView {
   private skyGroup = new THREE.Group();
   private lightGroup = new THREE.Group();
   private disposables: Array<{ dispose: () => void }> = [];
-  private objectGroups = new Map<string, THREE.Group>();
+  private objectsById = new Map<string, SceneObject>();
+  private pickRanges = new Map<THREE.Mesh, Array<{ start: number; count: number; id: string }>>();
   private materialCache = new Map<string, THREE.Material>();
+  private waterNormal: THREE.Texture | null = null;
+  private rain: THREE.Points | null = null;
+  private rainSpan = 0;
+  private clock = new THREE.Clock();
 
   private frames = 0;
   private lastStats = performance.now();
@@ -141,6 +160,7 @@ export class SceneView {
     this.buildRoads(preview.roads, preview);
     this.buildRivers(preview.rivers);
     this.buildObjects(preview.objects, preview);
+    this.buildWeather(preview);
     this.resetView();
     if (this.selectedId) this.setSelection(this.selectedId);
   }
@@ -165,9 +185,9 @@ export class SceneView {
       this.selectionHelper = null;
     }
     if (!id) return;
-    const group = this.objectGroups.get(id);
-    if (!group) return;
-    const box = new THREE.Box3().setFromObject(group);
+    const object = this.objectsById.get(id);
+    if (!object) return;
+    const box = this.objectBox(object);
     box.expandByScalar(Math.max(1.5, this.bounds.size * 0.004));
     const material = new THREE.LineBasicMaterial({ color: 0x8ce9ff, transparent: true, opacity: 0.95 });
     this.selectionHelper = new THREE.Box3Helper(box, 0x8ce9ff);
@@ -177,46 +197,141 @@ export class SceneView {
   }
 
   focus(id: string) {
-    const group = this.objectGroups.get(id);
-    if (!group) return;
-    const box = new THREE.Box3().setFromObject(group);
+    const object = this.objectsById.get(id);
+    if (!object) return;
+    const box = this.objectBox(object);
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
-    const direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
-    direction.y = Math.max(0.28, direction.y);
-    direction.normalize();
-    const distance = Math.max(size.x, size.y, size.z) * 2.3 + Math.max(18, this.bounds.size * 0.035);
+    let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
+    if (object.kind === "building" && object.size[1] < 30) {
+      // Low-rise facades have their balconies and doors on the local +Z side.
+      // Look at that face from a near-street three-quarter angle.
+      const yaw = object.rotation_y + 0.55;
+      direction = new THREE.Vector3(Math.sin(yaw), 0.24, Math.cos(yaw)).normalize();
+    } else {
+      direction.y = Math.max(0.28, direction.y);
+      direction.normalize();
+    }
+    const distance = Math.max(size.x, size.y, size.z) * 2.3 + Math.max(4, Math.min(40, Math.max(size.x, size.y, size.z) * 0.5));
     const target = center.clone();
     this.controls.target.copy(target);
     this.camera.position.copy(target.clone().add(direction.multiplyScalar(distance)));
     this.controls.update();
   }
 
+  private objectBox(object: SceneObject): THREE.Box3 {
+    const [w, h, d] = object.size;
+    const angle = object.rotation_y;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const halfX = (cos * w + sin * d) / 2;
+    const halfZ = (sin * w + cos * d) / 2;
+    const center = new THREE.Vector3(
+      object.position[0],
+      object.position[1] + h / 2,
+      object.position[2],
+    );
+    return new THREE.Box3().setFromCenterAndSize(center, new THREE.Vector3(halfX * 2, h, halfZ * 2));
+  }
+
   resetView() {
     const { size, relief } = this.bounds;
     const buildings = this.preview?.objects.filter((object) => object.kind === "building") ?? [];
-    let cx = 0;
-    let cz = 0;
-    if (buildings.length) {
-      const limit = size * 0.16;
-      cx = THREE.MathUtils.clamp(
-        buildings.reduce((sum, object) => sum + object.position[0], 0) / buildings.length,
-        -limit,
-        limit,
-      );
-      cz = THREE.MathUtils.clamp(
-        buildings.reduce((sum, object) => sum + object.position[2], 0) / buildings.length,
-        -limit,
-        limit,
-      );
+    const tallest = buildings.reduce((best, object) => Math.max(best, object.size[1]), 0);
+    const lowRiseDistrict = buildings.length >= 4 && tallest <= 80;
+    const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const meanX = average(buildings.map((object) => object.position[0]));
+    const meanZ = average(buildings.map((object) => object.position[2]));
+    // Low-rise coastal towns often have a few outlying houses on the plateau.
+    // Frame the densest cluster beside the bay instead of the mean of all houses,
+    // and look at it from the water so the bay sits in front of the town.
+    let waterAngle = lowRiseDistrict ? this.waterAngle(meanX, meanZ) : null;
+    const view = waterAngle !== null ? this.densestCluster(buildings, Math.min(8, buildings.length)) : buildings;
+    if (waterAngle !== null) {
+      waterAngle = this.waterAngle(average(view.map((object) => object.position[0])), average(view.map((object) => object.position[2]))) ?? waterAngle;
     }
-    this.controls.target.set(cx, relief * 0.22, cz);
-    // Look north-east from the south-west so a coastal district keeps its water in frame.
-    this.camera.position.set(cx - size * 0.5, size * 0.36, cz + size * 0.55);
+    const limit = size * (waterAngle !== null ? 0.3 : 0.16);
+    const cx = buildings.length ? THREE.MathUtils.clamp(average(view.map((object) => object.position[0])), -limit, limit) : 0;
+    const cz = buildings.length ? THREE.MathUtils.clamp(average(view.map((object) => object.position[2])), -limit, limit) : 0;
+    const cy = buildings.length
+      ? average(view.map((object) => object.position[1] + object.size[1] * 0.5))
+      : relief * 0.22;
+    let distance = size * 0.52;
+    let lift = 0.55;
+    if (tallest > 80) {
+      distance = Math.max(size * 0.55, tallest * 3.2);
+    } else if (waterAngle !== null) {
+      distance = Math.min(size * 0.4, Math.max(size * 0.3, tallest * 8));
+      lift = 0.46;
+    } else if (lowRiseDistrict) {
+      // Low-rise districts need a closer, higher camera than a tower skyline.
+      distance = Math.min(size * 0.55, Math.max(size * 0.36, tallest * 8));
+      lift = 0.8;
+    }
+    this.controls.target.set(cx, cy, cz);
+    if (waterAngle !== null) {
+      const angle = waterAngle + 0.35;
+      this.camera.position.set(
+        cx + Math.cos(angle) * distance,
+        cy + distance * lift,
+        cz + Math.sin(angle) * distance,
+      );
+    } else {
+      this.camera.position.set(cx - distance * 0.72, distance * lift, cz + distance * 0.72);
+    }
     this.camera.near = Math.max(0.4, size * 0.0005);
     this.camera.far = size * 12;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+  }
+
+  private densestCluster(buildings: SceneObject[], count: number): SceneObject[] {
+    if (buildings.length <= count) return buildings;
+    let best: SceneObject[] = buildings.slice(0, count);
+    let bestScore = Infinity;
+    for (const anchor of buildings) {
+      const nearest = buildings
+        .map((object) => ({
+          object,
+          distance: Math.hypot(object.position[0] - anchor.position[0], object.position[2] - anchor.position[2]),
+        }))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, count);
+      const score = nearest.reduce((sum, item) => sum + item.distance, 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = nearest.map((item) => item.object);
+      }
+    }
+    return best;
+  }
+
+  private waterAngle(cx: number, cz: number): number | null {
+    const preview = this.preview;
+    const terrain = preview?.terrain;
+    const heights = terrain?.heights;
+    if (!preview?.water?.visible || !terrain || !heights?.length) return null;
+    const n = terrain.resolution;
+    if (heights.length !== n * n) return null;
+    const step = Math.max(1, Math.floor(n / 64));
+    let sx = 0;
+    let sz = 0;
+    let count = 0;
+    for (let iz = 0; iz < n; iz += step) {
+      for (let ix = 0; ix < n; ix += step) {
+        const height = heights[iz * n + ix];
+        if (Number.isFinite(height) && height <= terrain.water_level_m + 0.01) {
+          sx += (ix / (n - 1) - 0.5) * terrain.size_m;
+          sz += (iz / (n - 1) - 0.5) * terrain.size_m;
+          count += 1;
+        }
+      }
+    }
+    if (!count) return null;
+    const dx = sx / count - cx;
+    const dz = sz / count - cz;
+    if (Math.hypot(dx, dz) < terrain.size_m * 0.02) return null;
+    return Math.atan2(dz, dx);
   }
 
   topView() {
@@ -263,7 +378,11 @@ export class SceneView {
       (this.selectionHelper.material as THREE.Material).dispose();
       this.selectionHelper = null;
     }
-    this.objectGroups.clear();
+    this.objectsById.clear();
+    this.pickRanges.clear();
+    this.waterNormal = null;
+    this.rain = null;
+    this.rainSpan = 0;
     this.materialCache.clear();
     for (const disposable of this.disposables) disposable.dispose();
     this.disposables = [];
@@ -286,22 +405,33 @@ export class SceneView {
   private applyAtmosphere(preview: Preview) {
     const lighting = preview.lighting;
     const size = preview.terrain.size_m;
+    const night = lighting.time_of_day === "night" || lighting.time_of_day === "dusk";
     const fog = Math.min(1, Math.max(0, lighting.fog_density));
     this.scene.background = color(lighting.sky_horizon);
     this.scene.fog = new THREE.Fog(
       color(lighting.fog_color),
-      Math.max(80, size * 0.35),
-      Math.max(500, size * (2.2 - fog * 1.3)),
+      Math.max(120, size * 0.5),
+      Math.max(700, size * (2.8 - fog * 1.2)),
     );
-    this.renderer.toneMappingExposure = lighting.exposure;
+    this.renderer.toneMappingExposure = lighting.exposure * (night ? 1.12 : 1);
 
-    const hemisphere = new THREE.HemisphereLight(color(lighting.sky_horizon), 0x1a1c20, lighting.ambient_intensity);
+    const ground = color(lighting.fog_color).multiplyScalar(0.55);
+    const hemisphere = new THREE.HemisphereLight(
+      color(lighting.sky_horizon),
+      ground,
+      lighting.ambient_intensity * (night ? 1.55 : 1.15),
+    );
     this.lightGroup.add(hemisphere);
 
     const sun = new THREE.DirectionalLight(color(lighting.sun), lighting.sun_intensity);
     const direction = new THREE.Vector3(...(lighting.direction as [number, number, number])).normalize();
-    sun.position.copy(direction.multiplyScalar(size * 1.6));
+    sun.position.copy(direction.clone().multiplyScalar(size * 1.6));
     sun.target.position.set(0, 0, 0);
+    // A cool fill keeps whitewashed walls white at dusk instead of turning them orange.
+    const fillColor = lighting.time_of_day === "dusk" ? lighting.ambient : lighting.sky_horizon;
+    const fill = new THREE.DirectionalLight(color(fillColor), night ? 1.0 : 0.75);
+    fill.position.set(-direction.x * size * 0.8, size * 0.65, -direction.z * size * 0.8);
+    this.lightGroup.add(fill);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const extent = size * 0.72;
@@ -341,7 +471,43 @@ export class SceneView {
     sky.frustumCulled = false;
     this.skyGroup.add(sky);
 
+    const sunDirection = new THREE.Vector3(...(lighting.direction as [number, number, number])).normalize();
+    const sunMaterial = this.track(
+      new THREE.SpriteMaterial({
+        map: this.glowTexture(),
+        color: color(lighting.sun),
+        transparent: true,
+        opacity: preview.lighting.weather === "overcast" || preview.lighting.weather === "rain" ? 0.18 : 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      }),
+    );
+    const sun = new THREE.Sprite(sunMaterial);
+    sun.scale.setScalar(preview.terrain.size_m * 0.5);
+    sun.position.copy(sunDirection.clone().multiplyScalar(radius * 0.82));
+    this.skyGroup.add(sun);
+
     const night = preview.lighting.time_of_day === "night" || preview.lighting.time_of_day === "dusk";
+    if (night) {
+      const moonMaterial = this.track(
+        new THREE.SpriteMaterial({
+          map: this.glowTexture(),
+          color: 0xcfe0ff,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+          toneMapped: false,
+        }),
+      );
+      const moon = new THREE.Sprite(moonMaterial);
+      moon.scale.setScalar(preview.terrain.size_m * 0.16);
+      moon.position.copy(sunDirection.clone().multiplyScalar(-radius * 0.78));
+      this.skyGroup.add(moon);
+    }
     if (night && preview.lighting.weather === "clear") {
       const rand = mulberry32(preview.terrain.seed);
       const count = 700;
@@ -358,16 +524,55 @@ export class SceneView {
       const starMaterial = this.track(
         new THREE.PointsMaterial({
           color: 0xbed6ff,
-          size: Math.max(1.6, preview.terrain.size_m * 0.004),
+          size: Math.max(2.4, preview.terrain.size_m * 0.006),
           sizeAttenuation: true,
           transparent: true,
-          opacity: 0.8,
+          opacity: 0.9,
           fog: false,
           depthWrite: false,
         }),
       );
       this.skyGroup.add(new THREE.Points(starGeometry, starMaterial));
     }
+  }
+
+  private terrainBumpTexture(): THREE.Texture {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const context = canvas.getContext("2d");
+    if (context) {
+      const image = context.createImageData(128, 128);
+      const rand = mulberry32(9137);
+      const base = new Float32Array(128 * 128);
+      for (let i = 0; i < base.length; i++) base[i] = rand();
+      for (let y = 0; y < 128; y++) {
+        for (let x = 0; x < 128; x++) {
+          const index = y * 128 + x;
+          // small value-noise blur, tiled by wrapping the sample coordinates
+          let value = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const sx = (x + dx + 128) % 128;
+              const sy = (y + dy + 128) % 128;
+              value += base[sy * 128 + sx];
+            }
+          }
+          value = 150 + (value / 9) * 44;
+          image.data[index * 4] = value;
+          image.data[index * 4 + 1] = value;
+          image.data[index * 4 + 2] = value;
+          image.data[index * 4 + 3] = 255;
+        }
+      }
+      context.putImageData(image, 0, 0);
+    }
+    const texture = this.track(new THREE.CanvasTexture(canvas));
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(48, 48);
+    texture.colorSpace = THREE.NoColorSpace;
+    return texture;
   }
 
   private buildTerrain(preview: Preview) {
@@ -392,6 +597,9 @@ export class SceneView {
     const mid = color(palette.mid);
     const high = color(palette.high);
     const peak = color(palette.peak);
+    const grassTint = color(preset === "canyon" || preset === "plateau" ? "#8a8a58" : "#5f8f45");
+    const vegetation = preview.objects.filter((object) => object.kind === "tree").length;
+    const lush = preview.theme === "cyberpunk" || preview.theme === "industrial" ? 0 : Math.min(0.7, vegetation / 140);
     const mixed = new THREE.Color();
     const relief = Math.max(1, relief_m);
     const masks = preview.terrain.masks
@@ -420,7 +628,8 @@ export class SceneView {
         const rock = masks.rock?.[i] ?? 0;
         const snow = masks.snow?.[i] ?? 0;
         mixed.lerp(shore, (sand / 255) * 0.72);
-        mixed.lerp(low, (grass / 255) * 0.75);
+        mixed.lerp(low, (grass / 255) * 0.55);
+        mixed.lerp(grassTint, (grass / 255) * 0.5 + lush * 0.7);
         mixed.lerp(high, (rock / 255) * 0.9);
         mixed.lerp(peak, (snow / 255) * 0.95);
         if (water > 127) mixed.multiplyScalar(0.58);
@@ -433,12 +642,48 @@ export class SceneView {
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
     const material = this.track(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.02,
+        bumpMap: this.terrainBumpTexture(),
+        bumpScale: Math.max(0.35, Math.min(2.2, relief_m * 0.005)),
+      }),
     );
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     this.terrainGroup.add(mesh);
+  }
+
+  private waterNormalTexture(): THREE.Texture {
+    if (this.waterNormal) return this.waterNormal;
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const context = canvas.getContext("2d");
+    if (context) {
+      const image = context.createImageData(128, 128);
+      for (let y = 0; y < 128; y++) {
+        for (let x = 0; x < 128; x++) {
+          const index = y * 128 + x;
+          const waveX = Math.sin((x / 128) * Math.PI * 6 + Math.sin((y / 128) * Math.PI * 4) * 1.2);
+          const waveY = Math.cos((y / 128) * Math.PI * 7 + Math.sin((x / 128) * Math.PI * 3) * 1.4);
+          image.data[index * 4] = 128 + waveX * 22;
+          image.data[index * 4 + 1] = 128 + waveY * 22;
+          image.data[index * 4 + 2] = 255;
+          image.data[index * 4 + 3] = 255;
+        }
+      }
+      context.putImageData(image, 0, 0);
+    }
+    const texture = this.track(new THREE.CanvasTexture(canvas));
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(12, 12);
+    texture.colorSpace = THREE.NoColorSpace;
+    this.waterNormal = texture;
+    return texture;
   }
 
   private waterMaterial(preview: Preview): THREE.Material {
@@ -449,10 +694,12 @@ export class SceneView {
         color: col,
         emissive: night ? "#07222c" : "#04181d",
         emissiveIntensity: 0.9,
-        roughness: 0.12,
-        metalness: 0.25,
+        roughness: 0.08,
+        metalness: 0.28,
         transparent: true,
-        opacity: 0.93,
+        opacity: 0.94,
+        normalMap: this.waterNormalTexture(),
+        normalScale: new THREE.Vector2(0.38, 0.38),
       }),
     );
   }
@@ -555,222 +802,184 @@ export class SceneView {
     return mesh;
   }
 
-  private windowTexture(preview: Preview): THREE.Texture {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 256;
-    const context = canvas.getContext("2d");
-    if (context) {
-      context.fillStyle = "#04060a";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      const rand = mulberry32(preview.terrain.seed + 77);
-      const colours = preview.lighting.neon
-        ? ["#ffd9a3", "#7fe8ff", "#ff6ed6", "#b3a5ff"]
-        : ["#ffd9a3", "#c8d6e5", "#a8c4e8"];
-      for (let y = 12; y < canvas.height - 12; y += 15) {
-        for (let x = 9; x < canvas.width - 9; x += 13) {
-          if (rand() > 0.62) {
-            context.globalAlpha = 0.28 + rand() * 0.55;
-            context.fillStyle = colours[Math.floor(rand() * colours.length)];
-            context.fillRect(x, y, 4, 6);
-          }
-        }
-      }
-      context.globalAlpha = 1;
+  private mergeGeometry(
+    target: MergedBuffers,
+    geometry: THREE.BufferGeometry,
+    matrix: THREE.Matrix4,
+    objectId: string,
+  ) {
+    const position = geometry.getAttribute("position") as THREE.BufferAttribute;
+    const normal = geometry.getAttribute("normal") as THREE.BufferAttribute;
+    const colour = geometry.getAttribute("color") as THREE.BufferAttribute;
+    const normalMatrix = new THREE.Matrix3().getNormalMatrix(matrix);
+    const point = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+    target.ranges.push({ start: target.positions.length / 9, count: position.count / 3, id: objectId });
+    for (let index = 0; index < position.count; index++) {
+      point.fromBufferAttribute(position as THREE.BufferAttribute, index).applyMatrix4(matrix);
+      direction.fromBufferAttribute(normal as THREE.BufferAttribute, index).applyMatrix3(normalMatrix).normalize();
+      target.positions.push(point.x, point.y, point.z);
+      target.normals.push(direction.x, direction.y, direction.z);
+      target.colors.push(colour.getX(index), colour.getY(index), colour.getZ(index));
     }
-    const texture = this.track(new THREE.CanvasTexture(canvas));
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(1.4, 2.1);
-    texture.anisotropy = 4;
-    return texture;
+    geometry.dispose();
   }
 
   private buildObjects(objects: SceneObject[], preview: Preview) {
-    const windows = this.windowTexture(preview);
-    const glow = this.glowTexture();
-    const buildingGeometry = this.track(new THREE.BoxGeometry(1, 1, 1));
-    const edgesGeometry = this.track(new THREE.EdgesGeometry(buildingGeometry));
-    const coneGeometry = this.track(new THREE.ConeGeometry(1, 1, 6));
-    const cylinderGeometry = this.track(new THREE.CylinderGeometry(1, 1, 1, 7));
-    const sphereGeometry = this.track(new THREE.SphereGeometry(1, 10, 8));
-    const night = preview.lighting.time_of_day === "night" || preview.lighting.time_of_day === "dusk";
-
+    this.objectsById.clear();
+    const buckets = new Map<string, MergedBuffers>();
+    const glow: MergedBuffers = { positions: [], normals: [], colors: [], ranges: [] };
     for (const object of objects) {
-      const group = new THREE.Group();
-      group.position.set(object.position[0], object.position[1], object.position[2]);
-      group.rotation.y = object.rotation_y;
-      group.userData.objectId = object.id;
-      const [w, h, d] = object.size;
-
-      if (object.kind === "building") {
-        const material = this.material(`bld-${object.color}-${object.emissive}`, () =>
-          new THREE.MeshStandardMaterial({
-            color: object.color,
-            roughness: 0.68,
-            metalness: 0.08,
-            emissive: 0xffffff,
-            emissiveMap: windows,
-            emissiveIntensity: object.emissive * (night ? 0.85 : 0.18),
-          }),
-        ) as THREE.MeshStandardMaterial;
-        const body = new THREE.Mesh(buildingGeometry, material);
-        body.scale.set(w, h, d);
-        body.position.y = h / 2;
-        body.castShadow = true;
-        body.receiveShadow = true;
-        group.add(body);
-
-        const trim = new THREE.MeshStandardMaterial({
-          color: object.accent,
-          emissive: color(object.accent),
-          emissiveIntensity: night ? 1.1 : 0.15,
-          roughness: 0.5,
-          metalness: 0.2,
-        });
-        this.track(trim);
-        const cap = new THREE.Mesh(buildingGeometry, trim);
-        cap.scale.set(w * 0.62, Math.max(0.8, h * 0.012), d * 0.62);
-        cap.position.y = h + Math.max(0.4, h * 0.006);
-        group.add(cap);
-
-        if (object.neon && night) {
-          const lineMaterial = this.material(`edge-${object.accent}-${night}`, () =>
-            new THREE.LineBasicMaterial({ color: object.accent, transparent: true, opacity: 0.5, toneMapped: false }),
-          );
-          const lines = new THREE.LineSegments(edgesGeometry, lineMaterial);
-          lines.scale.set(w * 1.004, h * 1.004, d * 1.004);
-          lines.position.y = h / 2;
-          group.add(lines);
-
-          const stripMaterial = this.material(`strip-${object.accent}`, () =>
-            new THREE.MeshBasicMaterial({ color: object.accent, toneMapped: false }),
-          );
-          const strip = new THREE.Mesh(buildingGeometry, stripMaterial);
-          strip.scale.set(Math.max(0.4, w * 0.025), h * 0.86, Math.max(0.4, d * 0.025));
-          strip.position.set(w * 0.48, h * 0.48, d * 0.48);
-          group.add(strip);
-        }
-      } else if (object.kind === "tree") {
-        const canopyMaterial = this.material(`tree-${object.color}`, () =>
-          new THREE.MeshStandardMaterial({ color: object.color, roughness: 0.92, metalness: 0 }),
-        );
-        const trunkMaterial = this.material("trunk", () =>
-          new THREE.MeshStandardMaterial({ color: "#3b2c23", roughness: 0.95 }),
-        );
-        const trunk = new THREE.Mesh(cylinderGeometry, trunkMaterial);
-        trunk.scale.set(Math.max(0.18, w * 0.07), h * 0.3, Math.max(0.18, w * 0.07));
-        trunk.position.y = h * 0.15;
-        const canopy = new THREE.Mesh(coneGeometry, canopyMaterial);
-        canopy.scale.set(w * 0.52, h * 0.82, w * 0.52);
-        canopy.position.y = h * 0.55;
-        canopy.castShadow = false;
-        group.add(trunk, canopy);
-      } else if (object.kind === "streetlight") {
-        const metal = this.material("lamp-metal", () =>
-          new THREE.MeshStandardMaterial({ color: "#20262f", roughness: 0.55, metalness: 0.5 }),
-        );
-        const pole = new THREE.Mesh(cylinderGeometry, metal);
-        pole.scale.set(0.14, h, 0.14);
-        pole.position.y = h / 2;
-        const arm = new THREE.Mesh(buildingGeometry, metal);
-        arm.scale.set(1.6, 0.16, 0.16);
-        arm.position.set(0.8, h - 0.15, 0);
-        const lampMaterial = this.material(`lamp-${object.accent}`, () =>
-          new THREE.MeshStandardMaterial({
-            color: object.accent,
-            emissive: color(object.accent),
-            emissiveIntensity: night ? 3.2 : 0.4,
-            roughness: 0.3,
-            toneMapped: false,
-          }),
-        );
-        const lamp = new THREE.Mesh(sphereGeometry, lampMaterial);
-        lamp.scale.set(0.28, 0.28, 0.28);
-        lamp.position.set(1.55, h - 0.22, 0);
-        group.add(pole, arm, lamp);
-        if (night) {
-          const spriteMaterial = this.track(
-            new THREE.SpriteMaterial({
-              map: glow,
-              color: color(object.accent),
-              transparent: true,
-              opacity: 0.55,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-              toneMapped: false,
-            }),
-          );
-          const halo = new THREE.Sprite(spriteMaterial);
-          halo.scale.set(13, 13, 1);
-          halo.position.set(1.55, h - 0.22, 0);
-          group.add(halo);
-        }
-      } else if (object.kind === "vehicle") {
-        const bodyMaterial = this.material(`vehicle-${object.color}`, () =>
-          new THREE.MeshStandardMaterial({
-            color: object.color,
-            roughness: 0.42,
-            metalness: 0.35,
-            emissive: color(object.color),
-            emissiveIntensity: 0.12,
-          }),
-        );
-        const body = new THREE.Mesh(buildingGeometry, bodyMaterial);
-        body.scale.set(w, h * 0.52, d);
-        body.position.y = h * 0.3;
-        body.castShadow = true;
-        const cabinMaterial = this.material("vehicle-glass", () =>
-          new THREE.MeshStandardMaterial({ color: "#101722", roughness: 0.2, metalness: 0.6 }),
-        );
-        const cabin = new THREE.Mesh(buildingGeometry, cabinMaterial);
-        cabin.scale.set(w * 0.76, h * 0.42, d * 0.5);
-        cabin.position.set(0, h * 0.75, -d * 0.04);
-        group.add(body, cabin);
-      } else if (object.kind === "sign") {
-        const panelMaterial = this.material(`sign-${object.accent}-${object.emissive}`, () =>
-          new THREE.MeshStandardMaterial({
-            color: object.accent,
-            emissive: color(object.accent),
-            emissiveIntensity: night ? 2.4 : 0.5,
-            roughness: 0.4,
-            toneMapped: false,
-          }),
-        );
-        const panel = new THREE.Mesh(buildingGeometry, panelMaterial);
-        panel.scale.set(w, h, Math.max(0.2, d));
-        panel.position.y = h / 2;
-        group.add(panel);
-        const support = new THREE.Mesh(
-          cylinderGeometry,
-          this.material("sign-support", () =>
-            new THREE.MeshStandardMaterial({ color: "#23282f", roughness: 0.7, metalness: 0.4 }),
-          ),
-        );
-        support.scale.set(0.1, 5, 0.1);
-        support.position.y = -2.4;
-        group.add(support);
-      } else {
-        const propMaterial = this.material(`prop-${object.color}-${object.emissive}`, () =>
-          new THREE.MeshStandardMaterial({
-            color: object.color,
-            roughness: 0.8,
-            metalness: 0.1,
-            emissive: color(object.accent),
-            emissiveIntensity: object.emissive * (night ? 0.5 : 0.1),
-          }),
-        );
-        const box = new THREE.Mesh(buildingGeometry, propMaterial);
-        box.scale.set(w, h, d);
-        box.position.y = h / 2;
-        box.castShadow = true;
-        group.add(box);
+      this.objectsById.set(object.id, object);
+      const built = buildAssetGeometry(object);
+      const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y);
+      matrix.setPosition(object.position[0], object.position[1], object.position[2]);
+      if (built.solid) {
+        const target = buckets.get(built.bucket) ?? { positions: [], normals: [], colors: [], ranges: [] };
+        buckets.set(built.bucket, target);
+        this.mergeGeometry(target, built.solid, matrix, object.id);
       }
-
-      this.objectGroups.set(object.id, group);
-      this.objectGroup.add(group);
+      if (built.glow) this.mergeGeometry(glow, built.glow, matrix, object.id);
     }
+
+    const materials: Record<string, THREE.MeshStandardMaterial> = {
+      structure: this.material("structure", () =>
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.2 }),
+      ) as THREE.MeshStandardMaterial,
+      metal: this.material("metal", () =>
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.5 }),
+      ) as THREE.MeshStandardMaterial,
+      foliage: this.material("foliage", () =>
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide }),
+      ) as THREE.MeshStandardMaterial,
+      wood: this.material("wood", () =>
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04 }),
+      ) as THREE.MeshStandardMaterial,
+    };
+
+    for (const [bucket, data] of buckets) {
+      if (!data.positions.length) continue;
+      const geometry = this.track(new THREE.BufferGeometry());
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(data.positions, 3));
+      geometry.setAttribute("normal", new THREE.Float32BufferAttribute(data.normals, 3));
+      geometry.setAttribute("color", new THREE.Float32BufferAttribute(data.colors, 3));
+      geometry.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geometry, materials[bucket] ?? materials.structure);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.kind = bucket;
+      this.pickRanges.set(mesh, data.ranges);
+      this.objectGroup.add(mesh);
+    }
+
+    this.buildLightPoints(objects, preview);
+
+    if (glow.positions.length) {
+      const geometry = this.track(new THREE.BufferGeometry());
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(glow.positions, 3));
+      geometry.setAttribute("normal", new THREE.Float32BufferAttribute(glow.normals, 3));
+      geometry.setAttribute("color", new THREE.Float32BufferAttribute(glow.colors, 3));
+      geometry.computeBoundingSphere();
+      const material = this.material("asset-glow", () =>
+        new THREE.MeshBasicMaterial({
+          vertexColors: true,
+          toneMapped: false,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: preview.lighting.time_of_day === "day" ? 0.82 : 1.0,
+        }),
+      );
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.userData.kind = "glow";
+      this.pickRanges.set(mesh, glow.ranges);
+      this.objectGroup.add(mesh);
+    }
+  }
+
+  private buildLightPoints(objects: SceneObject[], preview: Preview) {
+    const night = preview.lighting.time_of_day === "night" || preview.lighting.time_of_day === "dusk";
+    const lights = objects.filter((object) => {
+      const archetype = object.asset?.archetype;
+      return (
+        object.kind === "streetlight" ||
+        object.kind === "vehicle" ||
+        archetype === "neon_sign" ||
+        archetype === "billboard" ||
+        archetype === "antenna" ||
+        archetype === "vending_machine"
+      );
+    });
+    if (!lights.length) return;
+    const positions = new Float32Array(lights.length * 3);
+    const colours = new Float32Array(lights.length * 3);
+    lights.forEach((object, index) => {
+      const archetype = object.asset?.archetype;
+      const offset =
+        object.kind === "streetlight"
+          ? object.size[1] * 0.82
+          : object.kind === "vehicle"
+            ? object.size[1] * 0.32
+            : archetype === "antenna"
+              ? object.size[1] * 0.97
+              : archetype === "vending_machine"
+                ? object.size[1] * 0.55
+                : object.size[1] * 0.62;
+      positions[index * 3] = object.position[0];
+      positions[index * 3 + 1] = object.position[1] + offset;
+      positions[index * 3 + 2] = object.position[2];
+      const tint = new THREE.Color(object.kind === "vehicle" ? "#ffe6b0" : object.accent);
+      colours[index * 3] = tint.r;
+      colours[index * 3 + 1] = tint.g;
+      colours[index * 3 + 2] = tint.b;
+    });
+    const geometry = this.track(new THREE.BufferGeometry());
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    const material = this.track(
+      new THREE.PointsMaterial({
+        map: this.glowTexture(),
+        vertexColors: true,
+        size: Math.max(6, Math.min(26, preview.terrain.size_m * 0.02)),
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: night ? 0.9 : 0.32,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const points = new THREE.Points(geometry, material);
+    points.frustumCulled = false;
+    this.objectGroup.add(points);
+  }
+
+  private buildWeather(preview: Preview) {
+    if (!preview.lighting.rain) return;
+    const size = preview.terrain.size_m;
+    const count = 1800;
+    const positions = new Float32Array(count * 3);
+    const rand = mulberry32(preview.terrain.seed + 71);
+    for (let index = 0; index < count; index++) {
+      positions[index * 3] = (rand() - 0.5) * size * 1.3;
+      positions[index * 3 + 1] = rand() * size * 0.5;
+      positions[index * 3 + 2] = (rand() - 0.5) * size * 1.3;
+    }
+    const geometry = this.track(new THREE.BufferGeometry());
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const material = this.track(
+      new THREE.PointsMaterial({
+        color: 0xb8d4e8,
+        size: Math.max(0.7, size * 0.0016),
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        sizeAttenuation: true,
+      }),
+    );
+    this.rain = new THREE.Points(geometry, material);
+    this.rain.frustumCulled = false;
+    this.rainSpan = size * 0.5;
+    this.objectGroup.add(this.rain);
   }
 
   private glowTexture(): THREE.Texture {
@@ -805,13 +1014,21 @@ export class SceneView {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.objectGroup.children, true);
+    const hits = this.raycaster.intersectObjects(this.objectGroup.children, false);
     let found: string | null = null;
     for (const hit of hits) {
-      let node: THREE.Object3D | null = hit.object;
-      while (node && !node.userData.objectId) node = node.parent;
-      if (node?.userData.objectId) {
-        found = node.userData.objectId as string;
+      const ranges = this.pickRanges.get(hit.object as THREE.Mesh);
+      if (ranges && hit.faceIndex != null) {
+        const range = ranges.find(
+          (item) => hit.faceIndex! >= item.start && hit.faceIndex! < item.start + item.count,
+        );
+        if (range) {
+          found = range.id;
+          break;
+        }
+      }
+      if (hit.object.userData.objectId) {
+        found = hit.object.userData.objectId as string;
         break;
       }
     }
@@ -830,6 +1047,20 @@ export class SceneView {
 
   private animate = () => {
     if (this.disposed) return;
+    const delta = Math.min(0.05, this.clock.getDelta());
+    if (this.waterNormal) {
+      this.waterNormal.offset.x += 0.00035;
+      this.waterNormal.offset.y += 0.00018;
+    }
+    if (this.rain && this.rainSpan > 0) {
+      const attribute = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const array = attribute.array as Float32Array;
+      for (let index = 1; index < array.length; index += 3) {
+        array[index] -= delta * this.rainSpan * 0.9;
+        if (array[index] < 0) array[index] += this.rainSpan;
+      }
+      attribute.needsUpdate = true;
+    }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.frames += 1;

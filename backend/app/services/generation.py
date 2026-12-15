@@ -95,17 +95,19 @@ def add_placement_checks(
     steep = sum(
         1
         for obj in preview.get("objects", [])
-        if obj.get("kind") == "building" and "steep site" in (obj.get("detail") or "")
+        if obj.get("kind") == "building"
+        and (obj.get("steep_site") or "steep site" in (obj.get("detail") or ""))
     )
     if steep:
+        noun = "building sits" if steep == 1 else "buildings sit"
         report.checks.append(
             ValidationCheck(
                 id="placement_steep",
                 label="Steep building sites",
                 status="warn",
                 detail=(
-                    f"{steep} buildings sit on slopes above 0.60. Their bases extend to the "
-                    "lowest corner; the M2 terrain engine will flatten proper pads."
+                    f"{steep} {noun} on slopes above 0.60. Their bases extend to the "
+                    "lowest corner; pad flattening is future terrain work."
                 ),
             )
         )
@@ -140,6 +142,24 @@ def add_placement_checks(
                     f"{terrain.get('resolution')}² grid · {preview['stats'].get('terrain_triangles', 0):,} triangles · "
                     f"{erosion.get('hydraulic_droplets', 0):,} erosion droplets · "
                     f"{hydrology.get('river_count', 0)} rivers · {terrain.get('hydrology', {}).get('method', 'D8 flow')}."
+                ),
+            )
+        )
+
+    objects = preview.get("objects") or []
+    asset_objects = [obj for obj in objects if obj.get("asset")]
+    if objects:
+        archetypes = {obj["asset"].get("archetype") for obj in asset_objects}
+        triangles = sum(int(obj["asset"].get("triangles", 0)) for obj in asset_objects)
+        report.checks.append(
+            ValidationCheck(
+                id="assets_detailed",
+                label="Detailed asset meshes",
+                status="pass" if len(asset_objects) == len(objects) else "warn",
+                detail=(
+                    f"{len(asset_objects)} of {len(objects)} objects carry M3 procedural recipes · "
+                    f"{len(archetypes)} archetypes · {triangles:,} exact export triangles · "
+                    "OBJ export per object."
                 ),
             )
         )
@@ -280,11 +300,7 @@ class GenerationService:
             fallback_reason: str | None = None
             inference_started = time.perf_counter()
 
-            if self.settings.model_configured and self.settings.allow_heuristic_fallback:
-                raw_model, engine, fallback_reason = await self._model_call(
-                    prompt, seed, None, progress
-                )
-            elif self.settings.model_configured:
+            if self.settings.model_configured:
                 raw_model, engine, fallback_reason = await self._model_call(
                     prompt, seed, None, progress
                 )
@@ -404,7 +420,7 @@ class GenerationService:
                 duration_ms=0,
             )
 
-            await stage("build", "running", "Building terrain, water and blockout…")
+            await stage("build", "running", "Building terrain, water, detailed assets and lighting…")
             preview = await asyncio.to_thread(build_preview, blueprint)
             await stage(
                 "build",
@@ -438,9 +454,6 @@ class GenerationService:
         blueprint_payload = project.get("blueprint")
         if not blueprint_payload:
             raise GenerationError("This project has no blueprint yet. Generate an environment first.")
-        if project.get("preview"):
-            # Rebuilds are explicit: use the previous preview only as the plan source.
-            pass
         blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
         plan = build_plan(blueprint)
         preview = await asyncio.to_thread(build_preview, blueprint)

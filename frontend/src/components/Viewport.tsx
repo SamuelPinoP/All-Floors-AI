@@ -97,7 +97,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       <div className="viewport-bar">
         <div className={`render-badge ${preview ? "" : "empty"}`}>
           <i />
-          {preview ? (preview.terrain.engine ? "TERRAIN v2 · BLOCKOUT" : "BLOCKOUT PREVIEW") : "NO SCENE"}
+          {preview
+            ? preview.assets
+              ? `TERRAIN v2 · ASSETS v1 · ${preview.stats.object_count} OBJECTS`
+              : preview.terrain.engine
+                ? "TERRAIN v2 · BLOCKOUT"
+                : "BLOCKOUT PREVIEW"
+            : "NO SCENE"}
         </div>
         {preview && (
           <div className="render-meta">
@@ -140,7 +146,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
           <h2>A blank world, ready for a prompt.</h2>
           <p>
             Describe terrain, buildings, water and props. The local model returns a validated blueprint,
-            then the M2 terrain engine and deterministic blockout build a scene you can inspect here.
+            then the M2 terrain engine and M3 procedural asset engine build a scene you can inspect here.
           </p>
           <div className="empty-suggestions">
             {presets.slice(0, 3).map((preset) => (
@@ -161,8 +167,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
           <span><i className="legend-terrain" /> terrain</span>
           <span><i className="legend-water" /> water</span>
           <span><i className="legend-road" /> roads</span>
-          <span><i className="legend-bld" /> objects</span>
-          <span className="legend-note">Click any object to inspect it</span>
+          <span><i className="legend-bld" /> detailed assets</span>
+          <span className="legend-note">Click any object to inspect or export it</span>
         </div>
       )}
     </div>

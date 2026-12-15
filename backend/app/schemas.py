@@ -6,6 +6,7 @@ validates it, and only registered operations can act on it.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -45,6 +46,8 @@ VegetationSpecies = Literal["pine", "broadleaf", "palm", "mixed", "dead"]
 TimeOfDay = Literal["dawn", "day", "dusk", "night"]
 Weather = Literal["clear", "overcast", "foggy", "rain"]
 District = Literal["core", "waterfront", "spread"]
+ArtPalette = Literal["cinematic", "vivid", "muted", "noir", "neon", "pastel"]
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 class StrictModel(BaseModel):
@@ -105,6 +108,24 @@ class LightingSpec(StrictModel):
     neon: bool = False
 
 
+class ArtDirectionSpec(StrictModel):
+    """The model's aesthetic choices. Engines apply them to colours and light."""
+
+    palette: ArtPalette = "cinematic"
+    accent_color: str = "#7fe8ff"
+    secondary_color: str = "#ffd9a1"
+
+    @field_validator("accent_color", "secondary_color", mode="before")
+    @classmethod
+    def _hex_colour(cls, value: object) -> str:
+        text = str(value).strip()
+        if re.fullmatch(r"#[0-9a-fA-F]{3}", text):
+            text = "#" + "".join(char * 2 for char in text[1:])
+        if not HEX_COLOR.match(text):
+            raise ValueError("colour must be a six-digit hex value such as #57c7ff")
+        return text.lower()
+
+
 class EnvironmentBlueprint(StrictModel):
     name: str = Field(default="Untitled Environment", min_length=1, max_length=60)
     summary: str = Field(default="", max_length=400)
@@ -116,6 +137,7 @@ class EnvironmentBlueprint(StrictModel):
     vegetation: VegetationSpec = Field(default_factory=VegetationSpec)
     water: WaterSpec = Field(default_factory=WaterSpec)
     lighting: LightingSpec = Field(default_factory=LightingSpec)
+    art_direction: ArtDirectionSpec = Field(default_factory=ArtDirectionSpec)
     district_focus: str = Field(default="city center", max_length=80)
     key_landmarks: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)

@@ -48,7 +48,10 @@ export function ProjectRail({
   }, [objects]);
 
   const toggle = (category: string) =>
-    setCollapsed((current) => ({ ...current, [category]: !current[category] }));
+    setCollapsed((current) => {
+      const isCollapsed = current[category] ?? !OPEN_BY_DEFAULT.has(category);
+      return { ...current, [category]: !isCollapsed };
+    });
 
   return (
     <aside className="rail">

@@ -23,8 +23,8 @@ def test_plan_has_registered_operations_and_valid_dependencies():
     tasks = plan["tasks"]
     ids = {task["id"] for task in tasks}
     assert plan["summary"]["tasks"] == len(tasks)
-    assert plan["summary"]["implemented"] == 9
-    assert plan["summary"]["deferred"] == 2
+    assert plan["summary"]["implemented"] == 10
+    assert plan["summary"]["deferred"] == 1
     assert plan["summary"]["requested_objects"] == 12 + 20 + 80
 
     order = {task["id"]: index for index, task in enumerate(tasks)}
@@ -49,13 +49,17 @@ def test_execute_marks_only_implemented_tasks_done():
         "vegetation": 2,
         "lighting": 0,
         "assemble": 1,
+        "assets": 4,
     }
     executed = execute_plan(plan, {"stage_ms": stage_ms})
-    assert executed["summary"]["executed"] == 9
-    assert executed["summary"]["deferred"] == 2
+    assert executed["summary"]["executed"] == 10
+    assert executed["summary"]["deferred"] == 1
     terrain = next(task for task in executed["tasks"] if task["op"] == "terrain.heightfield")
     assert terrain["status"] == "done"
     assert terrain["duration_ms"] == 40
     erosion = next(task for task in executed["tasks"] if task["op"] == "terrain.erosion")
     assert erosion["status"] == "done"
     assert erosion["duration_ms"] == 7
+    assets = next(task for task in executed["tasks"] if task["op"] == "assets.detailed_mesh")
+    assert assets["status"] == "done"
+    assert assets["duration_ms"] == 4

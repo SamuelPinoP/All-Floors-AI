@@ -1,0 +1,846 @@
+"""Procedural asset geometry (Milestone 3).
+
+This module is the Python twin of frontend/src/viewport/assets.ts. Both build
+the same triangles, in the same order, from the same recipe: the browser draws
+them live and the backend writes them to OBJ + MTL. Change one side and the
+other together, then run scripts/check_asset_parity.py.
+
+Coordinates are local, Y-up, with the base at y = 0. Colours are sRGB hex.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+Vec3 = tuple[float, float, float]
+TAU = math.tau
+
+
+# --------------------------------------------------------------------- colours
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _rgb_ints(value: str, fallback: str = "#808080") -> tuple[int, int, int]:
+    text = str(value).strip().lstrip("#")
+    if len(text) == 3 and all(char in "0123456789abcdefABCDEF" for char in text):
+        text = "".join(char * 2 for char in text)
+    if len(text) != 6 or any(char not in "0123456789abcdefABCDEF" for char in text):
+        text = fallback.lstrip("#")
+    return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
+
+
+def hex_to_rgb(value: str, fallback: str = "#808080") -> tuple[float, float, float]:
+    red, green, blue = _rgb_ints(value, fallback)
+    return red / 255.0, green / 255.0, blue / 255.0
+
+
+def rgb_to_hex(rgb: tuple[float, float, float]) -> str:
+    return "#" + "".join(f"{int(round(clamp(channel, 0.0, 1.0) * 255)):02x}" for channel in rgb)
+
+
+def mix_color(a: str, b: str, ratio: float) -> str:
+    ar, ag, ab = hex_to_rgb(a)
+    br, bg, bb = hex_to_rgb(b)
+    t = clamp(ratio, 0.0, 1.0)
+    return rgb_to_hex((ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t))
+
+
+def shade_color(color: str, factor: float) -> str:
+    """Multiply sRGB channels and round like JavaScript's Math.round.
+
+    The browser's shade() helper does the same on hex strings, so both sides
+    produce the same palette for dark and bright variants.
+    """
+    channels = []
+    for channel in _rgb_ints(color):
+        value = int(math.floor(clamp(channel * factor, 0.0, 255.0) + 0.5))
+        channels.append(f"{value:02x}")
+    return "#" + "".join(channels)
+
+
+# --------------------------------------------------------------------- mesh
+@dataclass
+class MeshData:
+    triangles: list[tuple[Vec3, Vec3, Vec3, str, str]] = field(default_factory=list)
+    materials: dict[str, str] = field(default_factory=dict)
+    used: set[str] = field(default_factory=set)
+
+    def tri(self, a: Vec3, b: Vec3, c: Vec3, color: str, role: str) -> None:
+        self.triangles.append((a, b, c, color, role))
+        self.used.add(role)
+
+    def quad(self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: str, role: str) -> None:
+        self.tri(a, b, c, color, role)
+        self.tri(a, c, d, color, role)
+
+
+def _num(params: dict[str, Any], key: str, fallback: float) -> float:
+    value = params.get(key, fallback)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return float(fallback)
+    return float(value) if math.isfinite(value) else float(fallback)
+
+
+def _text(params: dict[str, Any], key: str, fallback: str) -> str:
+    value = params.get(key)
+    return value if isinstance(value, str) else fallback
+
+
+def _flag(params: dict[str, Any], key: str) -> bool:
+    return params.get(key) is True
+
+
+def _box(mesh: MeshData, cx: float, y: float, cz: float, w: float, h: float, d: float, color: str, role: str) -> None:
+    x0, x1 = cx - w / 2, cx + w / 2
+    y0, y1 = y, y + h
+    z0, z1 = cz - d / 2, cz + d / 2
+    mesh.quad((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), color, role)
+    mesh.quad((x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), color, role)
+    mesh.quad((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), color, role)
+    mesh.quad((x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), color, role)
+    mesh.quad((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), color, role)
+    mesh.quad((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), color, role)
+
+
+def _cylinder(
+    mesh: MeshData,
+    cx: float,
+    y: float,
+    cz: float,
+    r_bottom: float,
+    r_top: float,
+    h: float,
+    color: str,
+    segments: int = 8,
+    role: str = "body",
+) -> None:
+    y0, y1 = y, y + h
+    bottom = [
+        (cx + math.cos(TAU * i / segments) * r_bottom, y0, cz + math.sin(TAU * i / segments) * r_bottom)
+        for i in range(segments)
+    ]
+    top = [
+        (cx + math.cos(TAU * i / segments) * r_top, y1, cz + math.sin(TAU * i / segments) * r_top)
+        for i in range(segments)
+    ]
+    for index in range(segments):
+        nxt = (index + 1) % segments
+        mesh.quad(bottom[index], bottom[nxt], top[nxt], top[index], color, role)
+    for index in range(1, segments - 1):
+        mesh.tri(bottom[0], bottom[index + 1], bottom[index], color, role)
+        mesh.tri(top[0], top[index], top[index + 1], color, role)
+
+
+def _cone(
+    mesh: MeshData,
+    cx: float,
+    y: float,
+    cz: float,
+    radius: float,
+    h: float,
+    color: str,
+    segments: int = 8,
+    role: str = "foliage",
+) -> None:
+    apex = (cx, y + h, cz)
+    ring = [
+        (cx + math.cos(TAU * i / segments) * radius, y, cz + math.sin(TAU * i / segments) * radius)
+        for i in range(segments)
+    ]
+    for index in range(segments):
+        mesh.tri(ring[index], ring[(index + 1) % segments], apex, color, role)
+    for index in range(1, segments - 1):
+        mesh.tri(ring[0], ring[index + 1], ring[index], color, role)
+
+
+def _sphere(
+    mesh: MeshData,
+    cx: float,
+    cy: float,
+    cz: float,
+    rx: float,
+    ry: float,
+    rz: float,
+    color: str,
+    segments: int = 8,
+    rings: int = 5,
+    role: str = "foliage",
+) -> None:
+    def point(phi: float, theta: float) -> Vec3:
+        return (
+            cx + rx * math.sin(phi) * math.cos(theta),
+            cy + ry * math.cos(phi),
+            cz + rz * math.sin(phi) * math.sin(theta),
+        )
+
+    for ring in range(rings):
+        phi0 = math.pi * ring / rings
+        phi1 = math.pi * (ring + 1) / rings
+        for segment in range(segments):
+            theta0 = TAU * segment / segments
+            theta1 = TAU * (segment + 1) / segments
+            a, b = point(phi0, theta0), point(phi0, theta1)
+            c, d = point(phi1, theta1), point(phi1, theta0)
+            if ring == 0:
+                mesh.tri(a, c, d, color, role)
+            elif ring == rings - 1:
+                mesh.tri(a, b, c, color, role)
+            else:
+                mesh.quad(a, b, c, d, color, role)
+
+
+def _gable(
+    mesh: MeshData,
+    cx: float,
+    y: float,
+    cz: float,
+    w: float,
+    d: float,
+    h: float,
+    color: str,
+    role: str = "body",
+) -> None:
+    x0, x1 = cx - w / 2, cx + w / 2
+    z0, z1 = cz - d / 2, cz + d / 2
+    y0, y1 = y, y + h
+    mesh.quad((x0, y0, z1), (x1, y0, z1), (x1, y1, cz), (x0, y1, cz), color, role)
+    mesh.quad((x1, y0, z0), (x0, y0, z0), (x0, y1, cz), (x1, y1, cz), color, role)
+    # Gable end walls meet the ridge at the two X ends, not at the roof centre.
+    mesh.tri((x0, y0, z0), (x0, y0, z1), (x0, y1, cz), color, role)
+    mesh.tri((x1, y0, z1), (x1, y0, z0), (x1, y1, cz), color, role)
+
+
+def _beam(
+    mesh: MeshData,
+    a: Vec3,
+    b: Vec3,
+    radius: float,
+    color: str,
+    sides: int = 5,
+    role: str = "body",
+) -> None:
+    ax, ay, az = a
+    bx, by, bz = b
+    dx, dy, dz = bx - ax, by - ay, bz - az
+    length = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+    up = (0.0, 1.0, 0.0) if abs(dy / length) < 0.92 else (1.0, 0.0, 0.0)
+    ux, uy, uz = (dy * up[2] - dz * up[1], dz * up[0] - dx * up[2], dx * up[1] - dy * up[0])
+    norm = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
+    ux, uy, uz = ux / norm, uy / norm, uz / norm
+    vx, vy, vz = (uy * dz - uz * dy, uz * dx - ux * dz, ux * dy - uy * dx)
+    vnorm = math.sqrt(vx * vx + vy * vy + vz * vz) or 1.0
+    vx, vy, vz = vx / vnorm, vy / vnorm, vz / vnorm
+    ring_a: list[Vec3] = []
+    ring_b: list[Vec3] = []
+    for index in range(sides):
+        angle = TAU * index / sides
+        ca, sa = math.cos(angle) * radius, math.sin(angle) * radius
+        ring_a.append((ax + ux * ca + vx * sa, ay + uy * ca + vy * sa, az + uz * ca + vz * sa))
+        ring_b.append((bx + ux * ca * 0.55 + vx * sa * 0.55, by + uy * ca * 0.55 + vy * sa * 0.55, bz + uz * ca * 0.55 + vz * sa * 0.55))
+    for index in range(sides):
+        nxt = (index + 1) % sides
+        mesh.quad(ring_a[index], ring_a[nxt], ring_b[nxt], ring_b[index], color, role)
+
+
+# ------------------------------------------------------------------ buildings
+def _build_tower_setback(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    tiers = max(2, min(3, int(_num(params, "tiers", 3))))
+    floors = max(2, _num(params, "floors", 12))
+    total = h * 0.9
+    fractions = [0.52, 0.3, 0.18] if tiers == 3 else [0.64, 0.36]
+    base = 0.0
+    for tier in range(tiers):
+        fraction = fractions[tier]
+        tier_h = total * fraction
+        tw = w * (1 - tier * 0.12)
+        td = d * (1 - tier * 0.12)
+        _box(solid, 0, base, 0, tw, tier_h, td, shade_color(body, 0.9) if tier % 2 else body, "body")
+        floors_in_tier = max(1, int(math.floor(floors * fraction + 0.5)))
+        step = tier_h / max(1, floors_in_tier)
+        for floor in range(1, floors_in_tier):
+            y = base + floor * step
+            band = max(0.22, min(step * 0.34, 1.1))
+            window_colour = trim if floor % 3 == 0 else glow_c
+            glow.quad((-tw * 0.43, y, td / 2 + 0.03), (tw * 0.43, y, td / 2 + 0.03), (tw * 0.43, y + band, td / 2 + 0.03), (-tw * 0.43, y + band, td / 2 + 0.03), window_colour, "glow")
+            glow.quad((tw * 0.43, y, -td / 2 - 0.03), (-tw * 0.43, y, -td / 2 - 0.03), (-tw * 0.43, y + band, -td / 2 - 0.03), (tw * 0.43, y + band, -td / 2 - 0.03), window_colour, "glow")
+            glow.quad((tw / 2 + 0.03, y, -td * 0.41), (tw / 2 + 0.03, y, td * 0.41), (tw / 2 + 0.03, y + band, td * 0.41), (tw / 2 + 0.03, y + band, -td * 0.41), window_colour, "glow")
+            glow.quad((-tw / 2 - 0.03, y, td * 0.41), (-tw / 2 - 0.03, y, -td * 0.41), (-tw / 2 - 0.03, y + band, -td * 0.41), (-tw / 2 - 0.03, y + band, td * 0.41), window_colour, "glow")
+        for offset in (-0.3, 0, 0.3):
+            _box(solid, offset * tw, base, td / 2 + 0.06, 0.12, tier_h, 0.1, trim, "trim")
+            _box(solid, offset * tw, base, -td / 2 - 0.06, 0.12, tier_h, 0.1, trim, "trim")
+            _box(solid, tw / 2 + 0.06, base, offset * td, 0.1, tier_h, 0.12, trim, "trim")
+            _box(solid, -tw / 2 - 0.06, base, offset * td, 0.1, tier_h, 0.12, trim, "trim")
+        glow.quad((-tw * 0.4, 0.45, td / 2 + 0.04), (tw * 0.4, 0.45, td / 2 + 0.04), (tw * 0.4, 1.5, td / 2 + 0.04), (-tw * 0.4, 1.5, td / 2 + 0.04), glow_c, "glow")
+        glow.quad((tw * 0.4, 0.45, -td / 2 - 0.04), (-tw * 0.4, 0.45, -td / 2 - 0.04), (-tw * 0.4, 1.5, -td / 2 - 0.04), (tw * 0.4, 1.5, -td / 2 - 0.04), glow_c, "glow")
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                _box(solid, sx * (tw / 2 - 0.18), base, sz * (td / 2 - 0.18), 0.3, tier_h, 0.3, trim, "trim")
+        _box(solid, 0, base, 0, tw * 1.01, 0.18, td * 1.01, trim, "trim")
+        base += tier_h
+    crown = _text(params, "crown", "spire")
+    if crown == "spire":
+        _cone(solid, 0, base, 0, w * 0.16, h * 0.16, trim, 6, "trim")
+        _cone(glow, 0, base + h * 0.12, 0, w * 0.045, h * 0.06, glow_c, 5, "glow")
+    elif crown == "ring":
+        _cylinder(solid, 0, base, 0, w * 0.16, w * 0.16, 0.55, trim, 12, "trim")
+        _cylinder(glow, 0, base + 0.55, 0, w * 0.17, w * 0.17, 0.12, glow_c, 12, "glow")
+    elif crown == "antenna":
+        _cylinder(solid, 0, base, 0, 0.16, 0.06, h * 0.16, trim, 5, "trim")
+        _sphere(glow, 0, base + h * 0.17, 0, 0.3, 0.3, 0.3, glow_c, 6, 3, "glow")
+    _box(solid, w * 0.12, base, -d * 0.1, w * 0.2, 1.4, d * 0.2, trim, "trim")
+    _box(solid, 0, 2.6, d / 2 + 1.15, w * 0.44, 0.24, 2.5, trim, "trim")
+    for sx in (-1, 1):
+        _cylinder(solid, sx * w * 0.18, 0.2, d / 2 + 2.0, 0.12, 0.12, 2.45, trim, 5, "trim")
+    glow.quad((-w * 0.13, 0.4, d / 2 + 0.06), (w * 0.13, 0.4, d / 2 + 0.06), (w * 0.13, 2.35, d / 2 + 0.06), (-w * 0.13, 2.35, d / 2 + 0.06), glow_c, "glow")
+
+
+def _build_tower_glass(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    floors = max(3, _num(params, "floors", 12))
+    podium_h = min(4.5, h * 0.12)
+    body_w, body_d = w * 0.86, d * 0.86
+    tower_h = h - podium_h - h * 0.05
+    top = podium_h + tower_h
+    _box(solid, 0, 0, 0, w * 1.14, podium_h, d * 1.14, body, "body")
+    _box(solid, 0, podium_h, 0, body_w, tower_h, body_d, body, "body")
+    columns = (-0.3, 0.0, 0.3)
+    strip_w, strip_d = body_w * 0.08, body_d * 0.08
+    bottom, top_edge = podium_h + 1.4, top - 1.2
+    for index, column in enumerate(columns):
+        colour = trim if index == 1 else glass
+        x, z = column * body_w, column * body_d
+        glow.quad((x - strip_w / 2, bottom, body_d / 2 + 0.03), (x + strip_w / 2, bottom, body_d / 2 + 0.03), (x + strip_w / 2, top_edge, body_d / 2 + 0.03), (x - strip_w / 2, top_edge, body_d / 2 + 0.03), colour, "glow")
+        glow.quad((x + strip_w / 2, bottom, -body_d / 2 - 0.03), (x - strip_w / 2, bottom, -body_d / 2 - 0.03), (x - strip_w / 2, top_edge, -body_d / 2 - 0.03), (x + strip_w / 2, top_edge, -body_d / 2 - 0.03), colour, "glow")
+        glow.quad((body_w / 2 + 0.03, bottom, z + strip_d / 2), (body_w / 2 + 0.03, bottom, z - strip_d / 2), (body_w / 2 + 0.03, top_edge, z - strip_d / 2), (body_w / 2 + 0.03, top_edge, z + strip_d / 2), colour, "glow")
+        glow.quad((-body_w / 2 - 0.03, bottom, z - strip_d / 2), (-body_w / 2 - 0.03, bottom, z + strip_d / 2), (-body_w / 2 - 0.03, top_edge, z + strip_d / 2), (-body_w / 2 - 0.03, top_edge, z - strip_d / 2), colour, "glow")
+    floor = 3
+    while floor < floors:
+        y = podium_h + tower_h * floor / floors
+        _box(solid, 0, y, 0, body_w * 1.02, 0.14, body_d * 1.02, trim, "trim")
+        floor += 3
+    floor = 6
+    while floor < floors:
+        y = podium_h + tower_h * floor / floors
+        band = min(0.8, tower_h / floors * 0.5)
+        glow.quad((-body_w * 0.4, y, body_d / 2 + 0.04), (body_w * 0.4, y, body_d / 2 + 0.04), (body_w * 0.4, y + band, body_d / 2 + 0.04), (-body_w * 0.4, y + band, body_d / 2 + 0.04), glow_c, "glow")
+        glow.quad((body_w * 0.4, y, -body_d / 2 - 0.04), (-body_w * 0.4, y, -body_d / 2 - 0.04), (-body_w * 0.4, y + band, -body_d / 2 - 0.04), (body_w * 0.4, y + band, -body_d / 2 - 0.04), glow_c, "glow")
+        glow.quad((body_w / 2 + 0.04, y, -body_d * 0.4), (body_w / 2 + 0.04, y, body_d * 0.4), (body_w / 2 + 0.04, y + band, body_d * 0.4), (body_w / 2 + 0.04, y + band, -body_d * 0.4), glow_c, "glow")
+        glow.quad((-body_w / 2 - 0.04, y, body_d * 0.4), (-body_w / 2 - 0.04, y, -body_d * 0.4), (-body_w / 2 - 0.04, y + band, -body_d * 0.4), (-body_w / 2 - 0.04, y + band, body_d * 0.4), glow_c, "glow")
+        floor += 6
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            _box(solid, sx * (body_w / 2 - 0.12), podium_h, sz * (body_d / 2 - 0.12), 0.26, tower_h, 0.26, trim, "trim")
+    crown_h = tower_h * 0.14
+    _box(solid, 0, top - crown_h, 0, body_w * 0.72, crown_h, body_d * 0.72, shade_color(body, 0.92), "body")
+    for sx in (-1, 1):
+        _box(glow, sx * body_w * 0.36, top - 0.35, 0, 0.16, 0.16, body_d * 0.72, glow_c, "glow")
+        _box(glow, 0, top - 0.35, sx * body_d * 0.36, body_w * 0.72, 0.16, 0.16, glow_c, "glow")
+    _box(solid, 0, h - h * 0.025, 0, body_w * 0.74, h * 0.025, body_d * 0.74, trim, "trim")
+    crown = _text(params, "crown", "ring")
+    if crown == "spire":
+        _cylinder(solid, 0, h, 0, 0.16, 0.05, h * 0.12, trim, 5, "trim")
+        _sphere(glow, 0, h + h * 0.12, 0, 0.24, 0.24, 0.24, glow_c, 6, 3, "glow")
+    else:
+        _cylinder(solid, 0, h, 0, 0.08, 0.03, h * 0.08, trim, 4, "trim")
+        _sphere(glow, 0, h + h * 0.08, 0, 0.18, 0.18, 0.18, glow_c, 5, 3, "glow")
+    glow.quad((-body_w * 0.4, 0.45, body_d / 2 + 0.04), (body_w * 0.4, 0.45, body_d / 2 + 0.04), (body_w * 0.4, 1.6, body_d / 2 + 0.04), (-body_w * 0.4, 1.6, body_d / 2 + 0.04), glow_c, "glow")
+    glow.quad((body_w * 0.4, 0.45, -body_d / 2 - 0.04), (-body_w * 0.4, 0.45, -body_d / 2 - 0.04), (-body_w * 0.4, 1.6, -body_d / 2 - 0.04), (body_w * 0.4, 1.6, -body_d / 2 - 0.04), glow_c, "glow")
+    _box(solid, 0, 2.8, body_d / 2 + 1.2, w * 0.42, 0.22, 2.4, trim, "trim")
+    for sx in (-1, 1):
+        _cylinder(solid, sx * w * 0.17, 0.2, body_d / 2 + 2.1, 0.12, 0.12, 2.6, trim, 5, "trim")
+    glow.quad((-w * 0.12, 0.4, body_d / 2 + 0.06), (w * 0.12, 0.4, body_d / 2 + 0.06), (w * 0.12, 2.4, body_d / 2 + 0.06), (-w * 0.12, 2.4, body_d / 2 + 0.06), glow_c, "glow")
+    _box(solid, 0, 0, 0, w * 1.2, 0.35, d * 1.2, trim, "trim")
+
+
+def _build_slab_residential(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    floors = max(2, _num(params, "floors", 8))
+    wing = _flag(params, "wing")
+    slab_w = w * (0.72 if wing else 0.9)
+    slab_d = d * 0.58
+    _box(solid, -w * 0.05, 0, 0, slab_w, h * 0.92, slab_d, body, "body")
+    if wing:
+        _box(solid, w * 0.34, 0, d * 0.06, w * 0.3, h, d * 0.66, shade_color(body, 0.92), "body")
+    step = h * 0.92 / max(1, floors)
+    for floor in range(1, int(floors)):
+        y = floor * step
+        _box(solid, -w * 0.05, y, slab_d / 2 + 1.05, slab_w * 0.78, 0.14, 2.0, trim, "trim")
+        _box(solid, -w * 0.05, y + 0.14, slab_d / 2 + 2.0, slab_w * 0.78, 0.72, 0.08, trim, "trim")
+        glow.quad(
+            (-w * 0.05 - slab_w * 0.35, y + 0.2, slab_d / 2 + 2.06),
+            (-w * 0.05 + slab_w * 0.35, y + 0.2, slab_d / 2 + 2.06),
+            (-w * 0.05 + slab_w * 0.35, y + 0.75, slab_d / 2 + 2.06),
+            (-w * 0.05 - slab_w * 0.35, y + 0.75, slab_d / 2 + 2.06),
+            glow_c,
+            "glow",
+        )
+        for bay in range(3):
+            x = -w * 0.05 + (bay - 1) * slab_w * 0.26
+            glow.quad(
+                (x - slab_w * 0.09, y + step * 0.18, slab_d / 2 + 0.04),
+                (x + slab_w * 0.09, y + step * 0.18, slab_d / 2 + 0.04),
+                (x + slab_w * 0.09, y + step * 0.62, slab_d / 2 + 0.04),
+                (x - slab_w * 0.09, y + step * 0.62, slab_d / 2 + 0.04),
+                glow_c,
+                "glow",
+            )
+        for bar in range(5):
+            x = -w * 0.05 - slab_w * 0.35 + slab_w * 0.7 * bar / 4
+            _box(solid, x, y + 0.14, slab_d / 2 + 2.0, 0.06, 0.72, 0.06, trim, "trim")
+        _box(glow, -w * 0.05, y + step * 0.25, -slab_d / 2 - 0.03, slab_w * 0.74, step * 0.34, 0.06, glow_c, "glow")
+    if _text(params, "roof", "flat") == "gable":
+        _gable(solid, -w * 0.05, h * 0.92, 0, slab_w * 1.1, slab_d * 1.14, h * 0.18, trim, "trim")
+    else:
+        _box(solid, -w * 0.05, h * 0.92, 0, slab_w * 0.94, 0.35, slab_d * 0.94, trim, "trim")
+        _cylinder(solid, w * 0.16, h * 0.92, -d * 0.1, w * 0.055, w * 0.055, 1.6, trim, 6, "trim")
+        _box(solid, w * 0.16, h * 1.02, -d * 0.1, w * 0.13, 0.1, w * 0.13, trim, "trim")
+    _box(solid, -w * 0.42, 0, d * 0.2, 0.8, h * 0.55, 0.8, trim, "trim")
+    _box(glow, -w * 0.42, h * 0.55, d * 0.2, 0.3, 0.08, 0.3, glow_c, "glow")
+    glow.quad((-w * 0.09, 0.3, slab_d / 2 + 0.03), (w * 0.09, 0.3, slab_d / 2 + 0.03), (w * 0.09, 2.2, slab_d / 2 + 0.03), (-w * 0.09, 2.2, slab_d / 2 + 0.03), glow_c, "glow")
+
+
+def _build_hall_industrial(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    body_h = h * 0.66
+    _box(solid, 0, 0, 0, w, body_h, d, body, "body")
+    _gable(solid, 0, body_h, 0, w * 1.04, d * 1.02, max(2.0, h * 0.24), trim, "trim")
+    bays = int(max(2, _num(params, "bays", 4)))
+    for bay in range(bays):
+        x = -w / 2 + w * (bay + 0.5) / bays
+        _box(glow, x, body_h * 0.12, d / 2 + 0.06, (w / bays) * 0.7, body_h * 0.55, 0.12, glow_c, "glow")
+        _box(solid, x, 0, d / 2 + 0.2, (w / bays) * 0.86, 0.4, 0.35, trim, "trim")
+        _box(glow, x, body_h + 0.16, -d * 0.16, (w / bays) * 0.42, 0.22, d * 0.5, glow_c, "glow")
+    vents = int(max(1, _num(params, "vents", 3)))
+    for index in range(vents):
+        x = -w * 0.3 + w * 0.6 * index / max(1, vents - 1)
+        _cylinder(solid, x, body_h + h * 0.18, -d * 0.1, w * 0.03, w * 0.03, h * 0.16, trim, 6, "trim")
+        _cylinder(glow, x, body_h + h * 0.34, -d * 0.1, w * 0.032, w * 0.02, 0.12, glow_c, 6, "glow")
+    if _flag(params, "chimney"):
+        _cylinder(solid, w * 0.38, body_h, -d * 0.3, w * 0.04, w * 0.03, h * 0.4, trim, 7, "trim")
+        _cylinder(glow, w * 0.38, body_h + h * 0.4, -d * 0.3, w * 0.055, w * 0.03, 0.45, glow_c, 7, "glow")
+    _box(solid, 0, 0.2, d / 2 + 0.28, w * 0.24, body_h * 0.55, 0.4, trim, "trim")
+    glow.quad((-w * 0.06, 0.5, d / 2 + 0.5), (w * 0.06, 0.5, d / 2 + 0.5), (w * 0.06, body_h * 0.45, d / 2 + 0.5), (-w * 0.06, body_h * 0.45, d / 2 + 0.5), glow_c, "glow")
+    _box(solid, 0, body_h + h * 0.24, d * 0.02, w * 0.18, 0.5, 0.1, trim, "trim")
+
+
+def _build_pavilion(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    base_h = min(0.5, h * 0.08)
+    _box(solid, 0, 0, 0, w * 1.08, base_h, d * 1.08, trim, "trim")
+    body_h = h * 0.52
+    _box(solid, 0, base_h, 0, w, body_h, d, body, "body")
+    _gable(solid, 0, base_h + body_h, 0, w * 1.25, d * 1.25, h * 0.28, trim, "trim")
+    glow.quad((-w * 0.11, base_h + 0.5, d / 2 + 0.04), (w * 0.11, base_h + 0.5, d / 2 + 0.04), (w * 0.11, base_h + body_h * 0.62, d / 2 + 0.04), (-w * 0.11, base_h + body_h * 0.62, d / 2 + 0.04), glow_c, "glow")
+    for sx in (-1, 1):
+        glow.quad((sx * w * 0.36 - w * 0.08, base_h + body_h * 0.34, d / 2 + 0.04), (sx * w * 0.36 + w * 0.08, base_h + body_h * 0.34, d / 2 + 0.04), (sx * w * 0.36 + w * 0.08, base_h + body_h * 0.66, d / 2 + 0.04), (sx * w * 0.36 - w * 0.08, base_h + body_h * 0.66, d / 2 + 0.04), glow_c, "glow")
+    _box(solid, 0, base_h + body_h * 0.62, d / 2 + 1.15, w * 0.8, 0.16, 2.3, trim, "trim")
+    for sx in (-1, 1):
+        _box(solid, sx * w * 0.33, base_h, d / 2 + 2.1, 0.18, body_h * 0.62, 0.18, trim, "trim")
+    if _flag(params, "chimney"):
+        _box(solid, w * 0.3, base_h + body_h, -d * 0.2, w * 0.08, h * 0.24, d * 0.08, trim, "trim")
+        _box(glow, w * 0.3, base_h + body_h + h * 0.24 - 0.1, -d * 0.2, w * 0.1, 0.12, d * 0.1, glow_c, "glow")
+    _box(solid, 0, base_h + body_h + h * 0.28, 0, w * 1.26, 0.12, 0.32, trim, "trim")
+
+
+# ----------------------------------------------------------------- vegetation
+def _build_pine(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float
+) -> None:
+    body, trim = c["body"], c["trim"]
+    _cylinder(solid, 0, 0, 0, w * 0.05, w * 0.03, h * 0.72, body, 6, "body")
+    layers = int(max(3, _num(params, "layers", 5)))
+    segments = int(max(5, _num(params, "segments", 8)))
+    for layer in range(layers):
+        t = layer / max(1, layers - 1)
+        y = h * (0.16 + t * 0.62)
+        radius = w * 0.52 * (1 - t * 0.72)
+        colour = trim if layer % 2 == 0 else shade_color(trim, 0.72)
+        _cone(solid, 0, y, 0, radius, h * (0.34 - t * 0.08), colour, segments, "foliage")
+    for index in range(4):
+        angle = TAU * index / 4 + 0.4
+        _beam(solid, (0, h * 0.24, 0), (math.cos(angle) * w * 0.34, h * 0.36, math.sin(angle) * w * 0.34), w * 0.018, body, 4, "body")
+    _cone(solid, 0, h * 0.82, 0, w * 0.1, h * 0.18, shade_color(trim, 1.18), 6, "foliage")
+
+
+def _build_broadleaf(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float
+) -> None:
+    body, trim = c["body"], c["trim"]
+    _cylinder(solid, 0, 0, 0, w * 0.07, w * 0.045, h * 0.48, body, 7, "body")
+    branches = int(max(3, _num(params, "branches", 4)))
+    for index in range(branches):
+        angle = TAU * index / branches + 0.2
+        _beam(solid, (0, h * 0.4, 0), (math.cos(angle) * w * 0.3, h * 0.7, math.sin(angle) * w * 0.3), w * 0.035, body, 5, "body")
+    canopy = int(max(4, _num(params, "canopy", 6)))
+    for index in range(canopy):
+        angle = TAU * index / canopy + 0.15
+        radius = w * (0.14 + ((index * 37) % 100) / 100 * 0.16)
+        if index % 3 == 0:
+            colour = shade_color(trim, 0.82)
+        elif index % 3 == 1:
+            colour = trim
+        else:
+            colour = shade_color(trim, 1.12)
+        _sphere(
+            solid,
+            math.cos(angle) * w * 0.24,
+            h * (0.66 + ((index * 23) % 100) / 100 * 0.26),
+            math.sin(angle) * w * 0.24,
+            radius,
+            radius * 0.85,
+            radius,
+            colour,
+            7,
+            4,
+            "foliage",
+        )
+
+
+def _build_palm(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float
+) -> None:
+    body, trim = c["body"], c["trim"]
+    lean = _num(params, "lean", 0.08)
+    segments = 7
+    for index in range(segments):
+        t0, t1 = index / segments, (index + 1) / segments
+        x0, x1 = lean * h * t0 * t0, lean * h * t1 * t1
+        _cylinder(
+            solid,
+            x0,
+            h * 0.78 * t0,
+            0,
+            w * 0.045 * (1 - t0 * 0.4),
+            w * 0.045 * (1 - t1 * 0.4),
+            h * 0.78 / segments,
+            body,
+            6,
+            "body",
+        )
+        _box(solid, x1, h * 0.78 * t1 - 0.05, 0, w * 0.09 * (1 - t1 * 0.4), 0.12, w * 0.09 * (1 - t1 * 0.4), shade_color(body, 0.86), "body")
+    # The last trunk cylinder is centred at x0 of the final segment. Its top has
+    # y = 0.78 h, so the crown sits there instead of floating off to one side.
+    top_x = lean * h * ((segments - 1) / segments) ** 2
+    top_y = h * 0.78
+    fronds = int(max(8, _num(params, "fronds", 11)))
+    for index in range(fronds):
+        angle = TAU * index / fronds + 0.1
+        droop = 0.08 + ((index * 17) % 100) / 100 * 0.16
+        tip = (top_x + math.cos(angle) * w * 0.65, top_y - h * droop, math.sin(angle) * w * 0.65)
+        colour = trim if index % 2 == 0 else shade_color(trim, 0.78)
+        _beam(solid, (top_x, top_y, 0), tip, w * 0.038, colour, 4, "foliage")
+        perp_x, perp_z = -math.sin(angle) * w * 0.13, math.cos(angle) * w * 0.13
+        solid.quad(
+            (top_x + perp_x, top_y, perp_z),
+            (top_x - perp_x, top_y, -perp_z),
+            (tip[0] - perp_x * 0.18, tip[1], tip[2] - perp_z * 0.18),
+            (tip[0] + perp_x * 0.18, tip[1], tip[2] + perp_z * 0.18),
+            colour,
+            "foliage",
+        )
+        _beam(
+            solid,
+            tip,
+            (tip[0] + math.cos(angle + 0.5) * w * 0.18, tip[1] - h * 0.06, tip[2] + math.sin(angle + 0.5) * w * 0.18),
+            w * 0.018,
+            trim,
+            3,
+            "foliage",
+        )
+    for index in range(3):
+        angle = TAU * index / 3
+        _sphere(
+            solid,
+            top_x + math.cos(angle) * 0.3,
+            top_y - 0.32,
+            math.sin(angle) * 0.3,
+            0.23,
+            0.23,
+            0.23,
+            shade_color(body, 0.8),
+            6,
+            3,
+            "body",
+        )
+
+
+def _build_dead_tree(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float
+) -> None:
+    body = c["body"]
+    _cylinder(solid, 0, 0, 0, w * 0.06, w * 0.03, h * 0.8, body, 6, "body")
+    branches = int(max(4, _num(params, "branches", 6)))
+    for index in range(branches):
+        angle = TAU * index / branches + 0.3
+        start_y = h * (0.3 + 0.5 * (index / max(1, branches)))
+        end = (
+            math.cos(angle) * w * 0.46,
+            start_y + h * (0.08 + ((index * 29) % 100) / 100 * 0.16),
+            math.sin(angle) * w * 0.46,
+        )
+        _beam(solid, (0, start_y, 0), end, w * 0.028, body, 4, "body")
+        if index % 2 == 0:
+            _beam(solid, end, (end[0] * 1.3, end[1] + h * 0.08, end[2] * 1.2), w * 0.016, body, 3, "body")
+    _cylinder(solid, 0, h * 0.78, 0, w * 0.02, w * 0.01, h * 0.18, body, 4, "body")
+
+
+# ---------------------------------------------------------------------- props
+def _build_streetlight(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    _cylinder(solid, 0, 0, 0, w * 0.5, w * 0.34, 0.3, trim, 8, "trim")
+    _cylinder(solid, 0, 0.3, 0, w * 0.22, w * 0.12, h * 0.94, body, 7, "body")
+    _box(solid, 0, h * 0.9, 0.42, 0.16, 0.16, 0.95, body, "body")
+    _box(solid, 0, h * 0.84, 0.98, 0.46, 0.2, 0.58, trim, "trim")
+    _box(glow, 0, h * 0.8, 0.98, 0.3, 0.06, 0.4, glow_c, "glow")
+    if _flag(params, "banner"):
+        _box(solid, 0.22, h * 0.55, 0, 0.06, 1.6, 0.8, trim, "trim")
+        glow.quad((0.26, h * 0.6, -0.22), (0.26, h * 0.6, 0.22), (0.26, h * 0.78, 0.22), (0.26, h * 0.78, -0.22), glow_c, "glow")
+
+
+def _build_vehicle(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    van = _text(params, "type", "car") == "van"
+    _box(solid, 0, h * 0.16, 0, w, h * (0.5 if van else 0.36), d * 0.96, body, "body")
+    if van:
+        _box(solid, 0, h * 0.66, -d * 0.04, w * 0.92, h * 0.3, d * 0.7, body, "body")
+        glow.quad((-w * 0.32, h * 0.72, d * 0.32), (w * 0.32, h * 0.72, d * 0.32), (w * 0.32, h * 0.88, d * 0.32), (-w * 0.32, h * 0.88, d * 0.32), glow_c, "glow")
+    else:
+        _box(solid, 0, h * 0.48, -d * 0.04, w * 0.76, h * 0.3, d * 0.5, glass, "glass")
+        _box(solid, 0, h * 0.15, d * 0.44, w * 0.6, h * 0.22, 0.5, shade_color(body, 1.1), "body")
+        _box(solid, 0, h * 0.45, -d * 0.34, w * 0.7, h * 0.12, d * 0.2, shade_color(body, 0.9), "body")
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            _beam(solid, (sx * w * 0.44 - 0.12, h * 0.2, sz * d * 0.3), (sx * w * 0.44 + 0.12, h * 0.2, sz * d * 0.3), h * 0.17, glass, 7, "glass")
+            _beam(solid, (sx * w * 0.44 - 0.13, h * 0.2, sz * d * 0.3), (sx * w * 0.44 + 0.13, h * 0.2, sz * d * 0.3), h * 0.1, body, 6, "body")
+    _box(glow, 0, h * 0.26, d * 0.5, w * 0.56, h * 0.1, 0.05, glow_c, "glow")
+    _box(glow, w * 0.32, h * 0.26, -d * 0.49, w * 0.16, h * 0.09, 0.05, trim, "glow")
+    _box(glow, -w * 0.32, h * 0.26, -d * 0.49, w * 0.16, h * 0.09, 0.05, trim, "glow")
+
+
+def _build_neon_sign(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    for sx in (-1, 1):
+        _box(solid, sx * w * 0.34, 0, 0, 0.14, h * 0.9, 0.14, body, "body")
+    _box(solid, 0, h * 0.32, 0, w, h * 0.5, d * 0.32, trim, "trim")
+    bars = int(max(2, _num(params, "bars", 3)))
+    for index in range(bars):
+        y = h * (0.38 + index * 0.13)
+        _box(glow, 0, y, d * 0.18, w * 0.82, 0.1, 0.05, glow_c, "glow")
+    _box(glow, 0, h * 0.82, 0, w * 1.04, 0.08, d * 0.4, glow_c, "glow")
+    _box(solid, 0, h * 0.8, 0, w * 1.04, 0.12, d * 0.4, trim, "trim")
+
+
+def _build_billboard(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    for sx in (-1, 1):
+        _cylinder(solid, sx * w * 0.32, 0, 0, 0.2, 0.14, h * 0.78, body, 6, "body")
+    _box(solid, 0, h * 0.32, 0, w, h * 0.5, d * 0.22, glass, "glass")
+    _box(solid, 0, h * 0.32, d * 0.12, w * 1.04, 0.12, 0.1, trim, "trim")
+    _box(solid, 0, h * 0.78, 0.06, w * 1.04, 0.1, 0.16, trim, "trim")
+    glow.quad((-w * 0.42, h * 0.36, d * 0.14), (w * 0.42, h * 0.36, d * 0.14), (w * 0.42, h * 0.68, d * 0.14), (-w * 0.42, h * 0.68, d * 0.14), glow_c, "glow")
+    _box(glow, 0, h * 0.8, 0.12, w * 1.02, 0.06, 0.06, glow_c, "glow")
+    if _flag(params, "catwalk"):
+        _box(solid, 0, h * 0.34, d * 0.34, w * 0.9, 0.08, 0.5, trim, "trim")
+        for index in range(-2, 3):
+            _box(solid, index * w * 0.18, h * 0.34, d * 0.55, 0.05, 0.7, 0.05, trim, "trim")
+
+
+def _build_bench(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim = c["body"], c["trim"]
+    slats = int(max(3, _num(params, "slats", 4)))
+    for index in range(slats):
+        _box(solid, 0, h * (0.38 + index * 0.055), -d * 0.3 + index * d * 0.17, w, 0.07, d * 0.13, trim, "trim")
+    _box(solid, 0, h * 0.55, -d * 0.48, w, h * 0.34, 0.08, shade_color(trim, 0.9), "trim")
+    for sx in (-1, 1):
+        _box(solid, sx * w * 0.42, 0, 0, 0.12, h * 0.48, d * 0.86, body, "body")
+        _box(solid, sx * w * 0.42, h * 0.5, -d * 0.44, 0.1, h * 0.4, 0.1, body, "body")
+
+
+def _build_planter(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    _box(solid, 0, 0, 0, w, h * 0.42, d, body, "body")
+    _box(solid, 0, h * 0.38, 0, w * 1.06, 0.12, d * 1.06, trim, "trim")
+    for index in range(3):
+        angle = TAU * index / 3
+        _sphere(
+            solid,
+            math.cos(angle) * w * 0.18,
+            h * 0.62,
+            math.sin(angle) * d * 0.18,
+            w * 0.28,
+            h * 0.32,
+            d * 0.28,
+            trim if index % 2 else shade_color(trim, 0.82),
+            7,
+            4,
+            "foliage",
+        )
+    flowers = int(max(3, _num(params, "flowers", 5)))
+    for index in range(flowers):
+        angle = TAU * index / flowers
+        _sphere(glow, math.cos(angle) * w * 0.24, h * 0.82, math.sin(angle) * d * 0.24, 0.08, 0.08, 0.08, glow_c, 5, 3, "glow")
+
+
+def _build_crate(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim = c["body"], c["trim"]
+    _box(solid, 0, 0, 0, w, h, d, body, "body")
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            _box(solid, sx * w * 0.46, 0, sz * d * 0.46, 0.08, h, 0.08, trim, "trim")
+    _box(solid, 0, h * 0.47, d * 0.5, w * 0.96, 0.08, 0.06, trim, "trim")
+    _box(solid, 0, h * 0.47, -d * 0.5, w * 0.96, 0.08, 0.06, trim, "trim")
+    if _flag(params, "braces"):
+        _beam(solid, (-w * 0.44, h * 0.1, d * 0.5), (w * 0.44, h * 0.9, d * 0.5), 0.035, trim, 3, "trim")
+        _beam(solid, (w * 0.44, h * 0.1, -d * 0.5), (-w * 0.44, h * 0.9, -d * 0.5), 0.035, trim, 3, "trim")
+
+
+def _build_vending(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    _box(solid, 0, 0, 0, w, h, d, body, "body")
+    _box(solid, 0, h * 0.18, d * 0.5, w * 0.82, h * 0.62, 0.05, glass, "glass")
+    rows = int(max(2, _num(params, "rows", 3)))
+    for row in range(rows):
+        _box(glow, 0, h * (0.24 + row * 0.18), d * 0.53, w * 0.72, 0.06, 0.04, glow_c, "glow")
+    _box(solid, w * 0.34, h * 0.55, d * 0.53, w * 0.14, h * 0.24, 0.04, trim, "trim")
+    _box(solid, 0, 0, 0, w * 1.02, 0.1, d * 1.02, trim, "trim")
+    _box(glow, 0, h * 0.06, d * 0.52, w * 0.26, 0.05, 0.03, glow_c, "glow")
+
+
+def _build_dumpster(
+    solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glass = c["body"], c["trim"], c["glass"]
+    _box(solid, 0, 0, 0, w, h * 0.78, d, body, "body")
+    _box(solid, 0, h * 0.78, 0, w * 1.02, h * 0.12, d * 1.02, trim, "trim")
+    _box(solid, 0, h * 0.9, -d * 0.06, w * 0.96, 0.1, d * 0.9, body, "body")
+    for sx in (-1, 1):
+        _cylinder(solid, sx * w * 0.3, 0, d * 0.36, h * 0.09, h * 0.09, 0.1, glass, 6, "glass")
+        _box(solid, sx * w * 0.5, h * 0.5, 0, 0.06, 0.12, d * 0.5, trim, "trim")
+    for index in range(int(_num(params, "wheels", 2))):
+        _cylinder(solid, (1 if index else -1) * w * 0.3, 0.02, -d * 0.34, h * 0.08, h * 0.08, 0.08, glass, 6, "glass")
+
+
+def _build_antenna(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    _box(solid, 0, 0, 0, w * 0.8, h * 0.06, d * 0.8, trim, "trim")
+    _cylinder(solid, 0, h * 0.05, 0, w * 0.1, w * 0.04, h * 0.9, body, 6, "body")
+    crossbars = int(max(2, _num(params, "crossbars", 3)))
+    for index in range(crossbars):
+        y = h * (0.35 + index * 0.17)
+        _box(solid, 0, y, 0, w * 0.8, 0.06, 0.06, trim, "trim")
+        _box(solid, -w * 0.22, y, 0, 0.06, 0.4, 0.06, trim, "trim")
+        _box(solid, w * 0.22, y, 0, 0.06, 0.4, 0.06, trim, "trim")
+    _cone(solid, w * 0.16, h * 0.6, 0, w * 0.18, h * 0.12, trim, 7, "trim")
+    _cylinder(solid, w * 0.16, h * 0.55, 0, 0.05, 0.05, h * 0.1, trim, 4, "trim")
+    _sphere(glow, 0, h * 0.97, 0, 0.16, 0.16, 0.16, glow_c, 6, 3, "glow")
+
+
+# ---------------------------------------------------------------------- entry
+def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) -> tuple[MeshData, MeshData]:
+    """Build the solid and glow meshes for one recipe, mirroring assets.ts."""
+    materials = recipe.get("materials") or {}
+    colors = {
+        "body": materials.get("body", "#8a8f98"),
+        "trim": materials.get("trim", "#c8d0d8"),
+        "glass": materials.get("glass", "#101722"),
+        "glow": materials.get("glow", materials.get("trim", "#7fe8ff")),
+    }
+    colors["foliage"] = colors["trim"]
+    palette = {
+        "body": colors["body"],
+        "trim": colors["trim"],
+        "glass": colors["glass"],
+        "glow": colors["glow"],
+        "foliage": colors["trim"],
+        "wood": mix_color(colors["body"], "#6b4a2f", 0.45),
+        "metal": mix_color(colors["glass"], colors["trim"], 0.25),
+    }
+    solid = MeshData(materials=palette)
+    glow = MeshData(materials=palette)
+    archetype = recipe["archetype"]
+    params = recipe.get("params") or {}
+    w, h, d = size
+    if archetype == "tower_setback":
+        _build_tower_setback(solid, glow, params, colors, w, h, d)
+    elif archetype == "tower_glass":
+        _build_tower_glass(solid, glow, params, colors, w, h, d)
+    elif archetype == "slab_residential":
+        _build_slab_residential(solid, glow, params, colors, w, h, d)
+    elif archetype == "hall_industrial":
+        _build_hall_industrial(solid, glow, params, colors, w, h, d)
+    elif archetype == "pavilion":
+        _build_pavilion(solid, glow, params, colors, w, h, d)
+    elif archetype == "pine_tree":
+        _build_pine(solid, params, colors, w, h)
+    elif archetype == "broadleaf_tree":
+        _build_broadleaf(solid, params, colors, w, h)
+    elif archetype == "palm_tree":
+        _build_palm(solid, params, colors, w, h)
+    elif archetype == "dead_tree":
+        _build_dead_tree(solid, params, colors, w, h)
+    elif archetype == "streetlight":
+        _build_streetlight(solid, glow, params, colors, w, h)
+    elif archetype == "vehicle":
+        _build_vehicle(solid, glow, params, colors, w, h, d)
+    elif archetype == "neon_sign":
+        _build_neon_sign(solid, glow, params, colors, w, h, d)
+    elif archetype == "billboard":
+        _build_billboard(solid, glow, params, colors, w, h, d)
+    elif archetype == "bench":
+        _build_bench(solid, params, colors, w, h, d)
+    elif archetype == "planter":
+        _build_planter(solid, glow, params, colors, w, h, d)
+    elif archetype == "crate":
+        _build_crate(solid, params, colors, w, h, d)
+    elif archetype == "vending_machine":
+        _build_vending(solid, glow, params, colors, w, h, d)
+    elif archetype == "dumpster":
+        _build_dumpster(solid, params, colors, w, h, d)
+    elif archetype == "antenna":
+        _build_antenna(solid, glow, params, colors, w, h, d)
+    else:
+        _box(solid, 0, 0, 0, w, h, d, colors["body"], "body")
+    return solid, glow
+
+
+def build_asset_mesh(recipe: dict[str, Any], size: tuple[float, float, float]) -> MeshData:
+    """Build the export mesh (solid + glow) for one recipe."""
+    solid, glow = build_asset_parts(recipe, size)
+    mesh = MeshData(
+        triangles=solid.triangles + glow.triangles,
+        materials=solid.materials,
+        used=solid.used | glow.used,
+    )
+    return mesh

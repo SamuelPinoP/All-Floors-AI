@@ -7,11 +7,13 @@ crashing. Out-of-range numbers are clamped by the schema.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.orchestrator import signals
 
 THEMES = ["cyberpunk", "coastal", "natural", "industrial", "fantasy", "modern", "post_apocalyptic"]
+ART_PALETTES = ["cinematic", "vivid", "muted", "noir", "neon", "pastel"]
 PRESETS = ["island", "mountainous_island", "coastal", "mountains", "hills", "valley", "canyon", "plateau", "lake", "flat"]
 BUILDING_STYLES = ["futuristic", "cyberpunk", "industrial", "modular", "residential", "brutalist"]
 ROAD_NETWORKS = ["grid", "radial", "organic", "minimal", "none"]
@@ -54,6 +56,29 @@ SPECIES_ALIASES = {
     "pine": "pine", "conifer": "pine", "broadleaf": "broadleaf", "oak": "broadleaf",
     "palm": "palm", "mixed": "mixed", "dead": "dead", "bare": "dead",
 }
+ART_ALIASES = {
+    "film": "cinematic", "natural": "cinematic", "balanced": "cinematic",
+    "bright": "vivid", "saturated": "vivid", "colorful": "vivid",
+    "desaturated": "muted", "dusty": "muted", "dull": "muted", "washed": "muted",
+    "monochrome": "noir", "blackandwhite": "noir", "noir": "noir", "contrast": "noir",
+    "cyberpunk": "neon", "glow": "neon", "electric": "neon",
+    "soft": "pastel", "pale": "pastel", "dreamy": "pastel",
+}
+DEFAULT_ART = {
+    "cyberpunk": ("neon", "#ff4fd8", "#4ff0ff"),
+    "coastal": ("vivid", "#4fd8ff", "#ffd9a1"),
+    "natural": ("cinematic", "#8fd8d0", "#ffd0ae"),
+    "industrial": ("muted", "#ffb347", "#d9d2c5"),
+    "fantasy": ("pastel", "#b9a5ff", "#8fe6ff"),
+    "modern": ("cinematic", "#7fe8ff", "#d8e6ff"),
+    "post_apocalyptic": ("muted", "#e08a3c", "#a8a49a"),
+}
+NAMED_COLOURS = {
+    "red": "#e05a5a", "orange": "#e08a3c", "amber": "#ffb347", "gold": "#e6c46a",
+    "yellow": "#e6d96a", "green": "#6fbf73", "teal": "#4fd8c0", "cyan": "#4fd8ff",
+    "blue": "#5a8fe0", "indigo": "#6f7fe0", "violet": "#b9a5ff", "purple": "#a76fe0",
+    "magenta": "#ff4fd8", "pink": "#ff9fc8", "warm": "#ffd9a1", "cool": "#8fd8ff",
+}
 
 
 def _text(value: Any) -> str:
@@ -95,6 +120,22 @@ def _pick(
                 repairs.append(f"{field}: mapped '{value}' to '{target}'")
                 return target
     repairs.append(f"{field}: missing or unknown value, used '{default}'")
+    return default
+
+
+def _hex_colour(value: Any, default: str, field: str, repairs: list[str]) -> str:
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in NAMED_COLOURS:
+            repairs.append(f"{field}: mapped colour name '{value}' to {NAMED_COLOURS[text]}")
+            return NAMED_COLOURS[text]
+        if not text.startswith("#"):
+            text = "#" + text
+        if len(text) == 4:
+            text = "#" + "".join(char * 2 for char in text[1:])
+        if len(text) == 7 and all(char in "0123456789abcdef" for char in text[1:]):
+            return text
+    repairs.append(f"{field}: missing or invalid colour, used {default}")
     return default
 
 
@@ -214,11 +255,17 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
         "roads.network",
         repairs,
     )
-    if network == "none" and building_count > 0 and "road" in text:
+    no_roads = re.search(r"\b(?:no|without|zero)\s+roads?\b", text) is not None
+    if no_roads:
+        if network != "none":
+            repairs.append("roads.network: prompt requested no roads, cleared")
+        network = "none"
+    elif network == "none" and building_count > 0 and "road" in text:
         network = "grid"
         repairs.append("roads.network: prompt requested roads, restored 'grid'")
-    main_roads = int(_number(road_raw.get("main_roads") or road_raw.get("count"),
-                             4 if network not in ("none",) else 0))
+    main_roads = 0 if network == "none" else int(_number(
+        road_raw.get("main_roads") or road_raw.get("count"), 4
+    ))
     width = _number(road_raw.get("width_m"), 12)
 
     props_raw = raw.get("props")
@@ -320,6 +367,35 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
     fog = _number(lighting_raw.get("fog"), 0.45 if time_of_day == "night" else 0.2)
     neon = _bool(lighting_raw.get("neon"), theme == "cyberpunk" or "neon" in text)
 
+    default_palette, default_accent, default_secondary = DEFAULT_ART.get(
+        theme, ("cinematic", "#7fe8ff", "#ffd9a1")
+    )
+    if theme == "cyberpunk" or time_of_day == "night":
+        default_palette = "neon" if theme == "cyberpunk" else default_palette
+    art_raw = raw.get("art_direction") if isinstance(raw.get("art_direction"), dict) else {}
+    if not art_raw and isinstance(raw.get("style"), dict):
+        art_raw = raw["style"]
+    palette = _pick(
+        art_raw.get("palette") or art_raw.get("look") or raw.get("palette"),
+        ART_PALETTES,
+        ART_ALIASES,
+        default_palette,
+        "art_direction.palette",
+        repairs,
+    )
+    accent = _hex_colour(
+        art_raw.get("accent_color") or art_raw.get("accent"),
+        default_accent,
+        "art_direction.accent_color",
+        repairs,
+    )
+    secondary = _hex_colour(
+        art_raw.get("secondary_color") or art_raw.get("secondary"),
+        default_secondary,
+        "art_direction.secondary_color",
+        repairs,
+    )
+
     name = _text(raw.get("name"))[:60] or {
         "cyberpunk": "Neon Harbor", "coastal": "Tidefall Isle", "mountains": "Highland Reach",
         "natural": "Wildland Basin", "industrial": "Ironworks District",
@@ -365,6 +441,11 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
             "weather": weather,
             "fog": fog,
             "neon": neon,
+        },
+        "art_direction": {
+            "palette": palette,
+            "accent_color": accent,
+            "secondary_color": secondary,
         },
         "district_focus": _text(raw.get("district_focus") or raw.get("district"))[:80] or "city center",
         "key_landmarks": _string_list(raw.get("key_landmarks") or raw.get("landmarks"), 8, repairs, "key_landmarks"),

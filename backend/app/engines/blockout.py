@@ -1,9 +1,9 @@
-"""Blueprint -> preview scene blockout.
+"""Blueprint -> preview scene.
 
 Real geometry data, generated from the validated blueprint: heightfield, road
-ribbons, river, massing volumes, props and vegetation, all deterministic for a
-given seed. The renderer labels this as blockout because detailed procedural
-assets (Milestone 3) and PBR materials (Milestone 7) are not built yet.
+ribbons, river, placed objects, props and vegetation, all deterministic for a
+given seed. M3 replaces the massing volumes with detailed procedural asset
+recipes (see assets.py); PBR materials (Milestone 7) are not built yet.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import time
 from collections import Counter
 from typing import Any, Callable
 
+from app.engines.assets import ASSET_ENGINE, decorate_assets
 from app.engines.terrain import Heightfield, build_terrain
 from app.schemas import EnvironmentBlueprint
 
@@ -251,6 +252,7 @@ def _buildings(
                 "accent": accents[len(placed) % len(accents)],
                 "emissive": 0.85 if bp.lighting.neon else 0.22,
                 "neon": bool(bp.lighting.neon),
+                "steep_site": bool(steep),
                 "detail": f"{max(1, round(height / 3.4))} floors · {round(w)}×{round(d)} m footprint"
                 + (" · steep site, base extended" if steep else ""),
             }
@@ -369,9 +371,7 @@ def _props(
             if _near_road(x, z, roads, 1.0):
                 continue
             base_y = hf.height_at(x, z)
-            if kind in ("neon_sign", "billboard"):
-                base_y += rng.uniform(3.0, 7.5)
-            elif kind == "antenna" and anchor:
+            if kind == "antenna" and anchor:
                 base_y = anchor["position"][1] + anchor["size"][1]
             objects.append(
                 {
@@ -435,6 +435,7 @@ def _vegetation(
                 "id": f"tree_{len(objects) + 1:03d}",
                 "label": f"{species.title()} {len(objects) + 1:03d}",
                 "kind": "tree",
+                "species": species,
                 "category": "Vegetation",
                 "position": [round(x, 2), round(hf.height_at(x, z) - 0.2, 2), round(z, 2)],
                 "size": [round(base_w * scale, 2), round(base_h * scale, 2), round(base_w * scale, 2)],
@@ -442,7 +443,7 @@ def _vegetation(
                 "color": green if rng.random() < 0.7 else dark,
                 "accent": "#26331f",
                 "emissive": 0.0,
-                "detail": f"{species} blockout · procedural species in M3",
+                "detail": f"{species} procedural tree",
             }
         )
     return objects
@@ -452,16 +453,16 @@ def _lighting(bp: EnvironmentBlueprint) -> dict[str, Any]:
     tod = bp.lighting.time_of_day
     presets = {
         "day": {"sky_top": "#5d8fca", "sky_horizon": "#c7dcef", "fog_color": "#b9cfe6",
-                "sun": "#fff2d8", "sun_intensity": 2.5, "ambient": "#cfe0f5", "ambient_intensity": 0.75,
+                "sun": "#fff2d8", "sun_intensity": 2.8, "ambient": "#cfe0f5", "ambient_intensity": 0.85,
                 "direction": [0.45, 0.78, 0.35], "exposure": 1.0},
-        "dusk": {"sky_top": "#2e2c4f", "sky_horizon": "#d5835c", "fog_color": "#6a5566",
-                 "sun": "#ffa066", "sun_intensity": 1.7, "ambient": "#7d8ab8", "ambient_intensity": 0.55,
-                 "direction": [0.8, 0.22, 0.25], "exposure": 1.1},
-        "night": {"sky_top": "#071120", "sky_horizon": "#1b3048", "fog_color": "#0e1d2e",
-                  "sun": "#9cc0ff", "sun_intensity": 0.9, "ambient": "#3d5878", "ambient_intensity": 0.95,
-                  "direction": [-0.35, 0.55, -0.4], "exposure": 1.3},
+        "dusk": {"sky_top": "#2e2c4f", "sky_horizon": "#e09a6a", "fog_color": "#7a6474",
+                 "sun": "#ffd3ad", "sun_intensity": 2.0, "ambient": "#9aa6cf", "ambient_intensity": 1.0,
+                 "direction": [0.8, 0.22, 0.25], "exposure": 1.14},
+        "night": {"sky_top": "#0a1830", "sky_horizon": "#24405c", "fog_color": "#14283c",
+                  "sun": "#9cc0ff", "sun_intensity": 1.8, "ambient": "#4d6a8c", "ambient_intensity": 1.35,
+                  "direction": [-0.35, 0.55, -0.4], "exposure": 1.35},
         "dawn": {"sky_top": "#3b466c", "sky_horizon": "#e7a79e", "fog_color": "#b79aa2",
-                 "sun": "#ffd0ae", "sun_intensity": 1.9, "ambient": "#9aa6c9", "ambient_intensity": 0.9,
+                 "sun": "#ffd0ae", "sun_intensity": 2.4, "ambient": "#9aa6c9", "ambient_intensity": 1.0,
                  "direction": [-0.55, 0.35, 0.4], "exposure": 1.2},
     }
     preset = dict(presets.get(tod, presets["day"]))
@@ -519,8 +520,11 @@ def build_preview(bp: EnvironmentBlueprint) -> dict[str, Any]:
     lighting = _lighting(bp)
     stage_ms["lighting"] = tick()
 
-    tick = _timer()
     objects = buildings + trees + props
+    tick = _timer()
+    assets = decorate_assets(bp, objects)
+    stage_ms["assets"] = tick()
+
     requested = (
         bp.buildings.count
         + sum(p.count for p in bp.props)
@@ -529,10 +533,15 @@ def build_preview(bp: EnvironmentBlueprint) -> dict[str, Any]:
     truncated = max(0, requested - len(objects))
     counts = Counter(o["category"] for o in objects)
     preview = {
-        "version": 2,
-        "generator": "terrain-v2 + blockout-v1",
+        "version": 3,
+        "generator": "terrain-v2 + assets-v1",
         "theme": bp.theme,
-        "source": {"name": bp.name, "seed": bp.terrain.seed, "milestone": "M2 terrain engine"},
+        "source": {"name": bp.name, "seed": bp.terrain.seed, "milestone": "M3 procedural assets"},
+        "art": {
+            "palette": bp.art_direction.palette,
+            "accent": bp.art_direction.accent_color,
+            "secondary": bp.art_direction.secondary_color,
+        },
         "terrain": {
             "engine": "p2w-terrain-v2",
             "size_m": hf.size_m,
@@ -567,6 +576,11 @@ def build_preview(bp: EnvironmentBlueprint) -> dict[str, Any]:
             "truncated_objects": truncated,
             "object_budget": MAX_OBJECTS,
             "terrain_triangles": (hf.resolution - 1) ** 2 * 2,
+            "asset_engine": ASSET_ENGINE,
+            "asset_triangles": assets["triangles"],
+            "asset_archetypes": assets["archetypes"],
+            "asset_unique_meshes": assets["unique_meshes"],
+            "asset_categories": assets["categories"],
             "terrain_engine": "p2w-terrain-v2",
             "terrain_resolution": hf.resolution,
             "erosion_ms": hf.erosion.get("duration_ms", 0),
@@ -575,6 +589,7 @@ def build_preview(bp: EnvironmentBlueprint) -> dict[str, Any]:
             "road_count": len(roads),
             "seed": bp.terrain.seed,
         },
+        "assets": assets,
         "stage_ms": {**stage_ms, "assemble": 0},
         "total_ms": 0,
     }

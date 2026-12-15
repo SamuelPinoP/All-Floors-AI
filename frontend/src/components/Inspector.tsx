@@ -243,9 +243,21 @@ export function Inspector({
           <div className="selection-text">
             <div className="selection-name">{selectedObject.label}</div>
             <div className="selection-meta">
-              {selectedObject.category} · {selectedObject.size.map((v) => Math.round(v)).join(" × ")} m
+              {selectedObject.asset
+                ? `${selectedObject.asset.label} · ${number(selectedObject.asset.triangles)} triangles`
+                : `${selectedObject.category} · ${selectedObject.size.map((v) => Math.round(v)).join(" × ")} m`}
             </div>
           </div>
+          {selectedObject.asset && project && (
+            <a
+              className="icon-btn selection-export"
+              href={`/api/projects/${project.id}/objects/${selectedObject.id}/asset`}
+              title="Download this object as OBJ + MTL + metadata"
+            >
+              <Download size={13} />
+              <span>Download OBJ</span>
+            </a>
+          )}
           <button className="icon-btn" onClick={onFocusSelected} title="Focus camera on object">
             <Focus size={14} />
           </button>
@@ -353,6 +365,24 @@ export function Inspector({
                   </div>
                 </section>
 
+                {blueprint.art_direction && (
+                  <section className="panel-section">
+                    <div className="section-head">
+                      <span className="eyebrow">Art direction</span>
+                      <span className="section-note">{titleCase(blueprint.art_direction.palette)} palette</span>
+                    </div>
+                    <div className="art-row">
+                      <span className="art-swatch" style={{ background: blueprint.art_direction.accent_color }} />
+                      <span className="art-swatch" style={{ background: blueprint.art_direction.secondary_color }} />
+                      <span className="art-colour mono">{blueprint.art_direction.accent_color}</span>
+                      <span className="art-colour mono">{blueprint.art_direction.secondary_color}</span>
+                    </div>
+                    <p className="art-note">
+                      These colours drive windows, neon, lamps and trim on the procedural asset meshes.
+                    </p>
+                  </section>
+                )}
+
                 <section className="panel-section">
                   <div className="section-head">
                     <span className="eyebrow">Water &amp; atmosphere</span>
@@ -377,6 +407,37 @@ export function Inspector({
                     <b className="mono">{number(requestedProps)}</b>
                   </div>
                 </section>
+
+                {preview?.assets && (
+                  <section className="panel-section">
+                    <div className="section-head">
+                      <span className="eyebrow">Asset engine</span>
+                      <span className="section-note">{preview.assets.engine}</span>
+                    </div>
+                    <div className="kv">
+                      <span>Procedural types</span>
+                      <b className="mono">
+                        {preview.assets.used_archetypes} of {preview.assets.archetypes} used
+                      </b>
+                    </div>
+                    <div className="kv">
+                      <span>Unique meshes</span>
+                      <b className="mono">{number(preview.assets.unique_meshes)}</b>
+                    </div>
+                    <div className="kv">
+                      <span>Export triangles</span>
+                      <b className="mono">{number(preview.assets.triangles)}</b>
+                    </div>
+                    <div className="kv">
+                      <span>Per-object export</span>
+                      <b>OBJ + MTL</b>
+                    </div>
+                    <p className="art-note">
+                      Select any object to export its detailed mesh. The browser merges meshes into a few
+                      draw calls; the export keeps independent geometry.
+                    </p>
+                  </section>
+                )}
 
                 {blueprint.props.length > 0 && (
                   <section className="panel-section">
@@ -668,7 +729,7 @@ export function Inspector({
                   <Info size={13} />
                   <span>
                     Only these registered operations can run. The model supplies parameters; it never
-                    executes code. Reserved tasks mark the interfaces for Milestones 2, 3 and 7.
+                    executes code. The one reserved task marks the interface for Milestone 7.
                   </span>
                 </div>
               </>
@@ -859,6 +920,14 @@ export function Inspector({
                   <div>
                     <span>Terrain triangles</span>
                     <b className="mono">{number(preview?.stats.terrain_triangles)}</b>
+                  </div>
+                  <div>
+                    <span>Export triangles</span>
+                    <b className="mono">{number(preview?.stats.asset_triangles)}</b>
+                  </div>
+                  <div>
+                    <span>Asset types</span>
+                    <b className="mono">{preview?.assets?.used_archetypes ?? "—"}</b>
                   </div>
                 </div>
 

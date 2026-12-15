@@ -25,7 +25,7 @@ const STAGE_DEFS: Array<{ key: string; label: string }> = [
   { key: "validate", label: "Schema validation" },
   { key: "validation", label: "Semantic checks" },
   { key: "planning", label: "Task planning" },
-  { key: "build", label: "Terrain + blockout" },
+  { key: "build", label: "Terrain + assets" },
   { key: "save", label: "Save project" },
 ];
 
@@ -279,7 +279,7 @@ export default function App() {
     if (!project || busy) return;
     setBusy(true);
     setError(null);
-    setLastMessage("Rebuilding blockout from the saved blueprint…");
+    setLastMessage("Rebuilding terrain and detailed assets from the saved blueprint…");
     try {
       const rebuilt = await api.rebuild(project.id);
       setProject(rebuilt);
