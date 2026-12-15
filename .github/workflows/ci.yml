@@ -1,0 +1,108 @@
+name: CI
+
+# Checks every pull request and every push to main. Each job is its own check
+# on the pull request, so a red one says what broke. Everything runs on
+# GitHub's runners, which are free and unlimited for a public repository: no
+# paid service, no API key and no model download is involved.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request cancels its older run. Runs on main always
+# finish, so every merge gets a result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# If a ruleset requires these checks before merging, it matches them by job
+# name. Renaming a job means updating the ruleset too, or pull requests wait
+# for a check that never reports.
+jobs:
+  guard:
+    name: Local-only and zero-cost guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Fails on paid AI packages or API hosts, and on servers that listen
+      # beyond 127.0.0.1. See "The three rules that never bend" in AGENTS.md.
+      - name: Check that nothing costs money or leaves the PC
+        run: python scripts/check_local_only.py
+
+  backend:
+    name: Backend lint and tests (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The owner's setup: the app is Windows-first.
+          - os: windows-latest
+            python: "3.14"
+            label: Windows, Python 3.14
+          # The oldest Python the README promises.
+          - os: ubuntu-latest
+            python: "3.11"
+            label: Linux, Python 3.11
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install the backend and its tools
+        run: python -m pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: python -m ruff check .
+      # The terrain engine is pure Python, so the suite takes a few minutes.
+      # One that hangs fails the step at 15 minutes instead of the job's limit.
+      # pytest.ini already passes -q; a second -q would hide the "N passed" line.
+      - name: Run the tests
+        timeout-minutes: 15
+        run: python -m pytest -ra --durations=5
+
+  studio:
+    name: Build the studio and smoke-test the app
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the studio's packages
+        run: npm --prefix frontend ci
+      # `tsc -b` type-checks every file, then Vite bundles the studio.
+      - name: Type-check and build the studio
+        run: npm --prefix frontend run build
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install the backend
+        run: python -m pip install -r backend/requirements.txt
+      # Starts the real app, opens the studio, turns a prompt into a scene and
+      # downloads the terrain export: the path a recruiter takes. Writes a
+      # table to the run's summary page.
+      - name: Smoke-test the app end to end
+        run: python scripts/smoke_test.py

@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in the studio or the engine doesn't work as it should.
+labels: ["type: bug"]
+assignees: ["SamuelPinoP"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public: leave out keys, tokens, emails, personal paths and other private data.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: One or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the app and open the Neon Harbor sample.
+        2. Click Load model, then Generate before it finishes.
+        3. See the error.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should have happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Was the local AI model running?
+      options:
+        - "Yes, the local model"
+        - "No, the deterministic fallback (NOT AI)"
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Windows version, GPU and VRAM
+      placeholder: Windows 11, RTX 4070 Laptop 8 GB
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots, video or error messages
+      description: Drag files here, or paste the lines from the backend console or .runtime/logs/llama-server.log. Remove anything private first.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How we'll know it's fixed.
+      value: |
+        - [ ] The expected result above happens.
+        - [ ] A test covers it, so it can't come back unnoticed.
+    validations:
+      required: true

@@ -1,0 +1,100 @@
+# Contributing
+
+How to set up, run and check the project. The rules for people and agents are in [AGENTS.md](AGENTS.md); what the app does and why is in the [README](README.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Requirements
+
+- Windows 11 (the app is Windows-first; the backend tests also run on Linux).
+- Python 3.11 or newer (the owner uses 3.14).
+- Node.js 20 or newer (CI uses 24).
+- Git for Windows, which includes Git Bash for `scripts/setup-local-model.sh`.
+- Optional, for the local AI model: an NVIDIA GPU with 8 GB of VRAM and about 7 GB of disk. Without it, the app uses its deterministic planner and labels the result **NOT AI**.
+
+Everything is free. Nothing needs an account, a key or admin rights.
+
+## First-time setup
+
+From the repository folder, in PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+Optional: download the local model runtime and weights (about 6 GB from the official llama.cpp and Qwen repositories, kept in `.runtime/`, which git ignores):
+
+```powershell
+bash scripts/setup-local-model.sh
+```
+
+## Run
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000. The backend serves the built studio.
+
+For hot reload while you work on the studio, keep the backend running and start Vite in a second terminal, then open http://127.0.0.1:5173:
+
+```powershell
+npm --prefix frontend run dev
+```
+
+Projects are saved in `backend/data/prompt2world.db`.
+
+## Checks
+
+Run these on the final commit before you open or update a PR, and copy their real numbers into the PR. CI runs the same ones.
+
+| Check | Command (from the repository folder) |
+|---|---|
+| Backend lint | `.\.venv\Scripts\python.exe -m ruff check backend` |
+| Backend tests | `cd backend; ..\.venv\Scripts\python.exe -m pytest; cd ..` |
+| Studio type-check and build | `npm --prefix frontend run build` |
+| Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
+| Demo smoke test | `.\.venv\Scripts\python.exe scripts\smoke_test.py` |
+
+- The backend tests take a few minutes because the terrain engine is pure Python. Send the output to a file outside the repository and read its last line: `..\.venv\Scripts\python.exe -m pytest > $env:TEMP\pytest.log 2>&1`. `pytest.ini` already passes `-q`, so don't add another: a second one hides the "N passed" line.
+- The smoke test needs the studio build. It starts the real app on a free port with a throwaway data folder, opens the studio, turns a prompt into a scene and downloads the terrain export. By default it switches the local model off so it's fast and repeatable; add `--use-local-model` to run the same path through the model.
+- No test downloads or loads model weights. The model path is tested against a small fake llama-server.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`, on GitHub's runners, which are free for a public repository.
+
+| Job | What it proves |
+|---|---|
+| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1 |
+| Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
+| Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
+| Build the studio and smoke-test the app | The studio type-checks and builds, and the app goes from prompt to scene end to end |
+
+The smoke test writes a table to the run's summary page. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.
+
+## Settings
+
+Every setting has a default; override it with an environment variable.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `P2W_DATA_DIR` | `backend/data` | Where projects are saved |
+| `P2W_FRONTEND_DIST` | `frontend/dist` | The built studio the backend serves |
+| `P2W_LLAMA_SERVER` | `.runtime/llama/llama-server.exe` | The llama.cpp server binary |
+| `P2W_MODEL_PATH` | `.runtime/models/Qwen3VL-8B-Instruct-Q4_K_M.gguf` | The model weights |
+| `P2W_MMPROJ_PATH` | `.runtime/models/mmproj-Qwen3VL-8B-Instruct-F16.gguf` | The vision projector (not used yet) |
+| `P2W_LLAMA_PORT` | `8080` | The port llama-server listens on, on 127.0.0.1 |
+| `P2W_LLAMA_CTX` | `8192` | The model's context window in tokens |
+| `P2W_LLM_TIMEOUT` | `240` | Seconds allowed for one model reply |
+| `P2W_AUTO_START_MODEL` | `1` | `0` stops the app from loading the model on its own |
+| `P2W_ALLOW_HEURISTIC` | `1` | `0` turns off the deterministic fallback, so a missing model is an error |
+
+## Releases
+
+Each milestone ends with a release, so there's always something to install (AGENTS.md, "Always demoable"). An agent drafts the notes from CI's numbers and updates `docs/DEMO_SCRIPT.md`; the owner records the video and publishes the release.
+
+1. Every issue in the milestone is closed, and CI on `main` is green.
+2. Tag `vX.Y.0` on `main` and write the notes: what works, how to install, the honest limits, and the smoke-test table.
+3. Attach screenshots and the 60–90 s recording, and link the release from the README.
