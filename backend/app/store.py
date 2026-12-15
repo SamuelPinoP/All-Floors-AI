@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -48,11 +50,21 @@ class Store:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """One unit of work: commit on success, roll back on error, always close.
+
+        `with sqlite3.connect(...)` alone only commits or rolls back. It never
+        closes the connection, which leaks a handle that locks the file on Windows.
+        """
         con = sqlite3.connect(self.db_path, timeout=20)
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode=WAL")
-        return con
+        try:
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA journal_mode=WAL")
+            with con:
+                yield con
+        finally:
+            con.close()
 
     def init(self) -> None:
         with self._connect() as con:
@@ -176,5 +188,5 @@ class Store:
 
     def delete(self, project_id: str) -> bool:
         with self._connect() as con:
-            cursor = con.execute("DELETE FROM projects WHERE id=?", (project_id,))
-        return cursor.rowcount > 0
+            deleted = con.execute("DELETE FROM projects WHERE id=?", (project_id,)).rowcount
+        return deleted > 0
