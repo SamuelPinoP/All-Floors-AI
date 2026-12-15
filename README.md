@@ -1,12 +1,12 @@
 # Prompt2World
 
-**Local-first AI environment studio.** Describe a 3D game environment in natural language. A local vision-language model returns a validated blueprint, a deterministic planner turns it into registered tasks, and the M2 terrain engine plus blockout engines build an inspectable scene in a Three.js viewport.
+**Local-first AI environment studio.** Describe a 3D game environment in natural language. A local vision-language model returns a validated blueprint, a deterministic planner turns it into registered tasks, and the terrain and asset engines build an inspectable scene in a Three.js viewport.
 
-**Status:** Milestones 0, 1 and 2 are complete. Milestone 3 (procedural 3D assets) is next.
+**Status:** Milestones 0, 1 and 2 are complete and released. Milestone 3 is **in review** (issue #9) and is not merged yet. Milestone 4 (local image-to-3D) is next.
 
 **No cloud inference. No API keys. No generation credits. No remote 3D services.**
 
-![Prompt2World studio](portfolio/screenshots/11-m2-tropical-island.png)
+![Prompt2World studio](portfolio/screenshots/19-m3-neon-vertigo.png)
 
 ---
 
@@ -15,85 +15,152 @@
 - **Projects:** create, rename, save, load, delete and export a project as JSON. Projects live in a local SQLite file.
 - **Local AI prompt interpreter:** Qwen3-VL 8B Instruct (Q4_K_M) runs through a managed `llama.cpp` server. The model returns a JSON environment blueprint; the backend validates it with Pydantic and semantic checks.
 - **Repair and fallback:** one automatic repair request if the first blueprint is invalid. If the model is unavailable, a deterministic planner runs and is labelled **NOT AI** everywhere.
-- **Registered task plan:** 11 operations with explicit dependencies. 9 execute now; 2 are reserved interfaces for Milestones 3 and 7.
+- **Registered task plan:** 11 operations with explicit dependencies. **10 execute now; 1 is reserved** for PBR materials in M7.
+- **Detailed procedural assets:** **19 archetypes** replace the old blockout massing. Buildings, trees, streetlights, vehicles, signs and props are built from parametric recipes in the browser and exported as OBJ + MTL by the backend. Builder tests cover all 19; the three saved samples exercise 15.
+- **Builder parity:** an automated check builds 38 direct cases plus every object in the saved samples (583 objects, 1,166 meshes) with both the TypeScript viewport builders and the Python export builders. It compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. CI runs it on every pull request.
+- **Art direction:** palette, accent colour and secondary colour now drive real materials, windows, lamps, neon and trim. Six palettes are supported.
 - **Terrain engine v2:** a real procedural heightfield at 129×129 by default (33–257 configurable), pure Python. Gradient noise, fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, normals, curvature and five biome masks. Rebuilt from the saved blueprint and seed.
 - **Terrain export:** a ZIP with a 16-bit heightmap, an OpenGL-style tangent-space normal map, five masks, an OBJ mesh with UVs and vertex normals, and metadata.
-- **Deterministic blockout:** roads, building massing, street props, vehicles and vegetation placed on the terrain. Water, rivers, lighting and fog are included. Every object keeps an ID and can be selected.
-- **Interactive viewport:** orbit, zoom, pan, select, focus, wireframe, top view, reset view, biome colors and lake surfaces.
-- **Inspector:** Blueprint, Terrain, Plan, Model, Checks and History tabs. The Terrain tab shows a biome canvas, mask thumbnails, erosion, slope/curvature and hydrology statistics, and the Export ZIP action.
+- **Per-object export:** select any object and download its detailed mesh as a ZIP with `asset.obj`, `asset.mtl` and `metadata.json`.
+- **Deterministic placement:** roads, buildings, street props, vehicles and vegetation placed on the terrain with slope, water, road and spacing checks. Water, rivers, lighting and fog are included. Every object keeps an ID, transform and material recipe.
+- **Interactive viewport:** orbit, zoom, pan, select, focus, wireframe, top view, reset view, biome colours, water, rain, light points and a moon.
+- **Inspector:** Blueprint, Terrain, Plan, Model, Checks and History tabs. The Blueprint tab shows art direction, the asset engine and per-object export.
 - **Live evidence:** measured stage timings, output tokens, tokens/second, model load time, VRAM, RAM, CPU, draw calls and triangles.
 - **Model manager:** loads and unloads its own `llama-server`, frees VRAM on unload, and reuses an external server without killing it.
 - **Generation history:** every prompt and result is recorded per project (a record, not multi-turn editing yet).
 - **Bundled sample:** a curated Neon Harbor project, explicitly labelled as a sample and not AI-generated.
 
-The long-term direction is a local media studio for 3D environments, images, video and other media. Images and video are **not generated in this build**; they are roadmap work. The current product output is a 3D terrain, blockout and terrain export.
+The long-term direction is a local media studio for 3D environments, images, video and other media. Images and video are **not generated in this build**; they are roadmap work. The current output is a 3D terrain, detailed procedural assets, project JSON, terrain ZIP and per-object OBJ.
 
 ---
 
-## Quick start (Windows 11)
+## Run it on your PC
 
-### Requirements
+These steps are for the development machine: Windows 11, Git Bash, Python 3.11+, Node.js 20+, an NVIDIA GPU with 8 GB VRAM and about 7 GB of free disk space.
 
-- Windows 11, Git Bash.
-- Python 3.11+ (tested with 3.14).
-- Node.js 20+.
-- NVIDIA GPU with 8 GB VRAM for the local model (tested on an RTX 4070 Laptop, 8 GB).
-- About 7 GB of free disk space for the runtime and weights.
-- The local model is optional. Without it, the app runs with the deterministic planner.
+### 1. Open the project folder
 
-### Install
+Open **Git Bash** in your clone of the repository, for example:
+
+```bash
+cd ~/All-Floors-AI
+```
+
+Use the path where you cloned the repository.
+
+### 2. Install the backend once
 
 ```bash
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+```
 
+If `.venv` already exists, skip the first command.
+
+### 3. Install and build the frontend once
+
+```bash
 cd frontend
 npm install
 npm run build
 cd ..
+```
 
+### 4. Set up the local model once
+
+```bash
 bash scripts/setup-local-model.sh
 ```
 
-`scripts/setup-local-model.sh` downloads the pinned `llama.cpp` CUDA 12.4 build (`b13171`) and the Qwen3-VL 8B Instruct Q4_K_M weights plus the F16 vision projector. Files stay in `.runtime/` and are not committed.
+This downloads the pinned `llama.cpp` CUDA 12.4 build and the Qwen3-VL 8B Instruct Q4_K_M weights into `.runtime/`. If `.runtime/models` and `.runtime/llama` already contain files, skip this step.
 
-### Run
+### 5. Start the app
+
+From the project root:
 
 ```bash
 .venv/Scripts/python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000**.
+Open **http://127.0.0.1:8000** in your browser.
 
-The backend serves the built frontend. For frontend development:
+The first generation loads the model (about 5 seconds on the test machine). Keep the terminal open. Press `Ctrl+C` to stop the app.
+
+### 6. Optional: frontend development mode
+
+Use two terminals.
 
 ```bash
-# terminal 1
+# terminal 1 — backend
 .venv/Scripts/python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 
-# terminal 2
+# terminal 2 — Vite
 cd frontend
 npm run dev
 ```
 
 Open **http://127.0.0.1:5173**. Vite proxies `/api` to port 8000.
 
-### First run
+### 7. Test it
 
-1. The app seeds the **Neon Harbor** sample so the viewport is never empty.
-2. Click **+** to create a project.
-3. Enter a prompt, for example:
-   > Generate a tropical island with a central freshwater lake, a river, sandy beaches, palm trees and no buildings or roads.
-4. Click **Generate**. The first run loads the model (about 5 seconds on the test machine), then streams real stages.
-5. Inspect **Blueprint**, **Terrain**, **Plan**, **Checks** and **History**. Use **Export ZIP** in the Terrain tab to download the heightmap, mesh, normal map, masks and metadata.
+```bash
+# backend: 109 tests
+cd backend
+../.venv/Scripts/python.exe -m pytest -q
 
-### Sample prompts
+# asset builder parity: Python export vs TypeScript viewport
+cd ..
+.venv/Scripts/python.exe scripts/check_asset_parity.py
 
+# frontend: typecheck and production build
+cd frontend
+npm run build
+```
+
+Generate the three portfolio samples (backend must be running):
+
+```bash
+cd ..
+.venv/Scripts/python.exe scripts/generate_asset_samples.py
+```
+
+Capture the screenshots (backend must be running and the samples must exist):
+
+```bash
+.venv/Scripts/python.exe scripts/capture_m3_screenshots.py
+```
+
+### 8. Try a prompt
+
+1. Click **+** in the project rail.
+2. Type a prompt, for example:
+   > Create an 800m cyberpunk city at night with a dense skyline of 18 towers, a river, magenta and cyan neon signs, wet streets, 12 vehicles, 36 streetlights and vending machines. Use a neon palette with magenta and cyan accents.
+3. Click **Generate**. Watch the real stages: model load, inference, validation, terrain, assets, placement.
+4. Open **Blueprint** to see art direction and the asset engine.
+5. Select a building or tree. Click **Download OBJ** in the selection strip to export that object.
+6. Open **Terrain** and click **Export ZIP** for the heightmap, normal map, masks, terrain mesh and metadata.
+
+If the model is missing or fails, the app still runs with the deterministic planner and labels the result **NOT AI**.
+
+### Troubleshooting
+
+- **Port 8000 is busy.** Stop the other process or use `--port 8001` for the backend. If you use another port, change the Vite proxy in `frontend/vite.config.ts`.
+- **Model not found.** Run `bash scripts/setup-local-model.sh`. The files must be in `.runtime/models`.
+- **Out of VRAM.** Unload the model from the Model tab. Use one generation at a time.
+- **No AI output.** Check the Model tab and `.runtime/logs/llama-server.log`. The app falls back and says why.
+- **Blank viewport.** Select a project with a preview, or click **Rebuild**.
+- **Frontend changes do not show.** Run `npm run build` again, or use `npm run dev` on port 5173.
+
+---
+
+## Sample prompts
+
+- `Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline of 18 towers of different heights, a river through the district, magenta and cyan neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few planters. Use a neon palette with magenta and cyan accents.`
+- `Generate a remote alpine research valley at dawn with steep snow-capped peaks, a clear river, a dense pine forest, one small research pavilion with antennas, wooden crates and no roads or vehicles. Use a cinematic palette with cool glacier accents.`
+- `Generate a Mediterranean harbor town on a clear late afternoon on lush green coastal hills with 20 whitewashed residential buildings 12-24 m tall with balconies, a curved waterfront road, 90 palm trees, benches, planters, streetlights, a few vehicles and a turquoise bay. Use a natural palette with white walls and turquoise accents.`
 - `Generate a dramatic alpine mountain range at dawn with steep snow-capped peaks, deep eroded valleys, a winding river and no buildings or roads.`
 - `Generate a wide desert canyon at dusk with layered rock walls, a meandering river on the canyon floor, sparse dry vegetation and no buildings or roads.`
 - `Generate a tropical island with a central freshwater lake, a river, sandy beaches, palm trees and no buildings or roads.`
-- `Create an 800m × 800m cyberpunk city at night with an interconnected road network, 12 futuristic buildings, a river, neon signs, vehicles, streetlights and vending machines.`
-- `Generate a foggy pine valley at dawn with a river through the middle, rolling hills, a small research station and 200 trees.`
 
 ---
 
@@ -111,10 +178,11 @@ GenerationService   SQLite project store
    │
    ├── LocalModelManager ──► llama.cpp ──► Qwen3-VL 8B (local GPU)
    ├── Pydantic blueprint + semantic validation
-   ├── Registered task planner (11 operations, 9 executable)
+   ├── Registered task planner (11 operations, 10 executable)
    └── Deterministic engines
        ├── terrain v2: noise, erosion, hydrology, masks, normals
-       ├── roads, building massing, props, vegetation, lighting
+       ├── assets v1: 19 archetypes, recipes, OBJ + MTL export
+       ├── roads, placement, lighting
        └── terrain export: heightmap, normal map, masks, OBJ, metadata
 ```
 
@@ -124,10 +192,10 @@ The model never executes code. It emits a validated blueprint; only registered o
 
 ```
 backend/app/          FastAPI app, schemas, store, model manager, engines, orchestrator
-backend/tests/        84 backend tests
-frontend/src/         React studio, Three.js viewport, Terrain inspector, styles
-scripts/              model setup, terrain benchmark, sample and demo helpers
-docs/                 architecture, milestone reports, model licenses, demo script, roadmap
+backend/tests/        109 backend tests
+frontend/src/         React studio, Three.js viewport, detailed asset builders, styles
+scripts/              model setup, benchmarks, sample generation, screenshot capture, asset parity check
+docs/                 architecture, milestone reports, model licences, demo script, roadmap
 portfolio/            screenshots, sample projects, benchmarks, release notes, video script
 .runtime/             downloaded llama.cpp and model files (gitignored)
 ```
@@ -138,33 +206,49 @@ portfolio/            screenshots, sample projects, benchmarks, release notes, v
 
 ```bash
 cd backend
-../.venv/Scripts/python.exe -m pytest -q      # 84 passed
+../.venv/Scripts/python.exe -m pytest -q      # 109 passed
 
-cd ../frontend
+cd ..
+.venv/Scripts/python.exe -m ruff check backend
+.venv/Scripts/python.exe scripts/check_asset_parity.py
+.venv/Scripts/python.exe scripts/check_local_only.py
+.venv/Scripts/python.exe scripts/smoke_test.py
+
+cd frontend
 npm run build                                  # production build passes
 ```
 
-The production build is 735.11 kB JS (197.41 kB gzip) and 35.42 kB CSS. Vite reports a chunk-size warning only.
+The production build is **757.69 kB JS (204.46 kB gzip)** and **36.28 kB CSS (7.86 kB gzip)**. Vite reports a chunk-size warning only.
+
+The asset parity check rebuilds the saved samples with both builders and reports **583 objects, 1,166 meshes, 19 archetypes; Python export and browser builders match**. The smoke test starts the real app with the local model off, generates a scene and downloads both the terrain export and one per-object OBJ + MTL ZIP.
 
 The UI was exercised in a real browser against the real local model. Screenshots in `portfolio/screenshots/` are captures of the running application, not mockups. A video was **not** recorded; the shot-by-shot script is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 
-### Measured performance
+### Measured performance — M3 assets
 
 Test machine: Windows 11, RTX 4070 Laptop 8 GB, 32 GB RAM. Model: Qwen3-VL 8B Instruct Q4_K_M, 8192-token context, `-ngl 99`. All numbers are single-machine measurements, not benchmarks of other hardware.
 
-#### M2 terrain samples (local AI)
+| Run | Output tokens | Tokens/s | Inference | Objects | Asset types | Export triangles | Attempts |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Neon Vertigo | 341 | 41.0 | 8.31 s | 156 | 10 of 19 | 37,842 | 1 |
+| Glacier Research Valley | 304 | 43.9 | 6.93 s | 211 | 4 of 19 | 27,858 | 1 |
+| Whitewashed Harbor | 517 | 43.8 | 11.79 s | 178 | 6 of 19 | 60,970 | 1 |
 
-| Run | Output tokens | Tokens/s | Inference | Objects | Preview build | Terrain result |
-|---|---:|---:|---:|---:|---:|---|
-| Alpine Dawn | 249 | 44.3 | 5.62 s | 120 | 1,303 ms | mountains, 450 m relief, 3 rivers |
-| Desert Canyon Dusk | 231 | 44.6 | 5.18 s | 60 | 1,298 ms | canyon, 300 m relief, 3 rivers |
-| Tropical Oasis | 241 | 43.9 | 5.49 s | 200 | 1,132 ms | island, 50 m relief, 3 rivers, lake at 40.13 m |
+- The asset stage (recipe generation plus exact export-mesh triangle counts) took **19–37 ms** in these runs. The full preview build took **1.42–1.51 s**.
+- The full request wall time was **21.8 s** for Neon Vertigo, which loaded the model, then **9.0 s** for Glacier Research Valley and **13.8 s** for Whitewashed Harbor with the model already loaded. Inference alone was 6.93–11.79 s. All figures include preview assembly, save and sample export.
+- In the captured views the viewport reported **60.9k–100.2k triangles** including terrain and **8–24 draw calls**. Export triangles are the exact Python mesh counts for the summed per-object meshes, not the browser merge count.
+- All three samples passed validation on the first attempt. The Checks tab keeps the warnings visible: road access on the roadless alpine scene, a few unplaced props in the two dense scenes, and two steep building sites in Whitewashed Harbor.
+- FPS is measured live in the performance panel; it is not quoted here because screenshot captures can pause animation frames.
 
-- All three M2 samples are real local-AI runs with **one repair** (2 attempts).
-- Model load: **5.23 s**. Each sample uses a 129×129 grid, 32,768 terrain triangles and the same local model.
-- The lake in Tropical Oasis has a **163.8 m radius**. The engine also reports erosion movement and hydrology statistics; these are approximate material-movement estimates, not exact volumes.
-- The "Preview build" column is the complete deterministic preview (terrain plus blockout), not the terrain-only benchmark below.
-- The island viewport shows 42.3k triangles and 407 draw calls. FPS is measured live in the performance panel; it is not quoted here because screenshot captures pause animation frames.
+#### M2 terrain samples (reference)
+
+| Run | Output tokens | Tokens/s | Objects | Preview build | Terrain result |
+|---|---:|---:|---:|---:|---|
+| Alpine Dawn | 249 | 44.3 | 120 | 1,303 ms | mountains, 450 m relief, 3 rivers |
+| Desert Canyon Dusk | 231 | 44.6 | 60 | 1,298 ms | canyon, 300 m relief, 3 rivers |
+| Tropical Oasis | 241 | 43.9 | 200 | 1,132 ms | island, 50 m relief, 3 rivers, lake at 40.13 m |
+
+All three M2 samples used **two attempts (one repair)**. The M2 engine and export are unchanged in M3.
 
 #### M2 terrain benchmark
 
@@ -175,19 +259,6 @@ Test machine: Windows 11, RTX 4070 Laptop 8 GB, 32 GB RAM. Model: Qwen3-VL 8B In
 | 193×193 | 73,728 | 2,586–2,771 ms |
 
 Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/benchmarks/m2-terrain.md](portfolio/benchmarks/m2-terrain.md).
-
-#### M1 prompt-interpreter runs (reference)
-
-| Run | Engine | Output tokens | Tokens/s | Inference | Objects | Preview build |
-|---|---|---:|---:|---:|---:|---:|
-| Pine Lake Isle | local AI | 289 | 39.1 | 7.40 s | 277 | 241 ms |
-| Neon Harbor (AI) | local AI | 267 | 41.5 | 6.43 s | 125 | 148 ms |
-| Canyon Outpost | local AI | 263 | 44.2 | 5.95 s | 55 | 145 ms |
-| Foggy Pine Valley Dawn | local AI (1 repair) | 259 | 45.1 | 5.75 s | 201 | 126 ms |
-| Dusk Desert Outpost | local AI | 241 | 44.9 | 5.37 s | 44 | 97 ms |
-
-- M1 model load: **3.77–4.06 s**. VRAM while loaded: **6.4–6.5 GB / 8.0 GB**. VRAM after unload: **0.0 GB**.
-- The M1 preview build is the older 97×97 preview. The M2 terrain build includes noise, erosion, hydrology and mask analysis, so the times are not directly comparable.
 
 ---
 
@@ -202,14 +273,17 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 
 ## Limitations (honest list)
 
-- The viewport shows a **terrain engine plus blockout preview**, not final game assets. Asset massing is still simple; detailed meshes are Milestone 3 and PBR materials are Milestone 7.
-- The terrain is a 129×129 heightfield by default. It has no LOD, streaming or collision mesh yet.
-- No GLB scene export yet. Project JSON and the terrain ZIP (heightmap, normal map, masks, OBJ, metadata) are available. GLB and engine adapters are Milestone 9.
+- The meshes are **stylized and low-poly**, not photoreal. There are no textures, normal maps or PBR materials yet. PBR is Milestone 7.
+- The asset catalog has **19 archetypes**, not a full asset library. Unusual buildings can fall back to a nearby type.
+- Per-object export is **OBJ + MTL**, not GLB. GLB and engine adapters are Milestone 9.
+- Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms, but changing one material in place needs a rebuild. Selective regeneration is M5/M8.
+- No LOD, collision or animation yet.
+- The terrain is a 129×129 heightfield by default. It has no streaming or collision mesh.
+- The local model can return JSON that fails validation. The app retries once with the validation messages; unparseable JSON or runtime errors fall back immediately with a visible reason.
+- The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
 - No image input yet. The vision projector is installed for Milestone 6, but image workflows are not enabled.
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
 - No multi-turn scene editing. History records prompts and results; conversational editing is Milestone 8.
-- The preview has a 320-object budget. Larger requests are truncated and reported.
-- The local model can return JSON that fails validation. The app retries once with the validation messages; unparseable JSON or runtime errors fall back immediately with a visible reason. All three M2 samples needed that one repair.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
 - No installer yet. The app runs from the repository; packaging is Milestone 10.
 - No demonstration video was recorded. The script is ready.
@@ -223,8 +297,8 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 | M0 — Application foundation | Complete |
 | M1 — Local AI prompt interpreter | Complete |
 | M2 — Custom procedural terrain | Complete |
-| M3 — Procedural 3D assets | Next |
-| M4 — Local image-to-3D | Planned |
+| M3 — Procedural 3D assets | In review (#9) |
+| M4 — Local image-to-3D | Next |
 | M5 — Complete prompt-to-world | Planned |
 | M6 — Reference image to environment | Planned |
 | M7 — Materials and game-ready optimization | Planned |
@@ -244,7 +318,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for acceptance criteria and risks.
 - [Milestone 0 report](docs/MILESTONE_0.md)
 - [Milestone 1 report](docs/MILESTONE_1.md)
 - [Milestone 2 report](docs/MILESTONE_2.md)
-- [Model and license verification](docs/MODELS.md)
+- [Milestone 3 report (in review)](docs/MILESTONE_3.md)
+- [Model and licence verification](docs/MODELS.md)
 - [Demo script](docs/DEMO_SCRIPT.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Portfolio index](portfolio/README.md)
@@ -252,14 +327,15 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for acceptance criteria and risks.
 - [M2 terrain benchmark](portfolio/benchmarks/m2-terrain.md)
 - [M0–M1 release notes](portfolio/release_notes/M0-M1.md)
 - [M2 release notes](portfolio/release_notes/M2.md)
+- [M3 release notes](portfolio/release_notes/M3.md)
 
 ---
 
-## Licenses
+## Licences
 
 - Prompt2World application code: MIT (see [LICENSE](LICENSE)).
 - Qwen3-VL-8B-Instruct weights: Apache-2.0.
 - llama.cpp: MIT.
-- React, Three.js, FastAPI, Pydantic, Vite: MIT/BSD-style licenses; see the dependency manifests.
+- React, Three.js, FastAPI, Pydantic, Vite: MIT/BSD-style licences; see the dependency manifests.
 
 Model files are downloaded by the setup script and are not redistributed in this repository. See [docs/MODELS.md](docs/MODELS.md) for the verification record.

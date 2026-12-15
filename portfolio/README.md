@@ -1,6 +1,38 @@
-# Prompt2World Portfolio — Milestones 0–2
+# Prompt2World Portfolio — Milestones 0–2 released, Milestone 3 in review
 
-This folder contains the recruiter-facing evidence for the first three milestones. Everything here was produced from the running application on the development machine. No mockups, no fabricated AI output and no invented performance numbers.
+This folder contains the recruiter-facing evidence for the first four milestones. Milestones 0–2 are released; the Milestone 3 evidence below is **in review** (issue #9) and is not merged yet. Everything here was produced from the running application on the development machine. No mockups, no fabricated AI output and no invented performance numbers.
+
+## Milestone 3 screenshots
+
+| File | What it shows |
+|---|---|
+| `screenshots/19-m3-neon-vertigo.png` | Neon Vertigo: 18 towers, water, neon bands, light points, rain and 156 objects |
+| `screenshots/20-m3-neon-tower.png` | Tiered tower closeup: façade grid, crown and selection bounds |
+| `screenshots/21-m3-alpine-valley.png` | Glacier Research Valley: snow peaks, green valley, river, 200 pines and no roads |
+| `screenshots/22-m3-alpine-pines.png` | Layered pine closeup with branches and a lighter crown |
+| `screenshots/23-m3-harbor-town.png` | Harbor town beside the bay: waterfront residences, palms, green hills and 178 objects |
+| `screenshots/24-m3-harbor-palms.png` | Fanned palm beside the bay with leaf blades |
+| `screenshots/25-m3-asset-panel.png` | Art-direction swatches and asset-engine statistics |
+| `screenshots/26-m3-plan.png` | Plan summary: 10 executable, 1 reserved, 158 objects |
+| `screenshots/27-m3-plan-detail.png` | Detailed-asset task marked done |
+| `screenshots/28-m3-harbor-residence.png` | Balcony residence: windows, railings and balconies with water behind |
+| `screenshots/29-m3-alpine-station.png` | Pitched research pavilion: roof, porch, antennas and crates |
+
+Screenshots are 2000×1125 captures (1600×900 CSS pixels at 1.25× device pixel ratio). The viewport reported 60.9k–100.2k triangles including terrain and 8–24 draw calls. Exact export geometry (the sum of the per-object Python meshes) was 27,858–60,970 triangles. The export count comes from the Python OBJ builder, not the browser merge. FPS in a screenshot is not a performance claim; the browser can pause frames in a hidden tab.
+
+## Milestone 3 sample projects
+
+`sample_projects/` contains three real local-AI projects and nine per-object asset ZIPs:
+
+| Project | File | Terrain | Objects | Asset types | Export triangles | Tokens | Tok/s | Attempts |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| Neon Vertigo | `m3-neon-vertigo.json` | coastal, 800 m, 60 m, night rain | 156 | 10 | 37,842 | 341 | 41.0 | 1 |
+| Glacier Research Valley | `m3-alpine-observatory.json` | valley, 1,200 m, 350 m, dawn | 211 | 4 | 27,858 | 304 | 43.9 | 1 |
+| Whitewashed Harbor | `m3-harbor-terraces.json` | coastal, 1,200 m, 120 m, dusk | 178 | 6 | 60,970 | 517 | 43.8 | 1 |
+
+All three used the real Qwen3-VL 8B Instruct Q4_K_M model and passed validation on the first attempt. The request wall time was 21.8 s for Neon Vertigo (which loaded the model), then 9.0 s for Glacier Research Valley and 13.8 s for Whitewashed Harbor with the model loaded; inference alone was 6.93–11.79 s, the asset stage 19–37 ms and the preview build 1.42–1.51 s. These are single-machine measurements. Warnings remain visible in the saved Checks data: the road-access warning on the roadless alpine scene, 78 of 80 props placed in Neon Vertigo, and 68 of 70 props plus 2 steep building sites in Whitewashed Harbor.
+
+Each project has three exported assets. The ZIPs contain `asset.obj`, `asset.mtl` and `metadata.json` for one object. Every `usemtl` group has a matching `newmtl` and the body colour matches the recipe. The asset engine supports 19 archetypes across 12 category labels; the three samples exercise 15, and builder tests cover all 19. The Python export builders mirror the TypeScript viewport builders step for step; `scripts/check_asset_parity.py` compares 583 objects / 1,166 meshes in CI. The plan runs 10 of 11 operations; only `materials.pbr` remains reserved for M7.
 
 ## Milestone 2 screenshots
 
@@ -65,11 +97,13 @@ These are single runs, not a statistical benchmark. They include terrain, erosio
 
 - `architecture/README.md` — one-page system summary.
 - `../docs/ARCHITECTURE.md` — full design document.
+- `../docs/MILESTONE_3.md` — Milestone 3 report.
 - `../docs/MILESTONE_2.md` — Milestone 2 report.
 
 ## Release notes
 
-- `release_notes/M2.md` — version 0.2.0 features, fixes, known issues and verification.
+- `release_notes/M3.md` — version 0.3.0 features, fixes, known issues and verification (in review).
+- `release_notes/M2.md` — version 0.2.0, retained for history.
 - `release_notes/M0-M1.md` — version 0.1.0, retained for history.
 
 ## Videos
@@ -79,12 +113,16 @@ No video has been recorded. `videos/README.md` explains the status and links to 
 ## Reproduce
 
 ```bash
-# backend tests (84 passed)
+# backend tests (109 passed)
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
 
+# asset builder parity (needs Node.js and the frontend packages)
+cd ..
+.venv/Scripts/python.exe scripts/check_asset_parity.py
+
 # frontend production build
-cd ../frontend
+cd frontend
 npm run build
 
 # run
@@ -92,4 +130,4 @@ cd ..
 .venv/Scripts/python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000`. The model setup is in `../README.md` and `../docs/MODELS.md`. To refresh the three M2 samples after a terrain change, run `../.venv/Scripts/python.exe scripts/refresh_terrain_samples.py` while the backend is running.
+Open `http://127.0.0.1:8000`. The model setup is in `../README.md` and `../docs/MODELS.md`. To regenerate the three M3 samples after an asset change, run `../.venv/Scripts/python.exe scripts/generate_asset_samples.py` while the backend is running. To refresh the M2 terrain samples, run `../.venv/Scripts/python.exe scripts/refresh_terrain_samples.py`.
