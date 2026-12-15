@@ -41,6 +41,7 @@ Found in the first review of the code Freebuff wrote for Milestones 0–2. Every
 6. **Build output committed.** `*.tsbuildinfo` is in git (#11). → Never commit `dist/`, `*.tsbuildinfo`, `.runtime/`, `.venv/`, databases or logs.
 7. **Docs ahead of the code.** Milestone reports said "Complete" before any CI or review existed. → A milestone is done when its issues are closed by merged PRs with green CI and the owner has tried the release.
 8. **Two names.** The code says Prompt2World and the repository All-Floors-AI. → Don't add a third; the owner decides in #6.
+9. **Two builders drifted.** The TypeScript viewport mesh and the Python OBJ export built different geometry under the same recipe name, faces pointed past the normal list, and tests checked only files and counts (#10). → Mirror the builders step for step, compare them in CI with `scripts/check_asset_parity.py`, and validate OBJ indices.
 
 ## Which agent does what
 
