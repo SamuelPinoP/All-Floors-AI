@@ -12,7 +12,8 @@ It runs on the owner's PC (Windows 11, RTX 4070 Laptop with 8 GB of VRAM, 32 GB 
 
 - The work order is the [roadmap board](https://github.com/users/SamuelPinoP/projects/6): take the open issue with the lowest **Order** whose blockers are closed, or the issue the owner names. Each milestone has an epic (#1, #8, #20, …) listing its pieces in order. Check open PRs and branches first: another agent may already be on it.
 - Before you set up, run or test anything, read [CONTRIBUTING.md](CONTRIBUTING.md).
-- Before you write code, read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [Mistakes this repo already made](#mistakes-this-repo-already-made).
+- Before you write code, read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Freebuff: also read [the Freebuff section](#freebuff) at the end, every session. Other agents skip it unless they're reviewing a Freebuff PR.
 - Each fact has one home: rules here, how-to in CONTRIBUTING.md, design in `docs/`, plans and decisions in issues and PRs. Link to it instead of copying it, and keep no handoff, plan or notes files. GitHub wins over any copy.
 
 ## The three rules that never bend
@@ -29,24 +30,12 @@ It runs on the owner's PC (Windows 11, RTX 4070 Laptop with 8 GB of VRAM, 32 GB 
 - Prove a bug with a failing test before fixing it. Fix causes; never weaken or skip a test to get green. When CI fails, fix the cause; never just rerun it. Don't poll CI.
 - Be honest in the studio and in the docs. Label what is local-AI output, what is the deterministic fallback and what is a bundled sample, the way the app already does. Never call something complete, or quote a number (tests, timings, VRAM), that a run on the final commit didn't produce.
 
-## Mistakes this repo already made
-
-Found in the first review of the code Freebuff wrote for Milestones 0–2. Every agent reads this before writing code, and Freebuff reads it at the start of every session. When a review finds a new kind of mistake, add a line here in the same PR.
-
-1. **Work landed outside GitHub.** Milestones 0–2 arrived as one 119-file commit with no history, and Milestone 3 sat uncommitted in the agent's private workspace on a `master` branch with no remote (#9). → Work in a clone of this repository, branch from `main`, commit in small steps, push, and open a PR. One issue per PR.
-2. **The app forgot which process it owned.** A second Load model while the model was loading marked the app's own `llama-server` as external, so Unload and app exit left it running with ~6.5 GB of VRAM; a load timeout never stopped the process either (#3). → Track what you start. On every exit path (success, error, timeout, cancel), stop the processes and close the files you opened, and test those paths.
-3. **Database connections never closed.** `with sqlite3.connect(...) as con:` commits but doesn't close (#4). → Close every connection you open, for example with `contextlib.closing`.
-4. **Blocking work inside `async def`.** `nvidia-smi`, file reads and pure-Python terrain block every other request while they run (#12). → Run them with `asyncio.to_thread`.
-5. **Dead code.** Identical `if` and `elif` branches, unused variables, `if x: pass` (#11). → Run `ruff check backend` before every commit and delete what nothing uses.
-6. **Build output committed.** `*.tsbuildinfo` is in git (#11). → Never commit `dist/`, `*.tsbuildinfo`, `.runtime/`, `.venv/`, databases or logs.
-7. **Docs ahead of the code.** Milestone reports said "Complete" before any CI or review existed. → A milestone is done when its issues are closed by merged PRs with green CI and the owner has tried the release.
-8. **Two names.** The code says Prompt2World and the repository All-Floors-AI. → Don't add a third; the owner decides in #6.
-9. **Two builders drifted.** The TypeScript viewport mesh and the Python OBJ export built different geometry under the same recipe name, faces pointed past the normal list, and tests checked only files and counts (#10). → Mirror the builders step for step, compare them in CI with `scripts/check_asset_parity.py`, and validate OBJ indices.
-
 ## Which agent does what
 
-- `agent: freebuff` issues are small and fully specified. Any agent can take them, Freebuff included.
-- `agent: strong model` issues need design judgement: the AI pipeline, processes and VRAM, security, architecture, reviews. A strong agent (Claude Code or similar) does them, or reviews the PR before the owner merges.
+The board's **Agent** column and the issue labels say who takes each issue.
+
+- `agent: freebuff` issues are small and fully specified. Any agent can take them, Freebuff included. A strong agent reviews every Freebuff PR before the owner merges.
+- `agent: strong model` issues need design judgement: the AI pipeline, processes and VRAM, security, architecture, reviews. A strong agent (Claude Code or similar) does them.
 - `owner task` issues need the owner: a decision, a recording, a setting, a release.
 - Whoever wrote a PR, it gets the same checks and the same template.
 
@@ -67,8 +56,11 @@ Every issue is a ticket someone else could pick up without asking questions.
 ## Pull requests
 
 - Branch from `main`: `feature/<issue>-<slug>`, `fix/<issue>-<slug>` or `chore/<issue>-<slug>`. Never commit to `main` directly.
+- Every PR targets `main`. Never stack PRs: a PR whose base is another branch merges into that branch, not into `main`, and its `Fixes #N` closes nothing. #37 and #38 were merged that way and their fixes missed `main` for a day. When work depends on an open PR, wait for it to merge, then branch from the new `main`. CI fails a PR whose base isn't `main`.
+- Commit with your GitHub `noreply` address (see [CONTRIBUTING.md](CONTRIBUTING.md#first-time-setup)), never a personal one: author and committer emails are public. CI fails a PR with any other address.
 - Before you open a PR, look once at the last CI run on `main` (`gh run list --branch main --limit 1`). If it failed, your PR can fail the same way: fix the cause first.
 - When an agent finishes an issue, it opens the pull request without being asked and marks it ready for review. It never merges a pull request or turns on auto-merge: merging is the owner's.
+- A Freebuff PR is ready to merge only once a strong agent has posted its review on the PR and every finding is fixed there or filed as an issue. #39 merged before its review (#10).
 - Give the PR a title that says what changes for the user, in plain words.
 - Fill in [`.github/pull_request_template.md`](.github/pull_request_template.md): **What & why** with `Fixes #N` or `Part of #N`; **Testing evidence** with the real numbers from [the checks](CONTRIBUTING.md#checks) on the final commit, never rounded or guessed, naming anything you didn't run and why; **Demo** with a screenshot or short clip for visible changes; **Cost and privacy**; and **QA** steps a person can follow, each with the action, the result to expect and what it proves, ticking the ones you did yourself.
 - A new dependency or model is named with its license, download size, VRAM use and a link to the owner's OK.
@@ -94,3 +86,48 @@ An agent ends every session with a short summary for the owner:
 - Last, the one question that waits on the owner, if there is one.
 
 Anything that must outlast the session goes in an issue, a PR or these docs.
+
+## Freebuff
+
+Freebuff, this section is for you. Read it at the start of every session, after the rules above. Reviewers use it as the checklist for your PRs.
+
+### What you take
+
+- Only issues labelled `agent: freebuff`, in board order, one per session and one per PR. If the next issue on the board isn't yours, say so to the owner in one line and stop.
+- If the acceptance criteria leave you guessing, ask in the issue and stop. Don't invent the design.
+- Don't change these without an issue that asks for it: model loading (`backend/app/llm/`), the generation pipeline (`backend/app/services/`, `backend/app/orchestrator/`), the dependency lists, CI, and this file. They are strong-model work.
+
+### Every session, in this order
+
+1. Work in a clone of this GitHub repository, never in your private workspace. `git switch main`, `git pull`, then `git switch -c fix/<issue>-<slug>` (or `feature/`, `chore/`). Check that `git config user.email` ends in `@users.noreply.github.com` before your first commit.
+2. For a bug, write the test that shows it, run it and see it fail before you change any code.
+3. Make the change. Commit in small steps, each with a message that says what and why.
+4. Run every one of the [checks](CONTRIBUTING.md#checks) and keep their real output.
+5. Go through the checklist below. Fix anything that fails.
+6. Push and open the PR against `main` with the template, `Fixes #N`, and the real numbers. Ask for the strong-agent review in the PR. Never merge it.
+7. End with the session summary described above.
+
+### Mistakes you already made
+
+Found in the reviews of Milestones 0–3. When a review finds a new kind of mistake, it adds a line here, and a check or test that catches it when it can.
+
+1. **Work landed outside GitHub.** Milestones 0–2 arrived as one 119-file commit, and Milestone 3 sat uncommitted in your private workspace on a `master` branch with no remote (#9).
+2. **The app forgot which process it owned.** A second Load model marked the app's own `llama-server` as external, so Unload and app exit left ~6.5 GB of VRAM in use, and a timed-out load never stopped the process (#3).
+3. **Database connections never closed.** `with sqlite3.connect(...) as con:` commits but doesn't close (#4).
+4. **Blocking work inside `async def`.** `nvidia-smi`, file reads and pure-Python terrain stall every other request while they run (#12).
+5. **Dead code.** Identical `if` and `elif` branches, unused variables, `if x: pass` (#11).
+6. **Build output committed.** `*.tsbuildinfo` went into git (#11). CI now rejects tracked build output (#40).
+7. **Docs ahead of the code.** Milestone reports said "Complete" before any CI or review existed, and the Milestone 3 docs say Milestones 0–2 are "released" when no GitHub release exists (#7).
+8. **Two names.** The code says Prompt2World and the repository All-Floors-AI; the owner decides in #6. Don't add a third.
+9. **Two builders drifted.** The TypeScript viewport mesh and the Python OBJ export built different geometry under the same recipe name, faces pointed past the normal list, and tests checked only files and counts (#10). CI now compares them with `scripts/check_asset_parity.py`.
+10. **Personal email in commits.** The Milestone 3 commits (#39) were authored with a personal email address, which is now public in `main`'s history. CI now rejects it (#40).
+
+### Checklist before you open the PR
+
+- [ ] The branch has only this issue's changes, and `git status` shows no `dist/`, `*.tsbuildinfo`, `.runtime/`, `.venv/`, database or log files.
+- [ ] Every process, file and connection you open is closed on every path (success, error, timeout, cancel), and a test covers those paths.
+- [ ] Nothing slow runs directly inside `async def`: subprocesses, file reads and terrain work go through `asyncio.to_thread`.
+- [ ] `ruff check backend` passes, and nothing you added is unused: no dead branches, leftover prints or commented-out code.
+- [ ] Docs and the studio say only what the code does on this commit. Nothing is "complete" until its PR is merged, and nothing is "released" until its GitHub release page exists.
+- [ ] No key, token, email address or path from your machine anywhere in the diff, and `git log origin/main..HEAD --format="%ae %ce"` shows only your `noreply` address.
+- [ ] The PR's base branch is `main`, and `scripts/check_repo_hygiene.py --pr-base main --commits origin/main..HEAD` passes.
