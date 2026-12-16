@@ -28,7 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Full history, so the hygiene step can read every commit in the PR.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -36,6 +39,22 @@ jobs:
       # beyond 127.0.0.1. See "The three rules that never bend" in AGENTS.md.
       - name: Check that nothing costs money or leaves the PC
         run: python scripts/check_local_only.py
+      # Fails on tracked build output, home-folder paths or personal email
+      # addresses; on a pull request, also on a base branch other than main
+      # (#37 and #38 merged into other branches and missed main) and on commits
+      # whose email isn't a GitHub noreply one. It runs in this job so the
+      # check names the main ruleset requires (#5) stay the same.
+      - name: Check for build output, personal data and the PR's target branch
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            python scripts/check_repo_hygiene.py --pr-base "$PR_BASE" --commits "$BASE_SHA..$HEAD_SHA"
+          else
+            python scripts/check_repo_hygiene.py
+          fi
 
   backend:
     name: Backend lint and tests (${{ matrix.label }})

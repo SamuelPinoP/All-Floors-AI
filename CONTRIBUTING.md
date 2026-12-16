@@ -23,6 +23,12 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 ```
 
+Commits are public, so sign them with your GitHub `noreply` address, not a personal one (CI rejects other addresses). Your GitHub email settings show the address; set it for this clone:
+
+```powershell
+git config user.email "<id>+<login>@users.noreply.github.com"
+```
+
 Optional: download the local model runtime and weights (about 6 GB from the official llama.cpp and Qwen repositories, kept in `.runtime/`, which git ignores):
 
 ```powershell
@@ -56,6 +62,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Studio type-check and build | `npm --prefix frontend run build` |
 | Asset builder parity | `.\.venv\Scripts\python.exe scripts\check_asset_parity.py` |
 | Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
+| Repository hygiene | `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py --pr-base main --commits origin/main..HEAD` |
 | Demo smoke test | `.\.venv\Scripts\python.exe scripts\smoke_test.py` |
 
 - The backend tests take a few minutes because the terrain engine is pure Python. Send the output to a file outside the repository and read its last line: `..\.venv\Scripts\python.exe -m pytest > $env:TEMP\pytest.log 2>&1`. `pytest.ini` already passes `-q`, so don't add another: a second one hides the "N passed" line.
@@ -69,7 +76,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 
 | Job | What it proves |
 |---|---|
-| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1 |
+| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
 | Build the studio and smoke-test the app | The studio type-checks and builds, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |

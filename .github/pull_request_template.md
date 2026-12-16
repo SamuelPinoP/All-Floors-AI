@@ -11,7 +11,9 @@
 | `ruff check backend` | |
 | Backend tests (`pytest`) | passed / failed / time |
 | Studio build (`npm --prefix frontend run build`) | |
+| Asset parity (`scripts/check_asset_parity.py`) | |
 | Local-only guard (`scripts/check_local_only.py`) | |
+| Repository hygiene (`scripts/check_repo_hygiene.py --pr-base main --commits origin/main..HEAD`) | |
 | Demo smoke test (`scripts/smoke_test.py`) | |
 
 ## Demo
