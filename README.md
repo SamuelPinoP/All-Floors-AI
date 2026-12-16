@@ -2,7 +2,7 @@
 
 **Local-first AI environment studio.** Describe a 3D game environment in natural language. A local vision-language model returns a validated blueprint, a deterministic planner turns it into registered tasks, and the terrain and asset engines build an inspectable scene in a Three.js viewport.
 
-**Status:** Milestones 0, 1 and 2 are complete and released. Milestone 3 is **in review** (issue #9) and is not merged yet. Milestone 4 (local image-to-3D) is next.
+**Status:** Milestones 0–3 are merged into `main` and run from the repository. No GitHub release is published yet (#7). Milestone 3 merged on 2026-12-15 (#39) and was reviewed after merging (#10). What comes next is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6).
 
 **No cloud inference. No API keys. No generation credits. No remote 3D services.**
 
@@ -292,12 +292,14 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 
 ## Roadmap
 
+This table is the original plan. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) replaced it from Milestone 4 on, and wins where they differ; #43 brings this table in line.
+
 | Milestone | Status |
 |---|---|
 | M0 — Application foundation | Complete |
 | M1 — Local AI prompt interpreter | Complete |
 | M2 — Custom procedural terrain | Complete |
-| M3 — Procedural 3D assets | In review (#9) |
+| M3 — Procedural 3D assets | Complete, merged in #39 |
 | M4 — Local image-to-3D | Next |
 | M5 — Complete prompt-to-world | Planned |
 | M6 — Reference image to environment | Planned |
@@ -318,7 +320,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for acceptance criteria and risks.
 - [Milestone 0 report](docs/MILESTONE_0.md)
 - [Milestone 1 report](docs/MILESTONE_1.md)
 - [Milestone 2 report](docs/MILESTONE_2.md)
-- [Milestone 3 report (in review)](docs/MILESTONE_3.md)
+- [Milestone 3 report](docs/MILESTONE_3.md)
 - [Model and licence verification](docs/MODELS.md)
 - [Demo script](docs/DEMO_SCRIPT.md)
 - [Roadmap](docs/ROADMAP.md)

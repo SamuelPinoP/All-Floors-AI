@@ -1,6 +1,6 @@
 # Prompt2World Architecture
 
-**Version:** 0.3.0 (Milestones 0–2 released; Milestone 3 in review, issue #9)
+**Version:** 0.3.0 (Milestones 0–3 merged; no release published yet, #7)
 **Last updated:** 2026-12-15
 
 ## 1. Context and constraints
@@ -282,7 +282,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 
 ## 16. Interfaces for future milestones
 
-- **M3 (in review, issue #9):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
+- **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
 - **M4 (next):** add an image-to-3D adapter behind a model-manager slot; one large inference at a time. Keep the procedural asset engine as the fallback.
 - **M5:** add scene graph, collision and selective regeneration; keep the blueprint contract.
 - **M6:** enable the installed vision projector; add image upload and observation/inference separation.

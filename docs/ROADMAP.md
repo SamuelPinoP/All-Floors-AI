@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current:** Milestones 0, 1 and 2 are complete and released. Milestone 3 is in review (issue #9) and is not merged yet. Milestone 4 is next.
+**Current:** Milestones 0–3 are merged into `main`; no release is published yet (#7). The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan from here and wins where this file differs (#43).
 
 Each milestone must produce a working vertical slice with tests, documentation, screenshots, a sample and a demo script. No milestone is "done" because files exist.
 
@@ -43,7 +43,7 @@ Acceptance criteria and delivered evidence:
 
 **Next step inside the 3D pipeline:** detailed procedural assets. Images, video and other media remain future work after the 3D pipeline; no delivery date is promised.
 
-## M3 — Procedural 3D asset generation (in review)
+## M3 — Procedural 3D asset generation (complete)
 
 **Goal:** replace blockout massing with independent, detailed procedural meshes behind the same object contract, and make art direction change real materials.
 

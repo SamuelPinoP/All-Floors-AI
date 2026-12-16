@@ -1,6 +1,6 @@
-# Prompt2World Portfolio — Milestones 0–2 released, Milestone 3 in review
+# Prompt2World Portfolio — Milestones 0–3 merged, not released yet
 
-This folder contains the recruiter-facing evidence for the first four milestones. Milestones 0–2 are released; the Milestone 3 evidence below is **in review** (issue #9) and is not merged yet. Everything here was produced from the running application on the development machine. No mockups, no fabricated AI output and no invented performance numbers.
+This folder contains the recruiter-facing evidence for the first four milestones. Milestones 0–3 are merged into `main` and run from the repository; no GitHub release is published yet (#7). Everything here was produced from the running application on the development machine. No mockups, no fabricated AI output and no invented performance numbers.
 
 ## Milestone 3 screenshots
 
@@ -102,7 +102,7 @@ These are single runs, not a statistical benchmark. They include terrain, erosio
 
 ## Release notes
 
-- `release_notes/M3.md` — version 0.3.0 features, fixes, known issues and verification (in review).
+- `release_notes/M3.md` — version 0.3.0 features, fixes, known issues and verification.
 - `release_notes/M2.md` — version 0.2.0, retained for history.
 - `release_notes/M0-M1.md` — version 0.1.0, retained for history.
 
