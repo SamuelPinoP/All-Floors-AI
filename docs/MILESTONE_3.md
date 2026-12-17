@@ -1,6 +1,6 @@
 # Milestone 3 — Procedural 3D Assets and Art Direction
 
-**Status:** In review (2026-12-15, issue #9) — not merged yet
+**Status:** Merged on 2026-12-15 (#39) and reviewed after merging (#10). Not released yet (#7).
 
 **Engines:** `p2w-assets-v1` + `p2w-terrain-v2`
 
@@ -25,7 +25,7 @@ The AI also gained an **art direction** block. Palette, accent colour and second
 | Replace blockout massing behind the same contract | Done | Preview `version: 3`; the viewport reads `object.asset` and builds detailed geometry; selection still maps to the same object ID |
 | Asset preview | Done | Browser and Python builders support all 19 archetypes; the three samples exercise 15 and the builder tests cover all 19. The Inspector shows the archetype, category, export triangles and parameters |
 | Make `assets.detailed_mesh` executable | Done | Plan reports **11 registered, 10 executable, 1 deferred**; only `materials.pbr` stays reserved for M7 |
-| Tests, docs, samples and screenshots | In review | 111 backend tests including 24 asset tests, the CI parity check, this report, three real local-AI samples, eleven screenshots |
+| Tests, docs, samples and screenshots | Done | 111 backend tests including 24 asset tests, the CI parity check, this report, three real local-AI samples, eleven screenshots |
 | Improve the AI's visual direction | Done | New `art_direction` contract, richer prompt guidance and a second alpine example; normalizer repairs palettes and colours; the `no roads` prompt contradiction is fixed |
 
 ## Architecture
