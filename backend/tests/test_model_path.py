@@ -260,7 +260,9 @@ def test_probe_reports_a_ready_external_server(settings, llama_stub):
     assert status.managed is False
 
 
-def test_start_reuses_an_external_server_and_leaves_it_running(settings, llama_stub):
+def test_start_reuses_an_external_server_and_leaves_it_running(settings, llama_stub, monkeypatch):
+    tied: list[object] = []
+    monkeypatch.setattr("app.llm.client.end_with_this_process", tied.append)
     manager = _manager(settings, llama_stub)
 
     loaded = asyncio.run(manager.start())
@@ -272,6 +274,8 @@ def test_start_reuses_an_external_server_and_leaves_it_running(settings, llama_s
     assert "started outside" in stopped.message
 
     assert asyncio.run(manager.probe()).state == "ready"
+    # Someone else's server is never tied to the app's process (#50).
+    assert tied == []
 
 
 def test_start_spawns_a_managed_server_and_stop_frees_it(settings, tmp_path, monkeypatch):
@@ -299,6 +303,8 @@ def test_start_spawns_a_managed_server_and_stop_frees_it(settings, tmp_path, mon
         return FakeProcess()
 
     monkeypatch.setattr("app.llm.client.subprocess.Popen", fake_popen)
+    tied: list[object] = []
+    monkeypatch.setattr("app.llm.client.end_with_this_process", tied.append)
     replies = iter([(False, None), (True, "qwen-test")])
 
     async def fake_ready(timeout=2.0):
@@ -314,6 +320,8 @@ def test_start_spawns_a_managed_server_and_stop_frees_it(settings, tmp_path, mon
     assert spawned and spawned[0][-1] == "--jinja"
     assert "-ngl" in spawned[0]
     assert str(tuned.model_path) in spawned[0]
+    # The app's own server ends with the app's process, however that ends (#50).
+    assert len(tied) == 1 and tied[0] is manager._proc
 
     stopped = asyncio.run(manager.stop())
     assert stopped.state == "stopped"

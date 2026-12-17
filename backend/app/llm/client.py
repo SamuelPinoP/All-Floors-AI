@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from app.config import Settings
+from app.llm.job import end_with_this_process
 
 ProgressCallback = Callable[[str], Awaitable[None]]
 
@@ -234,6 +235,9 @@ class LocalModelManager:
                 self._state = "error"
                 self._message = f"Could not start llama-server: {exc}"
                 raise ModelUnavailable(self._message) from exc
+            # If the app's process ends without running any Python (its window is closed,
+            # it is ended in Task Manager), Windows still ends the server and frees VRAM.
+            end_with_this_process(self._proc)
 
             # Every way out of this wait either returns a ready server or stops the
             # process and closes its log, so a failed load never holds VRAM.
