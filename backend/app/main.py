@@ -1,4 +1,4 @@
-"""Prompt2World application entry point."""
+"""All Floors AI application entry point."""
 
 from __future__ import annotations
 
@@ -40,12 +40,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         created = ensure_sample(store)
         if created:
             log.info("Seeded sample project '%s'", created["name"])
-        log.info("Prompt2World %s ready · data=%s", __version__, settings.data_dir)
+        log.info("All Floors AI %s ready · data=%s", __version__, settings.data_dir)
         yield
         await manager.shutdown()
 
     app = FastAPI(
-        title="Prompt2World",
+        title="All Floors AI",
         version=__version__,
         description="Local AI-generated 3D environments, from prompt to editable scene.",
         lifespan=lifespan,
@@ -74,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def missing_ui() -> str:
             return (
                 "<!doctype html><html><body style='font-family:system-ui;background:#0b0e13;color:#e6edf7;"
-                "padding:48px;line-height:1.6'><h1>Prompt2World backend is running</h1>"
+                "padding:48px;line-height:1.6'><h1>All Floors AI backend is running</h1>"
                 "<p>The frontend build is not present yet.</p>"
                 "<pre style='background:#131a24;padding:16px;border-radius:8px'>cd frontend\nnpm install\nnpm run build\n"
                 "# then restart the backend, or run npm run dev for hot reload</pre>"

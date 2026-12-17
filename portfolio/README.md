@@ -1,4 +1,4 @@
-# Prompt2World Portfolio — Milestones 0–3 merged, not released yet
+# All Floors AI Portfolio — Milestones 0–3 merged, not released yet
 
 This folder contains the recruiter-facing evidence for the first four milestones. Milestones 0–3 are merged into `main` and run from the repository; no GitHub release is published yet (#7). Everything here was produced from the running application on the development machine. No mockups, no fabricated AI output and no invented performance numbers.
 

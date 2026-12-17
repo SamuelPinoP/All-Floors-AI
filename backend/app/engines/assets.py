@@ -361,7 +361,7 @@ def _normal(a: tuple[float, float, float], b: tuple[float, float, float], c: tup
 def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
     """Write a portable OBJ and MTL with one material group per surface type."""
     lines = [
-        f"# {ASSET_ENGINE} · Prompt2World",
+        f"# {ASSET_ENGINE} · All Floors AI",
         f"# object: {name}",
         f"mtllib {mtl_name}",
         f"o {name}",

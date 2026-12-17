@@ -13,7 +13,7 @@ def test_system_reports_local_capabilities(client):
     response = client.get("/api/system")
     assert response.status_code == 200
     data = response.json()
-    assert data["app"]["name"] == "Prompt2World"
+    assert data["app"]["name"] == "All Floors AI"
     assert data["app"]["local_only"] is True
     assert data["model"]["local"] is True
     assert data["capabilities"]["local_llm"] is False

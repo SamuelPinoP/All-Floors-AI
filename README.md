@@ -1,4 +1,4 @@
-# Prompt2World
+# All Floors AI
 
 **Local-first AI environment studio.** Describe a 3D game environment in natural language. A local vision-language model returns a validated blueprint, a deterministic planner turns it into registered tasks, and the terrain and asset engines build an inspectable scene in a Three.js viewport.
 
@@ -6,7 +6,7 @@
 
 **No cloud inference. No API keys. No generation credits. No remote 3D services.**
 
-![Prompt2World studio](portfolio/screenshots/19-m3-neon-vertigo.png)
+![All Floors AI studio](portfolio/screenshots/19-m3-neon-vertigo.png)
 
 ---
 
@@ -335,7 +335,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for acceptance criteria and risks.
 
 ## Licences
 
-- Prompt2World application code: MIT (see [LICENSE](LICENSE)).
+- All Floors AI application code: MIT (see [LICENSE](LICENSE)).
 - Qwen3-VL-8B-Instruct weights: Apache-2.0.
 - llama.cpp: MIT.
 - React, Three.js, FastAPI, Pydantic, Vite: MIT/BSD-style licences; see the dependency manifests.

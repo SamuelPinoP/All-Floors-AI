@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prompt2World - local model runtime setup (Windows / Git Bash)
+# All Floors AI - local model runtime setup (Windows / Git Bash)
 # Downloads llama.cpp (CUDA 12.4 build) and the Qwen3-VL 8B Instruct Q4_K_M model.
 # All files stay inside .runtime/ (gitignored). Nothing is installed system-wide.
 set -euo pipefail

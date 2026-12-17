@@ -71,7 +71,7 @@ No administrator rights are required. Nothing is installed system-wide.
 - Model files are not committed to this repository. The setup script downloads them from the official sources.
 - Apache-2.0 permits commercial use, modification and redistribution, with the license, copyright notices and NOTICE requirements. If you redistribute a quantized model, include the upstream license and state changes.
 - MIT requires the copyright and permission notice in copies or substantial portions of the runtime.
-- The CUDA runtime is redistributed by the llama.cpp release, not by Prompt2World. If you package the application for distribution, review the NVIDIA CUDA Toolkit redistribution terms.
+- The CUDA runtime is redistributed by the llama.cpp release, not by All Floors AI. If you package the application for distribution, review the NVIDIA CUDA Toolkit redistribution terms.
 - This document is an engineering record, not legal advice.
 
 ## 7. Not integrated yet

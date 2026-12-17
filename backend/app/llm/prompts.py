@@ -66,7 +66,7 @@ accent_color drives windows, neon, lamps and trim. secondary_color drives second
 Use six-digit hex colours. Do not use pure white or pure black as an accent.
 """
 
-SYSTEM_PROMPT = f"""You are the scene planner inside Prompt2World, a local 3D environment generator running on the user's own computer.
+SYSTEM_PROMPT = f"""You are the scene planner inside All Floors AI, a local 3D environment generator running on the user's own computer.
 Convert the user's environment request into ONE JSON object. The JSON becomes a validated scene specification, so it must be literal, complete and within the ranges.
 
 Rules:

@@ -85,7 +85,7 @@ def _obj(heights: list[float], normals: list[tuple[float, float, float]], n: int
     half = size_m / 2.0
     cell = size_m / max(1, n - 1)
     lines = [
-        "# Prompt2World terrain mesh",
+        "# All Floors AI terrain mesh",
         f"# {name} · {n}x{n} · {size_m:.0f} m",
         "o terrain",
     ]
@@ -176,7 +176,7 @@ def export_terrain_zip(project: dict[str, Any]) -> bytes:
                 "normal_map_flat": [128, 128, 255],
                 "heightmap": "heightmap.png",
             },
-            "note": "Heightfield generated locally by Prompt2World. No external service was used.",
+            "note": "Heightfield generated locally by All Floors AI. No external service was used.",
         }
         archive.writestr("metadata.json", json.dumps(metadata, indent=2))
     return buffer.getvalue()

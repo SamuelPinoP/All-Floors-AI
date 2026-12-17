@@ -1,6 +1,6 @@
 # Architecture at a Glance
 
-Prompt2World is a local-first vertical slice: a React/Three.js studio, a FastAPI backend, a managed llama.cpp runtime, a validated blueprint contract and deterministic generation engines.
+All Floors AI is a local-first vertical slice: a React/Three.js studio, a FastAPI backend, a managed llama.cpp runtime, a validated blueprint contract and deterministic generation engines.
 
 ```
 Prompt
