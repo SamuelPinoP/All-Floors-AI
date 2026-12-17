@@ -56,6 +56,28 @@ jobs:
             python scripts/check_repo_hygiene.py
           fi
 
+  studio-checks:
+    name: Lint and unit-test the studio
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the studio's packages
+        run: npm --prefix frontend ci
+      # typescript-eslint, the React hooks rules (including the React Compiler
+      # checks) and ESLint's recommended rules; a warning fails it too.
+      - name: Lint the studio
+        run: npm --prefix frontend run lint
+      # Vitest: the pure helpers, and that every stage the backend emits has a
+      # row in the studio's progress list.
+      - name: Unit-test the studio
+        run: npm --prefix frontend test
+
   backend:
     name: Backend lint and tests (${{ matrix.label }})
     strategy:

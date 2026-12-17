@@ -13,5 +13,11 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // three.js in its own chunk: it changes less often than the viewport, so browsers keep it cached.
+        manualChunks: { three: ["three"] },
+      },
+    },
   },
 });

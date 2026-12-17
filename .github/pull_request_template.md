@@ -11,6 +11,7 @@
 | `ruff check backend` | |
 | Backend tests (`pytest`) | passed / failed / time |
 | Studio build (`npm --prefix frontend run build`) | |
+| Studio lint and unit tests (`npm --prefix frontend run lint`, `npm --prefix frontend test`) | |
 | Asset parity (`scripts/check_asset_parity.py`) | |
 | Local-only guard (`scripts/check_local_only.py`) | |
 | Repository hygiene (`scripts/check_repo_hygiene.py --pr-base main --commits origin/main..HEAD`) | |

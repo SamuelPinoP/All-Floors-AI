@@ -1,50 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { api, generateStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
-import type {
-  Project,
-  ProjectSummary,
-  StageEvent,
-  StageRow,
-  SystemInfo,
-} from "./types";
+import { initialStages, mergeStage } from "./lib/stages";
+import type { Project, ProjectSummary, StageRow, SystemInfo } from "./types";
 import type { ViewportStats } from "./viewport/SceneView";
 import { TopBar } from "./components/TopBar";
 import { ProjectRail } from "./components/ProjectRail";
-import { Viewport, type ViewportHandle } from "./components/Viewport";
+import type { ViewportHandle } from "./components/Viewport";
 import { PromptComposer } from "./components/PromptComposer";
 import { Inspector, type InspectorTab } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
 import { Alert, X } from "./components/Icons";
 
-const STAGE_DEFS: Array<{ key: string; label: string }> = [
-  { key: "parse", label: "Parse request" },
-  { key: "model", label: "Local model" },
-  { key: "inference", label: "AI blueprint" },
-  { key: "validate", label: "Schema validation" },
-  { key: "validation", label: "Semantic checks" },
-  { key: "planning", label: "Task planning" },
-  { key: "build", label: "Terrain + assets" },
-  { key: "save", label: "Save project" },
-];
-
-function initialStages(): StageRow[] {
-  return STAGE_DEFS.map((stage) => ({ ...stage, status: "idle" }));
-}
-
-function mergeStage(rows: StageRow[], event: StageEvent): StageRow[] {
-  return rows.map((row) =>
-    row.key === event.stage
-      ? {
-          ...row,
-          status: event.status,
-          message: event.message,
-          duration_ms: event.duration_ms ?? row.duration_ms,
-        }
-      : row,
-  );
-}
+// three.js and the viewport load in their own chunk, so the studio's first
+// download stays small and the page draws while the 3D engine arrives.
+const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ default: module.Viewport })));
 
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 };
 
@@ -381,21 +352,29 @@ export default function App() {
         />
 
         <section className="stage-column">
-          <Viewport
-            ref={viewportRef}
-            preview={project?.preview ?? null}
-            selectedId={selection}
-            busy={busy}
-            stages={stages}
-            headline={headline}
-            stats={stats}
-            system={system}
-            projectName={project?.name ?? "New project"}
-            presets={PRESETS}
-            onSelect={setSelection}
-            onStats={setStats}
-            onUsePrompt={usePrompt}
-          />
+          <Suspense
+            fallback={
+              <div className="viewport viewport-loading" role="status">
+                Loading the 3D viewport…
+              </div>
+            }
+          >
+            <Viewport
+              ref={viewportRef}
+              preview={project?.preview ?? null}
+              selectedId={selection}
+              busy={busy}
+              stages={stages}
+              headline={headline}
+              stats={stats}
+              system={system}
+              projectName={project?.name ?? "New project"}
+              presets={PRESETS}
+              onSelect={setSelection}
+              onStats={setStats}
+              onUsePrompt={usePrompt}
+            />
+          </Suspense>
           <div className="composer-dock">
             <PromptComposer
               value={prompt}
