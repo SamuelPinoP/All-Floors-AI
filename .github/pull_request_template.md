@@ -15,6 +15,7 @@
 | Local-only guard (`scripts/check_local_only.py`) | |
 | Repository hygiene (`scripts/check_repo_hygiene.py --pr-base main --commits origin/main..HEAD`) | |
 | Demo smoke test (`scripts/smoke_test.py`) | |
+| Browser end-to-end test (`scripts/e2e_test.py`) | |
 
 ## Demo
 

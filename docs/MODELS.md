@@ -12,6 +12,15 @@
 | llama.cpp runtime | `b13171`, Windows CUDA 12.4 x64 | **MIT** | [Repository](https://github.com/ggml-org/llama.cpp) · [LICENSE](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE) | Permitted; keep copyright notice |
 | CUDA runtime DLLs | bundled `cudart` release asset | NVIDIA CUDA Toolkit license | [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) | Downloaded, not redistributed by this repository; review NVIDIA terms for redistribution |
 
+### Development and test tools
+
+These never run inside the app and aren't needed to use it. They test it and capture its screenshots.
+
+| Tool | Version | License | Download | Used by |
+|---|---|---|---|---|
+| [Playwright for Python](https://github.com/microsoft/playwright-python) | `playwright==1.66.0` (`backend/requirements-e2e.txt`) | **Apache-2.0** | 43 MB wheel from PyPI | `scripts/e2e_test.py`, `scripts/capture_m3_screenshots.py` |
+| Chromium headless shell | Playwright's build 1259 | **BSD-3-Clause** (Chromium) | About 300 MB on disk, from Playwright's CDN, by `python -m playwright install chromium --only-shell` | The same two scripts; it renders WebGL in software, so it uses no VRAM |
+
 The Qwen3-VL model card and repository both state `License: apache-2.0`. The llama.cpp repository and LICENSE file state MIT. These were checked against the official sources above, not assumed from "free to download".
 
 ## 2. Hardware fit

@@ -1,0 +1,248 @@
+"""Browser end-to-end test: the studio turns a prompt into a scene it really draws.
+
+The smoke test proves the API path; this one proves the browser renders it.
+It starts the real app with the built studio and a throwaway data folder, opens
+the studio in headless Chromium, creates a project, generates a scene from a
+prompt with the deterministic planner, and checks that:
+
+- the studio says the scene is ready and shows the object count the API reports;
+- the viewport drew it: the canvas has many colours, not one flat fill, and the
+  performance panel counts triangles and draw calls;
+- no uncaught error happened in the page.
+
+It saves a screenshot and a Playwright trace to --out (CI uploads both) and, on
+GitHub Actions, writes a table to the run summary.
+
+Needs Playwright for Python and its Chromium (`backend/requirements-dev.txt`,
+then `python -m playwright install chromium --only-shell`), and the studio build.
+No model is loaded and nothing leaves this PC.
+
+Usage:
+    python scripts/e2e_test.py [--out DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+from playwright.sync_api import Page, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PROMPT = (
+    "Create an 800m cyberpunk city at night with a river, 12 futuristic buildings, "
+    "magenta and cyan neon signs, 8 vehicles, 24 streetlights, vending machines and trees."
+)
+GENERATION_TIMEOUT_MS = 120_000
+
+# Reads the PNG the browser decodes, so no image library is needed: how many
+# colours the canvas holds, how much of it is the most common colour, and the
+# spread of brightness. A blank or failed WebGL canvas is one flat colour.
+PIXEL_STATS = """
+async (b64) => {
+  const img = new Image();
+  img.src = "data:image/png;base64," + b64;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const context = canvas.getContext("2d");
+  context.drawImage(img, 0, 0);
+  const data = context.getImageData(0, 0, img.width, img.height).data;
+  const counts = new Map();
+  let sum = 0, sumSquares = 0;
+  const pixels = data.length / 4;
+  for (let i = 0; i < data.length; i += 4) {
+    const key = (data[i] >> 3) << 10 | (data[i + 1] >> 3) << 5 | (data[i + 2] >> 3);
+    counts.set(key, (counts.get(key) || 0) + 1);
+    const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    sum += luma;
+    sumSquares += luma * luma;
+  }
+  const mean = sum / pixels;
+  return {
+    width: img.width,
+    height: img.height,
+    colours: counts.size,
+    dominant: Math.max(...counts.values()) / pixels,
+    lumaStd: Math.sqrt(Math.max(0, sumSquares / pixels - mean * mean)),
+  };
+}
+"""
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def number(text: str) -> int:
+    return int(text.replace(",", ""))
+
+
+def wait_for_server(server: subprocess.Popen, base: str) -> None:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if server.poll() is not None:
+            raise RuntimeError(f"the server exited with code {server.returncode}")
+        try:
+            if httpx.get(f"{base}/api/health", timeout=2).status_code == 200:
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.5)
+    raise TimeoutError("no answer from /api/health within 60 s")
+
+
+def project_ids(base: str) -> set[str]:
+    return {project["id"] for project in httpx.get(f"{base}/api/projects", timeout=10).json()["projects"]}
+
+
+def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
+    started = time.perf_counter()
+
+    page.goto(base)
+    page.locator(".project-row").first.wait_for(timeout=30_000)
+    rows.append(("Studio opens", f"{page.locator('.project-row').count()} project(s) in the rail"))
+
+    before = project_ids(base)
+    page.get_by_title("New project").click()
+    # Opening the new project clears the prompt box, so type only after it opened.
+    page.get_by_text("New project created.").wait_for(timeout=15_000)
+    page.get_by_label("Environment prompt").fill(PROMPT)
+    page.locator(".composer-actions button", has_text="Generate").click()
+    done = page.get_by_text(re.compile(r"Generated [\d,]+ objects in [\d,]+ ms"))
+    done.wait_for(timeout=GENERATION_TIMEOUT_MS)
+    message = done.first.inner_text()
+    shown = number(re.search(r"Generated ([\d,]+) objects", message).group(1))
+    rows.append(("Generation", message.strip()))
+
+    created = project_ids(base) - before
+    assert len(created) == 1, f"expected one new project, found {len(created)}"
+    project = httpx.get(f"{base}/api/projects/{created.pop()}", timeout=10).json()
+    reported = project["preview"]["stats"]["object_count"]
+    assert reported > 0, "the API reports an empty scene"
+    assert shown == reported, f"the studio shows {shown} objects, the API reports {reported}"
+    top_bar = page.locator(".topbar").inner_text()
+    assert f"{reported:,} objects" in top_bar, f"the top bar doesn't show {reported:,} objects: {top_bar!r}"
+    rows.append(("Object count", f"studio and API agree: {reported:,} objects ({project['engine']['provider']})"))
+
+    # Let the viewport build the detailed assets and draw a few frames.
+    page.wait_for_function(
+        "() => document.querySelector('.render-badge')?.textContent?.includes('ASSETS')", timeout=30_000
+    )
+    page.wait_for_timeout(2000)
+    perf = page.locator(".perf-grid").inner_text()
+    triangles = re.search(r"([\d.]+)k\s*TRIANGLES", perf)
+    draw_calls = re.search(r"([\d,]+)\s*DRAW CALLS", perf)
+    assert triangles and float(triangles.group(1)) > 0, f"no triangles drawn: {perf!r}"
+    assert draw_calls and number(draw_calls.group(1)) > 0, f"no draw calls: {perf!r}"
+    rows.append(("Viewport", f"{triangles.group(1)}k triangles, {draw_calls.group(1)} draw calls"))
+
+    canvas = page.locator(".viewport canvas").first
+    png = canvas.screenshot(path=str(out / "viewport.png"))
+    stats = page.evaluate(PIXEL_STATS, base64.b64encode(png).decode("ascii"))
+    assert stats["colours"] >= 64, f"the canvas looks blank: {stats}"
+    assert stats["dominant"] < 0.85, f"one colour fills the canvas: {stats}"
+    assert stats["lumaStd"] >= 8, f"the canvas has almost no contrast: {stats}"
+    rows.append((
+        "Canvas pixels",
+        f"{stats['width']}x{stats['height']}, {stats['colours']} colours, "
+        f"largest colour {stats['dominant']:.0%}, brightness spread {stats['lumaStd']:.1f}",
+    ))
+
+    page.screenshot(path=str(out / "studio.png"))
+    rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=Path(tempfile.gettempdir()) / "all-floors-ai-e2e",
+                        help="Folder for the screenshot and trace.")
+    args = parser.parse_args()
+    out: Path = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    if not (ROOT / "frontend" / "dist" / "index.html").is_file():
+        print("The studio is not built. Run `npm --prefix frontend run build` first.", file=sys.stderr)
+        return 1
+
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    data_dir = Path(tempfile.mkdtemp(prefix="p2w-e2e-"))
+    # The deterministic planner: no model files, and a port nothing listens on.
+    env = dict(
+        os.environ,
+        P2W_DATA_DIR=str(data_dir),
+        P2W_MODEL_PATH=str(data_dir / "no-model.gguf"),
+        P2W_LLAMA_SERVER=str(data_dir / "no-llama-server.exe"),
+        P2W_LLAMA_PORT=str(free_port()),
+        P2W_AUTO_START_MODEL="0",
+        PYTHONUNBUFFERED="1",
+    )
+    log_path = out / "server.log"
+    rows: list[tuple[str, str]] = []
+    failure: str | None = None
+    page_errors: list[str] = []
+    with log_path.open("w", encoding="utf-8") as log:
+        server = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend",
+             "--host", "127.0.0.1", "--port", str(port)],
+            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            wait_for_server(server, base)
+            with sync_playwright() as playwright:
+                # Software WebGL, so the test runs the same on a runner without a GPU.
+                browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
+                context = browser.new_context(viewport={"width": 1600, "height": 900})
+                context.tracing.start(screenshots=True, snapshots=True)
+                page = context.new_page()
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                try:
+                    run(page, base, out, rows)
+                    assert not page_errors, f"uncaught errors in the page: {page_errors}"
+                except Exception as exc:  # report every failure the same way, with the evidence saved
+                    failure = f"{type(exc).__name__}: {exc}"
+                    page.screenshot(path=str(out / "studio.png"))
+                finally:
+                    context.tracing.stop(path=str(out / "trace.zip"))
+                    browser.close()
+        except Exception as exc:
+            failure = failure or f"{type(exc).__name__}: {exc}"
+        finally:
+            server.terminate()
+            try:
+                server.wait(15)
+            except subprocess.TimeoutExpired:
+                server.kill()
+
+    table = ["| Step | Result |", "|---|---|", *(f"| {label} | {detail} |" for label, detail in rows)]
+    if failure:
+        table.append(f"| **FAILED** | {failure} |")
+    report = "\n".join(table)
+    print(report)
+    print(f"\nScreenshot, trace and server log: {out}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write("## Browser end-to-end test\n\n" + report + "\n\n")
+    if failure:
+        print("\nLast server output:\n" + log_path.read_text(encoding="utf-8", errors="replace")[-3000:])
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    # A Windows console uses cp1252; printing the report or the server log must not crash it.
+    sys.stdout.reconfigure(errors="replace")
+    sys.exit(main())
