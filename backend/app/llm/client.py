@@ -23,7 +23,7 @@ ProgressCallback = Callable[[str], Awaitable[None]]
 
 
 # How long a readiness probe waits for llama-server to accept a connection.
-PROBE_CONNECT_TIMEOUT_S = 0.25
+PROBE_CONNECT_TIMEOUT_S = 0.1
 
 
 class ModelError(RuntimeError):

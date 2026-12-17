@@ -221,4 +221,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # A Windows console uses cp1252; printing the server log on a failure must not crash the report.
+    sys.stdout.reconfigure(errors="replace")
     sys.exit(main())
