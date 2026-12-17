@@ -64,10 +64,12 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
 | Repository hygiene | `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py --pr-base main --commits origin/main..HEAD` |
 | Demo smoke test | `.\.venv\Scripts\python.exe scripts\smoke_test.py` |
+| Browser end-to-end test | `.\.venv\Scripts\python.exe scripts\e2e_test.py` |
 
 - The backend tests take a few minutes because the terrain engine is pure Python. Send the output to a file outside the repository and read its last line: `..\.venv\Scripts\python.exe -m pytest > $env:TEMP\pytest.log 2>&1`. `pytest.ini` already passes `-q`, so don't add another: a second one hides the "N passed" line.
 - The asset parity check needs Node.js and the studio's packages (`npm --prefix frontend ci`). It builds 38 direct cases plus every object in the saved M3 samples (583 objects, 1,166 meshes) with the TypeScript viewport builders and the Python export builders, then compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. Run it after changing either builder.
 - The smoke test needs the studio build. It starts the real app on a free port with a throwaway data folder, opens the studio, turns a prompt into a scene and downloads the terrain export and one per-object OBJ + MTL ZIP. By default it switches the local model off so it's fast and repeatable; add `--use-local-model` to run the same path through the model.
+- The browser end-to-end test needs Playwright once: `.\.venv\Scripts\python.exe -m pip install -r backend\requirements-e2e.txt`, then `.\.venv\Scripts\python.exe -m playwright install chromium --only-shell` (about 300 MB, in `%LOCALAPPDATA%\ms-playwright`, outside the repository). It starts the app like the smoke test, opens the studio in headless Chromium, creates a project, generates a scene with the deterministic planner, and checks that the studio's object count matches the API, that the viewport counts triangles and draw calls, and that the canvas isn't one flat colour. It prints where it saved `studio.png`, `viewport.png` and `trace.zip`; `--out <folder>` picks the folder. Run it after changing the studio or the viewport.
 - No test downloads or loads model weights. The model path is tested against a small fake llama-server.
 
 ## Continuous integration
@@ -80,8 +82,9 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
 | Build the studio and smoke-test the app | The studio type-checks and builds, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |
+| Browser end-to-end test | The studio in Chromium turns a prompt into a scene the viewport really draws; the screenshot and trace are uploaded as the `e2e-screenshot-and-trace` artifact |
 
-The smoke test writes a table to the run's summary page. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.
+The smoke test and the browser test write tables to the run's summary page, and the browser test links its screenshot there. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.
 
 ## Settings
 

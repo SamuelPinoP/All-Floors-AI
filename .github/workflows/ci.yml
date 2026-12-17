@@ -94,6 +94,56 @@ jobs:
         timeout-minutes: 15
         run: python -m pytest -ra --durations=5
 
+  e2e:
+    name: Browser end-to-end test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install and build the studio
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install the backend, Playwright and its headless Chromium
+        run: |
+          python -m pip install -r backend/requirements-e2e.txt
+          python -m playwright install chromium --only-shell
+      # Opens the studio in Chromium, generates a scene with the deterministic
+      # planner, and checks the object count against the API and that the
+      # viewport really draws it. Saves a screenshot and a trace either way.
+      - name: Generate a scene in the studio and check the viewport draws it
+        timeout-minutes: 3
+        run: python scripts/e2e_test.py --out e2e-artifacts
+      - name: Upload the screenshot and trace
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-screenshot-and-trace
+          path: e2e-artifacts
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Link the screenshot in the run summary
+        if: always() && steps.upload.outputs.artifact-url != ''
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          echo "Screenshot (studio.png, viewport.png) and Playwright trace (trace.zip): [download e2e-screenshot-and-trace]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open the trace at https://trace.playwright.dev or with: python -m playwright show-trace trace.zip" >> "$GITHUB_STEP_SUMMARY"
+
   studio:
     name: Build the studio and smoke-test the app
     runs-on: windows-latest
