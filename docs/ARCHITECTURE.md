@@ -5,7 +5,7 @@
 
 ## 1. Context and constraints
 
-All Floors AI turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Materials, image-to-3D, image input and engine integration are later milestones.
+All Floors AI turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Building by chatting comes next; the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) holds the plan after that.
 
 The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP and per-object OBJ/MTL exports. It does not generate images or video.
 
