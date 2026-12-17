@@ -59,6 +59,8 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Backend lint | `.\.venv\Scripts\python.exe -m ruff check backend` |
 | Backend tests | `cd backend; ..\.venv\Scripts\python.exe -m pytest; cd ..` |
 | Studio type-check and build | `npm --prefix frontend run build` |
+| Studio lint | `npm --prefix frontend run lint` |
+| Studio unit tests | `npm --prefix frontend test` |
 | Asset builder parity | `.\.venv\Scripts\python.exe scripts\check_asset_parity.py` |
 | Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
 | Repository hygiene | `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py --pr-base main --commits origin/main..HEAD` |
@@ -78,6 +80,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Job | What it proves |
 |---|---|
 | Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a non-ASCII character in a `.ps1` or `.bat` script, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
+| Lint and unit-test the studio | The studio passes ESLint with no warning (typescript-eslint and the React hooks rules) and its Vitest unit tests |
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
 | Build the studio and smoke-test the app | The studio type-checks and builds, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |

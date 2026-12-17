@@ -101,3 +101,15 @@ No candidate is presented as integrated or verified.
 ## 8. Reproducibility caveat
 
 The model seed is fixed, but token sampling and runtime versions can change output. The validated blueprint, not the raw text, is the reproducibility boundary. The deterministic engines produce the same preview from the same blueprint and seed.
+
+## 9. Studio development tools
+
+These npm dev dependencies lint and test the studio. They are never part of the built studio, and they use no GPU. Together they add 110 packages, about 40 MB in `frontend/node_modules`.
+
+| Tool | Version | License | Used by |
+|---|---|---|---|
+| [ESLint](https://eslint.org) and `@eslint/js` | `^10.17.0`, `^10.0.1` | **MIT** | `npm run lint` |
+| [typescript-eslint](https://typescript-eslint.io) | `^8.76.0` | **MIT** | `npm run lint` |
+| [eslint-plugin-react-hooks](https://www.npmjs.com/package/eslint-plugin-react-hooks) | `^7.1.1` | **MIT** | `npm run lint` |
+| [globals](https://www.npmjs.com/package/globals) | `^17.15.0` | **MIT** | `npm run lint` |
+| [Vitest](https://vitest.dev) | `^5.1.2` | **MIT** | `npm test` |
