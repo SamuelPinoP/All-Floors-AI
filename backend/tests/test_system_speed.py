@@ -58,8 +58,9 @@ def test_probe_gives_up_quickly_when_no_model_server_runs(settings: Settings) ->
     ready, model_id = asyncio.run(manager._http_ready())
     elapsed = time.perf_counter() - started
     assert (ready, model_id) == (False, None)
-    # Windows retries a refused localhost connection for about 2 s without a short connect timeout.
-    assert elapsed < 1.0, f"the probe took {elapsed:.2f} s against a closed port"
+    # Windows retries a refused localhost connection for about 2 s without a short connect
+    # timeout, and loading the TLS CA bundle for every client added about 200 ms more.
+    assert elapsed < 0.5, f"the probe took {elapsed:.2f} s against a closed port"
 
 
 def test_first_gpu_reading_does_not_wait_for_nvidia_smi(fresh_gpu: list[float]) -> None:
