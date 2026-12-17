@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.api import router
 from app.config import Settings, default_settings
+from app.hardware import start_gpu_refresh
 from app.llm.client import LocalModelManager
 from app.sample import ensure_sample
 from app.security import LocalHostOnlyMiddleware
@@ -38,6 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Take the first GPU reading now, so the studio's first System call has it.
+        start_gpu_refresh()
         created = ensure_sample(store)
         if created:
             log.info("Seeded sample project '%s'", created["name"])

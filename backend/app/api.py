@@ -51,6 +51,8 @@ async def system(request: Request) -> dict[str, Any]:
     settings = _settings(request)
     manager = request.app.state.manager
     model = await manager.probe()
+    # snapshot() reads RAM and CPU and returns the latest GPU reading; keep it off the event loop.
+    hardware = await asyncio.to_thread(snapshot)
     return {
         "app": {
             "name": "Prompt2World",
@@ -59,7 +61,7 @@ async def system(request: Request) -> dict[str, Any]:
             "license": "MIT",
             "local_only": True,
         },
-        "hardware": snapshot(),
+        "hardware": hardware,
         "model": model.to_dict(),
         "capabilities": {
             "local_llm": settings.model_configured,

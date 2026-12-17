@@ -173,6 +173,23 @@ def test_complete_parses_text_usage_and_timing(settings, llama_stub):
     assert sent["max_tokens"] == 1800
 
 
+def test_prompts_ignore_proxy_variables_and_stay_on_this_pc(settings, llama_stub, monkeypatch):
+    # A proxy that refuses every connection: a request routed through it would fail.
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        dead_proxy = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.setenv(name, dead_proxy)
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    llama_stub.replies.append((200, _completion('{"ok": true}', tokens=5)))
+    manager = _manager(settings, llama_stub)
+
+    assert asyncio.run(manager._http_ready())[0] is True
+    assert asyncio.run(manager.complete([{"role": "user", "content": "plan"}]))["text"] == '{"ok": true}'
+    assert len(llama_stub.calls) == 1
+
+
 def test_complete_retries_without_response_format_on_http_400(settings, llama_stub):
     llama_stub.replies.extend(
         [

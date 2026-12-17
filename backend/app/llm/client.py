@@ -21,6 +21,21 @@ from app.config import Settings
 ProgressCallback = Callable[[str], Awaitable[None]]
 
 
+# How long a readiness probe waits for llama-server to accept a connection.
+PROBE_CONNECT_TIMEOUT_S = 0.1
+
+
+def local_client(timeout: httpx.Timeout | float) -> httpx.AsyncClient:
+    """An HTTP client for llama-server, which speaks plain HTTP on 127.0.0.1.
+
+    TLS is never used, so the client skips loading the CA bundle, which took about
+    200 ms per client on Windows and made every status probe slow (#12). It also
+    ignores proxy environment variables, so a system-wide HTTP_PROXY can't route
+    prompts off this PC.
+    """
+    return httpx.AsyncClient(timeout=timeout, verify=False, trust_env=False)
+
+
 class ModelError(RuntimeError):
     """A local model runtime could not complete the request."""
 
@@ -105,8 +120,11 @@ class LocalModelManager:
         )
 
     async def _http_ready(self, timeout: float = 2.0) -> tuple[bool, str | None]:
+        # A local server accepts a connection in milliseconds. On Windows, connecting to a
+        # closed port retries for about 2 s, so a short connect timeout tells "not running"
+        # quickly; the read keeps the longer timeout.
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with local_client(httpx.Timeout(timeout, connect=PROBE_CONNECT_TIMEOUT_S)) as client:
                 response = await client.get(f"{self.settings.llama_url}/v1/models")
                 if response.status_code != 200:
                     return False, None
@@ -331,7 +349,7 @@ class LocalModelManager:
         started = time.perf_counter()
         try:
             async with self._infer_lock:
-                async with httpx.AsyncClient(timeout=timeout) as client:
+                async with local_client(timeout) as client:
                     response = await client.post(
                         f"{self.settings.llama_url}/v1/chat/completions", json=payload
                     )
