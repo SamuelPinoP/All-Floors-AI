@@ -70,6 +70,61 @@ def _validate(raw: Any, prompt: str) -> tuple[EnvironmentBlueprint, list[str]]:
     return blueprint, repairs
 
 
+PROP_NAMES = {
+    "streetlight": "streetlights",
+    "vehicle": "vehicles",
+    "neon_sign": "neon signs",
+    "vending_machine": "vending machines",
+    "bench": "benches",
+}
+
+
+def _prop_checks(blueprint: EnvironmentBlueprint, preview: dict[str, Any]) -> list[ValidationCheck]:
+    """Name the roads and the kinds of requested props that weren't placed, and why (#55).
+
+    The prop total below says how many props are missing; these checks say which ones.
+    """
+    checks: list[ValidationCheck] = []
+    stats = preview.get("stats", {})
+    roads_laid = int(stats.get("road_count", 0) or 0)
+    if blueprint.roads.network != "none" and blueprint.roads.main_roads > 0 and roads_laid == 0:
+        checks.append(ValidationCheck(
+            id="placement_roads",
+            label="Road placement",
+            status="warn",
+            detail="No road could be laid on dry land, so nothing that lines a road was placed.",
+        ))
+    requested: dict[str, int] = {}
+    for spec in blueprint.props:
+        requested[spec.kind] = requested.get(spec.kind, 0) + spec.count
+    placed: dict[str, int] = {}
+    for obj in preview.get("objects", []):
+        # Generic props keep their requested kind in prop_kind; their kind is a primitive.
+        kind = obj.get("prop_kind") or obj.get("kind", "")
+        placed[kind] = placed.get(kind, 0) + 1
+    budget_full = int(stats.get("truncated_objects", 0) or 0) > 0
+    for kind, count in requested.items():
+        if count <= 0:
+            continue
+        got = placed.get(kind, 0)
+        if got >= count:
+            continue
+        name = PROP_NAMES.get(kind, kind.replace("_", " "))
+        if kind in ("streetlight", "vehicle") and roads_laid == 0:
+            reason = " They line roads, and no road was laid on dry land."
+        elif budget_full:
+            reason = f" The scene reached its object budget of {stats.get('object_budget', 'its')} objects."
+        else:
+            reason = " Water, slopes or spacing rejected the other spots."
+        checks.append(ValidationCheck(
+            id=f"placement_{kind}",
+            label=f"{name[:1].upper()}{name[1:]} placement",
+            status="warn",
+            detail=f"{got} of {count} {name} placed.{reason}",
+        ))
+    return checks
+
+
 def add_placement_checks(
     report: ValidationReport, blueprint: EnvironmentBlueprint, preview: dict[str, Any]
 ) -> ValidationReport:
@@ -92,6 +147,7 @@ def add_placement_checks(
                 ),
             )
         )
+    report.checks.extend(_prop_checks(blueprint, preview))
     steep = sum(
         1
         for obj in preview.get("objects", [])

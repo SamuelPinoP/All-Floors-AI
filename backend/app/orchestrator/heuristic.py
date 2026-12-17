@@ -56,6 +56,44 @@ ART_BY_THEME = {
 }
 
 
+# Words that ask for a building, singular and plural (#55). Homes get small residential
+# buildings; the rest keep the theme's style.
+URBAN_BUILDINGS = (
+    r"buildings?|skyscrapers?|towers?|structures?|blocks?|offices?|apartments?|warehouses?"
+    r"|factory|factories|hangars?|shops?|stores?|stations?|labs?|laborator(?:y|ies)"
+)
+HOMES = r"houses?|homes?|cabins?|cottages?|huts?|sheds?|barns?|villas?|chalets?|lodges?|lighthouses?"
+_BUILDING_MENTION = re.compile(
+    rf"\b(?P<count>\d{{1,3}}|a|an|single)\s+(?:[a-z][\w'-]*\s+){{0,4}}"
+    rf"(?P<noun>(?P<home>{HOMES})|{URBAN_BUILDINGS})\b"
+)
+
+
+def _building_mentions(text: str) -> tuple[int, int, int]:
+    """Buildings a prepared prompt asks for: (counted with a number, named once, homes among them).
+
+    "6 timber cabins and a research station" is (6, 1, 6): a number counts what it
+    names, and "a"/"an" counts one building only when the noun is singular.
+    """
+    numbered = single = homes = 0
+    for match in _BUILDING_MENTION.finditer(text):
+        noun = match.group("noun")
+        plural = noun.endswith("s") and not noun.endswith("ss")
+        if match.group("count").isdigit():
+            value = int(match.group("count"))
+            if not 0 < value <= 400:
+                continue
+            numbered += value
+        elif plural:
+            continue
+        else:
+            value = 1
+            single += 1
+        if match.group("home"):
+            homes += value
+    return numbered, single, homes
+
+
 def _prop_count(prompt: str, words: list[str], default: int) -> int:
     found = signals.count_near(prompt, words)
     return int(found) if found is not None else default
@@ -82,13 +120,19 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         buildings = 4
     else:
         buildings = 0
-    explicit_buildings = signals.count_near(
-        prompt, ["buildings", "skyscrapers", "towers", "houses", "structures", "blocks"]
-    )
-    if explicit_buildings is not None:
-        buildings = explicit_buildings
-    if "village" in text or "town" in text:
-        buildings = max(buildings, 10)
+    numbered, single, homes = _building_mentions(text)
+    labelled = signals.count_near(prompt, ["buildings", "skyscrapers", "towers", "houses", "structures", "blocks"])
+    if numbered:
+        # A number the prompt gives wins over the theme or village default.
+        buildings = numbered + single
+    elif labelled is not None:
+        buildings = labelled
+    else:
+        if "village" in text or "town" in text:
+            buildings = max(buildings, 10)
+        buildings = max(buildings, single)
+    # Cabins, cottages and houses are small homes, not 60 m towers.
+    homely = buildings > 0 and homes * 2 >= buildings and theme not in ("cyberpunk", "industrial")
 
     roads_explicit = signals.count_near(prompt, ["roads", "streets", "avenues"])
     no_roads = bool(re.search(r"\bno\b[^.]{0,50}\broads\b", text)) or "without roads" in text
@@ -202,10 +246,13 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         },
         "buildings": {
             "count": min(60, buildings),
-            "style": "cyberpunk" if theme == "cyberpunk" else "industrial" if theme == "industrial" else "futuristic",
-            "min_height_m": 20 if theme == "cyberpunk" else 10,
-            "max_height_m": 130 if theme == "cyberpunk" else 60,
-            "footprint_m": 20 if theme == "cyberpunk" else 16,
+            "style": (
+                "residential" if homely
+                else "cyberpunk" if theme == "cyberpunk" else "industrial" if theme == "industrial" else "futuristic"
+            ),
+            "min_height_m": 5 if homely else 20 if theme == "cyberpunk" else 10,
+            "max_height_m": 12 if homely else 130 if theme == "cyberpunk" else 60,
+            "footprint_m": 10 if homely else 20 if theme == "cyberpunk" else 16,
             "district": "waterfront" if sea and buildings else "core",
         },
         "roads": {
