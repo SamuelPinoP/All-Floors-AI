@@ -165,19 +165,58 @@ def _build_roads(bp: EnvironmentBlueprint, hf: Heightfield, rng: random.Random) 
             roads.extend(_road_runs(raw, hf, f"rd_r{i}", f"Radial {i + 1}", spec.width_m))
     else:  # organic / minimal
         count = max(1, spec.main_roads) if spec.network == "organic" else 1
+        used_rows: list[float] = []
         for i in range(count):
             base_v = 0.3 + 0.4 * (i + 1) / (count + 1)
             phase = rng.uniform(0, math.tau)
             amp = rng.uniform(0.04, 0.11)
-            raw = [
-                (
-                    -half + 2 * half * t / steps,
-                    (base_v - 0.5 + amp * math.sin((t / steps) * 4.2 + phase)) * hf.size_m,
-                )
-                for t in range(steps + 1)
-            ]
-            roads.extend(_road_runs(raw, hf, f"rd_o{i}", f"Trail {i + 1}", spec.width_m))
+
+            def lay(
+                v: float, phase: float = phase, amp: float = amp, index: int = i
+            ) -> list[dict[str, Any]]:
+                raw = [
+                    (
+                        -half + 2 * half * t / steps,
+                        (v - 0.5 + amp * math.sin((t / steps) * 4.2 + phase)) * hf.size_m,
+                    )
+                    for t in range(steps + 1)
+                ]
+                return _road_runs(raw, hf, f"rd_o{index}", f"Trail {index + 1}", spec.width_m)
+
+            runs = lay(base_v)
+            if _land_share(runs, steps) < 0.4:
+                # The default row crosses mostly water, as on a flooded valley floor, so every
+                # road and the props that line it vanished (#55). Use the nearest drier row.
+                base_v = _driest_row(base_v, used_rows, lay, steps)
+                runs = lay(base_v)
+            used_rows.append(base_v)
+            roads.extend(runs)
     return roads
+
+
+def _land_share(runs: list[dict[str, Any]], steps: int) -> float:
+    return sum(len(run["points"]) for run in runs) / (steps + 1)
+
+
+def _driest_row(default: float, used: list[float], lay: Any, steps: int) -> float:
+    """The row nearest `default` whose trail is at least 60% land, or the driest one.
+
+    Rows stay 0.08 apart from the trails already laid, and within the map's margins.
+    """
+    candidates = sorted(
+        (round(0.12 + 0.02 * k, 2) for k in range(39)),
+        key=lambda v: (abs(v - default), v),
+    )
+    best, best_share = default, -1.0
+    for v in candidates:
+        if any(abs(v - other) < 0.08 for other in used):
+            continue
+        value = _land_share(lay(v), steps)
+        if value >= 0.6:
+            return v
+        if value > best_share:
+            best, best_share = v, value
+    return best
 
 
 def _buildings(
