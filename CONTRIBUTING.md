@@ -63,6 +63,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Studio unit tests | `npm --prefix frontend test` |
 | Asset builder parity | `.\.venv\Scripts\python.exe scripts\check_asset_parity.py` |
 | Local-only and zero-cost guard | `.\.venv\Scripts\python.exe scripts\check_local_only.py` |
+| Roadmap matches the board (needs the GitHub CLI, signed in) | `.\.venv\Scripts\python.exe scripts\check_roadmap.py` |
 | Repository hygiene | `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py --pr-base main --commits origin/main..HEAD` |
 | Demo smoke test | `.\.venv\Scripts\python.exe scripts\smoke_test.py` |
 | Browser end-to-end test | `.\.venv\Scripts\python.exe scripts\e2e_test.py` |

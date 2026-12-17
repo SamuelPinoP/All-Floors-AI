@@ -27,6 +27,10 @@ jobs:
     name: Local-only and zero-cost guard
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The roadmap check reads milestones and issues; nothing here writes.
+    permissions:
+      contents: read
+      issues: read
     steps:
       # Full history, so the hygiene step can read every commit in the PR.
       - uses: actions/checkout@v7
@@ -39,6 +43,12 @@ jobs:
       # beyond 127.0.0.1. See "The three rules that never bend" in AGENTS.md.
       - name: Check that nothing costs money or leaves the PC
         run: python scripts/check_local_only.py
+      # Fails when the README roadmap or docs/ROADMAP.md disagree with the
+      # milestones and epics on GitHub: the board is the plan (#43).
+      - name: Check that the roadmap matches the board
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/check_roadmap.py
       # Fails on tracked build output, home-folder paths or personal email
       # addresses; on a pull request, also on a base branch other than main
       # (#37 and #38 merged into other branches and missed main) and on commits

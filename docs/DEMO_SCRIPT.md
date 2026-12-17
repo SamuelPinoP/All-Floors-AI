@@ -53,14 +53,14 @@ The model may need a repair attempt. Show it if it happens; do not hide it. If t
 ## Claims to avoid
 
 - Do not say "photoreal", "production-ready meshes" or "final game assets". The meshes are stylized and low-poly.
-- Do not say "PBR materials". Materials are simple colors; PBR is Milestone 7.
-- Do not say "GLB export". Per-object export is OBJ + MTL; GLB is Milestone 9.
+- Do not say "PBR materials". Materials are simple colors; PBR materials are planned.
+- Do not say "GLB export". Per-object export is OBJ + MTL; GLB export is part of Milestone 8, play mode.
 - Do not say "instant" or "real-time" for generation. Inference alone was 7.02–11.77 s in the samples.
 - Do not quote FPS from a hidden or captured tab. The field shows `—` when frames are paused.
 - Do not say the viewport draws every object separately. It merges geometry by material; the data stays independent.
 - Do not say the AI "understands" the scene. It fills a validated blueprint; deterministic engines build the result.
 - Do not say the app already generates images or video. Those are roadmap media capabilities.
-- Do not say "conversation" for the History tab. Multi-turn editing is Milestone 8.
+- Do not say "conversation" for the History tab. Editing by chatting is Milestone 4.
 
 ## Recording checklist
 

@@ -145,7 +145,7 @@ def validate_blueprint(bp: EnvironmentBlueprint, repairs: list[str]) -> Validati
             status="pass",
             detail=(
                 "This build produces an M3 procedural terrain with detailed procedural assets and placements. "
-                "PBR materials (M7) are planned, not implemented."
+                "PBR materials are planned, not implemented."
             ),
         )
     )

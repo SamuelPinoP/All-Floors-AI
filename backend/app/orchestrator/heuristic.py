@@ -218,7 +218,7 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
     assumptions = [
         "Milestone 2 terrain engine: gradient-noise fBm, erosion, hydrology and biome masks are active.",
         "Milestone 3 detailed procedural assets: parametric buildings, vegetation and props are active.",
-        "PBR materials and game-ready LODs are Milestone 7.",
+        "PBR materials and game-ready LODs are planned.",
         f"Seed {seed} makes this scene reproducible.",
     ]
     if river:

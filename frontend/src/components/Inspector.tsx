@@ -734,7 +734,7 @@ export function Inspector({
                   <Info size={13} />
                   <span>
                     Only these registered operations can run. The model supplies parameters; it never
-                    executes code. The one reserved task marks the interface for Milestone 7.
+                    executes code. The one reserved task marks the interface for PBR materials, which are planned.
                   </span>
                 </div>
               </>
@@ -834,7 +834,7 @@ export function Inspector({
               <Info size={13} />
               <span>
                 All Floors AI starts its own llama.cpp server and unloads it on request. It never calls a
-                remote AI service. The vision projector is present for Milestone 6; image input is not
+                remote AI service. The vision projector is present for Milestone 9; image input is not
                 enabled yet.
               </span>
             </div>
@@ -846,7 +846,7 @@ export function Inspector({
             {!project || project.history.length === 0 ? (
               <EmptyPanel
                 title="No history yet"
-                body="Each generation is recorded here with its prompt, engine and object count. Multi-turn editing arrives in Milestone 8."
+                body="Each generation is recorded here with its prompt, engine and object count. Editing the scene by chatting arrives in Milestone 4."
               />
             ) : (
               <>
@@ -876,7 +876,7 @@ export function Inspector({
                   <Info size={13} />
                   <span>
                     History records prompts and results for this project. It does not yet edit the scene
-                    across turns; that is Milestone 8.
+                    across turns; that is Milestone 4.
                   </span>
                 </div>
               </>

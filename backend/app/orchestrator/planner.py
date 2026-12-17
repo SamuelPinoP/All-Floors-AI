@@ -16,7 +16,7 @@ from app.schemas import EnvironmentBlueprint
 OPERATIONS: dict[str, tuple[str, str, str, bool]] = {
     "terrain.heightfield": ("Generate base heightfield", "Terrain Engine", "M2", True),
     "terrain.hydrology": ("Route flow, rivers and water bodies", "Terrain Engine", "M2", True),
-    "roads.network": ("Lay out road network", "Assembly Engine", "M0 preview · M5 engine", True),
+    "roads.network": ("Lay out road network", "Assembly Engine", "M0 preview · M2 terrain", True),
     "assets.buildings": ("Generate building massing", "Asset Engine", "M0 preview · M3 engine", True),
     "props.scatter": ("Place street props and vehicles", "Assembly Engine", "M0 preview · M3 engine", True),
     "vegetation.scatter": ("Scatter vegetation", "Assembly Engine", "M0 preview · M3 engine", True),
@@ -24,7 +24,7 @@ OPERATIONS: dict[str, tuple[str, str, str, bool]] = {
     "preview.assemble": ("Assemble preview scene graph", "Export & Preview", "M2", True),
     "terrain.erosion": ("Hydraulic + thermal erosion pass", "Terrain Engine", "M2", True),
     "assets.detailed_mesh": ("Generate detailed asset meshes", "Asset Engine", "M3", True),
-    "materials.pbr": ("Assign PBR materials and UVs", "Asset Engine", "M7", False),
+    "materials.pbr": ("Assign PBR materials and UVs", "Asset Engine", "Planned", False),
 }
 
 STAGE_BY_OP = {
@@ -90,7 +90,7 @@ def _params(op: str, bp: EnvironmentBlueprint) -> str:
             f"{bp.art_direction.palette} palette"
         )
     if op == "materials.pbr":
-        return "waiting for the M7 material pipeline"
+        return "waiting for the planned material pipeline"
     return ""
 
 
@@ -121,7 +121,7 @@ def build_plan(bp: EnvironmentBlueprint) -> dict[str, Any]:
             ["t02", "t05", "t06", "t07", "t10"],
             "Detailed procedural assets assembled into the scene graph.",
         ),
-        ("t11", "materials.pbr", ["t10"], "Reserved interface; PBR materials arrive in Milestone 7."),
+        ("t11", "materials.pbr", ["t10"], "Reserved interface; PBR materials are planned."),
     ]
     tasks = []
     for task_id, op, deps, detail in specs:

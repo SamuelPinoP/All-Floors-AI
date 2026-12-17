@@ -56,7 +56,7 @@ SAMPLE_BLUEPRINT: dict[str, Any] = {
     "key_landmarks": ["Central plaza", "Neon skyline", "River promenade"],
     "assumptions": [
         "Bundled sample blueprint, not AI-generated.",
-        "M2 terrain engine with erosion and hydrology; M3 detailed procedural assets; PBR materials arrive in M7.",
+        "M2 terrain engine with erosion and hydrology; M3 detailed procedural assets; PBR materials are planned.",
     ],
 }
 

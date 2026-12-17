@@ -5,7 +5,7 @@
 
 ## 1. Context and constraints
 
-All Floors AI turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Materials, image-to-3D, image input and engine integration are later milestones.
+All Floors AI turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Building by chatting comes next; the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) holds the plan after that.
 
 The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP and per-object OBJ/MTL exports. It does not generate images or video.
 
@@ -24,11 +24,11 @@ The product vision defines five subsystems. Their current state:
 
 | Subsystem | Current implementation | Future |
 |---|---|---|
-| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history | Multi-turn memory, reference images, incremental edits (M6, M8) |
-| **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | LOD, streaming, collision meshes, engine adapters (M9) |
-| **C. 3D asset engine** | M3 engine: 19 parametric archetypes, art-directed materials, per-object OBJ + MTL export | Image-to-3D adapter (M4), PBR materials (M7) |
-| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; object IDs | Scene graph, collision, selective regeneration, road splines as first-class data (M5) |
-| **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export, PBR materials, Godot/Unreal/Unity adapters (M7, M9) |
+| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history | Multi-turn memory, reference images, incremental edits (M4, M9) |
+| **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
+| **C. 3D asset engine** | M3 engine: 19 parametric archetypes, art-directed materials, per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
+| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; object IDs | Scene edits and selective regeneration (M4), collision (M8); road splines as first-class data are planned |
+| **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export and a Godot project (M8); PBR materials and Unreal/Unity adapters are planned |
 
 ## 3. Runtime diagram
 
@@ -96,7 +96,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 5. **Extract and normalize.** Strip code fences, find the JSON object, repair enums, counts and prop names.
 6. **Validate.** `EnvironmentBlueprint.model_validate`. On failure, send the validation messages back once for a repair.
 7. **Semantic checks.** Object budget, road access, street props, placement, reproducibility, terrain output and generation scope.
-8. **Plan.** Build 11 registered tasks with dependencies. 10 are executable; 1 is reserved for M7.
+8. **Plan.** Build 11 registered tasks with dependencies. 10 are executable; 1 is reserved for PBR materials, which are planned.
 9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, placement, detailed asset recipes, lighting and assembly. Measure each stage.
 10. **Execute plan.** Attach measured durations; only implemented tasks become `done`. Preview version 3 stores object recipes and asset statistics.
 11. **Save.** Write blueprint, plan, preview, validation, engine and a history entry to SQLite.
@@ -138,7 +138,7 @@ Unknown fields are ignored. Out-of-range values are clamped by the normalizer or
 | `lighting.setup` | Export & Preview | Implemented |
 | `preview.assemble` | Export & Preview | Implemented |
 | `assets.detailed_mesh` | Asset Engine | Implemented (M3) |
-| `materials.pbr` | Asset Engine | Deferred (M7) |
+| `materials.pbr` | Asset Engine | Deferred (planned) |
 
 Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **10 implemented, 1 deferred**.
 
@@ -269,24 +269,24 @@ The viewport clears when a project has no preview, so an empty project never sho
 | Decision | Reason |
 |---|---|
 | `llama.cpp` instead of PyTorch for inference | Fits 8 GB VRAM with Q4_K_M, fast startup, no Python CUDA stack, MIT license |
-| Qwen3-VL 8B instead of a larger model | Fits the hardware; Apache-2.0 weights; vision capability for M6 |
+| Qwen3-VL 8B instead of a larger model | Fits the hardware; Apache-2.0 weights; vision capability for M9 |
 | Blueprint + registered planner instead of model-generated code | Safety, determinism, testability |
 | Pure-Python terrain and erosion at 129×129 | No NumPy/Rust dependency yet; measured 1.16–1.32 s is acceptable for preview and keeps the build simple |
 | Terrain engine before detailed assets | Terrain drives placement, water, roads and masks; it is the base contract for every later asset |
 | Shared asset recipe, two mirrored builders | The browser needs real-time geometry; the export needs a file. The Python twin and a CI parity check keep both sides aligned without shipping a model runtime |
-| Merge geometry by material | Keeps draw calls at 8–24 in captured views while objects stay independent data; selective material edits wait for M5/M8 |
+| Merge geometry by material | Keeps draw calls at 8–24 in captured views while objects stay independent data; selective material edits wait for M4 |
 | Lake as a disc and sea as a plane | Keeps the preview readable; full water simulation is not required for M2 |
 | SQLite instead of a server database | Local-first, zero installation, inspectable |
 | SSE instead of WebSockets | One-way progress, simpler recovery, works through the Vite proxy |
-| History as a record, not a chat | M1 needs traceability; multi-turn editing is M8 |
+| History as a record, not a chat | M1 needs traceability; editing by chatting is M4 |
 
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4 (next):** add an image-to-3D adapter behind a model-manager slot; one large inference at a time. Keep the procedural asset engine as the fallback.
-- **M5:** add scene graph, collision and selective regeneration; keep the blueprint contract.
-- **M6:** enable the installed vision projector; add image upload and observation/inference separation.
-- **M7:** add PBR materials, UV validation, LODs and an asset-quality report. The deferred `materials.pbr` task becomes executable.
-- **M8:** add persistent scene memory, undo/redo and incremental edits; history becomes conversational.
-- **M9:** add GLB export, terrain LOD/collision and engine adapters.
-- **M10:** package the runtime, add a hardware check and a public demo gallery. Images, video and other media are future work after the 3D pipeline; no delivery date is promised.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), next):** typed edit commands over stable object IDs, real units, a parametric building generator, the local model choosing commands, a chat panel and undo/redo. The blueprint contract stays; edits change only the objects they name.
+- **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
+- **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
+- **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.
+- **M9, images to 3D ([#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33)):** enable the installed vision projector; an image-to-3D adapter sits behind a model-manager slot, with the procedural asset engine as the fallback.
+- **M10, own engine core ([#34](https://github.com/SamuelPinoP/All-Floors-AI/issues/34)):** a versioned scene format separate from the studio, entities and components, scripting, physics and standalone export.
+- **Planned without a milestone ([#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57)):** PBR materials (the deferred `materials.pbr` task becomes executable), LODs, terrain streaming, and Unreal and Unity adapters. Images, video and other media are future work; no delivery date is promised.
