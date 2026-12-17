@@ -16,6 +16,7 @@ from app.api import router
 from app.config import Settings, default_settings
 from app.llm.client import LocalModelManager
 from app.sample import ensure_sample
+from app.security import LocalHostOnlyMiddleware
 from app.services.generation import GenerationService
 from app.store import Store
 
@@ -63,6 +64,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Added last, so it runs first: a request for another host never reaches CORS or a route.
+    app.add_middleware(LocalHostOnlyMiddleware, allowed_hosts=settings.allowed_hosts)
     app.include_router(router)
 
     index = settings.frontend_dist / "index.html"

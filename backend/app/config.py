@@ -10,6 +10,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.security import LOCAL_HOSTS
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -31,6 +33,8 @@ class Settings:
     auto_start_model: bool
     allow_heuristic_fallback: bool
     log_path: Path
+    # Host names the API answers to (any port). Tests add their client's host here.
+    allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
     @property
     def db_path(self) -> Path:
