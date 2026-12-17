@@ -7,6 +7,8 @@ This check makes those rules enforceable. It fails when:
 - a tracked file is build output, runtime data or a log;
 - a tracked text file contains a home-folder path or an email address that
   isn't a `noreply` one;
+- a tracked Windows script (.ps1, .bat, .cmd) has a non-ASCII character, which
+  Windows PowerShell 5.1 and cmd.exe misread (setup.ps1 and start.ps1 run there);
 - a pull request targets a branch other than `main` (a stacked PR merges into
   its base branch, not into `main`: that is how #37 and #38 missed `main`);
 - a commit in the pull request has an author or committer email that isn't a
@@ -66,6 +68,10 @@ COMMIT_EMAILS = {"noreply@github.com"}
 ALLOWED: set[str] = set()
 
 # This guard and its tests hold the patterns and examples it looks for.
+# Windows PowerShell 5.1 reads a .ps1 without a byte-order mark as ANSI, and cmd.exe reads a .bat
+# in the console code page, so one non-ASCII character (a dash, an ellipsis) can break a script.
+WINDOWS_SCRIPT = re.compile(r"\.(ps1|bat|cmd)$", re.IGNORECASE)
+
 SKIP_FILES = {"scripts/check_repo_hygiene.py", "backend/tests/test_repo_hygiene.py"}
 
 
@@ -91,6 +97,18 @@ def scan_text(path: str, text: str) -> list[str]:
         if not _public_email(match.group(0)):
             findings.append(f"{path}: email address {match.group(0)!r}; personal data stays out of the repository")
     return [f for f in findings if f not in ALLOWED]
+
+
+def check_windows_script(path: str, raw: bytes) -> list[str]:
+    if not WINDOWS_SCRIPT.search(path):
+        return []
+    for number, line in enumerate(raw.splitlines(), 1):
+        if any(byte > 127 for byte in line):
+            return [
+                f"{path}:{number}: non-ASCII character; Windows PowerShell 5.1 and cmd.exe misread it, "
+                "so keep Windows scripts ASCII (use -- and ... instead of dashes and ellipses)"
+            ]
+    return []
 
 
 def check_target(base: str) -> list[str]:
@@ -143,6 +161,7 @@ def check_tracked_files() -> list[str]:
             raw = (ROOT / path).read_bytes()
         except OSError:  # deleted in the working tree but still in the index
             continue
+        findings.extend(check_windows_script(path, raw))
         if b"\0" in raw[:8192]:
             continue  # binary
         findings.extend(scan_text(path, raw.decode("utf-8", errors="replace")))

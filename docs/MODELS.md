@@ -44,6 +44,8 @@ These hashes identify the files used for the measurements and screenshots. They 
 
 ## 4. Setup
 
+`setup.ps1` offers to download the model (`powershell -ExecutionPolicy Bypass -File setup.ps1 -Model` downloads it without asking). It runs this script with Git Bash, which you can also run yourself:
+
 ```bash
 bash scripts/setup-local-model.sh
 ```
