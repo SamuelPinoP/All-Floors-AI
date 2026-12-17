@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import threading
 import time
 from dataclasses import replace
 
@@ -121,3 +122,35 @@ def test_system_endpoint_reads_hardware_off_the_event_loop(client, monkeypatch: 
     assert response.status_code == 200
     assert response.json()["hardware"]["name"] == "Fake GPU"
     assert seen == [False], "snapshot() ran on the event loop"
+
+
+def test_a_reading_started_before_a_reset_does_not_land_after_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A worker finishes into the state it was started for, never into a newer one (#60).
+
+    In the full test run a real nvidia-smi reading, started by an earlier test, landed
+    after this file's fixture reset the state, so "Fake GPU" read "NVIDIA GeForce …".
+    """
+    release = threading.Event()
+    finished = threading.Event()
+
+    def old_measure() -> dict:
+        release.wait(2)
+        return {"name": "Reading from before the reset", "available": True, "measuring": False}
+
+    monkeypatch.setattr(hardware, "_measure_gpu", old_measure)
+    monkeypatch.setattr(hardware, "_gpu", {"reading": None, "measured_at": 0.0, "refreshing": False})
+    original_refresh = hardware._refresh_gpu
+
+    def tracked_refresh(*args: object) -> None:
+        try:
+            original_refresh(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(hardware, "_refresh_gpu", tracked_refresh)
+    assert hardware.start_gpu_refresh()
+    fresh = {"reading": None, "measured_at": 0.0, "refreshing": False}
+    monkeypatch.setattr(hardware, "_gpu", fresh)
+    release.set()
+    assert finished.wait(2), "the worker never finished"
+    assert fresh == {"reading": None, "measured_at": 0.0, "refreshing": False}
