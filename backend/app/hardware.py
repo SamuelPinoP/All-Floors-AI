@@ -74,25 +74,31 @@ def _measure_gpu() -> dict[str, Any]:
     return info
 
 
-def _refresh_gpu() -> None:
+def _refresh_gpu(state: dict[str, Any]) -> None:
+    """Take one reading into `state`, the cache this worker was started for.
+
+    Writing to `_gpu` by name would let a slow reading from before a reset land in the
+    new cache (#60).
+    """
     reading = None
     try:
         reading = _measure_gpu()
     finally:
         with _lock:
             if reading is not None:
-                _gpu["reading"] = reading
-                _gpu["measured_at"] = time.monotonic()
-            _gpu["refreshing"] = False
+                state["reading"] = reading
+                state["measured_at"] = time.monotonic()
+            state["refreshing"] = False
 
 
 def start_gpu_refresh() -> bool:
     """Take a new GPU reading in a worker thread, unless one is already being taken."""
     with _lock:
-        if _gpu["refreshing"]:
+        state = _gpu
+        if state["refreshing"]:
             return False
-        _gpu["refreshing"] = True
-    threading.Thread(target=_refresh_gpu, name="gpu-telemetry", daemon=True).start()
+        state["refreshing"] = True
+    threading.Thread(target=_refresh_gpu, args=(state,), name="gpu-telemetry", daemon=True).start()
     return True
 
 
