@@ -1,3 +1,3 @@
-"""Prompt2World backend package."""
+"""All Floors AI backend package."""
 
 __version__ = "0.3.0"

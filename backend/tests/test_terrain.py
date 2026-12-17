@@ -238,7 +238,7 @@ def test_export_zip_contains_heightmap_normal_map_masks_mesh_and_metadata():
         assert normal_map[25] == 2  # RGB
 
         obj = archive.read("terrain.obj").decode("utf-8")
-        assert obj.startswith("# Prompt2World terrain mesh")
+        assert obj.startswith("# All Floors AI terrain mesh")
         resolution = preview["terrain"]["resolution"]
         assert obj.count("\nv ") == resolution * resolution
         assert obj.count("\nvt ") == resolution * resolution

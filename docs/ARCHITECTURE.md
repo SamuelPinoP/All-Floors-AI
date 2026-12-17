@@ -1,11 +1,11 @@
-# Prompt2World Architecture
+# All Floors AI Architecture
 
 **Version:** 0.3.0 (Milestones 0–3 merged; no release published yet, #7)
 **Last updated:** 2026-12-15
 
 ## 1. Context and constraints
 
-Prompt2World turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Materials, image-to-3D, image input and engine integration are later milestones.
+All Floors AI turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Materials, image-to-3D, image input and engine integration are later milestones.
 
 The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP and per-object OBJ/MTL exports. It does not generate images or video.
 

@@ -20,7 +20,7 @@ The recording must show the real application, the real local model and real timi
 
 | Time | Action | What the viewer sees | Narration |
 |---|---|---|---|
-| 0:00–0:06 | Open the app | Studio, project rail, **TERRAIN v2 · ASSETS v1** | "Prompt2World turns a sentence into an editable 3D game environment. Everything runs on this laptop." |
+| 0:00–0:06 | Open the app | Studio, project rail, **TERRAIN v2 · ASSETS v1** | "All Floors AI turns a sentence into an editable 3D game environment. Everything runs on this laptop." |
 | 0:06–0:15 | Open **Neon Vertigo**; orbit slowly | 18 towers, magenta and cyan bands, water, rain and light points | "The local model wrote this blueprint. The M3 asset engine built every tower, tree, sign and streetlight from a recipe." |
 | 0:15–0:23 | Select **Block 01**; focus | Tiered tower closeup; façade grid, crown and selection box | "Buildings are not one box with a texture. This tower has setbacks, window bands, mullions, a lobby and a crown." |
 | 0:23–0:32 | Open **Blueprint**; scroll to Art direction and Asset engine | Palette swatches, 10 of 19 archetypes, 100 unique meshes, 37,842 export triangles | "Art direction is part of the blueprint. The accent colours change real windows, neon and trim, not just a label." |
@@ -32,7 +32,7 @@ The recording must show the real application, the real local model and real timi
 | 1:13–1:23 | Let the stages run; result appears | Blueprint, terrain, detailed assets, checks | "The blueprint is validated first. The plan has 11 operations; 10 run now. Detailed asset meshes are one of them." |
 | 1:23–1:29 | Open **Plan** | 10 executable, 1 reserved; detailed-asset row done | "Only PBR materials stay reserved for the next material milestone." |
 | 1:29–1:34 | Open **Terrain**; click **Export ZIP** | Terrain ZIP contents | "The terrain export is unchanged: heightmap, normal map, masks, mesh and measured metadata." |
-| 1:34–1:37 | Close on the studio | Title and repository URL | "Prompt2World. Local AI environments, built one milestone at a time." |
+| 1:34–1:37 | Close on the studio | Title and repository URL | "All Floors AI. Local AI environments, built one milestone at a time." |
 
 The model may need a repair attempt. Show it if it happens; do not hide it. If the first attempt passes, say so. All three saved M3 samples passed on the first attempt.
 

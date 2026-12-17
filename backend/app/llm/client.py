@@ -1,6 +1,6 @@
 """Managed llama.cpp runtime.
 
-Prompt2World starts and stops its own llama-server process, so the 5 GB of
+All Floors AI starts and stops its own llama-server process, so the 5 GB of
 weights only occupy VRAM while planning. External llama.cpp / LM Studio servers
 on the same port are detected and reused, never killed.
 """
@@ -221,7 +221,7 @@ class LocalModelManager:
             # milliseconds, and a cancelled `to_thread` could finish starting llama-server after this
             # coroutine is gone, leaving a process nobody tracks holding ~6.5 GB of VRAM (#3).
             self._log = open(self.settings.log_path, "a", encoding="utf-8", errors="replace")  # noqa: ASYNC230
-            self._log.write(f"\n--- Prompt2World starting llama-server {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+            self._log.write(f"\n--- All Floors AI starting llama-server {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
             self._log.flush()
 
             command = [
@@ -305,7 +305,7 @@ class LocalModelManager:
     async def stop(self) -> ModelStatus:
         if self._external and not self._owns_running_process():
             self._message = (
-                "This llama.cpp server was started outside Prompt2World. "
+                "This llama.cpp server was started outside All Floors AI. "
                 "Stop it from its own terminal to free VRAM."
             )
             return self._base_status()

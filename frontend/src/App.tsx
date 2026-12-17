@@ -163,7 +163,7 @@ export default function App() {
   }, [system]);
 
   useEffect(() => {
-    document.title = project ? `${project.name} · Prompt2World` : "Prompt2World";
+    document.title = project ? `${project.name} · All Floors AI` : "All Floors AI";
   }, [project]);
 
   useEffect(() => {
@@ -372,7 +372,7 @@ export default function App() {
             <path d="M16 10.5v11M10.5 13.4l11 5.2" stroke="currentColor" strokeWidth="1.3" opacity="0.6" />
           </svg>
         </div>
-        <div className="boot-name">Prompt2World</div>
+        <div className="boot-name">All Floors AI</div>
         <div className="boot-sub">Starting the local environment studio…</div>
         <div className="boot-loader">
           <span />

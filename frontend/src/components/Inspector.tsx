@@ -833,7 +833,7 @@ export function Inspector({
             <div className="note-box">
               <Info size={13} />
               <span>
-                Prompt2World starts its own llama.cpp server and unloads it on request. It never calls a
+                All Floors AI starts its own llama.cpp server and unloads it on request. It never calls a
                 remote AI service. The vision projector is present for Milestone 6; image input is not
                 enabled yet.
               </span>

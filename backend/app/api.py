@@ -55,7 +55,7 @@ async def system(request: Request) -> dict[str, Any]:
     hardware = await asyncio.to_thread(snapshot)
     return {
         "app": {
-            "name": "Prompt2World",
+            "name": "All Floors AI",
             "version": __version__,
             "milestone": "Milestones 0-3",
             "license": "MIT",
