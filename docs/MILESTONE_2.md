@@ -1,5 +1,7 @@
 # Milestone 2 — Procedural Terrain Engine
 
+> Milestone numbers after M3 in this dated report follow the original plan. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) now holds the plan (#43).
+
 **Status:** Complete (2026-12-11)  
 **Engine:** `p2w-terrain-v2`  
 **Scope:** replace the M0/M1 preview heightfield with a deterministic terrain pipeline, while keeping the blueprint contract and the placement queries `height_at`, `slope` and `is_land`.

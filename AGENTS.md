@@ -121,6 +121,7 @@ Found in the reviews of Milestones 0–3. When a review finds a new kind of mist
 8. **Two names.** The code says Prompt2World and the repository All-Floors-AI; the owner decides in #6. Don't add a third.
 9. **Two builders drifted.** The TypeScript viewport mesh and the Python OBJ export built different geometry under the same recipe name, faces pointed past the normal list, and tests checked only files and counts (#10). CI now compares them with `scripts/check_asset_parity.py`.
 10. **Personal email in commits.** The Milestone 3 commits (#39) were authored with a personal email address, which is now public in `main`'s history. CI now rejects it (#40).
+11. **A second copy of the plan.** The README, the docs, the studio and backend messages kept the milestone plan you wrote after the roadmap board replaced it, so the studio said chat editing arrives in "Milestone 8" while the board made it next (#43). The board is the plan: name a future milestone only as the board has it, or say "planned". CI now compares the README roadmap with GitHub's milestones and epics (`scripts/check_roadmap.py`).
 
 ### Checklist before you open the PR
 
@@ -129,5 +130,6 @@ Found in the reviews of Milestones 0–3. When a review finds a new kind of mist
 - [ ] Nothing slow runs directly inside `async def`: subprocesses, file reads and terrain work go through `asyncio.to_thread`.
 - [ ] `ruff check backend` passes, and nothing you added is unused: no dead branches, leftover prints or commented-out code.
 - [ ] Docs and the studio say only what the code does on this commit. Nothing is "complete" until its PR is merged, and nothing is "released" until its GitHub release page exists.
+- [ ] A future milestone is named only as the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) names it, or called "planned", and `scripts/check_roadmap.py` passes.
 - [ ] No key, token, email address or path from your machine anywhere in the diff, and `git log origin/main..HEAD --format="%ae %ce"` shows only your `noreply` address.
 - [ ] The PR's base branch is `main`, and `scripts/check_repo_hygiene.py --pr-base main --commits origin/main..HEAD` passes.

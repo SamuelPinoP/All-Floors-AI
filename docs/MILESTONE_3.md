@@ -1,5 +1,7 @@
 # Milestone 3 — Procedural 3D Assets and Art Direction
 
+> Milestone numbers after M3 in this dated report follow the original plan. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) now holds the plan (#43).
+
 **Status:** Merged on 2026-12-15 (#39) and reviewed after merging (#10). Not released yet (#7).
 
 **Engines:** `p2w-assets-v1` + `p2w-terrain-v2`

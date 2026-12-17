@@ -15,7 +15,7 @@
 - **Projects:** create, rename, save, load, delete and export a project as JSON. Projects live in a local SQLite file.
 - **Local AI prompt interpreter:** Qwen3-VL 8B Instruct (Q4_K_M) runs through a managed `llama.cpp` server. The model returns a JSON environment blueprint; the backend validates it with Pydantic and semantic checks.
 - **Repair and fallback:** one automatic repair request if the first blueprint is invalid. If the model is unavailable, a deterministic planner runs and is labelled **NOT AI** everywhere.
-- **Registered task plan:** 11 operations with explicit dependencies. **10 execute now; 1 is reserved** for PBR materials in M7.
+- **Registered task plan:** 11 operations with explicit dependencies. **10 execute now; 1 is reserved** for PBR materials, which are planned.
 - **Detailed procedural assets:** **19 archetypes** replace the old blockout massing. Buildings, trees, streetlights, vehicles, signs and props are built from parametric recipes in the browser and exported as OBJ + MTL by the backend. Builder tests cover all 19; the three saved samples exercise 15.
 - **Builder parity:** an automated check builds 38 direct cases plus every object in the saved samples (583 objects, 1,166 meshes) with both the TypeScript viewport builders and the Python export builders. It compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. CI runs it on every pull request.
 - **Art direction:** palette, accent colour and secondary colour now drive real materials, windows, lamps, neon and trim. Six palettes are supported.
@@ -273,44 +273,45 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 
 ## Limitations (honest list)
 
-- The meshes are **stylized and low-poly**, not photoreal. There are no textures, normal maps or PBR materials yet. PBR is Milestone 7.
+- The meshes are **stylized and low-poly**, not photoreal. There are no textures, normal maps or PBR materials yet. PBR materials are planned, without a milestone yet.
 - The asset catalog has **19 archetypes**, not a full asset library. Unusual buildings can fall back to a nearby type.
-- Per-object export is **OBJ + MTL**, not GLB. GLB and engine adapters are Milestone 9.
-- Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms, but changing one material in place needs a rebuild. Selective regeneration is M5/M8.
-- No LOD, collision or animation yet.
+- Per-object export is **OBJ + MTL**, not GLB. GLB export and a Godot project are part of Milestone 8, play mode.
+- Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms, but changing one material in place needs a rebuild. Editing one object at a time is Milestone 4, build by chatting.
+- No LOD, collision or animation yet. Animation comes with characters (Milestone 6) and collision with play mode (Milestone 8); LODs are planned.
 - The terrain is a 129×129 heightfield by default. It has no streaming or collision mesh.
 - The local model can return JSON that fails validation. The app retries once with the validation messages; unparseable JSON or runtime errors fall back immediately with a visible reason.
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
-- No image input yet. The vision projector is installed for Milestone 6, but image workflows are not enabled.
+- No image input yet. The vision projector is installed for Milestone 9, images to 3D, but image workflows are not enabled.
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
-- No multi-turn scene editing. History records prompts and results; conversational editing is Milestone 8.
+- No multi-turn scene editing. History records prompts and results; editing the scene by chatting is Milestone 4.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
-- No installer yet. The app runs from the repository; packaging is Milestone 10.
+- No installer yet. The app runs from the repository; the one-click install is Milestone 5.
 - No demonstration video was recorded. The script is ready.
 
 ---
 
 ## Roadmap
 
-This table is the original plan. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) replaced it from Milestone 4 on, and wins where they differ; #43 brings this table in line.
+The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan and the order of work. Each milestone is an epic whose sub-issues are its pieces, in order; this table mirrors the epics.
 
-| Milestone | Status |
-|---|---|
-| M0 — Application foundation | Complete |
-| M1 — Local AI prompt interpreter | Complete |
-| M2 — Custom procedural terrain | Complete |
-| M3 — Procedural 3D assets | Complete, merged in #39 |
-| M4 — Local image-to-3D | Next |
-| M5 — Complete prompt-to-world | Planned |
-| M6 — Reference image to environment | Planned |
-| M7 — Materials and game-ready optimization | Planned |
-| M8 — Conversational environment editing | Planned |
-| M9 — Engine integration | Planned |
-| M10 — Installable public release | Planned |
+| Milestone | Epic | Status |
+|---|---|---|
+| M0 — Application foundation | — | Merged |
+| M1 — Local AI prompt interpreter | — | Merged |
+| M2 — Custom procedural terrain | — | Merged |
+| M2.5 — Professional foundation | [#1](https://github.com/SamuelPinoP/All-Floors-AI/issues/1) | In progress |
+| M3 — Procedural assets and polish | [#8](https://github.com/SamuelPinoP/All-Floors-AI/issues/8) | In progress: the assets merged in [#39](https://github.com/SamuelPinoP/All-Floors-AI/pull/39); polish and the release are open |
+| M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | Next |
+| M5 — One-click install | [#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29) | Planned |
+| M6 — Characters and animation | [#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30) | Planned |
+| M7 — Voice and talking characters | [#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31) | Planned |
+| M8 — Play mode | [#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32) | Planned |
+| M9 — Images to 3D | [#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33) | Planned |
+| M10 — Own engine core | [#34](https://github.com/SamuelPinoP/All-Floors-AI/issues/34) | Planned |
 
-Images, video and other media are future work after the 3D pipeline. No delivery date is promised.
+PBR materials, LODs, terrain streaming, Unreal and Unity adapters, and image or video generation are planned without a milestone; the owner places them in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57). No delivery date is promised.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for acceptance criteria and risks.
+[docs/ROADMAP.md](docs/ROADMAP.md) records what M0–M3 delivered, the risks and the definition of done. Each epic holds its own acceptance criteria.
 
 ---
 

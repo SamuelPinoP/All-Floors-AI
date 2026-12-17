@@ -3,7 +3,7 @@
 Real geometry data, generated from the validated blueprint: heightfield, road
 ribbons, river, placed objects, props and vegetation, all deterministic for a
 given seed. M3 replaces the massing volumes with detailed procedural asset
-recipes (see assets.py); PBR materials (Milestone 7) are not built yet.
+recipes (see assets.py); PBR materials are planned, not built yet.
 """
 
 from __future__ import annotations

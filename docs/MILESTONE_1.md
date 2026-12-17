@@ -1,5 +1,7 @@
 # Milestone 1 — Local AI Prompt Interpreter
 
+> Milestone numbers after M3 in this dated report follow the original plan. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) now holds the plan (#43).
+
 **Status:** Complete (2026-12-11)
 
 ## Goal

@@ -29,7 +29,7 @@ Test machine: Windows 11, NVIDIA RTX 4070 Laptop, 8 GB VRAM, 32 GB RAM.
 | VRAM after unload | 0.0 GB |
 | Inference speed | 39.1–45.1 output tokens/s |
 
-The vision projector is installed but not loaded by the current server command. Image input is a Milestone 6 feature.
+The vision projector is installed but not loaded by the current server command. Image input is part of Milestone 9, images to 3D.
 
 ## 3. File hashes
 
@@ -80,9 +80,9 @@ These are candidates for later milestones. They are **not** dependencies today, 
 
 | Candidate | Milestone | Status |
 |---|---|---|
-| SAM 2 (segmentation) | M4/M6 | Candidate; verify code and weight licenses |
-| Depth Anything V2 Small | M6 | Candidate; verify code and weight licenses |
-| TripoSR or another image-to-3D model | M4 | Candidate; verify code and weight licenses, VRAM fit and output quality |
+| SAM 2 (segmentation) | M9 | Candidate; verify code and weight licenses |
+| Depth Anything V2 Small | M9 | Candidate; verify code and weight licenses |
+| TripoSR or another image-to-3D model | M9 | Candidate; verify code and weight licenses, VRAM fit and output quality |
 | A smaller Qwen3-VL variant | Fallback | Candidate; the current manager supports one model at a time |
 
 No candidate is presented as integrated or verified.
