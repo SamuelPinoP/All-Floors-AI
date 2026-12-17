@@ -76,7 +76,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "<!doctype html><html><body style='font-family:system-ui;background:#0b0e13;color:#e6edf7;"
                 "padding:48px;line-height:1.6'><h1>Prompt2World backend is running</h1>"
                 "<p>The frontend build is not present yet.</p>"
-                "<pre style='background:#131a24;padding:16px;border-radius:8px'>cd frontend\nnpm install\nnpm run build\n"
+                "<pre style='background:#131a24;padding:16px;border-radius:8px'>"
+                "cd frontend\nnpm install\nnpm run build\n"
                 "# then restart the backend, or run npm run dev for hot reload</pre>"
                 "<p>API docs: <a style='color:#4cc2ff' href='/docs'>/docs</a></p></body></html>"
             )

@@ -244,7 +244,7 @@ def test_export_zip_contains_heightmap_normal_map_masks_mesh_and_metadata():
         assert obj.count("\nvt ") == resolution * resolution
         assert obj.count("\nvn ") == resolution * resolution
         assert obj.count("\nf ") == (resolution - 1) ** 2 * 2
-        assert obj.split("\nf ", 1)[1].startswith(f"1/1/1 ")
+        assert obj.split("\nf ", 1)[1].startswith("1/1/1 ")
 
         metadata = archive.read("metadata.json").decode("utf-8")
         assert '"engine": "p2w-terrain-v2"' in metadata

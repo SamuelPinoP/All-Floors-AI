@@ -9,7 +9,7 @@ from contextlib import suppress
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import __version__
@@ -17,7 +17,7 @@ from app.config import Settings
 from app.engines.assets import export_object_zip
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
-from app.llm.client import ModelError, ModelUnavailable
+from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.generation import GenerationError, ProjectNotFound
 

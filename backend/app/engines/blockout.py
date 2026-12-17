@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import math
+from itertools import pairwise
 import random
 import time
 from collections import Counter
@@ -85,7 +86,7 @@ def _near_road(x: float, z: float, roads: list[dict[str, Any]], margin: float) -
     for road in roads:
         pts = road["points"]
         limit = road["width_m"] / 2 + margin
-        for a, b in zip(pts, pts[1:]):
+        for a, b in pairwise(pts):
             if _point_segment_distance(x, z, a[0], a[2], b[0], b[2]) < limit:
                 return True
     return False
@@ -315,7 +316,11 @@ def _props(
                         "label": f"Streetlight {i + 1:02d}",
                         "kind": "streetlight",
                         "category": "Props",
-                        "position": [round(spot["x"], 2), round(hf.height_at(spot["x"], spot["z"]), 2), round(spot["z"], 2)],
+                        "position": [
+                            round(spot["x"], 2),
+                            round(hf.height_at(spot["x"], spot["z"]), 2),
+                            round(spot["z"], 2),
+                        ],
                         "size": [dims[0], dims[1], dims[2]],
                         "rotation_y": round(spot["angle"], 3),
                         "color": "#222a35",
