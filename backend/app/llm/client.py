@@ -12,7 +12,6 @@ import os
 import subprocess
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import httpx
@@ -200,7 +199,10 @@ class LocalModelManager:
                 await progress(f"Loading {self.settings.model_path.name} into VRAM (one-time, about 15–40 s)…")
 
             self.settings.log_path.parent.mkdir(parents=True, exist_ok=True)
-            self._log = open(self.settings.log_path, "a", encoding="utf-8", errors="replace")
+            # Opening the log and starting the process stay on the event loop on purpose: both take
+            # milliseconds, and a cancelled `to_thread` could finish starting llama-server after this
+            # coroutine is gone, leaving a process nobody tracks holding ~6.5 GB of VRAM (#3).
+            self._log = open(self.settings.log_path, "a", encoding="utf-8", errors="replace")  # noqa: ASYNC230
             self._log.write(f"\n--- Prompt2World starting llama-server {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
             self._log.flush()
 
@@ -222,7 +224,7 @@ class LocalModelManager:
             ]
             creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             try:
-                self._proc = subprocess.Popen(  # noqa: S603 - fixed binary and local paths
+                self._proc = subprocess.Popen(  # noqa: S603, ASYNC220 - fixed local binary; see above
                     command,
                     cwd=str(self.settings.llama_server.parent),
                     stdout=self._log,

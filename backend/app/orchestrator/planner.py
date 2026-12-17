@@ -49,7 +49,10 @@ def _water_text(bp: EnvironmentBlueprint) -> str:
 def _params(op: str, bp: EnvironmentBlueprint) -> str:
     t = bp.terrain
     if op == "terrain.heightfield":
-        return f"{t.size_m:.0f} m · {t.preset.replace('_', ' ')} · {t.relief_m:.0f} m relief · gradient fBm · seed {t.seed}"
+        return (
+            f"{t.size_m:.0f} m · {t.preset.replace('_', ' ')} · {t.relief_m:.0f} m relief "
+            f"· gradient fBm · seed {t.seed}"
+        )
     if op == "terrain.hydrology":
         return f"{_water_text(bp)} · D8 flow · {t.water_coverage * bp.terrain.size_m:.0f} m coverage hint"
     if op == "terrain.erosion":
@@ -95,14 +98,29 @@ def build_plan(bp: EnvironmentBlueprint) -> dict[str, Any]:
     specs = [
         ("t01", "terrain.heightfield", [], "Gradient-noise heightfield shaped from preset, relief and seed."),
         ("t09", "terrain.erosion", ["t01"], "Hydraulic droplets and thermal talus move real material."),
-        ("t02", "terrain.hydrology", ["t01", "t09"], "Flow routing, river channels and lake surfaces derived from the terrain."),
+        (
+            "t02",
+            "terrain.hydrology",
+            ["t01", "t09"],
+            "Flow routing, river channels and lake surfaces derived from the terrain.",
+        ),
         ("t03", "roads.network", ["t01"], "Road splines clipped to land."),
         ("t04", "assets.buildings", ["t01", "t03"], "Buildings placed on buildable land, kept off roads."),
         ("t05", "props.scatter", ["t03", "t04"], "Streetlights follow roads; signs and props anchor to buildings."),
         ("t06", "vegetation.scatter", ["t01", "t04"], "Trees avoid water, roads and building footprints."),
-        ("t10", "assets.detailed_mesh", ["t04", "t05", "t06"], "Parametric buildings, vegetation and props with per-object export."),
+        (
+            "t10",
+            "assets.detailed_mesh",
+            ["t04", "t05", "t06"],
+            "Parametric buildings, vegetation and props with per-object export.",
+        ),
         ("t07", "lighting.setup", [], "Sun, sky, fog and neon accents."),
-        ("t08", "preview.assemble", ["t02", "t05", "t06", "t07", "t10"], "Detailed procedural assets assembled into the scene graph."),
+        (
+            "t08",
+            "preview.assemble",
+            ["t02", "t05", "t06", "t07", "t10"],
+            "Detailed procedural assets assembled into the scene graph.",
+        ),
         ("t11", "materials.pbr", ["t10"], "Reserved interface; PBR materials arrive in Milestone 7."),
     ]
     tasks = []

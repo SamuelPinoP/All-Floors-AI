@@ -141,7 +141,8 @@ def add_placement_checks(
                 detail=(
                     f"{terrain.get('resolution')}² grid · {preview['stats'].get('terrain_triangles', 0):,} triangles · "
                     f"{erosion.get('hydraulic_droplets', 0):,} erosion droplets · "
-                    f"{hydrology.get('river_count', 0)} rivers · {terrain.get('hydrology', {}).get('method', 'D8 flow')}."
+                    f"{hydrology.get('river_count', 0)} rivers · "
+                    f"{terrain.get('hydrology', {}).get('method', 'D8 flow')}."
                 ),
             )
         )
@@ -255,7 +256,6 @@ class GenerationService:
         if len(prompt) > 2000:
             raise GenerationError("Keep the prompt under 2000 characters.")
         seed = signals.seed_from_prompt(prompt)
-        started = time.perf_counter()
 
         async def send(event: dict[str, Any]) -> None:
             if emit is not None:
@@ -295,7 +295,6 @@ class GenerationService:
                 await stage("model", "warning", model_status.message)
 
             engine = self._heuristic_engine("Local AI model not used.")
-            raw: dict[str, Any] | None = None
             repairs: list[str] = []
             fallback_reason: str | None = None
             inference_started = time.perf_counter()
