@@ -310,6 +310,8 @@ export interface Hardware {
   vram_used_mb: number | null;
   utilization_percent: number | null;
   available: boolean;
+  /** True until the backend has its first nvidia-smi reading. */
+  measuring?: boolean;
   cpu_percent: number | null;
   ram_total_mb: number | null;
   ram_used_mb: number | null;
