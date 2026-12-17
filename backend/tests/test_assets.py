@@ -117,8 +117,12 @@ def test_vegetation_species_map_to_their_archetypes():
 
 
 def test_different_art_palettes_change_materials():
-    vivid = build_preview(_blueprint(art_direction={"palette": "vivid", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"}))
-    noir = build_preview(_blueprint(art_direction={"palette": "noir", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"}))
+    vivid = build_preview(
+        _blueprint(art_direction={"palette": "vivid", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"})
+    )
+    noir = build_preview(
+        _blueprint(art_direction={"palette": "noir", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"})
+    )
     vivid_colours = [obj["color"] for obj in vivid["objects"] if obj["kind"] == "building"]
     noir_colours = [obj["color"] for obj in noir["objects"] if obj["kind"] == "building"]
     assert vivid_colours and noir_colours
@@ -220,7 +224,7 @@ def test_export_material_groups_match_the_recipe_palette():
         assert used <= defined, (obj["id"], used, defined)
         assert set(metadata["materials"]) == defined
         body = metadata["materials"]["body"]
-        for actual, expected in zip(kd(mtl_text, "body"), rgb(body)):
+        for actual, expected in zip(kd(mtl_text, "body"), rgb(body), strict=True):
             assert abs(actual - expected) < 0.002, (obj["id"], actual, expected)
         assert len(defined) >= 2, (obj["id"], defined)
         assert metadata["groups"] == sorted(defined)
@@ -342,7 +346,10 @@ def test_near_white_accent_lightens_building_walls():
     light_walls = [obj["color"] for obj in light["objects"] if obj["kind"] == "building"]
     assert dark_walls and light_walls
     assert all(mean(colour) > 0.7 for colour in light_walls)
-    assert all(mean(light_colour) > mean(dark_colour) for light_colour, dark_colour in zip(light_walls, dark_walls))
+    assert all(
+        mean(light_colour) > mean(dark_colour)
+        for light_colour, dark_colour in zip(light_walls, dark_walls, strict=True)
+    )
 
 
 def test_gable_roof_ridge_reaches_both_x_ends():

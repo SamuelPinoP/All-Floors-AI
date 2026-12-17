@@ -118,7 +118,7 @@ Found in the reviews of Milestones 0–3. When a review finds a new kind of mist
 5. **Dead code.** Identical `if` and `elif` branches, unused variables, `if x: pass` (#11).
 6. **Build output committed.** `*.tsbuildinfo` went into git (#11). CI now rejects tracked build output (#40).
 7. **Docs ahead of the code.** Milestone reports said "Complete" before any CI or review existed, and the Milestone 3 docs say Milestones 0–2 are "released" when no GitHub release exists (#7).
-8. **Two names.** The code said Prompt2World and the repository All-Floors-AI until the owner chose All Floors AI (#6). → Call it All Floors AI in everything people read: the studio, docs, messages and logs. Keep the old identifiers listed under "What we're building", and don't add a third name.
+8. **Two names.** The code said Prompt2World and the repository All-Floors-AI until the owner chose All Floors AI (#6). Call it All Floors AI in everything people read: the studio, docs, messages and logs. Keep the old identifiers listed under "What we're building", and don't add a third name.
 9. **Two builders drifted.** The TypeScript viewport mesh and the Python OBJ export built different geometry under the same recipe name, faces pointed past the normal list, and tests checked only files and counts (#10). CI now compares them with `scripts/check_asset_parity.py`.
 10. **Personal email in commits.** The Milestone 3 commits (#39) were authored with a personal email address, which is now public in `main`'s history. CI now rejects it (#40).
 

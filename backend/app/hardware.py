@@ -10,10 +10,25 @@ import ctypes
 import platform
 import shutil
 import subprocess
+import threading
 import time
 from typing import Any
 
-_cache: dict[str, Any] = {"ts": 0.0, "gpu": None}
+# nvidia-smi takes about 0.6 s per call on Windows, so no request waits for it:
+# the API returns the latest reading and a worker thread takes the next one.
+GPU_MAX_AGE_S = 2.0
+
+_lock = threading.Lock()
+_gpu: dict[str, Any] = {"reading": None, "measured_at": 0.0, "refreshing": False}
+
+_MEASURING: dict[str, Any] = {
+    "name": "Measuring GPU…",
+    "vram_total_mb": None,
+    "vram_used_mb": None,
+    "utilization_percent": None,
+    "available": False,
+    "measuring": True,
+}
 
 
 def _run(cmd: list[str], timeout: float = 3.0) -> str:
@@ -26,16 +41,14 @@ def _run(cmd: list[str], timeout: float = 3.0) -> str:
         return ""
 
 
-def gpu_info() -> dict[str, Any]:
-    now = time.time()
-    if _cache["gpu"] is not None and now - float(_cache["ts"]) < 1.5:
-        return dict(_cache["gpu"])
+def _measure_gpu() -> dict[str, Any]:
     info: dict[str, Any] = {
         "name": "No NVIDIA GPU detected",
         "vram_total_mb": None,
         "vram_used_mb": None,
         "utilization_percent": None,
         "available": False,
+        "measuring": False,
     }
     if shutil.which("nvidia-smi"):
         raw = _run(
@@ -58,9 +71,43 @@ def gpu_info() -> dict[str, Any]:
                 )
             except ValueError:
                 pass
-    _cache["gpu"] = info
-    _cache["ts"] = now
-    return dict(info)
+    return info
+
+
+def _refresh_gpu() -> None:
+    reading = None
+    try:
+        reading = _measure_gpu()
+    finally:
+        with _lock:
+            if reading is not None:
+                _gpu["reading"] = reading
+                _gpu["measured_at"] = time.monotonic()
+            _gpu["refreshing"] = False
+
+
+def start_gpu_refresh() -> bool:
+    """Take a new GPU reading in a worker thread, unless one is already being taken."""
+    with _lock:
+        if _gpu["refreshing"]:
+            return False
+        _gpu["refreshing"] = True
+    threading.Thread(target=_refresh_gpu, name="gpu-telemetry", daemon=True).start()
+    return True
+
+
+def gpu_info() -> dict[str, Any]:
+    """The latest GPU reading, without waiting for nvidia-smi.
+
+    A reading older than GPU_MAX_AGE_S is returned as it is while a worker thread
+    takes a new one. Before the first reading exists, it says "Measuring GPU…".
+    """
+    with _lock:
+        reading = _gpu["reading"]
+        age = time.monotonic() - _gpu["measured_at"]
+    if reading is None or age > GPU_MAX_AGE_S:
+        start_gpu_refresh()
+    return dict(reading if reading is not None else _MEASURING)
 
 
 class _MemoryStatusEx(ctypes.Structure):

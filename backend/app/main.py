@@ -14,8 +14,10 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.api import router
 from app.config import Settings, default_settings
+from app.hardware import start_gpu_refresh
 from app.llm.client import LocalModelManager
 from app.sample import ensure_sample
+from app.security import LocalHostOnlyMiddleware
 from app.services.generation import GenerationService
 from app.store import Store
 
@@ -37,6 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Take the first GPU reading now, so the studio's first System call has it.
+        start_gpu_refresh()
         created = ensure_sample(store)
         if created:
             log.info("Seeded sample project '%s'", created["name"])
@@ -63,6 +67,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Added last, so it runs first: a request for another host never reaches CORS or a route.
+    app.add_middleware(LocalHostOnlyMiddleware, allowed_hosts=settings.allowed_hosts)
     app.include_router(router)
 
     index = settings.frontend_dist / "index.html"
@@ -76,7 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "<!doctype html><html><body style='font-family:system-ui;background:#0b0e13;color:#e6edf7;"
                 "padding:48px;line-height:1.6'><h1>All Floors AI backend is running</h1>"
                 "<p>The frontend build is not present yet.</p>"
-                "<pre style='background:#131a24;padding:16px;border-radius:8px'>cd frontend\nnpm install\nnpm run build\n"
+                "<pre style='background:#131a24;padding:16px;border-radius:8px'>"
+                "cd frontend\nnpm install\nnpm run build\n"
                 "# then restart the backend, or run npm run dev for hot reload</pre>"
                 "<p>API docs: <a style='color:#4cc2ff' href='/docs'>/docs</a></p></body></html>"
             )

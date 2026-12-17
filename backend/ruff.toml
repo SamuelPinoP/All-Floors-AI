@@ -1,10 +1,18 @@
 # Ruff settings for the backend. CI runs `ruff check backend`.
 #
-# The selection starts with errors that break code at runtime (syntax errors,
-# undefined names, invalid comparisons). It widens to unused code, imports and
-# bug-prone patterns once Milestone 3 has landed: see the "full lint" issue.
+# Errors, unused code, likely bugs (flake8-bugbear) and blocking calls inside
+# `async def` (flake8-async). See AGENTS.md, "Mistakes you already made" 4 and 5.
 target-version = "py311"
 line-length = 120
 
 [lint]
-select = ["E9", "F63", "F7", "F82"]
+select = ["E", "F", "B", "ASYNC"]
+# ASYNC109 asks async functions to take no `timeout` argument and use
+# `asyncio.timeout` instead. Here a `timeout` is passed straight to httpx as
+# its per-request timeout, which is how httpx is meant to be used.
+ignore = ["ASYNC109"]
+
+[lint.per-file-ignores]
+# The prompt contract and its examples are sent to the model exactly as
+# written, one example per line. Wrapping them risks changing that text.
+"app/llm/prompts.py" = ["E501"]

@@ -27,6 +27,8 @@ def settings(tmp_path: Path) -> Settings:
         auto_start_model=False,
         allow_heuristic_fallback=True,
         log_path=tmp_path / "logs" / "llama.log",
+        # Starlette's TestClient sends "Host: testserver".
+        allowed_hosts=("127.0.0.1", "localhost", "::1", "testserver"),
     )
 
 
