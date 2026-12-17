@@ -17,11 +17,10 @@ Everything is free. Nothing needs an account, a key or admin rights.
 From the repository folder, in PowerShell:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
-npm --prefix frontend ci
-npm --prefix frontend run build
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Dev
 ```
+
+It checks Python 3.11+ and Node.js 20+, creates `.venv`, installs `backend\requirements-dev.txt` (the app plus ruff), installs the studio's packages and builds the studio. It is safe to run again. `-SkipModel` skips the model question; `-Model` downloads it without asking.
 
 Commits are public, so sign them with your GitHub `noreply` address, not a personal one (CI rejects other addresses). Your GitHub email settings show the address; set it for this clone:
 
@@ -29,19 +28,19 @@ Commits are public, so sign them with your GitHub `noreply` address, not a perso
 git config user.email "<id>+<login>@users.noreply.github.com"
 ```
 
-Optional: download the local model runtime and weights (about 6 GB from the official llama.cpp and Qwen repositories, kept in `.runtime/`, which git ignores):
-
-```powershell
-bash scripts/setup-local-model.sh
-```
+The local model runtime and weights (more than 6 GB from the official llama.cpp and Qwen repositories, kept in `.runtime/`, which git ignores) are optional. `setup.ps1` asks; it runs `scripts/setup-local-model.sh` with Git Bash.
 
 ## Run
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+powershell -ExecutionPolicy Bypass -File start.ps1
 ```
 
-Open http://127.0.0.1:8000. The backend serves the built studio.
+It starts the backend on http://127.0.0.1:8000, which serves the built studio, and opens it in the browser (`-NoBrowser` to skip, `-Port 8001` for another port). `start.bat` does the same on double-click. Underneath it runs:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
 
 For hot reload while you work on the studio, keep the backend running and start Vite in a second terminal, then open http://127.0.0.1:5173:
 
@@ -77,7 +76,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 
 | Job | What it proves |
 |---|---|
-| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
+| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a non-ASCII character in a `.ps1` or `.bat` script, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
 | Build the studio and smoke-test the app | The studio type-checks and builds, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |

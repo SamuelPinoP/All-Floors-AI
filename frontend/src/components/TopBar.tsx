@@ -35,7 +35,7 @@ export function TopBar({ system, project, onOpenModel }: Props) {
           </svg>
         </div>
         <div className="brand-text">
-          <div className="brand-name">Prompt2World</div>
+          <div className="brand-name">All Floors AI</div>
           <div className="brand-sub">LOCAL ENVIRONMENT STUDIO</div>
         </div>
       </div>

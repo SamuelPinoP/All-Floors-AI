@@ -15,6 +15,7 @@ import {
   TopView,
 } from "./Icons";
 import { clockTime, copyText, number, timeAgo, titleCase } from "../lib/format";
+import { modelControls } from "../lib/modelControls";
 
 export type InspectorTab = "blueprint" | "terrain" | "plan" | "model" | "checks" | "history";
 
@@ -182,6 +183,10 @@ export function Inspector({
   const curated = engine?.provider === "bundled";
   const plan = project?.plan ?? null;
   const validation = project?.validation ?? null;
+  const controls = modelControls(system?.model, { generating: busy, modelBusy });
+  const controlsHint = [controls.load.reason, controls.unload.reason].find(
+    (reason) => reason.startsWith("Wait for"),
+  );
 
   const requestedProps = blueprint?.props.reduce((sum, item) => sum + item.count, 0) ?? 0;
   const placed = preview?.stats.by_category ?? {};
@@ -753,22 +758,33 @@ export function Inspector({
               <div className="model-name">{system?.model.model ?? "No model file found"}</div>
               <div className="model-message">{system?.model.message ?? "Checking the local runtime…"}</div>
               <div className="model-actions">
-                <button
-                  className="btn btn-primary btn-tiny"
-                  onClick={onLoadModel}
-                  disabled={modelBusy || system?.model.state === "ready" || !system?.model.configured}
-                >
-                  {modelBusy ? <span className="button-spinner dark" /> : <Cpu size={12} />}
-                  {system?.model.state === "ready" ? "Loaded" : "Load model"}
-                </button>
-                <button
-                  className="btn btn-tiny"
-                  onClick={onUnloadModel}
-                  disabled={modelBusy || system?.model.state !== "ready"}
-                >
-                  Unload
-                </button>
+                <span title={controls.load.reason || undefined}>
+                  <button
+                    className="btn btn-primary btn-tiny"
+                    onClick={onLoadModel}
+                    disabled={!controls.load.enabled}
+                    aria-describedby={controlsHint ? "model-controls-hint" : undefined}
+                  >
+                    {modelBusy ? <span className="button-spinner dark" /> : <Cpu size={12} />}
+                    {system?.model.state === "ready" ? "Loaded" : "Load model"}
+                  </button>
+                </span>
+                <span title={controls.unload.reason || undefined}>
+                  <button
+                    className="btn btn-tiny"
+                    onClick={onUnloadModel}
+                    disabled={!controls.unload.enabled}
+                    aria-describedby={controlsHint ? "model-controls-hint" : undefined}
+                  >
+                    Unload
+                  </button>
+                </span>
               </div>
+              {controlsHint && (
+                <div className="model-hint" id="model-controls-hint">
+                  {controlsHint}
+                </div>
+              )}
             </div>
 
             <section className="panel-section">
@@ -817,7 +833,7 @@ export function Inspector({
             <div className="note-box">
               <Info size={13} />
               <span>
-                Prompt2World starts its own llama.cpp server and unloads it on request. It never calls a
+                All Floors AI starts its own llama.cpp server and unloads it on request. It never calls a
                 remote AI service. The vision projector is present for Milestone 9; image input is not
                 enabled yet.
               </span>

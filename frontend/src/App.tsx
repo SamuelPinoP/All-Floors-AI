@@ -125,7 +125,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    const timer = window.setInterval(async () => {
+    const refresh = async () => {
       try {
         const next = await api.system();
         if (active) {
@@ -135,15 +135,35 @@ export default function App() {
       } catch {
         if (active) setConnected(false);
       }
-    }, 7000);
+    };
+    const timer = window.setInterval(refresh, 7000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
   }, []);
 
+  // The backend answers before its first GPU reading is in (nvidia-smi takes about
+  // 0.6 s). Ask again in 1.5 s instead of waiting for the next 7 s poll.
   useEffect(() => {
-    document.title = project ? `${project.name} · Prompt2World` : "Prompt2World";
+    if (!system?.hardware.measuring) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await api.system();
+        if (active) setSystem(next);
+      } catch {
+        // The 7 s poll reports a lost connection.
+      }
+    }, 1500);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [system]);
+
+  useEffect(() => {
+    document.title = project ? `${project.name} · All Floors AI` : "All Floors AI";
   }, [project]);
 
   useEffect(() => {
@@ -352,7 +372,7 @@ export default function App() {
             <path d="M16 10.5v11M10.5 13.4l11 5.2" stroke="currentColor" strokeWidth="1.3" opacity="0.6" />
           </svg>
         </div>
-        <div className="boot-name">Prompt2World</div>
+        <div className="boot-name">All Floors AI</div>
         <div className="boot-sub">Starting the local environment studio…</div>
         <div className="boot-loader">
           <span />
