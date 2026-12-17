@@ -12,7 +12,6 @@ import os
 import subprocess
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import httpx
@@ -20,6 +19,21 @@ import httpx
 from app.config import Settings
 
 ProgressCallback = Callable[[str], Awaitable[None]]
+
+
+# How long a readiness probe waits for llama-server to accept a connection.
+PROBE_CONNECT_TIMEOUT_S = 0.1
+
+
+def local_client(timeout: httpx.Timeout | float) -> httpx.AsyncClient:
+    """An HTTP client for llama-server, which speaks plain HTTP on 127.0.0.1.
+
+    TLS is never used, so the client skips loading the CA bundle, which took about
+    200 ms per client on Windows and made every status probe slow (#12). It also
+    ignores proxy environment variables, so a system-wide HTTP_PROXY can't route
+    prompts off this PC.
+    """
+    return httpx.AsyncClient(timeout=timeout, verify=False, trust_env=False)
 
 
 class ModelError(RuntimeError):
@@ -106,8 +120,11 @@ class LocalModelManager:
         )
 
     async def _http_ready(self, timeout: float = 2.0) -> tuple[bool, str | None]:
+        # A local server accepts a connection in milliseconds. On Windows, connecting to a
+        # closed port retries for about 2 s, so a short connect timeout tells "not running"
+        # quickly; the read keeps the longer timeout.
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with local_client(httpx.Timeout(timeout, connect=PROBE_CONNECT_TIMEOUT_S)) as client:
                 response = await client.get(f"{self.settings.llama_url}/v1/models")
                 if response.status_code != 200:
                     return False, None
@@ -200,7 +217,10 @@ class LocalModelManager:
                 await progress(f"Loading {self.settings.model_path.name} into VRAM (one-time, about 15–40 s)…")
 
             self.settings.log_path.parent.mkdir(parents=True, exist_ok=True)
-            self._log = open(self.settings.log_path, "a", encoding="utf-8", errors="replace")
+            # Opening the log and starting the process stay on the event loop on purpose: both take
+            # milliseconds, and a cancelled `to_thread` could finish starting llama-server after this
+            # coroutine is gone, leaving a process nobody tracks holding ~6.5 GB of VRAM (#3).
+            self._log = open(self.settings.log_path, "a", encoding="utf-8", errors="replace")  # noqa: ASYNC230
             self._log.write(f"\n--- Prompt2World starting llama-server {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
             self._log.flush()
 
@@ -222,7 +242,7 @@ class LocalModelManager:
             ]
             creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             try:
-                self._proc = subprocess.Popen(  # noqa: S603 - fixed binary and local paths
+                self._proc = subprocess.Popen(  # noqa: S603, ASYNC220 - fixed local binary; see above
                     command,
                     cwd=str(self.settings.llama_server.parent),
                     stdout=self._log,
@@ -329,7 +349,7 @@ class LocalModelManager:
         started = time.perf_counter()
         try:
             async with self._infer_lock:
-                async with httpx.AsyncClient(timeout=timeout) as client:
+                async with local_client(timeout) as client:
                     response = await client.post(
                         f"{self.settings.llama_url}/v1/chat/completions", json=payload
                     )

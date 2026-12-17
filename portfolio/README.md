@@ -113,7 +113,7 @@ No video has been recorded. `videos/README.md` explains the status and links to 
 ## Reproduce
 
 ```bash
-# backend tests (111 passed)
+# backend tests
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
 
@@ -125,9 +125,9 @@ cd ..
 cd frontend
 npm run build
 
-# run
+# run (from the repository folder, in PowerShell; start.bat does the same)
 cd ..
-.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+powershell -ExecutionPolicy Bypass -File start.ps1
 ```
 
 Open `http://127.0.0.1:8000`. The model setup is in `../README.md` and `../docs/MODELS.md`. To regenerate the three M3 samples after an asset change, run `../.venv/Scripts/python.exe scripts/generate_asset_samples.py` while the backend is running. To refresh the M2 terrain samples, run `../.venv/Scripts/python.exe scripts/refresh_terrain_samples.py`.

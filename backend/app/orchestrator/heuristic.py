@@ -115,7 +115,9 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
     )
     river = "river" in text
     lake = "lake" in text or preset == "lake"
-    coverage = 0.55 if preset in ("island", "mountainous_island") else 0.5 if preset == "coastal" else 0.45 if lake else 0.0
+    coverage = (
+        0.55 if preset in ("island", "mountainous_island") else 0.5 if preset == "coastal" else 0.45 if lake else 0.0
+    )
 
     props: list[dict[str, Any]] = []
     if network != "none":

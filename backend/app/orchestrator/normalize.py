@@ -14,7 +14,9 @@ from app.orchestrator import signals
 
 THEMES = ["cyberpunk", "coastal", "natural", "industrial", "fantasy", "modern", "post_apocalyptic"]
 ART_PALETTES = ["cinematic", "vivid", "muted", "noir", "neon", "pastel"]
-PRESETS = ["island", "mountainous_island", "coastal", "mountains", "hills", "valley", "canyon", "plateau", "lake", "flat"]
+PRESETS = [
+    "island", "mountainous_island", "coastal", "mountains", "hills", "valley", "canyon", "plateau", "lake", "flat"
+]
 BUILDING_STYLES = ["futuristic", "cyberpunk", "industrial", "modular", "residential", "brutalist"]
 ROAD_NETWORKS = ["grid", "radial", "organic", "minimal", "none"]
 PROP_KINDS = ["streetlight", "vending_machine", "neon_sign", "billboard", "bench",

@@ -76,6 +76,23 @@ def test_placeholders_noreply_and_code_are_allowed(text: str) -> None:
     assert hygiene.scan_text("docs/x.md", text) == []
 
 
+@pytest.mark.parametrize("path", ["setup.ps1", "start.bat", "scripts/tool.CMD"])
+def test_windows_scripts_must_be_ascii(path: str) -> None:
+    script = "Write-Host 'ok'\r\nWrite-Host 'Loading\u2026'\r\n".encode("utf-8")
+    finding = hygiene.check_windows_script(path, script)
+    assert len(finding) == 1 and finding[0].startswith(f"{path}:2: non-ASCII")
+    assert hygiene.check_windows_script(path, b"Write-Host 'Loading...'\r\n") == []
+
+
+def test_other_files_may_use_unicode() -> None:
+    assert hygiene.check_windows_script("README.md", "Loading\u2026".encode("utf-8")) == []
+
+
+def test_the_repository_windows_scripts_are_ascii() -> None:
+    for path in ("setup.ps1", "start.ps1", "start.bat"):
+        assert hygiene.check_windows_script(path, (ROOT / path).read_bytes()) == []
+
+
 def test_pull_request_must_target_main() -> None:
     assert hygiene.check_target("main") == []
     finding = hygiene.check_target("chore/ci-house-rules")

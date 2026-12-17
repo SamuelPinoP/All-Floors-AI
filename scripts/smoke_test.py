@@ -133,9 +133,13 @@ def main() -> int:
         steps.run("Studio opens", studio_page)
 
         def system_info():
+            started = time.perf_counter()
             data = client.get("/api/system").json()
+            elapsed_ms = (time.perf_counter() - started) * 1000
             assert data["app"]["local_only"] is True, "the app no longer says it is local-only"
-            return f"model state: {data['model']['state']}", data
+            # The studio polls this every 7 s; with no model server it must not wait for one (#12).
+            assert elapsed_ms < 500, f"/api/system took {elapsed_ms:.0f} ms with no model server running"
+            return f"model state: {data['model']['state']}, answered in {elapsed_ms:.0f} ms", data
 
         steps.run("System panel", system_info)
 
@@ -217,4 +221,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # A Windows console uses cp1252; printing the server log on a failure must not crash the report.
+    sys.stdout.reconfigure(errors="replace")
     sys.exit(main())

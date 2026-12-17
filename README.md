@@ -36,57 +36,24 @@ The long-term direction is a local media studio for 3D environments, images, vid
 
 ## Run it on your PC
 
-These steps are for the development machine: Windows 11, Git Bash, Python 3.11+, Node.js 20+, an NVIDIA GPU with 8 GB VRAM and about 7 GB of free disk space.
+Needs Windows 11, [Python 3.11+](https://www.python.org/downloads/) and [Node.js 20+](https://nodejs.org). The local AI model also needs an NVIDIA GPU with 8 GB of VRAM; without it, the app runs with its deterministic planner. Nothing needs administrator rights, and everything stays inside the project folder.
 
-### 1. Open the project folder
+### Quick start
 
-Open **Git Bash** in your clone of the repository, for example:
+Open PowerShell in the project folder and run:
 
-```bash
-cd ~/All-Floors-AI
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+powershell -ExecutionPolicy Bypass -File start.ps1
 ```
 
-Use the path where you cloned the repository.
+`setup.ps1` checks Python and Node.js, installs the backend into `.venv`, builds the studio, and asks whether to download the local model (more than 6 GB; you can say no and add it later with `setup.ps1 -Model`). It is safe to run again.
 
-### 2. Install the backend once
+`start.ps1` starts the app on **http://127.0.0.1:8000** and opens it in your browser. Next time, you can double-click **`start.bat`** instead. Keep the window open while you use the studio, and press `Ctrl+C` to stop it.
 
-```bash
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
-```
+The first generation with the model loads it into VRAM, which takes a few seconds.
 
-If `.venv` already exists, skip the first command.
-
-### 3. Install and build the frontend once
-
-```bash
-cd frontend
-npm install
-npm run build
-cd ..
-```
-
-### 4. Set up the local model once
-
-```bash
-bash scripts/setup-local-model.sh
-```
-
-This downloads the pinned `llama.cpp` CUDA 12.4 build and the Qwen3-VL 8B Instruct Q4_K_M weights into `.runtime/`. If `.runtime/models` and `.runtime/llama` already contain files, skip this step.
-
-### 5. Start the app
-
-From the project root:
-
-```bash
-.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-```
-
-Open **http://127.0.0.1:8000** in your browser.
-
-The first generation loads the model (about 5 seconds on the test machine). Keep the terminal open. Press `Ctrl+C` to stop the app.
-
-### 6. Optional: frontend development mode
+### Frontend development mode
 
 Use two terminals.
 
@@ -101,36 +68,11 @@ npm run dev
 
 Open **http://127.0.0.1:5173**. Vite proxies `/api` to port 8000.
 
-### 7. Test it
+### Test it
 
-```bash
-# backend: 111 tests
-cd backend
-../.venv/Scripts/python.exe -m pytest -q
+The checks, and what each proves, are in [CONTRIBUTING.md](CONTRIBUTING.md#checks).
 
-# asset builder parity: Python export vs TypeScript viewport
-cd ..
-.venv/Scripts/python.exe scripts/check_asset_parity.py
-
-# frontend: typecheck and production build
-cd frontend
-npm run build
-```
-
-Generate the three portfolio samples (backend must be running):
-
-```bash
-cd ..
-.venv/Scripts/python.exe scripts/generate_asset_samples.py
-```
-
-Capture the screenshots (backend must be running and the samples must exist):
-
-```bash
-.venv/Scripts/python.exe scripts/capture_m3_screenshots.py
-```
-
-### 8. Try a prompt
+### Try a prompt
 
 1. Click **+** in the project rail.
 2. Type a prompt, for example:
@@ -144,12 +86,12 @@ If the model is missing or fails, the app still runs with the deterministic plan
 
 ### Troubleshooting
 
-- **Port 8000 is busy.** Stop the other process or use `--port 8001` for the backend. If you use another port, change the Vite proxy in `frontend/vite.config.ts`.
-- **Model not found.** Run `bash scripts/setup-local-model.sh`. The files must be in `.runtime/models`.
+- **Port 8000 is busy.** Stop the other program, or start on another port: `powershell -ExecutionPolicy Bypass -File start.ps1 -Port 8001`. For frontend development mode on another port, change the Vite proxy in `frontend/vite.config.ts`.
+- **Model not found.** Run `powershell -ExecutionPolicy Bypass -File setup.ps1 -Model`. The files must be in `.runtime/models`.
 - **Out of VRAM.** Unload the model from the Model tab. Use one generation at a time.
 - **No AI output.** Check the Model tab and `.runtime/logs/llama-server.log`. The app falls back and says why.
 - **Blank viewport.** Select a project with a preview, or click **Rebuild**.
-- **Frontend changes do not show.** Run `npm run build` again, or use `npm run dev` on port 5173.
+- **Frontend changes do not show.** Run `setup.ps1` again to rebuild the studio, or use `npm run dev` on port 5173.
 
 ---
 
@@ -192,10 +134,11 @@ The model never executes code. It emits a validated blueprint; only registered o
 
 ```
 backend/app/          FastAPI app, schemas, store, model manager, engines, orchestrator
-backend/tests/        111 backend tests
+backend/tests/        backend tests (pytest)
 frontend/src/         React studio, Three.js viewport, detailed asset builders, styles
 scripts/              model setup, benchmarks, sample generation, screenshot capture, asset parity check
 docs/                 architecture, milestone reports, model licences, demo script, roadmap
+setup.ps1, start.ps1  one-command setup and start; start.bat starts on double-click
 portfolio/            screenshots, sample projects, benchmarks, release notes, video script
 .runtime/             downloaded llama.cpp and model files (gitignored)
 ```

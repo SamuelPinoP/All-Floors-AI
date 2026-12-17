@@ -116,7 +116,9 @@ def _rng(seed: int, stage: str) -> random.Random:
 
 
 # --------------------------------------------------------------- recipes
-def _building_recipe(bp: EnvironmentBlueprint, obj: dict[str, Any], rng: random.Random, art: dict[str, str]) -> tuple[str, dict[str, Any], dict[str, str]]:
+def _building_recipe(
+    bp: EnvironmentBlueprint, obj: dict[str, Any], rng: random.Random, art: dict[str, str]
+) -> tuple[str, dict[str, Any], dict[str, str]]:
     spec = bp.buildings
     height = float(obj["size"][1])
     width, depth = float(obj["size"][0]), float(obj["size"][2])
@@ -125,7 +127,9 @@ def _building_recipe(bp: EnvironmentBlueprint, obj: dict[str, Any], rng: random.
         archetype = "hall_industrial" if height >= 12 and max(width, depth) >= 14 else "pavilion"
     elif style == "residential":
         # A lone low-rise building is a station or house, not an apartment slab.
-        archetype = "pavilion" if spec.count <= 2 and height < 24 else ("slab_residential" if height >= 7 else "pavilion")
+        archetype = (
+            "pavilion" if spec.count <= 2 and height < 24 else ("slab_residential" if height >= 7 else "pavilion")
+        )
     elif style == "brutalist":
         archetype = "tower_setback" if height >= 34 else "slab_residential"
     elif height < 15 and max(width, depth) < 17:
@@ -179,11 +183,18 @@ def _building_recipe(bp: EnvironmentBlueprint, obj: dict[str, Any], rng: random.
     return archetype, params, materials
 
 
-def _vegetation_recipe(obj: dict[str, Any], rng: random.Random, art: dict[str, str]) -> tuple[str, dict[str, Any], dict[str, str]]:
+def _vegetation_recipe(
+    obj: dict[str, Any], rng: random.Random, art: dict[str, str]
+) -> tuple[str, dict[str, Any], dict[str, str]]:
     species = str(obj.get("species") or "mixed")
     if species == "mixed":
         species = rng.choice(["pine", "broadleaf", "palm"])
-    archetype = {"pine": "pine_tree", "broadleaf": "broadleaf_tree", "palm": "palm_tree", "dead": "dead_tree"}.get(species, "broadleaf_tree")
+    archetype = {
+        "pine": "pine_tree",
+        "broadleaf": "broadleaf_tree",
+        "palm": "palm_tree",
+        "dead": "dead_tree",
+    }.get(species, "broadleaf_tree")
     seed = rng.randrange(100000)
     variant = seed % 3
     green = style_color(str(obj["color"]), "cinematic")
@@ -219,7 +230,9 @@ def _vegetation_recipe(obj: dict[str, Any], rng: random.Random, art: dict[str, s
     return archetype, params, materials
 
 
-def _prop_recipe(obj: dict[str, Any], rng: random.Random, art: dict[str, str]) -> tuple[str, dict[str, Any], dict[str, str]]:
+def _prop_recipe(
+    obj: dict[str, Any], rng: random.Random, art: dict[str, str]
+) -> tuple[str, dict[str, Any], dict[str, str]]:
     kind = str(obj.get("prop_kind") or obj.get("kind"))
     archetype = {
         "streetlight": "streetlight",
@@ -312,7 +325,9 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
             obj["detail"] = f"{obj.get('detail', '')} · steep site, base extended"
         label, group, category = ASSET_ARCHETYPES[archetype]
         size = (float(obj["size"][0]), float(obj["size"][1]), float(obj["size"][2]))
-        triangles = len(build_asset_mesh({"archetype": archetype, "params": params, "materials": materials}, size).triangles)
+        triangles = len(
+            build_asset_mesh({"archetype": archetype, "params": params, "materials": materials}, size).triangles
+        )
         obj["asset"] = {
             "engine": ASSET_ENGINE,
             "archetype": archetype,
@@ -350,7 +365,9 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
     }
 
 
-def _normal(a: tuple[float, float, float], b: tuple[float, float, float], c: tuple[float, float, float]) -> tuple[float, float, float]:
+def _normal(
+    a: tuple[float, float, float], b: tuple[float, float, float], c: tuple[float, float, float]
+) -> tuple[float, float, float]:
     ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
     vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
     nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
@@ -366,7 +383,9 @@ def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
         f"mtllib {mtl_name}",
         f"o {name}",
     ]
-    groups: dict[str, list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float], str]]] = {}
+    groups: dict[
+        str, list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float], str]]
+    ] = {}
     for a, b, c, color, material in mesh.triangles:
         groups.setdefault(material, []).append((a, b, c, color))
     vertex = 0
@@ -379,7 +398,8 @@ def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
             for point in (a, b, c):
                 vertex += 1
                 vertex_lines.append(
-                    f"v {point[0]:.4f} {point[1]:.4f} {point[2]:.4f} {hex_to_rgb(color)[0]:.3f} {hex_to_rgb(color)[1]:.3f} {hex_to_rgb(color)[2]:.3f}"
+                    f"v {point[0]:.4f} {point[1]:.4f} {point[2]:.4f} "
+                    f"{hex_to_rgb(color)[0]:.3f} {hex_to_rgb(color)[1]:.3f} {hex_to_rgb(color)[2]:.3f}"
                 )
             normal = _normal(a, b, c)
             normal_index += 1
@@ -402,7 +422,8 @@ def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
                 "Ns 48.0",
                 "d 1.0",
                 "illum 2",
-                f"Ke {r * 0.5 if material == 'glow' else 0:.4f} {g * 0.5 if material == 'glow' else 0:.4f} {b * 0.5 if material == 'glow' else 0:.4f}",
+                f"Ke {r * 0.5 if material == 'glow' else 0:.4f} {g * 0.5 if material == 'glow' else 0:.4f} "
+                f"{b * 0.5 if material == 'glow' else 0:.4f}",
             ]
         )
     return "\n".join(lines) + "\n", "\n".join(mtl) + "\n"
@@ -439,7 +460,10 @@ def export_object_zip(project: dict[str, Any], object_id: str) -> bytes:
         "vertices": len(mesh.triangles) * 3,
         "groups": sorted(mesh.used),
         "space": "local, Y-up, base at y=0; OBJ uses the same axes",
-        "note": "Exported from the same deterministic asset recipe the viewport uses. The browser builds the real-time mesh; this OBJ is the portable mesh.",
+        "note": (
+            "Exported from the same deterministic asset recipe the viewport uses. "
+            "The browser builds the real-time mesh; this OBJ is the portable mesh."
+        ),
     }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:

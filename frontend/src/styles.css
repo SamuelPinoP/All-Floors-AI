@@ -2058,6 +2058,13 @@ a {
   margin-top: 10px;
 }
 
+.model-hint {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .setup-box {
   margin: 12px 0;
   padding: 11px 12px;
