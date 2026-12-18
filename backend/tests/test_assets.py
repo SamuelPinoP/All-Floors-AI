@@ -306,6 +306,9 @@ EXPECTED_PARAMS = {
     "slab_residential": {"floors", "roof", "wing"},
     "hall_industrial": {"bays", "vents", "chimney"},
     "pavilion": {"chimney"},
+    "parametric_building": {
+        "style", "floors", "window_columns", "window_rows", "wall_material", "roof", "door",
+    },
     "pine_tree": {"layers", "segments"},
     "broadleaf_tree": {"canopy", "branches"},
     "palm_tree": {"fronds", "lean"},
@@ -329,6 +332,44 @@ def test_builders_emit_only_parameters_they_use():
         asset = obj["asset"]
         archetype = asset["archetype"]
         assert set(asset["params"]) == EXPECTED_PARAMS[archetype] | {"seed"}, (obj["id"], archetype)
+
+
+@pytest.mark.parametrize(
+    ("style", "wall_material", "roof", "door"),
+    [
+        ("modern", "concrete", "flat", True),
+        ("classic", "brick", "gable", True),
+        ("industrial", "metal", "shed", True),
+        ("futuristic", "glass", "hip", False),
+        ("modern", "timber", "flat", False),
+    ],
+)
+def test_parametric_buildings_vary_style_and_stay_within_size(style, wall_material, roof, door):
+    size = (14.0, 18.0, 12.0)
+    recipe = {
+        "archetype": "parametric_building",
+        "params": {
+            "style": style,
+            "floors": 5,
+            "window_columns": 4,
+            "window_rows": 3,
+            "wall_material": wall_material,
+            "roof": roof,
+            "door": door,
+            "seed": 7,
+        },
+        "materials": {"body": "#f5f2e9", "trim": "#52677d", "glass": "#17263a", "glow": "#50ddff"},
+    }
+    mesh = build_asset_mesh(recipe, size)
+    assert mesh.triangles
+    assert mesh.used
+    points = [point for a, b, c, _colour, _role in mesh.triangles for point in (a, b, c)]
+    assert min(point[0] for point in points) >= -size[0] / 2 - 0.11
+    assert max(point[0] for point in points) <= size[0] / 2 + 0.11
+    assert min(point[1] for point in points) >= 0
+    assert max(point[1] for point in points) <= size[1]
+    assert min(point[2] for point in points) >= -size[2] / 2 - 0.11
+    assert max(point[2] for point in points) <= size[2] / 2 + 0.11
 
 
 def test_near_white_accent_lightens_building_walls():

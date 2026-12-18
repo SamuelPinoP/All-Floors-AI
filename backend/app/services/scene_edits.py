@@ -32,6 +32,11 @@ UnitInput = Annotated[float | str, BeforeValidator(_unit_input)]
 Vec3 = tuple[UnitInput, UnitInput, UnitInput]
 FootprintInput = UnitInput | tuple[UnitInput, UnitInput]
 Angle = Annotated[float, Field(ge=-math.tau, le=math.tau, allow_inf_nan=False)]
+EditableBuildingStyle = Literal["modern", "classic", "industrial", "futuristic"]
+WallMaterial = Literal["concrete", "brick", "glass", "metal", "timber"]
+RoofType = Literal["flat", "gable", "hip", "shed"]
+WindowCount = Annotated[int, Field(strict=True, ge=1, le=16)]
+WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "prop",
@@ -77,6 +82,12 @@ class AddObject(EditModel):
     size: Vec3 | None = None
     height: UnitInput | None = None
     footprint: FootprintInput | None = None
+    floors: int | None = Field(default=None, ge=1, le=80)
+    style: EditableBuildingStyle | None = None
+    wall_material: WallMaterial | None = None
+    window_grid: WindowGrid | None = None
+    roof: RoofType | None = None
+    door: bool | None = None
     color: str = "#d8d6d1"
     rotation_y: Angle = 0
     species: Literal["pine", "broadleaf", "palm", "dead"] | None = None
@@ -97,10 +108,17 @@ class AddObject(EditModel):
     def _species_only_for_tree(self) -> "AddObject":
         if self.species is not None and self.kind != "tree":
             raise ValueError("species is only valid when kind is tree.")
+        building_fields = (
+            self.floors, self.style, self.wall_material, self.window_grid, self.roof, self.door,
+        )
+        if self.kind != "building" and any(value is not None for value in building_fields):
+            raise ValueError("building parameters are only valid when kind is building.")
         if self.size is not None and (self.height is not None or self.footprint is not None):
             raise ValueError("Use size or height with footprint, not both formats.")
-        if self.size is None and (self.height is None or self.footprint is None):
-            raise ValueError("add_object needs size, or both height and footprint.")
+        if self.size is None and (
+            (self.height is None and self.floors is None) or self.footprint is None
+        ):
+            raise ValueError("add_object needs size, or height/floors with a footprint.")
         return self
 
 
@@ -112,6 +130,12 @@ class UpdateObject(EditModel):
     size: Vec3 | None = None
     height: UnitInput | None = None
     footprint: FootprintInput | None = None
+    floors: int | None = Field(default=None, ge=1, le=80)
+    style: EditableBuildingStyle | None = None
+    wall_material: WallMaterial | None = None
+    window_grid: WindowGrid | None = None
+    roof: RoofType | None = None
+    door: bool | None = None
     rotation_y: Angle | None = None
     color: str | None = None
 
@@ -139,7 +163,8 @@ class UpdateObject(EditModel):
             value is None
             for value in (
                 self.label, self.position, self.size, self.height, self.footprint,
-                self.rotation_y, self.color,
+                self.floors, self.style, self.wall_material, self.window_grid, self.roof,
+                self.door, self.rotation_y, self.color,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -284,11 +309,17 @@ def normalize_edit_units(batch: SceneEditBatch, story_height_m: float) -> SceneE
                     command["size"], "size", 0, 260, story_height_m, minimum_exclusive=True
                 )
             else:
-                height = _convert_length(command["height"], "height", story_height_m)
+                height = (
+                    _convert_length(command["height"], "height", story_height_m)
+                    if command.get("height") is not None
+                    else command["floors"] * story_height_m
+                )
                 if height <= 0 or height > 260:
                     raise SceneEditError("height must be greater than zero and at most 260 metres.")
                 width, depth = _convert_footprint(command["footprint"], "footprint", story_height_m)
                 command["size"] = [width, height, depth]
+                if command.get("floors") is None:
+                    command["floors"] = max(1, min(80, int(round(height / story_height_m))))
             command["height"] = None
             command["footprint"] = None
         elif command_type == "update_object":
@@ -304,6 +335,8 @@ def normalize_edit_units(batch: SceneEditBatch, story_height_m: float) -> SceneE
                 command["height"] = _convert_length(command["height"], "height", story_height_m)
                 if command["height"] <= 0 or command["height"] > 260:
                     raise SceneEditError("height must be greater than zero and at most 260 metres.")
+            elif command.get("floors") is not None:
+                command["height"] = command["floors"] * story_height_m
             if command.get("footprint") is not None:
                 command["footprint"] = _convert_footprint(
                     command["footprint"], "footprint", story_height_m
@@ -419,6 +452,15 @@ def _new_object(blueprint: EnvironmentBlueprint, command: AddObject) -> dict[str
         obj["species"] = command.species or (
             blueprint.vegetation.species if blueprint.vegetation.species != "mixed" else "pine"
         )
+    elif kind == "building":
+        obj["_building_request"] = {
+            "style": command.style,
+            "floors": command.floors,
+            "wall_material": command.wall_material,
+            "window_grid": command.window_grid,
+            "roof": command.roof,
+            "door": command.door,
+        }
     decorate_assets(blueprint, [obj])
     _set_object_color(obj, command.color)
     return obj
@@ -466,6 +508,11 @@ def _apply_update(
 ) -> None:
     obj = objects[_object_index(objects, object_id)]
     _ensure_assets(blueprint, [obj])
+    custom_keys = ("floors", "style", "wall_material", "window_grid", "roof", "door")
+    custom_change = any(key in changes for key in custom_keys)
+    if custom_change and obj.get("kind") != "building":
+        raise SceneEditError("Building parameters can only be applied to a building.")
+    previous_size = tuple(obj["size"])
     position = tuple(changes.get("position", obj["position"]))
     size = list(changes.get("size", obj["size"]))
     if "height" in changes:
@@ -478,10 +525,38 @@ def _apply_update(
     for key in ("label", "position", "rotation_y"):
         if key in changes:
             obj[key] = list(changes[key]) if key == "position" else changes[key]
-    if any(key in changes for key in ("size", "height", "footprint")):
+    size_change = any(key in changes for key in ("size", "height", "footprint"))
+    existing_parametric = obj.get("asset", {}).get("archetype") == "parametric_building"
+    regenerate_parametric = obj.get("kind") == "building" and (
+        custom_change or (existing_parametric and (size_change or "color" in changes))
+    )
+    if size_change:
         obj["size"] = list(size)
+    if regenerate_parametric:
+        previous_params = obj.get("asset", {}).get("params") or {}
+        previous_grid = (previous_params.get("window_columns"), previous_params.get("window_rows"))
+        request = {
+            "style": previous_params.get("style", "modern"),
+            "floors": previous_params.get("floors"),
+            "wall_material": previous_params.get("wall_material", "concrete"),
+            "window_grid": previous_grid if all(isinstance(value, int) for value in previous_grid) else None,
+            "roof": previous_params.get("roof"),
+            "door": previous_params.get("door", True),
+            "seed": previous_params.get("seed"),
+        }
+        for key in custom_keys:
+            if key in changes:
+                request[key] = changes[key]
+        if size_change and "floors" not in changes and previous_size[1] > 0:
+            old_floors = int(request.get("floors") or max(1, round(previous_size[1] / 3.0)))
+            request["floors"] = max(1, min(80, int(round(old_floors * size[1] / previous_size[1]))))
+        if "color" in changes:
+            obj["color"] = color
+        obj["_building_request"] = request
         decorate_assets(blueprint, [obj])
-    if "color" in changes or any(key in changes for key in ("size", "height", "footprint")):
+    elif size_change:
+        decorate_assets(blueprint, [obj])
+    if not regenerate_parametric and ("color" in changes or size_change):
         _set_object_color(obj, color)
 
 

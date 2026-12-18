@@ -1,11 +1,11 @@
 # All Floors AI Architecture
 
-**Version:** 0.3.0 (Milestones 0–3 merged; no release published yet, #7)
-**Last updated:** 2026-12-15
+**Version:** 0.3.0 (Milestones 0–3 merged; no release published yet, #7; Milestone 4 is in progress)
+**Last updated:** 2026-12-17
 
 ## 1. Context and constraints
 
-All Floors AI turns natural-language requests into editable 3D game environments. The first four milestones establish the application shell, the local AI prompt interpreter, the project's own procedural terrain engine, and a detailed procedural asset engine. Building by chatting comes next; the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) holds the plan after that.
+All Floors AI turns natural-language requests into editable 3D game environments. The first three milestones establish the application shell, the local AI prompt interpreter and the project's own procedural terrain and asset engines. Milestone 4 adds typed scene edits and parametric buildings; the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) tracks the remaining work.
 
 The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP and per-object OBJ/MTL exports. It does not generate images or video.
 
@@ -24,10 +24,10 @@ The product vision defines five subsystems. Their current state:
 
 | Subsystem | Current implementation | Future |
 |---|---|---|
-| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history | Multi-turn memory, reference images, incremental edits (M4, M9) |
+| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, typed scene edit API | Natural-language command selection and multi-turn memory (M4); reference images (M9) |
 | **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
-| **C. 3D asset engine** | M3 engine: 19 parametric archetypes, art-directed materials, per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
-| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; object IDs | Scene edits and selective regeneration (M4), collision (M8); road splines as first-class data are planned |
+| **C. 3D asset engine** | M3 engine: 19 base archetypes plus the M4 parametric building recipe; art-directed materials; per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
+| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; stable object IDs; typed add, update, move and delete commands | Natural-language command selection and selective regeneration (M4), collision (M8); road splines as first-class data are planned |
 | **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export and a Godot project (M8); PBR materials and Unreal/Unity adapters are planned |
 
 ## 3. Runtime diagram
@@ -160,10 +160,10 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 
 ### Asset engine (M3)
 
-- **Catalog:** 19 archetypes in 12 category labels. Buildings: tiered tower, curtain-wall tower, balcony residence, industrial hall, pitched pavilion. Vegetation: pine, broadleaf, palm, dead tree. Props: streetlight, vehicle, neon sign, billboard, bench, planter, crate, vending machine, dumpster, antenna.
+- **Catalog:** the M3 base contains 19 archetypes in 12 category labels. Issue #23 adds a parametric building recipe with modern, classic, industrial and futuristic styles, adjustable floors and footprint, wall color and material, window grid, roof and door. Vegetation: pine, broadleaf, palm, dead tree. Props: streetlight, vehicle, neon sign, billboard, bench, planter, crate, vending machine, dumpster, antenna.
 - **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the browser and the Python exporter use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
 - **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
-- **Builders:** `frontend/src/viewport/assets.ts` builds the real-time geometry; `backend/app/engines/asset_mesh.py` mirrors it step for step for OBJ export. Both cover all 19 archetypes. `scripts/check_asset_parity.py` compares both builders in CI on 38 direct cases and every saved sample object (583 objects, 1,166 meshes) using triangle counts, 1 mm-quantised positions and sRGB vertex colours.
+- **Builders:** `frontend/src/viewport/assets.ts` builds the real-time geometry; `backend/app/engines/asset_mesh.py` mirrors it step for step for OBJ export. Both cover the 19 M3 archetypes and the parametric building. `scripts/check_asset_parity.py` compares both builders in CI on 43 direct cases and every saved sample object (588 objects, 1,176 meshes) using triangle counts, bounds, 1 mm-quantised positions and sRGB vertex colours.
 - **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
 - **Export:** `GET /api/projects/{id}/objects/{object_id}/asset` returns `asset.obj`, `asset.mtl` (one material per used surface group) and `metadata.json`. The handler runs the export in a worker thread.
 - **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.
@@ -241,7 +241,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 
 - `App.tsx`: project state, SSE consumption, model actions, rebuild, error toast.
 - `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colours, water, rivers, lake discs, roads, merged detailed assets, light points, rain, selection, camera and stats. For low-rise coastal towns the reset view frames the densest building cluster from the water side; focusing a low-rise building looks at its front (+Z local axis) from a near-street angle.
-- `viewport/assets.ts`: detailed builders for all 19 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
+- `viewport/assets.ts`: detailed builders for all 20 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
 - `Inspector.tsx`: Blueprint, Terrain, Plan, Model, Checks and History panels, plus art direction, asset statistics and the per-object download link.
 - Terrain panel: biome canvas, mask thumbnails with percentages, erosion, slope/curvature and hydrology statistics, and the Export ZIP link.
 - `PerfPanel.tsx`: FPS, triangles, draw calls, build time, VRAM.
@@ -287,7 +287,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs (#21) and deterministic unit conversion (#22), followed by a parametric building generator, the local model choosing commands, a chat panel and undo/redo. The blueprint contract stays; edits change only the objects they name.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs (#21), deterministic unit conversion (#22), and parametric building recipes (#23). Remaining work includes local model command selection, a chat panel, undo and redo, and measured evaluation. The blueprint contract stays; edits change only the objects they name.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.

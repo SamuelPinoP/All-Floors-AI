@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.engines.blockout import MAX_OBJECTS
+from app.engines.assets import ASSET_ARCHETYPES
 from app.schemas import EnvironmentBlueprint
 
 # name -> (title, subsystem, milestone, implemented)
@@ -90,7 +91,7 @@ def _params(op: str, bp: EnvironmentBlueprint) -> str:
     if op == "assets.detailed_mesh":
         total = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
         return (
-            f"{min(total, MAX_OBJECTS)} objects · 19 archetypes · "
+            f"{min(total, MAX_OBJECTS)} objects · {len(ASSET_ARCHETYPES)} archetypes · "
             f"{bp.buildings.style} buildings · {bp.vegetation.species} vegetation · "
             f"{bp.art_direction.palette} palette"
         )
