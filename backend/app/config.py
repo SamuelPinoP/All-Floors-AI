@@ -7,6 +7,7 @@ installed anywhere. Nothing here requires administrator rights.
 from __future__ import annotations
 
 import os
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +34,7 @@ class Settings:
     auto_start_model: bool
     allow_heuristic_fallback: bool
     log_path: Path
+    story_height_m: float = 3.0
     # Host names the API answers to (any port). Tests add their client's host here.
     allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
@@ -62,6 +64,12 @@ class Settings:
 
 def default_settings(root: Path = ROOT) -> Settings:
     data_dir = _path("P2W_DATA_DIR", root / "backend" / "data")
+    try:
+        story_height_m = float(os.environ.get("P2W_STORY_HEIGHT_M", "3.0"))
+    except ValueError as exc:
+        raise ValueError("P2W_STORY_HEIGHT_M must be a finite value greater than zero metres.") from exc
+    if not math.isfinite(story_height_m) or story_height_m <= 0:
+        raise ValueError("P2W_STORY_HEIGHT_M must be a finite value greater than zero metres.")
     return Settings(
         data_dir=data_dir,
         frontend_dist=_path("P2W_FRONTEND_DIST", root / "frontend" / "dist"),
@@ -80,4 +88,5 @@ def default_settings(root: Path = ROOT) -> Settings:
         auto_start_model=os.environ.get("P2W_AUTO_START_MODEL", "1") == "1",
         allow_heuristic_fallback=os.environ.get("P2W_ALLOW_HEURISTIC", "1") == "1",
         log_path=root / ".runtime" / "logs" / "llama-server.log",
+        story_height_m=story_height_m,
     )

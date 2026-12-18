@@ -30,7 +30,8 @@ Return exactly one JSON object with this shape (all lengths in metres):
     "style": "futuristic|cyberpunk|industrial|modular|residential|brutalist",
     "min_height_m": 4-200,
     "max_height_m": 4-260,
-    "footprint_m": 6-60,
+    "footprint_m": 6-60 (width),
+    "footprint_depth_m": optional 6-60 (depth; omit for a square footprint),
     "district": "core|waterfront|spread"
   },
   "roads": {

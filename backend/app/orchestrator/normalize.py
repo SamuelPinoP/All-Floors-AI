@@ -2,7 +2,7 @@
 
 Language models drift on enum spelling, nested shapes and numeric strings. We
 repair those with recorded notes instead of silently accepting bad values or
-crashing. Out-of-range numbers are clamped by the schema.
+crashing. Out-of-range lengths are left for schema validation to trigger a model repair.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from app.orchestrator import signals
+from app.units import DEFAULT_STORY_HEIGHT_M, UnitParseError, parse_footprint, parse_length
 
 THEMES = ["cyberpunk", "coastal", "natural", "industrial", "fantasy", "modern", "post_apocalyptic"]
 ART_PALETTES = ["cinematic", "vivid", "muted", "noir", "neon", "pastel"]
@@ -105,6 +106,23 @@ def _number(value: Any, default: float) -> float:
     return default
 
 
+def _length(
+    value: Any,
+    default: float,
+    field: str,
+    repairs: list[str],
+    story_height_m: float,
+) -> float:
+    if value is None:
+        return default
+    try:
+        parsed = parse_length(value, story_height_m=story_height_m)
+    except UnitParseError:
+        repairs.append(f"{field}: could not read {value!r} as a length, used {default:g} m")
+        return default
+    return parsed
+
+
 def _pick(
     value: Any,
     allowed: list[str],
@@ -182,7 +200,12 @@ def _default_buildings(theme: str, text: str) -> int:
     return 0
 
 
-def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str]]:
+def normalize_blueprint(
+    raw: Any,
+    prompt: str,
+    *,
+    story_height_m: float = DEFAULT_STORY_HEIGHT_M,
+) -> tuple[dict[str, Any], list[str]]:
     repairs: list[str] = []
     if not isinstance(raw, dict):
         return {}, ["model output was not a JSON object"]
@@ -203,16 +226,27 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
     )
 
     default_size = signals.parse_size_m(prompt) or 800.0
-    size = _number(
-        terrain_raw.get("size_m") or terrain_raw.get("size") or terrain_raw.get("width_m"),
-        default_size,
+    raw_size = next(
+        (terrain_raw[key] for key in ("size_m", "size", "width_m") if terrain_raw.get(key) is not None),
+        None,
+    )
+    size = _length(
+        raw_size,
+        default_size, "terrain.size_m", repairs, story_height_m,
     )
     default_relief = {
         "mountainous_island": 240, "mountains": 300, "canyon": 190, "valley": 150,
         "plateau": 170,
         "island": 110, "coastal": 70, "lake": 80, "hills": 90, "flat": 20,
     }.get(preset, 100)
-    relief = _number(terrain_raw.get("relief_m") or terrain_raw.get("relief"), default_relief)
+    raw_relief = next(
+        (terrain_raw[key] for key in ("relief_m", "relief") if terrain_raw.get(key) is not None),
+        None,
+    )
+    relief = _length(
+        raw_relief,
+        default_relief, "terrain.relief_m", repairs, story_height_m,
+    )
     coverage = _number(terrain_raw.get("water_coverage"), 0.55 if preset in
                        ("island", "mountainous_island", "coastal", "lake") else 0.2)
     roughness = _number(terrain_raw.get("roughness"), 0.55)
@@ -233,9 +267,36 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
         "buildings.style",
         repairs,
     )
-    min_height = _number(building_raw.get("min_height_m"), 18)
-    max_height = _number(building_raw.get("max_height_m") or building_raw.get("height_m"), 90)
-    footprint = _number(building_raw.get("footprint_m"), 18)
+    min_height = _length(
+        building_raw.get("min_height_m"), 18, "buildings.min_height_m", repairs,
+        story_height_m,
+    )
+    raw_max_height = building_raw.get("max_height_m")
+    if raw_max_height is None:
+        raw_max_height = building_raw.get("height_m", building_raw.get("height"))
+    if raw_max_height is None and building_raw.get("floors") is not None:
+        raw_max_height = f"{building_raw['floors']} floors"
+    max_height = _length(
+        raw_max_height, 90, "buildings.max_height_m", repairs, story_height_m,
+    )
+    if building_raw.get("min_height_m") is None and max_height < min_height:
+        min_height = max_height
+        repairs.append("buildings.min_height_m: lowered to match the requested maximum height")
+    raw_footprint = building_raw.get("footprint_m")
+    if raw_footprint is None:
+        raw_footprint = building_raw.get("footprint", 18)
+    try:
+        footprint, footprint_depth = parse_footprint(
+            raw_footprint, story_height_m=story_height_m
+        )
+    except UnitParseError:
+        repairs.append(f"buildings.footprint_m: could not read {raw_footprint!r}, used 18 m")
+        footprint, footprint_depth = 18.0, 18.0
+    if building_raw.get("footprint_depth_m") is not None:
+        footprint_depth = _length(
+            building_raw["footprint_depth_m"], footprint_depth,
+            "buildings.footprint_depth_m", repairs, story_height_m,
+        )
     district = _pick(
         building_raw.get("district"),
         DISTRICTS,
@@ -268,7 +329,9 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
     main_roads = 0 if network == "none" else int(_number(
         road_raw.get("main_roads") or road_raw.get("count"), 4
     ))
-    width = _number(road_raw.get("width_m"), 12)
+    width = _length(
+        road_raw.get("width_m"), 12, "roads.width_m", repairs, story_height_m
+    )
 
     props_raw = raw.get("props")
     if props_raw is None:
@@ -427,6 +490,7 @@ def normalize_blueprint(raw: Any, prompt: str) -> tuple[dict[str, Any], list[str
             "min_height_m": min_height,
             "max_height_m": max_height,
             "footprint_m": footprint,
+            "footprint_depth_m": footprint_depth if footprint_depth != footprint else None,
             "district": district,
         },
         "roads": {

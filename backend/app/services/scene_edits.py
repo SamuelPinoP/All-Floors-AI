@@ -9,20 +9,28 @@ import uuid
 from collections import Counter
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from app.engines.assets import decorate_assets
 from app.engines.blockout import MAX_OBJECTS
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
+from app.units import UnitParseError, parse_footprint, parse_length
 
 MAX_COMMANDS_PER_BATCH = 50
 MAX_PERSISTED_OBJECT_EDITS = 500
 MAX_SELECTED_OBJECTS = 100
 
-Axis = Annotated[float, Field(ge=-2000, le=2000, allow_inf_nan=False)]
-Vec3 = tuple[Axis, Axis, Axis]
-SizeAxis = Annotated[float, Field(gt=0, le=260, allow_inf_nan=False)]
-Size3 = tuple[SizeAxis, SizeAxis, SizeAxis]
+def _unit_input(value: Any) -> Any:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError("lengths must be numbers or unit phrases")
+    if isinstance(value, str) and len(value) > 120:
+        raise ValueError("unit phrases must be 120 characters or fewer")
+    return value
+
+
+UnitInput = Annotated[float | str, BeforeValidator(_unit_input)]
+Vec3 = tuple[UnitInput, UnitInput, UnitInput]
+FootprintInput = UnitInput | tuple[UnitInput, UnitInput]
 Angle = Annotated[float, Field(ge=-math.tau, le=math.tau, allow_inf_nan=False)]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
@@ -60,19 +68,15 @@ class ObjectArea(EditModel):
     minimum: Vec3
     maximum: Vec3
 
-    @model_validator(mode="after")
-    def _ordered_bounds(self) -> "ObjectArea":
-        if any(low > high for low, high in zip(self.minimum, self.maximum, strict=True)):
-            raise ValueError("area minimum must be less than or equal to its maximum on every axis.")
-        return self
-
 
 class AddObject(EditModel):
     type: Literal["add_object"]
     kind: EditableKind
     label: str = Field(min_length=1, max_length=80)
     position: Vec3
-    size: Size3
+    size: Vec3 | None = None
+    height: UnitInput | None = None
+    footprint: FootprintInput | None = None
     color: str = "#d8d6d1"
     rotation_y: Angle = 0
     species: Literal["pine", "broadleaf", "palm", "dead"] | None = None
@@ -93,6 +97,10 @@ class AddObject(EditModel):
     def _species_only_for_tree(self) -> "AddObject":
         if self.species is not None and self.kind != "tree":
             raise ValueError("species is only valid when kind is tree.")
+        if self.size is not None and (self.height is not None or self.footprint is not None):
+            raise ValueError("Use size or height with footprint, not both formats.")
+        if self.size is None and (self.height is None or self.footprint is None):
+            raise ValueError("add_object needs size, or both height and footprint.")
         return self
 
 
@@ -101,7 +109,9 @@ class UpdateObject(EditModel):
     object_id: str = Field(min_length=1, max_length=80)
     label: str | None = Field(default=None, max_length=80)
     position: Vec3 | None = None
-    size: Size3 | None = None
+    size: Vec3 | None = None
+    height: UnitInput | None = None
+    footprint: FootprintInput | None = None
     rotation_y: Angle | None = None
     color: str | None = None
 
@@ -127,9 +137,14 @@ class UpdateObject(EditModel):
     def _has_a_change(self) -> "UpdateObject":
         if all(
             value is None
-            for value in (self.label, self.position, self.size, self.rotation_y, self.color)
+            for value in (
+                self.label, self.position, self.size, self.height, self.footprint,
+                self.rotation_y, self.color,
+            )
         ):
             raise ValueError("update_object needs at least one field to change.")
+        if self.size is not None and (self.height is not None or self.footprint is not None):
+            raise ValueError("Use size or height/footprint, not both formats.")
         return self
 
 
@@ -192,8 +207,8 @@ class SetLighting(EditModel):
 class SetTerrain(EditModel):
     type: Literal["set_terrain"]
     preset: TerrainPreset | None = None
-    size_m: float | None = Field(default=None, ge=100, le=2000, allow_inf_nan=False)
-    relief_m: float | None = Field(default=None, ge=4, le=450, allow_inf_nan=False)
+    size_m: UnitInput | None = None
+    relief_m: UnitInput | None = None
     water_coverage: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     roughness: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
 
@@ -219,6 +234,104 @@ class SceneEditBatch(EditModel):
 
 class SceneEditError(ValueError):
     """A validly shaped edit command cannot be applied to this scene."""
+
+
+def _convert_length(value: Any, field: str, story_height_m: float) -> float:
+    try:
+        return parse_length(value, story_height_m=story_height_m)
+    except UnitParseError as exc:
+        raise SceneEditError(f"{field}: {exc}") from exc
+
+
+def _convert_vector(
+    value: Any,
+    field: str,
+    minimum: float,
+    maximum: float,
+    story_height_m: float,
+    *,
+    minimum_exclusive: bool = False,
+) -> list[float]:
+    if not isinstance(value, (tuple, list)) or len(value) != 3:
+        raise SceneEditError(f"{field} needs three dimensions.")
+    result = [_convert_length(item, field, story_height_m) for item in value]
+    if any((item <= minimum if minimum_exclusive else item < minimum) or item > maximum for item in result):
+        raise SceneEditError(f"{field} dimensions must be between {minimum:g} and {maximum:g} metres.")
+    return result
+
+
+def _convert_footprint(value: Any, field: str, story_height_m: float) -> list[float]:
+    try:
+        width, depth = parse_footprint(value, story_height_m=story_height_m)
+    except UnitParseError as exc:
+        raise SceneEditError(f"{field}: {exc}") from exc
+    if any(item <= 0 or item > 260 for item in (width, depth)):
+        raise SceneEditError(f"{field} dimensions must be greater than zero and at most 260 metres.")
+    return [width, depth]
+
+
+def normalize_edit_units(batch: SceneEditBatch, story_height_m: float) -> SceneEditBatch:
+    """Convert every edit measurement to metres and enforce metric scene limits."""
+    payload = batch.model_dump(mode="python")
+    for command in payload["commands"]:
+        command_type = command["type"]
+        if command_type == "add_object":
+            command["position"] = _convert_vector(
+                command["position"], "position", -2000, 2000, story_height_m
+            )
+            if command.get("size") is not None:
+                command["size"] = _convert_vector(
+                    command["size"], "size", 0, 260, story_height_m, minimum_exclusive=True
+                )
+            else:
+                height = _convert_length(command["height"], "height", story_height_m)
+                if height <= 0 or height > 260:
+                    raise SceneEditError("height must be greater than zero and at most 260 metres.")
+                width, depth = _convert_footprint(command["footprint"], "footprint", story_height_m)
+                command["size"] = [width, height, depth]
+            command["height"] = None
+            command["footprint"] = None
+        elif command_type == "update_object":
+            if command.get("position") is not None:
+                command["position"] = _convert_vector(
+                    command["position"], "position", -2000, 2000, story_height_m
+                )
+            if command.get("size") is not None:
+                command["size"] = _convert_vector(
+                    command["size"], "size", 0, 260, story_height_m, minimum_exclusive=True
+                )
+            if command.get("height") is not None:
+                command["height"] = _convert_length(command["height"], "height", story_height_m)
+                if command["height"] <= 0 or command["height"] > 260:
+                    raise SceneEditError("height must be greater than zero and at most 260 metres.")
+            if command.get("footprint") is not None:
+                command["footprint"] = _convert_footprint(
+                    command["footprint"], "footprint", story_height_m
+                )
+        elif command_type == "move_object":
+            command["position"] = _convert_vector(
+                command["position"], "position", -2000, 2000, story_height_m
+            )
+        elif command_type == "delete_objects" and command.get("area") is not None:
+            area = command["area"]
+            area["minimum"] = _convert_vector(
+                area["minimum"], "area.minimum", -2000, 2000, story_height_m
+            )
+            area["maximum"] = _convert_vector(
+                area["maximum"], "area.maximum", -2000, 2000, story_height_m
+            )
+            if any(low > high for low, high in zip(area["minimum"], area["maximum"], strict=True)):
+                raise SceneEditError("delete area minimum must be less than or equal to its maximum on every axis.")
+        elif command_type == "set_terrain":
+            for field, minimum, maximum in (("size_m", 100, 2000), ("relief_m", 4, 450)):
+                if command.get(field) is not None:
+                    parsed = _convert_length(command[field], field, story_height_m)
+                    if parsed < minimum or parsed > maximum:
+                        raise SceneEditError(
+                            f"{field} must be between {minimum:g} and {maximum:g} metres."
+                        )
+                    command[field] = parsed
+    return SceneEditBatch.model_validate(payload)
 
 
 def apply_blueprint_settings(
@@ -354,15 +467,21 @@ def _apply_update(
     obj = objects[_object_index(objects, object_id)]
     _ensure_assets(blueprint, [obj])
     position = tuple(changes.get("position", obj["position"]))
-    size = tuple(changes.get("size", obj["size"]))
+    size = list(changes.get("size", obj["size"]))
+    if "height" in changes:
+        size[1] = changes["height"]
+    if "footprint" in changes:
+        size[0], size[2] = changes["footprint"]
+    size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
-    for key in ("label", "position", "size", "rotation_y"):
+    for key in ("label", "position", "rotation_y"):
         if key in changes:
-            obj[key] = list(changes[key]) if key in ("position", "size") else changes[key]
-    if "size" in changes:
+            obj[key] = list(changes[key]) if key == "position" else changes[key]
+    if any(key in changes for key in ("size", "height", "footprint")):
+        obj["size"] = list(size)
         decorate_assets(blueprint, [obj])
-    if "color" in changes or "size" in changes:
+    if "color" in changes or any(key in changes for key in ("size", "height", "footprint")):
         _set_object_color(obj, color)
 
 

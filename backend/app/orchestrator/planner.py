@@ -64,10 +64,15 @@ def _params(op: str, bp: EnvironmentBlueprint) -> str:
     if op == "assets.buildings":
         if bp.buildings.count == 0:
             return "no buildings requested"
+        footprint = (
+            f"{bp.buildings.footprint_m:.0f} × {bp.buildings.footprint_depth_m:.0f} m footprints"
+            if bp.buildings.footprint_depth_m is not None
+            else f"{bp.buildings.footprint_m:.0f} m footprints"
+        )
         return (
             f"{bp.buildings.count} × {bp.buildings.style} · "
             f"{bp.buildings.min_height_m:.0f}–{bp.buildings.max_height_m:.0f} m · "
-            f"{bp.buildings.footprint_m:.0f} m footprints · {bp.buildings.district}"
+            f"{footprint} · {bp.buildings.district}"
         )
     if op == "props.scatter":
         if not bp.props:

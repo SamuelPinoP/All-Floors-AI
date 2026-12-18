@@ -103,6 +103,7 @@ Every setting has a default; override it with an environment variable.
 | `P2W_LLAMA_PORT` | `8080` | The port llama-server listens on, on 127.0.0.1 |
 | `P2W_LLAMA_CTX` | `8192` | The model's context window in tokens |
 | `P2W_LLM_TIMEOUT` | `240` | Seconds allowed for one model reply |
+| `P2W_STORY_HEIGHT_M` | `3.0` | Metres per story or floor when converting human size phrases |
 | `P2W_AUTO_START_MODEL` | `1` | `0` stops the app from loading the model on its own |
 | `P2W_ALLOW_HEURISTIC` | `1` | `0` turns off the deterministic fallback, so a missing model is an error |
 
