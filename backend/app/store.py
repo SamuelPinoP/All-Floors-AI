@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS projects (
     engine TEXT,
     history TEXT,
     scene_edits TEXT,
+    chat_messages TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -75,6 +76,8 @@ class Store:
                 con.execute("ALTER TABLE projects ADD COLUMN history TEXT")
             if "scene_edits" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN scene_edits TEXT")
+            if "chat_messages" not in columns:
+                con.execute("ALTER TABLE projects ADD COLUMN chat_messages TEXT")
 
     def count(self) -> int:
         with self._connect() as con:
@@ -92,6 +95,7 @@ class Store:
             "engine": _loads(row["engine"]),
             "history": _loads(row["history"]) or [],
             "scene_edits": _loads(row["scene_edits"]) or [],
+            "chat_messages": _loads(row["chat_messages"]) or [],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -192,6 +196,17 @@ class Store:
                 "UPDATE projects SET name=?, updated_at=? WHERE id=?",
                 (name.strip()[:60] or "Untitled Environment", _now(), project_id),
             )
+        return self.get(project_id)
+
+    def append_chat(self, project_id: str, turn: dict[str, Any]) -> dict[str, Any] | None:
+        with self._connect() as con:
+            row = con.execute("SELECT chat_messages FROM projects WHERE id=?", (project_id,)).fetchone()
+            if row is None:
+                return None
+            messages = _loads(row["chat_messages"]) or []
+            messages.append({"id": uuid.uuid4().hex, "at": _now(), **turn})
+            con.execute("UPDATE projects SET chat_messages=?, updated_at=? WHERE id=?",
+                        (json.dumps(messages), _now(), project_id))
         return self.get(project_id)
 
     def delete(self, project_id: str) -> bool:

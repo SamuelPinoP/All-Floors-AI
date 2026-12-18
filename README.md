@@ -52,7 +52,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 
 | Real today | Planned |
 |---|---|
-| One prompt generates terrain and detailed procedural assets; you can inspect, select and export the scene. Typed scene edits work through the API, which can interpret a single message with the local model or a labelled deterministic fallback. | [Milestone 4: build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) is in progress; the chat panel, multi-turn UI, undo and redo, and measured evaluation remain. |
+| One prompt generates terrain and detailed procedural assets. The Chat panel saves conversations per project and applies local model edits or a labelled deterministic fallback. | [Milestone 4: build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) is in progress; undo, redo and measured evaluation remain. |
 | A local model is optional; the labelled deterministic fallback keeps the studio usable without one. | Later milestones cover one-click installation, characters, play mode and image-guided worlds; their status is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6). |
 
 ## What works today
@@ -72,7 +72,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 - **Inspector:** Blueprint, Terrain, Plan, Model, Checks and History tabs. The Blueprint tab shows art direction, the asset engine and per-object export.
 - **Live evidence:** measured stage timings, output tokens, tokens/second, model load time, VRAM, RAM, CPU, draw calls and triangles.
 - **Model manager:** loads and unloads its own `llama-server`, frees VRAM on unload, and reuses an external server without killing it.
-- **Generation history:** every prompt and result is recorded per project (a record, not multi-turn editing yet).
+- **History and chat:** generation history and scene conversations are saved per project. Chat replies include object links that select and focus the changed object.
 - **Bundled sample:** a curated Neon Harbor project, explicitly labelled as a sample and not AI-generated.
 
 The long-term direction is a local media studio for 3D environments, images, video and other media. Images and video are **not generated in this build**; they are roadmap work. The current output is a 3D terrain, detailed procedural assets, project JSON, terrain ZIP and per-object OBJ.
@@ -247,14 +247,14 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - The meshes are **stylized and low-poly**, not photoreal. There are no textures, normal maps or PBR materials yet. PBR materials are planned, without a milestone yet.
 - The asset catalog has **20 archetypes**, not a full asset library. Parametric buildings support modern, classic, industrial and futuristic styles; unusual forms can still fall back to a nearby type.
 - Per-object export is **OBJ + MTL**, not GLB. GLB export and a Godot project are part of Milestone 8, play mode.
-- Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms; typed edits update the saved scene and rebuild its preview. One-message local command interpretation is available through the API; the chat panel and multi-turn UI remain in Milestone 4.
+- Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms; chat edits update the saved scene and rebuild its preview.
 - No LOD, collision or animation yet. Animation comes with characters (Milestone 6) and collision with play mode (Milestone 8); LODs are planned.
 - The terrain is a 129×129 heightfield by default. It has no streaming or collision mesh.
 - The local model can return JSON that fails validation. The app retries once with the validation messages; unparseable JSON or runtime errors fall back immediately with a visible reason.
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
 - No image input yet. The vision projector is installed for Milestone 9, images to 3D, but image workflows are not enabled.
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
-- The chat panel and natural-language multi-turn scene editing are not available yet. One-message command interpretation is available through the API; undo and redo and measured command evaluation remain in Milestone 4.
+- Undo, redo and measured command evaluation remain in Milestone 4.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
 - No installer yet. The app runs from the repository; the one-click install is Milestone 5.
 - The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).

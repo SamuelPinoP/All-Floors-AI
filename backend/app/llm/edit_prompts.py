@@ -205,6 +205,13 @@ def compact_scene_summary(
     lighting = blueprint.get("lighting") or {}
     return {
         "project": str(project.get("name") or "Untitled Environment")[:60],
+        "recent_conversation": [
+            {"message": str(turn.get("message") or "")[:300],
+             "reply": str(turn.get("reply") or "")[:300],
+             "object_ids": [change["object_id"] for change in (turn.get("changes") or [])
+                            if change.get("object_id")]}
+            for turn in (project.get("chat_messages") or [])[-4:]
+        ],
         "object_counts": counts,
         "objects": rows,
         "objects_truncated": len(source_objects) > len(rows),

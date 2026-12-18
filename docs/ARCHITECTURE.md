@@ -24,7 +24,7 @@ The product vision defines five subsystems. Their current state:
 
 | Subsystem | Current implementation | Future |
 |---|---|---|
-| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, schema-constrained chat edit endpoint and deterministic fallback | Multi-turn memory (M4); reference images (M9) |
+| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, saved scene chat and deterministic fallback | Reference images (M9) |
 | **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
 | **C. 3D asset engine** | M3 engine: 19 base archetypes plus the M4 parametric building recipe; art-directed materials; per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
 | **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; stable object IDs; typed add, update, move and delete commands | Selective regeneration (M4), collision (M8); road splines as first-class data are planned |
@@ -287,12 +287,12 @@ The viewport clears when a project has no preview, so an empty project never sho
 | Lake as a disc and sea as a plane | Keeps the preview readable; full water simulation is not required for M2 |
 | SQLite instead of a server database | Local-first, zero installation, inspectable |
 | SSE instead of WebSockets | One-way progress, simpler recovery, works through the Vite proxy |
-| History as a record, not a chat | M1 needs traceability; editing by chatting is M4 |
+| Separate generation history and scene chat | Generation history records builds; scene chat records edits and their changed objects |
 
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs (#21), deterministic unit conversion (#22), parametric building recipes (#23), and a schema-constrained one-message local edit endpoint (#24). Remaining work includes the chat panel, undo and redo, and measured evaluation. The blueprint contract stays; edits change only the objects they name.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The panel streams progress and links replies to changed objects. Undo, redo and measured evaluation remain planned. The blueprint contract stays and edits change the objects they name.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.

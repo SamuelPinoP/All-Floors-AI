@@ -261,6 +261,23 @@ export interface HistoryEntry {
   objects: number;
 }
 
+export interface ChatChange {
+  type: string;
+  object_id?: string;
+  object_ids?: string[];
+  label?: string;
+}
+
+export interface ChatTurn {
+  id: string;
+  at: string;
+  message: string;
+  reply: string;
+  changes: ChatChange[];
+  engine?: EngineInfo;
+  error?: boolean;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -271,9 +288,15 @@ export interface Project {
   validation: ValidationReport | null;
   engine: EngineInfo | null;
   history: HistoryEntry[];
+  chat_messages?: ChatTurn[];
   created_at: string;
   updated_at: string;
 }
+
+export type ChatStreamEvent =
+  | { event: "stage"; message: string }
+  | { event: "result"; project: Project; changes: ChatChange[]; reply: string; engine: EngineInfo }
+  | { event: "error"; message: string; project?: Project | null };
 
 export interface ProjectSummary {
   id: string;
