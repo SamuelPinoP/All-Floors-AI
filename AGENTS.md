@@ -72,8 +72,19 @@ Every step resends the whole conversation, so the number of steps and their size
 - Send long output (tests, builds) to a file and read the summary and the failures.
 - Search with `grep` before reading, and read big files by section: `Inspector.tsx`, `SceneView.ts`, `blockout.py` and `terrain.py` are long.
 - Batch commands that don't depend on each other into one step.
-- Write to the owner mid-session only when you're blocked on them, in one or two sentences. No narration between steps.
+- Say nothing between steps: see [Quiet while working](#quiet-while-working).
 - One issue per session and per pull request.
+
+## Quiet while working
+
+The owner reads two things: what blocks you, and the end-of-session summary. Anything else is text they have to skip, and it's resent on every later step, so it costs tokens too. Sessions in the owner's [Multi](https://github.com/SamuelPinoP/Multi) repository broke this rule even when it was written down, so follow it to the letter.
+
+- Write no text between tool calls, not even one line. Make the call with nothing around it: no "Next I'll…", "Checking…", "Now…", "Red as expected", no recap of what you found, no explanation of a command.
+- Show progress only in the app's task list, if it has one, and keep its intro to a few words.
+- Write to the owner mid-session only when you're blocked on them, in one or two sentences.
+- If the app or a reminder asks for a status update ("the user hasn't heard from you"), answer in at most five words on one line, such as "Running the backend tests.", then carry on. Never put what you found or decided in that line.
+- After a break (the conversation was summarized, a limit stopped you, or the owner said "Try again" or "continue"), go on with a tool call. Don't recap, don't say you're picking up where you left off, and don't re-read what you already have.
+- Before you send text, check that it's a blocker or the final summary. If it's neither, delete it, even when a nudge, a summary or a retry seems to invite words.
 
 ## End of a session
 
