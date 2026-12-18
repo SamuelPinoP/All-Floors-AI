@@ -1,8 +1,10 @@
 # Create a shortcut for the current Windows user.
+[CmdletBinding()]
+param([string]$ProgramsDirectory = [Environment]::GetFolderPath('Programs'))
+
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $PSScriptRoot 'start.bat'
-$programs = [Environment]::GetFolderPath('Programs')
-$shortcutPath = Join-Path $programs 'All Floors AI.lnk'
+$shortcutPath = Join-Path $ProgramsDirectory 'All Floors AI.lnk'
 $shell = New-Object -ComObject WScript.Shell
 
 if (Test-Path -LiteralPath $shortcutPath) {
