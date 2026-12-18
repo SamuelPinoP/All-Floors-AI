@@ -11,6 +11,8 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 </p>
 <p align="center"><em>This short demo uses the deterministic planner and is labelled NOT AI in the studio.</em></p>
 
+[Watch the 77-second local-AI Milestone 3 demo in the v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
+
 ## Try it in two commands
 
 Needs Windows 11, Python 3.11+ and Node.js 20+. In PowerShell, from the repository folder:
@@ -149,7 +151,7 @@ GenerationService   SQLite project store
    ├── Registered task planner (11 operations, 10 executable)
    └── Deterministic engines
        ├── terrain v2: noise, erosion, hydrology, masks, normals
-       ├── assets v1: 19 archetypes, recipes, OBJ + MTL export
+       ├── assets v1: procedural archetypes, recipes, OBJ + MTL export
        ├── roads, placement, lighting
        └── terrain export: heightmap, normal map, masks, OBJ, metadata
 ```
@@ -175,7 +177,7 @@ portfolio/            screenshots, sample projects, benchmarks, release notes, v
 
 ```bash
 cd backend
-../.venv/Scripts/python.exe -m pytest -q      # 111 passed
+../.venv/Scripts/python.exe -m pytest -q      # 304 passed on CI
 
 cd ..
 .venv/Scripts/python.exe -m ruff check backend
@@ -187,11 +189,11 @@ cd frontend
 npm run build                                  # production build passes
 ```
 
-The production build is **757.93 kB JS (204.53 kB gzip)** and **36.28 kB CSS (7.86 kB gzip)**. Vite reports a chunk-size warning only.
+The production build passes in CI. Vite reports a chunk-size warning.
 
 The asset parity check rebuilds the saved samples and direct recipes with both builders and reports **588 objects, 1,176 meshes, 20 archetypes; Python export and browser builders match**. The smoke test starts the real app with the local model off, generates a scene and downloads both the terrain export and one per-object OBJ + MTL ZIP.
 
-The UI was exercised in a real browser against the real local model. Screenshots in `portfolio/screenshots/` are captures of the running application, not mockups. A video was **not** recorded; the shot-by-shot script is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+The UI was exercised in a real browser against the real local model. Screenshots in `portfolio/screenshots/` are captures of the running application, not mockups. Watch the [77-second Milestone 3 demo](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.3.0/m3-demo.webm); the [shot list and measured run](docs/DEMO_SCRIPT.md) are documented.
 
 ### Measured performance — M3 assets
 
@@ -255,7 +257,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - The chat panel and natural-language multi-turn scene editing are not available yet. One-message command interpretation is available through the API; undo and redo and measured command evaluation remain in Milestone 4.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
 - No installer yet. The app runs from the repository; the one-click install is Milestone 5.
-- No demonstration video was recorded. The script is ready.
+- The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
 ---
 
@@ -269,7 +271,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan
 | M1 — Local AI prompt interpreter | — | Merged |
 | M2 — Custom procedural terrain | — | Merged |
 | M2.5 — Professional foundation | [#1](https://github.com/SamuelPinoP/All-Floors-AI/issues/1) | In progress |
-| M3 — Procedural assets and polish | [#8](https://github.com/SamuelPinoP/All-Floors-AI/issues/8) | In progress: the assets merged in [#39](https://github.com/SamuelPinoP/All-Floors-AI/pull/39); polish and the release are open |
+| M3 — Procedural assets and polish | [#8](https://github.com/SamuelPinoP/All-Floors-AI/issues/8) | Released as [v0.3.0](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0) |
 | M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | In progress |
 | M5 — One-click install | [#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29) | Planned |
 | M6 — Characters and animation | [#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30) | Planned |

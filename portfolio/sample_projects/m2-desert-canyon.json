@@ -111,7 +111,7 @@
           "t01"
         ],
         "params": "no roads requested",
-        "milestone": "M0 preview \u00b7 M5 engine",
+        "milestone": "M0 preview \u00b7 planned engine",
         "implemented": true,
         "duration_ms": 0,
         "detail": "Road splines clipped to land."
@@ -219,11 +219,11 @@
         "depends_on": [
           "t10"
         ],
-        "params": "waiting for the M7 material pipeline",
-        "milestone": "M7",
+        "params": "waiting for planned PBR materials",
+        "milestone": "planned",
         "implemented": false,
         "duration_ms": null,
-        "detail": "Reserved interface; PBR materials arrive in Milestone 7. Target: M7."
+        "detail": "Reserved interface; PBR materials are planned without a milestone."
       }
     ],
     "summary": {
@@ -19233,7 +19233,7 @@
         "id": "scope",
         "label": "Generation scope",
         "status": "warn",
-        "detail": "This build produces an M2 procedural terrain plus blockout massing and placements. Detailed meshes (M3) and PBR materials (M7) are planned, not implemented."
+        "detail": "This build produces an M2 procedural terrain plus blockout massing and placements. Detailed meshes (M3) and PBR materials are planned, not implemented."
       },
       {
         "id": "terrain_output",

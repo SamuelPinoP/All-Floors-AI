@@ -1,6 +1,6 @@
-# All Floors AI Portfolio — Milestones 0–3 merged, not released yet
+# All Floors AI Portfolio — Milestone 3 released as v0.3.0
 
-This folder contains the recruiter-facing evidence for the first four milestones. Milestones 0–3 are merged into `main` and run from the repository; no GitHub release is published yet (#7). Everything here was produced from the running application on the development machine. No mockups, no fabricated AI output and no invented performance numbers.
+This folder contains the recruiter-facing evidence for Milestones 0–3. All Floors AI v0.3.0 is published. The screenshots and screen recording were captured from the running application with the local model; the README GIF remains explicitly labelled as the deterministic fallback. No mockups or invented performance numbers.
 
 ## Milestone 3 screenshots
 
@@ -32,7 +32,7 @@ Screenshots are 2000×1125 captures (1600×900 CSS pixels at 1.25× device pixel
 
 All three used the real Qwen3-VL 8B Instruct Q4_K_M model and passed validation on the first attempt. The request wall time was 22.5 s for Neon Vertigo (which loaded the model), then 9.2 s for Glacier Research Valley and 14.0 s for Whitewashed Harbor with the model loaded; inference alone was 7.02–11.77 s, the asset stage 19–53 ms and the preview build 1.52–1.65 s. These are single-machine measurements. Warnings remain visible in the saved Checks data: the road-access warning on the roadless alpine scene, 78 of 80 props placed in Neon Vertigo, and 68 of 70 props plus 2 steep building sites in Whitewashed Harbor.
 
-Each project has three exported assets. The ZIPs contain `asset.obj`, `asset.mtl` and `metadata.json` for one object. Every `usemtl` group has a matching `newmtl` and the body colour matches the recipe. The asset engine supports 19 archetypes across 12 category labels; the three samples exercise 15, and builder tests cover all 19. The Python export builders mirror the TypeScript viewport builders step for step; `scripts/check_asset_parity.py` compares 583 objects / 1,166 meshes in CI. The plan runs 10 of 11 operations; only `materials.pbr` remains reserved for M7.
+Each project has three exported assets. The ZIPs contain `asset.obj`, `asset.mtl` and `metadata.json` for one object. Every `usemtl` group has a matching `newmtl` and the body colour matches the recipe. The original M3 engine introduced 19 archetypes; the current builder also includes the parametric building recipe from M4, for 20 archetypes across 12 category labels. The three saved M3 samples exercise 15 of the original types. The Python export builders mirror the TypeScript viewport builders step for step; the current CI parity check compares 588 objects / 1,176 meshes across 20 archetypes. The plan runs 10 of 11 operations; `materials.pbr` remains reserved and is planned.
 
 ## Milestone 2 screenshots
 
@@ -108,7 +108,7 @@ These are single runs, not a statistical benchmark. They include terrain, erosio
 
 ## Videos
 
-No video has been recorded. `videos/README.md` explains the status and links to the shot-by-shot script in `../docs/DEMO_SCRIPT.md`. Do not present a video as existing until it is recorded.
+The 77-second local-AI screen recording is in [`videos/m3-demo.webm`](videos/m3-demo.webm); [videos/README.md](videos/README.md) describes the capture and its measured run.
 
 ## Reproduce
 
