@@ -69,6 +69,7 @@ class BuildingSpec(StrictModel):
     min_height_m: float = Field(default=18, ge=4, le=200)
     max_height_m: float = Field(default=90, ge=4, le=260)
     footprint_m: float = Field(default=18, ge=6, le=60)
+    footprint_depth_m: float | None = Field(default=None, ge=6, le=60)
     district: District = "core"
 
     @model_validator(mode="after")

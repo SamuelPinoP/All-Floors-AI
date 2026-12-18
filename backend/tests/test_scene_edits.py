@@ -11,6 +11,8 @@ from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     MAX_SELECTED_OBJECTS,
     SceneEditBatch,
+    SceneEditError,
+    normalize_edit_units,
 )
 
 
@@ -55,6 +57,55 @@ def test_add_object_creates_a_detailed_asset(client):
         {"type": "add_object", "object_id": created["id"], "label": "White studio"}
     ]
     assert edited["preview"]["stats"]["object_count"] == project["preview"]["stats"]["object_count"] + 1
+
+
+def test_edit_commands_convert_unit_phrases_and_rectangular_footprints(client):
+    project = _sample(client)
+    added = _edit(
+        client,
+        project["id"],
+        {
+            "type": "add_object",
+            "kind": "building",
+            "label": "Ten foot tower",
+            "position": [0, 0, 0],
+            "size": [8, "10 feet tall", 8],
+        },
+        {
+            "type": "add_object",
+            "kind": "building",
+            "label": "Rectangular tower",
+            "position": [50, 0, 50],
+            "height": "3 stories",
+            "footprint": "20 by 30 ft",
+        },
+    )
+    assert added.status_code == 200
+    objects = added.json()["project"]["preview"]["objects"]
+    ten_foot = next(obj for obj in objects if obj["label"] == "Ten foot tower")
+    rectangular = next(obj for obj in objects if obj["label"] == "Rectangular tower")
+    assert ten_foot["size"] == [8, 3.048, 8]
+    assert rectangular["size"] == [6.096, 9, 9.144]
+
+    updated = _edit(
+        client,
+        project["id"],
+        {
+            "type": "update_object",
+            "object_id": rectangular["id"],
+            "height": "2 floors",
+            "footprint": "10 m by 12 m",
+        },
+        {"type": "set_terrain", "size_m": "0.5 km", "relief_m": "30 m"},
+    )
+    assert updated.status_code == 200
+    changed = next(
+        obj for obj in updated.json()["project"]["preview"]["objects"]
+        if obj["id"] == rectangular["id"]
+    )
+    assert changed["size"] == [10, 6, 12]
+    assert updated.json()["project"]["blueprint"]["terrain"]["size_m"] == 500
+    assert updated.json()["project"]["blueprint"]["terrain"]["relief_m"] == 30
 
 
 def test_update_and_move_object_commands_change_the_saved_object(client):
@@ -211,6 +262,15 @@ def test_command_schema_limits_return_422_without_saving(client):
             }
         ],
         [{"type": "set_terrain", "size_m": 50}],
+        [
+            {
+                "type": "add_object",
+                "kind": "building",
+                "label": "Unknown units",
+                "position": [0, 0, 0],
+                "size": [8, "10 yards", 8],
+            }
+        ],
     ]
     before = client.get(f"/api/projects/{project['id']}").json()
 
@@ -355,5 +415,25 @@ def test_saved_object_edit_limit_returns_422_without_saving(client):
     ],
 )
 def test_command_fields_reject_values_outside_their_limits(command):
-    with pytest.raises(ValidationError):
-        SceneEditBatch.model_validate({"commands": [command]})
+    with pytest.raises((SceneEditError, ValidationError)):
+        batch = SceneEditBatch.model_validate({"commands": [command]})
+        normalize_edit_units(batch, story_height_m=3.0)
+
+
+def test_edit_unit_normalization_uses_the_configured_story_height():
+    batch = SceneEditBatch.model_validate(
+        {
+            "commands": [
+                {
+                    "type": "add_object",
+                    "kind": "building",
+                    "label": "Story scale",
+                    "position": [0, 0, 0],
+                    "height": "3 stories",
+                    "footprint": "20 by 30 ft",
+                }
+            ]
+        }
+    )
+    normalized = normalize_edit_units(batch, story_height_m=2.5)
+    assert normalized.commands[0].size == pytest.approx((6.096, 7.5, 9.144))

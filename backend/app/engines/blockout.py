@@ -261,7 +261,7 @@ def _buildings(
             slope_limit = 0.48
             gap = 5.0
         w = spec.footprint_m * rng.uniform(0.75, 1.35)
-        d = spec.footprint_m * rng.uniform(0.72, 1.3)
+        d = (spec.footprint_depth_m or spec.footprint_m) * rng.uniform(0.72, 1.3)
         corners = [(x - w / 2, z - d / 2), (x + w / 2, z - d / 2),
                    (x - w / 2, z + d / 2), (x + w / 2, z + d / 2)]
         if not all(hf.is_land(cx, cz, water_margin) for cx, cz in corners):

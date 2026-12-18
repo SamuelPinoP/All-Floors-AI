@@ -32,6 +32,7 @@ from app.services.scene_edits import (
     apply_blueprint_settings,
     apply_object_commands,
     apply_scene_edit_log,
+    normalize_edit_units,
 )
 from app.store import Store
 
@@ -74,8 +75,12 @@ def _validation_messages(exc: ValidationError) -> list[str]:
     return messages
 
 
-def _validate(raw: Any, prompt: str) -> tuple[EnvironmentBlueprint, list[str]]:
-    normalized, repairs = normalize_blueprint(raw, prompt)
+def _validate(
+    raw: Any, prompt: str, story_height_m: float = 3.0
+) -> tuple[EnvironmentBlueprint, list[str]]:
+    normalized, repairs = normalize_blueprint(
+        raw, prompt, story_height_m=story_height_m
+    )
     if not normalized:
         raise ValueError("; ".join(repairs) or "empty blueprint")
     blueprint = EnvironmentBlueprint.model_validate(normalized)
@@ -392,7 +397,9 @@ class GenerationService:
             if raw_model is not None:
                 await stage("validate", "running", "Validating the blueprint against the schema…")
                 try:
-                    blueprint, repairs = _validate(raw_model, prompt)
+                    blueprint, repairs = _validate(
+                        raw_model, prompt, self.settings.story_height_m
+                    )
                 except (ValueError, ValidationError) as first_error:
                     problems = (
                         _validation_messages(first_error)
@@ -410,7 +417,9 @@ class GenerationService:
                         )
                         if raw_retry is None:
                             raise ValueError(retry_reason or "model retry failed")
-                        blueprint, repairs = _validate(raw_retry, prompt)
+                        blueprint, repairs = _validate(
+                            raw_retry, prompt, self.settings.story_height_m
+                        )
                         retry_engine.attempts = 2
                         engine = retry_engine
                         await stage(
@@ -551,6 +560,9 @@ class GenerationService:
             project = self.store.get(project_id)
             if project is None:
                 raise ProjectNotFound("Project not found.")
+            batch = await asyncio.to_thread(
+                normalize_edit_units, batch, self.settings.story_height_m
+            )
             blueprint_payload = project.get("blueprint")
             if not blueprint_payload:
                 raise SceneEditError("Generate an environment before applying scene edits.")

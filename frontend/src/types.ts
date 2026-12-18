@@ -25,6 +25,7 @@ export interface Blueprint {
     min_height_m: number;
     max_height_m: number;
     footprint_m: number;
+    footprint_depth_m?: number | null;
     district: string;
   };
   roads: { network: string; width_m: number; main_roads: number; sidewalks: boolean };

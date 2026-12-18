@@ -113,7 +113,7 @@ The UI never invents progress. Stage timings come from the backend.
 - `theme`: cyberpunk, coastal, natural, industrial, fantasy, modern, post_apocalyptic.
 - `terrain`: preset, size 100–2000 m, relief 4–450 m, water coverage 0–1, roughness 0–1, seed.
 - Terrain presets: mountains, hills, valley, canyon, plateau, island, mountainous island, coastal, lake and flat.
-- `buildings`: count 0–60, style, height range, footprint, district.
+- `buildings`: count 0–60, style, height range, footprint width and optional depth, district. A two-number footprint keeps its width and depth through placement.
 - `roads`: network, width, main roads, sidewalks.
 - `props`: up to 10 entries from a fixed prop enum, count 0–120 each.
 - `vegetation`: species, count 0–400.
@@ -210,7 +210,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
 | POST | `/api/projects/{id}/edits` | Apply a validated batch of scene edit commands |
 
-An edit request is `{ "commands": [...] }`; the discriminated command types are `add_object`, `update_object`, `move_object`, `delete_objects`, `set_lighting` and `set_terrain`. A successful response contains the updated `project` and a `changes` list. The whole batch is validated against a candidate preview and saved once; a failed command returns HTTP 422 without saving any part of it. Batches contain at most 50 commands, selectors affect at most 100 objects, a scene contains at most 320 objects, and a project retains at most 500 object edit operations. Terrain and lighting values live in the blueprint; object operations are replayed over a rebuilt preview.
+An edit request is `{ "commands": [...] }`; the discriminated command types are `add_object`, `update_object`, `move_object`, `delete_objects`, `set_lighting` and `set_terrain`. Length fields accept metres as numbers or phrases with feet, metres, centimetres, or stories/floors; stories use `P2W_STORY_HEIGHT_M` (3.0 m by default). An added object can supply a three-value `size`, or a `height` and `footprint`; updates can provide a full `size` or change only `height` and/or `footprint`. A footprint can be a scalar or a two-number phrase such as `20 by 30 ft`. Values are converted to metres before validation. A successful response contains the updated `project` and a `changes` list. The whole batch is validated against a candidate preview and saved once; a failed command returns HTTP 422 without saving any part of it. Batches contain at most 50 commands, selectors affect at most 100 objects, a scene contains at most 320 objects, and a project retains at most 500 object edit operations. Terrain and lighting values live in the blueprint; object operations are replayed over a rebuilt preview.
 
 Errors use clear HTTP codes: 400 for invalid prompts or missing terrain output, 404 for missing projects, 422 for invalid edit commands, 503 for model unavailability, 500 for unexpected runtime failures. The SSE stream sends an `error` event instead of a stack trace.
 
@@ -287,7 +287,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), next):** typed edit commands over stable object IDs, real units, a parametric building generator, the local model choosing commands, a chat panel and undo/redo. The blueprint contract stays; edits change only the objects they name.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs (#21) and deterministic unit conversion (#22), followed by a parametric building generator, the local model choosing commands, a chat panel and undo/redo. The blueprint contract stays; edits change only the objects they name.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.
