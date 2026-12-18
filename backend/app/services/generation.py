@@ -21,6 +21,18 @@ from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
+from app.services.scene_edits import (
+    MAX_PERSISTED_OBJECT_EDITS,
+    AddObject,
+    DeleteObjects,
+    MoveObject,
+    SceneEditBatch,
+    SceneEditError,
+    UpdateObject,
+    apply_blueprint_settings,
+    apply_object_commands,
+    apply_scene_edit_log,
+)
 from app.store import Store
 
 log = logging.getLogger("prompt2world.generation")
@@ -497,32 +509,96 @@ class GenerationService:
                 preview=preview,
                 validation=report.model_dump(),
                 engine=engine.model_dump(),
+                scene_edits=[],
             )
             await stage("save", "done", "Project saved locally in SQLite.", duration_ms=0)
 
             return project
 
     async def rebuild(self, project_id: str) -> dict[str, Any]:
-        project = self.store.get(project_id)
-        if project is None:
-            raise ProjectNotFound("Project not found.")
-        blueprint_payload = project.get("blueprint")
-        if not blueprint_payload:
-            raise GenerationError("This project has no blueprint yet. Generate an environment first.")
-        blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
-        plan = build_plan(blueprint)
-        preview = await asyncio.to_thread(build_preview, blueprint)
-        plan = execute_plan(plan, preview)
-        report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
-        report = add_placement_checks(report, blueprint, preview)
-        return self.store.save_generation(
-            project_id,
-            name=blueprint.name,
-            prompt=project.get("prompt", ""),
-            blueprint=blueprint.model_dump(),
-            plan=plan,
-            preview=preview,
-            validation=report.model_dump(),
-            engine=project.get("engine") or {},
-            record_history=False,
-        )
+        async with self.lock:
+            project = self.store.get(project_id)
+            if project is None:
+                raise ProjectNotFound("Project not found.")
+            blueprint_payload = project.get("blueprint")
+            if not blueprint_payload:
+                raise GenerationError("This project has no blueprint yet. Generate an environment first.")
+            blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
+            plan = build_plan(blueprint)
+            preview = await asyncio.to_thread(build_preview, blueprint)
+            preview = await asyncio.to_thread(
+                apply_scene_edit_log, blueprint, preview, project.get("scene_edits") or []
+            )
+            plan = execute_plan(plan, preview)
+            report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
+            report = add_placement_checks(report, blueprint, preview)
+            return self.store.save_generation(
+                project_id,
+                name=blueprint.name,
+                prompt=project.get("prompt", ""),
+                blueprint=blueprint.model_dump(),
+                plan=plan,
+                preview=preview,
+                validation=report.model_dump(),
+                engine=project.get("engine") or {},
+                record_history=False,
+                scene_edits=project.get("scene_edits") or [],
+            )
+
+    async def apply_edits(self, project_id: str, batch: SceneEditBatch) -> dict[str, Any]:
+        """Validate a command batch against one saved project and save it atomically."""
+        async with self.lock:
+            project = self.store.get(project_id)
+            if project is None:
+                raise ProjectNotFound("Project not found.")
+            blueprint_payload = project.get("blueprint")
+            if not blueprint_payload:
+                raise SceneEditError("Generate an environment before applying scene edits.")
+            try:
+                blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
+            except Exception as exc:  # Saved project data must not turn an edit into a 500.
+                raise SceneEditError("This project has an invalid saved blueprint. Rebuild it before editing.") from exc
+
+            scene_edits = project.get("scene_edits") or []
+            blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
+            if setting_changes:
+                preview = await asyncio.to_thread(build_preview, blueprint)
+                preview = await asyncio.to_thread(
+                    apply_scene_edit_log, blueprint, preview, scene_edits
+                )
+            else:
+                preview = project.get("preview")
+                if not preview:
+                    raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
+
+            object_commands = [
+                command
+                for command in batch.commands
+                if isinstance(command, (AddObject, UpdateObject, MoveObject, DeleteObjects))
+            ]
+            preview, new_edits, object_changes = await asyncio.to_thread(
+                apply_object_commands, blueprint, preview, object_commands
+            )
+            if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
+                raise SceneEditError(
+                    f"This project can save at most {MAX_PERSISTED_OBJECT_EDITS} object edit operations."
+                )
+
+            plan = execute_plan(build_plan(blueprint), preview)
+            report = validate_blueprint(
+                blueprint, (project.get("validation") or {}).get("repairs", [])
+            )
+            report = add_placement_checks(report, blueprint, preview)
+            saved = self.store.save_generation(
+                project_id,
+                name=blueprint.name,
+                prompt=project.get("prompt", ""),
+                blueprint=blueprint.model_dump(),
+                plan=plan,
+                preview=preview,
+                validation=report.model_dump(),
+                engine=project.get("engine") or {},
+                record_history=False,
+                scene_edits=scene_edits + new_edits,
+            )
+            return {"project": saved, "changes": setting_changes + object_changes}

@@ -60,6 +60,7 @@ def test_every_store_operation_closes_its_connection(tmp_path: Path, opened: lis
     assert store.count() == 1
     assert [item["name"] for item in store.list_projects()] == ["Lake valley"]
     assert store.get(project["id"])["history"][0]["objects"] == 3
+    assert store.get(project["id"])["scene_edits"] == []
     assert store.delete(project["id"]) is True
     assert store.delete(project["id"]) is False
 
@@ -86,3 +87,30 @@ def test_a_failed_save_keeps_the_old_data_and_still_closes_the_connection(
     assert saved["name"] == "Lake valley"
     assert len(saved["history"]) == 1
     assert all(_is_closed(con) for con in opened)
+
+
+def test_init_adds_scene_edit_storage_to_an_existing_database(tmp_path: Path):
+    db_path = tmp_path / "older-projects.db"
+    con = sqlite3.connect(db_path)
+    try:
+        con.execute(
+            """CREATE TABLE projects (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, prompt TEXT NOT NULL DEFAULT '',
+                blueprint TEXT, plan TEXT, preview TEXT, validation TEXT, engine TEXT,
+                history TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )"""
+        )
+        con.commit()
+    finally:
+        con.close()
+
+    store = Store(db_path)
+    store.init()
+    project = store.create("Existing project")
+    assert project["scene_edits"] == []
+    con = sqlite3.connect(db_path)
+    try:
+        columns = {row[1] for row in con.execute("PRAGMA table_info(projects)")}
+    finally:
+        con.close()
+    assert "scene_edits" in columns

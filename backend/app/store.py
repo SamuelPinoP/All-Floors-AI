@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS projects (
     validation TEXT,
     engine TEXT,
     history TEXT,
+    scene_edits TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -72,6 +73,8 @@ class Store:
             columns = {row[1] for row in con.execute("PRAGMA table_info(projects)")}
             if "history" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN history TEXT")
+            if "scene_edits" not in columns:
+                con.execute("ALTER TABLE projects ADD COLUMN scene_edits TEXT")
 
     def count(self) -> int:
         with self._connect() as con:
@@ -88,6 +91,7 @@ class Store:
             "validation": _loads(row["validation"]),
             "engine": _loads(row["engine"]),
             "history": _loads(row["history"]) or [],
+            "scene_edits": _loads(row["scene_edits"]) or [],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -142,10 +146,13 @@ class Store:
         validation: dict[str, Any],
         engine: dict[str, Any],
         record_history: bool = True,
+        scene_edits: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         with self._connect() as con:
-            row = con.execute("SELECT history FROM projects WHERE id=?", (project_id,)).fetchone()
+            row = con.execute("SELECT history, scene_edits FROM projects WHERE id=?", (project_id,)).fetchone()
             history = (_loads(row["history"]) if row else None) or []
+            saved_edits = scene_edits if scene_edits is not None else (_loads(row["scene_edits"]) if row else None)
+            saved_edits = saved_edits or []
             if record_history:
                 history.append(
                     {
@@ -160,7 +167,7 @@ class Store:
                 history = history[-20:]
             con.execute(
                 """UPDATE projects SET name=?, prompt=?, blueprint=?, plan=?, preview=?,
-                   validation=?, engine=?, history=?, updated_at=? WHERE id=?""",
+                   validation=?, engine=?, history=?, scene_edits=?, updated_at=? WHERE id=?""",
                 (
                     name,
                     prompt,
@@ -170,6 +177,7 @@ class Store:
                     json.dumps(validation),
                     json.dumps(engine),
                     json.dumps(history),
+                    json.dumps(saved_edits),
                     _now(),
                     project_id,
                 ),
