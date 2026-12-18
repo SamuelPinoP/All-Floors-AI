@@ -2,6 +2,8 @@
 
 The [Milestone 4 chat evaluation](benchmarks/m4-chat.md) records the local
 model's results on 50 independent scene edits.
+The [street demo](videos/m4-demo.webm), [screenshot](screenshots/32-m4-market-street.png)
+and [release notes](release_notes/M4.md) show five local-AI chat edits.
 
 ## Milestone 3 release v0.3.0
 

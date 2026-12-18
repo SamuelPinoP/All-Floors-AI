@@ -1,6 +1,7 @@
 # Roadmap
 
-**Current:** Milestones 0–3 are merged into `main`; v0.3.0 is published. Milestone 4, build by chatting, is in progress. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan from here.
+**Current:** Milestone 4's v0.4.0 release contains the chat editor and evaluation.
+The epic's evaluation threshold awaits the owner's decision. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan from here.
 
 Each milestone must produce a working vertical slice with tests, documentation, screenshots, a sample and a demo script. No milestone is "done" because files exist.
 

@@ -1,4 +1,11 @@
-# Milestone 3 video
+# Milestone 4 video
+
+[`m4-demo.webm`](m4-demo.webm) is a 70.36-second, 1600×900 recording of the
+studio building Market Street through five local-AI chat edits. The initial
+road and terrain are curated. The recording uses the running app and has no
+composited UI. The [shot list](../release_notes/M4.md) describes the sequence.
+
+## Milestone 3 video
 
 [`m3-demo.webm`](m3-demo.webm) is a 77.52-second, 1600×900 browser recording captured on 2026-12-18 from the real All Floors AI app. It is also attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
