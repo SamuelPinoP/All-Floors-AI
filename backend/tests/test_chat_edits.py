@@ -120,6 +120,22 @@ def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):
     assert "Add a modern building 10 feet tall" in manager.messages[0][1]["content"]
 
 
+def test_empty_model_proposal_gets_one_repair_for_an_explicit_edit(client, tmp_path):
+    project = _sample(client)
+    manager = _prepare_model(client, tmp_path, [
+        '{"commands":[]}',
+        '{"commands":[{"type":"set_lighting","time_of_day":"dusk"}]}',
+    ])
+    response = client.post(f"/api/projects/{project['id']}/chat/edits",
+                           json={"message": "Set the time of day to dusk."})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["project"]["blueprint"]["lighting"]["time_of_day"] == "dusk"
+    assert result["engine"]["kind"] == "llm"
+    assert result["engine"]["attempts"] == 2
+    assert "empty" in manager.messages[1][1]["content"].lower()
+
+
 def test_invalid_model_commands_get_one_repair_before_any_scene_change(client, tmp_path):
     project = _sample(client)
     building = next(

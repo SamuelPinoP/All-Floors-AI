@@ -759,8 +759,10 @@ class GenerationService:
                                 _extract_json(previous_output)
                             )
                             if not proposal.commands:
-                                model_error = "The local model requested clarification instead of a scene edit."
-                                break
+                                raise ValueError(
+                                    "The proposal was empty. Return a command for a clear supported edit, "
+                                    "or leave it empty if the request needs clarification."
+                                )
                             batch = SceneEditBatch(commands=proposal.commands)
                             await progress("Applying the validated scene changes…")
                             applied = await self._apply_edits_unlocked(project_id, batch, message)

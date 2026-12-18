@@ -1,0 +1,548 @@
+{
+  "date_utc": "2026-12-18",
+  "model": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+  "runtime": "llama.cpp",
+  "platform": "Windows 11",
+  "machine": "Windows 11, RTX 4070 Laptop 8 GB, 32 GB RAM",
+  "python": "3.14.0",
+  "cases": 50,
+  "passed": 39,
+  "pass_rate": 78.0,
+  "p50_wall_ms": 1140.0,
+  "p95_wall_ms": 2693.05,
+  "completion_tokens": 1921,
+  "inference_ms": 47226,
+  "tokens_per_second": 40.68,
+  "repairs": 9,
+  "fallbacks": 5,
+  "errors": 0,
+  "results": [
+    {
+      "id": "chat-01",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 51,
+      "inference_ms": 1504,
+      "wall_ms": 1550
+    },
+    {
+      "id": "chat-02",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 55,
+      "inference_ms": 1291,
+      "wall_ms": 1335
+    },
+    {
+      "id": "chat-03",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 56,
+      "inference_ms": 1334,
+      "wall_ms": 1377
+    },
+    {
+      "id": "chat-04",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 57,
+      "inference_ms": 1336,
+      "wall_ms": 1382
+    },
+    {
+      "id": "chat-05",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 54,
+      "inference_ms": 1268,
+      "wall_ms": 1308
+    },
+    {
+      "id": "chat-06",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 55,
+      "inference_ms": 1283,
+      "wall_ms": 1330
+    },
+    {
+      "id": "chat-07",
+      "passed": false,
+      "errors": [
+        "Color #d8d6d1 differs from #ffffff"
+      ],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 78,
+      "inference_ms": 1769,
+      "wall_ms": 1817
+    },
+    {
+      "id": "chat-08",
+      "passed": false,
+      "errors": [
+        "Color #d8d6d1 differs from #ff0000"
+      ],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 82,
+      "inference_ms": 1854,
+      "wall_ms": 1891
+    },
+    {
+      "id": "chat-09",
+      "passed": false,
+      "errors": [
+        "Color #d8d6d1 differs from #0000ff"
+      ],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 82,
+      "inference_ms": 1863,
+      "wall_ms": 1906
+    },
+    {
+      "id": "chat-10",
+      "passed": false,
+      "errors": [
+        "Color #d8d6d1 differs from #008000"
+      ],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 83,
+      "inference_ms": 1881,
+      "wall_ms": 1928
+    },
+    {
+      "id": "chat-11",
+      "passed": false,
+      "errors": [
+        "Color #d8d6d1 differs from #ffff00"
+      ],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 80,
+      "inference_ms": 1818,
+      "wall_ms": 1870
+    },
+    {
+      "id": "chat-12",
+      "passed": false,
+      "errors": [
+        "Color #d8d6d1 differs from #ffa500"
+      ],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 81,
+      "inference_ms": 1871,
+      "wall_ms": 1920
+    },
+    {
+      "id": "chat-13",
+      "passed": false,
+      "errors": [
+        "Expected 1 new bench, got 0",
+        "Deterministic fallback used"
+      ],
+      "engine": "heuristic",
+      "attempts": 2,
+      "completion_tokens": 10,
+      "inference_ms": null,
+      "wall_ms": 387
+    },
+    {
+      "id": "chat-14",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 2,
+      "completion_tokens": 97,
+      "inference_ms": 2223,
+      "wall_ms": 2279
+    },
+    {
+      "id": "chat-15",
+      "passed": false,
+      "errors": [
+        "Expected 1 new vehicle, got 0",
+        "Deterministic fallback used"
+      ],
+      "engine": "heuristic",
+      "attempts": 2,
+      "completion_tokens": 10,
+      "inference_ms": null,
+      "wall_ms": 383
+    },
+    {
+      "id": "chat-16",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 54,
+      "inference_ms": 1318,
+      "wall_ms": 1373
+    },
+    {
+      "id": "chat-17",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 2,
+      "completion_tokens": 51,
+      "inference_ms": 1267,
+      "wall_ms": 1312
+    },
+    {
+      "id": "chat-18",
+      "passed": false,
+      "errors": [
+        "Expected 1 new antenna, got 0",
+        "Deterministic fallback used"
+      ],
+      "engine": "heuristic",
+      "attempts": 2,
+      "completion_tokens": 97,
+      "inference_ms": null,
+      "wall_ms": 2253
+    },
+    {
+      "id": "chat-19",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 55,
+      "inference_ms": 1299,
+      "wall_ms": 1334
+    },
+    {
+      "id": "chat-20",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 53,
+      "inference_ms": 1239,
+      "wall_ms": 1275
+    },
+    {
+      "id": "chat-21",
+      "passed": false,
+      "errors": [
+        "Expected 1 new billboard, got 0",
+        "Deterministic fallback used"
+      ],
+      "engine": "heuristic",
+      "attempts": 2,
+      "completion_tokens": 97,
+      "inference_ms": null,
+      "wall_ms": 2263
+    },
+    {
+      "id": "chat-22",
+      "passed": false,
+      "errors": [
+        "Expected 1 new neon_sign, got 0",
+        "Deterministic fallback used"
+      ],
+      "engine": "heuristic",
+      "attempts": 2,
+      "completion_tokens": 129,
+      "inference_ms": null,
+      "wall_ms": 2987
+    },
+    {
+      "id": "chat-23",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 2,
+      "completion_tokens": 45,
+      "inference_ms": 1124,
+      "wall_ms": 1191
+    },
+    {
+      "id": "chat-24",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 54,
+      "inference_ms": 1307,
+      "wall_ms": 1358
+    },
+    {
+      "id": "chat-25",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 29,
+      "inference_ms": 740,
+      "wall_ms": 811
+    },
+    {
+      "id": "chat-26",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 33,
+      "inference_ms": 829,
+      "wall_ms": 898
+    },
+    {
+      "id": "chat-27",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 33,
+      "inference_ms": 826,
+      "wall_ms": 881
+    },
+    {
+      "id": "chat-28",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 34,
+      "inference_ms": 857,
+      "wall_ms": 912
+    },
+    {
+      "id": "chat-29",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 31,
+      "inference_ms": 777,
+      "wall_ms": 826
+    },
+    {
+      "id": "chat-30",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 32,
+      "inference_ms": 786,
+      "wall_ms": 844
+    },
+    {
+      "id": "chat-31",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 29,
+      "inference_ms": 747,
+      "wall_ms": 800
+    },
+    {
+      "id": "chat-32",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 29,
+      "inference_ms": 725,
+      "wall_ms": 773
+    },
+    {
+      "id": "chat-33",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 30,
+      "inference_ms": 747,
+      "wall_ms": 797
+    },
+    {
+      "id": "chat-34",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 30,
+      "inference_ms": 771,
+      "wall_ms": 881
+    },
+    {
+      "id": "chat-35",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 30,
+      "inference_ms": 784,
+      "wall_ms": 867
+    },
+    {
+      "id": "chat-36",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 30,
+      "inference_ms": 767,
+      "wall_ms": 866
+    },
+    {
+      "id": "chat-37",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 40,
+      "inference_ms": 1005,
+      "wall_ms": 1089
+    },
+    {
+      "id": "chat-38",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 31,
+      "inference_ms": 777,
+      "wall_ms": 857
+    },
+    {
+      "id": "chat-39",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 31,
+      "inference_ms": 798,
+      "wall_ms": 875
+    },
+    {
+      "id": "chat-40",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 26,
+      "inference_ms": 687,
+      "wall_ms": 744
+    },
+    {
+      "id": "chat-41",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 24,
+      "inference_ms": 610,
+      "wall_ms": 654
+    },
+    {
+      "id": "chat-42",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 27,
+      "inference_ms": 689,
+      "wall_ms": 736
+    },
+    {
+      "id": "chat-43",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 26,
+      "inference_ms": 662,
+      "wall_ms": 714
+    },
+    {
+      "id": "chat-44",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 24,
+      "inference_ms": 611,
+      "wall_ms": 660
+    },
+    {
+      "id": "chat-45",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 14,
+      "inference_ms": 398,
+      "wall_ms": 443
+    },
+    {
+      "id": "chat-46",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 14,
+      "inference_ms": 402,
+      "wall_ms": 449
+    },
+    {
+      "id": "chat-47",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 14,
+      "inference_ms": 432,
+      "wall_ms": 497
+    },
+    {
+      "id": "chat-48",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 2,
+      "completion_tokens": 22,
+      "inference_ms": 633,
+      "wall_ms": 3109
+    },
+    {
+      "id": "chat-49",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 17,
+      "inference_ms": 827,
+      "wall_ms": 2566
+    },
+    {
+      "id": "chat-50",
+      "passed": true,
+      "errors": [],
+      "engine": "llm",
+      "attempts": 1,
+      "completion_tokens": 18,
+      "inference_ms": 490,
+      "wall_ms": 2797
+    }
+  ]
+}
