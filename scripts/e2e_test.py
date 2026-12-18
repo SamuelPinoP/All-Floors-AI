@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = (
@@ -175,6 +175,9 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=15_000)
     page.get_by_role("button", name="Undo", exact=True).click()
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(state="detached", timeout=30_000)
+    # The scene updates before the restore request finishes refreshing the project
+    # list. Wait until the controls can accept another edit before sending the shortcut.
+    expect(page.get_by_role("button", name="Redo", exact=True)).to_be_enabled(timeout=30_000)
     page.keyboard.press("Control+y")
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=30_000)
     page.get_by_role("button", name=re.compile(r"^History")).click()
