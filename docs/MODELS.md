@@ -1,5 +1,9 @@
 # Models, Runtime and License Verification
 
+## Portable Windows runtime
+
+The owner approved the [CPython 3.14.11 Windows x64 embeddable package](https://www.python.org/downloads/release/python-31411/) in [#76](https://github.com/SamuelPinoP/All-Floors-AI/issues/76#issuecomment-7853822990). It uses the PSF license, downloads as a 12.1 MB archive, and uses no VRAM. The portable build includes the Python license and the installed packages' notices.
+
 **Verified:** 2026-12-11
 **Scope:** the models and runtime used by Milestones 0 and 1.
 

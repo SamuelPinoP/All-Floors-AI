@@ -30,6 +30,19 @@ git config user.email "<id>+<login>@users.noreply.github.com"
 
 The local model runtime and weights (more than 6 GB from the official llama.cpp and Qwen repositories, kept in `.runtime/`, which git ignores) are optional. `setup.ps1` asks; it runs `scripts/setup-local-model.sh` with Git Bash.
 
+## Build the portable Windows package
+
+On Windows x64, use 64-bit Python 3.14 and Node.js 20 or newer. From the repository folder after contributor setup, run
+
+```powershell
+.\.venv\Scripts\python.exe scripts\build_portable.py
+.\.venv\Scripts\python.exe scripts\smoke_portable.py .runtime\portable\All-Floors-AI-windows-x64.zip
+```
+
+The build downloads the approved embedded Python distribution, builds the studio, and packages the backend and its dependencies. The folder and ZIP are written under `.runtime/portable`. Use `--output` to choose a fresh directory. `--skip-studio-build` uses an existing studio build and installed frontend packages. `--python-archive` accepts a local copy of the approved Python ZIP.
+
+Extract the ZIP and double-click `start.bat`. The portable folder's `README.txt` explains how to create the per-user Start menu shortcut and remove the app. The package contains no model weights or existing projects.
+
 ## Run
 
 ```powershell

@@ -1,3 +1,4 @@
 # Everything the app needs, plus the tools CI and contributors use.
 -r requirements.txt
+pytest>=8.3,<9
 ruff==0.17.7
