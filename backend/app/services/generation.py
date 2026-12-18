@@ -37,6 +37,8 @@ from app.services.scene_edits import (
     apply_object_commands,
     apply_scene_edit_log,
     normalize_edit_units,
+    object_delta,
+    restore_object_deltas,
 )
 from app.store import Store
 
@@ -614,6 +616,9 @@ class GenerationService:
         cursor = history["cursor"]
         entries = history["entries"][:cursor]
         changes = setting_changes + object_changes
+        delta = None if setting_changes else await asyncio.to_thread(
+            object_delta, project["preview"], preview
+        )
         label = description or ", ".join(change["type"].replace("_", " ") for change in changes)
         entries.append({
             "label": (label or "Scene edit")[:160],
@@ -622,6 +627,7 @@ class GenerationService:
             "after_blueprint": blueprint.model_dump(),
             "edits": new_edits,
             "changes": changes,
+            "object_delta": delta,
         })
         saved = self.store.save_generation(
             project_id,
@@ -661,8 +667,14 @@ class GenerationService:
                     edits.extend(entry["edits"])
                 payload = entries[target - 1]["after_blueprint"]
             blueprint = EnvironmentBlueprint.model_validate(payload)
-            preview = await asyncio.to_thread(build_preview, blueprint)
-            preview = await asyncio.to_thread(apply_scene_edit_log, blueprint, preview, edits)
+            crossed = entries[min(target, cursor):max(target, cursor)]
+            if project.get("preview") and all(entry.get("object_delta") is not None for entry in crossed):
+                preview = await asyncio.to_thread(
+                    restore_object_deltas, project["preview"], crossed, forward=target > cursor
+                )
+            else:
+                preview = await asyncio.to_thread(build_preview, blueprint)
+                preview = await asyncio.to_thread(apply_scene_edit_log, blueprint, preview, edits)
             plan = execute_plan(build_plan(blueprint), preview)
             report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
             report = add_placement_checks(report, blueprint, preview)

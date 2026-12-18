@@ -14,7 +14,7 @@ def restore(client, project_id, cursor):
     return response.json()
 
 
-def test_undo_redo_survives_rebuild_and_new_edit_replaces_redo(client):
+def test_undo_redo_survives_rebuild_and_new_edit_replaces_redo(client, monkeypatch):
     project_id = sample_id(client)
     initial = client.get(f"/api/projects/{project_id}").json()["preview"]["objects"]
     added = edit(client, project_id, {
@@ -26,6 +26,9 @@ def test_undo_redo_survives_rebuild_and_new_edit_replaces_redo(client):
     rebuilt = client.post(f"/api/projects/{project_id}/rebuild")
     assert rebuilt.status_code == 200
     assert rebuilt.json()["edit_history"]["cursor"] == 2
+    def unexpected_terrain_build(*args):
+        raise AssertionError("Object history must not rebuild terrain")
+    monkeypatch.setattr("app.services.generation.build_preview", unexpected_terrain_build)
     undone = restore(client, project_id, 1)
     house = next(obj for obj in undone["preview"]["objects"] if obj["id"] == object_id)
     assert house["size"][1] == 10
@@ -50,3 +53,13 @@ def test_lighting_batch_can_be_undone_and_redone(client):
     assert changed["blueprint"]["lighting"]["fog"] == new_fog
     assert restore(client, project_id, 0)["blueprint"]["lighting"]["fog"] == original
     assert restore(client, project_id, 1)["blueprint"]["lighting"]["fog"] == new_fog
+
+
+def test_delete_batch_restores_object_order_and_redoes(client):
+    project_id = sample_id(client)
+    original = client.get(f"/api/projects/{project_id}").json()["preview"]["objects"]
+    ids = [original[1]["id"], original[4]["id"]]
+    deleted = edit(client, project_id, {"type": "delete_objects", "object_ids": ids})
+    assert len(deleted["preview"]["objects"]) == len(original) - 2
+    assert restore(client, project_id, 0)["preview"]["objects"] == original
+    assert restore(client, project_id, 1)["preview"]["objects"] == deleted["preview"]["objects"]

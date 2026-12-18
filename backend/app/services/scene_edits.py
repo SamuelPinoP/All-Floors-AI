@@ -701,3 +701,31 @@ def _refresh_preview_stats(preview: dict[str, Any]) -> None:
     stats["asset_archetypes"] = int(assets.get("archetypes", 0) or 0)
     stats["asset_unique_meshes"] = len(unique_meshes)
     stats["asset_categories"] = dict(sorted(groups.items()))
+
+
+def object_delta(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    """Record only changed objects and their positions in the scene list."""
+    old = {obj["id"]: (index, obj) for index, obj in enumerate(before.get("objects") or [])}
+    new = {obj["id"]: (index, obj) for index, obj in enumerate(after.get("objects") or [])}
+    return [
+        {"id": object_id, "before": old.get(object_id), "after": new.get(object_id)}
+        for object_id in sorted(old.keys() | new.keys())
+        if old.get(object_id, (None, None))[1] != new.get(object_id, (None, None))[1]
+    ]
+
+
+def restore_object_deltas(
+    preview: dict[str, Any], entries: list[dict[str, Any]], *, forward: bool
+) -> dict[str, Any]:
+    result = {**preview, "objects": list(preview.get("objects") or []),
+              "stats": dict(preview.get("stats") or {}), "assets": dict(preview.get("assets") or {})}
+    objects = result["objects"]
+    for entry in entries if forward else reversed(entries):
+        delta = entry["object_delta"]
+        changed = {item["id"] for item in delta}
+        objects[:] = [obj for obj in objects if obj["id"] not in changed]
+        snapshots = [item["after" if forward else "before"] for item in delta]
+        for index, obj in sorted((item for item in snapshots if item is not None), key=lambda item: item[0]):
+            objects.insert(index, copy.deepcopy(obj))
+    _refresh_preview_stats(result)
+    return result
