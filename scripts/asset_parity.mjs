@@ -31,13 +31,19 @@ function digest(geometry) {
   const position = geometry.getAttribute("position");
   const color = geometry.getAttribute("color");
   const hash = createHash("sha256");
+  const minimum = [Infinity, Infinity, Infinity];
+  const maximum = [-Infinity, -Infinity, -Infinity];
   for (let index = 0; index < position.count; index++) {
-    const x = Math.round(position.getX(index) * 1000);
-    const y = Math.round(position.getY(index) * 1000);
-    const z = Math.round(position.getZ(index) * 1000);
+    const point = [position.getX(index), position.getY(index), position.getZ(index)];
+    const [x, y, z] = point.map((value, axis) => {
+      const quantized = Math.round(value * 1000);
+      minimum[axis] = Math.min(minimum[axis], quantized);
+      maximum[axis] = Math.max(maximum[axis], quantized);
+      return quantized;
+    });
     hash.update(`${x},${y},${z}:${hexColour(color, index)}\n`);
   }
-  return { triangles: position.count / 3, sha256: hash.digest("hex") };
+  return { triangles: position.count / 3, bounds: [...minimum, ...maximum], sha256: hash.digest("hex") };
 }
 
 const chunks = [];

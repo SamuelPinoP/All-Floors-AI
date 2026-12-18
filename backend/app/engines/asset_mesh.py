@@ -548,6 +548,134 @@ def _build_slab_residential(
     )
 
 
+def _build_parametric_building(
+    solid: MeshData,
+    glow: MeshData,
+    params: dict[str, Any],
+    c: dict[str, str],
+    w: float,
+    h: float,
+    d: float,
+) -> None:
+    """Build a configurable low-rise facade with matching browser geometry."""
+    style = _text(params, "style", "modern")
+    wall_material = _text(params, "wall_material", "concrete")
+    roof = _text(params, "roof", "flat")
+    floors = max(1, min(80, int(_num(params, "floors", max(1, round(h / 3.0))))))
+    columns = max(1, min(16, int(_num(params, "window_columns", max(1, round(w / 4.0))))))
+    rows = max(1, min(16, int(_num(params, "window_rows", floors))))
+    has_door = _flag(params, "door")
+    body_h = h * 0.84
+    roof_h = h * 0.12
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    _box(solid, 0, 0, 0, w, body_h, d, body, "body")
+
+    # Material-specific facade joints or panels stay within the object bounds.
+    if wall_material in ("concrete", "brick", "metal"):
+        bands = max(1, min(floors, 12))
+        for index in range(1, bands + 1):
+            y = body_h * index / (bands + 1)
+            band_color = shade_color(body, 0.84) if wall_material == "concrete" else trim
+            _box(solid, 0, y, d / 2 + 0.012, w * 0.98, 0.035, 0.025, band_color, "body")
+            _box(solid, 0, y, -d / 2 - 0.012, w * 0.98, 0.035, 0.025, band_color, "body")
+    elif wall_material == "timber":
+        battens = max(3, min(columns * 2 + 1, 17))
+        for index in range(battens):
+            x = -w * 0.46 + w * 0.92 * index / max(1, battens - 1)
+            _box(solid, x, 0, d / 2 + 0.015, 0.045, body_h, 0.03, trim, "trim")
+            _box(solid, x, 0, -d / 2 - 0.015, 0.045, body_h, 0.03, trim, "trim")
+
+    front_z = d / 2 + 0.035
+    back_z = -d / 2 - 0.035
+    side_x = w / 2 + 0.035
+    left_x = -w / 2 - 0.035
+    window_width = w * (0.74 if wall_material == "glass" else 0.68) / columns
+    window_height = body_h * 0.55 / rows
+    pane = glow if style == "futuristic" else solid
+    pane_color = glow_c if style == "futuristic" else glass
+    pane_role = "glow" if style == "futuristic" else "glass"
+    for row in range(rows):
+        centre_y = body_h * 0.22 + body_h * 0.62 * (row + 0.5) / rows
+        y0 = centre_y - window_height / 2
+        y1 = centre_y + window_height / 2
+        for column in range(columns):
+            centre_x = -w * 0.34 + w * 0.68 * (column + 0.5) / columns
+            x0 = centre_x - window_width / 2
+            x1 = centre_x + window_width / 2
+            if has_door and row == 0 and abs(centre_x) < w * (0.16 if style == "industrial" else 0.1):
+                continue
+            pane.quad(
+                (x0, y0, front_z), (x1, y0, front_z), (x1, y1, front_z), (x0, y1, front_z),
+                pane_color, pane_role,
+            )
+            pane.quad(
+                (x1, y0, back_z), (x0, y0, back_z), (x0, y1, back_z), (x1, y1, back_z),
+                pane_color, pane_role,
+            )
+            side_width = d * (0.74 if wall_material == "glass" else 0.62) / columns
+            centre_z = -d * 0.31 + d * 0.62 * (column + 0.5) / columns
+            z0, z1 = centre_z - side_width / 2, centre_z + side_width / 2
+            pane.quad(
+                (side_x, y0, z1), (side_x, y0, z0), (side_x, y1, z0), (side_x, y1, z1),
+                pane_color, pane_role,
+            )
+            pane.quad(
+                (left_x, y0, z0), (left_x, y0, z1), (left_x, y1, z1), (left_x, y1, z0),
+                pane_color, pane_role,
+            )
+            if style == "classic":
+                _box(solid, centre_x, y1, d / 2 + 0.02, window_width * 1.14, 0.06, 0.035, trim, "trim")
+
+    if wall_material == "brick":
+        for column in range(max(1, min(columns * 2, 16))):
+            x = -w * 0.46 + w * 0.92 * (column + 0.5) / max(1, min(columns * 2, 16))
+            for row in range(max(1, min(floors * 2, 20))):
+                y = body_h * (row + 0.5) / max(1, min(floors * 2, 20))
+                if (row + column) % 2 == 0:
+                    _box(solid, x, y, d / 2 + 0.016, w * 0.018, 0.025, 0.025, trim, "trim")
+
+    if has_door:
+        door_width = w * (0.42 if style == "industrial" else 0.2)
+        door_height = min(body_h * 0.58, h * (0.52 if style == "industrial" else 0.28))
+        _box(solid, 0, 0, d / 2 + 0.045, door_width, door_height, 0.08, trim, "trim")
+        _box(solid, 0, 0.06, d / 2 + 0.09, door_width * 0.78, max(0.1, door_height - 0.06), 0.03, body, "body")
+        if style == "futuristic":
+            glow.quad(
+                (-door_width * 0.39, 0.1, d / 2 + 0.11),
+                (door_width * 0.39, 0.1, d / 2 + 0.11),
+                (door_width * 0.39, door_height, d / 2 + 0.11),
+                (-door_width * 0.39, door_height, d / 2 + 0.11),
+                glow_c,
+                "glow",
+            )
+
+    if roof == "gable":
+        _gable(solid, 0, body_h, 0, w, d, roof_h, trim, "trim")
+    elif roof == "hip":
+        x0, x1 = -w / 2, w / 2
+        z0, z1 = -d / 2, d / 2
+        ridge = (0.0, body_h + roof_h, 0.0)
+        corners = ((x0, body_h, z0), (x1, body_h, z0), (x1, body_h, z1), (x0, body_h, z1))
+        for index in range(4):
+            solid.tri(corners[index], corners[(index + 1) % 4], ridge, trim, "trim")
+    elif roof == "shed":
+        solid.quad(
+            (-w / 2, body_h, -d / 2),
+            (w / 2, body_h, -d / 2),
+            (w / 2, body_h + roof_h, d / 2),
+            (-w / 2, body_h + roof_h, d / 2),
+            trim,
+            "trim",
+        )
+    else:
+        _box(solid, 0, body_h, 0, w, max(0.08, h * 0.035), d, trim, "trim")
+
+    if style == "futuristic":
+        fin_width = max(0.06, min(w * 0.025, 0.35))
+        for x in (-w * 0.46, w * 0.46):
+            _box(glow, x, 0, d / 2 + 0.018, fin_width, body_h, 0.035, glow_c, "glow")
+
+
 def _build_hall_industrial(
     solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
 ) -> None:
@@ -1017,6 +1145,8 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_tower_glass(solid, glow, params, colors, w, h, d)
     elif archetype == "slab_residential":
         _build_slab_residential(solid, glow, params, colors, w, h, d)
+    elif archetype == "parametric_building":
+        _build_parametric_building(solid, glow, params, colors, w, h, d)
     elif archetype == "hall_industrial":
         _build_hall_industrial(solid, glow, params, colors, w, h, d)
     elif archetype == "pavilion":

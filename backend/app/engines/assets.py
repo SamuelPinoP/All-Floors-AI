@@ -42,6 +42,7 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "slab_residential": ("Balcony residence", "building", "Residential"),
     "hall_industrial": ("Industrial hall", "building", "Industrial"),
     "pavilion": ("Pitched pavilion", "building", "Low-rise"),
+    "parametric_building": ("Parametric building", "building", "Custom"),
     # Vegetation
     "pine_tree": ("Layered pine", "vegetation", "Conifer"),
     "broadleaf_tree": ("Branching broadleaf", "vegetation", "Broadleaf"),
@@ -183,6 +184,66 @@ def _building_recipe(
     return archetype, params, materials
 
 
+def _parametric_building_recipe(
+    obj: dict[str, Any],
+    request: dict[str, Any],
+    rng: random.Random,
+    art: dict[str, str],
+) -> tuple[str, dict[str, Any], dict[str, str]]:
+    """Build the editable, user-directed recipe for a newly added building."""
+    style = str(request.get("style") or "modern")
+    height = float(obj["size"][1])
+    width = float(obj["size"][0])
+    floors = int(request.get("floors") or max(1, round(height / 3.0)))
+    floors = max(1, min(80, floors))
+    grid = request.get("window_grid")
+    if isinstance(grid, (list, tuple)) and len(grid) == 2:
+        columns, rows = int(grid[0]), int(grid[1])
+    else:
+        columns, rows = max(1, min(16, round(width / 4.0))), floors
+    columns = max(1, min(16, columns))
+    rows = max(1, min(16, rows))
+    wall_material = str(request.get("wall_material") or "concrete")
+    roof = str(request.get("roof") or {
+        "classic": "gable", "industrial": "shed", "modern": "flat", "futuristic": "flat"
+    }.get(style, "flat"))
+    door = request.get("door") is not False
+    seed = request.get("seed")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        seed = rng.randrange(100000)
+    style_key = {
+        "classic": "residential", "modern": "futuristic",
+        "industrial": "industrial", "futuristic": "cyberpunk",
+    }.get(style, "futuristic")
+    accents = STYLE_ACCENT[style_key]
+    trim = style_color(accents[seed % len(accents)], art["palette"])
+    if style == "futuristic":
+        trim = mix_color(trim, art["accent_color"], 0.48)
+    body = str(obj.get("color") or "#d8d6d1").lower()
+    glass = mix_color("#101722", trim, 0.2)
+    params = {
+        "style": style,
+        "floors": floors,
+        "window_columns": columns,
+        "window_rows": rows,
+        "wall_material": wall_material,
+        "roof": roof,
+        "door": door,
+        "seed": seed,
+    }
+    detail = (
+        f"{style.title()} Â· {floors} floors Â· {wall_material} walls Â· "
+        f"{columns}Ã—{rows} window grid Â· {roof} roof"
+    )
+    obj["detail"] = detail + (" Â· entrance" if door else "")
+    return "parametric_building", params, {
+        "body": body,
+        "trim": trim,
+        "glass": glass,
+        "glow": art["accent_color"],
+    }
+
+
 def _vegetation_recipe(
     obj: dict[str, Any], rng: random.Random, art: dict[str, str]
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
@@ -315,7 +376,12 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
     for obj in objects:
         rng = _rng(int(bp.terrain.seed), f"asset:{obj['id']}")
         steep_note = bool(obj.get("steep_site")) or "steep site" in str(obj.get("detail") or "")
-        if obj["kind"] == "building":
+        building_request = obj.pop("_building_request", None)
+        if obj["kind"] == "building" and isinstance(building_request, dict):
+            archetype, params, materials = _parametric_building_recipe(
+                obj, building_request, rng, art
+            )
+        elif obj["kind"] == "building":
             archetype, params, materials = _building_recipe(bp, obj, rng, art)
         elif obj["kind"] == "tree":
             archetype, params, materials = _vegetation_recipe(obj, rng, art)

@@ -40,6 +40,7 @@ def _digest(mesh: Any) -> dict[str, Any] | None:
         return None
     hash_obj = hashlib.sha256()
     count = 0
+    bounds = [math.inf, math.inf, math.inf, -math.inf, -math.inf, -math.inf]
     for a, b, c, colour, _role in mesh.triangles:
         for x, y, z in (a, b, c):
             # The browser stores vertex positions as 32-bit floats. Match that
@@ -48,9 +49,12 @@ def _digest(mesh: Any) -> dict[str, Any] | None:
             qx = math.floor(fx * 1000 + 0.5)
             qy = math.floor(fy * 1000 + 0.5)
             qz = math.floor(fz * 1000 + 0.5)
+            for axis, value in enumerate((qx, qy, qz)):
+                bounds[axis] = min(bounds[axis], value)
+                bounds[axis + 3] = max(bounds[axis + 3], value)
             hash_obj.update(f"{qx},{qy},{qz}:{colour.lower().lstrip('#')}\n".encode("ascii"))
             count += 1
-    return {"triangles": count // 3, "sha256": hash_obj.hexdigest()}
+    return {"triangles": count // 3, "bounds": bounds, "sha256": hash_obj.hexdigest()}
 
 
 def _case(case_id: str, archetype: str, params: dict[str, Any], size: tuple[float, float, float] = SIZE) -> dict[str, Any]:
@@ -127,6 +131,26 @@ def direct_cases() -> list[dict[str, Any]]:
     add("antenna", {"crossbars": 3, "seed": 36}, (0.6, 7.0, 0.6))
     add("tower_glass", {"floors": 4, "crown": "flat", "seed": 37}, (10.0, 16.0, 10.0))
     add("slab_residential", {"floors": 2, "roof": "gable", "wing": False, "seed": 38}, (12.0, 7.0, 10.0))
+    add("parametric_building", {
+        "style": "modern", "floors": 3, "window_columns": 4, "window_rows": 3,
+        "wall_material": "concrete", "roof": "flat", "door": True, "seed": 39,
+    }, (12.0, 12.0, 10.0))
+    add("parametric_building", {
+        "style": "classic", "floors": 2, "window_columns": 3, "window_rows": 2,
+        "wall_material": "brick", "roof": "gable", "door": True, "seed": 40,
+    }, (14.0, 8.0, 12.0))
+    add("parametric_building", {
+        "style": "industrial", "floors": 4, "window_columns": 5, "window_rows": 3,
+        "wall_material": "metal", "roof": "shed", "door": True, "seed": 41,
+    }, (18.0, 16.0, 12.0))
+    add("parametric_building", {
+        "style": "futuristic", "floors": 6, "window_columns": 4, "window_rows": 5,
+        "wall_material": "glass", "roof": "hip", "door": False, "seed": 42,
+    }, (16.0, 22.0, 14.0))
+    add("parametric_building", {
+        "style": "modern", "floors": 3, "window_columns": 4, "window_rows": 2,
+        "wall_material": "timber", "roof": "flat", "door": False, "seed": 43,
+    }, (10.0, 10.0, 9.0))
     return cases
 
 

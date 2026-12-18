@@ -59,6 +59,75 @@ def test_add_object_creates_a_detailed_asset(client):
     assert edited["preview"]["stats"]["object_count"] == project["preview"]["stats"]["object_count"] + 1
 
 
+def test_parametric_building_command_and_updates_survive_rebuild(client):
+    project = _sample(client)
+    added = _edit(
+        client,
+        project["id"],
+        {
+            "type": "add_object",
+            "kind": "building",
+            "label": "Classic brick house",
+            "position": [0, 0, 0],
+            "floors": 3,
+            "footprint": "20 by 30 ft",
+            "style": "classic",
+            "wall_material": "brick",
+            "window_grid": [3, 2],
+            "roof": "gable",
+            "door": True,
+            "color": "#ffffff",
+        },
+    )
+    assert added.status_code == 200
+    project_data = added.json()["project"]
+    house = next(obj for obj in project_data["preview"]["objects"] if obj["label"] == "Classic brick house")
+    assert house["size"] == [6.096, 9, 9.144]
+    assert house["asset"]["archetype"] == "parametric_building"
+    assert house["asset"]["materials"]["body"] == "#ffffff"
+    assert house["asset"]["params"] == {
+        "style": "classic",
+        "floors": 3,
+        "window_columns": 3,
+        "window_rows": 2,
+        "wall_material": "brick",
+        "roof": "gable",
+        "door": True,
+        "seed": house["asset"]["params"]["seed"],
+    }
+
+    updated = _edit(
+        client,
+        project["id"],
+        {
+            "type": "update_object",
+            "object_id": house["id"],
+            "floors": 4,
+            "style": "futuristic",
+            "wall_material": "glass",
+            "window_grid": [4, 4],
+            "roof": "hip",
+            "door": False,
+            "color": "#f2f5ff",
+        },
+    )
+    assert updated.status_code == 200
+    changed = next(obj for obj in updated.json()["project"]["preview"]["objects"] if obj["id"] == house["id"])
+    assert changed["size"] == [6.096, 12, 9.144]
+    assert changed["asset"]["params"]["style"] == "futuristic"
+    assert changed["asset"]["params"]["wall_material"] == "glass"
+    assert changed["asset"]["params"]["window_columns"] == 4
+    assert changed["asset"]["params"]["roof"] == "hip"
+    assert changed["asset"]["params"]["door"] is False
+    assert changed["asset"]["materials"]["body"] == "#f2f5ff"
+
+    rebuilt = client.post(f"/api/projects/{project['id']}/rebuild")
+    assert rebuilt.status_code == 200
+    recreated = next(obj for obj in rebuilt.json()["preview"]["objects"] if obj["id"] == house["id"])
+    assert recreated["size"] == changed["size"]
+    assert recreated["asset"]["params"] == changed["asset"]["params"]
+
+
 def test_edit_commands_convert_unit_phrases_and_rectangular_footprints(client):
     project = _sample(client)
     added = _edit(

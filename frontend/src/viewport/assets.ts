@@ -516,6 +516,109 @@ function buildSlabResidential(solid: Builder, glow: Builder, params: Params, w: 
   glow.quad([-w * 0.09, 0.3, slabD / 2 + 0.03], [w * 0.09, 0.3, slabD / 2 + 0.03], [w * 0.09, 2.2, slabD / 2 + 0.03], [-w * 0.09, 2.2, slabD / 2 + 0.03], c.glow);
 }
 
+function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const style = text(params, "style", "modern");
+  const wallMaterial = text(params, "wall_material", "concrete");
+  const roof = text(params, "roof", "flat");
+  const floors = Math.max(1, Math.min(80, Math.trunc(num(params, "floors", Math.max(1, Math.round(h / 3))))));
+  const columns = Math.max(1, Math.min(16, Math.trunc(num(params, "window_columns", Math.max(1, Math.round(w / 4))))));
+  const rows = Math.max(1, Math.min(16, Math.trunc(num(params, "window_rows", floors))));
+  const hasDoor = flag(params, "door");
+  const bodyH = h * 0.84;
+  const roofH = h * 0.12;
+  const { body, trim, glass, glow: glowC } = c;
+  solid.box(0, 0, 0, w, bodyH, d, body);
+
+  if (["concrete", "brick", "metal"].includes(wallMaterial)) {
+    const bands = Math.max(1, Math.min(floors, 12));
+    for (let index = 1; index <= bands; index++) {
+      const y = (bodyH * index) / (bands + 1);
+      const bandColor = wallMaterial === "concrete" ? shade(body, 0.84) : trim;
+      solid.box(0, y, d / 2 + 0.012, w * 0.98, 0.035, 0.025, bandColor);
+      solid.box(0, y, -d / 2 - 0.012, w * 0.98, 0.035, 0.025, bandColor);
+    }
+  } else if (wallMaterial === "timber") {
+    const battens = Math.max(3, Math.min(columns * 2 + 1, 17));
+    for (let index = 0; index < battens; index++) {
+      const x = -w * 0.46 + (w * 0.92 * index) / Math.max(1, battens - 1);
+      solid.box(x, 0, d / 2 + 0.015, 0.045, bodyH, 0.03, trim);
+      solid.box(x, 0, -d / 2 - 0.015, 0.045, bodyH, 0.03, trim);
+    }
+  }
+
+  const frontZ = d / 2 + 0.035;
+  const backZ = -d / 2 - 0.035;
+  const sideX = w / 2 + 0.035;
+  const leftX = -w / 2 - 0.035;
+  const windowWidth = (w * (wallMaterial === "glass" ? 0.74 : 0.68)) / columns;
+  const windowHeight = (bodyH * 0.55) / rows;
+  const pane = style === "futuristic" ? glow : solid;
+  const paneColor = style === "futuristic" ? glowC : glass;
+  for (let row = 0; row < rows; row++) {
+    const centreY = bodyH * 0.22 + (bodyH * 0.62 * (row + 0.5)) / rows;
+    const y0 = centreY - windowHeight / 2;
+    const y1 = centreY + windowHeight / 2;
+    for (let column = 0; column < columns; column++) {
+      const centreX = -w * 0.34 + (w * 0.68 * (column + 0.5)) / columns;
+      const x0 = centreX - windowWidth / 2;
+      const x1 = centreX + windowWidth / 2;
+      if (hasDoor && row === 0 && Math.abs(centreX) < w * (style === "industrial" ? 0.16 : 0.1)) continue;
+      pane.quad([x0, y0, frontZ], [x1, y0, frontZ], [x1, y1, frontZ], [x0, y1, frontZ], paneColor);
+      pane.quad([x1, y0, backZ], [x0, y0, backZ], [x0, y1, backZ], [x1, y1, backZ], paneColor);
+      const sideWidth = (d * (wallMaterial === "glass" ? 0.74 : 0.62)) / columns;
+      const centreZ = -d * 0.31 + (d * 0.62 * (column + 0.5)) / columns;
+      const z0 = centreZ - sideWidth / 2;
+      const z1 = centreZ + sideWidth / 2;
+      pane.quad([sideX, y0, z1], [sideX, y0, z0], [sideX, y1, z0], [sideX, y1, z1], paneColor);
+      pane.quad([leftX, y0, z0], [leftX, y0, z1], [leftX, y1, z1], [leftX, y1, z0], paneColor);
+      if (style === "classic") solid.box(centreX, y1, d / 2 + 0.02, windowWidth * 1.14, 0.06, 0.035, trim);
+    }
+  }
+
+  if (wallMaterial === "brick") {
+    const columnsOfJoints = Math.max(1, Math.min(columns * 2, 16));
+    const rowsOfJoints = Math.max(1, Math.min(floors * 2, 20));
+    for (let column = 0; column < columnsOfJoints; column++) {
+      const x = -w * 0.46 + (w * 0.92 * (column + 0.5)) / columnsOfJoints;
+      for (let row = 0; row < rowsOfJoints; row++) {
+        const y = (bodyH * (row + 0.5)) / rowsOfJoints;
+        if ((row + column) % 2 === 0) solid.box(x, y, d / 2 + 0.016, w * 0.018, 0.025, 0.025, trim);
+      }
+    }
+  }
+
+  if (hasDoor) {
+    const doorWidth = w * (style === "industrial" ? 0.42 : 0.2);
+    const doorHeight = Math.min(bodyH * 0.58, h * (style === "industrial" ? 0.52 : 0.28));
+    solid.box(0, 0, d / 2 + 0.045, doorWidth, doorHeight, 0.08, trim);
+    solid.box(0, 0.06, d / 2 + 0.09, doorWidth * 0.78, Math.max(0.1, doorHeight - 0.06), 0.03, body);
+    if (style === "futuristic") {
+      glow.quad([-doorWidth * 0.39, 0.1, d / 2 + 0.11], [doorWidth * 0.39, 0.1, d / 2 + 0.11], [doorWidth * 0.39, doorHeight, d / 2 + 0.11], [-doorWidth * 0.39, doorHeight, d / 2 + 0.11], glowC);
+    }
+  }
+
+  if (roof === "gable") {
+    solid.gable(0, bodyH, 0, w, d, roofH, trim);
+  } else if (roof === "hip") {
+    const x0 = -w / 2;
+    const x1 = w / 2;
+    const z0 = -d / 2;
+    const z1 = d / 2;
+    const ridge: Vec3 = [0, bodyH + roofH, 0];
+    const corners: Vec3[] = [[x0, bodyH, z0], [x1, bodyH, z0], [x1, bodyH, z1], [x0, bodyH, z1]];
+    for (let index = 0; index < corners.length; index++) solid.tri(corners[index], corners[(index + 1) % 4], ridge, trim);
+  } else if (roof === "shed") {
+    solid.quad([-w / 2, bodyH, -d / 2], [w / 2, bodyH, -d / 2], [w / 2, bodyH + roofH, d / 2], [-w / 2, bodyH + roofH, d / 2], trim);
+  } else {
+    solid.box(0, bodyH, 0, w, Math.max(0.08, h * 0.035), d, trim);
+  }
+
+  if (style === "futuristic") {
+    const finWidth = Math.max(0.06, Math.min(w * 0.025, 0.35));
+    for (const x of [-w * 0.46, w * 0.46]) glow.box(x, 0, d / 2 + 0.018, finWidth, bodyH, 0.035, glowC);
+  }
+}
+
 function buildHallIndustrial(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
   const bodyH = h * 0.66;
   solid.box(0, 0, 0, w, bodyH, d, c.body);
@@ -825,6 +928,7 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   if (archetype === "tower_setback") buildTowerSetback(solid, glow, params, w, h, d, colors);
   else if (archetype === "tower_glass") buildTowerGlass(solid, glow, params, w, h, d, colors);
   else if (archetype === "slab_residential") buildSlabResidential(solid, glow, params, w, h, d, colors);
+  else if (archetype === "parametric_building") buildParametricBuilding(solid, glow, params, w, h, d, colors);
   else if (archetype === "hall_industrial") buildHallIndustrial(solid, glow, params, w, h, d, colors);
   else if (archetype === "pavilion") buildPavilion(solid, glow, params, w, h, d, colors);
   else if (archetype === "pine_tree") buildPine(solid, params, w, h, colors);
