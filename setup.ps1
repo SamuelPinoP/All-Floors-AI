@@ -131,16 +131,35 @@ if ((Test-Path $weights) -and (Test-Path $server)) {
         $download = $answer -match '^(y|yes)$'
     }
     if ($download) {
-        $bash = Get-Command bash -ErrorAction SilentlyContinue
-        if (-not $bash) {
-            $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
-            if (Test-Path $gitBash) { $bash = Get-Item $gitBash }
+        $gitBashCandidates = @()
+        if ($env:ProgramFiles) {
+            $gitBashCandidates += Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
         }
-        if (-not $bash) {
+        if ($env:LOCALAPPDATA) {
+            $gitBashCandidates += Join-Path $env:LOCALAPPDATA 'Programs\Git\bin\bash.exe'
+        }
+        $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+        if ($gitCommand -and $gitCommand.Source) {
+            $gitRoot = Split-Path (Split-Path $gitCommand.Source -Parent) -Parent
+            $gitBashCandidates += Join-Path $gitRoot 'bin\bash.exe'
+        }
+        $bashPath = $gitBashCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $bashPath) {
             Stop-Setup 'The model download needs Git Bash, which was not found.' 'Install Git for Windows from https://git-scm.com, then run: powershell -ExecutionPolicy Bypass -File setup.ps1 -Model'
         }
-        $bashPath = if ($bash.Source) { $bash.Source } else { $bash.FullName }
-        Invoke-Native 'Downloading the local model' { & $bashPath (Join-Path $Root 'scripts\setup-local-model.sh') }
+        $previousPath = $env:PATH
+        $env:PATH = "$(Join-Path $Root '.venv\Scripts');$previousPath"
+        Push-Location $Root
+        try {
+            & $bashPath './scripts/setup-local-model.sh'
+            $modelSetupExitCode = $LASTEXITCODE
+        } finally {
+            Pop-Location
+            $env:PATH = $previousPath
+        }
+        if ($modelSetupExitCode -ne 0) {
+            Stop-Setup 'Downloading the local model failed.' 'Read the messages above, fix the cause and run setup again.'
+        }
         Write-Ok 'Installed the local model'
     } else {
         Write-Ok 'Skipped. To add it later: powershell -ExecutionPolicy Bypass -File setup.ps1 -Model'
