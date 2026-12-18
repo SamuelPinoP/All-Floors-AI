@@ -172,6 +172,7 @@ async def run(cases: list[dict], output: Path, machine: str | None = None) -> No
                         errors.append("Deterministic fallback used")
                     row = {"id": case["id"], "passed": not errors, "errors": errors,
                            "engine": engine.get("kind"), "attempts": engine.get("attempts", 0),
+                           "normalizations": engine.get("normalizations") or [],
                            "completion_tokens": engine.get("completion_tokens") or 0,
                            "inference_ms": (engine.get("duration_ms") or 0) if engine.get("ai") else None}
                 except Exception as exc:
@@ -199,6 +200,7 @@ async def run(cases: list[dict], output: Path, machine: str | None = None) -> No
         "completion_tokens": tokens, "inference_ms": inference_ms,
         "tokens_per_second": round(tokens / inference_ms * 1000, 2) if inference_ms else None,
         "repairs": sum(max(0, row["attempts"] - 1) for row in results),
+        "normalizations": sum(bool(row.get("normalizations")) for row in results),
         "fallbacks": sum(row["engine"] == "heuristic" for row in results),
         "errors": sum(row["engine"] == "error" for row in results),
         "results": results,

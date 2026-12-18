@@ -196,4 +196,5 @@ class EngineInfo(StrictModel):
     completion_tokens: int | None = None
     tokens_per_second: float | None = None
     attempts: int = 1
+    normalizations: list[str] = Field(default_factory=list)
     fallback_reason: str | None = None

@@ -324,7 +324,7 @@ def normalize_edit_units(batch: SceneEditBatch, story_height_m: float) -> SceneE
                     raise SceneEditError("height must be greater than zero and at most 260 metres.")
                 width, depth = _convert_footprint(command["footprint"], "footprint", story_height_m)
                 command["size"] = [width, height, depth]
-                if command.get("floors") is None:
+                if command["kind"] == "building" and command.get("floors") is None:
                     command["floors"] = max(1, min(80, int(round(height / story_height_m))))
             command["height"] = None
             command["footprint"] = None
