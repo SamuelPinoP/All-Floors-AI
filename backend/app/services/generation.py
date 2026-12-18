@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.engines.blockout import build_preview
 from app.llm.client import LocalModelManager, ModelError, ModelUnavailable
+from app.llm.edit_prompts import EDIT_RESPONSE_SCHEMA, compact_scene_summary, edit_messages
 from app.llm.prompts import messages_for, repair_messages
 from app.orchestrator import signals
 from app.orchestrator.heuristic import heuristic_blueprint
@@ -21,9 +22,11 @@ from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
+from app.services.chat_edit_fallback import deterministic_edit
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     AddObject,
+    ChatEditProposal,
     DeleteObjects,
     MoveObject,
     SceneEditBatch,
@@ -557,60 +560,263 @@ class GenerationService:
     async def apply_edits(self, project_id: str, batch: SceneEditBatch) -> dict[str, Any]:
         """Validate a command batch against one saved project and save it atomically."""
         async with self.lock:
+            return await self._apply_edits_unlocked(project_id, batch)
+
+    async def _apply_edits_unlocked(
+        self, project_id: str, batch: SceneEditBatch
+    ) -> dict[str, Any]:
+        project = self.store.get(project_id)
+        if project is None:
+            raise ProjectNotFound("Project not found.")
+        batch = await asyncio.to_thread(
+            normalize_edit_units, batch, self.settings.story_height_m
+        )
+        blueprint_payload = project.get("blueprint")
+        if not blueprint_payload:
+            raise SceneEditError("Generate an environment before applying scene edits.")
+        try:
+            blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
+        except Exception as exc:  # Saved project data must not turn an edit into a 500.
+            raise SceneEditError("This project has an invalid saved blueprint. Rebuild it before editing.") from exc
+
+        scene_edits = project.get("scene_edits") or []
+        blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
+        if setting_changes:
+            preview = await asyncio.to_thread(build_preview, blueprint)
+            preview = await asyncio.to_thread(
+                apply_scene_edit_log, blueprint, preview, scene_edits
+            )
+        else:
+            preview = project.get("preview")
+            if not preview:
+                raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
+
+        object_commands = [
+            command
+            for command in batch.commands
+            if isinstance(command, (AddObject, UpdateObject, MoveObject, DeleteObjects))
+        ]
+        preview, new_edits, object_changes = await asyncio.to_thread(
+            apply_object_commands, blueprint, preview, object_commands
+        )
+        if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
+            raise SceneEditError(
+                f"This project can save at most {MAX_PERSISTED_OBJECT_EDITS} object edit operations."
+            )
+
+        plan = execute_plan(build_plan(blueprint), preview)
+        report = validate_blueprint(
+            blueprint, (project.get("validation") or {}).get("repairs", [])
+        )
+        report = add_placement_checks(report, blueprint, preview)
+        saved = self.store.save_generation(
+            project_id,
+            name=blueprint.name,
+            prompt=project.get("prompt", ""),
+            blueprint=blueprint.model_dump(),
+            plan=plan,
+            preview=preview,
+            validation=report.model_dump(),
+            engine=project.get("engine") or {},
+            record_history=False,
+            scene_edits=scene_edits + new_edits,
+        )
+        return {"project": saved, "changes": setting_changes + object_changes}
+
+    async def chat_edit(
+        self,
+        project_id: str,
+        message: str,
+        *,
+        selected_object_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Interpret a user message, validate every command, then atomically save its edits."""
+        message = message.strip()
+        if not message:
+            raise GenerationError("Describe the change you want to make.")
+        if len(message) > 1200:
+            raise GenerationError("Keep an edit message under 1200 characters.")
+
+        async with self.lock:
             project = self.store.get(project_id)
             if project is None:
                 raise ProjectNotFound("Project not found.")
-            batch = await asyncio.to_thread(
-                normalize_edit_units, batch, self.settings.story_height_m
-            )
-            blueprint_payload = project.get("blueprint")
-            if not blueprint_payload:
+            if not project.get("blueprint") or not project.get("preview"):
                 raise SceneEditError("Generate an environment before applying scene edits.")
-            try:
-                blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
-            except Exception as exc:  # Saved project data must not turn an edit into a 500.
-                raise SceneEditError("This project has an invalid saved blueprint. Rebuild it before editing.") from exc
+            objects = (project.get("preview") or {}).get("objects") or []
+            if selected_object_id and not any(
+                obj.get("id") == selected_object_id for obj in objects
+            ):
+                raise SceneEditError("The selected object is not in this project.")
 
-            scene_edits = project.get("scene_edits") or []
-            blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
-            if setting_changes:
-                preview = await asyncio.to_thread(build_preview, blueprint)
-                preview = await asyncio.to_thread(
-                    apply_scene_edit_log, blueprint, preview, scene_edits
-                )
+            started = time.perf_counter()
+            model_results: list[dict[str, Any]] = []
+            model_status = None
+            model_error: str | None = None
+
+            if self.settings.model_configured:
+                try:
+                    model_status = await self.manager.ensure_ready()
+                    summary = compact_scene_summary(project, message, selected_object_id)
+                    previous_output: str | None = None
+                    validation_errors: list[str] = []
+                    for attempt in range(2):
+                        model_result = await self.manager.complete(
+                            edit_messages(
+                                message,
+                                summary,
+                                selected_object_id=selected_object_id,
+                                previous_output=previous_output,
+                                errors=validation_errors if attempt else None,
+                            ),
+                            seed=signals.seed_from_prompt(message),
+                            max_tokens=1200,
+                            temperature=0.1,
+                            response_schema=EDIT_RESPONSE_SCHEMA,
+                        )
+                        model_results.append(model_result)
+                        previous_output = str(model_result.get("text") or "")
+                        try:
+                            proposal = ChatEditProposal.model_validate(
+                                _extract_json(previous_output)
+                            )
+                            if not proposal.commands:
+                                model_error = "The local model requested clarification instead of a scene edit."
+                                break
+                            batch = SceneEditBatch(commands=proposal.commands)
+                            applied = await self._apply_edits_unlocked(project_id, batch)
+                            engine = self._chat_model_engine(model_status, model_results)
+                            return self._chat_edit_result(applied, engine)
+                        except (ValidationError, SceneEditError, ValueError) as exc:
+                            validation_errors = (
+                                _validation_messages(exc)
+                                if isinstance(exc, ValidationError)
+                                else [str(exc)[:500]]
+                            )
+                            if attempt == 1:
+                                model_error = (
+                                    "The local model returned invalid edit commands twice: "
+                                    + "; ".join(validation_errors[:3])
+                                )
+                except (ModelUnavailable, ModelError) as exc:
+                    model_error = str(exc)
             else:
-                preview = project.get("preview")
-                if not preview:
-                    raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
+                model_error = "No local model is configured."
 
-            object_commands = [
-                command
-                for command in batch.commands
-                if isinstance(command, (AddObject, UpdateObject, MoveObject, DeleteObjects))
-            ]
-            preview, new_edits, object_changes = await asyncio.to_thread(
-                apply_object_commands, blueprint, preview, object_commands
-            )
-            if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
-                raise SceneEditError(
-                    f"This project can save at most {MAX_PERSISTED_OBJECT_EDITS} object edit operations."
+            if not self.settings.allow_heuristic_fallback:
+                raise GenerationError(
+                    "The local model could not safely interpret that edit, and the deterministic fallback is disabled. "
+                    + (model_error or "Start the local model and try again.")
                 )
 
-            plan = execute_plan(build_plan(blueprint), preview)
-            report = validate_blueprint(
-                blueprint, (project.get("validation") or {}).get("repairs", [])
+            fallback_batch = deterministic_edit(message, project, selected_object_id)
+            if fallback_batch is not None:
+                try:
+                    applied = await self._apply_edits_unlocked(project_id, fallback_batch)
+                except (ValidationError, SceneEditError) as exc:
+                    model_error = f"The deterministic fallback could not safely apply that edit: {exc}"
+                    applied = {"project": project, "changes": []}
+            else:
+                applied = {"project": project, "changes": []}
+
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            engine = self._chat_fallback_engine(
+                model_results,
+                duration_ms=elapsed_ms,
+                reason=model_error or "The deterministic fallback did not find a supported simple edit.",
             )
-            report = add_placement_checks(report, blueprint, preview)
-            saved = self.store.save_generation(
-                project_id,
-                name=blueprint.name,
-                prompt=project.get("prompt", ""),
-                blueprint=blueprint.model_dump(),
-                plan=plan,
-                preview=preview,
-                validation=report.model_dump(),
-                engine=project.get("engine") or {},
-                record_history=False,
-                scene_edits=scene_edits + new_edits,
-            )
-            return {"project": saved, "changes": setting_changes + object_changes}
+            if model_error:
+                log.info(
+                    "Scene chat used deterministic fallback for project %s: %s",
+                    project_id,
+                    model_error,
+                )
+            return self._chat_edit_result(applied, engine)
+
+    @staticmethod
+    def _chat_model_engine(status, results: list[dict[str, Any]]) -> EngineInfo:
+        durations = [result.get("duration_ms") for result in results]
+        prompt_values = [result.get("prompt_tokens") for result in results]
+        completion_values = [result.get("completion_tokens") for result in results]
+        duration_ms = sum(value for value in durations if type(value) is int)
+        prompt_tokens = sum(value for value in prompt_values if type(value) is int)
+        completion_tokens = sum(value for value in completion_values if type(value) is int)
+        tokens_per_second = (
+            round(completion_tokens / (duration_ms / 1000), 1)
+            if completion_tokens and duration_ms > 0
+            else None
+        )
+        model_name = getattr(status, "model", None) or next(
+            (result.get("model") for result in reversed(results) if result.get("model")),
+            "Local model",
+        )
+        return EngineInfo(
+            kind="llm",
+            ai=True,
+            name=str(model_name),
+            provider="llama.cpp",
+            duration_ms=duration_ms,
+            load_ms=getattr(status, "load_ms", None),
+            prompt_tokens=prompt_tokens or None,
+            completion_tokens=completion_tokens or None,
+            tokens_per_second=tokens_per_second,
+            attempts=len(results),
+        )
+
+    @staticmethod
+    def _chat_fallback_engine(
+        results: list[dict[str, Any]], *, duration_ms: int, reason: str
+    ) -> EngineInfo:
+        prompt_values = [
+            result.get("prompt_tokens") for result in results
+            if type(result.get("prompt_tokens")) is int
+        ]
+        completion_values = [
+            result.get("completion_tokens") for result in results
+            if type(result.get("completion_tokens")) is int
+        ]
+        return EngineInfo(
+            kind="heuristic",
+            ai=False,
+            name="Deterministic scene edit",
+            provider="built-in",
+            duration_ms=duration_ms,
+            prompt_tokens=sum(prompt_values) if prompt_values else 0,
+            completion_tokens=sum(completion_values) if completion_values else 0,
+            attempts=len(results),
+            fallback_reason=reason,
+        )
+
+    @staticmethod
+    def _chat_edit_result(
+        applied: dict[str, Any], engine: EngineInfo
+    ) -> dict[str, Any]:
+        changes = applied.get("changes") or []
+        project = applied["project"]
+        objects = {
+            obj.get("id"): obj
+            for obj in ((project.get("preview") or {}).get("objects") or [])
+        }
+        descriptions: list[str] = []
+        for change in changes:
+            operation = change.get("type")
+            if operation == "add_object":
+                descriptions.append(f"Added {change.get('label') or 'an object'}.")
+            elif operation in {"update_object", "move_object"}:
+                target = objects.get(change.get("object_id"), {})
+                verb = "Updated" if operation == "update_object" else "Moved"
+                descriptions.append(f"{verb} {target.get('label') or 'the selected object'}.")
+            elif operation == "delete_objects":
+                count = len(change.get("object_ids") or [])
+                descriptions.append(f"Removed {count} object{'s' if count != 1 else ''}.")
+            elif operation == "set_lighting":
+                descriptions.append("Updated the lighting.")
+            elif operation == "set_terrain":
+                descriptions.append("Updated the terrain.")
+
+        action = " ".join(descriptions) or "I couldn't safely understand that edit, so no changes were made."
+        source = "Local AI" if engine.ai else "Deterministic fallback (NOT AI)"
+        token_count = engine.completion_tokens
+        token_text = f"{token_count} output tokens" if token_count is not None else "output token count unavailable"
+        reply = f"{action} {source} · {engine.duration_ms or 0} ms · {token_text}."
+        return {**applied, "reply": reply, "engine": engine.model_dump()}

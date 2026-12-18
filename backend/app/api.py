@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
 from app.config import Settings
@@ -36,6 +36,35 @@ class RenameProjectRequest(BaseModel):
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
+
+
+class ChatEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=1200)
+    selected_object_id: str | None = Field(default=None, min_length=1, max_length=80)
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def _clean_message(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("message must be text.")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("message cannot be blank.")
+        return cleaned
+
+    @field_validator("selected_object_id", mode="before")
+    @classmethod
+    def _clean_selection(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("selected_object_id must be text.")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("selected_object_id cannot be blank.")
+        return cleaned
 
 
 def _settings(request: Request) -> Settings:
@@ -285,3 +314,21 @@ async def edit_project(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SceneEditError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/chat/edits")
+async def interpret_chat_edit(
+    project_id: str, body: ChatEditRequest, request: Request
+) -> dict[str, Any]:
+    try:
+        return await request.app.state.generation.chat_edit(
+            project_id,
+            body.message,
+            selected_object_id=body.selected_object_id,
+        )
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except GenerationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
