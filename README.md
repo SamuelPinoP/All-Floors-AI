@@ -13,6 +13,8 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 
 [Watch the 77-second local-AI Milestone 3 demo in the v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
+[Watch the 70-second street-building demo in the v0.4.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.4.0).
+
 ## Try it in two commands
 
 Needs Windows 11, Python 3.11+ and Node.js 20+. In PowerShell, from the repository folder:
@@ -62,7 +64,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 
 | Real today | Planned |
 |---|---|
-| One prompt generates terrain and detailed procedural assets. Chat saves conversations, applies edits and supports undo and redo. | [Milestone 4: build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) is in progress; measured evaluation and the release remain. |
+| One prompt generates terrain and detailed procedural assets. Chat saves conversations, applies edits and supports undo and redo. The v0.4.0 release includes a measured chat evaluation. | [Milestone 4](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) awaits the owner's evaluation threshold. |
 | A local model is optional; the labelled deterministic fallback keeps the studio usable without one. | Later milestones cover one-click installation, characters, play mode and image-guided worlds; their status is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6). |
 
 ## What works today
@@ -265,7 +267,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
 - No image input yet. The vision projector is installed for Milestone 9, images to 3D, but image workflows are not enabled.
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
-- Measured command evaluation remains in Milestone 4.
+- The [chat evaluation](portfolio/benchmarks/m4-chat.md) passed 39 of 50 commands. Some requests still need correction.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
 - No installer yet. The app runs from the repository; the one-click install is Milestone 5.
 - The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
@@ -283,7 +285,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan
 | M2 — Custom procedural terrain | — | Merged |
 | M2.5 — Professional foundation | [#1](https://github.com/SamuelPinoP/All-Floors-AI/issues/1) | In progress |
 | M3 — Procedural assets and polish | [#8](https://github.com/SamuelPinoP/All-Floors-AI/issues/8) | Released as [v0.3.0](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0) |
-| M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | In progress |
+| M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | [v0.4.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.4.0), evaluation threshold pending |
 | M5 — One-click install | [#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29) | Planned |
 | M6 — Characters and animation | [#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30) | Planned |
 | M7 — Voice and talking characters | [#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31) | Planned |

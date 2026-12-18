@@ -1,6 +1,6 @@
 # All Floors AI Architecture
 
-**Version:** 0.3.0 (Milestones 0–3 released; Milestone 4 is in progress)
+**Version:** 0.4.0 (Milestone 4 chat editing and evaluation)
 **Last updated:** 2026-12-18
 
 ## 1. Context and constraints
@@ -292,7 +292,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The panel streams progress and links replies to changed objects. Edit history stores batch boundaries and replays edits for undo and redo. Measured evaluation remains planned.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20)):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The panel streams progress and links replies to changed objects. Edit history stores batch boundaries and replays edits for undo and redo. The [local evaluation](../portfolio/benchmarks/m4-chat.md) measures 50 commands.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.
