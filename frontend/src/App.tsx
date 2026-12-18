@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { api, generateStream } from "./api";
+import { api, chatStream, generateStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { initialStages, mergeStage } from "./lib/stages";
@@ -9,6 +9,7 @@ import { TopBar } from "./components/TopBar";
 import { ProjectRail } from "./components/ProjectRail";
 import type { ViewportHandle } from "./components/Viewport";
 import { PromptComposer } from "./components/PromptComposer";
+import type { PendingChat } from "./components/ChatPanel";
 import { Inspector, type InspectorTab } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
 import { Alert, X } from "./components/Icons";
@@ -27,6 +28,7 @@ export default function App() {
   const [tab, setTab] = useState<InspectorTab>("blueprint");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
   const [modelBusy, setModelBusy] = useState(false);
   const [booting, setBooting] = useState(true);
   const [connected, setConnected] = useState(true);
@@ -50,6 +52,7 @@ export default function App() {
   };
 
   const openProject = async (id: string) => {
+    if (busy) return;
     try {
       const loaded = await api.project(id);
       setProject(loaded);
@@ -153,6 +156,7 @@ export default function App() {
   );
 
   async function createProject() {
+    if (busy) return;
     try {
       const created = await api.createProject();
       setProject(created);
@@ -168,6 +172,7 @@ export default function App() {
   }
 
   async function deleteProject(id: string) {
+    if (busy) return;
     const target = projects.find((item) => item.id === id);
     if (!target) return;
     if (!window.confirm(`Delete "${target.name}"? This removes its saved blueprint and preview.`)) return;
@@ -284,6 +289,47 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Rebuild failed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleChat(message: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setPendingChat({ message, progress: "Reading the scene…" });
+    let finished = false;
+    try {
+      let active = project;
+      if (!active) {
+        active = await api.createProject();
+        setProject(active);
+      }
+      await chatStream(active.id, message, active.preview ? selection : null, (event) => {
+        if (event.event === "stage") {
+          setPendingChat({ message, progress: event.message });
+          setLastMessage(event.message);
+        } else if (event.event === "result") {
+          finished = true;
+          setProject(event.project);
+          if (selection && !event.project.preview?.objects.some((object) => object.id === selection)) {
+            setSelection(null);
+          }
+          setLastMessage(event.reply);
+        } else {
+          finished = true;
+          if (event.project) setProject(event.project);
+          else setError(event.message);
+          setLastMessage(event.message);
+        }
+      });
+      if (!finished) throw new Error("The chat stream ended before an edit result arrived.");
+      await refreshProjects();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The scene edit failed.");
+    } finally {
+      setPendingChat(null);
+      setBusy(false);
+      api.system().then(setSystem).catch(() => undefined);
     }
   }
 
@@ -419,6 +465,10 @@ export default function App() {
           onRebuild={handleRebuild}
           onLoadModel={handleLoadModel}
           onUnloadModel={handleUnloadModel}
+          onChat={handleChat}
+          onSelectObject={selectObjectFromTree}
+          onClearSelection={() => setSelection(null)}
+          pendingChat={pendingChat}
           busy={busy}
           modelBusy={modelBusy}
         />

@@ -1,5 +1,7 @@
 # All Floors AI Portfolio — Milestone 3 released as v0.3.0
 
+The [scene chat screenshot](screenshots/30-m4-chat.png) shows a saved edit and its object link. This browser capture uses the labelled deterministic fallback.
+
 This folder contains the recruiter-facing evidence for Milestones 0–3. All Floors AI v0.3.0 is published. The screenshots and screen recording were captured from the running application with the local model; the README GIF remains explicitly labelled as the deterministic fallback. No mockups or invented performance numbers.
 
 ## Milestone 3 screenshots

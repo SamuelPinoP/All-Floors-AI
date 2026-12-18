@@ -332,3 +332,67 @@ async def interpret_chat_edit(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except GenerationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/chat/stream")
+async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Request):
+    store = request.app.state.store
+    if store.get(project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def emit(event: dict[str, Any]) -> None:
+        await queue.put(event)
+
+    async def runner() -> None:
+        try:
+            service = request.app.state.generation
+            project = await asyncio.to_thread(store.get, project_id)
+            if project is not None and not project.get("preview"):
+                if len(body.message) < 8:
+                    raise GenerationError("Describe the world in at least a few words.")
+                generated = await service.generate(project_id, body.message, emit)
+                source = "Local AI" if (generated.get("engine") or {}).get("ai") else "Deterministic fallback (NOT AI)"
+                reply = f"Generated {generated['preview']['stats']['object_count']} objects. {source}."
+                saved = await asyncio.to_thread(store.append_chat, project_id, {
+                    "message": body.message, "reply": reply, "changes": [], "engine": generated.get("engine"),
+                })
+                result = {"project": saved, "reply": reply, "changes": [], "engine": generated.get("engine")}
+            else:
+                result = await service.chat_edit(
+                    project_id, body.message, selected_object_id=body.selected_object_id, emit=emit
+                )
+            await emit({"event": "result", **result})
+        except (GenerationError, SceneEditError) as exc:
+            project = await asyncio.to_thread(store.append_chat, project_id, {
+                "message": body.message, "reply": str(exc), "changes": [], "error": True,
+            })
+            await emit({"event": "error", "message": str(exc), "project": project})
+        except Exception:  # noqa: BLE001
+            log.exception("Scene chat failed")
+            await emit({"event": "error", "message": "The scene edit failed. Check the local log."})
+
+    task = asyncio.create_task(runner())
+
+    async def stream():
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": keep-alive\n\n"
+                    continue
+                yield f"event: {event['event']}\ndata: {json.dumps(event)}\n\n"
+                if event["event"] in ("result", "error"):
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
+    })

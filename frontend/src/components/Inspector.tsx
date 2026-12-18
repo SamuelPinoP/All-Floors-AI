@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PlanTask, Preview, Project, SceneObject, SystemInfo } from "../types";
+import { ChatPanel, type PendingChat } from "./ChatPanel";
 import {
   Alert,
   Check,
@@ -12,12 +13,13 @@ import {
   Info,
   Layers,
   Refresh,
+  Sparkles,
   TopView,
 } from "./Icons";
 import { clockTime, copyText, number, timeAgo, titleCase } from "../lib/format";
 import { modelControls } from "../lib/modelControls";
 
-export type InspectorTab = "blueprint" | "terrain" | "plan" | "model" | "checks" | "history";
+export type InspectorTab = "blueprint" | "terrain" | "plan" | "model" | "checks" | "history" | "chat";
 
 interface Props {
   project: Project | null;
@@ -29,6 +31,10 @@ interface Props {
   onRebuild: () => void;
   onLoadModel: () => void;
   onUnloadModel: () => void;
+  onChat: (message: string) => void;
+  onSelectObject: (id: string) => void;
+  onClearSelection: () => void;
+  pendingChat: PendingChat | null;
   busy: boolean;
   modelBusy: boolean;
 }
@@ -174,6 +180,10 @@ export function Inspector({
   onRebuild,
   onLoadModel,
   onUnloadModel,
+  onChat,
+  onSelectObject,
+  onClearSelection,
+  pendingChat,
   busy,
   modelBusy,
 }: Props) {
@@ -213,6 +223,9 @@ export function Inspector({
   return (
     <aside className="inspector">
       <div className="inspector-tabs" role="tablist" aria-label="Inspector">
+        <button className={tab === "chat" ? "active" : ""} onClick={() => onTab("chat")}>
+          <Sparkles size={13} /> Chat
+        </button>
         <button className={tab === "blueprint" ? "active" : ""} onClick={() => onTab("blueprint")}>
           <Code size={13} /> Blueprint
         </button>
@@ -270,6 +283,11 @@ export function Inspector({
       )}
 
       <div className="inspector-scroll">
+        {tab === "chat" && (
+          <ChatPanel key={project?.id ?? "none"} project={project} selected={selectedObject}
+            pending={pendingChat} busy={busy} onSend={onChat} onSelect={onSelectObject}
+            onClearSelection={onClearSelection} />
+        )}
         {tab === "blueprint" && (
           <div className="panel-body">
             {!blueprint ? (
@@ -846,7 +864,7 @@ export function Inspector({
             {!project || project.history.length === 0 ? (
               <EmptyPanel
                 title="No history yet"
-                body="Each generation is recorded here with its prompt, engine and object count. Editing the scene by chatting arrives in Milestone 4."
+                body="Each generation is recorded here with its prompt, engine and object count. Scene edits appear in Chat."
               />
             ) : (
               <>
@@ -875,8 +893,7 @@ export function Inspector({
                 <div className="note-box">
                   <Info size={13} />
                   <span>
-                    History records prompts and results for this project. It does not yet edit the scene
-                    across turns; that is Milestone 4.
+                    This list records world generations. Scene conversations appear in Chat.
                   </span>
                 </div>
               </>

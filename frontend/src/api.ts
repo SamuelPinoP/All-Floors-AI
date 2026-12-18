@@ -1,4 +1,4 @@
-import type { Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { ChatStreamEvent, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
 
 async function errorMessage(response: Response): Promise<string> {
   try {
@@ -43,10 +43,30 @@ export async function generateStream(
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`/api/projects/${projectId}/blueprint/stream`, {
+  return postStream(`/api/projects/${projectId}/blueprint/stream`, { prompt }, onEvent, signal);
+}
+
+export async function chatStream(
+  projectId: string,
+  message: string,
+  selectedObjectId: string | null,
+  onEvent: (event: ChatStreamEvent) => void,
+): Promise<void> {
+  return postStream(`/api/projects/${projectId}/chat/stream`, {
+    message, selected_object_id: selectedObjectId,
+  }, onEvent);
+}
+
+async function postStream<T>(
+  path: string,
+  body: object,
+  onEvent: (event: T) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify(body),
     signal,
   });
   if (!response.ok || !response.body) {
@@ -65,7 +85,7 @@ export async function generateStream(
       .join("\n");
     if (!data) return;
     try {
-      onEvent(JSON.parse(data) as StreamEvent);
+      onEvent(JSON.parse(data) as T);
     } catch {
       /* malformed event: ignore keep-alive comments */
     }

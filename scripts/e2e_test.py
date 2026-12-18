@@ -162,6 +162,18 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     ))
 
     page.screenshot(path=str(out / "studio.png"))
+    page.get_by_role("button", name="Chat", exact=True).click()
+    page.get_by_label("Scene edit message").fill("Add a modern building 10 feet tall with white walls.")
+    page.get_by_label("Scene edit message").press("Enter")
+    chip = page.locator("button.chat-chip", has_text="Modern building").first
+    chip.wait_for(timeout=GENERATION_TIMEOUT_MS)
+    page.screenshot(path=str(out / "chat.png"))
+    chip.click()
+    page.locator(".selection-strip", has_text="Modern building").wait_for(timeout=10_000)
+    page.reload()
+    page.get_by_role("button", name="Chat", exact=True).click()
+    page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=15_000)
+    rows.append(("Scene chat", "Edit applied, object chip selected it, conversation survived reload"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
 
 

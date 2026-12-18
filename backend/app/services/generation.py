@@ -629,6 +629,7 @@ class GenerationService:
         message: str,
         *,
         selected_object_id: str | None = None,
+        emit: EventEmitter | None = None,
     ) -> dict[str, Any]:
         """Interpret a user message, validate every command, then atomically save its edits."""
         message = message.strip()
@@ -636,6 +637,10 @@ class GenerationService:
             raise GenerationError("Describe the change you want to make.")
         if len(message) > 1200:
             raise GenerationError("Keep an edit message under 1200 characters.")
+
+        async def progress(text: str) -> None:
+            if emit:
+                await emit({"event": "stage", "message": text})
 
         async with self.lock:
             project = self.store.get(project_id)
@@ -648,19 +653,28 @@ class GenerationService:
                 obj.get("id") == selected_object_id for obj in objects
             ):
                 raise SceneEditError("The selected object is not in this project.")
+            if not selected_object_id and re.search(r"\b(?:it|its|this object|that object)\b", message, re.I):
+                turns = project.get("chat_messages") or []
+                changes = (turns[-1].get("changes") or []) if turns else []
+                previous_id = changes[0].get("object_id") if len(changes) == 1 else None
+                if previous_id and any(obj.get("id") == previous_id for obj in objects):
+                    selected_object_id = previous_id
 
             started = time.perf_counter()
             model_results: list[dict[str, Any]] = []
             model_status = None
             model_error: str | None = None
+            await progress("Reading the scene and your request…")
 
             if self.settings.model_configured:
                 try:
-                    model_status = await self.manager.ensure_ready()
+                    model_status = await self.manager.ensure_ready(progress if emit else None)
                     summary = compact_scene_summary(project, message, selected_object_id)
                     previous_output: str | None = None
                     validation_errors: list[str] = []
                     for attempt in range(2):
+                        await progress("Interpreting the edit with the local model…" if not attempt
+                                       else "Checking the edit again with the local model…")
                         model_result = await self.manager.complete(
                             edit_messages(
                                 message,
@@ -684,9 +698,10 @@ class GenerationService:
                                 model_error = "The local model requested clarification instead of a scene edit."
                                 break
                             batch = SceneEditBatch(commands=proposal.commands)
+                            await progress("Applying the validated scene changes…")
                             applied = await self._apply_edits_unlocked(project_id, batch)
                             engine = self._chat_model_engine(model_status, model_results)
-                            return self._chat_edit_result(applied, engine)
+                            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine))
                         except (ValidationError, SceneEditError, ValueError) as exc:
                             validation_errors = (
                                 _validation_messages(exc)
@@ -709,6 +724,7 @@ class GenerationService:
                     + (model_error or "Start the local model and try again.")
                 )
 
+            await progress("Checking the deterministic fallback…")
             fallback_batch = deterministic_edit(message, project, selected_object_id)
             if fallback_batch is not None:
                 try:
@@ -731,7 +747,17 @@ class GenerationService:
                     project_id,
                     model_error,
                 )
-            return self._chat_edit_result(applied, engine)
+            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine))
+
+    async def _record_chat(
+        self, project_id: str, message: str, result: dict[str, Any]
+    ) -> dict[str, Any]:
+        turn = {key: result[key] for key in ("reply", "changes", "engine")}
+        turn["message"] = message
+        saved = await asyncio.to_thread(self.store.append_chat, project_id, turn)
+        if saved is None:
+            raise ProjectNotFound("Project not found.")
+        return {**result, "project": saved}
 
     @staticmethod
     def _chat_model_engine(status, results: list[dict[str, Any]]) -> EngineInfo:
