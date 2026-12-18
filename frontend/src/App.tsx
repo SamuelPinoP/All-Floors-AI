@@ -28,6 +28,7 @@ export default function App() {
   const [tab, setTab] = useState<InspectorTab>("blueprint");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
   const [modelBusy, setModelBusy] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -48,6 +49,7 @@ export default function App() {
   const restoreEditHistory = useCallback(async (cursor: number) => {
     if (!project || busy) return;
     setBusy(true);
+    setRestoring(true);
     setError(null);
     setLastMessage("Restoring the scene edit history…");
     try {
@@ -61,6 +63,7 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Could not restore the scene.");
     } finally {
       setBusy(false);
+      setRestoring(false);
     }
   }, [project, busy]);
 
@@ -466,7 +469,7 @@ export default function App() {
               ref={viewportRef}
               preview={project?.preview ?? null}
               selectedId={selection}
-              busy={busy}
+              busy={busy && !pendingChat && !restoring}
               stages={stages}
               headline={headline}
               stats={stats}
