@@ -20,6 +20,7 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.generation import GenerationError, ProjectNotFound
+from app.services.scene_edits import SceneEditBatch, SceneEditError
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
@@ -272,3 +273,15 @@ async def rebuild_project(project_id: str, request: Request) -> dict[str, Any]:
         return await request.app.state.generation.rebuild(project_id)
     except GenerationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/edits")
+async def edit_project(
+    project_id: str, body: SceneEditBatch, request: Request
+) -> dict[str, Any]:
+    try:
+        return await request.app.state.generation.apply_edits(project_id, body)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

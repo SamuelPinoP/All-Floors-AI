@@ -208,8 +208,11 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | POST | `/api/projects/{id}/blueprint` | Generate (non-streaming) |
 | POST | `/api/projects/{id}/blueprint/stream` | Generate with SSE stages |
 | POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
+| POST | `/api/projects/{id}/edits` | Apply a validated batch of scene edit commands |
 
-Errors use clear HTTP codes: 400 for invalid prompts or missing terrain output, 404 for missing projects, 503 for model unavailability, 500 for unexpected runtime failures. The SSE stream sends an `error` event instead of a stack trace.
+An edit request is `{ "commands": [...] }`; the discriminated command types are `add_object`, `update_object`, `move_object`, `delete_objects`, `set_lighting` and `set_terrain`. A successful response contains the updated `project` and a `changes` list. The whole batch is validated against a candidate preview and saved once; a failed command returns HTTP 422 without saving any part of it. Batches contain at most 50 commands, selectors affect at most 100 objects, a scene contains at most 320 objects, and a project retains at most 500 object edit operations. Terrain and lighting values live in the blueprint; object operations are replayed over a rebuilt preview.
+
+Errors use clear HTTP codes: 400 for invalid prompts or missing terrain output, 404 for missing projects, 422 for invalid edit commands, 503 for model unavailability, 500 for unexpected runtime failures. The SSE stream sends an `error` event instead of a stack trace.
 
 ## 11. Storage
 
@@ -226,6 +229,7 @@ projects(
   validation TEXT,     -- JSON
   engine TEXT,         -- JSON
   history TEXT,        -- JSON array, max 20 entries
+  scene_edits TEXT,    -- JSON array of object edits replayed after rebuild
   created_at TEXT,
   updated_at TEXT
 )
