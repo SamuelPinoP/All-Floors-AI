@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from pydantic import ValidationError
@@ -36,6 +37,8 @@ from app.services.scene_edits import (
     apply_object_commands,
     apply_scene_edit_log,
     normalize_edit_units,
+    object_delta,
+    restore_object_deltas,
 )
 from app.store import Store
 
@@ -563,7 +566,7 @@ class GenerationService:
             return await self._apply_edits_unlocked(project_id, batch)
 
     async def _apply_edits_unlocked(
-        self, project_id: str, batch: SceneEditBatch
+        self, project_id: str, batch: SceneEditBatch, description: str | None = None
     ) -> dict[str, Any]:
         project = self.store.get(project_id)
         if project is None:
@@ -609,6 +612,23 @@ class GenerationService:
             blueprint, (project.get("validation") or {}).get("repairs", [])
         )
         report = add_placement_checks(report, blueprint, preview)
+        history = project.get("edit_history") or {"entries": [], "cursor": 0}
+        cursor = history["cursor"]
+        entries = history["entries"][:cursor]
+        changes = setting_changes + object_changes
+        delta = None if setting_changes else await asyncio.to_thread(
+            object_delta, project["preview"], preview
+        )
+        label = description or ", ".join(change["type"].replace("_", " ") for change in changes)
+        entries.append({
+            "label": (label or "Scene edit")[:160],
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "before_blueprint": blueprint_payload,
+            "after_blueprint": blueprint.model_dump(),
+            "edits": new_edits,
+            "changes": changes,
+            "object_delta": delta,
+        })
         saved = self.store.save_generation(
             project_id,
             name=blueprint.name,
@@ -620,8 +640,52 @@ class GenerationService:
             engine=project.get("engine") or {},
             record_history=False,
             scene_edits=scene_edits + new_edits,
+            edit_history={"entries": entries, "cursor": cursor + 1},
         )
-        return {"project": saved, "changes": setting_changes + object_changes}
+        return {"project": saved, "changes": changes}
+
+    async def set_edit_cursor(self, project_id: str, target: int) -> dict[str, Any]:
+        """Restore a saved edit batch boundary and rebuild the preview from its recipe."""
+        async with self.lock:
+            project = await asyncio.to_thread(self.store.get, project_id)
+            if project is None:
+                raise ProjectNotFound("Project not found.")
+            history = project.get("edit_history") or {"entries": [], "cursor": 0}
+            entries, cursor = history["entries"], history["cursor"]
+            if target < 0 or target > len(entries):
+                raise SceneEditError("That edit history position does not exist.")
+            if target == cursor:
+                return project
+            edits = list(project.get("scene_edits") or [])
+            if target < cursor:
+                count = sum(len(entry["edits"]) for entry in entries[target:cursor])
+                if count:
+                    edits = edits[:-count]
+                payload = entries[target]["before_blueprint"]
+            else:
+                for entry in entries[cursor:target]:
+                    edits.extend(entry["edits"])
+                payload = entries[target - 1]["after_blueprint"]
+            blueprint = EnvironmentBlueprint.model_validate(payload)
+            crossed = entries[min(target, cursor):max(target, cursor)]
+            if project.get("preview") and all(entry.get("object_delta") is not None for entry in crossed):
+                preview = await asyncio.to_thread(
+                    restore_object_deltas, project["preview"], crossed, forward=target > cursor
+                )
+            else:
+                preview = await asyncio.to_thread(build_preview, blueprint)
+                preview = await asyncio.to_thread(apply_scene_edit_log, blueprint, preview, edits)
+            plan = execute_plan(build_plan(blueprint), preview)
+            report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
+            report = add_placement_checks(report, blueprint, preview)
+            return await asyncio.to_thread(
+                self.store.save_generation, project_id,
+                name=blueprint.name, prompt=project.get("prompt", ""),
+                blueprint=blueprint.model_dump(), plan=plan, preview=preview,
+                validation=report.model_dump(), engine=project.get("engine") or {},
+                record_history=False, scene_edits=edits,
+                edit_history={"entries": entries, "cursor": target},
+            )
 
     async def chat_edit(
         self,
@@ -699,7 +763,7 @@ class GenerationService:
                                 break
                             batch = SceneEditBatch(commands=proposal.commands)
                             await progress("Applying the validated scene changes…")
-                            applied = await self._apply_edits_unlocked(project_id, batch)
+                            applied = await self._apply_edits_unlocked(project_id, batch, message)
                             engine = self._chat_model_engine(model_status, model_results)
                             return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine))
                         except (ValidationError, SceneEditError, ValueError) as exc:
@@ -728,7 +792,7 @@ class GenerationService:
             fallback_batch = deterministic_edit(message, project, selected_object_id)
             if fallback_batch is not None:
                 try:
-                    applied = await self._apply_edits_unlocked(project_id, fallback_batch)
+                    applied = await self._apply_edits_unlocked(project_id, fallback_batch, message)
                 except (ValidationError, SceneEditError) as exc:
                     model_error = f"The deterministic fallback could not safely apply that edit: {exc}"
                     applied = {"project": project, "changes": []}

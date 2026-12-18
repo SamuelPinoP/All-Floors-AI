@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PlanTask, Preview, Project, SceneObject, SystemInfo } from "../types";
 import { ChatPanel, type PendingChat } from "./ChatPanel";
+import { EditHistoryList } from "./EditHistory";
 import {
   Alert,
   Check,
@@ -35,6 +36,7 @@ interface Props {
   onSelectObject: (id: string) => void;
   onClearSelection: () => void;
   pendingChat: PendingChat | null;
+  onRestore: (cursor: number) => void;
   busy: boolean;
   modelBusy: boolean;
 }
@@ -184,6 +186,7 @@ export function Inspector({
   onSelectObject,
   onClearSelection,
   pendingChat,
+  onRestore,
   busy,
   modelBusy,
 }: Props) {
@@ -286,7 +289,7 @@ export function Inspector({
         {tab === "chat" && (
           <ChatPanel key={project?.id ?? "none"} project={project} selected={selectedObject}
             pending={pendingChat} busy={busy} onSend={onChat} onSelect={onSelectObject}
-            onClearSelection={onClearSelection} />
+            onClearSelection={onClearSelection} onRestore={onRestore} />
         )}
         {tab === "blueprint" && (
           <div className="panel-body">
@@ -861,6 +864,7 @@ export function Inspector({
 
         {tab === "history" && (
           <div className="panel-body">
+            {project && <EditHistoryList history={project.edit_history} busy={busy} onRestore={onRestore} />}
             {!project || project.history.length === 0 ? (
               <EmptyPanel
                 title="No history yet"

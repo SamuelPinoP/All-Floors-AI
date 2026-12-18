@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Project, SceneObject } from "../types";
 import { Sparkles, X } from "./Icons";
+import { EditHistoryControls } from "./EditHistory";
 
 export interface PendingChat {
   message: string;
@@ -15,9 +16,10 @@ interface Props {
   onSend: (message: string) => void;
   onSelect: (id: string) => void;
   onClearSelection: () => void;
+  onRestore: (cursor: number) => void;
 }
 
-export function ChatPanel({ project, selected, pending, busy, onSend, onSelect, onClearSelection }: Props) {
+export function ChatPanel({ project, selected, pending, busy, onSend, onSelect, onClearSelection, onRestore }: Props) {
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const turns = project?.chat_messages ?? [];
@@ -38,6 +40,7 @@ export function ChatPanel({ project, selected, pending, busy, onSend, onSelect, 
     <div className="panel-body chat-panel">
       <div className="eyebrow">Scene conversation</div>
       <h3>Talk to the scene</h3>
+      <EditHistoryControls history={project?.edit_history} busy={busy} onRestore={onRestore} />
       <p className="chat-intro">Describe a world, then ask for changes. Select an object to refer to it in your message.</p>
       <div className="chat-turns" aria-live="polite">
         {turns.map((turn) => (

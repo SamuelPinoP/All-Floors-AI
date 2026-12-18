@@ -292,7 +292,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The panel streams progress and links replies to changed objects. Undo, redo and measured evaluation remain planned. The blueprint contract stays and edits change the objects they name.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The panel streams progress and links replies to changed objects. Edit history stores batch boundaries and replays edits for undo and redo. Measured evaluation remains planned.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.

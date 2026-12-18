@@ -32,6 +32,8 @@ export const api = {
   deleteProject: (id: string) =>
     request<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
   rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
+  restoreEditHistory: (id: string, cursor: number) =>
+    request<Project>(`/api/projects/${id}/edits/history/${cursor}`, { method: "POST" }),
   loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };

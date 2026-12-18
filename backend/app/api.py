@@ -316,6 +316,16 @@ async def edit_project(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/projects/{project_id}/edits/history/{cursor}")
+async def restore_edit_history(project_id: str, cursor: int, request: Request) -> dict[str, Any]:
+    try:
+        return await request.app.state.generation.set_edit_cursor(project_id, cursor)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/projects/{project_id}/chat/edits")
 async def interpret_chat_edit(
     project_id: str, body: ChatEditRequest, request: Request

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { buildAssetGeometry } from "./assets";
+import { sameEnvironment } from "./environment";
 
 export interface ViewportStats {
   fps: number;
@@ -146,6 +147,14 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    if (this.preview && sameEnvironment(this.preview, preview)) {
+      this.preview = preview;
+      this.clearObjects();
+      this.buildObjects(preview.objects, preview);
+      this.buildWeather(preview);
+      if (this.selectedId) this.setSelection(this.selectedId);
+      return;
+    }
     this.preview = preview;
     this.clearScene();
     this.bounds = {
@@ -368,6 +377,26 @@ export class SceneView {
   }
 
   // ------------------------------------------------------------------ build
+  private clearObjects() {
+    const released = new Set<{ dispose: () => void }>();
+    for (const child of this.objectGroup.children) {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Points) {
+        released.add(child.geometry);
+        if (child instanceof THREE.Points) {
+          const materials = Array.isArray(child.material) ? child.material : [child.material];
+          for (const material of materials) released.add(material);
+        }
+      }
+    }
+    this.objectGroup.clear();
+    for (const item of released) item.dispose();
+    this.disposables = this.disposables.filter((item) => !released.has(item));
+    this.objectsById.clear();
+    this.pickRanges.clear();
+    this.rain = null;
+    this.rainSpan = 0;
+  }
+
   private clearScene() {
     for (const group of [this.terrainGroup, this.objectGroup, this.roadGroup, this.waterGroup, this.skyGroup, this.lightGroup]) {
       group.clear();

@@ -173,7 +173,15 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.reload()
     page.get_by_role("button", name="Chat", exact=True).click()
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=15_000)
+    page.get_by_role("button", name="Undo", exact=True).click()
+    page.locator("button.chat-chip", has_text="Modern building").first.wait_for(state="detached", timeout=30_000)
+    page.keyboard.press("Control+y")
+    page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=30_000)
+    page.get_by_role("button", name=re.compile(r"^History")).click()
+    page.get_by_text("1 edit batch", exact=True).wait_for(timeout=10_000)
+    page.screenshot(path=str(out / "edit-history.png"))
     rows.append(("Scene chat", "Edit applied, object chip selected it, conversation survived reload"))
+    rows.append(("Edit history", "Undo button and Ctrl+Y restored the edit after reload"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
 
 

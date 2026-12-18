@@ -278,6 +278,11 @@ export interface ChatTurn {
   error?: boolean;
 }
 
+export interface EditHistory {
+  cursor: number;
+  entries: Array<{ label: string; at: string; changes: ChatChange[] }>;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -289,6 +294,7 @@ export interface Project {
   engine: EngineInfo | null;
   history: HistoryEntry[];
   chat_messages?: ChatTurn[];
+  edit_history?: EditHistory;
   created_at: string;
   updated_at: string;
 }

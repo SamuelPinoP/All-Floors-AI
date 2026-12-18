@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS projects (
     history TEXT,
     scene_edits TEXT,
     chat_messages TEXT,
+    edit_history TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -78,6 +79,8 @@ class Store:
                 con.execute("ALTER TABLE projects ADD COLUMN scene_edits TEXT")
             if "chat_messages" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN chat_messages TEXT")
+            if "edit_history" not in columns:
+                con.execute("ALTER TABLE projects ADD COLUMN edit_history TEXT")
 
     def count(self) -> int:
         with self._connect() as con:
@@ -96,6 +99,7 @@ class Store:
             "history": _loads(row["history"]) or [],
             "scene_edits": _loads(row["scene_edits"]) or [],
             "chat_messages": _loads(row["chat_messages"]) or [],
+            "edit_history": _loads(row["edit_history"]) or {"entries": [], "cursor": 0},
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -151,12 +155,18 @@ class Store:
         engine: dict[str, Any],
         record_history: bool = True,
         scene_edits: list[dict[str, Any]] | None = None,
+        edit_history: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._connect() as con:
-            row = con.execute("SELECT history, scene_edits FROM projects WHERE id=?", (project_id,)).fetchone()
+            row = con.execute(
+                "SELECT history, scene_edits, edit_history FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
             history = (_loads(row["history"]) if row else None) or []
             saved_edits = scene_edits if scene_edits is not None else (_loads(row["scene_edits"]) if row else None)
             saved_edits = saved_edits or []
+            saved_edit_history = edit_history if edit_history is not None else (
+                {"entries": [], "cursor": 0} if record_history else (_loads(row["edit_history"]) if row else None)
+            )
             if record_history:
                 history.append(
                     {
@@ -171,7 +181,7 @@ class Store:
                 history = history[-20:]
             con.execute(
                 """UPDATE projects SET name=?, prompt=?, blueprint=?, plan=?, preview=?,
-                   validation=?, engine=?, history=?, scene_edits=?, updated_at=? WHERE id=?""",
+                   validation=?, engine=?, history=?, scene_edits=?, edit_history=?, updated_at=? WHERE id=?""",
                 (
                     name,
                     prompt,
@@ -182,6 +192,7 @@ class Store:
                     json.dumps(engine),
                     json.dumps(history),
                     json.dumps(saved_edits),
+                    json.dumps(saved_edit_history or {"entries": [], "cursor": 0}),
                     _now(),
                     project_id,
                 ),
