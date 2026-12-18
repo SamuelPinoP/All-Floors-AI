@@ -1,0 +1,52 @@
+def sample_id(client):
+    return client.get("/api/projects").json()["projects"][0]["id"]
+
+
+def edit(client, project_id, command):
+    response = client.post(f"/api/projects/{project_id}/edits", json={"commands": [command]})
+    assert response.status_code == 200, response.text
+    return response.json()["project"]
+
+
+def restore(client, project_id, cursor):
+    response = client.post(f"/api/projects/{project_id}/edits/history/{cursor}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_undo_redo_survives_rebuild_and_new_edit_replaces_redo(client):
+    project_id = sample_id(client)
+    initial = client.get(f"/api/projects/{project_id}").json()["preview"]["objects"]
+    added = edit(client, project_id, {
+        "type": "add_object", "kind": "building", "label": "History house",
+        "position": [0, 0, 0], "size": [8, 10, 8],
+    })
+    object_id = added["edit_history"]["entries"][0]["changes"][0]["object_id"]
+    edit(client, project_id, {"type": "update_object", "object_id": object_id, "height": "20 m"})
+    rebuilt = client.post(f"/api/projects/{project_id}/rebuild")
+    assert rebuilt.status_code == 200
+    assert rebuilt.json()["edit_history"]["cursor"] == 2
+    undone = restore(client, project_id, 1)
+    house = next(obj for obj in undone["preview"]["objects"] if obj["id"] == object_id)
+    assert house["size"][1] == 10
+    original = restore(client, project_id, 0)
+    assert all(obj["id"] != object_id for obj in original["preview"]["objects"])
+    assert original["preview"]["objects"] == initial
+    redone = restore(client, project_id, 2)
+    house = next(obj for obj in redone["preview"]["objects"] if obj["id"] == object_id)
+    assert house["size"][1] == 20
+    restore(client, project_id, 1)
+    branched = edit(client, project_id, {"type": "update_object", "object_id": object_id, "color": "#ff0000"})
+    assert branched["edit_history"]["cursor"] == 2
+    assert len(branched["edit_history"]["entries"]) == 2
+    assert client.post(f"/api/projects/{project_id}/edits/history/3").status_code == 422
+
+
+def test_lighting_batch_can_be_undone_and_redone(client):
+    project_id = sample_id(client)
+    original = client.get(f"/api/projects/{project_id}").json()["blueprint"]["lighting"]["fog"]
+    new_fog = 0.7 if original != 0.7 else 0.2
+    changed = edit(client, project_id, {"type": "set_lighting", "fog": new_fog})
+    assert changed["blueprint"]["lighting"]["fog"] == new_fog
+    assert restore(client, project_id, 0)["blueprint"]["lighting"]["fog"] == original
+    assert restore(client, project_id, 1)["blueprint"]["lighting"]["fog"] == new_fog

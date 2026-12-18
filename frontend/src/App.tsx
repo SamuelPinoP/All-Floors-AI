@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, chatStream, generateStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
@@ -44,6 +44,43 @@ export default function App() {
     () => project?.preview?.objects.find((object) => object.id === selection) ?? null,
     [project, selection],
   );
+
+  const restoreEditHistory = useCallback(async (cursor: number) => {
+    if (!project || busy) return;
+    setBusy(true);
+    setError(null);
+    setLastMessage("Restoring the scene edit history…");
+    try {
+      const restored = await api.restoreEditHistory(project.id, cursor);
+      setProject(restored);
+      setSelection((id) => id && restored.preview?.objects.some((object) => object.id === id) ? id : null);
+      const list = await api.projects();
+      setProjects(list.projects);
+      setLastMessage("Scene edit history restored.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not restore the scene.");
+    } finally {
+      setBusy(false);
+    }
+  }, [project, busy]);
+
+  useEffect(() => {
+    const onHistoryKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.repeat ||
+          (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable=true]"))) return;
+      const history = project?.edit_history;
+      if (!history || busy) return;
+      const key = event.key.toLowerCase();
+      const next = key === "z" && !event.shiftKey ? history.cursor - 1
+        : key === "y" || (key === "z" && event.shiftKey) ? history.cursor + 1 : -1;
+      if (next < 0 || next > history.entries.length) return;
+      event.preventDefault();
+      void restoreEditHistory(next);
+    };
+    window.addEventListener("keydown", onHistoryKey);
+    return () => window.removeEventListener("keydown", onHistoryKey);
+  }, [project, busy, restoreEditHistory]);
 
   const refreshProjects = async (): Promise<ProjectSummary[]> => {
     const list = await api.projects();
@@ -469,6 +506,7 @@ export default function App() {
           onSelectObject={selectObjectFromTree}
           onClearSelection={() => setSelection(null)}
           pendingChat={pendingChat}
+          onRestore={restoreEditHistory}
           busy={busy}
           modelBusy={modelBusy}
         />

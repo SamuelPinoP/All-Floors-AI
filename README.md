@@ -52,7 +52,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 
 | Real today | Planned |
 |---|---|
-| One prompt generates terrain and detailed procedural assets. The Chat panel saves conversations per project and applies local model edits or a labelled deterministic fallback. | [Milestone 4: build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) is in progress; undo, redo and measured evaluation remain. |
+| One prompt generates terrain and detailed procedural assets. Chat saves conversations, applies edits and supports undo and redo. | [Milestone 4: build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) is in progress; measured evaluation and the release remain. |
 | A local model is optional; the labelled deterministic fallback keeps the studio usable without one. | Later milestones cover one-click installation, characters, play mode and image-guided worlds; their status is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6). |
 
 ## What works today
@@ -73,6 +73,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 - **Live evidence:** measured stage timings, output tokens, tokens/second, model load time, VRAM, RAM, CPU, draw calls and triangles.
 - **Model manager:** loads and unloads its own `llama-server`, frees VRAM on unload, and reuses an external server without killing it.
 - **History and chat:** generation history and scene conversations are saved per project. Chat replies include object links that select and focus the changed object.
+- **Edit history:** undo and redo whole edit batches with the buttons or Ctrl+Z and Ctrl+Y. The History tab can restore any saved batch boundary.
 - **Bundled sample:** a curated Neon Harbor project, explicitly labelled as a sample and not AI-generated.
 
 The long-term direction is a local media studio for 3D environments, images, video and other media. Images and video are **not generated in this build**; they are roadmap work. The current output is a 3D terrain, detailed procedural assets, project JSON, terrain ZIP and per-object OBJ.
@@ -254,7 +255,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
 - No image input yet. The vision projector is installed for Milestone 9, images to 3D, but image workflows are not enabled.
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
-- Undo, redo and measured command evaluation remain in Milestone 4.
+- Measured command evaluation remains in Milestone 4.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
 - No installer yet. The app runs from the repository; the one-click install is Milestone 5.
 - The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
