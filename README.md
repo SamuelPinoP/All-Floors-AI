@@ -1,14 +1,57 @@
 # All Floors AI
 
-**Local-first AI environment studio.** Describe a 3D game environment in natural language. A local vision-language model returns a validated blueprint, a deterministic planner turns it into registered tasks, and the terrain and asset engines build an inspectable scene in a Three.js viewport.
+All Floors AI turns a natural-language prompt into an inspectable 3D game environment on your PC.
 
-**Status:** Milestones 0–3 are merged into `main` and run from the repository. No GitHub release is published yet (#7). Milestone 3 merged on 2026-12-15 (#39) and was reviewed after merging (#10). What comes next is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6).
+[![CI](https://github.com/SamuelPinoP/All-Floors-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SamuelPinoP/All-Floors-AI/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/SamuelPinoP/All-Floors-AI)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/SamuelPinoP/All-Floors-AI?display_name=tag&label=latest%20release)](https://github.com/SamuelPinoP/All-Floors-AI/releases)
 
-**No cloud inference. No API keys. No generation credits. No remote 3D services.**
+<p align="center">
+  <img src="portfolio/demo/prompt-to-scene.gif" alt="A prompt becomes a cyberpunk city scene in All Floors AI. This demo uses the deterministic planner, labelled NOT AI." width="1200">
+</p>
+<p align="center"><em>This short demo uses the deterministic planner and is labelled NOT AI in the studio.</em></p>
 
-![All Floors AI studio](portfolio/screenshots/19-m3-neon-vertigo.png)
+## Try it in two commands
 
----
+Needs Windows 11, Python 3.11+ and Node.js 20+. In PowerShell, from the repository folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+powershell -ExecutionPolicy Bypass -File start.ps1
+```
+
+`setup.ps1` offers the optional local model download (more than 6 GB). Choose **N** to start without it; the studio still creates a scene and labels the deterministic result **NOT AI**. The app opens at http://127.0.0.1:8000.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Prompt[Chat prompt] --> Model[Local Qwen3-VL]
+    Model --> JSON[Constrained JSON blueprint]
+    JSON --> Check[Normalize and validate]
+    Check -->|invalid: one repair| Repair[Repair request]
+    Repair --> Model
+    Check --> Plan[Registered task plan]
+    Plan --> Engines[Terrain and procedural asset engines]
+    Engines --> Scene[Editable 3D scene]
+    Prompt --> Fallback[Deterministic planner]
+    Fallback --> Plan
+    Fallback -. shown as .-> Label[NOT AI]
+```
+
+- **Constrained output:** the local model returns a JSON object, never executable code. The backend normalizes it and checks its schema and meaning; it asks for one repair if validation fails.
+- **Fallback:** when the model is unavailable, a deterministic planner can build a simpler scene. The UI labels that result **NOT AI**.
+- **VRAM management:** the app owns its local `llama-server`, runs one model request at a time, and stops its server on unload or app exit. The server binds to `127.0.0.1`.
+- **Evaluation:** CI checks the API and blueprint rules, fake-model paths, deterministic fallback, matching browser/Python asset geometry and a real browser render. A scored accuracy and speed evaluation for chat commands is planned in [Milestone 4, issue #27](https://github.com/SamuelPinoP/All-Floors-AI/issues/27).
+
+## Real today vs planned
+
+The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the source of the plan.
+
+| Real today | Planned |
+|---|---|
+| One prompt generates terrain and detailed procedural assets; you can inspect, select and export the scene. | [Milestone 4: build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) adds follow-up edits, undo and redo, and a measured chat-command evaluation. |
+| A local model is optional; the labelled deterministic fallback keeps the studio usable without one. | Later milestones cover one-click installation, characters, play mode and image-guided worlds; their status is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6). |
 
 ## What works today
 
@@ -34,24 +77,7 @@ The long-term direction is a local media studio for 3D environments, images, vid
 
 ---
 
-## Run it on your PC
-
-Needs Windows 11, [Python 3.11+](https://www.python.org/downloads/) and [Node.js 20+](https://nodejs.org). The local AI model also needs an NVIDIA GPU with 8 GB of VRAM; without it, the app runs with its deterministic planner. Nothing needs administrator rights, and everything stays inside the project folder.
-
-### Quick start
-
-Open PowerShell in the project folder and run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File setup.ps1
-powershell -ExecutionPolicy Bypass -File start.ps1
-```
-
-`setup.ps1` checks Python and Node.js, installs the backend into `.venv`, builds the studio, and asks whether to download the local model (more than 6 GB; you can say no and add it later with `setup.ps1 -Model`). It is safe to run again.
-
-`start.ps1` starts the app on **http://127.0.0.1:8000** and opens it in your browser. Next time, you can double-click **`start.bat`** instead. Keep the window open while you use the studio, and press `Ctrl+C` to stop it.
-
-The first generation with the model loads it into VRAM, which takes a few seconds.
+## Development and troubleshooting
 
 ### Frontend development mode
 
