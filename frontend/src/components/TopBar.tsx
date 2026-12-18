@@ -1,10 +1,12 @@
 import type { Project, SystemInfo } from "../types";
 import { Cpu, Info } from "./Icons";
 import { gb, number } from "../lib/format";
+import { RELEASES_URL } from "../lib/releases";
 
 interface Props {
   system: SystemInfo | null;
   project: Project | null;
+  newRelease: string | null;
   onOpenModel: () => void;
 }
 
@@ -18,7 +20,7 @@ function engineState(system: SystemInfo | null): { tone: string; title: string; 
   return { tone: "idle", title: "Qwen3-VL 8B", sub: "idle" };
 }
 
-export function TopBar({ system, project, onOpenModel }: Props) {
+export function TopBar({ system, project, newRelease, onOpenModel }: Props) {
   const engine = engineState(system);
   const hardware = system?.hardware;
   const vramUsed = hardware?.vram_used_mb ?? null;
@@ -54,6 +56,12 @@ export function TopBar({ system, project, onOpenModel }: Props) {
       </div>
 
       <div className="topbar-spacer" />
+
+      {newRelease && (
+        <a className="release-notice" href={RELEASES_URL} target="_blank" rel="noreferrer">
+          Update {newRelease}
+        </a>
+      )}
 
       <button className="engine-pill" onClick={onOpenModel} title={system?.model.message ?? "Model status"}>
         <span className={`engine-dot ${engine.tone}`} />

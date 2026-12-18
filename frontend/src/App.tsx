@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, chatStream, generateStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
+import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage } from "./lib/stages";
 import type { Project, ProjectSummary, StageRow, SystemInfo } from "./types";
 import type { ViewportStats } from "./viewport/SceneView";
@@ -22,6 +23,7 @@ const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 
 
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [newRelease, setNewRelease] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [selection, setSelection] = useState<string | null>(null);
@@ -40,6 +42,20 @@ export default function App() {
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   const viewportRef = useRef<ViewportHandle>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const installedVersion = system?.app.version;
+
+  useEffect(() => {
+    if (!installedVersion) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    void checkForUpdate(installedVersion, controller.signal).then((release) => {
+      if (!controller.signal.aborted) setNewRelease(release);
+    });
+    return () => {
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [installedVersion]);
 
   const selectedObject = useMemo(
     () => project?.preview?.objects.find((object) => object.id === selection) ?? null,
@@ -440,7 +456,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar system={system} project={project} onOpenModel={() => setTab("model")} />
+      <TopBar system={system} project={project} newRelease={newRelease} onOpenModel={() => setTab("model")} />
 
       <main className="workspace">
         <ProjectRail
