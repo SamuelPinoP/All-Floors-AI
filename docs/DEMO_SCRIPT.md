@@ -1,10 +1,10 @@
 # Demonstration Script — Milestone 3
 
-**Target length:** 90 seconds (a 30-second cut is below).
+**Recorded length:** 77.52 seconds at 1600×900.
 
-**Status:** Script only. No video has been recorded.
+**Status:** Recorded in [portfolio/videos/m3-demo.webm](../portfolio/videos/m3-demo.webm), also attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
-The recording must show the real application, the real local model and real timings. Do not cut around loading to imply that generation is instant. Do not add fake UI, fake tokens or fake performance numbers. The meshes are detailed procedural assets, not final game art.
+The recording shows the real application and local model. It is one continuous browser capture; model load, inference, scene build and exports are not cut. The meshes are detailed procedural assets, not final game art.
 
 ## Preconditions
 
@@ -16,33 +16,28 @@ The recording must show the real application, the real local model and real timi
 - A ZIP tool ready to show a per-object OBJ/MTL archive and a terrain archive.
 - OBS or another recorder at 1080p/60 or 1440p/60; record the browser window, not a mockup.
 
-## 90-second shot list
+## Recorded shot list
 
 | Time | Action | What the viewer sees | Narration |
 |---|---|---|---|
-| 0:00–0:06 | Open the app | Studio, project rail, **TERRAIN v2 · ASSETS v1** | "All Floors AI turns a sentence into an editable 3D game environment. Everything runs on this laptop." |
-| 0:06–0:15 | Open **Neon Vertigo**; orbit slowly | 18 towers, magenta and cyan bands, water, rain and light points | "The local model wrote this blueprint. The M3 asset engine built every tower, tree, sign and streetlight from a recipe." |
-| 0:15–0:23 | Select **Block 01**; focus | Tiered tower closeup; façade grid, crown and selection box | "Buildings are not one box with a texture. This tower has setbacks, window bands, mullions, a lobby and a crown." |
-| 0:23–0:32 | Open **Blueprint**; scroll to Art direction and Asset engine | Palette swatches, 10 of 19 archetypes, 100 unique meshes, 37,842 export triangles | "Art direction is part of the blueprint. The accent colours change real windows, neon and trim, not just a label." |
-| 0:32–0:40 | Open **Glacier Research Valley**; orbit | Green valley, snow peaks, river, 200 pines, no roads | "A different prompt gives a different palette and a different asset mix: one pitched pavilion and 200 layered pines." |
-| 0:40–0:47 | Focus **Pine 001**; then **Residence 01** | Pine branches and crown; pavilion roof, porch and antennas | "The same object contract covers trees and buildings. Each object keeps an ID, transform, materials and a recipe." |
-| 0:47–0:55 | Open **Whitewashed Harbor**; orbit, then focus a balcony residence | Bay in front of a green hillside town, 20 light-walled residences, 90 palms | "The harbour asks for white walls and balconies. The asset chooser selects balcony residences, and the palette keeps the walls light." |
-| 0:55–1:03 | Select a building; click **Download OBJ** | ZIP downloads; open `asset.obj`, `asset.mtl`, `metadata.json` | "Per-object export is real geometry: OBJ, MTL and the recipe metadata. The viewport is merged for speed; the data stays independent." |
-| 1:03–1:13 | **+** new project; type the harbour prompt; click **Generate** | Empty project, real model load, stage list, inference | "I'll ask for a new harbour. The backend starts its own llama.cpp server and runs Qwen3-VL 8B locally." |
-| 1:13–1:23 | Let the stages run; result appears | Blueprint, terrain, detailed assets, checks | "The blueprint is validated first. The plan has 11 operations; 10 run now. Detailed asset meshes are one of them." |
-| 1:23–1:29 | Open **Plan** | 10 executable, 1 reserved; detailed-asset row done | "Only PBR materials stay reserved for the next material milestone." |
-| 1:29–1:34 | Open **Terrain**; click **Export ZIP** | Terrain ZIP contents | "The terrain export is unchanged: heightmap, normal map, masks, mesh and measured metadata." |
-| 1:34–1:37 | Close on the studio | Title and repository URL | "All Floors AI. Local AI environments, built one milestone at a time." |
+| 0:00–0:14 | Open the studio and orbit **Neon Vertigo** | Saved local-AI sample, 18 towers, magenta and cyan lights, water and rain | “All Floors AI turns a sentence into an editable 3D game environment. Everything runs on this laptop.” |
+| 0:14–0:21 | Select **Block 01** and focus it | Tower façade, crown and selection bounds | “Buildings are procedural meshes with their own recipe and object identity.” |
+| 0:21–0:28 | Scroll **Blueprint** to the asset engine | Palette swatches, archetype and mesh statistics | “Art direction changes real windows, neon and trim.” |
+| 0:28–0:34 | Open **Glacier Research Valley** and focus a pine | Green valley, snow peaks, river and layered pine | “The same engine builds a different environment and asset mix.” |
+| 0:34–0:39 | Open **Whitewashed Harbor** and focus a residence | White walls, balconies, palms and turquoise bay | “This saved sample uses a light coastal palette.” |
+| 0:39–0:43 | Click **Download OBJ** | Per-object asset ZIP download | “Each object exports as OBJ, MTL and metadata.” |
+| 0:43–0:55 | Create a project, type the prompt and generate | The local model loads on demand; progress and inference remain visible | “The backend starts its own llama.cpp server and runs Qwen3-VL 8B locally.” |
+| 0:55–1:02 | Show the new scene and **Checks** | 151 objects; local-AI evidence, measured tokens and timings | “The validated blueprint becomes terrain and detailed assets.” |
+| 1:02–1:14 | Select a building; export OBJ and terrain ZIP | Selected mesh and both export actions | “The terrain and individual object exports stay on this machine.” |
+| 1:14–1:18 | Open **Model** and unload | Model stopped and VRAM returns to 0.0 GB | “Unloading the model frees its GPU memory.” |
 
-The model may need a repair attempt. Show it if it happens; do not hide it. If the first attempt passes, say so. All three saved M3 samples passed on the first attempt.
+The recorded live prompt passed validation on its first attempt. The three saved M3 samples also passed validation on their first attempts.
 
-## 30-second cut
+## Short cut outline
 
-1. 0:00–0:05 — studio, open Neon Vertigo, orbit the skyline.
-2. 0:05–0:11 — tower closeup and art-direction swatches.
-3. 0:11–0:17 — alpine valley, pine closeup, pavilion closeup.
-4. 0:17–0:23 — harbour town and balcony residence; Download OBJ.
-5. 0:23–0:30 — Plan 10/1, terrain export, title.
+1. Studio, orbit Neon Vertigo, focus a tower.
+2. Show art direction, the alpine sample and the harbor residence.
+3. Type the prompt, show local generation and export an object and terrain.
 
 ## Exact prompts
 
@@ -54,7 +49,7 @@ The model may need a repair attempt. Show it if it happens; do not hide it. If t
 
 - Do not say "photoreal", "production-ready meshes" or "final game assets". The meshes are stylized and low-poly.
 - Do not say "PBR materials". Materials are simple colors; PBR materials are planned.
-- Do not say "GLB export". Per-object export is OBJ + MTL; GLB export is part of Milestone 8, play mode.
+- Do not say "GLB export". Per-object export is OBJ + MTL; GLB export is planned under Milestone 8, play mode.
 - Do not say "instant" or "real-time" for generation. Inference alone was 7.02–11.77 s in the samples.
 - Do not quote FPS from a hidden or captured tab. The field shows `—` when frames are paused.
 - Do not say the viewport draws every object separately. It merges geometry by material; the data stays independent.
@@ -64,13 +59,13 @@ The model may need a repair attempt. Show it if it happens; do not hide it. If t
 
 ## Recording checklist
 
-- [ ] Model unloaded before the first shot.
-- [ ] Real prompt typed on camera.
-- [ ] Model loading and inference visible, not cut away.
-- [ ] Art-direction swatches and asset statistics shown.
-- [ ] At least one per-object ZIP opened.
-- [ ] Plan shows 10 executable and 1 reserved.
-- [ ] Terrain ZIP opened and its files shown.
-- [ ] Repair attempt shown if it occurred.
-- [ ] No personal paths, notifications or unrelated windows.
-- [ ] Export the video to `portfolio/videos/` and update `portfolio/videos/README.md`.
+- [x] Model unloaded before the first shot.
+- [x] Real prompt typed on camera.
+- [x] Model loading and inference visible, not cut away.
+- [x] Art-direction swatches and asset statistics shown.
+- [x] Per-object ZIP export clicked.
+- [x] Terrain ZIP export clicked.
+- [x] The final VRAM reading reaches 0.0 GB after unload.
+- [x] No repair attempt occurred in the recorded run.
+- [x] No personal paths, notifications or unrelated windows are visible.
+- [x] Video saved to `portfolio/videos/` and `portfolio/videos/README.md` updated.

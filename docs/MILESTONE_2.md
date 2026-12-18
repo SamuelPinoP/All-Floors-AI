@@ -129,7 +129,7 @@ The endpoint returns 400 when the project has no M2 terrain output. The export r
 ## API and UI
 
 - API: `GET /api/projects/{id}/terrain/export`.
-- Plan: 11 registered operations, **9 executable and 2 deferred**. `terrain.erosion` is now implemented; `assets.detailed_mesh` (M3) and `materials.pbr` (M7) remain deferred.
+- Plan: 11 registered operations, **9 executable and 2 deferred**. `terrain.erosion` is now implemented; `assets.detailed_mesh` (M3) and `materials.pbr` remain deferred. PBR materials are planned.
 - Terrain tab: biome canvas, grid and triangle counts, build time, river count, erosion statistics, slope/curvature analysis, hydrology statistics, mask thumbnails and the Export ZIP link.
 - The viewport badge reads `TERRAIN v2 · BLOCKOUT`; the TopBar reads `terrain v2 · N objects`.
 - The Blueprint Terrain section reports the M2 engine, not the old preview heightfield.
@@ -216,7 +216,7 @@ Screenshots are captures of the running application. The browser pauses animatio
 
 - **Pure Python.** The 129×129 build takes about 1.2–1.3 s; 193×193 takes about 2.7 s. This is acceptable for a preview, not for real-time streaming or large production grids.
 - **No LOD or chunking.** The viewport builds one regular grid per scene.
-- **No PBR or GLB.** Materials are simple mesh materials and vertex colours. PBR is M7; GLB and engine adapters are M9.
+- **No PBR or GLB.** Materials are simple mesh materials and vertex colours. PBR, GLB and engine adapters are planned; see the roadmap board for current ordering.
 - **No collision or physics.** Placement uses height, slope and land queries only.
 - **Rivers can be thin at map scale.** A 4–18 m river on a 1500 m terrain is a narrow line; it is clearer in the Terrain tab and export than in a wide perspective shot.
 - **Biome masks are heuristics.** Snowline and grass rules are deterministic art direction, not climate simulation.

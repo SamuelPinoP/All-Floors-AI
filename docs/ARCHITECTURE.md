@@ -1,7 +1,7 @@
 # All Floors AI Architecture
 
-**Version:** 0.3.0 (Milestones 0–3 merged; no release published yet, #7; Milestone 4 is in progress)
-**Last updated:** 2026-12-17
+**Version:** 0.3.0 (Milestones 0–3 released; Milestone 4 is in progress)
+**Last updated:** 2026-12-18
 
 ## 1. Context and constraints
 

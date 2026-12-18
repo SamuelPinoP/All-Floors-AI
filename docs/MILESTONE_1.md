@@ -21,7 +21,7 @@ Turn a natural-language environment request into a validated, structured bluepri
 | Task dependency management | Done | `depends_on` per task; 11 tasks, 8 executable, 3 reserved |
 | Local model loading and unloading | Done | `LocalModelManager` starts/stops its own `llama-server`; external servers are reused, never killed |
 | Error handling | Done | one repair attempt, labelled fallback, timeouts, clear UI messages |
-| Conversation history | Done (generation history) | per-project history of prompts, engines and object counts; multi-turn editing is M8 |
+| Conversation history | Done (generation history) | per-project history of prompts, engines and object counts; chat editing is part of Milestone 4 ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20)) |
 | Interface shows prompt, spec, operations, status, validation | Done | composer, Blueprint, Plan, Checks and History tabs |
 
 ## Model and runtime
@@ -102,7 +102,7 @@ The three runs produce different terrain presets, themes, object counts and plan
 ## Limitations
 
 - The model is a text prompt interpreter in this milestone. The vision projector is installed, but image input is not enabled.
-- History is a record of generations, not a multi-turn conversation that edits the scene. That is Milestone 8.
+- History is a record of generations, not a multi-turn conversation that edits the scene. Chat-based editing is part of Milestone 4.
 - The blockout is deterministic preview geometry, not the final terrain or asset engines.
 - The model can still produce a valid but visually weak layout. Validation checks structure, not artistic quality.
 - No video was recorded. The script is in `docs/DEMO_SCRIPT.md`.

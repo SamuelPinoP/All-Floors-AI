@@ -1,8 +1,6 @@
 # Milestone 3 — Procedural 3D Assets and Art Direction
 
-> Milestone numbers after M3 in this dated report follow the original plan. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) now holds the plan (#43).
-
-**Status:** Merged on 2026-12-15 (#39) and reviewed after merging (#10). Not released yet (#7).
+**Status:** Released as [v0.3.0](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0) on 2026-12-18. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) holds the current plan.
 
 **Engines:** `p2w-assets-v1` + `p2w-terrain-v2`
 
@@ -26,8 +24,8 @@ The AI also gained an **art direction** block. Palette, accent colour and second
 | Per-object material export | Done | `GET /api/projects/{id}/objects/{object_id}/asset` returns OBJ + MTL + metadata in a ZIP |
 | Replace blockout massing behind the same contract | Done | Preview `version: 3`; the viewport reads `object.asset` and builds detailed geometry; selection still maps to the same object ID |
 | Asset preview | Done | Browser and Python builders support all 19 archetypes; the three samples exercise 15 and the builder tests cover all 19. The Inspector shows the archetype, category, export triangles and parameters |
-| Make `assets.detailed_mesh` executable | Done | Plan reports **11 registered, 10 executable, 1 deferred**; only `materials.pbr` stays reserved for M7 |
-| Tests, docs, samples and screenshots | Done | 111 backend tests including 24 asset tests, the CI parity check, this report, three real local-AI samples, eleven screenshots |
+| Make `assets.detailed_mesh` executable | Done | Plan reports **11 registered, 10 executable, 1 deferred**; `materials.pbr` stays reserved and is planned |
+| Tests, docs, samples and screenshots | Done | Backend suite (304 passed on current main CI), the CI parity check, this report, three real local-AI samples, eleven screenshots |
 | Improve the AI's visual direction | Done | New `art_direction` contract, richer prompt guidance and a second alpine example; normalizer repairs palettes and colours; the `no roads` prompt contradiction is fixed |
 
 ## Architecture
@@ -45,7 +43,7 @@ local AI blueprint (art_direction + environment spec)
   → backend: same recipe → Python mesh builder → OBJ + MTL + metadata ZIP
 ```
 
-The recipe is the shared contract. `backend/app/engines/asset_mesh.py` is a one-to-one Python twin of the TypeScript builders in `frontend/src/viewport/assets.ts`: the same archetypes, construction steps, shading rule (rounded sRGB channel multiply) and vertex colours. `scripts/check_asset_parity.py` builds 38 direct cases plus every object in the saved samples (583 objects, 1,166 meshes) with both builders and compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. CI runs it after each studio build.
+The recipe is the shared contract. `backend/app/engines/asset_mesh.py` is a one-to-one Python twin of the TypeScript builders in `frontend/src/viewport/assets.ts`: the same archetypes, construction steps, shading rule (rounded sRGB channel multiply) and vertex colours. `scripts/check_asset_parity.py` builds direct cases plus every object in the saved samples with both builders and compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. Current CI checks 588 objects / 1,176 meshes across 20 archetypes after the parametric building recipe was added during Milestone 4.
 
 ### Asset catalog
 
@@ -94,7 +92,7 @@ Materials follow the art direction. The body colour is tinted by the palette; tr
 - Objects keep independent transforms for placement. Rendering is merged; data is not.
 - Light points, rain, water normals, terrain bump and the moon are drawn separately.
 
-This is a deliberate trade-off. Merging keeps the draw-call count low (8–24 draw calls in the captured views) while the object contract stays editable. Changing one object's material at runtime requires a rebuild of the merged buckets; selective regeneration is M5/M8 work.
+This is a deliberate trade-off. Merging keeps the draw-call count low (8–24 draw calls in the captured views) while the object contract stays editable. Changing one object's material at runtime requires a rebuild of the merged buckets; more selective updates are planned.
 
 ### Per-object export
 
@@ -202,7 +200,7 @@ In the captured views the viewport reported **60.9k–100.2k triangles** includi
 ```bash
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
-# 111 passed
+# 304 passed on the current main CI run; 111 passed when the original M3 PR landed.
 ```
 
 The 24 tests in `backend/tests/test_assets.py` cover:
@@ -224,7 +222,7 @@ The 24 tests in `backend/tests/test_assets.py` cover:
 - The API runs terrain and asset export off the event loop (`backend/tests/test_api.py`).
 - The three saved M3 samples and nine ZIPs match the current Python builder, metadata and face counts.
 
-The rest of the suite covers the API, planner, normalization, placement, blockout, terrain, noise and the model path. The `no roads` regression test is in `test_normalize.py`. CI also runs `scripts/check_asset_parity.py`, which compares both builders on 583 objects / 1,166 meshes, and `scripts/smoke_test.py`, which downloads a per-object OBJ/MTL ZIP from the running app.
+The rest of the suite covers the API, planner, normalization, placement, blockout, terrain, noise and the model path. The `no roads` regression test is in `test_normalize.py`. Current CI runs `scripts/check_asset_parity.py` over 588 objects / 1,176 meshes across 20 archetypes, and `scripts/smoke_test.py`, which downloads a per-object OBJ/MTL ZIP from the running app.
 
 Frontend production build:
 
@@ -237,14 +235,14 @@ Vite reports a chunk-size warning only.
 
 ## Limitations
 
-- **Stylized, not photoreal.** The meshes are low-poly procedural shapes. There are no textures, normal maps or PBR materials yet. PBR is M7.
+- **Stylized, not photoreal.** The meshes are low-poly procedural shapes. There are no textures, normal maps or PBR materials yet. PBR materials are planned.
 - **19 archetypes, not an asset library.** Each archetype has variants, but a request for a stadium, bridge or windmill will fall back to a nearby type or a prop.
-- **OBJ + MTL only.** The per-object export is not GLB. GLB and engine adapters are M9.
+- **OBJ + MTL only.** The per-object export is not GLB. GLB export is planned under Milestone 8; engine adapters are planned.
 - **Merged rendering.** The viewport merges geometry by material. Independent objects keep IDs and transforms, but changing one material in place requires a rebuild.
 - **No LOD or collision.** Every object uses its full preview mesh.
 - **The model can still choose the wrong archetype.** The deterministic chooser uses style, height and count; it does not understand every noun.
 - **Screenshots are not frame-rate evidence.** FPS in a captured or hidden tab is not a reliable measure.
-- **No video.** The shot list is ready; no recording is claimed.
+- **Demo video:** [77-second continuous recording](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.3.0/m3-demo.webm) of the running app and local model, with scene generation, validation, object and terrain exports, and model unload.
 - **Art direction is limited to six palettes and two accent colours.** It changes real materials, but it is not a full lighting or post-processing system.
 
 ## Reproduce
@@ -279,4 +277,4 @@ The first command needs the local model. The second needs the three sample proje
 
 ## Next milestone
 
-**M4 — local image-to-3D.** Add an independently replaceable image-to-3D adapter, reference preparation, mesh extraction and validation. Keep the procedural asset engine as the fallback when a model cannot fit or fails. Verify model and weight licenses before integration.
+Milestone 4, [build by chatting](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), is the next roadmap epic. See the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) for its ordered issues.

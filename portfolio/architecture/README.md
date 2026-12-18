@@ -31,7 +31,7 @@ Key boundaries:
 - The model emits **data**, never code. Only the fixed operation registry can run.
 - The blueprint is the contract between AI and engines. It is validated before any generation.
 - The preview is deterministic from the blueprint and seed. The same input produces the same scene.
-- The asset recipe is shared by the browser builder and the Python exporter. The Python builder in `backend/app/engines/asset_mesh.py` mirrors `frontend/src/viewport/assets.ts` step for step; CI runs `scripts/check_asset_parity.py` on 583 objects / 1,166 meshes to catch drift.
+- The asset recipe is shared by the browser builder and the Python exporter. The Python builder in `backend/app/engines/asset_mesh.py` mirrors `frontend/src/viewport/assets.ts` step for step; current CI runs `scripts/check_asset_parity.py` on 588 objects / 1,176 meshes across 20 archetypes to catch drift.
 - The model manager owns the runtime: load, unload, VRAM, one inference at a time. External servers are reused, not killed.
 - The fallback is deterministic and labelled **NOT AI** in the UI.
 - Every stage reports measured timings; the UI does not simulate progress.
