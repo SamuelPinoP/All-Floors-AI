@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from copy import deepcopy
 from typing import Any
 
 from app.services.scene_edits import ChatEditProposal
@@ -29,8 +30,12 @@ Rules:
   object positions in the scene summary; select only objects that match the request.
 - Add only requested objects. For a building, use the requested style, floors or
   height, footprint, wall color or material, window grid, roof and door when stated.
-- Copy an explicitly requested hex color to the object's color field for every
-  object kind, including trees and props.
+- Copy an explicitly requested hex color to the color field of the same add_object.
+  Never add an update_object to color a newly added object. Its ID does not exist yet.
+- For props, use the specific kind directly: bench, streetlight, vehicle, planter,
+  crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
+- For non-buildings give size as [width, height, depth], including when only height
+  was requested. Choose a reasonable width and depth when omitted.
 - For an explicit request to add an object, use a reasonable default footprint
   and position if omitted. Positions are [x, y, z] in metres. Sizes are
   [width, height, depth] in metres, so the vertical dimension is the second value.
@@ -54,6 +59,18 @@ Output: {"commands":[{"type":"delete_objects","object_ids":["the selected ID"]}]
 Message: add a 4 metre tall pine tree
 Output: {"commands":[{"type":"add_object","kind":"tree","label":"Pine tree",
 "position":[0,0,0],"size":[2,4,2],"species":"pine","color":"#228b22"}]}
+Message: place a 7 metre tall pine, colored red (#ff0000)
+Output: {"commands":[{"type":"add_object","kind":"tree","label":"Pine",
+"position":[0,0,0],"size":[3,7,3],"species":"pine","color":"#ff0000"}]}
+Message: add a white park bench 1.2 metres tall, color #ffffff
+Output: {"commands":[{"type":"add_object","kind":"bench","label":"Park bench",
+"position":[0,0,0],"size":[2,1.2,0.7],"color":"#ffffff"}]}
+Message: add a streetlight 5 metres tall, color #3366ff
+Output: {"commands":[{"type":"add_object","kind":"streetlight","label":"Streetlight",
+"position":[0,0,0],"size":[0.6,5,0.6],"color":"#3366ff"}]}
+Message: place a billboard 4 metres tall in white (#ffffff)
+Output: {"commands":[{"type":"add_object","kind":"billboard","label":"Billboard",
+"position":[0,0,0],"size":[4,4,0.5],"color":"#ffffff"}]}
 Message: set the time of day to night
 Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
 """
@@ -97,6 +114,55 @@ def edit_response_schema() -> dict[str, Any]:
 
 
 EDIT_RESPONSE_SCHEMA = edit_response_schema()
+
+_PROP_FOOTPRINTS = {
+    "tree": (2, 2), "streetlight": (0.6, 0.6), "vehicle": (2, 4),
+    "neon_sign": (2, 0.3), "billboard": (4, 0.5), "bench": (2, 0.7),
+    "planter": (1.5, 1.5), "crate": (1, 1), "vending_machine": (1.2, 1),
+    "dumpster": (2, 1.2), "antenna": (2, 2),
+}
+
+
+def normalize_chat_proposal(message: str, payload: Any) -> tuple[Any, list[str]]:
+    """Correct unambiguous model formatting and explicitly requested color placement."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("commands"), list):
+        return payload, []
+    result = deepcopy(payload)
+    commands = result["commands"]
+    notes: list[str] = []
+    for command in commands:
+        if not isinstance(command, dict) or command.get("type") != "add_object":
+            continue
+        kind = command.get("kind")
+        footprint = _PROP_FOOTPRINTS.get(kind) if isinstance(kind, str) else None
+        if footprint and command.get("height") is not None and not any(
+            command.get(field) is not None for field in ("size", "footprint", "floors")
+        ):
+            command["size"] = [footprint[0], command.pop("height"), footprint[1]]
+            notes.append("Used a default footprint for the requested height.")
+
+    colors = set(re.findall(r"#[0-9a-fA-F]{6}\b", message.lower()))
+    single_add = re.match(r"^\s*(?:please\s+)?(?:add|place|create)\b", message, re.I)
+    compound = re.search(
+        r"\b(?:and|then|also|but|make|move|remove|delete|paint|change|turn|set|replace|resize|rotate)\b"
+        r"|[;\n]|[.!?]\s+\w", message, re.I,
+    )
+    if single_add and not compound and len(colors) == 1:
+        color = next(iter(colors))
+        additions = [cmd for cmd in commands if isinstance(cmd, dict) and cmd.get("type") == "add_object"]
+        extras = [cmd for cmd in commands if cmd not in additions]
+        misplaced = all(
+            isinstance(cmd, dict) and cmd.get("type") == "update_object"
+            and set(cmd) <= {"type", "object_id", "color"}
+            and str(cmd.get("color", "")).lower() == color
+            for cmd in extras
+        )
+        if len(additions) == 1 and misplaced:
+            if str(additions[0].get("color", "")).lower() != color or extras:
+                additions[0]["color"] = color
+                result["commands"] = additions
+                notes.append("Applied the requested color to the new object.")
+    return result, notes
 
 
 def edit_messages(

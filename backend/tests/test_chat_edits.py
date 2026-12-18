@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from app.llm.client import ModelStatus
+from app.llm.edit_prompts import normalize_chat_proposal
 
 
 class FakeEditModel:
@@ -61,6 +62,60 @@ def _prepare_model(client, tmp_path, replies: list[str | Exception]) -> FakeEdit
 def _sample(client) -> dict[str, Any]:
     project_id = client.get("/api/projects").json()["projects"][0]["id"]
     return client.get(f"/api/projects/{project_id}").json()
+
+
+def test_single_add_keeps_explicit_color_on_the_new_object(client, tmp_path):
+    project = _sample(client)
+    existing = next(obj for obj in project["preview"]["objects"] if obj["kind"] == "building")
+    _prepare_model(client, tmp_path, [json.dumps({"commands": [
+        {"type": "add_object", "kind": "tree", "label": "Pine", "position": [0, 0, 0],
+         "size": [2, 4, 2], "species": "pine"},
+        {"type": "update_object", "object_id": existing["id"], "color": "#ff0000"},
+    ]})])
+    response = client.post(f"/api/projects/{project['id']}/chat/edits",
+                           json={"message": "Place one pine tree 4 metres tall, colored red (#ff0000)."})
+    assert response.status_code == 200
+    result = response.json()
+    objects = result["project"]["preview"]["objects"]
+    assert next(obj for obj in objects if obj["label"] == "Pine")["color"] == "#ff0000"
+    assert next(obj for obj in objects if obj["id"] == existing["id"])["color"] == existing["color"]
+    assert len(result["changes"]) == 1
+    assert result["engine"]["kind"] == "llm"
+    assert result["engine"]["normalizations"]
+    assert "requested color" in result["reply"]
+
+
+def test_single_prop_height_gets_a_default_footprint(client, tmp_path):
+    project = _sample(client)
+    _prepare_model(client, tmp_path, [json.dumps({"commands": [
+        {"type": "add_object", "kind": "bench", "label": "Garden bench", "position": [0, 0, 0],
+         "height": "1.2 m", "color": "#ffffff"},
+    ]})])
+    response = client.post(f"/api/projects/{project['id']}/chat/edits",
+                           json={"message": "Add one bench, 1.2 metres tall, in white (#ffffff)."})
+    assert response.status_code == 200
+    result = response.json()
+    bench = next(obj for obj in result["project"]["preview"]["objects"] if obj["label"] == "Garden bench")
+    assert bench["prop_kind"] == "bench"
+    assert bench["size"][1] == 1.2
+    assert bench["color"] == "#ffffff"
+    assert result["engine"]["kind"] == "llm"
+
+
+def test_compound_or_multicolor_requests_are_not_rewritten():
+    proposal = {"commands": [
+        {"type": "add_object", "kind": "bench", "color": "#ffffff"},
+        {"type": "update_object", "object_id": "existing", "color": "#ff0000"},
+    ]}
+    for message in (
+        "Add a white bench (#ffffff) and paint the existing tree red (#ff0000).",
+        "Add a white bench (#ffffff). Change the tree to white (#ffffff).",
+    ):
+        normalized, notes = normalize_chat_proposal(message, proposal)
+        assert normalized == proposal
+        assert notes == []
+
+
 
 
 def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):

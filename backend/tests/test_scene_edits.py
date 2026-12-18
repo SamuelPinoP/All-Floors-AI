@@ -31,6 +31,16 @@ def _building(project):
     return next(obj for obj in project["preview"]["objects"] if obj["kind"] == "building")
 
 
+def test_prop_height_and_footprint_do_not_add_building_floors():
+    batch = SceneEditBatch.model_validate({"commands": [{
+        "type": "add_object", "kind": "bench", "label": "Bench",
+        "position": [0, 0, 0], "height": "1.2 m", "footprint": "2 by 0.7 m",
+    }]})
+    command = normalize_edit_units(batch, story_height_m=3).commands[0]
+    assert command.size == (2, 1.2, 0.7)
+    assert command.floors is None
+
+
 def test_add_object_creates_a_detailed_asset(client):
     project = _sample(client)
     response = _edit(

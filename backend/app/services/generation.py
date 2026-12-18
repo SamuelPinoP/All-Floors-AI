@@ -15,7 +15,12 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.engines.blockout import build_preview
 from app.llm.client import LocalModelManager, ModelError, ModelUnavailable
-from app.llm.edit_prompts import EDIT_RESPONSE_SCHEMA, compact_scene_summary, edit_messages
+from app.llm.edit_prompts import (
+    EDIT_RESPONSE_SCHEMA,
+    compact_scene_summary,
+    edit_messages,
+    normalize_chat_proposal,
+)
 from app.llm.prompts import messages_for, repair_messages
 from app.orchestrator import signals
 from app.orchestrator.heuristic import heuristic_blueprint
@@ -755,9 +760,8 @@ class GenerationService:
                         model_results.append(model_result)
                         previous_output = str(model_result.get("text") or "")
                         try:
-                            proposal = ChatEditProposal.model_validate(
-                                _extract_json(previous_output)
-                            )
+                            normalized, notes = normalize_chat_proposal(message, _extract_json(previous_output))
+                            proposal = ChatEditProposal.model_validate(normalized)
                             if not proposal.commands:
                                 raise ValueError(
                                     "The proposal was empty. Return a command for a clear supported edit, "
@@ -766,7 +770,7 @@ class GenerationService:
                             batch = SceneEditBatch(commands=proposal.commands)
                             await progress("Applying the validated scene changes…")
                             applied = await self._apply_edits_unlocked(project_id, batch, message)
-                            engine = self._chat_model_engine(model_status, model_results)
+                            engine = self._chat_model_engine(model_status, model_results, notes)
                             return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine))
                         except (ValidationError, SceneEditError, ValueError) as exc:
                             validation_errors = (
@@ -826,7 +830,9 @@ class GenerationService:
         return {**result, "project": saved}
 
     @staticmethod
-    def _chat_model_engine(status, results: list[dict[str, Any]]) -> EngineInfo:
+    def _chat_model_engine(
+        status, results: list[dict[str, Any]], normalizations: list[str] | None = None
+    ) -> EngineInfo:
         durations = [result.get("duration_ms") for result in results]
         prompt_values = [result.get("prompt_tokens") for result in results]
         completion_values = [result.get("completion_tokens") for result in results]
@@ -853,6 +859,7 @@ class GenerationService:
             completion_tokens=completion_tokens or None,
             tokens_per_second=tokens_per_second,
             attempts=len(results),
+            normalizations=normalizations or [],
         )
 
     @staticmethod
@@ -911,4 +918,6 @@ class GenerationService:
         token_count = engine.completion_tokens
         token_text = f"{token_count} output tokens" if token_count is not None else "output token count unavailable"
         reply = f"{action} {source} · {engine.duration_ms or 0} ms · {token_text}."
+        if engine.normalizations:
+            reply += " " + " ".join(engine.normalizations)
         return {**applied, "reply": reply, "engine": engine.model_dump()}
