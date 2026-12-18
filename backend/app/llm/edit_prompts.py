@@ -29,6 +29,13 @@ Rules:
   object positions in the scene summary; select only objects that match the request.
 - Add only requested objects. For a building, use the requested style, floors or
   height, footprint, wall color or material, window grid, roof and door when stated.
+- Copy an explicitly requested hex color to the object's color field for every
+  object kind, including trees and props.
+- For an explicit request to add an object, use a reasonable default footprint
+  and position if omitted. Positions are [x, y, z] in metres. Sizes are
+  [width, height, depth] in metres, so the vertical dimension is the second value.
+  Prefer height and footprint for buildings. For other objects, use size.
+- An explicit request to change time or weather uses set_lighting.
 - Lengths may be numbers in metres or short unit phrases such as "10 feet" and "3 stories".
 - For "twice as tall", use the selected object's current height and double it.
 - Use an empty commands array when the target or requested change is ambiguous or unsupported; never guess.
@@ -44,6 +51,11 @@ Message: make it twice as tall
 Output: {"commands":[{"type":"update_object","object_id":"the selected ID","height":"20 m"}]}
 Message: remove the selected tree
 Output: {"commands":[{"type":"delete_objects","object_ids":["the selected ID"]}]}
+Message: add a 4 metre tall pine tree
+Output: {"commands":[{"type":"add_object","kind":"tree","label":"Pine tree",
+"position":[0,0,0],"size":[2,4,2],"species":"pine","color":"#228b22"}]}
+Message: set the time of day to night
+Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
 """
 
 

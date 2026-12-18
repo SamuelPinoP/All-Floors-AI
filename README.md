@@ -44,7 +44,17 @@ flowchart LR
 - **Constrained output:** the local model returns a JSON object, never executable code. The backend normalizes it and checks its schema and meaning; it asks for one repair if validation fails.
 - **Fallback:** when the model is unavailable, a deterministic planner can build a simpler scene. The UI labels that result **NOT AI**.
 - **VRAM management:** the app owns its local `llama-server`, runs one model request at a time, and stops its server on unload or app exit. The server binds to `127.0.0.1`.
-- **Evaluation:** CI checks the API and blueprint rules, fake-model paths, deterministic fallback, matching browser/Python asset geometry and a real browser render. A scored accuracy and speed evaluation for chat commands is planned in [Milestone 4, issue #27](https://github.com/SamuelPinoP/All-Floors-AI/issues/27).
+- **Evaluation:** CI checks the API and blueprint rules, fake-model paths, deterministic fallback, matching browser/Python asset geometry and a real browser render. The [chat evaluation](portfolio/benchmarks/m4-chat.md) measures the local model on 50 independent scenes.
+
+### Chat evaluation
+
+Measured 2026-12-18 with Qwen3-VL 8B Instruct Q4_K_M on Windows 11, RTX 4070 Laptop 8 GB and 32 GB RAM.
+
+| Commands passed | p50 wall time | p95 wall time | Model output | Repairs | Fallbacks |
+|---|---:|---:|---:|---:|---:|
+| 39/50 (78%) | 1,140 ms | 2,693.05 ms | 40.68 tokens/s | 9 | 5 |
+
+Passes require the requested scene assertions and a local-AI response. See the [method and raw results](portfolio/benchmarks/m4-chat.md) for limitations and failures.
 
 ## Real today vs planned
 

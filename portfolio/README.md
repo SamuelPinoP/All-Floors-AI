@@ -1,4 +1,9 @@
-# All Floors AI Portfolio — Milestone 3 released as v0.3.0
+# All Floors AI Portfolio
+
+The [Milestone 4 chat evaluation](benchmarks/m4-chat.md) records the local
+model's results on 50 independent scene edits.
+
+## Milestone 3 release v0.3.0
 
 The [scene chat screenshot](screenshots/30-m4-chat.png) shows a saved edit and its object link. This browser capture uses the labelled deterministic fallback.
 

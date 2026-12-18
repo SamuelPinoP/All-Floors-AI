@@ -1,0 +1,589 @@
+[
+  {
+    "id": "chat-01",
+    "message": "Add one modern building 6 metres tall with a 10 by 8 metre footprint, colored white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "building",
+        "height_m": 6,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-02",
+    "message": "Add one modern building 9 metres tall with a 10 by 8 metre footprint, colored red (#ff0000).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "building",
+        "height_m": 9,
+        "color": "#ff0000"
+      }
+    ]
+  },
+  {
+    "id": "chat-03",
+    "message": "Add one modern building 12 metres tall with a 10 by 8 metre footprint, colored blue (#0000ff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "building",
+        "height_m": 12,
+        "color": "#0000ff"
+      }
+    ]
+  },
+  {
+    "id": "chat-04",
+    "message": "Add one modern building 15 metres tall with a 10 by 8 metre footprint, colored green (#008000).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "building",
+        "height_m": 15,
+        "color": "#008000"
+      }
+    ]
+  },
+  {
+    "id": "chat-05",
+    "message": "Add one modern building 18 metres tall with a 10 by 8 metre footprint, colored yellow (#ffff00).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "building",
+        "height_m": 18,
+        "color": "#ffff00"
+      }
+    ]
+  },
+  {
+    "id": "chat-06",
+    "message": "Add one modern building 21 metres tall with a 10 by 8 metre footprint, colored orange (#ffa500).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "building",
+        "height_m": 21,
+        "color": "#ffa500"
+      }
+    ]
+  },
+  {
+    "id": "chat-07",
+    "message": "Place one pine tree 3 metres tall, colored white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "tree",
+        "height_m": 3,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-08",
+    "message": "Place one pine tree 4 metres tall, colored red (#ff0000).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "tree",
+        "height_m": 4,
+        "color": "#ff0000"
+      }
+    ]
+  },
+  {
+    "id": "chat-09",
+    "message": "Place one pine tree 5 metres tall, colored blue (#0000ff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "tree",
+        "height_m": 5,
+        "color": "#0000ff"
+      }
+    ]
+  },
+  {
+    "id": "chat-10",
+    "message": "Place one pine tree 6 metres tall, colored green (#008000).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "tree",
+        "height_m": 6,
+        "color": "#008000"
+      }
+    ]
+  },
+  {
+    "id": "chat-11",
+    "message": "Place one pine tree 7 metres tall, colored yellow (#ffff00).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "tree",
+        "height_m": 7,
+        "color": "#ffff00"
+      }
+    ]
+  },
+  {
+    "id": "chat-12",
+    "message": "Place one pine tree 8 metres tall, colored orange (#ffa500).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "tree",
+        "height_m": 8,
+        "color": "#ffa500"
+      }
+    ]
+  },
+  {
+    "id": "chat-13",
+    "message": "Add one bench, 1.2 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "bench",
+        "height_m": 1.2,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-14",
+    "message": "Add one streetlight, 5 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "streetlight",
+        "height_m": 5,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-15",
+    "message": "Add one vehicle, 2 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "vehicle",
+        "height_m": 2,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-16",
+    "message": "Add one planter, 1 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "planter",
+        "height_m": 1,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-17",
+    "message": "Add one crate, 1.5 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "crate",
+        "height_m": 1.5,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-18",
+    "message": "Add one antenna, 4 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "antenna",
+        "height_m": 4,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-19",
+    "message": "Add one vending machine, 2 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "vending_machine",
+        "height_m": 2,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-20",
+    "message": "Add one dumpster, 1.5 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "dumpster",
+        "height_m": 1.5,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-21",
+    "message": "Add one billboard, 4 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "billboard",
+        "height_m": 4,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-22",
+    "message": "Add one neon sign, 3 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "neon_sign",
+        "height_m": 3,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-23",
+    "message": "Add one bench, 1 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "bench",
+        "height_m": 1,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-24",
+    "message": "Add one planter, 1.2 metres tall, in white (#ffffff).",
+    "assertions": [
+      {
+        "op": "added",
+        "kind": "planter",
+        "height_m": 1.2,
+        "color": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "chat-25",
+    "message": "Change Cedar House to white (#ffffff).",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "color": "#ffffff"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-26",
+    "message": "Change Cedar House to red (#ff0000).",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "color": "#ff0000"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-27",
+    "message": "Change Cedar House to blue (#0000ff).",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "color": "#0000ff"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-28",
+    "message": "Change Cedar House to green (#008000).",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "color": "#008000"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-29",
+    "message": "Change Cedar House to yellow (#ffff00).",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "color": "#ffff00"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-30",
+    "message": "Change Cedar House to orange (#ffa500).",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "color": "#ffa500"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-31",
+    "message": "Make the selected Cedar House exactly 5 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "height_m": 5
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-32",
+    "message": "Make the selected Cedar House exactly 8 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "height_m": 8
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-33",
+    "message": "Make the selected Cedar House exactly 12 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "height_m": 12
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-34",
+    "message": "Make the selected Cedar House exactly 15 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "height_m": 15
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-35",
+    "message": "Make the selected Cedar House exactly 20 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "height_m": 20
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-36",
+    "message": "Make the selected Cedar House exactly 25 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar House",
+        "height_m": 25
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-37",
+    "message": "Make the selected Cedar Tree 4 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar Tree",
+        "height_m": 4
+      }
+    ],
+    "selected": "Cedar Tree"
+  },
+  {
+    "id": "chat-38",
+    "message": "Make the selected Cedar Tree 7 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar Tree",
+        "height_m": 7
+      }
+    ],
+    "selected": "Cedar Tree"
+  },
+  {
+    "id": "chat-39",
+    "message": "Make the selected Cedar Tree 9 metres tall.",
+    "assertions": [
+      {
+        "op": "updated",
+        "label": "Cedar Tree",
+        "height_m": 9
+      }
+    ],
+    "selected": "Cedar Tree"
+  },
+  {
+    "id": "chat-40",
+    "message": "Remove the selected Cedar Tree.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "tree"
+      }
+    ],
+    "selected": "Cedar Tree"
+  },
+  {
+    "id": "chat-41",
+    "message": "Remove the selected Cedar House.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "building"
+      }
+    ],
+    "selected": "Cedar House"
+  },
+  {
+    "id": "chat-42",
+    "message": "Remove the selected Cedar Bench.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "bench"
+      }
+    ],
+    "selected": "Cedar Bench"
+  },
+  {
+    "id": "chat-43",
+    "message": "Delete the object named Cedar Tree.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "tree"
+      }
+    ]
+  },
+  {
+    "id": "chat-44",
+    "message": "Delete the object named Cedar House.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "building"
+      }
+    ]
+  },
+  {
+    "id": "chat-45",
+    "message": "Delete all tree objects in the scene.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "tree"
+      }
+    ]
+  },
+  {
+    "id": "chat-46",
+    "message": "Delete all building objects in the scene.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "building"
+      }
+    ]
+  },
+  {
+    "id": "chat-47",
+    "message": "Delete all bench objects in the scene.",
+    "assertions": [
+      {
+        "op": "removed",
+        "kind": "bench"
+      }
+    ]
+  },
+  {
+    "id": "chat-48",
+    "message": "Set the time of day to night.",
+    "assertions": [
+      {
+        "op": "lighting",
+        "values": {
+          "time_of_day": "night"
+        }
+      }
+    ]
+  },
+  {
+    "id": "chat-49",
+    "message": "Make the weather foggy.",
+    "assertions": [
+      {
+        "op": "lighting",
+        "values": {
+          "weather": "foggy"
+        }
+      }
+    ]
+  },
+  {
+    "id": "chat-50",
+    "message": "Set the time of day to dawn.",
+    "assertions": [
+      {
+        "op": "lighting",
+        "values": {
+          "time_of_day": "dawn"
+        }
+      }
+    ]
+  }
+]
