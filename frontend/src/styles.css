@@ -193,6 +193,20 @@ a {
   flex: 1;
 }
 
+.release-notice {
+  color: var(--accent);
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.release-notice:hover {
+  background: var(--accent-soft);
+}
+
 .engine-pill {
   height: 34px;
   display: flex;

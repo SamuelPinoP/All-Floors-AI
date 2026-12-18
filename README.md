@@ -249,7 +249,8 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 ## Local-only guarantees
 
 - `llama-server` binds to `127.0.0.1:8080` and is started and stopped by the backend.
-- No inference request leaves the machine. The only network access is the explicit model setup script, which downloads from the official `ggml-org/llama.cpp` and `Qwen/Qwen3-VL-8B-Instruct-GGUF` repositories.
+- No inference request leaves the machine. The model setup script downloads from the official `ggml-org/llama.cpp` and `Qwen/Qwen3-VL-8B-Instruct-GGUF` repositories.
+- When the studio opens, it checks the public GitHub Releases API for a newer version. The request contains no project or prompt data. The studio continues normally when the check is unavailable.
 - The UI labels every run as **LOCAL AI · VERIFIED RUN**, **CURATED SAMPLE · NOT AI**, or **NOT AI · DETERMINISTIC FALLBACK**.
 - Unloading the model frees VRAM; the app keeps working with the deterministic planner.
 
