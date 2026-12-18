@@ -16,18 +16,34 @@
 
 .PARAMETER NoBrowser
   Start the app without opening the browser.
+
+.PARAMETER CreateShortcut
+  Create the portable copy's per-user Start menu shortcut and exit.
 #>
 [CmdletBinding()]
 param(
     [ValidateRange(1024, 65535)][int]$Port = 8000,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$CreateShortcut
 )
 
 # This file must stay ASCII: Windows PowerShell 5.1 reads a file without a BOM as ANSI.
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
+if ($CreateShortcut) {
+    $shortcutScript = Join-Path $Root 'Create Start Menu Shortcut.ps1'
+    if (-not (Test-Path -LiteralPath $shortcutScript)) {
+        Write-Error 'The Start menu shortcut is available in the portable package.'
+        exit 1
+    }
+    & $shortcutScript
+    exit 0
+}
 $Url = "http://127.0.0.1:$Port"
 $python = Join-Path $Root '.venv\Scripts\python.exe'
+if (-not (Test-Path $python)) {
+    $python = Join-Path $Root 'python\python.exe'
+}
 
 function Stop-Start([string]$Problem, [string]$Fix) {
     Write-Host "[!!] $Problem" -ForegroundColor Red
@@ -54,7 +70,7 @@ function Get-PortOwner {
 }
 
 if (-not (Test-Path $python) -or -not (Test-Path (Join-Path $Root 'frontend\dist\index.html'))) {
-    Stop-Start 'All Floors AI is not set up yet.' 'Run this first: powershell -ExecutionPolicy Bypass -File setup.ps1'
+    Stop-Start 'All Floors AI is not set up yet.' 'For a source checkout, run setup.ps1. For a portable copy, extract the whole folder again.'
 }
 
 switch (Get-PortOwner) {

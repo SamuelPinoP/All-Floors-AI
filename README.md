@@ -26,6 +26,10 @@ powershell -ExecutionPolicy Bypass -File start.ps1
 
 `setup.ps1` offers the optional local model download (more than 6 GB). Choose **N** to start without it; the studio still creates a scene and labels the deterministic result **NOT AI**. The app opens at http://127.0.0.1:8000.
 
+## Portable Windows build
+
+Contributors can [build and test the portable ZIP](CONTRIBUTING.md#build-the-portable-windows-package). Extract the whole ZIP and double-click `start.bat`. The portable copy needs no system Python, Node.js or administrator rights. The optional model is excluded from the package.
+
 ## How it works
 
 ```mermaid
@@ -270,7 +274,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
 - The [chat evaluation](portfolio/benchmarks/m4-chat.md) passed 39 of 50 commands. Some requests still need correction.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
-- No installer yet. The app runs from the repository; the one-click install is Milestone 5.
+- The portable ZIP can be built locally. A downloadable release package and first-run model download are planned in [Milestone 5](https://github.com/SamuelPinoP/All-Floors-AI/issues/29).
 - The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
 ---
