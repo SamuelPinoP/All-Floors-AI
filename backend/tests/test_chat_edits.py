@@ -1,0 +1,345 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.llm.client import ModelStatus
+
+
+class FakeEditModel:
+    def __init__(self, replies: list[str | Exception]):
+        self.replies = list(replies)
+        self.messages: list[list[dict[str, str]]] = []
+        self.schemas: list[dict[str, Any] | None] = []
+
+    async def ensure_ready(self, progress=None) -> ModelStatus:
+        return ModelStatus(
+            state="ready",
+            message="Ready.",
+            model="Qwen3-VL fake",
+            configured=True,
+            managed=True,
+            load_ms=1200,
+        )
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        seed: int = 0,
+        max_tokens: int = 1800,
+        temperature: float = 0.2,
+        response_schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self.messages.append(messages)
+        self.schemas.append(response_schema)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return {
+            "text": reply,
+            "model": "Qwen3-VL fake",
+            "finish_reason": "stop",
+            "prompt_tokens": 320,
+            "completion_tokens": 41,
+            "duration_ms": 850,
+            "tokens_per_second": 48.2,
+        }
+
+
+def _prepare_model(client, tmp_path, replies: list[str | Exception]) -> FakeEditModel:
+    settings = client.app.state.settings
+    settings.llama_server.parent.mkdir(parents=True, exist_ok=True)
+    settings.llama_server.write_bytes(b"fake llama server")
+    settings.model_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.model_path.write_bytes(b"fake model")
+    manager = FakeEditModel(replies)
+    client.app.state.generation.manager = manager
+    return manager
+
+
+def _sample(client) -> dict[str, Any]:
+    project_id = client.get("/api/projects").json()["projects"][0]["id"]
+    return client.get(f"/api/projects/{project_id}").json()
+
+
+def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):
+    project = _sample(client)
+    manager = _prepare_model(
+        client,
+        tmp_path,
+        [
+            json.dumps(
+                {
+                    "commands": [
+                        {
+                            "type": "add_object",
+                            "kind": "building",
+                            "label": "White modern studio",
+                            "position": [0, 0, 0],
+                            "height": "10 feet",
+                            "footprint": "20 by 30 ft",
+                            "style": "modern",
+                            "color": "#ffffff",
+                        }
+                    ]
+                }
+            )
+        ],
+    )
+
+    response = client.post(
+        f"/api/projects/{project['id']}/chat/edits",
+        json={"message": "Add a modern building 10 feet tall with white walls."},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    building = next(
+        obj for obj in result["project"]["preview"]["objects"]
+        if obj["label"] == "White modern studio"
+    )
+    assert building["size"] == [6.096, 3.048, 9.144]
+    assert building["asset"]["params"]["style"] == "modern"
+    assert result["engine"]["kind"] == "llm"
+    assert result["engine"]["completion_tokens"] == 41
+    assert result["engine"]["duration_ms"] == 850
+    assert "Local AI" in result["reply"]
+    assert "41 output tokens" in result["reply"]
+    assert manager.schemas[0] is not None
+    assert manager.schemas[0]["properties"]["commands"]["type"] == "array"
+    encoded_schema = json.dumps(manager.schemas[0])
+    assert '"$ref"' not in encoded_schema
+    assert '"prefixItems"' not in encoded_schema
+    summary_json = manager.messages[0][1]["content"].split(
+        "Compact scene summary (JSON data):\n", 1
+    )[1].split("\n\n", 1)[0]
+    summary = json.loads(summary_json)
+    assert summary["rivers"]
+    assert summary["rivers"][0]["centerline_xz"]
+    assert "Add a modern building 10 feet tall" in manager.messages[0][1]["content"]
+
+
+def test_invalid_model_commands_get_one_repair_before_any_scene_change(client, tmp_path):
+    project = _sample(client)
+    building = next(
+        obj for obj in project["preview"]["objects"] if obj["kind"] == "building"
+    )
+    manager = _prepare_model(
+        client,
+        tmp_path,
+        [
+            json.dumps(
+                {"commands": [{"type": "update_object", "object_id": "missing", "height": "5 m"}]}
+            ),
+            json.dumps(
+                {
+                    "commands": [
+                        {
+                            "type": "update_object",
+                            "object_id": building["id"],
+                            "height": "5 m",
+                        }
+                    ]
+                }
+            ),
+        ],
+    )
+
+    response = client.post(
+        f"/api/projects/{project['id']}/chat/edits",
+        json={"message": "Make the first building five metres tall."},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    changed = next(
+        obj for obj in result["project"]["preview"]["objects"]
+        if obj["id"] == building["id"]
+    )
+    assert changed["size"][1] == 5
+    assert result["engine"]["attempts"] == 2
+    assert result["engine"]["prompt_tokens"] == 640
+    assert result["engine"]["completion_tokens"] == 82
+    assert len(manager.messages) == 2
+    assert "validation feedback" in manager.messages[1][1]["content"].lower()
+
+
+def test_invalid_model_reply_uses_labelled_simple_command_fallback(client, tmp_path):
+    project = _sample(client)
+    manager = _prepare_model(client, tmp_path, ["not json", "still not json"])
+
+    response = client.post(
+        f"/api/projects/{project['id']}/chat/edits",
+        json={"message": "Add a modern building 10 feet tall with white walls."},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["engine"]["kind"] == "heuristic"
+    assert result["engine"]["ai"] is False
+    assert result["engine"]["attempts"] == 2
+    assert result["engine"]["completion_tokens"] == 82
+    assert "NOT AI" in result["reply"]
+    assert any(
+        obj["label"] == "Modern building"
+        for obj in result["project"]["preview"]["objects"]
+    )
+    assert len(manager.messages) == 2
+
+
+def test_invalid_model_commands_and_unrecognized_fallback_do_not_change_scene(client, tmp_path):
+    project = _sample(client)
+    manager = _prepare_model(
+        client,
+        tmp_path,
+        [
+            json.dumps({"commands": [{"type": "delete_objects", "object_ids": ["missing"]}]}),
+            json.dumps({"commands": [{"type": "delete_objects", "object_ids": ["also-missing"]}]}),
+        ],
+    )
+
+    response = client.post(
+        f"/api/projects/{project['id']}/chat/edits",
+        json={"message": "Make the moon brighter than the sun."},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["project"]["scene_edits"] == project["scene_edits"]
+    assert result["project"]["preview"]["stats"] == project["preview"]["stats"]
+    assert result["project"]["preview"]["objects"] == project["preview"]["objects"]
+    assert result["changes"] == []
+    assert "no changes were made" in result["reply"].lower()
+    assert result["engine"]["kind"] == "heuristic"
+    assert len(manager.messages) == 2
+
+
+def test_deterministic_fallback_resolves_selected_object_with_punctuation(client, tmp_path):
+    project = _sample(client)
+    building = next(
+        obj for obj in project["preview"]["objects"] if obj["kind"] == "building"
+    )
+    tree = next(obj for obj in project["preview"]["objects"] if obj["kind"] == "tree")
+    manager = _prepare_model(
+        client,
+        tmp_path,
+        ["not json", "still not json", "not json", "still not json"],
+    )
+
+    color_response = client.post(
+        f"/api/projects/{project['id']}/chat/edits",
+        json={
+            "message": "Make the selected building blue!",
+            "selected_object_id": building["id"],
+        },
+    )
+    assert color_response.status_code == 200
+    colored = next(
+        obj for obj in color_response.json()["project"]["preview"]["objects"]
+        if obj["id"] == building["id"]
+    )
+    assert colored["color"] == "#3978bd"
+
+    delete_response = client.post(
+        f"/api/projects/{project['id']}/chat/edits",
+        json={
+            "message": "Remove the selected tree.",
+            "selected_object_id": tree["id"],
+        },
+    )
+    assert delete_response.status_code == 200
+    assert tree["id"] not in {
+        obj["id"] for obj in delete_response.json()["project"]["preview"]["objects"]
+    }
+    assert len(manager.messages) == 4
+
+
+def test_ten_demo_messages_apply_schema_validated_model_commands(client, tmp_path):
+    project = _sample(client)
+    objects = project["preview"]["objects"]
+    building = next(obj for obj in objects if obj["kind"] == "building")
+    tree = next(obj for obj in objects if obj["kind"] == "tree")
+    replies = [
+        {"commands": [{
+            "type": "add_object", "kind": "building", "label": "Demo modern building",
+            "position": [18, 0, 18], "height": "10 feet", "footprint": "20 by 30 ft",
+            "style": "modern", "color": "#ffffff",
+        }]},
+        {"commands": [{
+            "type": "update_object", "object_id": building["id"], "color": "#3978bd",
+        }]},
+        {"commands": [{
+            "type": "update_object", "object_id": building["id"],
+            "height": f"{float(building['size'][1]) * 2:g} m",
+        }]},
+        {"commands": [{
+            "type": "move_object", "object_id": building["id"], "position": [3, 0, 4],
+        }]},
+        {"commands": [{"type": "delete_objects", "object_ids": [tree["id"]]}]},
+        {"commands": [{"type": "set_lighting", "time_of_day": "dusk", "weather": "clear"}]},
+        {"commands": [{"type": "set_terrain", "roughness": 0.25}]},
+        {"commands": [{"type": "delete_objects", "kind": "tree"}]},
+        {"commands": [{
+            "type": "add_object", "kind": "tree", "label": "Chat pine",
+            "position": [-8, 0, -8], "size": [4, 8, 4], "species": "pine",
+        }]},
+        {"commands": [
+            {
+                "type": "add_object", "kind": "bench", "label": "Plaza bench one",
+                "position": [10, 0, 10], "size": [2, 1, 0.7],
+            },
+            {
+                "type": "add_object", "kind": "bench", "label": "Plaza bench two",
+                "position": [13, 0, 10], "size": [2, 1, 0.7],
+            },
+            {
+                "type": "add_object", "kind": "bench", "label": "Plaza bench three",
+                "position": [16, 0, 10], "size": [2, 1, 0.7],
+            },
+        ]},
+    ]
+    manager = _prepare_model(client, tmp_path, [json.dumps(reply) for reply in replies])
+    messages = [
+        "Add a modern building 10 feet tall with white walls.",
+        "Make the selected building blue.",
+        "Make the selected building twice as tall.",
+        "Move the selected building to 3 metres north.",
+        "Remove the selected tree.",
+        "Set the scene to dusk.",
+        "Make the terrain flatter.",
+        "Remove the trees by the river.",
+        "Add a pine tree.",
+        "Add three benches to the plaza.",
+    ]
+    selections = [None, building["id"], building["id"], building["id"], tree["id"], None, None, None, None, None]
+
+    for message, selected_id in zip(messages, selections, strict=True):
+        body: dict[str, Any] = {"message": message}
+        if selected_id:
+            body["selected_object_id"] = selected_id
+        response = client.post(f"/api/projects/{project['id']}/chat/edits", json=body)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["engine"]["kind"] == "llm"
+        assert result["engine"]["completion_tokens"] == 41
+        assert result["changes"]
+
+    river_summary_json = manager.messages[7][1]["content"].split(
+        "Compact scene summary (JSON data):\n", 1
+    )[1].split("\n\n", 1)[0]
+    river_summary = json.loads(river_summary_json)
+    assert river_summary["rivers"]
+    assert any(obj["kind"] == "tree" for obj in river_summary["objects"])
+
+    saved = client.get(f"/api/projects/{project['id']}").json()
+    saved_objects = saved["preview"]["objects"]
+    assert any(obj["label"] == "Demo modern building" for obj in saved_objects)
+    assert any(obj["label"] == "Chat pine" for obj in saved_objects)
+    assert sum(obj["kind"] == "tree" for obj in saved_objects) == 1
+    assert sum(
+        obj.get("prop_kind") == "bench" and obj["label"].startswith("Plaza bench")
+        for obj in saved_objects
+    ) == 3
+    assert len(manager.messages) == 10
+    assert all(schema is not None for schema in manager.schemas)

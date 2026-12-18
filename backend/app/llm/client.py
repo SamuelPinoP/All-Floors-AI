@@ -332,6 +332,7 @@ class LocalModelManager:
         seed: int = 0,
         max_tokens: int = 1800,
         temperature: float = 0.2,
+        response_schema: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         ready, model_id = await self._http_ready()
         if not ready:
@@ -346,7 +347,11 @@ class LocalModelManager:
             "max_tokens": max_tokens,
             "seed": seed,
             "stream": False,
-            "response_format": {"type": "json_object"},
+            "response_format": (
+                {"type": "json_object", "schema": response_schema}
+                if response_schema is not None
+                else {"type": "json_object"}
+            ),
             "cache_prompt": True,
         }
         timeout = httpx.Timeout(self.settings.llm_timeout_s, connect=5.0)
@@ -358,6 +363,12 @@ class LocalModelManager:
                         f"{self.settings.llama_url}/v1/chat/completions", json=payload
                     )
                     if response.status_code == 400:
+                        if response_schema is not None:
+                            # Never retry an edit request without its schema constraint.
+                            raise ModelError(
+                                "The local model rejected the schema-constrained edit request: "
+                                f"{response.text[:300]}"
+                            )
                         # Older builds may not accept response_format; the prompt still enforces JSON.
                         payload.pop("response_format", None)
                         response = await client.post(

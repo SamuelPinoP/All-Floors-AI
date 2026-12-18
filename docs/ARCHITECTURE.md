@@ -24,10 +24,10 @@ The product vision defines five subsystems. Their current state:
 
 | Subsystem | Current implementation | Future |
 |---|---|---|
-| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, typed scene edit API | Natural-language command selection and multi-turn memory (M4); reference images (M9) |
+| **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, schema-constrained chat edit endpoint and deterministic fallback | Multi-turn memory (M4); reference images (M9) |
 | **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
 | **C. 3D asset engine** | M3 engine: 19 base archetypes plus the M4 parametric building recipe; art-directed materials; per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
-| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; stable object IDs; typed add, update, move and delete commands | Natural-language command selection and selective regeneration (M4), collision (M8); road splines as first-class data are planned |
+| **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; stable object IDs; typed add, update, move and delete commands | Selective regeneration (M4), collision (M8); road splines as first-class data are planned |
 | **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export and a Godot project (M8); PBR materials and Unreal/Unity adapters are planned |
 
 ## 3. Runtime diagram
@@ -70,6 +70,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/schemas.py` | `EnvironmentBlueprint`, plan, validation and engine contracts |
 | `app/llm/client.py` | Managed `llama-server` lifecycle, health probe, inference, unload |
 | `app/llm/prompts.py` | System prompt, JSON schema description, example blueprint |
+| `app/llm/edit_prompts.py` | Schema-constrained chat-edit prompt and compact scene summary |
 | `app/orchestrator/signals.py` | Prompt signals, seed derivation, count parsing |
 | `app/orchestrator/normalize.py` | Tolerant normalization of model output |
 | `app/orchestrator/heuristic.py` | Deterministic fallback blueprint |
@@ -84,6 +85,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use, OBJ/MTL/metadata ZIP |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
+| `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid |
 | `app/hardware.py` | VRAM, RAM, CPU and platform telemetry |
 | `app/sample.py` | Curated Neon Harbor sample |
 
@@ -209,8 +211,11 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | POST | `/api/projects/{id}/blueprint/stream` | Generate with SSE stages |
 | POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
 | POST | `/api/projects/{id}/edits` | Apply a validated batch of scene edit commands |
+| POST | `/api/projects/{id}/chat/edits` | Interpret one chat message locally, validate its commands, and atomically apply them; reports model or fallback, latency, and token use |
 
 An edit request is `{ "commands": [...] }`; the discriminated command types are `add_object`, `update_object`, `move_object`, `delete_objects`, `set_lighting` and `set_terrain`. Length fields accept metres as numbers or phrases with feet, metres, centimetres, or stories/floors; stories use `P2W_STORY_HEIGHT_M` (3.0 m by default). An added object can supply a three-value `size`, or a `height` and `footprint`; updates can provide a full `size` or change only `height` and/or `footprint`. A footprint can be a scalar or a two-number phrase such as `20 by 30 ft`. Values are converted to metres before validation. A successful response contains the updated `project` and a `changes` list. The whole batch is validated against a candidate preview and saved once; a failed command returns HTTP 422 without saving any part of it. Batches contain at most 50 commands, selectors affect at most 100 objects, a scene contains at most 320 objects, and a project retains at most 500 object edit operations. Terrain and lighting values live in the blueprint; object operations are replayed over a rebuilt preview.
+
+Chat edits take `{ "message": "...", "selected_object_id": "..." }`; the selection is optional. The local model receives up to 80 relevant scene objects and short river centerlines, and returns schema-constrained edit commands. The backend validates the proposal before applying it atomically, retries one invalid proposal, then tries a labelled deterministic parser for its supported simple phrases. Unsupported or still-invalid requests make no scene changes. The response contains the updated `project`, `changes`, a plain-language `reply`, and `engine` metrics including latency and token counts.
 
 Errors use clear HTTP codes: 400 for invalid prompts or missing terrain output, 404 for missing projects, 422 for invalid edit commands, 503 for model unavailability, 500 for unexpected runtime failures. The SSE stream sends an `error` event instead of a stack trace.
 
@@ -287,7 +292,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs (#21), deterministic unit conversion (#22), and parametric building recipes (#23). Remaining work includes local model command selection, a chat panel, undo and redo, and measured evaluation. The blueprint contract stays; edits change only the objects they name.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20), in progress):** typed edit commands over stable object IDs (#21), deterministic unit conversion (#22), parametric building recipes (#23), and a schema-constrained one-message local edit endpoint (#24). Remaining work includes the chat panel, undo and redo, and measured evaluation. The blueprint contract stays; edits change only the objects they name.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.

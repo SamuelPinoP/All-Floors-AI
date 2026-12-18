@@ -257,6 +257,12 @@ class SceneEditBatch(EditModel):
     commands: list[SceneEditCommand] = Field(min_length=1, max_length=MAX_COMMANDS_PER_BATCH)
 
 
+class ChatEditProposal(EditModel):
+    """Model output envelope; an empty list means the request needs clarification."""
+
+    commands: list[SceneEditCommand] = Field(max_length=MAX_COMMANDS_PER_BATCH)
+
+
 class SceneEditError(ValueError):
     """A validly shaped edit command cannot be applied to this scene."""
 

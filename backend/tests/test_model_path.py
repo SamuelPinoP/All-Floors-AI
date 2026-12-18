@@ -208,6 +208,43 @@ def test_complete_retries_without_response_format_on_http_400(settings, llama_st
     assert "response_format" not in llama_stub.calls[1]
 
 
+def test_complete_sends_a_schema_constraint(settings, llama_stub):
+    schema = {
+        "type": "object",
+        "properties": {"commands": {"type": "array", "items": {"type": "string"}}},
+        "required": ["commands"],
+        "additionalProperties": False,
+    }
+    llama_stub.replies.append((200, _completion('{"commands": []}')))
+
+    result = asyncio.run(
+        _manager(settings, llama_stub).complete(
+            [{"role": "user", "content": "edit"}], response_schema=schema
+        )
+    )
+
+    assert result["text"] == '{"commands": []}'
+    assert llama_stub.calls[0]["response_format"] == {
+        "type": "json_object",
+        "schema": schema,
+    }
+
+
+def test_complete_never_drops_an_edit_schema_after_http_400(settings, llama_stub):
+    schema = {"type": "object", "properties": {"commands": {"type": "array"}}}
+    llama_stub.replies.append((400, {"error": "schema is not supported"}))
+
+    with pytest.raises(ModelError, match="schema-constrained edit request"):
+        asyncio.run(
+            _manager(settings, llama_stub).complete(
+                [{"role": "user", "content": "edit"}], response_schema=schema
+            )
+        )
+
+    assert len(llama_stub.calls) == 1
+    assert llama_stub.calls[0]["response_format"]["schema"] == schema
+
+
 def test_complete_raises_a_clear_error_on_http_500(settings, llama_stub):
     llama_stub.replies.append((500, {"error": "boom"}))
 
