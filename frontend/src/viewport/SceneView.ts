@@ -11,6 +11,7 @@ import { createSkyMaterial } from "./sky";
 import { pavingTexture, terrainDetailTexture } from "./textures";
 import { hasSeaSurface } from "./water";
 import { findSpawn, groundHeight, moveWalker } from "./playWorld";
+import { contactShadowVertices } from "./contactShadows";
 
 export interface ViewportStats {
   fps: number;
@@ -1273,6 +1274,7 @@ export class SceneView {
 
   private buildObjects(objects: SceneObject[], preview: Preview) {
     this.buildBuildingSites(objects, preview);
+    this.buildContactShadows(objects, preview);
     this.objectsById.clear();
     const buckets = new Map<string, MergedBuffers>();
     const glow: MergedBuffers = { positions: [], normals: [], colors: [], ranges: [] };
@@ -1342,6 +1344,27 @@ export class SceneView {
       this.pickRanges.set(mesh, glow.ranges);
       this.objectGroup.add(mesh);
     }
+  }
+
+  private buildContactShadows(objects: SceneObject[], preview: Preview) {
+    if (!objects.length) return;
+    const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    for (const object of objects) {
+      const patch = contactShadowVertices(object, preview.terrain);
+      const offset = positions.length / 3;
+      positions.push(...patch.positions);
+      colors.push(...patch.colors);
+      for (const index of patch.indices) indices.push(index + offset);
+    }
+    const geometry = this.track(new THREE.BufferGeometry());
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+    geometry.setIndex(indices);
+    const material = this.material("contact-shadows", () => new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -1,
+    }));
+    this.objectGroup.add(new THREE.Mesh(geometry, material));
   }
 
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
@@ -1579,7 +1602,9 @@ export class SceneView {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.objectGroup.children, false);
+    const pickable = this.objectGroup.children.filter((child) =>
+      this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId);
+    const hits = this.raycaster.intersectObjects(pickable, false);
     let found: string | null = null;
     for (const hit of hits) {
       const ranges = this.pickRanges.get(hit.object as THREE.Mesh);
