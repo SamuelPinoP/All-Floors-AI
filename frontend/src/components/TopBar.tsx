@@ -1,5 +1,5 @@
 import type { Project, SystemInfo } from "../types";
-import { Cpu, Info } from "./Icons";
+import { Cpu, Folder, Layers, Play, X } from "./Icons";
 import { gb, number } from "../lib/format";
 import { RELEASES_URL } from "../lib/releases";
 
@@ -8,6 +8,11 @@ interface Props {
   project: Project | null;
   newRelease: string | null;
   onOpenModel: () => void;
+  playing: boolean;
+  canPlay: boolean;
+  panel: "objects" | "inspector" | null;
+  onPlay: () => void;
+  onPanel: (panel: "objects" | "inspector") => void;
 }
 
 function engineState(system: SystemInfo | null): { tone: string; title: string; sub: string } {
@@ -20,7 +25,7 @@ function engineState(system: SystemInfo | null): { tone: string; title: string; 
   return { tone: "idle", title: "Qwen3-VL 8B", sub: "idle" };
 }
 
-export function TopBar({ system, project, newRelease, onOpenModel }: Props) {
+export function TopBar({ system, project, newRelease, onOpenModel, playing, canPlay, panel, onPlay, onPanel }: Props) {
   const engine = engineState(system);
   const hardware = system?.hardware;
   const vramUsed = hardware?.vram_used_mb ?? null;
@@ -57,6 +62,13 @@ export function TopBar({ system, project, newRelease, onOpenModel }: Props) {
 
       <div className="topbar-spacer" />
 
+      <button className={`world-play ${playing ? "is-active" : ""}`} onClick={onPlay}
+        disabled={!playing && !canPlay} aria-pressed={playing}
+        title={playing ? "Return to editing (Esc)" : "Explore this world as a character"}>
+        <span className="world-play-icon">{playing ? <X size={17} /> : <Play size={17} />}</span>
+        {playing ? "Exit play" : "Play world"}
+      </button>
+
       {newRelease && (
         <a className="release-notice" href={RELEASES_URL} target="_blank" rel="noreferrer">
           Update {newRelease}
@@ -85,14 +97,21 @@ export function TopBar({ system, project, newRelease, onOpenModel }: Props) {
         <div className="vram-chip muted">{gb(hardware?.ram_used_mb)} RAM</div>
       )}
 
-      <button className="btn btn-quiet topbar-model" onClick={onOpenModel}>
+      <div className="workspace-tools">
+        <button className={panel === "objects" ? "active" : ""} onClick={() => onPanel("objects")}
+          disabled={playing} aria-label="Projects and objects" aria-pressed={panel === "objects"} title="Projects and objects">
+          <Folder size={16} />
+        </button>
+        <button className={panel === "inspector" ? "active" : ""} onClick={() => onPanel("inspector")}
+          disabled={playing} aria-label="Inspector and chat" aria-pressed={panel === "inspector"} title="Inspector and chat">
+          <Layers size={16} />
+        </button>
+      </div>
+      <button className="btn btn-quiet topbar-model" onClick={onOpenModel} disabled={playing}>
         <Cpu size={14} />
         Model
       </button>
 
-      <a className="icon-btn" href="/docs" target="_blank" rel="noreferrer" title="API documentation">
-        <Info size={16} />
-      </a>
     </header>
   );
 }

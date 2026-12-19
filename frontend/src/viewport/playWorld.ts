@@ -1,0 +1,68 @@
+import type { Preview, SceneObject } from "../types";
+
+type Terrain = Preview["terrain"];
+type Point = { x: number; z: number };
+
+// Match the two triangles in each cell of the rendered terrain plane.
+export function groundHeight(terrain: Terrain, x: number, z: number): number {
+  const n = terrain.resolution;
+  if (n < 2 || terrain.heights.length !== n * n || terrain.size_m <= 0) return 0;
+  const grid = (value: number) => Math.max(0, Math.min(n - 1, (value / terrain.size_m + 0.5) * (n - 1)));
+  const gx = grid(x), gz = grid(z);
+  const ix = Math.min(n - 2, Math.floor(gx)), iz = Math.min(n - 2, Math.floor(gz));
+  const fx = gx - ix, fz = gz - iz;
+  const a = terrain.heights[iz * n + ix], d = terrain.heights[iz * n + ix + 1];
+  const b = terrain.heights[(iz + 1) * n + ix], c = terrain.heights[(iz + 1) * n + ix + 1];
+  return fx + fz <= 1
+    ? a + (d - a) * fx + (b - a) * fz
+    : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+}
+
+export function hitsObject(point: Point, object: SceneObject, radius = 0.38): boolean {
+  const dx = point.x - object.position[0], dz = point.z - object.position[2];
+  if (object.kind === "tree") {
+    const trunk = Math.min(1.1, Math.max(0.25, object.size[0] * 0.1));
+    return Math.hypot(dx, dz) < trunk + radius;
+  }
+  const cos = Math.cos(object.rotation_y), sin = Math.sin(object.rotation_y);
+  const x = cos * dx - sin * dz, z = sin * dx + cos * dz;
+  const nearestX = Math.max(-object.size[0] / 2, Math.min(object.size[0] / 2, x));
+  const nearestZ = Math.max(-object.size[2] / 2, Math.min(object.size[2] / 2, z));
+  return Math.hypot(x - nearestX, z - nearestZ) < radius;
+}
+
+export function canWalk(point: Point, preview: Preview): boolean {
+  const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
+  if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
+  if (preview.water.visible && groundHeight(preview.terrain, point.x, point.z) < preview.terrain.water_level_m + 0.15) return false;
+  return !preview.objects.some((object) => hitsObject(point, object));
+}
+
+export function moveWalker(point: Point, dx: number, dz: number, preview: Preview): Point {
+  // Separate axes allow sliding along walls.
+  const x = canWalk({ x: point.x + dx, z: point.z }, preview) ? point.x + dx : point.x;
+  const z = canWalk({ x, z: point.z + dz }, preview) ? point.z + dz : point.z;
+  return { x, z };
+}
+
+export function findSpawn(preview: Preview): Point | null {
+  const size = preview.terrain.size_m;
+  const anchors = preview.objects.filter((object) => object.kind === "building").slice(0, 12)
+    .map((object) => {
+      const distance = object.size[2] / 2 + Math.max(10, Math.min(24, object.size[0] * 0.7));
+      return {
+        x: object.position[0] + Math.sin(object.rotation_y) * distance,
+        z: object.position[2] + Math.cos(object.rotation_y) * distance,
+      };
+    });
+  anchors.push({ x: 0, z: 0 });
+  for (const anchor of anchors) if (canWalk(anchor, preview)) return anchor;
+  for (const anchor of anchors) {
+    for (let i = 1; i <= 160; i++) {
+      const angle = i * 2.399963, distance = Math.sqrt(i) * Math.max(1, size / 250);
+      const point = { x: anchor.x + Math.cos(angle) * distance, z: anchor.z + Math.sin(angle) * distance };
+      if (canWalk(point, preview)) return point;
+    }
+  }
+  return null;
+}
