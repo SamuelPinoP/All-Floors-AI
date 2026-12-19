@@ -1380,20 +1380,14 @@ export class SceneView {
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
     const buildings = objects.filter((object) => object.kind === "building");
     if (!buildings.length) return;
-    const terrain = preview.terrain, n = terrain.resolution, size = terrain.size_m;
-    const heightAt = (x: number, z: number) => {
-      const u = THREE.MathUtils.clamp((x / size + 0.5) * (n - 1), 0, n - 1);
-      const v = THREE.MathUtils.clamp((z / size + 0.5) * (n - 1), 0, n - 1);
-      const a = Math.min(n - 2, Math.floor(u)), b = Math.min(n - 2, Math.floor(v));
-      return THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(terrain.heights[b*n+a], terrain.heights[b*n+a+1], u-a),
-        THREE.MathUtils.lerp(terrain.heights[(b+1)*n+a], terrain.heights[(b+1)*n+a+1], u-a), v-b,
-      );
-    };
-    const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+    const heightAt = (x: number, z: number) => groundHeight(preview.terrain, x, z);
+    const paving = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
+    const curbs = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
+    const beds = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
     const shrubs: { x: number; y: number; z: number; scale: number; tint: THREE.Color }[] = [];
     const random = mulberry32(4817);
-    const patch = (corners: [number, number][]) => {
+    const patch = (corners: [number, number][], surface = paving, elevation = 0.16) => {
+      const { positions, uvs, indices } = surface;
       const start = positions.length / 3;
       for (let row = 0; row <= 4; row++) for (let col = 0; col <= 4; col++) {
         const u = col / 4, v = row / 4;
@@ -1401,7 +1395,7 @@ export class SceneView {
           THREE.MathUtils.lerp(corners[3][0], corners[2][0], u), v);
         const z = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][1], corners[1][1], u),
           THREE.MathUtils.lerp(corners[3][1], corners[2][1], u), v);
-        positions.push(x, heightAt(x, z) + 0.16, z);
+        positions.push(x, heightAt(x, z) + elevation, z);
         uvs.push(x / 5, z / 5);
       }
       for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
@@ -1412,14 +1406,30 @@ export class SceneView {
     for (const object of buildings) {
       const [x, , z] = object.position, [w, , d] = object.size;
       const c = Math.cos(object.rotation_y), s = Math.sin(object.rotation_y);
-      const hw = w / 2 + 0.65, hd = d / 2 + 0.65;
-      patch([[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]].map(([u,v]) => [x+u*c+v*s, z-u*s+v*c]));
+      const margin = Math.max(1.8, Math.min(4, Math.min(w, d) * 0.18));
+      const hw = w / 2 + margin, hd = d / 2 + margin, edge = 0.28;
+      const localPatch = (x0: number, z0: number, x1: number, z1: number, surface = paving, elevation = 0.16) =>
+        patch([[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([u,v]) => [x+u*c+v*s, z-u*s+v*c]), surface, elevation);
+      localPatch(-hw, -hd, hw, hd);
+      // Leave a pedestrian opening in the front curb.
+      localPatch(-hw, -hd, hw, -hd+edge, curbs, 0.27);
+      localPatch(-hw, -hd+edge, -hw+edge, hd-edge, curbs, 0.27);
+      localPatch(hw-edge, -hd+edge, hw, hd-edge, curbs, 0.27);
+      const opening = Math.min(2.2, w * 0.2);
+      localPatch(-hw, hd-edge, -opening, hd, curbs, 0.27);
+      localPatch(opening, hd-edge, hw, hd, curbs, 0.27);
       const frontX = x + s * hd, frontZ = z + c * hd;
-      if (preview.theme !== "cyberpunk" && preview.theme !== "industrial") for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
-        const u = side * (w * 0.34 + random() * w * 0.13), v = d / 2 + 1.1 + i * 0.55;
-        const sx = x + u*c + v*s, sz = z - u*s + v*c;
-        shrubs.push({ x: sx, y: heightAt(sx, sz) + 0.28, z: sz, scale: 0.45 + random() * 0.38,
-          tint: color(["#547449", "#708b54", "#486a45"][Math.floor(random()*3)]) });
+      if (margin >= 2.2) for (const side of [-1, 1]) {
+        const centre = side * w * 0.32, bedHalf = Math.min(w * 0.12, 2.1);
+        const near = d / 2 + 0.32, far = hd - 0.46;
+        localPatch(centre-bedHalf, near, centre+bedHalf, far, curbs, 0.24);
+        localPatch(centre-bedHalf+0.14, near+0.14, centre+bedHalf-0.14, far-0.14, beds, 0.26);
+        for (let i = 0; i < 3; i++) {
+          const u = centre + (i-1) * bedHalf * 0.52, v = (near+far) / 2;
+          const sx = x + u*c + v*s, sz = z - u*s + v*c;
+          shrubs.push({ x: sx, y: heightAt(sx, sz) + 0.28, z: sz, scale: Math.min(0.8, margin * 0.23) * (0.85 + random()*0.2),
+            tint: color(["#547449", "#708b54", "#486a45"][Math.floor(random()*3)]) });
+        }
       }
       let nearest: [number, number, number] = [Infinity, 0, 0];
       for (const road of preview.roads) for (let i = 1; i < road.points.length; i++) {
@@ -1435,18 +1445,28 @@ export class SceneView {
           [nearest[1]+dz,nearest[2]-dx],[nearest[1]-dz,nearest[2]+dx]]);
       }
     }
-    const geometry = this.track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
+    const surfaceMesh = (surface: typeof paving, material: THREE.Material) => {
+      if (!surface.positions.length) return;
+      const geometry = this.track(new THREE.BufferGeometry());
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(surface.positions, 3));
+      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uvs, 2));
+      geometry.setIndex(surface.indices);
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.receiveShadow = true;
+      this.objectGroup.add(mesh);
+    };
     const material = this.material("building-paving", () => new THREE.MeshStandardMaterial({
       color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
       roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
     }));
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.receiveShadow = true;
-    this.objectGroup.add(mesh);
+    surfaceMesh(paving, material);
+    surfaceMesh(curbs, this.material("building-curbs", () => new THREE.MeshStandardMaterial({
+      color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide,
+    })));
+    surfaceMesh(beds, this.material("building-beds", () => new THREE.MeshStandardMaterial({
+      color: "#50483a", roughness: 1, side: THREE.DoubleSide,
+    })));
     if (!shrubs.length) return;
     const shrubGeometry = this.track(new THREE.IcosahedronGeometry(1, 1));
     const shrubMaterial = this.track(new THREE.MeshStandardMaterial({ roughness: 0.95 }));
