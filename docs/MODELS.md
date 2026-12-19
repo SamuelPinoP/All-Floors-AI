@@ -9,8 +9,9 @@ permits redistribution with copyright and license notices. There is no API fee
 or per-user VRAM reservation. The [Evergreen runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 is normally included with Windows 11. Runtime distribution has separate terms.
 Microsoft documents [required diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy);
-the app must provide the applicable end-user notices. Local inference and
-project files remain on the PC.
+the app must provide the applicable end-user notices. The first launch and
+Help menu display the Microsoft Defender SmartScreen disclosure and privacy
+links. Local inference and project files remain on the PC.
 
 ## Windows installer build tools
 
