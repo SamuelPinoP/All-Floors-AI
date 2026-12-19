@@ -19,11 +19,14 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 
 <img src="packaging/windows/installer/tower.png" alt="All Floors AI ancient tower icon" width="96">
 
-[Download All-Floors-AI-Setup.exe for Windows x64](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.5.0-preview.2/All-Floors-AI-Setup.exe)
-· [Windows preview release notes](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.2)
+[Open the All Floors AI Windows setup release on GitHub](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.3)
 
-Open the EXE to install for your Windows user, create the **All Floors AI**
-desktop icon and open the studio. Use the desktop icon to start it again.
+Under **Assets**, download `All-Floors-AI-Setup.exe`. Open it, choose an
+installation folder and select **Install**. Select **Finish** when setup
+completes. The desktop shortcut is enabled by default.
+
+The optional launch currently opens the studio in your browser. A dedicated
+desktop window is tracked in [#105](https://github.com/SamuelPinoP/All-Floors-AI/issues/105).
 Keep the launcher window open while using the studio.
 
 The installer keeps an existing All Floors AI installation and its projects.
