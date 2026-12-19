@@ -53,7 +53,7 @@ internal sealed class StudioWindow : Form
         view.BringToFront();
         Controls.Add(loading);
         loading.BringToFront();
-        titleBar = new StudioTitleBar(this, ShowNotices);
+        titleBar = new StudioTitleBar(this, ShowNotices, ShowModelSetup);
         Controls.Add(titleBar);
         titleBar.BringToFront();
         Resize += delegate
@@ -80,6 +80,28 @@ internal sealed class StudioWindow : Form
         string path = Path.Combine(folder, "licenses", "webview2", "WebView2-notice.txt");
         MessageBox.Show(this, File.ReadAllText(path), "All Floors AI · Third-party notices",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void ShowModelSetup()
+    {
+        using (LocalModelSetup setup = new LocalModelSetup(folder))
+            setup.ShowDialog(this);
+    }
+
+    private void OfferModelSetup()
+    {
+        string runtime = Path.Combine(folder, ".runtime");
+        string marker = Path.Combine(runtime, "local-model-offer-dismissed");
+        if (File.Exists(marker) || (File.Exists(Path.Combine(runtime, "llama", "llama-server.exe")) &&
+            File.Exists(Path.Combine(runtime, "models", "Qwen3VL-8B-Instruct-Q4_K_M.gguf")))) return;
+        using (LocalModelSetup setup = new LocalModelSetup(folder))
+        {
+            if (setup.ShowDialog(this) != DialogResult.OK)
+            {
+                Directory.CreateDirectory(runtime);
+                File.WriteAllText(marker, "Local AI setup can be opened from Studio help.");
+            }
+        }
     }
 
     private static int AvailablePort()
@@ -137,6 +159,7 @@ internal sealed class StudioWindow : Form
         activationTimer.Start();
         try
         {
+            if (result == null) OfferModelSetup();
             if (port == 0) port = AvailablePort();
             StartBackend();
             loading.SetStage(1, "Starting the local studio service");

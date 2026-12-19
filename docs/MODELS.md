@@ -74,9 +74,11 @@ SHA-256 of the downloaded files:
 ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38  mmproj-Qwen3VL-8B-Instruct-F16.gguf
 ```
 
-These hashes identify the files used for the measurements and screenshots. They are not published checksums from the model authors; compare against the Hugging Face file metadata if you need upstream verification.
+These hashes match the [pinned Hugging Face file metadata](https://huggingface.co/api/models/Qwen/Qwen3-VL-8B-Instruct-GGUF?blobs=true) and identify the files used for the measurements and screenshots. The desktop setup also uses the published asset digests from the [pinned llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b13171).
 
 ## 4. Setup
+
+The desktop studio offers an optional local AI download on first launch. It shows transfer progress, keeps partial downloads for resuming, and checks completed files before installation. Allow about 10 GB of free disk space. Choose **Use studio without AI** to open the deterministic fallback, or reopen setup later from **Studio help → Set up local AI**. If setup is run while the studio is already open, use **Load model** in the studio to start it.
 
 `setup.ps1` offers to download the model (`powershell -ExecutionPolicy Bypass -File setup.ps1 -Model` downloads it without asking). It runs this script with Git Bash, which you can also run yourself:
 
