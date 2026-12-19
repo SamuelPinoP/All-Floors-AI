@@ -37,6 +37,6 @@ color on the new tree and prevent an unrelated update. The model selected
 the add action and tree kind. The earlier run passed 38/50 with six fallbacks.
 The previous published measurement passed 39/50. These results cover one
 machine and one run each. They do not establish accuracy for arbitrary scenes
-or prompts. No pass threshold has been recorded yet.
+or prompts. The owner set a 100% target on this suite in [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20#issuecomment-7856277556).
 
 The [raw results](m4-chat.json) include every case and its failed assertions.
