@@ -1224,6 +1224,12 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
     archetype = recipe["archetype"]
     params = recipe.get("params") or {}
     w, h, d = size
+    if archetype == "imported_mesh":
+        custom = recipe["custom_mesh"]
+        vertices = [tuple(v[i] * size[i] for i in range(3)) for v in custom["vertices"]]
+        for a, b, c in custom["faces"]:
+            solid.tri(vertices[a], vertices[b], vertices[c], colors["body"], "body")
+        return solid, glow
     # Saved recipes without a detail version retain their original geometry and triangle counts.
     detailed = params.get("detail_version") == 2
     if archetype == "tower_setback":

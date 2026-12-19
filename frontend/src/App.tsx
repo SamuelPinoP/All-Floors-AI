@@ -15,6 +15,7 @@ import { Inspector, type InspectorTab } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
 import { GuidedShelf } from "./components/GuidedShelf";
 import { Alert, X } from "./components/Icons";
+import { AssetLibraryPanel } from "./components/AssetLibraryPanel";
 
 // three.js and the viewport load in their own chunk, so the studio's first
 // download stays small and the page draws while the 3D engine arrives.
@@ -32,6 +33,7 @@ export default function App() {
   const [mobilePanel, setMobilePanel] = useState<"objects" | "inspector" | null>(null);
   const [shelfCategory, setShelfCategory] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -518,6 +520,7 @@ export default function App() {
           onDeleteProject={deleteProject}
           onSelectObject={selectObjectFromTree}
           onUsePrompt={usePrompt}
+          onOpenAssets={() => setAssetsOpen(true)}
         />
 
         <section className="stage-column">
@@ -563,6 +566,7 @@ export default function App() {
             />
           </div>
           <GuidedShelf preview={project?.preview ?? null}
+            onOpenAssets={() => setAssetsOpen(true)}
             onCategory={(category) => { setShelfCategory(category); setMobilePanel("objects"); }}
             onTerrain={() => { setTab("terrain"); setMobilePanel("inspector"); }} />
         </section>
@@ -586,6 +590,13 @@ export default function App() {
           modelBusy={modelBusy}
         />
       </main>
+
+      {assetsOpen && project && <AssetLibraryPanel project={project} selectedId={selection}
+        onClose={() => setAssetsOpen(false)} onUpdated={(updated, selected) => {
+          setProject(updated);
+          if (selected) setSelection(selected);
+          void api.projects().then((list) => setProjects(list.projects));
+        }} />}
 
       <StatusBar
         system={system}

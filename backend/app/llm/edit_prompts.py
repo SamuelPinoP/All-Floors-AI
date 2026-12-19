@@ -20,6 +20,9 @@ Allowed command objects:
 - update_object: type, object_id and one or more of label, position, size, height,
   footprint, floors, style, wall_material, window_grid, roof, door, rotation_y, color.
 - move_object: type, object_id, position, optional rotation_y.
+- add_asset_instance: type, asset_id from the library, position, optional rotation_y.
+- duplicate_object: type, object_id, position for the new copy.
+- group_objects: type, object_ids, name. Use null for name to ungroup.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_terrain: type and one or more of preset, size_m, relief_m, water_coverage, roughness.
@@ -292,6 +295,10 @@ def compact_scene_summary(
         ],
         "object_counts": counts,
         "objects": rows,
+        "asset_library": [
+            {"id": entry.get("id"), "label": entry.get("label")}
+            for entry in list((project.get("asset_library") or {}).values())[:80]
+        ],
         "objects_truncated": len(source_objects) > len(rows),
         "rivers": rivers,
         "terrain": {

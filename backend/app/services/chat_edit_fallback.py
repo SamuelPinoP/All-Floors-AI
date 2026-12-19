@@ -80,6 +80,28 @@ def deterministic_edit(
     text = message.strip().rstrip(" .!?")
     objects = _scene_objects(project)
 
+    duplicate = re.fullmatch(r"(?:please\s+)?(?:duplicate|copy)\s+(?:the\s+)?(.+)", text, re.I)
+    if duplicate:
+        obj = _target_object(duplicate.group(1), objects, selected_object_id)
+        if obj:
+            x, y, z = obj["position"]
+            return SceneEditBatch.model_validate({"commands": [{
+                "type": "duplicate_object", "object_id": obj["id"],
+                "position": [x + obj["size"][0] + 1, y, z],
+            }]})
+        return None
+
+    place = re.fullmatch(r"(?:place|add)\s+(?:a\s+)?(?:library\s+)?asset\s+(.+)", text, re.I)
+    if place:
+        label = place.group(1).strip().casefold()
+        matches = [entry for entry in (project.get("asset_library") or {}).values()
+                   if entry["label"].casefold() == label or entry["id"].casefold() == label]
+        if len(matches) == 1:
+            return SceneEditBatch.model_validate({"commands": [{
+                "type": "add_asset_instance", "asset_id": matches[0]["id"], "position": [0, 0, 0],
+            }]})
+        return None
+
     add = _ADD_BUILDING.search(text)
     if add:
         details = add.group("details")

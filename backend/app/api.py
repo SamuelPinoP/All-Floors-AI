@@ -19,6 +19,7 @@ from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
+from app.services.asset_library import import_obj, thumbnail
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 
@@ -36,6 +37,12 @@ class RenameProjectRequest(BaseModel):
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
+
+
+class ImportAssetRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    license: str = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=4_000_000)
 
 
 class ChatEditRequest(BaseModel):
@@ -219,6 +226,44 @@ async def export_object_asset(project_id: str, object_id: str, request: Request)
             "Content-Disposition": f'attachment; filename="{(label or object_id)}-asset.zip"'
         },
     )
+
+
+def _asset_summary(entry: dict[str, Any]) -> dict[str, Any]:
+    return {key: entry[key] for key in ("id", "label", "source", "license", "size", "category")} | {
+        "triangles": entry["recipe"].get("triangles", 0)
+    }
+
+
+@router.get("/projects/{project_id}/assets")
+async def list_assets(project_id: str, request: Request) -> dict[str, Any]:
+    project = await asyncio.to_thread(request.app.state.store.get, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return {"assets": [_asset_summary(entry) for entry in project["asset_library"].values()]}
+
+
+@router.post("/projects/{project_id}/assets/import")
+async def import_asset(project_id: str, body: ImportAssetRequest, request: Request) -> dict[str, Any]:
+    try:
+        entry = await asyncio.to_thread(import_obj, body.name.strip(), body.license.strip(), body.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not entry["label"] or not entry["license"]:
+        raise HTTPException(status_code=422, detail="A name and license are required.")
+    project = await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _asset_summary(entry)
+
+
+@router.get("/projects/{project_id}/assets/{asset_id}/thumbnail")
+async def asset_thumbnail(project_id: str, asset_id: str, request: Request) -> Response:
+    project = await asyncio.to_thread(request.app.state.store.get, project_id)
+    entry = (project or {}).get("asset_library", {}).get(asset_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+    svg = await asyncio.to_thread(thumbnail, entry)
+    return Response(content=svg, media_type="image/svg+xml")
 
 
 @router.post("/projects/{project_id}/blueprint")

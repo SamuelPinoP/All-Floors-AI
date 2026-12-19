@@ -14,6 +14,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_valida
 from app.engines.assets import decorate_assets
 from app.engines.blockout import MAX_OBJECTS
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
+from app.services.asset_library import instance
 from app.units import UnitParseError, parse_footprint, parse_length
 
 MAX_COMMANDS_PER_BATCH = 50
@@ -188,6 +189,25 @@ class MoveObject(EditModel):
         return cleaned
 
 
+class AddAssetInstance(EditModel):
+    type: Literal["add_asset_instance"]
+    asset_id: str = Field(min_length=1, max_length=80)
+    position: Vec3
+    rotation_y: Angle = 0
+
+
+class DuplicateObject(EditModel):
+    type: Literal["duplicate_object"]
+    object_id: str = Field(min_length=1, max_length=80)
+    position: Vec3
+
+
+class GroupObjects(EditModel):
+    type: Literal["group_objects"]
+    object_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTED_OBJECTS)
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 class DeleteObjects(EditModel):
     type: Literal["delete_objects"]
     object_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_SELECTED_OBJECTS)
@@ -248,7 +268,8 @@ class SetTerrain(EditModel):
 
 
 SceneEditCommand = Annotated[
-    AddObject | UpdateObject | MoveObject | DeleteObjects | SetLighting | SetTerrain,
+    AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
+    | SetLighting | SetTerrain,
     Field(discriminator="type"),
 ]
 
@@ -347,7 +368,7 @@ def normalize_edit_units(batch: SceneEditBatch, story_height_m: float) -> SceneE
                 command["footprint"] = _convert_footprint(
                     command["footprint"], "footprint", story_height_m
                 )
-        elif command_type == "move_object":
+        elif command_type in ("move_object", "add_asset_instance", "duplicate_object"):
             command["position"] = _convert_vector(
                 command["position"], "position", -2000, 2000, story_height_m
             )
@@ -560,7 +581,7 @@ def _apply_update(
             obj["color"] = color
         obj["_building_request"] = request
         decorate_assets(blueprint, [obj])
-    elif size_change:
+    elif size_change and not obj.get("library_asset_id"):
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):
         _set_object_color(obj, color)
@@ -595,6 +616,10 @@ def apply_scene_edit_log(
         elif edit_type == "delete_objects":
             object_ids = set(edit.get("object_ids") or [])
             objects[:] = [obj for obj in objects if obj.get("id") not in object_ids]
+        elif edit_type == "set_group":
+            for object_id in edit["object_ids"]:
+                obj = objects[_object_index(objects, object_id)]
+                obj["group_id"], obj["group_name"] = edit.get("group_id"), edit.get("group_name")
         else:
             raise SceneEditError("A saved scene edit has an unknown command type; edit history cannot be replayed.")
     _refresh_preview_stats(result)
@@ -605,6 +630,7 @@ def apply_object_commands(
     blueprint: EnvironmentBlueprint,
     preview: dict[str, Any],
     commands: list[SceneEditCommand],
+    library: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Apply object commands to a candidate preview and return replay log and user-facing changes."""
     result = copy.deepcopy(preview)
@@ -613,7 +639,33 @@ def apply_object_commands(
     changes: list[dict[str, Any]] = []
 
     for command in commands:
-        if isinstance(command, AddObject):
+        if isinstance(command, (AddAssetInstance, DuplicateObject)):
+            if len(objects) >= MAX_OBJECTS:
+                raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects.")
+            object_id = "edit_" + uuid.uuid4().hex[:12]
+            if isinstance(command, AddAssetInstance):
+                entry = (library or {}).get(command.asset_id)
+                if entry is None:
+                    raise SceneEditError("That asset is not in this project's library.")
+                obj = instance(entry, list(command.position), command.rotation_y, object_id)
+            else:
+                obj = copy.deepcopy(objects[_object_index(objects, command.object_id)])
+                obj.update(id=object_id, position=list(command.position), label=(obj["label"] + " copy")[:80])
+                obj.pop("group_id", None)
+                obj.pop("group_name", None)
+            _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))
+            objects.append(obj)
+            replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
+            changes.append({"type": command.type, "object_id": object_id, "label": obj["label"]})
+        elif isinstance(command, GroupObjects):
+            ids = list(dict.fromkeys(command.object_ids))
+            selected = [objects[_object_index(objects, object_id)] for object_id in ids]
+            group_id = "group_" + uuid.uuid4().hex[:12] if command.name else None
+            for obj in selected:
+                obj["group_id"], obj["group_name"] = group_id, command.name
+            replay.append({"type": "set_group", "object_ids": ids, "group_id": group_id, "group_name": command.name})
+            changes.append({"type": command.type, "object_ids": ids, "label": command.name or "Ungrouped"})
+        elif isinstance(command, AddObject):
             if len(objects) >= MAX_OBJECTS:
                 raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects.")
             obj = _new_object(blueprint, command)

@@ -6,16 +6,17 @@ interface Props {
   preview: Preview | null;
   onCategory: (category: string) => void;
   onTerrain: () => void;
+  onOpenAssets: () => void;
 }
 
-export function GuidedShelf({ preview, onCategory, onTerrain }: Props) {
+export function GuidedShelf({ preview, onCategory, onTerrain, onOpenAssets }: Props) {
   if (!preview) return null;
   const categories = [...new Set(preview.objects.map((object) => object.category))].sort();
   return (
     <section className="guided-shelf" aria-label="World asset library">
       <div className="shelf-heading">
         <span><Layers size={15} /> World assets</span>
-        <small>{preview.objects.length.toLocaleString()} objects · Browse scene</small>
+        <button className="asset-library-trigger" onClick={onOpenAssets}>Asset library</button>
       </div>
       <div className="shelf-items">
         <button onClick={onTerrain}>

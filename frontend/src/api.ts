@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
 
 async function errorMessage(response: Response): Promise<string> {
   try {
@@ -21,6 +21,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),
+  importAsset: (id: string, name: string, license: string, text: string) =>
+    request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
+      method: "POST", body: JSON.stringify({ name, license, text }),
+    }),
+  edit: (id: string, commands: Array<Record<string, unknown>>) =>
+    request<{ project: Project; changes: Array<{ object_id?: string }> }>(`/api/projects/${id}/edits`, {
+      method: "POST", body: JSON.stringify({ commands }),
+    }),
   system: () => request<SystemInfo>("/api/system"),
   projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),
   project: (id: string) => request<Project>(`/api/projects/${id}`),

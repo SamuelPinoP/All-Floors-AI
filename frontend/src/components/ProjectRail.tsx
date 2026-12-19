@@ -17,6 +17,7 @@ interface Props {
   onDeleteProject: (id: string) => void;
   onSelectObject: (id: string) => void;
   onUsePrompt: (text: string) => void;
+  onOpenAssets: () => void;
   initialCategory?: string | null;
 }
 
@@ -35,6 +36,7 @@ export function ProjectRail({
   onDeleteProject,
   onSelectObject,
   onUsePrompt,
+  onOpenAssets,
   initialCategory,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -118,6 +120,10 @@ export function ProjectRail({
         <div className="rail-head">
           <span className="eyebrow">Scene objects</span>
           <span className="rail-count">{objects.length}</span>
+          <span className="rail-spacer" />
+          <button className="asset-library-trigger" onClick={onOpenAssets} disabled={!currentId || busy}>
+            Asset library
+          </button>
         </div>
         <div className="object-filters">
           <input aria-label="Search scene objects" placeholder="Search objects…" value={query}
