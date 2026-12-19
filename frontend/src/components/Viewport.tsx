@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import type { Preview, StageRow, SystemInfo } from "../types";
 import type { PromptPreset } from "../lib/presets";
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
-import { Orbit, Reset, Sparkles, TopView, Wireframe } from "./Icons";
+import { Orbit, Reset, Sparkles, TopView, Wireframe, X } from "./Icons";
 import { PerfPanel } from "./PerfPanel";
 import { GenerationProgress } from "./GenerationProgress";
 
@@ -29,6 +29,7 @@ interface Props {
   onUsePrompt: (text: string) => void;
   playing: boolean;
   onPlayEnded: () => void;
+  onExitPlay: () => void;
 }
 
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
@@ -47,6 +48,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     onUsePrompt,
     playing,
     onPlayEnded,
+    onExitPlay,
   },
   ref,
 ) {
@@ -155,10 +157,15 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       )}
 
       {playing ? (
-        <div className="play-guide" role="status">
-          <strong><i /> World exploration</strong>
-          <span><kbd>W A S D</kbd> Move · <kbd>Shift</kbd> Run · Drag to look · <kbd>Esc</kbd> Exit</span>
-        </div>
+        <>
+          <button className="play-exit" onClick={onExitPlay} aria-label="Exit world exploration" title="Exit play (Esc)">
+            <X size={18} />
+          </button>
+          <div className="play-guide" role="status">
+            <strong><i /> World exploration</strong>
+            <span><kbd>W A S D</kbd> Move · <kbd>Space</kbd> Jump · <kbd>Shift</kbd> Run · Drag to look · <kbd>Esc</kbd> Exit</span>
+          </div>
+        </>
       ) : preview ? (
         <PerfPanel stats={stats} system={system} preview={preview} />
       ) : (

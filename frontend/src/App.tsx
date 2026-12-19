@@ -547,6 +547,7 @@ export default function App() {
               onUsePrompt={usePrompt}
               playing={playing}
               onPlayEnded={() => setPlaying(false)}
+              onExitPlay={togglePlay}
             />
           </Suspense>
           <div className="composer-dock">
