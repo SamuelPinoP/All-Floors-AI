@@ -791,15 +791,38 @@ def _build_pavilion(
 
 
 # ----------------------------------------------------------------- vegetation
+def _build_ground_foliage(solid: MeshData, params: dict[str, Any], c: dict[str, str],
+                          w: float, h: float, d: float, archetype: str) -> None:
+    seed = int(_num(params, "seed", 0))
+    detail = int(max(4, min(24, _num(params, "detail", 12))))
+    for i in range(detail):
+        angle = TAU * (i * 0.61803398875 + (seed % 17) / 17)
+        radius = 0.15 + 0.35 * ((i * 37 + seed) % 100) / 100
+        x, z = math.cos(angle) * w * radius, math.sin(angle) * d * radius
+        color = shade_color(c["trim"], 0.78 + ((i * 23 + seed) % 40) / 100)
+        if archetype == "grass_tuft":
+            dx, dz = -math.sin(angle) * w * 0.025, math.cos(angle) * d * 0.025
+            tip = (x * 1.4, h * (0.55 + ((i * 19 + seed) % 45) / 100), z * 1.4)
+            left, right = (x - dx, 0, z - dz), (x + dx, 0, z + dz)
+            mid_left = (x * 1.12 - dx * 0.7, tip[1] * 0.55, z * 1.12 - dz * 0.7)
+            mid_right = (x * 1.12 + dx * 0.7, tip[1] * 0.55, z * 1.12 + dz * 0.7)
+            solid.tri(left, right, mid_right, color, "foliage")
+            solid.tri(left, mid_right, mid_left, color, "foliage")
+            solid.tri(mid_left, mid_right, tip, color, "foliage")
+        else:
+            _sphere(solid, x, h * 0.25, z, w * 0.16, h * 0.3, d * 0.16, color, 6, 3, "foliage")
+
+
 def _build_pine(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float) -> None:
     body, trim = c["body"], c["trim"]
     _cylinder(solid, 0, 0, 0, w * 0.05, w * 0.03, h * 0.72, body, 6, "body")
     layers = int(max(3, _num(params, "layers", 5)))
     segments = int(max(5, _num(params, "segments", 8)))
+    variation = ((_num(params, "seed", 0) % 17) - 8) / 100 if "detail" in params else 0
     for layer in range(layers):
         t = layer / max(1, layers - 1)
         y = h * (0.16 + t * 0.62)
-        radius = w * 0.52 * (1 - t * 0.72)
+        radius = w * 0.52 * (1 - t * 0.72) * (1 + variation * t)
         colour = trim if layer % 2 == 0 else shade_color(trim, 0.72)
         _cone(solid, 0, y, 0, radius, h * (0.34 - t * 0.08), colour, segments, "foliage")
     for index in range(4):
@@ -818,10 +841,11 @@ def _build_pine(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: f
 
 def _build_broadleaf(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float) -> None:
     body, trim = c["body"], c["trim"]
+    phase = (_num(params, "seed", 0) % 19) / 19 if "detail" in params else 0
     _cylinder(solid, 0, 0, 0, w * 0.07, w * 0.045, h * 0.48, body, 7, "body")
     branches = int(max(3, _num(params, "branches", 4)))
     for index in range(branches):
-        angle = TAU * index / branches + 0.2
+        angle = TAU * index / branches + 0.2 + phase
         _beam(
             solid,
             (0, h * 0.4, 0),
@@ -833,7 +857,7 @@ def _build_broadleaf(solid: MeshData, params: dict[str, Any], c: dict[str, str],
         )
     canopy = int(max(4, _num(params, "canopy", 6)))
     for index in range(canopy):
-        angle = TAU * index / canopy + 0.15
+        angle = TAU * index / canopy + 0.15 + phase
         radius = w * (0.14 + ((index * 37) % 100) / 100 * 0.16)
         if index % 3 == 0:
             colour = shade_color(trim, 0.82)
@@ -1224,6 +1248,12 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
     archetype = recipe["archetype"]
     params = recipe.get("params") or {}
     w, h, d = size
+    if archetype in ("grass_tuft", "moss_patch"):
+        _build_ground_foliage(solid, params, colors, w, h, d, archetype)
+        return solid, glow
+    if archetype == "shrub":
+        _build_ground_foliage(solid, params, colors, w, h, d, archetype)
+        return solid, glow
     if archetype == "imported_mesh":
         custom = recipe["custom_mesh"]
         vertices = [tuple(v[i] * size[i] for i in range(3)) for v in custom["vertices"]]

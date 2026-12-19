@@ -790,14 +790,39 @@ function buildPavilion(solid: Builder, glow: Builder, params: Params, w: number,
 }
 
 // ----------------------------------------------------------------- vegetation
+function buildGroundFoliage(solid: Builder, params: Params, c: Record<string, THREE.Color>,
+  w: number, h: number, d: number, archetype: string): void {
+  const seed = Math.trunc(num(params, "seed", 0));
+  const detail = Math.trunc(Math.max(4, Math.min(24, num(params, "detail", 12))));
+  for (let i = 0; i < detail; i++) {
+    const angle = TAU * (i * 0.61803398875 + (seed % 17) / 17);
+    const radius = 0.15 + 0.35 * ((i * 37 + seed) % 100) / 100;
+    const x = Math.cos(angle) * w * radius, z = Math.sin(angle) * d * radius;
+    const color = shade(c.trim, 0.78 + ((i * 23 + seed) % 40) / 100);
+    if (archetype === "grass_tuft") {
+      const dx = -Math.sin(angle) * w * 0.025, dz = Math.cos(angle) * d * 0.025;
+      const tip: Vec3 = [x * 1.4, h * (0.55 + ((i * 19 + seed) % 45) / 100), z * 1.4];
+      const left: Vec3 = [x - dx, 0, z - dz], right: Vec3 = [x + dx, 0, z + dz];
+      const midLeft: Vec3 = [x * 1.12 - dx * 0.7, tip[1] * 0.55, z * 1.12 - dz * 0.7];
+      const midRight: Vec3 = [x * 1.12 + dx * 0.7, tip[1] * 0.55, z * 1.12 + dz * 0.7];
+      solid.tri(left, right, midRight, color);
+      solid.tri(left, midRight, midLeft, color);
+      solid.tri(midLeft, midRight, tip, color);
+    } else {
+      solid.sphere(x, h * 0.25, z, w * 0.16, h * 0.3, d * 0.16, color, 6, 3);
+    }
+  }
+}
+
 function buildPine(solid: Builder, params: Params, w: number, h: number, c: Record<string, THREE.Color>): void {
   solid.cylinder(0, 0, 0, w * 0.05, w * 0.03, h * 0.72, c.body, 6);
   const layers = Math.max(3, num(params, "layers", 5));
   const segments = Math.max(5, num(params, "segments", 8));
+  const variation = "detail" in params ? ((num(params, "seed", 0) % 17) - 8) / 100 : 0;
   for (let layer = 0; layer < layers; layer++) {
     const t = layer / Math.max(1, layers - 1);
     const y = h * (0.16 + t * 0.62);
-    const radius = w * 0.52 * (1 - t * 0.72);
+    const radius = w * 0.52 * (1 - t * 0.72) * (1 + variation * t);
     const color = layer % 2 === 0 ? c.trim : shade(c.trim, 0.72);
     solid.cone(0, y, 0, radius, h * (0.34 - t * 0.08), color, segments);
   }
@@ -810,15 +835,16 @@ function buildPine(solid: Builder, params: Params, w: number, h: number, c: Reco
 }
 
 function buildBroadleaf(solid: Builder, params: Params, w: number, h: number, c: Record<string, THREE.Color>): void {
+  const phase = "detail" in params ? (num(params, "seed", 0) % 19) / 19 : 0;
   solid.cylinder(0, 0, 0, w * 0.07, w * 0.045, h * 0.48, c.body, 7);
   const branches = Math.max(3, num(params, "branches", 4));
   for (let i = 0; i < branches; i++) {
-    const angle = (TAU * i) / branches + 0.2;
+    const angle = (TAU * i) / branches + 0.2 + phase;
     solid.beam([0, h * 0.4, 0], [Math.cos(angle) * w * 0.3, h * 0.7, Math.sin(angle) * w * 0.3], w * 0.035, c.body, 5);
   }
   const canopy = Math.max(4, num(params, "canopy", 6));
   for (let i = 0; i < canopy; i++) {
-    const angle = (TAU * i) / canopy + 0.15;
+    const angle = (TAU * i) / canopy + 0.15 + phase;
     const radius = w * (0.14 + ((i * 37) % 100) / 100 * 0.16);
     const color = i % 3 === 0 ? shade(c.trim, 0.82) : i % 3 === 1 ? c.trim : shade(c.trim, 1.12);
     solid.sphere(Math.cos(angle) * w * 0.24, h * (0.66 + ((i * 23) % 100) / 100 * 0.26), Math.sin(angle) * w * 0.24, radius, radius * 0.85, radius, color, 7, 4);
@@ -1082,7 +1108,9 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   const params = asset.params ?? {};
   const archetype = asset.archetype;
 
-  if (archetype === "imported_mesh" && asset.custom_mesh) {
+  if (["grass_tuft", "moss_patch", "shrub"].includes(archetype)) {
+    buildGroundFoliage(solid, params, colors, w, h, d, archetype);
+  } else if (archetype === "imported_mesh" && asset.custom_mesh) {
     const vertices = asset.custom_mesh.vertices.map(([x, y, z]): Vec3 => [x * w, y * h, z * d]);
     for (const [a, b, c] of asset.custom_mesh.faces) solid.tri(vertices[a], vertices[b], vertices[c], colors.body);
   }

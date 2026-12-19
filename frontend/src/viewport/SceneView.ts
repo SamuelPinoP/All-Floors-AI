@@ -41,6 +41,7 @@ interface MergedBuffers {
   normals: number[];
   colors: number[];
   ranges: PickRange[];
+  windWeights?: number[];
 }
 
 const PALETTES: Record<string, { shore: string; low: string; mid: string; high: string; peak: string }> = {
@@ -112,6 +113,11 @@ export class SceneView {
   private pickRanges = new Map<THREE.Mesh, Array<{ start: number; count: number; id: string }>>();
   private materialCache = new Map<string, THREE.Material>();
   private waterNormal: THREE.Texture | null = null;
+  private foliageWind = {
+    time: { value: 0 },
+    strength: { value: 0.35 },
+    direction: { value: new THREE.Vector2(0.82, 0.57) },
+  };
   private rain: THREE.Points | null = null;
   private rainSpan = 0;
   private clock = new THREE.Clock();
@@ -197,6 +203,7 @@ export class SceneView {
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
     this.stopPlay();
+    if (this.preview?.wind?.time !== preview.wind?.time) this.foliageWind.time.value = preview.wind?.time ?? 0;
     if (this.preview && sameEnvironment(this.preview, preview)) {
       this.preview = preview;
       this.clearObjects();
@@ -1439,6 +1446,7 @@ export class SceneView {
     geometry: THREE.BufferGeometry,
     matrix: THREE.Matrix4,
     objectId: string,
+    windHeight?: number,
   ) {
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     const normal = geometry.getAttribute("normal") as THREE.BufferAttribute;
@@ -1448,6 +1456,9 @@ export class SceneView {
     const direction = new THREE.Vector3();
     target.ranges.push({ start: target.positions.length / 9, count: position.count / 3, id: objectId });
     for (let index = 0; index < position.count; index++) {
+      if (windHeight && target.windWeights) {
+        target.windWeights.push(Math.max(0, Math.min(1, position.getY(index) / windHeight)) ** 1.5);
+      }
       point.fromBufferAttribute(position as THREE.BufferAttribute, index).applyMatrix4(matrix);
       direction.fromBufferAttribute(normal as THREE.BufferAttribute, index).applyMatrix3(normalMatrix).normalize();
       target.positions.push(point.x, point.y, point.z);
@@ -1482,8 +1493,9 @@ export class SceneView {
           this.objectGroup.add(mesh);
         } else {
           const target = buckets.get(built.bucket) ?? { positions: [], normals: [], colors: [], ranges: [] };
+          if (built.bucket === "foliage") target.windWeights ??= [];
           buckets.set(built.bucket, target);
-          this.mergeGeometry(target, built.solid, matrix, object.id);
+          this.mergeGeometry(target, built.solid, matrix, object.id, built.bucket === "foliage" ? object.size[1] : undefined);
         }
       }
       if (built.glow) this.mergeGeometry(glow, built.glow, matrix, object.id);
@@ -1496,9 +1508,24 @@ export class SceneView {
       metal: this.material("metal", () =>
         new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.55 }),
       ) as THREE.MeshStandardMaterial,
-      foliage: this.material("foliage", () =>
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide }),
-      ) as THREE.MeshStandardMaterial,
+      foliage: this.material("foliage", () => {
+        const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, side: THREE.DoubleSide });
+        material.onBeforeCompile = (shader) => {
+          shader.uniforms.uWindTime = this.foliageWind.time;
+          shader.uniforms.uWindStrength = this.foliageWind.strength;
+          shader.uniforms.uWindDirection = this.foliageWind.direction;
+          shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+            attribute float windWeight;
+            uniform float uWindTime;
+            uniform float uWindStrength;
+            uniform vec2 uWindDirection;`)
+            .replace("#include <begin_vertex>", `#include <begin_vertex>
+              float gust = sin(uWindTime * 1.7 + position.x * 0.13 + position.z * 0.09)
+                + 0.35 * sin(uWindTime * 3.1 + position.z * 0.4);
+              transformed.xz += uWindDirection * gust * uWindStrength * windWeight * 0.22;`);
+        };
+        return material;
+      }) as THREE.MeshStandardMaterial,
       wood: this.material("wood", () =>
         new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04 }),
       ) as THREE.MeshStandardMaterial,
@@ -1510,6 +1537,7 @@ export class SceneView {
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(data.positions, 3));
       geometry.setAttribute("normal", new THREE.Float32BufferAttribute(data.normals, 3));
       geometry.setAttribute("color", new THREE.Float32BufferAttribute(data.colors, 3));
+      if (data.windWeights) geometry.setAttribute("windWeight", new THREE.Float32BufferAttribute(data.windWeights, 1));
       geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(geometry, materials[bucket] ?? materials.structure);
       mesh.castShadow = true;
@@ -1857,6 +1885,11 @@ export class SceneView {
   private animate = () => {
     if (this.disposed) return;
     const delta = Math.min(0.05, this.clock.getDelta());
+    const wind = this.preview?.wind;
+    this.foliageWind.time.value += delta * (wind?.speed ?? 1);
+    this.foliageWind.strength.value = wind?.strength ?? 0.35;
+    const windAngle = (wind?.direction ?? 35) * Math.PI / 180;
+    this.foliageWind.direction.value.set(Math.cos(windAngle), Math.sin(windAngle));
     if (this.waterNormal) {
       this.waterNormal.offset.x += delta * 0.015;
       this.waterNormal.offset.y += delta * 0.008;

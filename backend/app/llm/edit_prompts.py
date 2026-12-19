@@ -22,6 +22,11 @@ Allowed command objects:
 - To edit a surface, update_object may include material with base_color, roughness,
   metalness and opacity. Set clear_material to true to restore the original surface.
 - set_terrain_material: type and material with the same values, or null to restore terrain.
+- scatter_foliage: type and settings with center [x,z], species (pine, broadleaf, shrub, grass, moss),
+  seed, detail, radius, count, height, width, variation, max_slope, mask and color.
+- erase_foliage: type, center [x,z], radius.
+- set_wind: type and wind with direction in degrees, strength, speed and time in seconds.
+- update_object may include foliage with species, seed and detail for a vegetation object.
 - move_object: type, object_id, position, optional rotation_y.
 - add_asset_instance: type, asset_id from the library, position, optional rotation_y.
 - duplicate_object: type, object_id, position for the new copy.

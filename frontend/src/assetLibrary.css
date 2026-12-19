@@ -73,6 +73,15 @@
 .material-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 760px; }
 .material-editor fieldset { border: 1px solid #40536d; border-radius: 8px; padding: 10px; min-width: 0; }
 .material-editor legend, .asset-edit-form summary { cursor: pointer; color: #c4d4ec; }
+.authoring-editor { display: grid; grid-template-columns: minmax(180px, 320px) minmax(180px, 1fr); gap: 18px; }
+.authoring-editor h3 { margin: 4px 0 10px; }
+.authoring-map { display: block; width: 100%; height: auto; border: 1px solid #40536d; border-radius: 9px; cursor: crosshair; }
+.authoring-editor small { color: #9aacc3; }
+.authoring-fields { display: grid; grid-template-columns: repeat(2, minmax(70px, 1fr)); align-content: start; gap: 0 10px; }
+.authoring-fields input, .authoring-fields select, .asset-edit-form select {
+  min-width: 0; width: 100%; color: #dce8fa; background: #172438; border: 1px solid #40536d; border-radius: 6px; padding: 6px;
+}
+.authoring-wind { grid-column: 1 / -1; border-top: 1px solid #40536d; padding-top: 12px; }
 .material-editor input[type=color] { width: 48px; height: 28px; padding: 0; border: 0; }
 .material-paint { width: min(256px, 100%); aspect-ratio: 1; border: 1px solid #40536d; touch-action: none; cursor: crosshair; }
 .material-editor small { color: #a8b8ce; }

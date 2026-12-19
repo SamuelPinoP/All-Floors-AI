@@ -93,6 +93,11 @@ def direct_cases() -> list[dict[str, Any]]:
     def add(archetype: str, params: dict[str, Any], size: tuple[float, float, float] = SIZE) -> None:
         cases.append(_case(f"direct_{len(cases):03d}_{archetype}", archetype, params, size))
 
+    for archetype in ("grass_tuft", "shrub", "moss_patch"):
+        for seed in (1, 42):
+            add(archetype, {"seed": seed, "detail": 12}, (2.0, 1.0, 2.0))
+    add("pine_tree", {"seed": 42, "detail": 12, "layers": 5, "segments": 7})
+    add("broadleaf_tree", {"seed": 42, "detail": 12, "branches": 5, "canopy": 8})
     add("tower_setback", {"floors": 20, "tiers": 3, "crown": "spire", "seed": 1})
     add("tower_setback", {"floors": 14, "tiers": 2, "crown": "ring", "seed": 2})
     add("tower_setback", {"floors": 11, "tiers": 2, "crown": "antenna", "seed": 3})
