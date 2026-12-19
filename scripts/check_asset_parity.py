@@ -163,6 +163,11 @@ def direct_cases() -> list[dict[str, Any]]:
         "style": "classic", "floors": 2, "window_columns": 3, "window_rows": 2,
         "wall_material": "concrete", "roof": "hip", "door": True, "detail_version": 2,
     }, (14.0, 8.0, 12.0))
+    for style, roof, seed in (("modern", "flat", 6), ("classic", "gable", 7), ("industrial", "shed", 8)):
+        add("parametric_building", {
+            "style": style, "floors": 4, "window_columns": 4, "window_rows": 4,
+            "wall_material": "concrete", "roof": roof, "door": True, "detail_version": 3, "seed": seed,
+        }, (14.0, 14.0, 12.0))
     for archetype, (_, group, _) in ASSET_ARCHETYPES.items():
         if group == "prop":
             add(archetype, {"detail_version": 3, "seed": 9}, (3.0, 4.0, 2.0))

@@ -562,6 +562,15 @@ def _build_parametric_building(
             centre_x = -w * 0.34 + w * 0.68 * (column + 0.5) / columns
             x0 = centre_x - window_width / 2
             x1 = centre_x + window_width / 2
+            lit = params.get("detail_version") == 3 and style != "futuristic" and (
+                row * 7 + column * 3 + abs(int(_num(params, "seed", 0))) % 11
+            ) % 11 < 2
+            front_pane = glow if lit else pane
+            front_color = (
+                shade_color(glow_c, 0.7) if lit else
+                shade_color(glass, 1.65) if params.get("detail_version") == 3 and style != "futuristic" else pane_color
+            )
+            front_role = "glow" if lit else pane_role
             if not (has_door and row == 0 and abs(centre_x) < w * (0.16 if style == "industrial" else 0.1)):
                 border = min(0.16, window_width * 0.09, (y1 - y0) * 0.12)
                 frame = shade_color(body, 0.62)
@@ -575,13 +584,13 @@ def _build_parametric_building(
                     (x0 - border, y1 + border, back_z + 0.01), (x1 + border, y1 + border, back_z + 0.01),
                     frame, "body",
                 )
-                pane.quad(
+                front_pane.quad(
                     (x0, y0, front_z), (x1, y0, front_z), (x1, y1, front_z), (x0, y1, front_z),
-                    pane_color, pane_role,
+                    front_color, front_role,
                 )
-                pane.quad(
+                front_pane.quad(
                     (x1, y0, back_z), (x0, y0, back_z), (x0, y1, back_z), (x1, y1, back_z),
-                    pane_color, pane_role,
+                    front_color, front_role,
                 )
                 bar, bar_color = min(0.055, window_width * 0.06), shade_color(body, 0.8)
                 solid.quad(
@@ -690,6 +699,27 @@ def _build_parametric_building(
         fin_width = max(0.06, min(w * 0.025, 0.35))
         for x in (-w * 0.46, w * 0.46):
             _box(glow, x, 0, d / 2 + 0.018, fin_width, body_h, 0.035, glow_c, "glow")
+    if params.get("detail_version") == 3:
+        pier = min(0.25, w * 0.02)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                _box(solid, sx * (w / 2 - pier / 2), base_h, sz * (d / 2 + 0.035),
+                     pier, body_h - base_h, 0.12, shade_color(body, 0.85), "body")
+        if style == "modern" and h >= 8 and int(_num(params, "seed", 0)) % 3 == 0:
+            depth = min(0.85, d * 0.08)
+            for row in range(1, rows):
+                y = body_h * 0.22 + body_h * 0.62 * (row + 0.5) / rows - window_height / 2
+                _box(solid, 0, y - 0.13, d / 2 + depth / 2, w * 0.72, 0.11, depth,
+                     shade_color(trim, 0.8), "trim")
+                _box(solid, 0, y + 0.7, d / 2 + depth - 0.04, w * 0.72, 0.045, 0.06, trim, "trim")
+                for sx in (-1, 0, 1):
+                    _box(solid, sx * w * 0.35, y - 0.02, d / 2 + depth - 0.04,
+                         0.045, 0.72, 0.045, trim, "trim")
+        if has_door and style != "futuristic":
+            door_width = w * (0.42 if style == "industrial" else 0.2)
+            door_height = min(body_h * 0.58, h * (0.52 if style == "industrial" else 0.28))
+            _box(solid, door_width * 0.27, door_height * 0.4, d / 2 + 0.13, 0.035,
+                 door_height * 0.23, 0.05, trim, "trim")
 
 
 def _build_hall_industrial(
@@ -1206,7 +1236,9 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         builder = _build_slab_residential_v3 if params.get("detail_version") == 3 else _build_slab_residential
         builder(solid, glow, params, colors, w, h, d)
     elif archetype == "parametric_building":
-        builder = _build_parametric_building if detailed else _build_legacy_parametric_building
+        builder = (
+            _build_parametric_building if params.get("detail_version") in (2, 3) else _build_legacy_parametric_building
+        )
         builder(solid, glow, params, colors, w, h, d)
     elif archetype == "hall_industrial":
         _build_hall_industrial(solid, glow, params, colors, w, h, d)

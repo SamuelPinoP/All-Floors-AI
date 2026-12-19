@@ -390,7 +390,7 @@ def test_builders_emit_only_parameters_they_use():
     for obj in _preview()["objects"]:
         asset = obj["asset"]
         archetype = asset["archetype"]
-        street_detail = archetype == "slab_residential" or asset["group"] == "prop"
+        street_detail = archetype in ("slab_residential", "parametric_building") or asset["group"] == "prop"
         versioned = archetype in {"tower_setback", "tower_glass", "parametric_building"} or street_detail
         if versioned:
             assert asset["params"]["detail_version"] == (3 if street_detail else 2)

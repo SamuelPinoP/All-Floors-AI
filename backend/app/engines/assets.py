@@ -403,9 +403,9 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
         else:
             archetype, params, materials = _prop_recipe(obj, rng, art)
         label, group, category = ASSET_ARCHETYPES[archetype]
-        if archetype == "slab_residential" or group == "prop":
+        if archetype in ("slab_residential", "parametric_building") or group == "prop":
             params["detail_version"] = 3
-        elif archetype in ("tower_setback", "tower_glass", "parametric_building"):
+        elif archetype in ("tower_setback", "tower_glass"):
             params["detail_version"] = 2
         if steep_note and "steep site" not in str(obj.get("detail") or ""):
             obj["detail"] = f"{obj.get('detail', '')} · steep site, base extended"

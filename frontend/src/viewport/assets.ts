@@ -610,13 +610,17 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
       const centreX = -w * 0.34 + (w * 0.68 * (column + 0.5)) / columns;
       const x0 = centreX - windowWidth / 2;
       const x1 = centreX + windowWidth / 2;
+      const lit = params.detail_version === 3 && style !== "futuristic" &&
+        (row * 7 + column * 3 + Math.abs(Math.trunc(num(params, "seed", 0))) % 11) % 11 < 2;
+      const frontPane = lit ? glow : pane;
+      const frontColor = lit ? shade(glowC, 0.7) : params.detail_version === 3 && style !== "futuristic" ? shade(glass, 1.65) : paneColor;
       if (!(hasDoor && row === 0 && Math.abs(centreX) < w * (style === "industrial" ? 0.16 : 0.1))) {
         const border = Math.min(0.16, windowWidth * 0.09, windowHeight * 0.12);
         const frame = shade(body, 0.62);
         solid.quad([x0 - border, y0 - border, frontZ - 0.01], [x1 + border, y0 - border, frontZ - 0.01], [x1 + border, y1 + border, frontZ - 0.01], [x0 - border, y1 + border, frontZ - 0.01], frame);
         solid.quad([x1 + border, y0 - border, backZ + 0.01], [x0 - border, y0 - border, backZ + 0.01], [x0 - border, y1 + border, backZ + 0.01], [x1 + border, y1 + border, backZ + 0.01], frame);
-        pane.quad([x0, y0, frontZ], [x1, y0, frontZ], [x1, y1, frontZ], [x0, y1, frontZ], paneColor);
-        pane.quad([x1, y0, backZ], [x0, y0, backZ], [x0, y1, backZ], [x1, y1, backZ], paneColor);
+        frontPane.quad([x0, y0, frontZ], [x1, y0, frontZ], [x1, y1, frontZ], [x0, y1, frontZ], frontColor);
+        frontPane.quad([x1, y0, backZ], [x0, y0, backZ], [x0, y1, backZ], [x1, y1, backZ], frontColor);
         const bar = Math.min(0.055, windowWidth * 0.06), barColor = shade(body, 0.8);
         solid.quad([centreX-bar,y0,frontZ+0.006], [centreX+bar,y0,frontZ+0.006],
           [centreX+bar,y1,frontZ+0.006], [centreX-bar,y1,frontZ+0.006], barColor);
@@ -708,6 +712,28 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
   if (style === "futuristic") {
     const finWidth = Math.max(0.06, Math.min(w * 0.025, 0.35));
     for (const x of [-w * 0.46, w * 0.46]) glow.box(x, 0, d / 2 + 0.018, finWidth, bodyH, 0.035, glowC);
+  }
+  if (params.detail_version === 3) {
+    const pier = Math.min(0.25, w * 0.02);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      solid.box(sx * (w / 2 - pier / 2), baseH, sz * (d / 2 + 0.035), pier, bodyH - baseH, 0.12, shade(body, 0.85));
+    }
+    if (style === "modern" && h >= 8 && Math.trunc(num(params, "seed", 0)) % 3 === 0) {
+      const depth = Math.min(0.85, d * 0.08);
+      for (let row = 1; row < rows; row++) {
+        const y = bodyH * 0.22 + bodyH * 0.62 * (row + 0.5) / rows - windowHeight / 2;
+        solid.box(0, y - 0.13, d / 2 + depth / 2, w * 0.72, 0.11, depth, shade(trim, 0.8));
+        solid.box(0, y + 0.7, d / 2 + depth - 0.04, w * 0.72, 0.045, 0.06, trim);
+        for (const sx of [-1, 0, 1]) {
+          solid.box(sx * w * 0.35, y - 0.02, d / 2 + depth - 0.04, 0.045, 0.72, 0.045, trim);
+        }
+      }
+    }
+    if (hasDoor && style !== "futuristic") {
+      const doorWidth = w * (style === "industrial" ? 0.42 : 0.2);
+      const doorHeight = Math.min(bodyH * 0.58, h * (style === "industrial" ? 0.52 : 0.28));
+      solid.box(doorWidth * 0.27, doorHeight * 0.4, d / 2 + 0.13, 0.035, doorHeight * 0.23, 0.05, trim);
+    }
   }
 }
 
@@ -1059,7 +1085,7 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   if (archetype === "tower_setback") (params.detail_version === 2 ? buildTowerSetback : buildLegacyTowerSetback)(solid, glow, params, w, h, d, colors);
   else if (archetype === "tower_glass") (params.detail_version === 2 ? buildTowerGlass : buildLegacyTowerGlass)(solid, glow, params, w, h, d, colors);
   else if (archetype === "slab_residential") (params.detail_version === 3 ? buildSlabResidentialV3 : buildSlabResidential)(solid, glow, params, w, h, d, colors);
-  else if (archetype === "parametric_building") (params.detail_version === 2 ? buildParametricBuilding : buildLegacyParametricBuilding)(solid, glow, params, w, h, d, colors);
+  else if (archetype === "parametric_building") (params.detail_version === 2 || params.detail_version === 3 ? buildParametricBuilding : buildLegacyParametricBuilding)(solid, glow, params, w, h, d, colors);
   else if (archetype === "hall_industrial") buildHallIndustrial(solid, glow, params, w, h, d, colors);
   else if (archetype === "pavilion") buildPavilion(solid, glow, params, w, h, d, colors);
   else if (archetype === "pine_tree") buildPine(solid, params, w, h, colors);
