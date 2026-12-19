@@ -66,6 +66,37 @@ def test_new_building_details_preserve_saved_recipes_and_requested_bounds() -> N
     assert all(abs(p[0]) <= 6.11 and 0 <= p[1] <= 12 and abs(p[2]) <= 5.11 for p in points)
 
 
+@pytest.mark.parametrize("roof,wing", [("flat", False), ("gable", True)])
+def test_residential_v3_has_selective_lighting_and_bounded_roof(roof, wing):
+    recipe = {
+        "archetype": "slab_residential",
+        "params": {"floors": 8, "roof": roof, "wing": wing, "seed": 5},
+        "materials": {"body": "#d1c6b4", "trim": "#998c80", "glass": "#22374a", "glow": "#ffd499"},
+    }
+    old_solid, old_glow = build_asset_parts(recipe, (24, 28, 18))
+    recipe["params"]["detail_version"] = 3
+    solid, glow = build_asset_parts(recipe, (24, 28, 18))
+    assert len(solid.triangles) > len(old_solid.triangles)
+    assert 0 < len(glow.triangles) < len(old_glow.triangles)
+    assert max(p[1] for a, b, c, _, _ in solid.triangles for p in (a, b, c)) <= 28.001
+    assert (solid.triangles, glow.triangles) == tuple(
+        part.triangles for part in build_asset_parts(recipe, (24, 28, 18))
+    )
+
+
+def test_vehicle_v3_has_separate_headlights_and_grille():
+    recipe = {
+        "archetype": "vehicle", "params": {"type": "car"},
+        "materials": {"body": "#446688", "trim": "#aabbcc", "glass": "#17263a", "glow": "#ffd499"},
+    }
+    original, old_lights = build_asset_parts(recipe, (2.2, 1.7, 4.8))
+    recipe["params"]["detail_version"] = 3
+    updated, lights = build_asset_parts(recipe, (2.2, 1.7, 4.8))
+    assert len(updated.triangles) > len(original.triangles)
+    assert len(lights.triangles) > len(old_lights.triangles)
+    assert build_asset_parts(recipe, (2.2, 1.7, 4.8))[0].triangles == updated.triangles
+
+
 def test_asset_catalog_has_more_than_ten_categories():
     assert len(ASSET_ARCHETYPES) >= 10
     keys = set(ASSET_ARCHETYPES)
@@ -359,9 +390,10 @@ def test_builders_emit_only_parameters_they_use():
     for obj in _preview()["objects"]:
         asset = obj["asset"]
         archetype = asset["archetype"]
-        versioned = archetype in {"tower_setback", "tower_glass", "parametric_building"}
+        street_detail = archetype in ("slab_residential", "parametric_building") or asset["group"] == "prop"
+        versioned = archetype in {"tower_setback", "tower_glass", "parametric_building"} or street_detail
         if versioned:
-            assert asset["params"]["detail_version"] == 2
+            assert asset["params"]["detail_version"] == (3 if street_detail else 2)
         metadata = {"seed", "detail_version"} if versioned else {"seed"}
         assert set(asset["params"]) == EXPECTED_PARAMS[archetype] | metadata, (obj["id"], archetype)
 

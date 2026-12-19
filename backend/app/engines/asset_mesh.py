@@ -426,6 +426,82 @@ def _build_slab_residential(
     )
 
 
+def _face_z(mesh: MeshData, x: float, y: float, z: float, w: float, h: float, sign: int, color: str, role: str) -> None:
+    a, b = (x - w / 2, y, z), (x + w / 2, y, z)
+    c, d = (x + w / 2, y + h, z), (x - w / 2, y + h, z)
+    if sign > 0:
+        mesh.quad(a, b, c, d, color, role)
+    else:
+        mesh.quad(b, a, d, c, color, role)
+
+
+def _face_x(mesh: MeshData, x: float, y: float, z: float, w: float, h: float, sign: int, color: str, role: str) -> None:
+    a, b = (x, y, z + w / 2), (x, y, z - w / 2)
+    c, d = (x, y + h, z - w / 2), (x, y + h, z + w / 2)
+    if sign > 0:
+        mesh.quad(a, b, c, d, color, role)
+    else:
+        mesh.quad(b, a, d, c, color, role)
+
+
+def _build_slab_residential_v3(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    floors = max(2, min(32, int(_num(params, "floors", 8))))
+    wing, cx = _flag(params, "wing"), -w * 0.05
+    sw, sd = w * (0.72 if wing else 0.9), d * 0.58
+    pitched = _text(params, "roof", "flat") == "gable"
+    roof_h = min(h * 0.12, sd * 0.18, 3.2) if pitched else min(0.55, h * 0.055)
+    body_h = h - roof_h
+    step = body_h / floors
+    seed = int(_num(params, "seed", 0))
+    _box(solid, cx, 0, 0, sw, body_h, sd, c["body"], "body")
+    _box(solid, cx, 0, 0, sw * 1.01, min(0.45, h * 0.04), sd * 1.02, shade_color(c["body"], 0.76), "body")
+    if wing:
+        _box(solid, w * 0.34, 0, d * 0.06, w * 0.3, body_h, d * 0.66, shade_color(c["body"], 0.92), "body")
+    for floor in range(floors):
+        y = floor * step
+        for sign in (-1, 1):
+            for bay in range(3):
+                x = cx + (bay - 1) * sw * 0.27
+                ww, wh, wy = sw * 0.19, step * 0.56, y + step * 0.19
+                _face_z(solid, x, wy, sign * (sd / 2 + 0.025), ww, wh, sign, shade_color(c["body"], 0.6), "body")
+                lit = (floor * 7 + bay * 3 + seed % 11 + (2 if sign < 0 else 0)) % 11 < 2
+                _face_z(
+                    glow if lit else solid, x, wy + wh * 0.07, sign * (sd / 2 + 0.045),
+                    ww * 0.9, wh * 0.86, sign,
+                    shade_color(c["glow"], 0.7) if lit else shade_color(c["glass"], 1.5),
+                    "glow" if lit else "glass",
+                )
+        for sign in (-1, 1):
+            if wing and sign > 0:
+                continue
+            for bay in range(2):
+                z = (bay - 0.5) * sd * 0.46
+                _face_x(solid, cx + sign * (sw / 2 + 0.025), y + step * 0.2, z,
+                        sd * 0.3, step * 0.54, sign, shade_color(c["glass"], 1.5), "glass")
+        if floor > 0:
+            depth, bw = min(1.5, sd * 0.18), sw * 0.79
+            _box(solid, cx, y, sd / 2 + depth / 2, bw, 0.14, depth, shade_color(c["trim"], 0.8), "trim")
+            _box(solid, cx, y + 0.83, sd / 2 + depth - 0.04, bw, 0.05, 0.07, c["trim"], "trim")
+            for post in range(4):
+                x = cx - bw / 2 + bw * post / 3
+                _box(solid, x, y + 0.14, sd / 2 + depth - 0.04, 0.05, 0.69, 0.05, c["trim"], "trim")
+        if wing:
+            for sign in (-1, 1):
+                _face_z(solid, w * 0.34, y + step * 0.2, d * 0.06 + sign * (d * 0.33 + 0.025),
+                        w * 0.19, step * 0.54, sign, shade_color(c["glass"], 1.5), "glass")
+    if pitched:
+        _gable(solid, cx, body_h, 0, sw * 1.04, sd * 1.06, roof_h, shade_color(c["trim"], 0.75), "trim")
+    else:
+        _box(solid, cx, body_h, 0, sw * 1.02, roof_h * 0.36, sd * 1.02, shade_color(c["trim"], 0.8), "trim")
+        wall, ph = min(0.22, sd * 0.04), roof_h * 0.64
+        for sign in (-1, 1):
+            _box(solid, cx, body_h + roof_h * 0.36, sign * (sd / 2 - wall / 2), sw, ph, wall, c["body"], "body")
+            _box(solid, cx + sign * (sw / 2 - wall / 2), body_h + roof_h * 0.36, 0,
+                 wall, ph, sd, c["body"], "body")
+
+
 def _build_parametric_building(
     solid: MeshData,
     glow: MeshData,
@@ -486,6 +562,15 @@ def _build_parametric_building(
             centre_x = -w * 0.34 + w * 0.68 * (column + 0.5) / columns
             x0 = centre_x - window_width / 2
             x1 = centre_x + window_width / 2
+            lit = params.get("detail_version") == 3 and style != "futuristic" and (
+                row * 7 + column * 3 + abs(int(_num(params, "seed", 0))) % 11
+            ) % 11 < 2
+            front_pane = glow if lit else pane
+            front_color = (
+                shade_color(glow_c, 0.7) if lit else
+                shade_color(glass, 1.65) if params.get("detail_version") == 3 and style != "futuristic" else pane_color
+            )
+            front_role = "glow" if lit else pane_role
             if not (has_door and row == 0 and abs(centre_x) < w * (0.16 if style == "industrial" else 0.1)):
                 border = min(0.16, window_width * 0.09, (y1 - y0) * 0.12)
                 frame = shade_color(body, 0.62)
@@ -499,13 +584,13 @@ def _build_parametric_building(
                     (x0 - border, y1 + border, back_z + 0.01), (x1 + border, y1 + border, back_z + 0.01),
                     frame, "body",
                 )
-                pane.quad(
+                front_pane.quad(
                     (x0, y0, front_z), (x1, y0, front_z), (x1, y1, front_z), (x0, y1, front_z),
-                    pane_color, pane_role,
+                    front_color, front_role,
                 )
-                pane.quad(
+                front_pane.quad(
                     (x1, y0, back_z), (x0, y0, back_z), (x0, y1, back_z), (x1, y1, back_z),
-                    pane_color, pane_role,
+                    front_color, front_role,
                 )
                 bar, bar_color = min(0.055, window_width * 0.06), shade_color(body, 0.8)
                 solid.quad(
@@ -614,6 +699,27 @@ def _build_parametric_building(
         fin_width = max(0.06, min(w * 0.025, 0.35))
         for x in (-w * 0.46, w * 0.46):
             _box(glow, x, 0, d / 2 + 0.018, fin_width, body_h, 0.035, glow_c, "glow")
+    if params.get("detail_version") == 3:
+        pier = min(0.25, w * 0.02)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                _box(solid, sx * (w / 2 - pier / 2), base_h, sz * (d / 2 + 0.035),
+                     pier, body_h - base_h, 0.12, shade_color(body, 0.85), "body")
+        if style == "modern" and h >= 8 and int(_num(params, "seed", 0)) % 3 == 0:
+            depth = min(0.85, d * 0.08)
+            for row in range(1, rows):
+                y = body_h * 0.22 + body_h * 0.62 * (row + 0.5) / rows - window_height / 2
+                _box(solid, 0, y - 0.13, d / 2 + depth / 2, w * 0.72, 0.11, depth,
+                     shade_color(trim, 0.8), "trim")
+                _box(solid, 0, y + 0.7, d / 2 + depth - 0.04, w * 0.72, 0.045, 0.06, trim, "trim")
+                for sx in (-1, 0, 1):
+                    _box(solid, sx * w * 0.35, y - 0.02, d / 2 + depth - 0.04,
+                         0.045, 0.72, 0.045, trim, "trim")
+        if has_door and style != "futuristic":
+            door_width = w * (0.42 if style == "industrial" else 0.2)
+            door_height = min(body_h * 0.58, h * (0.52 if style == "industrial" else 0.28))
+            _box(solid, door_width * 0.27, door_height * 0.4, d / 2 + 0.13, 0.035,
+                 door_height * 0.23, 0.05, trim, "trim")
 
 
 def _build_hall_industrial(
@@ -906,7 +1012,8 @@ def _build_vehicle(
                 6,
                 "body",
             )
-    _box(glow, 0, h * 0.26, d * 0.5, w * 0.56, h * 0.1, 0.05, glow_c, "glow")
+    if params.get("detail_version") != 3:
+        _box(glow, 0, h * 0.26, d * 0.5, w * 0.56, h * 0.1, 0.05, glow_c, "glow")
     _box(glow, w * 0.32, h * 0.26, -d * 0.49, w * 0.16, h * 0.09, 0.05, trim, "glow")
     _box(glow, -w * 0.32, h * 0.26, -d * 0.49, w * 0.16, h * 0.09, 0.05, trim, "glow")
 
@@ -1057,6 +1164,44 @@ def _build_antenna(
 
 
 # ---------------------------------------------------------------------- entry
+def _add_street_details(
+    solid: MeshData, glow: MeshData, archetype: str, w: float, h: float, d: float, c: dict[str, str]
+) -> None:
+    dark = shade_color(c["body"], 0.65)
+    if archetype == "vehicle":
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.36, h * 0.25, d * 0.49, w * 0.23, h * 0.17, 0.08, dark, "body")
+            _box(glow, sign * w * 0.36, h * 0.28, d * 0.5 + 0.04, w * 0.17, h * 0.1, 0.04,
+                 shade_color(c["glow"], 0.75), "glow")
+            _box(solid, sign * w * 0.51, h * 0.56, d * 0.16, w * 0.13, h * 0.12, d * 0.07, c["body"], "body")
+            _box(solid, sign * w * 0.505, h * 0.4, -d * 0.12, 0.035, h * 0.035, d * 0.1, c["trim"], "trim")
+        _box(solid, 0, h * 0.2, d * 0.505, w * 0.44, h * 0.17, 0.07, dark, "body")
+        for i in range(3):
+            _box(solid, 0, h * (0.22 + i * 0.045), d * 0.52, w * 0.37, 0.018, 0.035, c["trim"], "trim")
+    elif archetype in ("streetlight", "antenna"):
+        _cylinder(solid, 0, h * 0.045, 0, w * 0.36, w * 0.36, h * 0.025, dark, 8, "body")
+        for sign in (-1, 1):
+            _cylinder(solid, sign * w * 0.24, h * 0.05, 0, w * 0.06, w * 0.06, h * 0.018, c["trim"], 6, "trim")
+    elif archetype == "bench":
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.42, h * 0.67, 0, 0.08, 0.07, d * 0.78, dark, "body")
+            _box(solid, sign * w * 0.42, h * 0.43, d * 0.31, 0.07, h * 0.25, 0.07, dark, "body")
+    elif archetype in ("crate", "dumpster"):
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.28, h * 0.08, d * 0.505, w * 0.045, h * 0.65, 0.04, dark, "body")
+            _box(solid, sign * w * 0.28, h * 0.08, -d * 0.505, w * 0.045, h * 0.65, 0.04, dark, "body")
+    elif archetype == "vending_machine":
+        _box(solid, 0, h * 0.82, d * 0.51, w * 0.88, h * 0.045, 0.06, c["trim"], "trim")
+        _box(solid, w * 0.34, h * 0.43, d * 0.55, w * 0.08, h * 0.06, 0.05, dark, "body")
+        _box(solid, 0, h * 0.045, d * 0.55, w * 0.3, h * 0.035, 0.04, dark, "body")
+    elif archetype in ("billboard", "neon_sign"):
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.48, h * 0.33, d * 0.15, w * 0.025, h * 0.46, 0.06, c["trim"], "trim")
+    elif archetype == "planter":
+        for sign in (-1, 1):
+            _box(solid, 0, h * 0.1, sign * d * 0.5, w * 0.9, h * 0.035, 0.04, dark, "body")
+
+
 def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) -> tuple[MeshData, MeshData]:
     """Build the solid and glow meshes for one recipe, mirroring assets.ts."""
     materials = recipe.get("materials") or {}
@@ -1088,9 +1233,12 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         builder = _build_tower_glass if detailed else _build_legacy_tower_glass
         builder(solid, glow, params, colors, w, h, d)
     elif archetype == "slab_residential":
-        _build_slab_residential(solid, glow, params, colors, w, h, d)
+        builder = _build_slab_residential_v3 if params.get("detail_version") == 3 else _build_slab_residential
+        builder(solid, glow, params, colors, w, h, d)
     elif archetype == "parametric_building":
-        builder = _build_parametric_building if detailed else _build_legacy_parametric_building
+        builder = (
+            _build_parametric_building if params.get("detail_version") in (2, 3) else _build_legacy_parametric_building
+        )
         builder(solid, glow, params, colors, w, h, d)
     elif archetype == "hall_industrial":
         _build_hall_industrial(solid, glow, params, colors, w, h, d)
@@ -1126,6 +1274,11 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_antenna(solid, glow, params, colors, w, h, d)
     else:
         _box(solid, 0, 0, 0, w, h, d, colors["body"], "body")
+    if params.get("detail_version") == 3 and archetype in (
+        "streetlight", "vehicle", "neon_sign", "billboard", "bench", "planter",
+        "crate", "vending_machine", "dumpster", "antenna",
+    ):
+        _add_street_details(solid, glow, archetype, w, h, d, colors)
     return solid, glow
 
 

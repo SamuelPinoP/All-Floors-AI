@@ -131,6 +131,8 @@ def direct_cases() -> list[dict[str, Any]]:
     add("antenna", {"crossbars": 3, "seed": 36}, (0.6, 7.0, 0.6))
     add("tower_glass", {"floors": 4, "crown": "flat", "seed": 37}, (10.0, 16.0, 10.0))
     add("slab_residential", {"floors": 2, "roof": "gable", "wing": False, "seed": 38}, (12.0, 7.0, 10.0))
+    add("slab_residential", {"floors": 12, "roof": "flat", "wing": False, "seed": 41, "detail_version": 3})
+    add("slab_residential", {"floors": 5, "roof": "gable", "wing": True, "seed": 42, "detail_version": 3})
     add("parametric_building", {
         "style": "modern", "floors": 3, "window_columns": 4, "window_rows": 3,
         "wall_material": "concrete", "roof": "flat", "door": True, "seed": 39,
@@ -161,6 +163,14 @@ def direct_cases() -> list[dict[str, Any]]:
         "style": "classic", "floors": 2, "window_columns": 3, "window_rows": 2,
         "wall_material": "concrete", "roof": "hip", "door": True, "detail_version": 2,
     }, (14.0, 8.0, 12.0))
+    for style, roof, seed in (("modern", "flat", 6), ("classic", "gable", 7), ("industrial", "shed", 8)):
+        add("parametric_building", {
+            "style": style, "floors": 4, "window_columns": 4, "window_rows": 4,
+            "wall_material": "concrete", "roof": roof, "door": True, "detail_version": 3, "seed": seed,
+        }, (14.0, 14.0, 12.0))
+    for archetype, (_, group, _) in ASSET_ARCHETYPES.items():
+        if group == "prop":
+            add(archetype, {"detail_version": 3, "seed": 9}, (3.0, 4.0, 2.0))
     return cases
 
 
