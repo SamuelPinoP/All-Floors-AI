@@ -1,5 +1,17 @@
 # Models, Runtime and License Verification
 
+## Windows desktop host
+
+The owner conditionally approved Microsoft WebView2 in [#104](https://github.com/SamuelPinoP/All-Floors-AI/issues/104).
+The [Microsoft.Web.WebView2 1.0.4402.50 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50)
+is a 9.38 MB development download. Its [license](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50/License)
+permits redistribution with copyright and license notices. There is no API fee
+or per-user VRAM reservation. The [Evergreen runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
+is normally included with Windows 11. Runtime distribution has separate terms.
+Microsoft documents [required diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy);
+the app must provide the applicable end-user notices. Local inference and
+project files remain on the PC.
+
 ## Windows installer build tools
 
 The installer uses the Windows-provided .NET Framework 4 C# compiler and
