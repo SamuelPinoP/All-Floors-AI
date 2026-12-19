@@ -161,6 +161,7 @@ def export_terrain_zip(project: dict[str, Any]) -> bytes:
             "erosion": terrain.get("erosion", {}),
             "hydrology": terrain.get("hydrology", {}),
             "rivers": preview.get("rivers", []),
+            "water_features": preview.get("water_features", []),
             "masks": {
                 "encoding": "8-bit grayscale PNG",
                 "names": list(MASK_NAMES),

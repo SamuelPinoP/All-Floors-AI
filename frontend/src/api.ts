@@ -28,7 +28,7 @@ export const api = {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
   edit: (id: string, commands: Array<Record<string, unknown>>) =>
-    request<{ project: Project; changes: Array<{ object_id?: string }> }>(`/api/projects/${id}/edits`, {
+    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
       method: "POST", body: JSON.stringify({ commands }),
     }),
   system: () => request<SystemInfo>("/api/system"),

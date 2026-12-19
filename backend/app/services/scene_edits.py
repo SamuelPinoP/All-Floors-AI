@@ -17,6 +17,7 @@ from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDa
 from app.services.asset_library import instance
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
+from app.services.water_features import WaterFeature
 from app.units import UnitParseError, parse_footprint, parse_length
 
 MAX_COMMANDS_PER_BATCH = 50
@@ -236,6 +237,16 @@ class SetWind(EditModel):
     wind: WindSettings
 
 
+class UpsertWater(EditModel):
+    type: Literal["upsert_water"]
+    feature: WaterFeature
+
+
+class RemoveWater(EditModel):
+    type: Literal["remove_water"]
+    feature_id: str = Field(min_length=1, max_length=80)
+
+
 class DeleteObjects(EditModel):
     type: Literal["delete_objects"]
     object_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_SELECTED_OBJECTS)
@@ -297,7 +308,8 @@ class SetTerrain(EditModel):
 
 SceneEditCommand = Annotated[
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind,
+    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
+    | UpsertWater | RemoveWater,
     Field(discriminator="type"),
 ]
 
@@ -663,6 +675,9 @@ def apply_scene_edit_log(
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
         elif edit_type == "set_wind":
             result["wind"] = copy.deepcopy(edit["wind"])
+        elif edit_type == "set_water_features":
+            result["water_features"] = copy.deepcopy(edit["features"])
+            result["hidden_water_ids"] = list(edit["hidden"])
         else:
             raise SceneEditError("A saved scene edit has an unknown command type; edit history cannot be replayed.")
     _refresh_preview_stats(result)
@@ -682,7 +697,32 @@ def apply_object_commands(
     changes: list[dict[str, Any]] = []
 
     for command in commands:
-        if isinstance(command, ScatterFoliage):
+        if isinstance(command, (UpsertWater, RemoveWater)):
+            features = result.setdefault("water_features", [])
+            hidden = result.setdefault("hidden_water_ids", [])
+            original_ids = {river["id"] for river in result.get("rivers", [])}
+            if isinstance(command, UpsertWater):
+                feature = command.feature.model_dump(mode="json")
+                feature["id"] = feature["id"] or "water_" + uuid.uuid4().hex[:12]
+                if feature["id"] in original_ids:
+                    hidden[:] = [value for value in hidden if value != feature["id"]]
+                existing = next((i for i, item in enumerate(features) if item["id"] == feature["id"]), None)
+                if existing is None:
+                    if len(features) >= 64:
+                        raise SceneEditError("A scene can contain at most 64 editable water features.")
+                    features.append(feature)
+                else:
+                    features[existing] = feature
+                changes.append({"type": command.type, "feature_id": feature["id"]})
+            else:
+                if command.feature_id not in original_ids and not any(f["id"] == command.feature_id for f in features):
+                    raise SceneEditError("That water feature was not found.")
+                features[:] = [f for f in features if f["id"] != command.feature_id]
+                if command.feature_id in original_ids and command.feature_id not in hidden:
+                    hidden.append(command.feature_id)
+                changes.append({"type": command.type, "feature_id": command.feature_id})
+            replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden)})
+        elif isinstance(command, ScatterFoliage):
             if len(objects) + command.settings.count > MAX_OBJECTS:
                 raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects. Reduce the scatter count.")
             placed = scatter(result["terrain"], objects, command.settings)

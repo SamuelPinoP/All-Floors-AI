@@ -244,6 +244,13 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
         page.get_by_role("button", name="Apply wind").click()
     assert saved.value.ok, "Wind settings could not be saved"
     rows.append(("Foliage editor", "The brush and wind controls open and wind settings are saved"))
+    page.get_by_role("button", name="Water", exact=True).click()
+    page.get_by_label("Water type", exact=True).select_option("waterfall")
+    save_screenshot(page, out / "water-editor.png")
+    with page.expect_response(lambda response: response.url.endswith("/edits") and response.request.method == "POST") as saved:
+        page.get_by_role("button", name="Save water feature").click()
+    assert saved.value.ok, "Water feature could not be saved"
+    rows.append(("Water editor", "Waterfall controls opened and a feature was saved"))
     page.get_by_role("button", name="Close asset library").click()
     rows.append(("Surface materials", "Object and terrain material edits were saved"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
