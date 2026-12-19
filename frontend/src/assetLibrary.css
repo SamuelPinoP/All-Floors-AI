@@ -70,7 +70,14 @@
 .asset-vector { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .asset-vector input { width: 100%; }
 .asset-error { color: #ffb2a7; }
+.material-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 760px; }
+.material-editor fieldset { border: 1px solid #40536d; border-radius: 8px; padding: 10px; min-width: 0; }
+.material-editor legend, .asset-edit-form summary { cursor: pointer; color: #c4d4ec; }
+.material-editor input[type=color] { width: 48px; height: 28px; padding: 0; border: 0; }
+.material-paint { width: min(256px, 100%); aspect-ratio: 1; border: 1px solid #40536d; touch-action: none; cursor: crosshair; }
+.material-editor small { color: #a8b8ce; }
 @media (max-width: 540px) {
   .asset-object-editor { grid-template-columns: 1fr; }
+  .material-editor { grid-template-columns: 1fr; }
   .asset-dialog-body { padding: 12px; }
 }

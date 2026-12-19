@@ -30,6 +30,7 @@ from app.engines.asset_mesh import (
     rgb_to_hex,
 )
 from app.schemas import EnvironmentBlueprint
+from app.services.materials import projected_uv, texture_bytes
 
 ASSET_ENGINE = "p2w-assets-v1"
 MAX_OBJECTS = 320
@@ -460,7 +461,8 @@ def _normal(
     return nx / length, ny / length, nz / length
 
 
-def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
+def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str, material_settings: dict | None = None,
+                size: tuple[float, float, float] = (1, 1, 1)) -> tuple[str, str]:
     """Write a portable OBJ and MTL with one material group per surface type."""
     lines = [
         f"# {ASSET_ENGINE} · All Floors AI",
@@ -480,23 +482,27 @@ def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
     for material, triangles in groups.items():
         face_lines.append(f"usemtl {material}")
         for a, b, c, color in triangles:
+            normal = _normal(a, b, c)
             for point in (a, b, c):
                 vertex += 1
                 vertex_lines.append(
                     f"v {point[0]:.4f} {point[1]:.4f} {point[2]:.4f} "
                     f"{hex_to_rgb(color)[0]:.3f} {hex_to_rgb(color)[1]:.3f} {hex_to_rgb(color)[2]:.3f}"
                 )
-            normal = _normal(a, b, c)
+                if material_settings:
+                    u, v = projected_uv(point, normal, size, material_settings)
+                    vertex_lines.append(f"vt {u:.6f} {v:.6f}")
             normal_index += 1
             vertex_lines.append(f"vn {normal[0]:.4f} {normal[1]:.4f} {normal[2]:.4f}")
-            face_lines.append(
-                f"f {vertex - 2}//{normal_index} {vertex - 1}//{normal_index} {vertex}//{normal_index}"
-            )
+            faces = (f"{i}/{i}/{normal_index}" if material_settings else f"{i}//{normal_index}"
+                     for i in range(vertex - 2, vertex + 1))
+            face_lines.append("f " + " ".join(faces))
     lines.extend(vertex_lines)
     lines.extend(face_lines)
     mtl = [f"# {ASSET_ENGINE} materials for {name}"]
     for material in sorted(mesh.used):
-        color = mesh.materials.get(material, "#8a8f98")
+        override = material_settings if material != "glow" else None
+        color = override["base_color"] if override else mesh.materials.get(material, "#8a8f98")
         r, g, b = hex_to_rgb(color)
         mtl.extend(
             [
@@ -511,6 +517,13 @@ def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str) -> tuple[str, str]:
                 f"{b * 0.5 if material == 'glow' else 0:.4f}",
             ]
         )
+        if override:
+            roughness = override["roughness"]
+            mtl.extend((f"Pr {roughness:.4f}", f"Pm {override['metalness']:.4f}", f"d {override['opacity']:.4f}"))
+            names = {"base_color": "map_Kd", "roughness": "map_Pr", "metalness": "map_Pm",
+                     "normal": "norm", "opacity": "map_d"}
+            for channel in override.get("maps") or {}:
+                mtl.append(f"{names[channel]} {channel}.png")
     return "\n".join(lines) + "\n", "\n".join(mtl) + "\n"
 
 
@@ -528,7 +541,8 @@ def export_object_zip(project: dict[str, Any], object_id: str) -> bytes:
         raise ValueError("This object has no M3 asset data. Rebuild the project to add detailed assets.")
     size = tuple(float(value) for value in obj.get("size", [1, 1, 1]))
     mesh = build_asset_mesh(recipe, size)  # type: ignore[arg-type]
-    obj_text, mtl_text = mesh_to_obj(mesh, object_id, "asset.mtl")
+    material = obj.get("material")
+    obj_text, mtl_text = mesh_to_obj(mesh, object_id, "asset.mtl", material, size)
     metadata = {
         "engine": ASSET_ENGINE,
         "project": project.get("name"),
@@ -550,9 +564,16 @@ def export_object_zip(project: dict[str, Any], object_id: str) -> bytes:
             "The browser builds the real-time mesh; this OBJ is the portable mesh."
         ),
     }
+    if material:
+        metadata["material"] = {key: value for key, value in material.items() if key != "maps"}
+        metadata["texture_color_spaces"] = {
+            channel: "sRGB" if channel == "base_color" else "linear" for channel in material.get("maps", {})
+        }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("asset.obj", obj_text)
         archive.writestr("asset.mtl", mtl_text)
         archive.writestr("metadata.json", json.dumps(metadata, indent=2))
+        for channel, data in (material or {}).get("maps", {}).items():
+            archive.writestr(f"{channel}.png", texture_bytes(data))
     return buffer.getvalue()

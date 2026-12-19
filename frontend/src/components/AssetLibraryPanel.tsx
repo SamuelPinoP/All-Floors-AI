@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { LibraryAsset, Project } from "../types";
 import { groundHeight } from "../viewport/playWorld";
+import { defaultMaterial, MaterialEditor } from "./MaterialEditor";
+import type { MaterialSettings } from "../types";
 
 interface Props {
   project: Project;
@@ -15,7 +17,8 @@ const vector = (values: string[]): number[] => values.map(Number);
 export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
-  const [tab, setTab] = useState<"library" | "objects">("library");
+  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface">("library");
+  const [materialVersion, setMaterialVersion] = useState(0);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [activeId, setActiveId] = useState(selectedId);
@@ -77,6 +80,15 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
       if (id) setTab("objects");
     });
   }
+  function saveMaterial(material: MaterialSettings | null, terrain: boolean) {
+    void run(async () => {
+      if (terrain) await edit({ type: "set_terrain_material", material });
+      else if (active) await edit(material
+        ? { type: "update_object", object_id: active.id, material }
+        : { type: "update_object", object_id: active.id, clear_material: true });
+      setMaterialVersion((version) => version + 1);
+    });
+  }
   const matches = assets.filter((asset) => (asset.label + " " + asset.category).toLowerCase().includes(query.toLowerCase()));
   const matchingObjects = objects.filter((object) => (object.label + " " + (object.group_name ?? "")).toLowerCase().includes(query.toLowerCase()));
   const changeVector = (setter: (value: string[]) => void, values: string[], index: number, value: string) =>
@@ -88,14 +100,15 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
       <button className="icon-btn" onClick={onClose} aria-label="Close asset library">×</button>
     </header>
     <div className="asset-tabs">
-      {(["library", "objects"] as const).map((value) => <button key={value}
+      {(["library", "objects", "terrain"] as const).map((value) => <button key={value}
         className={tab === value ? "active" : ""} onClick={() => { setTab(value); setQuery(""); setPage(0); }}>
-        {value === "library" ? "Library" : "Scene objects"}
+        {value === "library" ? "Library" : value === "objects" ? "Scene objects" : "Terrain material"}
       </button>)}
+      {tab === "surface" && <button className="active">Object surface</button>}
     </div>
     <div className="asset-dialog-body">
-      <input aria-label="Search assets or objects" placeholder="Search…" value={query}
-        onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
+      {(tab === "library" || tab === "objects") && <input aria-label="Search assets or objects" placeholder="Search…" value={query}
+        onChange={(event) => { setQuery(event.target.value); setPage(0); }} />}
       {tab === "library" ? <>
         <div className="asset-grid">{matches.slice(page * 24, page * 24 + 24).map((asset) =>
           <article className="asset-card" key={asset.id}>
@@ -121,7 +134,15 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
             setFile(null); setName(""); setLicense(""); setPage(0); setQuery("");
           })}>Import asset</button>
         </details>
-      </> : <div className="asset-object-editor">
+      </> : tab === "surface" && active ? <>
+        <h3>{active.label} · Surface material</h3>
+        <MaterialEditor key={`${active.id}-${materialVersion}`}
+          initial={active.material ?? defaultMaterial(active.color)} busy={busy}
+          onApply={(material) => saveMaterial(material, false)} onReset={() => saveMaterial(null, false)} />
+      </> : tab === "terrain" ? <MaterialEditor key={`terrain-${materialVersion}`}
+        initial={project.preview?.terrain_material ?? defaultMaterial()} busy={busy || !project.preview}
+        onApply={(material) => saveMaterial(material, true)} onReset={() => saveMaterial(null, true)} />
+      : <div className="asset-object-editor">
         <div className="asset-object-list">{matchingObjects.map((object) =>
           <div className={activeId === object.id ? "active" : ""} key={object.id}>
             <input type="checkbox" aria-label={`Select ${object.label}`} checked={checked.includes(object.id)}
@@ -147,6 +168,7 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
               const [x, y, z] = active.position;
               await edit({ type: "duplicate_object", object_id: active.id, position: [x + active.size[0] + 1, y, z] });
             })}>Duplicate object</button>
+            <button onClick={() => setTab("surface")}>Edit surface material</button>
           </>}
           <label>Group name<input value={group} onChange={(event) => setGroup(event.target.value)} /></label>
           <button disabled={busy || !checked.length || !group.trim()} onClick={() => void run(async () => {

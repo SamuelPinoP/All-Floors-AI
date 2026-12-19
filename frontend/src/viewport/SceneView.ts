@@ -15,6 +15,7 @@ import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
 import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
 import { daylight, initialTime, nearbyObject, type PlayPosition } from "./playSession";
+import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 
 export interface ViewportStats {
   fps: number;
@@ -106,6 +107,7 @@ export class SceneView {
   private skyGroup = new THREE.Group();
   private lightGroup = new THREE.Group();
   private disposables: Array<{ dispose: () => void }> = [];
+  private objectDisposables: Array<{ dispose: () => void }> = [];
   private objectsById = new Map<string, SceneObject>();
   private pickRanges = new Map<THREE.Mesh, Array<{ start: number; count: number; id: string }>>();
   private materialCache = new Map<string, THREE.Material>();
@@ -204,6 +206,9 @@ export class SceneView {
       if (this.selectedId) this.setSelection(this.selectedId);
       return;
     }
+    const keepView = this.preview &&
+      sameEnvironment({ ...this.preview, terrain_material: preview.terrain_material }, preview);
+    const view = keepView ? { position: this.camera.position.clone(), target: this.controls.target.clone() } : null;
     this.preview = preview;
     this.clearScene();
     this.bounds = {
@@ -221,6 +226,11 @@ export class SceneView {
     this.buildWeather(preview);
     this.renderer.shadowMap.needsUpdate = true;
     this.resetView();
+    if (view) {
+      this.camera.position.copy(view.position);
+      this.controls.target.copy(view.target);
+      this.controls.update();
+    }
     if (this.selectedId) this.setSelection(this.selectedId);
   }
 
@@ -827,6 +837,8 @@ export class SceneView {
       }
     }
     this.objectGroup.clear();
+    for (const item of this.objectDisposables) item.dispose();
+    this.objectDisposables = [];
     for (const item of released) item.dispose();
     this.disposables = this.disposables.filter((item) => !released.has(item));
     this.objectsById.clear();
@@ -852,6 +864,8 @@ export class SceneView {
     this.rain = null;
     this.rainSpan = 0;
     this.materialCache.clear();
+    for (const item of this.objectDisposables) item.dispose();
+    this.objectDisposables = [];
     for (const disposable of this.disposables) disposable.dispose();
     this.disposables = [];
   }
@@ -1098,7 +1112,8 @@ export class SceneView {
     }
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
-    const material = this.track(
+    if (preview.terrain_material) projectTerrainUV(geometry, preview.terrain_material);
+    const material = preview.terrain_material ? pbrMaterial(preview.terrain_material, (item) => this.track(item)) : this.track(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.92,
@@ -1454,9 +1469,22 @@ export class SceneView {
       const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y);
       matrix.setPosition(object.position[0], object.position[1], object.position[2]);
       if (built.solid) {
-        const target = buckets.get(built.bucket) ?? { positions: [], normals: [], colors: [], ranges: [] };
-        buckets.set(built.bucket, target);
-        this.mergeGeometry(target, built.solid, matrix, object.id);
+        if (object.material) {
+          projectGeometry(built.solid, object.size, object.material);
+          const material = pbrMaterial(object.material, (item) => {
+            this.objectDisposables.push(item);
+            return item;
+          });
+          const mesh = new THREE.Mesh(this.track(built.solid), material);
+          mesh.applyMatrix4(matrix);
+          mesh.castShadow = mesh.receiveShadow = true;
+          this.pickRanges.set(mesh, [{ start: 0, count: built.solid.getAttribute("position").count / 3, id: object.id }]);
+          this.objectGroup.add(mesh);
+        } else {
+          const target = buckets.get(built.bucket) ?? { positions: [], normals: [], colors: [], ranges: [] };
+          buckets.set(built.bucket, target);
+          this.mergeGeometry(target, built.solid, matrix, object.id);
+        }
       }
       if (built.glow) this.mergeGeometry(glow, built.glow, matrix, object.id);
     }

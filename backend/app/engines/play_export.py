@@ -13,6 +13,7 @@ from typing import Any
 from app.engines.asset_mesh import build_asset_parts
 from app.engines.assets import _normal
 from app.engines.terrain import surface_maps
+from app.services.materials import packed_texture, projected_uv, texture_bytes, transform_uv
 
 
 def linear(value: float) -> float:
@@ -53,7 +54,7 @@ class SceneGLB:
         view = len(self.doc["bufferViews"])
         self.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(self.data), "byteLength": len(raw)})
         self.data.extend(raw)
-        width = {"SCALAR": 1, "VEC3": 3}[kind]
+        width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3}[kind]
         entry: dict[str, Any] = {"bufferView": view, "componentType": component,
                                  "count": len(values) // width, "type": kind}
         if kind == "VEC3" and values:
@@ -64,14 +65,48 @@ class SceneGLB:
         return index
 
     def mesh(self, positions: list[float], normals: list[float], colors: list[float],
-             indices: list[int] | None = None, material: int = 0) -> int:
+             indices: list[int] | None = None, material: int = 0, uv: list[float] | None = None) -> int:
         primitive = {"attributes": {"POSITION": self.accessor(positions, "VEC3"),
                      "NORMAL": self.accessor(normals, "VEC3"), "COLOR_0": self.accessor(colors, "VEC3")},
                      "material": material}
         if indices:
             primitive["indices"] = self.accessor(indices, "SCALAR", 5125)
+        if uv:
+            primitive["attributes"]["TEXCOORD_0"] = self.accessor(uv, "VEC2")
         index = len(self.doc["meshes"])
         self.doc["meshes"].append({"primitives": [primitive]})
+        return index
+
+    def texture(self, png: bytes) -> int:
+        self.data.extend(b"\0" * (-len(self.data) % 4))
+        view = len(self.doc["bufferViews"])
+        self.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(self.data), "byteLength": len(png)})
+        self.data.extend(png)
+        images = self.doc.setdefault("images", [])
+        image = len(images)
+        images.append({"bufferView": view, "mimeType": "image/png"})
+        textures = self.doc.setdefault("textures", [])
+        index = len(textures)
+        textures.append({"source": image})
+        return index
+
+    def pbr(self, settings: dict) -> int:
+        maps = settings.get("maps") or {}
+        pbr = {"baseColorFactor": [*rgb(settings["base_color"]), settings["opacity"]],
+               "roughnessFactor": settings["roughness"], "metallicFactor": settings["metalness"]}
+        result: dict[str, Any] = {"name": "Edited surface", "doubleSided": True, "pbrMetallicRoughness": pbr}
+        base = packed_texture(maps, ("base_color", "opacity"))
+        if base:
+            pbr["baseColorTexture"] = {"index": self.texture(base)}
+        combined = packed_texture(maps, ("roughness", "metalness"))
+        if combined:
+            pbr["metallicRoughnessTexture"] = {"index": self.texture(combined)}
+        if "normal" in maps:
+            result["normalTexture"] = {"index": self.texture(texture_bytes(maps["normal"]))}
+        if settings["opacity"] < 1 or "opacity" in maps:
+            result["alphaMode"] = "BLEND"
+        index = len(self.doc["materials"])
+        self.doc["materials"].append(result)
         return index
 
     def node(self, name: str, mesh: int, position=None, rotation=0.0) -> None:
@@ -118,29 +153,46 @@ def export_glb(project: dict[str, Any]) -> bytes:
             if x < n - 1 and z < n - 1:
                 a = z * n + x
                 indices.extend((a, a + n, a + 1, a + 1, a + n, a + n + 1))
-    scene.node("Terrain", scene.mesh(positions, directions, colors, indices))
+    terrain_material = preview.get("terrain_material")
+    terrain_uv = None
+    terrain_index = 0
+    if terrain_material:
+        terrain_index = scene.pbr(terrain_material)
+        colors = [1.0] * len(colors)
+        terrain_uv = []
+        for z in range(n):
+            for x in range(n):
+                u, v = transform_uv(x / (n - 1), 1 - z / (n - 1), terrain_material)
+                terrain_uv.extend((u, 1 - v))
+    scene.node("Terrain", scene.mesh(positions, directions, colors, indices, terrain_index, terrain_uv))
 
     cache = {}
     for obj in preview.get("objects") or []:
         recipe = obj.get("asset")
         if not recipe or not recipe.get("archetype"):
             continue
-        key = json.dumps([recipe, obj["size"]], sort_keys=True)
+        settings = obj.get("material")
+        key = json.dumps([recipe, obj["size"], settings], sort_keys=True)
         if key not in cache:
             parts = build_asset_parts(recipe, tuple(obj["size"]))
             meshes = []
             for material, part in enumerate(parts):
                 if not part.triangles:
                     continue
-                vertices, directions, colors = [], [], []
+                vertices, directions, colors, uv = [], [], [], []
+                override = settings if material == 0 else None
+                material_index = scene.pbr(override) if override else material
                 for a, b, c, color, _ in part.triangles:
                     normal = _normal(a, b, c)
-                    shade = rgb(color)
+                    shade = (1, 1, 1) if override else rgb(color)
                     for point in (a, b, c):
                         vertices.extend(point)
                         directions.extend(normal)
                         colors.extend(shade)
-                meshes.append(scene.mesh(vertices, directions, colors, material=material))
+                        if override:
+                            u, v = projected_uv(point, normal, tuple(obj["size"]), override)
+                            uv.extend((u, 1 - v))
+                meshes.append(scene.mesh(vertices, directions, colors, material=material_index, uv=uv or None))
             cache[key] = meshes
         for mesh in cache[key]:
             scene.node(str(obj.get("label") or obj["id"]), mesh, obj["position"], float(obj.get("rotation_y") or 0))
