@@ -68,7 +68,7 @@ Acceptance criteria and delivered evidence:
 
 The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) holds the plan from here: each milestone is an epic whose sub-issues are its pieces, in order, and each epic states its own acceptance criteria. The [README roadmap](../README.md#roadmap) lists the epics. This file doesn't keep a copy, so the two can't drift (#43).
 
-Work the board doesn't hold yet (PBR materials, LODs, terrain streaming, Unreal and Unity adapters, image and video generation) is planned without a number until the owner places it ([#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57)).
+Unreal and Unity adapters and image and video generation remain unassigned pending the decision in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57).
 
 ## Risks and mitigations
 
