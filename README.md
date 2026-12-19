@@ -324,8 +324,9 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan
 | M8 — Play mode | [#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32) | Planned |
 | M9 — Images to 3D | [#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33) | Planned |
 | M10 — Own engine core | [#34](https://github.com/SamuelPinoP/All-Floors-AI/issues/34) | Planned |
+| M11 — Editable environments, animation and audio | [#91](https://github.com/SamuelPinoP/All-Floors-AI/issues/91) | Planned |
 
-PBR materials, LODs, terrain streaming, Unreal and Unity adapters, and image or video generation are planned without a milestone; the owner places them in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57). No delivery date is promised.
+M11 includes PBR materials, levels of detail and terrain streaming. Unreal and Unity adapters and image or video generation remain unassigned in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57). No delivery date is promised.
 
 [docs/ROADMAP.md](docs/ROADMAP.md) records what M0–M3 delivered, the risks and the definition of done. Each epic holds its own acceptance criteria.
 
