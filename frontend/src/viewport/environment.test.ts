@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../types";
 import { sameEnvironment } from "./environment";
+import { defaultMaterial } from "../components/MaterialEditor";
 
 function preview(): Preview {
   return {
@@ -27,6 +28,12 @@ describe("scene environment comparison", () => {
     expect(sameEnvironment(a, b)).toBe(false);
     b.terrain.heights[0] = 0;
     b.lighting.time_of_day = "night";
+    expect(sameEnvironment(a, b)).toBe(false);
+  });
+
+  it("rebuilds when the terrain material changes", () => {
+    const a = preview(), b = preview();
+    b.terrain_material = { ...defaultMaterial(), roughness: 0.1 };
     expect(sameEnvironment(a, b)).toBe(false);
   });
 });

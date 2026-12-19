@@ -40,6 +40,7 @@ from app.services.scene_edits import (
     MoveObject,
     SceneEditBatch,
     SceneEditError,
+    SetTerrainMaterial,
     UpdateObject,
     apply_blueprint_settings,
     apply_object_commands,
@@ -606,7 +607,7 @@ class GenerationService:
             command
             for command in batch.commands
             if isinstance(command, (AddObject, AddAssetInstance, DuplicateObject, GroupObjects,
-                                    UpdateObject, MoveObject, DeleteObjects))
+                                    UpdateObject, MoveObject, DeleteObjects, SetTerrainMaterial))
         ]
         preview, new_edits, object_changes = await asyncio.to_thread(
             apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {}
@@ -625,9 +626,8 @@ class GenerationService:
         cursor = history["cursor"]
         entries = history["entries"][:cursor]
         changes = setting_changes + object_changes
-        delta = None if setting_changes else await asyncio.to_thread(
-            object_delta, project["preview"], preview
-        )
+        rebuild_history = setting_changes or any(isinstance(cmd, SetTerrainMaterial) for cmd in object_commands)
+        delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
         label = description or ", ".join(change["type"].replace("_", " ") for change in changes)
         entries.append({
             "label": (label or "Scene edit")[:160],

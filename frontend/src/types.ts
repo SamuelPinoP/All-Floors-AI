@@ -78,6 +78,19 @@ export interface SceneObject {
   library_asset_id?: string;
   group_id?: string;
   group_name?: string;
+  material?: MaterialSettings;
+}
+
+export type MaterialChannel = "base_color" | "roughness" | "metalness" | "normal" | "opacity";
+export interface MaterialSettings {
+  base_color: string;
+  roughness: number;
+  metalness: number;
+  opacity: number;
+  uv_scale: [number, number];
+  uv_offset: [number, number];
+  uv_rotation: number;
+  maps: Partial<Record<MaterialChannel, string>>;
 }
 
 export interface LibraryAsset {
@@ -143,6 +156,7 @@ export interface AssetSummary {
 }
 
 export interface Preview {
+  terrain_material?: MaterialSettings | null;
   version: number;
   generator: string;
   theme: Theme;

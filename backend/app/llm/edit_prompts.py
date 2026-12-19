@@ -19,6 +19,9 @@ Allowed command objects:
   floors, style, wall_material, window_grid, roof, door, color, rotation_y, species.
 - update_object: type, object_id and one or more of label, position, size, height,
   footprint, floors, style, wall_material, window_grid, roof, door, rotation_y, color.
+- To edit a surface, update_object may include material with base_color, roughness,
+  metalness and opacity. Set clear_material to true to restore the original surface.
+- set_terrain_material: type and material with the same values, or null to restore terrain.
 - move_object: type, object_id, position, optional rotation_y.
 - add_asset_instance: type, asset_id from the library, position, optional rotation_y.
 - duplicate_object: type, object_id, position for the new copy.

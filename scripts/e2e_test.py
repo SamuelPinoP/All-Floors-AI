@@ -224,6 +224,22 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     save_screenshot(page, out / "edit-history.png")
     rows.append(("Scene chat", "Edit applied, object chip selected it, conversation survived reload"))
     rows.append(("Edit history", "Undo button and Ctrl+Y restored the edit after reload"))
+    page.get_by_role("button", name="Asset library", exact=True).click()
+    page.get_by_role("button", name="Scene objects", exact=True).click()
+    page.locator(".asset-object-list button").first.click()
+    page.get_by_role("button", name="Edit surface material").click()
+    save_screenshot(page, out / "material-editor.png")
+    page.locator(".material-paint").click(position={"x": 30, "y": 30})
+    with page.expect_response(lambda response: response.url.endswith("/edits") and response.request.method == "POST") as saved:
+        page.get_by_role("button", name="Apply material", exact=True).click()
+    assert saved.value.ok, "Object material could not be saved"
+    assert saved.value.request.post_data_json["commands"][0]["material"]["maps"]["base_color"]
+    page.get_by_role("button", name="Terrain material", exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith("/edits") and response.request.method == "POST") as saved:
+        page.get_by_role("button", name="Apply material", exact=True).click()
+    assert saved.value.ok, "Terrain material could not be saved"
+    page.get_by_role("button", name="Close asset library").click()
+    rows.append(("Surface materials", "Object and terrain material edits were saved"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
 
 

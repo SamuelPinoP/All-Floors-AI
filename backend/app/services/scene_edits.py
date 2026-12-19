@@ -15,6 +15,7 @@ from app.engines.assets import decorate_assets
 from app.engines.blockout import MAX_OBJECTS
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
+from app.services.materials import MaterialSettings
 from app.units import UnitParseError, parse_footprint, parse_length
 
 MAX_COMMANDS_PER_BATCH = 50
@@ -139,6 +140,8 @@ class UpdateObject(EditModel):
     door: bool | None = None
     rotation_y: Angle | None = None
     color: str | None = None
+    material: MaterialSettings | None = None
+    clear_material: bool | None = None
 
     @field_validator("object_id")
     @classmethod
@@ -165,12 +168,14 @@ class UpdateObject(EditModel):
             for value in (
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
-                self.door, self.rotation_y, self.color,
+                self.door, self.rotation_y, self.color, self.material, self.clear_material,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
         if self.size is not None and (self.height is not None or self.footprint is not None):
             raise ValueError("Use size or height/footprint, not both formats.")
+        if self.material is not None and self.clear_material:
+            raise ValueError("Choose a material or clear it, not both.")
         return self
 
 
@@ -206,6 +211,11 @@ class GroupObjects(EditModel):
     type: Literal["group_objects"]
     object_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTED_OBJECTS)
     name: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class SetTerrainMaterial(EditModel):
+    type: Literal["set_terrain_material"]
+    material: MaterialSettings | None
 
 
 class DeleteObjects(EditModel):
@@ -269,7 +279,7 @@ class SetTerrain(EditModel):
 
 SceneEditCommand = Annotated[
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetLighting | SetTerrain,
+    | SetLighting | SetTerrain | SetTerrainMaterial,
     Field(discriminator="type"),
 ]
 
@@ -549,6 +559,10 @@ def _apply_update(
     size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
+    if changes.get("clear_material"):
+        obj.pop("material", None)
+    elif changes.get("material") is not None:
+        obj["material"] = copy.deepcopy(changes["material"])
     for key in ("label", "position", "rotation_y"):
         if key in changes:
             obj[key] = list(changes[key]) if key == "position" else changes[key]
@@ -620,6 +634,8 @@ def apply_scene_edit_log(
             for object_id in edit["object_ids"]:
                 obj = objects[_object_index(objects, object_id)]
                 obj["group_id"], obj["group_name"] = edit.get("group_id"), edit.get("group_name")
+        elif edit_type == "set_terrain_material":
+            result["terrain_material"] = copy.deepcopy(edit.get("material"))
         else:
             raise SceneEditError("A saved scene edit has an unknown command type; edit history cannot be replayed.")
     _refresh_preview_stats(result)
@@ -639,7 +655,12 @@ def apply_object_commands(
     changes: list[dict[str, Any]] = []
 
     for command in commands:
-        if isinstance(command, (AddAssetInstance, DuplicateObject)):
+        if isinstance(command, SetTerrainMaterial):
+            material = command.material.model_dump(mode="json") if command.material else None
+            result["terrain_material"] = material
+            replay.append({"type": command.type, "material": material})
+            changes.append({"type": command.type})
+        elif isinstance(command, (AddAssetInstance, DuplicateObject)):
             if len(objects) >= MAX_OBJECTS:
                 raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects.")
             object_id = "edit_" + uuid.uuid4().hex[:12]
@@ -673,7 +694,7 @@ def apply_object_commands(
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": obj["id"], "label": obj["label"]})
         elif isinstance(command, UpdateObject):
-            fields = command.model_dump(exclude={"type", "object_id"}, exclude_none=True)
+            fields = command.model_dump(mode="json", exclude={"type", "object_id"}, exclude_none=True)
             _apply_update(blueprint, objects, command.object_id, fields)
             replay.append({"type": "update_object", "object_id": command.object_id, "changes": fields})
             changes.append({"type": command.type, "object_id": command.object_id, "values": fields})
