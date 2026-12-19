@@ -24,6 +24,7 @@ export function PromptComposer({
   onUsePrompt,
 }: Props) {
   const [focused, setFocused] = useState(false);
+  const [showIdeas, setShowIdeas] = useState(false);
   const ready = aiAvailable && modelState === "ready";
 
   const engineText = !aiAvailable
@@ -50,6 +51,10 @@ export function PromptComposer({
           </span>
           Describe a world
         </div>
+        <button type="button" className="composer-ideas-toggle" aria-expanded={showIdeas}
+          onClick={() => setShowIdeas(!showIdeas)} disabled={busy}>
+          Ideas
+        </button>
         <div className="composer-flow">text → validated blueprint → terrain + detailed assets</div>
       </div>
 
@@ -58,7 +63,7 @@ export function PromptComposer({
         value={value}
         rows={2}
         maxLength={2000}
-        placeholder="Create an 800m × 800m cyberpunk city at night with a river, 12 futuristic buildings, neon signs and streetlights…"
+        placeholder="Describe the place you want to explore…"
         onChange={(event) => onChange(event.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -66,6 +71,15 @@ export function PromptComposer({
         disabled={busy}
         aria-label="Environment prompt"
       />
+
+      {showIdeas && <div className="composer-ideas" aria-label="Example prompts">
+        {presets.slice(0, 3).map((preset) => (
+          <button key={preset.title} className="preset-chip" title={preset.text} disabled={busy}
+            onClick={() => { onUsePrompt(preset.text); setShowIdeas(false); }}>
+            {preset.title}
+          </button>
+        ))}
+      </div>}
 
       <div className="composer-foot">
         <div className="composer-presets">
