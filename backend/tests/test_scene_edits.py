@@ -96,7 +96,7 @@ def test_parametric_building_command_and_updates_survive_rebuild(client):
     assert house["asset"]["archetype"] == "parametric_building"
     assert house["asset"]["materials"]["body"] == "#ffffff"
     assert house["asset"]["params"] == {
-        "detail_version": 2,
+        "detail_version": 3,
         "style": "classic",
         "floors": 3,
         "window_columns": 3,
