@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { LibraryAsset, Project } from "../types";
+import type { FoliageSettings, LibraryAsset, Project } from "../types";
 import { groundHeight } from "../viewport/playWorld";
 import { defaultMaterial, MaterialEditor } from "./MaterialEditor";
+import { FoliageEditor } from "./FoliageEditor";
 import type { MaterialSettings } from "../types";
 
 interface Props {
@@ -14,10 +15,26 @@ interface Props {
 
 const vector = (values: string[]): number[] => values.map(Number);
 
+function FoliageVariant({ initial, busy, onApply }: {
+  initial?: FoliageSettings; busy: boolean; onApply: (value: FoliageSettings) => void;
+}) {
+  const [value, setValue] = useState<FoliageSettings>(initial ?? { species: "broadleaf", seed: 1, detail: 12 });
+  return <fieldset><legend>Vegetation variant</legend>
+    <label>Species<select value={value.species} onChange={(event) =>
+      setValue({ ...value, species: event.target.value as FoliageSettings["species"] })}>
+      {["pine", "broadleaf", "shrub", "grass", "moss"].map((species) => <option key={species}>{species}</option>)}
+    </select></label>
+    {(["seed", "detail"] as const).map((key) => <label key={key}>{key}<input type="number" step="1"
+      min={key === "seed" ? 0 : 4} max={key === "seed" ? 1000000 : 24} value={value[key]}
+      onChange={(event) => setValue({ ...value, [key]: Number(event.target.value) })} /></label>)}
+    <button disabled={busy} onClick={() => onApply(value)}>Apply variant</button>
+  </fieldset>;
+}
+
 export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
-  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface">("library");
+  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface" | "foliage">("library");
   const [materialVersion, setMaterialVersion] = useState(0);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -104,6 +121,7 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
         className={tab === value ? "active" : ""} onClick={() => { setTab(value); setQuery(""); setPage(0); }}>
         {value === "library" ? "Library" : value === "objects" ? "Scene objects" : "Terrain material"}
       </button>)}
+      <button className={tab === "foliage" ? "active" : ""} onClick={() => setTab("foliage")}>Foliage & wind</button>
       {tab === "surface" && <button className="active">Object surface</button>}
     </div>
     <div className="asset-dialog-body">
@@ -134,7 +152,9 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
             setFile(null); setName(""); setLicense(""); setPage(0); setQuery("");
           })}>Import asset</button>
         </details>
-      </> : tab === "surface" && active ? <>
+      </> : tab === "foliage" && project.preview ? <FoliageEditor preview={project.preview} busy={busy}
+        edit={(command) => void run(async () => { await edit(command); })} />
+      : tab === "surface" && active ? <>
         <h3>{active.label} · Surface material</h3>
         <MaterialEditor key={`${active.id}-${materialVersion}`}
           initial={active.material ?? defaultMaterial(active.color)} busy={busy}
@@ -169,6 +189,10 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
               await edit({ type: "duplicate_object", object_id: active.id, position: [x + active.size[0] + 1, y, z] });
             })}>Duplicate object</button>
             <button onClick={() => setTab("surface")}>Edit surface material</button>
+            {active.kind === "tree" && <FoliageVariant key={active.id} initial={active.foliage}
+              busy={busy} onApply={(foliage) => void run(async () => {
+                await edit({ type: "update_object", object_id: active.id, foliage });
+              })} />}
           </>}
           <label>Group name<input value={group} onChange={(event) => setGroup(event.target.value)} /></label>
           <button disabled={busy || !checked.length || !group.trim()} onClick={() => void run(async () => {

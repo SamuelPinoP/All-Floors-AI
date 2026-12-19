@@ -15,6 +15,7 @@ from app.engines.assets import decorate_assets
 from app.engines.blockout import MAX_OBJECTS
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
+from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
 from app.units import UnitParseError, parse_footprint, parse_length
 
@@ -142,6 +143,7 @@ class UpdateObject(EditModel):
     color: str | None = None
     material: MaterialSettings | None = None
     clear_material: bool | None = None
+    foliage: SpeciesSettings | None = None
 
     @field_validator("object_id")
     @classmethod
@@ -168,7 +170,7 @@ class UpdateObject(EditModel):
             for value in (
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
-                self.door, self.rotation_y, self.color, self.material, self.clear_material,
+                self.door, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -216,6 +218,22 @@ class GroupObjects(EditModel):
 class SetTerrainMaterial(EditModel):
     type: Literal["set_terrain_material"]
     material: MaterialSettings | None
+
+
+class ScatterFoliage(EditModel):
+    type: Literal["scatter_foliage"]
+    settings: ScatterSettings
+
+
+class EraseFoliage(EditModel):
+    type: Literal["erase_foliage"]
+    center: tuple[Coordinate, Coordinate]
+    radius: float = Field(ge=1, le=200, allow_inf_nan=False)
+
+
+class SetWind(EditModel):
+    type: Literal["set_wind"]
+    wind: WindSettings
 
 
 class DeleteObjects(EditModel):
@@ -279,7 +297,7 @@ class SetTerrain(EditModel):
 
 SceneEditCommand = Annotated[
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetLighting | SetTerrain | SetTerrainMaterial,
+    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind,
     Field(discriminator="type"),
 ]
 
@@ -549,6 +567,8 @@ def _apply_update(
     custom_change = any(key in changes for key in custom_keys)
     if custom_change and obj.get("kind") != "building":
         raise SceneEditError("Building parameters can only be applied to a building.")
+    if "foliage" in changes and obj.get("kind") != "tree":
+        raise SceneEditError("Foliage parameters can only be applied to vegetation.")
     previous_size = tuple(obj["size"])
     position = tuple(changes.get("position", obj["position"]))
     size = list(changes.get("size", obj["size"]))
@@ -595,6 +615,11 @@ def _apply_update(
             obj["color"] = color
         obj["_building_request"] = request
         decorate_assets(blueprint, [obj])
+    elif obj.get("foliage") or "foliage" in changes:
+        if "foliage" in changes:
+            obj["foliage"] = copy.deepcopy(changes["foliage"])
+        if size_change or "foliage" in changes:
+            obj["asset"] = foliage_asset(obj["foliage"], obj["size"], color)
     elif size_change and not obj.get("library_asset_id"):
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):
@@ -636,6 +661,8 @@ def apply_scene_edit_log(
                 obj["group_id"], obj["group_name"] = edit.get("group_id"), edit.get("group_name")
         elif edit_type == "set_terrain_material":
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
+        elif edit_type == "set_wind":
+            result["wind"] = copy.deepcopy(edit["wind"])
         else:
             raise SceneEditError("A saved scene edit has an unknown command type; edit history cannot be replayed.")
     _refresh_preview_stats(result)
@@ -655,7 +682,32 @@ def apply_object_commands(
     changes: list[dict[str, Any]] = []
 
     for command in commands:
-        if isinstance(command, SetTerrainMaterial):
+        if isinstance(command, ScatterFoliage):
+            if len(objects) + command.settings.count > MAX_OBJECTS:
+                raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects. Reduce the scatter count.")
+            placed = scatter(result["terrain"], objects, command.settings)
+            if not placed:
+                raise SceneEditError("No suitable ground matches the foliage brush settings.")
+            objects.extend(placed)
+            replay.extend({"type": "add_object", "object": copy.deepcopy(obj)} for obj in placed)
+            changes.append({"type": command.type, "object_ids": [obj["id"] for obj in placed]})
+        elif isinstance(command, EraseFoliage):
+            ids = [obj["id"] for obj in objects if obj.get("kind") == "tree" and
+                   math.hypot(obj["position"][0] - command.center[0],
+                              obj["position"][2] - command.center[1]) <= command.radius]
+            if len(ids) > MAX_SELECTED_OBJECTS:
+                raise SceneEditError("Narrow the erase brush to at most 100 vegetation objects.")
+            if not ids:
+                raise SceneEditError("The erase brush did not match any vegetation.")
+            objects[:] = [obj for obj in objects if obj["id"] not in ids]
+            replay.append({"type": "delete_objects", "object_ids": ids})
+            changes.append({"type": command.type, "object_ids": ids})
+        elif isinstance(command, SetWind):
+            wind = command.wind.model_dump(mode="json")
+            result["wind"] = wind
+            replay.append({"type": command.type, "wind": wind})
+            changes.append({"type": command.type})
+        elif isinstance(command, SetTerrainMaterial):
             material = command.material.model_dump(mode="json") if command.material else None
             result["terrain_material"] = material
             replay.append({"type": command.type, "material": material})

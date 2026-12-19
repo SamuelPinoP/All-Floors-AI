@@ -49,6 +49,9 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "broadleaf_tree": ("Branching broadleaf", "vegetation", "Broadleaf"),
     "palm_tree": ("Fanned palm", "vegetation", "Palm"),
     "dead_tree": ("Bare snag", "vegetation", "Deadwood"),
+    "shrub": ("Low shrub", "vegetation", "Shrub"),
+    "grass_tuft": ("Grass tuft", "vegetation", "Grass"),
+    "moss_patch": ("Moss patch", "vegetation", "Moss"),
     # Props
     "streetlight": ("Streetlight", "prop", "Street furniture"),
     "vehicle": ("Road vehicle", "prop", "Vehicle"),

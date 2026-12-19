@@ -79,6 +79,20 @@ export interface SceneObject {
   group_id?: string;
   group_name?: string;
   material?: MaterialSettings;
+  foliage?: FoliageSettings;
+}
+
+export interface FoliageSettings {
+  species: "pine" | "broadleaf" | "shrub" | "grass" | "moss";
+  seed: number;
+  detail: number;
+}
+
+export interface WindSettings {
+  direction: number;
+  strength: number;
+  speed: number;
+  time: number;
 }
 
 export type MaterialChannel = "base_color" | "roughness" | "metalness" | "normal" | "opacity";
@@ -156,6 +170,7 @@ export interface AssetSummary {
 }
 
 export interface Preview {
+  wind?: WindSettings;
   terrain_material?: MaterialSettings | null;
   version: number;
   generator: string;

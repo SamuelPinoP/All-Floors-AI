@@ -21,6 +21,7 @@ export function groundHeight(terrain: Terrain, x: number, z: number): number {
 export function hitsObject(point: Point, object: SceneObject, radius = 0.38): boolean {
   const dx = point.x - object.position[0], dz = point.z - object.position[2];
   if (object.kind === "tree") {
+    if (object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)) return false;
     const trunk = Math.min(1.1, Math.max(0.25, object.size[0] * 0.1));
     return Math.hypot(dx, dz) < trunk + radius;
   }
