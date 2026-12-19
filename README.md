@@ -15,6 +15,19 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 
 [Watch the 70-second street-building demo in the v0.4.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.4.0).
 
+## Download for Windows 11
+
+[Download All Floors AI for Windows x64](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.5.0-preview.1/All-Floors-AI-windows-x64.zip) · [Preview release notes](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1)
+
+Extract the whole ZIP and double-click `Install All Floors AI.bat`. The installer
+opens the studio and adds a Start menu shortcut for your Windows user. Keep the
+launcher window open while using the studio. To run from the extracted folder,
+double-click `start.bat` instead.
+
+The preview includes Python and the studio. The optional local model is not
+included. Without it, the studio labels its deterministic results **NOT AI**.
+First-run model installation is planned in [#77](https://github.com/SamuelPinoP/All-Floors-AI/issues/77).
+
 ## Try it in two commands
 
 Needs Windows 11, Python 3.11+ and Node.js 20+. In PowerShell, from the repository folder:
@@ -28,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File start.ps1
 
 ## Portable Windows build
 
-Contributors can [build and test the portable ZIP](CONTRIBUTING.md#build-the-portable-windows-package). Extract the whole ZIP and double-click `start.bat`. The portable copy needs no system Python, Node.js or administrator rights. The optional model is excluded from the package.
+Contributors can [build and test the portable ZIP](CONTRIBUTING.md#build-the-portable-windows-package). The package needs no system Python, Node.js or administrator rights.
 
 ## How it works
 
@@ -58,9 +71,9 @@ Measured 2026-12-18 with Qwen3-VL 8B Instruct Q4_K_M on Windows 11, RTX 4070 Lap
 
 | Commands passed | p50 wall time | p95 wall time | Model output | Repairs | Fallbacks |
 |---|---:|---:|---:|---:|---:|
-| 39/50 (78%) | 1,140 ms | 2,693.05 ms | 40.68 tokens/s | 9 | 5 |
+| 50/50 (100%) | 1,056.5 ms | 1,941.95 ms | 41.11 tokens/s | 0 | 0 |
 
-Passes require the requested scene assertions and a local-AI response. See the [method and raw results](portfolio/benchmarks/m4-chat.md) for limitations and failures.
+Passes require the requested scene assertions and a local-AI response. Six responses were normalized. See the [method and raw results](portfolio/benchmarks/m4-chat.md) for limitations.
 
 ## Real today vs planned
 
@@ -68,7 +81,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 
 | Real today | Planned |
 |---|---|
-| One prompt generates terrain and detailed procedural assets. Chat saves conversations, applies edits and supports undo and redo. The v0.4.0 release includes a measured chat evaluation. | [Milestone 4](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) awaits the owner's evaluation threshold. |
+| One prompt generates terrain and detailed procedural assets. Chat saves conversations, applies edits and supports undo and redo. [Milestone 4](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) met the owner's 100% evaluation target. | [Milestone 5](https://github.com/SamuelPinoP/All-Floors-AI/issues/29) is adding the one-click installation experience. |
 | A local model is optional; the labelled deterministic fallback keeps the studio usable without one. | Later milestones cover one-click installation, characters, play mode and image-guided worlds; their status is on the [roadmap board](https://github.com/users/SamuelPinoP/projects/6). |
 
 ## What works today
@@ -272,9 +285,9 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
 - No image input yet. The vision projector is installed for Milestone 9, images to 3D, but image workflows are not enabled.
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
-- The [chat evaluation](portfolio/benchmarks/m4-chat.md) passed 39 of 50 commands. Some requests still need correction.
+- The [chat evaluation](portfolio/benchmarks/m4-chat.md) passed 50 of 50 commands, including six normalized responses. Other prompts may still need correction.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
-- The portable ZIP can be built locally. A downloadable release package and first-run model download are planned in [Milestone 5](https://github.com/SamuelPinoP/All-Floors-AI/issues/29).
+- The [Windows preview ZIP](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1) includes an installer. First-run model download and automatic release attachment remain in [Milestone 5](https://github.com/SamuelPinoP/All-Floors-AI/issues/29).
 - The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
 ---
@@ -290,7 +303,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan
 | M2 — Custom procedural terrain | — | Merged |
 | M2.5 — Professional foundation | [#1](https://github.com/SamuelPinoP/All-Floors-AI/issues/1) | In progress |
 | M3 — Procedural assets and polish | [#8](https://github.com/SamuelPinoP/All-Floors-AI/issues/8) | Released as [v0.3.0](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0) |
-| M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | [v0.4.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.4.0), evaluation threshold pending |
+| M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | [v0.4.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.4.0), evaluation target met |
 | M5 — One-click install | [#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29) | Planned |
 | M6 — Characters and animation | [#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30) | Planned |
 | M7 — Voice and talking characters | [#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31) | Planned |
