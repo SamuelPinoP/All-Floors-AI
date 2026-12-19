@@ -30,12 +30,19 @@ def run(installer: Path) -> None:
 
         env = dict(os.environ, TEST_SHORTCUT=str(shortcut), TEST_LAUNCHER=str(launcher))
         check = (
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
             "$shell = New-Object -ComObject WScript.Shell; "
             "$link = $shell.CreateShortcut($env:TEST_SHORTCUT); "
-            "if ($link.TargetPath -ne $env:TEST_LAUNCHER -or "
-            "-not $link.IconLocation.StartsWith($env:TEST_LAUNCHER)) { exit 1 }"
+            "@{ target = $link.TargetPath; icon = $link.IconLocation } | ConvertTo-Json -Compress"
         )
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command", check], env=env, check=True)
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", check], env=env,
+                                check=True, capture_output=True, encoding="utf-8")
+        link = json.loads(result.stdout.lstrip("\ufeff"))
+        icon_path, _, icon_index = link["icon"].strip().strip('"').rpartition(",")
+        if (Path(link["target"]).resolve() != launcher.resolve()
+                or Path(icon_path.strip().strip('"')).resolve() != launcher.resolve()
+                or icon_index.strip() != "0"):
+            raise RuntimeError(f"Unexpected desktop shortcut target or icon: {link}")
         sentinel = installed / "backend" / "data" / "existing-project-test.txt"
         sentinel.parent.mkdir(parents=True, exist_ok=True)
         sentinel.write_text("preserve", encoding="utf-8")
