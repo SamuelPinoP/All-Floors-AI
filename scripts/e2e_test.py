@@ -35,7 +35,15 @@ import time
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+
+
+def save_screenshot(page: Page, path: Path) -> None:
+    """Save optional evidence without hanging the test on software WebGL runners."""
+    try:
+        page.screenshot(path=str(path), timeout=5000)
+    except PlaywrightTimeoutError:
+        print(f"Screenshot unavailable: {path.name}", flush=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = (
@@ -163,28 +171,41 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
         f"largest colour {stats['dominant']:.0%}, brightness spread {stats['lumaStd']:.1f}",
     ))
 
-    page.screenshot(path=str(out / "studio.png"))
+    save_screenshot(page, out / "studio.png")
     page.get_by_role("button", name="Play world").click()
     page.get_by_role("status").get_by_text("World exploration").wait_for(timeout=10_000)
+    page.keyboard.press("e")
+    page.get_by_text("Guide: Welcome! Create a quest to explore this world.").wait_for()
     page.keyboard.down("w")
     page.wait_for_timeout(500)
     page.keyboard.up("w")
     page.keyboard.press("Space")
     page.wait_for_timeout(150)
-    page.screenshot(path=str(out / "play.png"))
+    page.get_by_role("button", name="First person").click()
+    expect(page.get_by_role("button", name="Third person")).to_be_visible()
+    page.get_by_role("button", name="Third person").click()
+    page.get_by_role("button", name="Pause daylight").click()
+    expect(page.get_by_role("button", name="Run daylight")).to_be_visible()
+    page.get_by_role("button", name="Create quest").click()
+    page.get_by_text("Quest added.").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.get_by_text("Play state saved.").wait_for()
+    page.get_by_role("button", name="Load", exact=True).click()
+    page.get_by_text("Play state loaded.").wait_for()
+    save_screenshot(page, out / "play.png")
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name="Play world")).to_be_enabled()
     page.get_by_role("button", name="Play world").click()
     page.get_by_role("button", name="Exit world exploration").click()
     expect(page.get_by_role("button", name="Play world")).to_be_enabled()
-    rows.append(("World exploration", "Character movement, jump input, Escape and corner exit exercised"))
+    rows.append(("World exploration", "Movement, jump, camera, daylight, quest, save/load and both exits exercised"))
     page.get_by_role("button", name="Inspector and chat").click()
     page.get_by_role("button", name="Chat", exact=True).click()
     page.get_by_label("Scene edit message").fill("Add a modern building 10 feet tall with white walls.")
     page.get_by_label("Scene edit message").press("Enter")
     chip = page.locator("button.chat-chip", has_text="Modern building").first
     chip.wait_for(timeout=GENERATION_TIMEOUT_MS)
-    page.screenshot(path=str(out / "chat.png"))
+    save_screenshot(page, out / "chat.png")
     chip.click()
     page.locator(".selection-strip", has_text="Modern building").wait_for(timeout=10_000)
     page.reload()
@@ -200,7 +221,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=30_000)
     page.get_by_role("button", name=re.compile(r"^History")).click()
     page.get_by_text("1 edit batch", exact=True).wait_for(timeout=10_000)
-    page.screenshot(path=str(out / "edit-history.png"))
+    save_screenshot(page, out / "edit-history.png")
     rows.append(("Scene chat", "Edit applied, object chip selected it, conversation survived reload"))
     rows.append(("Edit history", "Undo button and Ctrl+Y restored the edit after reload"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
@@ -247,7 +268,9 @@ def main() -> int:
                 # Software WebGL, so the test runs the same on a runner without a GPU.
                 browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
                 context = browser.new_context(viewport={"width": 1600, "height": 900})
-                context.tracing.start(screenshots=True, snapshots=True)
+                # Explicit screenshots are saved below. Capturing every WebGL frame
+                # makes trace finalization prohibitively slow on software renderers.
+                context.tracing.start(screenshots=False, snapshots=True)
                 page = context.new_page()
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
                 try:
@@ -255,7 +278,7 @@ def main() -> int:
                     assert not page_errors, f"uncaught errors in the page: {page_errors}"
                 except Exception as exc:  # report every failure the same way, with the evidence saved
                     failure = f"{type(exc).__name__}: {exc}"
-                    page.screenshot(path=str(out / "studio.png"))
+                    save_screenshot(page, out / "studio.png")
                 finally:
                     context.tracing.stop(path=str(out / "trace.zip"))
                     browser.close()

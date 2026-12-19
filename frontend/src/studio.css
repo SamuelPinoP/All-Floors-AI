@@ -480,6 +480,19 @@
 .play-guide strong i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #aab7ff; margin-right: 5px; }
 .play-guide span { color: #c0cce0; font-size: 12px; }
 .play-guide kbd { font: inherit; color: #fff; }
+.play-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; pointer-events: auto; }
+.play-actions button {
+  border: 1px solid #516783;
+  border-radius: 7px;
+  background: #263750;
+  color: #edf2ff;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.play-actions button:hover { border-color: #aab7ff; background: #334668; }
+.play-actions button:disabled { opacity: .65; cursor: wait; }
 .play-exit {
   position: absolute;
   z-index: 6;

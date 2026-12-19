@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 from contextlib import suppress
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -15,16 +15,34 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app import __version__
 from app.config import Settings
 from app.engines.assets import export_object_zip
+from app.engines.play_export import export_glb, export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj, thumbnail
 from app.services.generation import GenerationError, ProjectNotFound
+from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
+
+
+class PlayQuestRequest(BaseModel):
+    object_id: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/projects/{project_id}/play/quest")
+async def generate_play_quest(project_id: str, body: PlayQuestRequest, request: Request) -> dict[str, Any]:
+    project = request.app.state.store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    objects = (project.get("preview") or {}).get("objects") or []
+    obj = next((item for item in objects if item.get("id") == body.object_id), None)
+    if obj is None:
+        raise HTTPException(status_code=404, detail="Scene object not found.")
+    return await create_quest(obj, request.app.state.manager, request.app.state.settings.model_configured)
 
 
 class CreateProjectRequest(BaseModel):
@@ -179,6 +197,20 @@ async def export_project(project_id: str, request: Request) -> Response:
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename or project_id}.p2w.json"'},
     )
+
+
+@router.get("/projects/{project_id}/play/export/{format}")
+async def export_play_world(project_id: str, format: Literal["glb", "godot"], request: Request) -> Response:
+    project = request.app.state.store.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    try:
+        content = await asyncio.to_thread(export_glb if format == "glb" else export_godot, project)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    filename = "world.glb" if format == "glb" else "godot-world.zip"
+    return Response(content=content, media_type="model/gltf-binary" if format == "glb" else "application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/projects/{project_id}/terrain/export")

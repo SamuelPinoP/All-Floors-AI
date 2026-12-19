@@ -256,6 +256,8 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - Terrain panel: biome canvas, mask thumbnails with percentages, erosion, slope/curvature and hydrology statistics, and the Export ZIP link.
 - `PerfPanel.tsx`: FPS, triangles, draw calls, build time, VRAM.
 - `PromptComposer.tsx`: prompt input and presets.
+- Play mode supports first- and third-person movement, jumping, a timed daylight cycle, a guide, object interactions and local play saves. Quest text uses the local model when available and a labelled fallback otherwise.
+- The play export writes a GLB world or a Godot 4 project with a controller and generated collision shapes. The GLB contains terrain, object geometry, roads and water.
 - `styles.css`: studio layout and components.
 - `studio.css`: studio workspace layout, responsive panels and visual theme. The object browser filters the current scene by name and category.
 

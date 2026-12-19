@@ -541,6 +541,7 @@ export default function App() {
               stats={stats}
               system={system}
               projectName={project?.name ?? "New project"}
+              projectId={project?.id ?? null}
               presets={PRESETS}
               onSelect={(id) => {
                 setSelection(id);
