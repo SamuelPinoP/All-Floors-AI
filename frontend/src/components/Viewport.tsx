@@ -135,6 +135,14 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         </div>
       </div>
 
+      {preview && (
+        <div className="scene-caption">
+          <span className="eyebrow">World viewport</span>
+          <strong>{projectName}</strong>
+          <span>Drag to orbit · Scroll to zoom · Click to select</span>
+        </div>
+      )}
+
       {preview ? (
         <PerfPanel stats={stats} system={system} preview={preview} />
       ) : (

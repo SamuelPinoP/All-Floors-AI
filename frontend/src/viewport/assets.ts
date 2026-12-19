@@ -331,47 +331,46 @@ export function resolveAsset(object: SceneObject): AssetRecipe {
 
 // ------------------------------------------------------------------ buildings
 function buildTowerSetback(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
-  const tiers = Math.max(2, Math.min(3, num(params, "tiers", 3)));
-  const floors = Math.max(2, num(params, "floors", 12));
+  const tiers = Math.max(2, Math.min(3, Math.trunc(num(params, "tiers", 3))));
+  const floors = Math.max(2, Math.min(40, Math.trunc(num(params, "floors", 12))));
   const total = h * 0.9;
   const fractions = tiers === 3 ? [0.52, 0.3, 0.18] : [0.64, 0.36];
   let base = 0;
   for (let tier = 0; tier < tiers; tier++) {
-    const fraction = fractions[tier];
-    const tierH = total * fraction;
-    const tw = w * (1 - tier * 0.12);
-    const td = d * (1 - tier * 0.12);
+    const tierH = total * fractions[tier];
+    const tw = w * (1 - tier * 0.12), td = d * (1 - tier * 0.12);
     solid.box(0, base, 0, tw, tierH, td, tier % 2 ? shade(c.body, 0.9) : c.body);
-    const floorsInTier = Math.max(1, Math.round(floors * fraction));
-    const step = tierH / Math.max(1, floorsInTier);
-    for (let floor = 1; floor < floorsInTier; floor++) {
-      const y = base + floor * step;
-      const band = Math.max(0.22, Math.min(step * 0.34, 1.1));
-      const windowColour = floor % 3 === 0 ? c.trim : c.glow;
-      // four glazed window bands
-      glow.quad([-tw * 0.43, y, td / 2 + 0.03], [tw * 0.43, y, td / 2 + 0.03], [tw * 0.43, y + band, td / 2 + 0.03], [-tw * 0.43, y + band, td / 2 + 0.03], windowColour);
-      glow.quad([tw * 0.43, y, -td / 2 - 0.03], [-tw * 0.43, y, -td / 2 - 0.03], [-tw * 0.43, y + band, -td / 2 - 0.03], [tw * 0.43, y + band, -td / 2 - 0.03], windowColour);
-      glow.quad([tw / 2 + 0.03, y, -td * 0.41], [tw / 2 + 0.03, y, td * 0.41], [tw / 2 + 0.03, y + band, td * 0.41], [tw / 2 + 0.03, y + band, -td * 0.41], windowColour);
-      glow.quad([-tw / 2 - 0.03, y, td * 0.41], [-tw / 2 - 0.03, y, -td * 0.41], [-tw / 2 - 0.03, y + band, -td * 0.41], [-tw / 2 - 0.03, y + band, td * 0.41], windowColour);
-    }
-    // vertical mullions sit in front of the glass and break the horizontal bands
-    for (const offset of [-0.3, 0, 0.3]) {
-      solid.box(offset * tw, base, td / 2 + 0.06, 0.12, tierH, 0.1, c.trim);
-      solid.box(offset * tw, base, -td / 2 - 0.06, 0.12, tierH, 0.1, c.trim);
-      solid.box(tw / 2 + 0.06, base, offset * td, 0.1, tierH, 0.12, c.trim);
-      solid.box(-tw / 2 - 0.06, base, offset * td, 0.1, tierH, 0.12, c.trim);
-    }
-    // lit lobby band at street level
-    glow.quad([-tw * 0.4, 0.45, td / 2 + 0.04], [tw * 0.4, 0.45, td / 2 + 0.04], [tw * 0.4, 1.5, td / 2 + 0.04], [-tw * 0.4, 1.5, td / 2 + 0.04], c.glow);
-    glow.quad([tw * 0.4, 0.45, -td / 2 - 0.04], [-tw * 0.4, 0.45, -td / 2 - 0.04], [-tw * 0.4, 1.5, -td / 2 - 0.04], [tw * 0.4, 1.5, -td / 2 - 0.04], c.glow);
-    // corner fins
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        solid.box(sx * (tw / 2 - 0.18), base, sz * (td / 2 - 0.18), 0.3, tierH, 0.3, c.trim);
+    solid.box(0, base, 0, tw * 1.015, Math.min(0.35, tierH * 0.05), td * 1.015, c.trim);
+    const levels = Math.max(1, Math.round(floors * fractions[tier]));
+    const bays = Math.max(3, Math.min(8, Math.round(tw / 4)));
+    const sides = Math.max(3, Math.min(8, Math.round(td / 4)));
+    const step = tierH / levels;
+    const glass = shade(c.glass, 1.65), litGlass = shade(c.glow, 0.78);
+    for (let floor = 0; floor < levels; floor++) {
+      const y0 = base + step * (floor + 0.18), y1 = base + step * (floor + 0.86);
+      for (let bay = 0; bay < bays; bay++) {
+        const x0 = -tw / 2 + tw * (bay + 0.10) / bays;
+        const x1 = -tw / 2 + tw * (bay + 0.90) / bays;
+        const lit = (floor * 7 + bay * 3 + tier * 5) % 13 < 4;
+        const pane = lit ? glow : solid, tint = lit ? litGlass : glass;
+        pane.quad([x0,y0,td/2+0.035], [x1,y0,td/2+0.035], [x1,y1,td/2+0.035], [x0,y1,td/2+0.035], tint);
+        pane.quad([x1,y0,-td/2-0.035], [x0,y0,-td/2-0.035], [x0,y1,-td/2-0.035], [x1,y1,-td/2-0.035], tint);
+      }
+      for (let bay = 0; bay < sides; bay++) {
+        const z0 = -td / 2 + td * (bay + 0.10) / sides;
+        const z1 = -td / 2 + td * (bay + 0.90) / sides;
+        const lit = (floor * 5 + bay * 7 + tier * 3) % 13 < 4;
+        const pane = lit ? glow : solid, tint = lit ? litGlass : glass;
+        pane.quad([tw/2+0.035,y0,z1], [tw/2+0.035,y0,z0], [tw/2+0.035,y1,z0], [tw/2+0.035,y1,z1], tint);
+        pane.quad([-tw/2-0.035,y0,z0], [-tw/2-0.035,y0,z1], [-tw/2-0.035,y1,z1], [-tw/2-0.035,y1,z0], tint);
       }
     }
-    // floor shadow line
-    solid.box(0, base, 0, tw * 1.01, 0.18, td * 1.01, c.trim);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      solid.box(sx * tw / 2, base, sz * td / 2, 0.22, tierH, 0.22, c.trim);
+      glow.box(sx * (tw / 2 + 0.04), base + tierH * 0.08, sz * (td / 2 + 0.04),
+        0.09, tierH * 0.82, 0.09, shade(c.glow, 0.7));
+    }
+    glow.box(0, base + tierH - 0.15, 0, tw * 1.008, 0.10, td * 1.008, shade(c.glow, 0.65));
     base += tierH;
   }
   const crown = text(params, "crown", "spire");
@@ -395,77 +394,49 @@ function buildTowerSetback(solid: Builder, glow: Builder, params: Params, w: num
 }
 
 function buildTowerGlass(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
-  const floors = Math.max(3, num(params, "floors", 12));
-  const podiumH = Math.min(4.5, h * 0.12);
-  const bodyW = w * 0.86;
-  const bodyD = d * 0.86;
-  const towerH = h - podiumH - h * 0.05;
-  const top = podiumH + towerH;
-  solid.box(0, 0, 0, w * 1.14, podiumH, d * 1.14, c.body);
-  solid.box(0, podiumH, 0, bodyW, towerH, bodyD, c.body);
-
-  // Three vertical glass strips on each face read as a curtain wall from a distance.
-  const columns = [-0.3, 0, 0.3];
-  const stripW = bodyW * 0.08;
-  const stripD = bodyD * 0.08;
-  const bottom = podiumH + 1.4;
-  const topEdge = top - 1.2;
-  for (let i = 0; i < columns.length; i++) {
-    const colour = i === 1 ? c.trim : c.glass;
-    const x = columns[i] * bodyW;
-    const z = columns[i] * bodyD;
-    glow.quad([x - stripW / 2, bottom, bodyD / 2 + 0.03], [x + stripW / 2, bottom, bodyD / 2 + 0.03], [x + stripW / 2, topEdge, bodyD / 2 + 0.03], [x - stripW / 2, topEdge, bodyD / 2 + 0.03], colour);
-    glow.quad([x + stripW / 2, bottom, -bodyD / 2 - 0.03], [x - stripW / 2, bottom, -bodyD / 2 - 0.03], [x - stripW / 2, topEdge, -bodyD / 2 - 0.03], [x + stripW / 2, topEdge, -bodyD / 2 - 0.03], colour);
-    glow.quad([bodyW / 2 + 0.03, bottom, z + stripD / 2], [bodyW / 2 + 0.03, bottom, z - stripD / 2], [bodyW / 2 + 0.03, topEdge, z - stripD / 2], [bodyW / 2 + 0.03, topEdge, z + stripD / 2], colour);
-    glow.quad([-bodyW / 2 - 0.03, bottom, z - stripD / 2], [-bodyW / 2 - 0.03, bottom, z + stripD / 2], [-bodyW / 2 - 0.03, topEdge, z + stripD / 2], [-bodyW / 2 - 0.03, topEdge, z - stripD / 2], colour);
-  }
-
-  // Thin floor lines every three floors keep the vertical rhythm readable.
-  for (let floor = 3; floor < floors; floor += 3) {
-    const y = podiumH + (towerH * floor) / floors;
-    solid.box(0, y, 0, bodyW * 1.02, 0.14, bodyD * 1.02, c.trim);
-  }
-  // A lit floor band every six floors gives the tower a human scale at night.
-  for (let floor = 6; floor < floors; floor += 6) {
-    const y = podiumH + (towerH * floor) / floors;
-    const band = Math.min(0.8, towerH / floors * 0.5);
-    glow.quad([-bodyW * 0.4, y, bodyD / 2 + 0.04], [bodyW * 0.4, y, bodyD / 2 + 0.04], [bodyW * 0.4, y + band, bodyD / 2 + 0.04], [-bodyW * 0.4, y + band, bodyD / 2 + 0.04], c.glow);
-    glow.quad([bodyW * 0.4, y, -bodyD / 2 - 0.04], [-bodyW * 0.4, y, -bodyD / 2 - 0.04], [-bodyW * 0.4, y + band, -bodyD / 2 - 0.04], [bodyW * 0.4, y + band, -bodyD / 2 - 0.04], c.glow);
-    glow.quad([bodyW / 2 + 0.04, y, -bodyD * 0.4], [bodyW / 2 + 0.04, y, bodyD * 0.4], [bodyW / 2 + 0.04, y + band, bodyD * 0.4], [bodyW / 2 + 0.04, y + band, -bodyD * 0.4], c.glow);
-    glow.quad([-bodyW / 2 - 0.04, y, bodyD * 0.4], [-bodyW / 2 - 0.04, y, -bodyD * 0.4], [-bodyW / 2 - 0.04, y + band, -bodyD * 0.4], [-bodyW / 2 - 0.04, y + band, bodyD * 0.4], c.glow);
-  }
-
-  // Corner fins and a narrower crown give the box a designed silhouette.
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      solid.box(sx * (bodyW / 2 - 0.12), podiumH, sz * (bodyD / 2 - 0.12), 0.26, towerH, 0.26, c.trim);
+  const floors = Math.max(3, Math.min(32, Math.trunc(num(params, "floors", 12))));
+  const podium = Math.min(4.5, h * 0.14);
+  const tw = w * 0.82, td = d * 0.82;
+  const top = h * 0.91;
+  solid.box(0, 0, 0, w * 1.04, podium, d * 1.04, c.body);
+  solid.box(0, podium, 0, tw, top - podium, td, shade(c.body, 0.85));
+  solid.box(0, podium - 0.22, 0, w * 1.07, 0.22, d * 1.07, c.trim);
+  solid.box(0, 0, 0, w * 1.09, Math.min(0.4, h * 0.025), d * 1.09, c.trim);
+  const step = (top - podium) / floors;
+  const bays = Math.max(3, Math.min(8, Math.round(tw / 4)));
+  const sideBays = Math.max(3, Math.min(8, Math.round(td / 4)));
+  for (let floor = 0; floor < floors; floor++) {
+    const y0 = podium + floor * step + step * 0.16;
+    const y1 = podium + (floor + 1) * step - step * 0.10;
+    for (let bay = 0; bay < bays; bay++) {
+      const x0 = -tw / 2 + tw * (bay + 0.07) / bays;
+      const x1 = -tw / 2 + tw * (bay + 0.93) / bays;
+      const lit = (floor * 7 + bay * 3) % 11 < 3;
+      const pane = lit ? glow : solid;
+      const tint = lit ? c.glow : shade(c.glass, (floor + bay) % 3 === 0 ? 1.08 : 0.92);
+      pane.quad([x0,y0,td/2+0.035], [x1,y0,td/2+0.035], [x1,y1,td/2+0.035], [x0,y1,td/2+0.035], tint);
+      pane.quad([x1,y0,-td/2-0.035], [x0,y0,-td/2-0.035], [x0,y1,-td/2-0.035], [x1,y1,-td/2-0.035], tint);
+    }
+    for (let bay = 0; bay < sideBays; bay++) {
+      const z0 = -td / 2 + td * (bay + 0.07) / sideBays;
+      const z1 = -td / 2 + td * (bay + 0.93) / sideBays;
+      const lit = (floor * 5 + bay * 7) % 13 < 3;
+      const pane = lit ? glow : solid;
+      const tint = lit ? c.glow : c.glass;
+      pane.quad([tw/2+0.035,y0,z1], [tw/2+0.035,y0,z0], [tw/2+0.035,y1,z0], [tw/2+0.035,y1,z1], tint);
+      pane.quad([-tw/2-0.035,y0,z0], [-tw/2-0.035,y0,z1], [-tw/2-0.035,y1,z1], [-tw/2-0.035,y1,z0], tint);
     }
   }
-  const crownH = towerH * 0.14;
-  solid.box(0, top - crownH, 0, bodyW * 0.72, crownH, bodyD * 0.72, shade(c.body, 0.92));
-  for (const sx of [-1, 1]) {
-    glow.box(sx * bodyW * 0.36, top - 0.35, 0, 0.16, 0.16, bodyD * 0.72, c.glow);
-    glow.box(0, top - 0.35, sx * bodyD * 0.36, bodyW * 0.72, 0.16, 0.16, c.glow);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    solid.box(sx * tw / 2, podium, sz * td / 2, 0.22, top - podium, 0.22, c.trim);
+    glow.box(sx * (tw / 2 + 0.04), podium + (top - podium) * 0.08, sz * (td / 2 + 0.04),
+      0.09, (top - podium) * 0.84, 0.09, shade(c.glow, 0.7));
   }
-  solid.box(0, h - h * 0.025, 0, bodyW * 0.74, h * 0.025, bodyD * 0.74, c.trim);
-  const crown = text(params, "crown", "ring");
-  if (crown === "spire") {
-    solid.cylinder(0, h, 0, 0.16, 0.05, h * 0.12, c.trim, 5);
-    glow.sphere(0, h + h * 0.12, 0, 0.24, 0.24, 0.24, c.glow, 6, 3);
-  } else {
-    solid.cylinder(0, h, 0, 0.08, 0.03, h * 0.08, c.trim, 4);
-    glow.sphere(0, h + h * 0.08, 0, 0.18, 0.18, 0.18, c.glow, 5, 3);
-  }
-
-  // Lit lobby and entrance canopy at street level.
-  glow.quad([-bodyW * 0.4, 0.45, bodyD / 2 + 0.04], [bodyW * 0.4, 0.45, bodyD / 2 + 0.04], [bodyW * 0.4, 1.6, bodyD / 2 + 0.04], [-bodyW * 0.4, 1.6, bodyD / 2 + 0.04], c.glow);
-  glow.quad([bodyW * 0.4, 0.45, -bodyD / 2 - 0.04], [-bodyW * 0.4, 0.45, -bodyD / 2 - 0.04], [-bodyW * 0.4, 1.6, -bodyD / 2 - 0.04], [bodyW * 0.4, 1.6, -bodyD / 2 - 0.04], c.glow);
-  solid.box(0, 2.8, bodyD / 2 + 1.2, w * 0.42, 0.22, 2.4, c.trim);
-  for (const sx of [-1, 1]) {
-    solid.cylinder(sx * w * 0.17, 0.2, bodyD / 2 + 2.1, 0.12, 0.12, 2.6, c.trim, 5);
-  }
-  glow.quad([-w * 0.12, 0.4, bodyD / 2 + 0.06], [w * 0.12, 0.4, bodyD / 2 + 0.06], [w * 0.12, 2.4, bodyD / 2 + 0.06], [-w * 0.12, 2.4, bodyD / 2 + 0.06], c.glow);
-  solid.box(0, 0, 0, w * 1.2, 0.35, d * 1.2, c.trim);
+  solid.box(0, top, 0, tw * 1.04, h * 0.018, td * 1.04, c.trim);
+  solid.box(0, top + h * 0.018, 0, tw * 0.66, h * 0.055, td * 0.66, shade(c.body, 0.9));
+  solid.box(0, h * 0.983, 0, tw * 0.68, h * 0.017, td * 0.68, c.trim);
+  solid.box(0, podium * 0.78, d * 0.52 + 0.9, w * 0.48, 0.18, 2.2, c.trim);
+  glow.quad([-w*0.17,0.35,d*0.52+0.04], [w*0.17,0.35,d*0.52+0.04], [w*0.17,podium*0.72,d*0.52+0.04], [-w*0.17,podium*0.72,d*0.52+0.04], c.glow);
 }
 
 function buildSlabResidential(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
@@ -517,6 +488,8 @@ function buildSlabResidential(solid: Builder, glow: Builder, params: Params, w: 
 }
 
 function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  w -= Math.min(0.5, w * 0.04);
+  d -= 2 * Math.min(1.4, d * 0.12);
   const style = text(params, "style", "modern");
   const wallMaterial = text(params, "wall_material", "concrete");
   const roof = text(params, "roof", "flat");
@@ -525,9 +498,14 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
   const rows = Math.max(1, Math.min(16, Math.trunc(num(params, "window_rows", floors))));
   const hasDoor = flag(params, "door");
   const bodyH = h * 0.84;
-  const roofH = h * 0.12;
+  const roofH = h * 0.16;
   const { body, trim, glass, glow: glowC } = c;
   solid.box(0, 0, 0, w, bodyH, d, body);
+  // A raised base and projecting cornice give the facade a readable street scale.
+  const baseH = Math.min(0.6, h * 0.055);
+  const edge = Math.min(0.08, w * 0.018, d * 0.018);
+  solid.box(0, 0, 0, w + edge * 2, baseH, d + edge * 2, shade(body, 0.78));
+  solid.box(0, bodyH - h * 0.025, 0, w + edge * 2, h * 0.025, d + edge * 2, trim);
 
   if (["concrete", "brick", "metal"].includes(wallMaterial)) {
     const bands = Math.max(1, Math.min(floors, 12));
@@ -550,7 +528,7 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
   const backZ = -d / 2 - 0.035;
   const sideX = w / 2 + 0.035;
   const leftX = -w / 2 - 0.035;
-  const windowWidth = (w * (wallMaterial === "glass" ? 0.74 : 0.68)) / columns;
+  const windowWidth = (w * (wallMaterial === "glass" ? 0.74 : 0.68) * 0.72) / columns;
   const windowHeight = (bodyH * 0.55) / rows;
   const pane = style === "futuristic" ? glow : solid;
   const paneColor = style === "futuristic" ? glowC : glass;
@@ -562,10 +540,23 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
       const centreX = -w * 0.34 + (w * 0.68 * (column + 0.5)) / columns;
       const x0 = centreX - windowWidth / 2;
       const x1 = centreX + windowWidth / 2;
-      if (hasDoor && row === 0 && Math.abs(centreX) < w * (style === "industrial" ? 0.16 : 0.1)) continue;
-      pane.quad([x0, y0, frontZ], [x1, y0, frontZ], [x1, y1, frontZ], [x0, y1, frontZ], paneColor);
-      pane.quad([x1, y0, backZ], [x0, y0, backZ], [x0, y1, backZ], [x1, y1, backZ], paneColor);
-      const sideWidth = (d * (wallMaterial === "glass" ? 0.74 : 0.62)) / columns;
+      if (!(hasDoor && row === 0 && Math.abs(centreX) < w * (style === "industrial" ? 0.16 : 0.1))) {
+        const border = Math.min(0.16, windowWidth * 0.09, windowHeight * 0.12);
+        const frame = shade(body, 0.62);
+        solid.quad([x0 - border, y0 - border, frontZ - 0.01], [x1 + border, y0 - border, frontZ - 0.01], [x1 + border, y1 + border, frontZ - 0.01], [x0 - border, y1 + border, frontZ - 0.01], frame);
+        solid.quad([x1 + border, y0 - border, backZ + 0.01], [x0 - border, y0 - border, backZ + 0.01], [x0 - border, y1 + border, backZ + 0.01], [x1 + border, y1 + border, backZ + 0.01], frame);
+        pane.quad([x0, y0, frontZ], [x1, y0, frontZ], [x1, y1, frontZ], [x0, y1, frontZ], paneColor);
+        pane.quad([x1, y0, backZ], [x0, y0, backZ], [x0, y1, backZ], [x1, y1, backZ], paneColor);
+        const bar = Math.min(0.055, windowWidth * 0.06), barColor = shade(body, 0.8);
+        solid.quad([centreX-bar,y0,frontZ+0.006], [centreX+bar,y0,frontZ+0.006],
+          [centreX+bar,y1,frontZ+0.006], [centreX-bar,y1,frontZ+0.006], barColor);
+        solid.quad([centreX+bar,y0,backZ-0.006], [centreX-bar,y0,backZ-0.006],
+          [centreX-bar,y1,backZ-0.006], [centreX+bar,y1,backZ-0.006], barColor);
+        if (style === "classic" || style === "modern") {
+          solid.box(centreX, y0 - border, frontZ + border * 0.5, windowWidth + border * 2, border * 0.65, border * 2, trim);
+        }
+      }
+      const sideWidth = (d * 0.62 * 0.72) / columns;
       const centreZ = -d * 0.31 + (d * 0.62 * (column + 0.5)) / columns;
       const z0 = centreZ - sideWidth / 2;
       const z1 = centreZ + sideWidth / 2;
@@ -595,10 +586,31 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
     if (style === "futuristic") {
       glow.quad([-doorWidth * 0.39, 0.1, d / 2 + 0.11], [doorWidth * 0.39, 0.1, d / 2 + 0.11], [doorWidth * 0.39, doorHeight, d / 2 + 0.11], [-doorWidth * 0.39, doorHeight, d / 2 + 0.11], glowC);
     }
+    if (style === "modern" && h >= 4) {
+      const canopyH = doorHeight + Math.min(0.25, h * 0.025);
+      const depth = Math.min(1.3, d * 0.12);
+      solid.box(0, canopyH, d / 2 + depth / 2, doorWidth * 1.65, Math.min(0.18, h * 0.025), depth, trim);
+    }
+    if (style === "classic" && h >= 4) {
+      const depth = Math.min(1.2, d * 0.12), porchWidth = doorWidth * 1.8;
+      solid.box(0, doorHeight, d / 2 + depth / 2, porchWidth, Math.min(0.18, h * 0.025), depth, trim);
+      for (const side of [-1, 1]) {
+        solid.box(side * porchWidth * 0.43, 0, d / 2 + depth * 0.85, 0.12, doorHeight, 0.12, trim);
+      }
+    }
   }
 
   if (roof === "gable") {
     solid.gable(0, bodyH, 0, w, d, roofH, trim);
+    const tile = shade(trim, 0.84);
+    for (const sign of [-1, 1]) for (let row = 1; row <= 5; row++) {
+      const z0 = sign * d / 2 * (row / 6), z1 = sign * d / 2 * (row / 6 + 0.018);
+      const y0 = bodyH + roofH * (1 - Math.abs(z0) / (d / 2)) + 0.012;
+      const y1 = bodyH + roofH * (1 - Math.abs(z1) / (d / 2)) + 0.012;
+      if (sign < 0) solid.quad([-w/2,y0,z0], [w/2,y0,z0], [w/2,y1,z1], [-w/2,y1,z1], tile);
+      else solid.quad([w/2,y0,z0], [-w/2,y0,z0], [-w/2,y1,z1], [w/2,y1,z1], tile);
+    }
+    solid.box(w * 0.24, bodyH + roofH * 0.65, 0, w * 0.09, roofH * 0.3, d * 0.1, body);
   } else if (roof === "hip") {
     const x0 = -w / 2;
     const x1 = w / 2;
@@ -606,11 +618,21 @@ function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, 
     const z1 = d / 2;
     const ridge: Vec3 = [0, bodyH + roofH, 0];
     const corners: Vec3[] = [[x0, bodyH, z0], [x1, bodyH, z0], [x1, bodyH, z1], [x0, bodyH, z1]];
-    for (let index = 0; index < corners.length; index++) solid.tri(corners[index], corners[(index + 1) % 4], ridge, trim);
+    for (let index = 0; index < corners.length; index++) solid.tri(corners[(index + 1) % 4], corners[index], ridge, trim);
   } else if (roof === "shed") {
-    solid.quad([-w / 2, bodyH, -d / 2], [w / 2, bodyH, -d / 2], [w / 2, bodyH + roofH, d / 2], [-w / 2, bodyH + roofH, d / 2], trim);
+    solid.quad([w / 2, bodyH, -d / 2], [-w / 2, bodyH, -d / 2], [-w / 2, bodyH + roofH, d / 2], [w / 2, bodyH + roofH, d / 2], trim);
   } else {
-    solid.box(0, bodyH, 0, w, Math.max(0.08, h * 0.035), d, trim);
+    const deck = bodyH + Math.max(0.08, h * 0.035);
+    solid.box(0, bodyH, 0, w, deck - bodyH, d, trim);
+    const parapetH = Math.min(0.65, h * 0.055);
+    const rim = Math.min(0.28, w * 0.025, d * 0.025);
+    for (const sign of [-1, 1]) {
+      solid.box(0, deck, sign * (d - rim) / 2, w, parapetH, rim, body);
+      solid.box(sign * (w - rim) / 2, deck, 0, rim, parapetH, d - rim * 2, body);
+    }
+    if (w >= 5 && d >= 5) {
+      solid.box(w * 0.18, deck, -d * 0.15, w * 0.19, parapetH * 0.8, d * 0.22, shade(trim, 0.8));
+    }
   }
 
   if (style === "futuristic") {
@@ -925,10 +947,10 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   const params = asset.params ?? {};
   const archetype = asset.archetype;
 
-  if (archetype === "tower_setback") buildTowerSetback(solid, glow, params, w, h, d, colors);
-  else if (archetype === "tower_glass") buildTowerGlass(solid, glow, params, w, h, d, colors);
+  if (archetype === "tower_setback") (params.detail_version === 2 ? buildTowerSetback : buildLegacyTowerSetback)(solid, glow, params, w, h, d, colors);
+  else if (archetype === "tower_glass") (params.detail_version === 2 ? buildTowerGlass : buildLegacyTowerGlass)(solid, glow, params, w, h, d, colors);
   else if (archetype === "slab_residential") buildSlabResidential(solid, glow, params, w, h, d, colors);
-  else if (archetype === "parametric_building") buildParametricBuilding(solid, glow, params, w, h, d, colors);
+  else if (archetype === "parametric_building") (params.detail_version === 2 ? buildParametricBuilding : buildLegacyParametricBuilding)(solid, glow, params, w, h, d, colors);
   else if (archetype === "hall_industrial") buildHallIndustrial(solid, glow, params, w, h, d, colors);
   else if (archetype === "pavilion") buildPavilion(solid, glow, params, w, h, d, colors);
   else if (archetype === "pine_tree") buildPine(solid, params, w, h, colors);
@@ -955,4 +977,248 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
     glow: toGeometry(glow),
     triangles: solid.triangles + glow.triangles,
   };
+}
+
+
+function buildLegacyTowerSetback(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const tiers = Math.max(2, Math.min(3, num(params, "tiers", 3)));
+  const floors = Math.max(2, num(params, "floors", 12));
+  const total = h * 0.9;
+  const fractions = tiers === 3 ? [0.52, 0.3, 0.18] : [0.64, 0.36];
+  let base = 0;
+  for (let tier = 0; tier < tiers; tier++) {
+    const fraction = fractions[tier];
+    const tierH = total * fraction;
+    const tw = w * (1 - tier * 0.12);
+    const td = d * (1 - tier * 0.12);
+    solid.box(0, base, 0, tw, tierH, td, tier % 2 ? shade(c.body, 0.9) : c.body);
+    const floorsInTier = Math.max(1, Math.round(floors * fraction));
+    const step = tierH / Math.max(1, floorsInTier);
+    for (let floor = 1; floor < floorsInTier; floor++) {
+      const y = base + floor * step;
+      const band = Math.max(0.22, Math.min(step * 0.34, 1.1));
+      const windowColour = floor % 3 === 0 ? c.trim : c.glow;
+      // four glazed window bands
+      glow.quad([-tw * 0.43, y, td / 2 + 0.03], [tw * 0.43, y, td / 2 + 0.03], [tw * 0.43, y + band, td / 2 + 0.03], [-tw * 0.43, y + band, td / 2 + 0.03], windowColour);
+      glow.quad([tw * 0.43, y, -td / 2 - 0.03], [-tw * 0.43, y, -td / 2 - 0.03], [-tw * 0.43, y + band, -td / 2 - 0.03], [tw * 0.43, y + band, -td / 2 - 0.03], windowColour);
+      glow.quad([tw / 2 + 0.03, y, -td * 0.41], [tw / 2 + 0.03, y, td * 0.41], [tw / 2 + 0.03, y + band, td * 0.41], [tw / 2 + 0.03, y + band, -td * 0.41], windowColour);
+      glow.quad([-tw / 2 - 0.03, y, td * 0.41], [-tw / 2 - 0.03, y, -td * 0.41], [-tw / 2 - 0.03, y + band, -td * 0.41], [-tw / 2 - 0.03, y + band, td * 0.41], windowColour);
+    }
+    // vertical mullions sit in front of the glass and break the horizontal bands
+    for (const offset of [-0.3, 0, 0.3]) {
+      solid.box(offset * tw, base, td / 2 + 0.06, 0.12, tierH, 0.1, c.trim);
+      solid.box(offset * tw, base, -td / 2 - 0.06, 0.12, tierH, 0.1, c.trim);
+      solid.box(tw / 2 + 0.06, base, offset * td, 0.1, tierH, 0.12, c.trim);
+      solid.box(-tw / 2 - 0.06, base, offset * td, 0.1, tierH, 0.12, c.trim);
+    }
+    // lit lobby band at street level
+    glow.quad([-tw * 0.4, 0.45, td / 2 + 0.04], [tw * 0.4, 0.45, td / 2 + 0.04], [tw * 0.4, 1.5, td / 2 + 0.04], [-tw * 0.4, 1.5, td / 2 + 0.04], c.glow);
+    glow.quad([tw * 0.4, 0.45, -td / 2 - 0.04], [-tw * 0.4, 0.45, -td / 2 - 0.04], [-tw * 0.4, 1.5, -td / 2 - 0.04], [tw * 0.4, 1.5, -td / 2 - 0.04], c.glow);
+    // corner fins
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        solid.box(sx * (tw / 2 - 0.18), base, sz * (td / 2 - 0.18), 0.3, tierH, 0.3, c.trim);
+      }
+    }
+    // floor shadow line
+    solid.box(0, base, 0, tw * 1.01, 0.18, td * 1.01, c.trim);
+    base += tierH;
+  }
+  const crown = text(params, "crown", "spire");
+  if (crown === "spire") {
+    solid.cone(0, base, 0, w * 0.16, h * 0.16, c.trim, 6);
+    glow.cone(0, base + h * 0.12, 0, w * 0.045, h * 0.06, c.glow, 5);
+  } else if (crown === "ring") {
+    solid.cylinder(0, base, 0, w * 0.16, w * 0.16, 0.55, c.trim, 12);
+    glow.cylinder(0, base + 0.55, 0, w * 0.17, w * 0.17, 0.12, c.glow, 12);
+  } else if (crown === "antenna") {
+    solid.cylinder(0, base, 0, 0.16, 0.06, h * 0.16, c.trim, 5);
+    glow.sphere(0, base + h * 0.17, 0, 0.3, 0.3, 0.3, c.glow, 6, 3);
+  }
+  solid.box(w * 0.12, base, -d * 0.1, w * 0.2, 1.4, d * 0.2, c.trim);
+  // entrance canopy, columns and door
+  solid.box(0, 2.6, d / 2 + 1.15, w * 0.44, 0.24, 2.5, c.trim);
+  for (const sx of [-1, 1]) {
+    solid.cylinder(sx * w * 0.18, 0.2, d / 2 + 2.0, 0.12, 0.12, 2.45, c.trim, 5);
+  }
+  glow.quad([-w * 0.13, 0.4, d / 2 + 0.06], [w * 0.13, 0.4, d / 2 + 0.06], [w * 0.13, 2.35, d / 2 + 0.06], [-w * 0.13, 2.35, d / 2 + 0.06], c.glow);
+}
+
+
+function buildLegacyTowerGlass(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const floors = Math.max(3, num(params, "floors", 12));
+  const podiumH = Math.min(4.5, h * 0.12);
+  const bodyW = w * 0.86;
+  const bodyD = d * 0.86;
+  const towerH = h - podiumH - h * 0.05;
+  const top = podiumH + towerH;
+  solid.box(0, 0, 0, w * 1.14, podiumH, d * 1.14, c.body);
+  solid.box(0, podiumH, 0, bodyW, towerH, bodyD, c.body);
+
+  // Three vertical glass strips on each face read as a curtain wall from a distance.
+  const columns = [-0.3, 0, 0.3];
+  const stripW = bodyW * 0.08;
+  const stripD = bodyD * 0.08;
+  const bottom = podiumH + 1.4;
+  const topEdge = top - 1.2;
+  for (let i = 0; i < columns.length; i++) {
+    const colour = i === 1 ? c.trim : c.glass;
+    const x = columns[i] * bodyW;
+    const z = columns[i] * bodyD;
+    glow.quad([x - stripW / 2, bottom, bodyD / 2 + 0.03], [x + stripW / 2, bottom, bodyD / 2 + 0.03], [x + stripW / 2, topEdge, bodyD / 2 + 0.03], [x - stripW / 2, topEdge, bodyD / 2 + 0.03], colour);
+    glow.quad([x + stripW / 2, bottom, -bodyD / 2 - 0.03], [x - stripW / 2, bottom, -bodyD / 2 - 0.03], [x - stripW / 2, topEdge, -bodyD / 2 - 0.03], [x + stripW / 2, topEdge, -bodyD / 2 - 0.03], colour);
+    glow.quad([bodyW / 2 + 0.03, bottom, z + stripD / 2], [bodyW / 2 + 0.03, bottom, z - stripD / 2], [bodyW / 2 + 0.03, topEdge, z - stripD / 2], [bodyW / 2 + 0.03, topEdge, z + stripD / 2], colour);
+    glow.quad([-bodyW / 2 - 0.03, bottom, z - stripD / 2], [-bodyW / 2 - 0.03, bottom, z + stripD / 2], [-bodyW / 2 - 0.03, topEdge, z + stripD / 2], [-bodyW / 2 - 0.03, topEdge, z - stripD / 2], colour);
+  }
+
+  // Thin floor lines every three floors keep the vertical rhythm readable.
+  for (let floor = 3; floor < floors; floor += 3) {
+    const y = podiumH + (towerH * floor) / floors;
+    solid.box(0, y, 0, bodyW * 1.02, 0.14, bodyD * 1.02, c.trim);
+  }
+  // A lit floor band every six floors gives the tower a human scale at night.
+  for (let floor = 6; floor < floors; floor += 6) {
+    const y = podiumH + (towerH * floor) / floors;
+    const band = Math.min(0.8, towerH / floors * 0.5);
+    glow.quad([-bodyW * 0.4, y, bodyD / 2 + 0.04], [bodyW * 0.4, y, bodyD / 2 + 0.04], [bodyW * 0.4, y + band, bodyD / 2 + 0.04], [-bodyW * 0.4, y + band, bodyD / 2 + 0.04], c.glow);
+    glow.quad([bodyW * 0.4, y, -bodyD / 2 - 0.04], [-bodyW * 0.4, y, -bodyD / 2 - 0.04], [-bodyW * 0.4, y + band, -bodyD / 2 - 0.04], [bodyW * 0.4, y + band, -bodyD / 2 - 0.04], c.glow);
+    glow.quad([bodyW / 2 + 0.04, y, -bodyD * 0.4], [bodyW / 2 + 0.04, y, bodyD * 0.4], [bodyW / 2 + 0.04, y + band, bodyD * 0.4], [bodyW / 2 + 0.04, y + band, -bodyD * 0.4], c.glow);
+    glow.quad([-bodyW / 2 - 0.04, y, bodyD * 0.4], [-bodyW / 2 - 0.04, y, -bodyD * 0.4], [-bodyW / 2 - 0.04, y + band, -bodyD * 0.4], [-bodyW / 2 - 0.04, y + band, bodyD * 0.4], c.glow);
+  }
+
+  // Corner fins and a narrower crown give the box a designed silhouette.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      solid.box(sx * (bodyW / 2 - 0.12), podiumH, sz * (bodyD / 2 - 0.12), 0.26, towerH, 0.26, c.trim);
+    }
+  }
+  const crownH = towerH * 0.14;
+  solid.box(0, top - crownH, 0, bodyW * 0.72, crownH, bodyD * 0.72, shade(c.body, 0.92));
+  for (const sx of [-1, 1]) {
+    glow.box(sx * bodyW * 0.36, top - 0.35, 0, 0.16, 0.16, bodyD * 0.72, c.glow);
+    glow.box(0, top - 0.35, sx * bodyD * 0.36, bodyW * 0.72, 0.16, 0.16, c.glow);
+  }
+  solid.box(0, h - h * 0.025, 0, bodyW * 0.74, h * 0.025, bodyD * 0.74, c.trim);
+  const crown = text(params, "crown", "ring");
+  if (crown === "spire") {
+    solid.cylinder(0, h, 0, 0.16, 0.05, h * 0.12, c.trim, 5);
+    glow.sphere(0, h + h * 0.12, 0, 0.24, 0.24, 0.24, c.glow, 6, 3);
+  } else {
+    solid.cylinder(0, h, 0, 0.08, 0.03, h * 0.08, c.trim, 4);
+    glow.sphere(0, h + h * 0.08, 0, 0.18, 0.18, 0.18, c.glow, 5, 3);
+  }
+
+  // Lit lobby and entrance canopy at street level.
+  glow.quad([-bodyW * 0.4, 0.45, bodyD / 2 + 0.04], [bodyW * 0.4, 0.45, bodyD / 2 + 0.04], [bodyW * 0.4, 1.6, bodyD / 2 + 0.04], [-bodyW * 0.4, 1.6, bodyD / 2 + 0.04], c.glow);
+  glow.quad([bodyW * 0.4, 0.45, -bodyD / 2 - 0.04], [-bodyW * 0.4, 0.45, -bodyD / 2 - 0.04], [-bodyW * 0.4, 1.6, -bodyD / 2 - 0.04], [bodyW * 0.4, 1.6, -bodyD / 2 - 0.04], c.glow);
+  solid.box(0, 2.8, bodyD / 2 + 1.2, w * 0.42, 0.22, 2.4, c.trim);
+  for (const sx of [-1, 1]) {
+    solid.cylinder(sx * w * 0.17, 0.2, bodyD / 2 + 2.1, 0.12, 0.12, 2.6, c.trim, 5);
+  }
+  glow.quad([-w * 0.12, 0.4, bodyD / 2 + 0.06], [w * 0.12, 0.4, bodyD / 2 + 0.06], [w * 0.12, 2.4, bodyD / 2 + 0.06], [-w * 0.12, 2.4, bodyD / 2 + 0.06], c.glow);
+  solid.box(0, 0, 0, w * 1.2, 0.35, d * 1.2, c.trim);
+}
+
+
+function buildLegacyParametricBuilding(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const style = text(params, "style", "modern");
+  const wallMaterial = text(params, "wall_material", "concrete");
+  const roof = text(params, "roof", "flat");
+  const floors = Math.max(1, Math.min(80, Math.trunc(num(params, "floors", Math.max(1, Math.round(h / 3))))));
+  const columns = Math.max(1, Math.min(16, Math.trunc(num(params, "window_columns", Math.max(1, Math.round(w / 4))))));
+  const rows = Math.max(1, Math.min(16, Math.trunc(num(params, "window_rows", floors))));
+  const hasDoor = flag(params, "door");
+  const bodyH = h * 0.84;
+  const roofH = h * 0.12;
+  const { body, trim, glass, glow: glowC } = c;
+  solid.box(0, 0, 0, w, bodyH, d, body);
+
+  if (["concrete", "brick", "metal"].includes(wallMaterial)) {
+    const bands = Math.max(1, Math.min(floors, 12));
+    for (let index = 1; index <= bands; index++) {
+      const y = (bodyH * index) / (bands + 1);
+      const bandColor = wallMaterial === "concrete" ? shade(body, 0.84) : trim;
+      solid.box(0, y, d / 2 + 0.012, w * 0.98, 0.035, 0.025, bandColor);
+      solid.box(0, y, -d / 2 - 0.012, w * 0.98, 0.035, 0.025, bandColor);
+    }
+  } else if (wallMaterial === "timber") {
+    const battens = Math.max(3, Math.min(columns * 2 + 1, 17));
+    for (let index = 0; index < battens; index++) {
+      const x = -w * 0.46 + (w * 0.92 * index) / Math.max(1, battens - 1);
+      solid.box(x, 0, d / 2 + 0.015, 0.045, bodyH, 0.03, trim);
+      solid.box(x, 0, -d / 2 - 0.015, 0.045, bodyH, 0.03, trim);
+    }
+  }
+
+  const frontZ = d / 2 + 0.035;
+  const backZ = -d / 2 - 0.035;
+  const sideX = w / 2 + 0.035;
+  const leftX = -w / 2 - 0.035;
+  const windowWidth = (w * (wallMaterial === "glass" ? 0.74 : 0.68)) / columns;
+  const windowHeight = (bodyH * 0.55) / rows;
+  const pane = style === "futuristic" ? glow : solid;
+  const paneColor = style === "futuristic" ? glowC : glass;
+  for (let row = 0; row < rows; row++) {
+    const centreY = bodyH * 0.22 + (bodyH * 0.62 * (row + 0.5)) / rows;
+    const y0 = centreY - windowHeight / 2;
+    const y1 = centreY + windowHeight / 2;
+    for (let column = 0; column < columns; column++) {
+      const centreX = -w * 0.34 + (w * 0.68 * (column + 0.5)) / columns;
+      const x0 = centreX - windowWidth / 2;
+      const x1 = centreX + windowWidth / 2;
+      if (hasDoor && row === 0 && Math.abs(centreX) < w * (style === "industrial" ? 0.16 : 0.1)) continue;
+      pane.quad([x0, y0, frontZ], [x1, y0, frontZ], [x1, y1, frontZ], [x0, y1, frontZ], paneColor);
+      pane.quad([x1, y0, backZ], [x0, y0, backZ], [x0, y1, backZ], [x1, y1, backZ], paneColor);
+      const sideWidth = (d * (wallMaterial === "glass" ? 0.74 : 0.62)) / columns;
+      const centreZ = -d * 0.31 + (d * 0.62 * (column + 0.5)) / columns;
+      const z0 = centreZ - sideWidth / 2;
+      const z1 = centreZ + sideWidth / 2;
+      pane.quad([sideX, y0, z1], [sideX, y0, z0], [sideX, y1, z0], [sideX, y1, z1], paneColor);
+      pane.quad([leftX, y0, z0], [leftX, y0, z1], [leftX, y1, z1], [leftX, y1, z0], paneColor);
+      if (style === "classic") solid.box(centreX, y1, d / 2 + 0.02, windowWidth * 1.14, 0.06, 0.035, trim);
+    }
+  }
+
+  if (wallMaterial === "brick") {
+    const columnsOfJoints = Math.max(1, Math.min(columns * 2, 16));
+    const rowsOfJoints = Math.max(1, Math.min(floors * 2, 20));
+    for (let column = 0; column < columnsOfJoints; column++) {
+      const x = -w * 0.46 + (w * 0.92 * (column + 0.5)) / columnsOfJoints;
+      for (let row = 0; row < rowsOfJoints; row++) {
+        const y = (bodyH * (row + 0.5)) / rowsOfJoints;
+        if ((row + column) % 2 === 0) solid.box(x, y, d / 2 + 0.016, w * 0.018, 0.025, 0.025, trim);
+      }
+    }
+  }
+
+  if (hasDoor) {
+    const doorWidth = w * (style === "industrial" ? 0.42 : 0.2);
+    const doorHeight = Math.min(bodyH * 0.58, h * (style === "industrial" ? 0.52 : 0.28));
+    solid.box(0, 0, d / 2 + 0.045, doorWidth, doorHeight, 0.08, trim);
+    solid.box(0, 0.06, d / 2 + 0.09, doorWidth * 0.78, Math.max(0.1, doorHeight - 0.06), 0.03, body);
+    if (style === "futuristic") {
+      glow.quad([-doorWidth * 0.39, 0.1, d / 2 + 0.11], [doorWidth * 0.39, 0.1, d / 2 + 0.11], [doorWidth * 0.39, doorHeight, d / 2 + 0.11], [-doorWidth * 0.39, doorHeight, d / 2 + 0.11], glowC);
+    }
+  }
+
+  if (roof === "gable") {
+    solid.gable(0, bodyH, 0, w, d, roofH, trim);
+  } else if (roof === "hip") {
+    const x0 = -w / 2;
+    const x1 = w / 2;
+    const z0 = -d / 2;
+    const z1 = d / 2;
+    const ridge: Vec3 = [0, bodyH + roofH, 0];
+    const corners: Vec3[] = [[x0, bodyH, z0], [x1, bodyH, z0], [x1, bodyH, z1], [x0, bodyH, z1]];
+    for (let index = 0; index < corners.length; index++) solid.tri(corners[index], corners[(index + 1) % 4], ridge, trim);
+  } else if (roof === "shed") {
+    solid.quad([-w / 2, bodyH, -d / 2], [w / 2, bodyH, -d / 2], [w / 2, bodyH + roofH, d / 2], [-w / 2, bodyH + roofH, d / 2], trim);
+  } else {
+    solid.box(0, bodyH, 0, w, Math.max(0.08, h * 0.035), d, trim);
+  }
+
+  if (style === "futuristic") {
+    const finWidth = Math.max(0.06, Math.min(w * 0.025, 0.35));
+    for (const x of [-w * 0.46, w * 0.46]) glow.box(x, 0, d / 2 + 0.018, finWidth, bodyH, 0.035, glowC);
+  }
 }
