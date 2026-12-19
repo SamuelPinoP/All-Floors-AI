@@ -12,6 +12,7 @@ import { pavingTexture, terrainDetailTexture } from "./textures";
 import { hasSeaSurface } from "./water";
 import { findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
+import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
 
 export interface ViewportStats {
   fps: number;
@@ -120,6 +121,7 @@ export class SceneView {
   private walkYaw = 0;
   private walkPitch = 0.22;
   private walkPhase = 0;
+  private jumpMotion = GROUNDED;
   private walkObstacles: THREE.Box3[] = [];
   private walkGroundRay = new THREE.Raycaster();
   private walkDown = new THREE.Vector3(0, -1, 0);
@@ -473,6 +475,7 @@ export class SceneView {
     this.walkObstacles = this.preview.objects.map((object) => this.objectBox(object));
     this.walkPitch = 0.22;
     this.walkPhase = 0;
+    this.jumpMotion = GROUNDED;
     this.walker = this.makeWalker();
     this.scene.add(this.walker);
     this.camera.near = 0.1;
@@ -499,6 +502,7 @@ export class SceneView {
     canvas.removeEventListener("pointerup", this.onPlayPointerUp);
     canvas.removeEventListener("pointercancel", this.onPlayPointerUp);
     this.playKeys.clear();
+    this.jumpMotion = GROUNDED;
     this.dragPointer = null;
     this.scene.remove(this.walker);
     this.walker.traverse((part) => {
@@ -560,6 +564,11 @@ export class SceneView {
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
+    if (event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat) this.jumpMotion = beginJump(this.jumpMotion);
+      return;
+    }
     const key = event.key.toLowerCase();
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(key)) {
       event.preventDefault();
@@ -610,7 +619,8 @@ export class SceneView {
       this.walker.rotation.y = direction;
     }
     const { x, z } = this.walkPosition;
-    const y = this.walkSurface(x, z);
+    this.jumpMotion = advanceJump(this.jumpMotion, delta);
+    const y = this.walkSurface(x, z) + this.jumpMotion.height;
     this.walker.position.set(x, y + 0.02, z);
     this.limbs.forEach((limb, index) => {
       const sign = index === 0 || index === 3 ? 1 : -1;

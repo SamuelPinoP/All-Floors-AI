@@ -64,6 +64,13 @@ original tower icon can be rebuilt with
 `powershell -ExecutionPolicy Bypass -File packaging\windows\installer\Draw-TowerIcon.ps1`.
 Choose a fresh output directory with `--output` when rebuilding.
 
+To attach the successful Windows build for an existing version tag and
+GitHub release, run `python scripts/publish_windows_release.py v0.5.0-preview.6`
+from the repository folder. The command waits for the matching tag build
+and uploads its setup executable. It does not replace an existing asset.
+Automatic attachment in CI remains tracked in
+[#78](https://github.com/SamuelPinoP/All-Floors-AI/issues/78).
+
 ## Run
 
 ```powershell

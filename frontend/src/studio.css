@@ -480,6 +480,22 @@
 .play-guide strong i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #aab7ff; margin-right: 5px; }
 .play-guide span { color: #c0cce0; font-size: 12px; }
 .play-guide kbd { font: inherit; color: #fff; }
+.play-exit {
+  position: absolute;
+  z-index: 6;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #657793;
+  border-radius: 12px;
+  background: #182437e8;
+  color: #eef3ff;
+  cursor: pointer;
+}
+.play-exit:hover { background: #334668; border-color: #aab7ff; }
 .is-playing .viewport-canvas { cursor: grab; touch-action: none; }
 .guided-studio.playing-world .composer-dock,
 .guided-studio.playing-world .guided-shelf,
