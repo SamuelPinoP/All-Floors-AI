@@ -29,7 +29,7 @@ The desktop launcher opens the studio in its own All Floors AI window.
 Closing that window stops the local service it started. The desktop window
 requires Microsoft Edge WebView2 Runtime, normally present on Windows 11.
 If it is missing, install the [Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) from Microsoft.
-WebView2 diagnostic data and third-party terms are described in
+The first launch displays the WebView2 notice. It remains available in
 `licenses/webview2` and under **Help → Third-party notices**.
 
 The installer keeps an existing All Floors AI installation and its projects.
