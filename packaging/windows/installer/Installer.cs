@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 
 internal static class Installer
 {
-    private static void Install(string destination, string desktop, bool launch)
+    internal static void Prepare(string destination)
     {
         string parent = Path.GetDirectoryName(destination);
         if (String.IsNullOrEmpty(parent)) throw new ArgumentException("Choose an installation folder.");
@@ -42,6 +42,11 @@ internal static class Installer
             Directory.Move(Path.Combine(staging, "All-Floors-AI"), destination);
             Directory.Delete(staging);
         }
+    }
+
+    internal static void CreateDesktopShortcut(string destination, string desktop)
+    {
+        string launcher = Path.Combine(destination, "All Floors AI.exe");
         Directory.CreateDirectory(desktop);
         string shortcutPath = Path.Combine(desktop, "All Floors AI.lnk");
         object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
@@ -63,7 +68,12 @@ internal static class Installer
             if (shortcut != null) Marshal.FinalReleaseComObject(shortcut);
             if (shell != null) Marshal.FinalReleaseComObject(shell);
         }
-        if (launch) Process.Start(new ProcessStartInfo(launcher) { UseShellExecute = true, WorkingDirectory = destination });
+    }
+
+    internal static void Launch(string destination)
+    {
+        string launcher = Path.Combine(destination, "All Floors AI.exe");
+        using (Process process = Process.Start(new ProcessStartInfo(launcher) { UseShellExecute = true, WorkingDirectory = destination })) { }
     }
 
     [STAThread]
@@ -73,9 +83,18 @@ internal static class Installer
             "Programs", "All Floors AI");
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         bool launch = true;
-        Form progress = null;
         try
         {
+            if (args.Length == 0 || (args.Length == 1 && args[0] == "--check-wizard"))
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (SetupWizard wizard = new SetupWizard(destination, desktop, args.Length != 0))
+                {
+                    Application.Run(wizard);
+                    return args.Length == 0 || wizard.CheckPassed ? 0 : 1;
+                }
+            }
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--install-dir" && i + 1 < args.Length) destination = Path.GetFullPath(args[++i]);
@@ -83,23 +102,9 @@ internal static class Installer
                 else if (args[i] == "--no-launch") launch = false;
                 else throw new ArgumentException("Unknown installer option.");
             }
-            if (args.Length == 0)
-            {
-                Application.EnableVisualStyles();
-                progress = new Form();
-                progress.Text = "All Floors AI";
-                progress.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
-                progress.Width = 360;
-                progress.Height = 110;
-                progress.StartPosition = FormStartPosition.CenterScreen;
-                progress.FormBorderStyle = FormBorderStyle.FixedDialog;
-                progress.ControlBox = false;
-                progress.Controls.Add(new Label { Text = "Installing All Floors AI...", Dock = DockStyle.Fill,
-                    TextAlign = System.Drawing.ContentAlignment.MiddleCenter });
-                progress.Show();
-                Application.DoEvents();
-            }
-            Install(destination, desktop, launch);
+            Prepare(destination);
+            CreateDesktopShortcut(destination, desktop);
+            if (launch) Launch(destination);
             return 0;
         }
         catch (Exception error)
@@ -108,6 +113,5 @@ internal static class Installer
             else Console.Error.WriteLine(error.Message);
             return 1;
         }
-        finally { if (progress != null) progress.Dispose(); }
     }
 }
