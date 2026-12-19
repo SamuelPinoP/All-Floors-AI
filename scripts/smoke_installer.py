@@ -26,6 +26,12 @@ def run(installer: Path, screenshot: Path | None = None) -> None:
         shortcut = desktop / "All Floors AI.lnk"
         if not launcher.is_file() or not shortcut.is_file():
             raise RuntimeError("The installed launcher or desktop shortcut is missing.")
+        notice = (installed / "licenses" / "webview2" / "WebView2-notice.txt").read_text(encoding="utf-8")
+        for required in ("Microsoft Defender SmartScreen", "sends user information to Microsoft",
+                         "https://privacy.microsoft.com/privacystatement",
+                         "https://learn.microsoft.com/en-us/microsoft-edge/privacy-whitepaper#smartscreen"):
+            if required not in notice:
+                raise RuntimeError(f"The installed WebView2 notice is missing: {required}")
 
         env = dict(os.environ, TEST_SHORTCUT=str(shortcut), TEST_LAUNCHER=str(launcher))
         check = (
