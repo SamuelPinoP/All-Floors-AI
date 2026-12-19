@@ -260,7 +260,9 @@ def main() -> int:
                 # Software WebGL, so the test runs the same on a runner without a GPU.
                 browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
                 context = browser.new_context(viewport={"width": 1600, "height": 900})
-                context.tracing.start(screenshots=True, snapshots=True)
+                # Explicit screenshots are saved below. Capturing every WebGL frame
+                # makes trace finalization prohibitively slow on software renderers.
+                context.tracing.start(screenshots=False, snapshots=True)
                 page = context.new_page()
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
                 try:
