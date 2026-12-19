@@ -8,6 +8,7 @@ import type { Preview, Road, SceneObject } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { sameEnvironment } from "./environment";
 import { createSkyMaterial } from "./sky";
+import { createReflectionSky } from "./skyEnvironment";
 import { pavingTexture, terrainDetailTexture } from "./textures";
 import { hasSeaSurface } from "./water";
 import { findSpawn, groundHeight, moveWalker } from "./playWorld";
@@ -78,6 +79,7 @@ export class SceneView {
   private container: HTMLElement;
   private callbacks: Callbacks;
   private renderer: THREE.WebGLRenderer;
+  private environmentGenerator: THREE.PMREMGenerator | null = null;
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
   private output: OutputPass | null = null;
@@ -643,6 +645,7 @@ export class SceneView {
     this.composer?.dispose();
     this.bloom?.dispose();
     this.output?.dispose();
+    this.environmentGenerator?.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -675,6 +678,7 @@ export class SceneView {
   }
 
   private clearScene() {
+    this.scene.environment = null;
     for (const group of [this.terrainGroup, this.objectGroup, this.roadGroup, this.waterGroup, this.skyGroup, this.lightGroup]) {
       group.clear();
     }
@@ -720,6 +724,15 @@ export class SceneView {
       Math.max(700, size * (2.8 - fog * 1.2)),
     );
     this.renderer.toneMappingExposure = lighting.exposure * (night ? 1.16 : 1.05);
+    this.environmentGenerator ??= new THREE.PMREMGenerator(this.renderer);
+    const reflectionSky = createReflectionSky(lighting);
+    try {
+      const environment = this.track(this.environmentGenerator.fromEquirectangular(reflectionSky));
+      this.scene.environment = environment.texture;
+      this.scene.environmentIntensity = 0.32;
+    } finally {
+      reflectionSky.dispose();
+    }
 
     const ground = night ? color("#59657a") : color(lighting.fog_color).multiplyScalar(0.55);
     const hemisphere = new THREE.HemisphereLight(
@@ -1291,10 +1304,10 @@ export class SceneView {
 
     const materials: Record<string, THREE.MeshStandardMaterial> = {
       structure: this.material("structure", () =>
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.2 }),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.2 }),
       ) as THREE.MeshStandardMaterial,
       metal: this.material("metal", () =>
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.5 }),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.55 }),
       ) as THREE.MeshStandardMaterial,
       foliage: this.material("foliage", () =>
         new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide }),
