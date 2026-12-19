@@ -7,12 +7,17 @@ import os
 import shutil
 import subprocess
 import tempfile
+import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packaging" / "windows" / "installer"
 SETUP = "All-Floors-AI-Setup.exe"
 LAUNCHER = "All Floors AI.exe"
+WEBVIEW_VERSION = "1.0.4402.50"
+WEBVIEW_URL = ("https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/"
+               f"{WEBVIEW_VERSION}/microsoft.web.webview2.{WEBVIEW_VERSION}.nupkg")
 
 
 def compiler() -> Path:
@@ -27,18 +32,33 @@ def compiler() -> Path:
 
 
 def compile_exe(
-    csc: Path, source: str, output: Path, resources: tuple[str, ...] = (), extra_sources: tuple[str, ...] = ()
+    csc: Path, source: str, output: Path, resources: tuple[str, ...] = (), extra_sources: tuple[str, ...] = (),
+    references: tuple[Path, ...] = (),
 ) -> None:
     subprocess.run([
         str(csc), "/nologo", "/target:winexe", "/optimize+", f"/out:{output}",
         f"/win32icon:{SOURCE / 'tower.ico'}", "/reference:System.Windows.Forms.dll",
         "/reference:System.Drawing.dll", "/reference:System.IO.Compression.dll",
+        "/reference:System.Net.Http.dll",
         "/reference:System.IO.Compression.FileSystem.dll", "/reference:Microsoft.CSharp.dll",
+        *(f"/reference:{path}" for path in references),
         *resources, str(SOURCE / source), *(str(SOURCE / name) for name in extra_sources),
     ], check=True)
 
 
-def build(package: Path, output: Path) -> Path:
+def webview_sdk(staging: Path, supplied: Path | None) -> Path:
+    if supplied is not None:
+        return supplied
+    archive = staging / "webview2.nupkg"
+    with urllib.request.urlopen(WEBVIEW_URL, timeout=90) as response, archive.open("wb") as target:
+        shutil.copyfileobj(response, target)
+    directory = staging / "webview2"
+    with zipfile.ZipFile(archive) as source:
+        source.extractall(directory)
+    return directory
+
+
+def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
     csc = compiler()
     for required in ("start.bat", "start.ps1", "python/python.exe", "frontend/dist/index.html"):
         if not (package / required).is_file():
@@ -49,16 +69,27 @@ def build(package: Path, output: Path) -> Path:
         raise FileExistsError("The installer already exists. Choose a new output directory.")
     with tempfile.TemporaryDirectory(prefix="all-floors-installer-", dir=output) as temporary:
         staging = Path(temporary)
+        sdk = webview_sdk(staging, sdk)
+        managed = sdk / "lib" / "net462"
+        references = tuple(managed / name for name in (
+            "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
+        ))
         launcher = staging / LAUNCHER
-        compile_exe(csc, "Launcher.cs", launcher)
+        compile_exe(csc, "Launcher.cs", launcher, extra_sources=("StudioWindow.cs",), references=references)
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)
         shutil.copy2(launcher, payload / LAUNCHER)
+        for reference in references:
+            shutil.copy2(reference, payload / reference.name)
+        shutil.copy2(sdk / "runtimes" / "win-x64" / "native" / "WebView2Loader.dll", payload)
+        notices = payload / "licenses" / "webview2"
+        notices.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sdk / "LICENSE.txt", notices / "LICENSE.txt")
+        shutil.copy2(SOURCE / "WebView2-notice.txt", notices / "WebView2-notice.txt")
         archive = Path(shutil.make_archive(str(staging / "payload"), "zip", staging / "payload"))
         setup = staging / SETUP
         compile_exe(csc, "Installer.cs", setup, (
             f"/resource:{archive},AllFloorsPayload.zip",
-            f"/resource:{launcher},AllFloorsLauncher.exe",
         ), ("SetupWizard.cs",))
         shutil.move(str(setup), target)
     return target
@@ -68,8 +99,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="Extracted All-Floors-AI portable folder.")
     parser.add_argument("--output", type=Path, default=ROOT / ".runtime" / "installer")
+    parser.add_argument("--webview2-sdk", type=Path, help="Use an extracted copy of the pinned WebView2 SDK.")
     args = parser.parse_args()
-    print(f"Windows installer: {build(args.package.resolve(), args.output.resolve())}")
+    print(f"Windows installer: {build(args.package.resolve(), args.output.resolve(), args.webview2_sdk)}")
 
 
 if __name__ == "__main__":

@@ -74,11 +74,11 @@ internal sealed class SetupWizard : Form
         shortcut.TabIndex = 2;
         shortcut.Checked = true;
         Controls.Add(shortcut);
-        launch.Text = "Open the studio after setup (current version opens in your browser)";
+        launch.Text = "Open All Floors AI after setup";
         launch.Location = new Point(26, 294);
         launch.AutoSize = true;
         launch.TabIndex = 3;
-        launch.Checked = false;
+        launch.Checked = true;
         Controls.Add(launch);
         progress.Location = new Point(26, 328);
         progress.Size = new Size(566, 8);
