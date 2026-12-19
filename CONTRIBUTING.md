@@ -30,6 +30,12 @@ git config user.email "<id>+<login>@users.noreply.github.com"
 
 The local model runtime and weights (more than 6 GB from the official llama.cpp and Qwen repositories, kept in `.runtime/`, which git ignores) are optional. `setup.ps1` asks; it runs `scripts/setup-local-model.sh` with Git Bash.
 
+For download development, `python scripts/stage_local_model.py` stages the
+same files in `.runtime/model-staging`. Run it again after an interruption to
+resume. It leaves files in staging and does not install or activate the model.
+The first-run installer still needs the verification and installation steps
+tracked in [#77](https://github.com/SamuelPinoP/All-Floors-AI/issues/77).
+
 ## Build the portable Windows package
 
 On Windows x64, use 64-bit Python 3.14 and Node.js 20 or newer. From the repository folder after contributor setup, run
