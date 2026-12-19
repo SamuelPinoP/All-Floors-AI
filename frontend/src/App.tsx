@@ -13,7 +13,7 @@ import { PromptComposer } from "./components/PromptComposer";
 import type { PendingChat } from "./components/ChatPanel";
 import { Inspector, type InspectorTab } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
-import { Alert, X } from "./components/Icons";
+import { Alert, Folder, Layers, Sparkles, X } from "./components/Icons";
 
 // three.js and the viewport load in their own chunk, so the studio's first
 // download stays small and the page draws while the 3D engine arrives.
@@ -27,7 +27,8 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [selection, setSelection] = useState<string | null>(null);
-  const [tab, setTab] = useState<InspectorTab>("blueprint");
+  const [tab, setTab] = useState<InspectorTab>("chat");
+  const [mobilePanel, setMobilePanel] = useState<"objects" | "inspector" | null>(null);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -114,7 +115,8 @@ export default function App() {
       setProject(loaded);
       setSelection(null);
       setPrompt(loaded.prompt ?? "");
-      setTab("blueprint");
+      setTab("chat");
+      setMobilePanel(null);
       setLastMessage(`Opened ${loaded.name}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open the project.");
@@ -218,7 +220,8 @@ export default function App() {
       setProject(created);
       setSelection(null);
       setPrompt("");
-      setTab("blueprint");
+      setTab("chat");
+      setMobilePanel(null);
       setStages(initialStages());
       setLastMessage("New project created.");
       await refreshProjects();
@@ -292,7 +295,7 @@ export default function App() {
       );
       if (outcome.project) {
         await refreshProjects();
-        setTab("blueprint");
+        setTab("chat");
       } else if (!controller.signal.aborted && !outcome.failed) {
         throw new Error("The stream ended before a scene was produced.");
       }
@@ -350,6 +353,17 @@ export default function App() {
 
   async function handleChat(message: string) {
     if (busy) return;
+    if (!project?.preview) {
+      try {
+        const active = project ?? await api.createProject();
+        setProject(active);
+        setPrompt(message);
+        await runGeneration(active, message);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not create a project.");
+      }
+      return;
+    }
     setBusy(true);
     setError(null);
     setPendingChat({ message, progress: "Reading the scene…" });
@@ -432,6 +446,7 @@ export default function App() {
   function selectObjectFromTree(id: string) {
     setSelection(id);
     viewportRef.current?.focus(id);
+    if (mobilePanel === "objects") setMobilePanel(null);
   }
 
   const aiAvailable = Boolean(system?.capabilities.local_llm);
@@ -456,9 +471,19 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar system={system} project={project} newRelease={newRelease} onOpenModel={() => setTab("model")} />
+      <TopBar system={system} project={project} newRelease={newRelease} onOpenModel={() => {
+        setTab("model");
+        setMobilePanel("inspector");
+      }} />
 
-      <main className="workspace">
+      <nav className="mobile-nav" aria-label="Studio panels">
+        <button className={mobilePanel === "objects" ? "active" : ""} aria-expanded={mobilePanel === "objects"}
+          onClick={() => setMobilePanel(mobilePanel === "objects" ? null : "objects")}><Folder size={15} /> Objects</button>
+        <button className={mobilePanel === "inspector" ? "active" : ""} aria-expanded={mobilePanel === "inspector"}
+          onClick={() => setMobilePanel(mobilePanel === "inspector" ? null : "inspector")}><Sparkles size={15} /> Studio</button>
+        <span><Layers size={14} /> World view</span>
+      </nav>
+      <main className={`workspace ${mobilePanel ? `show-${mobilePanel}` : ""}`}>
         <ProjectRail
           projects={projects}
           currentId={project?.id ?? null}

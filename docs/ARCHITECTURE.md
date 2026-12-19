@@ -252,6 +252,9 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `PerfPanel.tsx`: FPS, triangles, draw calls, build time, VRAM.
 - `PromptComposer.tsx`: prompt input and presets.
 - `styles.css`: studio layout and components.
+- `studio.css`: studio workspace layout, responsive panels and visual theme. The object browser filters the current scene by name and category.
+
+The viewport adds a procedural sky, water reflections, shoreline foam, ground detail and building-site paving for presentation. Neon scenes also use bloom. These effects are preview rendering. Building façades and roof details are part of the shared browser and OBJ geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
 
 The viewport clears when a project has no preview, so an empty project never shows the previous scene. Hidden tabs report `—` FPS instead of a misleading paused-frame value. The viewport badge reads **TERRAIN v2 · ASSETS v1**.
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Project, SceneObject } from "../types";
-import { Sparkles, X } from "./Icons";
+import { ArrowRight, Sparkles, X } from "./Icons";
 import { EditHistoryControls } from "./EditHistory";
 
 export interface PendingChat {
@@ -18,6 +18,17 @@ interface Props {
   onClearSelection: () => void;
   onRestore: (cursor: number) => void;
 }
+
+const EDIT_SUGGESTIONS = [
+  "Add a modern building 10 feet tall with white walls.",
+  "Add three streetlights.",
+  "Set lighting to dusk.",
+];
+const WORLD_SUGGESTIONS = [
+  "Create a coastal town with a harbor, modern buildings and palm trees at sunset.",
+  "Generate a mountain island with a lake and dense pine forests.",
+  "Create a cyberpunk city at night with futuristic buildings and neon signs.",
+];
 
 export function ChatPanel({ project, selected, pending, busy, onSend, onSelect, onClearSelection, onRestore }: Props) {
   const [draft, setDraft] = useState("");
@@ -38,10 +49,24 @@ export function ChatPanel({ project, selected, pending, busy, onSend, onSelect, 
 
   return (
     <div className="panel-body chat-panel">
-      <div className="eyebrow">Scene conversation</div>
-      <h3>Talk to the scene</h3>
+      <div className="chat-heading">
+        <span className="chat-mark"><Sparkles size={19} /></span>
+        <div><div className="eyebrow">Scene assistant</div><h3>World chat</h3></div>
+      </div>
       <EditHistoryControls history={project?.edit_history} busy={busy} onRestore={onRestore} />
-      <p className="chat-intro">Describe a world, then ask for changes. Select an object to refer to it in your message.</p>
+      <p className="chat-intro">{project?.preview
+        ? "Ask for changes to this world. Select an object to give the assistant context."
+        : "Describe a world to create your first scene."}</p>
+      {!turns.length && !pending && (
+        <div className="chat-suggestions">
+          <div className="eyebrow">Try a prompt</div>
+          {(project?.preview ? EDIT_SUGGESTIONS : WORLD_SUGGESTIONS).map((suggestion) => (
+            <button key={suggestion} onClick={() => setDraft(suggestion)} disabled={busy}>
+              <span>{suggestion}</span><ArrowRight size={14} />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="chat-turns" aria-live="polite">
         {turns.map((turn) => (
           <div className="chat-turn" key={turn.id}>
@@ -80,7 +105,7 @@ export function ChatPanel({ project, selected, pending, busy, onSend, onSelect, 
       <textarea
         className="chat-input"
         aria-label="Scene edit message"
-        placeholder={project?.preview ? "Add a modern building 10 feet tall with white walls…" : "Describe the world you want to create…"}
+        placeholder={selected ? `Ask about ${selected.label}…` : project?.preview ? "Describe a change to this world…" : "Describe the world you want to create…"}
         value={draft}
         maxLength={1200}
         rows={3}

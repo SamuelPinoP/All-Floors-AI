@@ -2,6 +2,20 @@ from app.orchestrator.heuristic import heuristic_blueprint
 from app.schemas import EnvironmentBlueprint
 
 
+def test_urban_default_uses_buildable_terrain_without_overriding_requested_landscape() -> None:
+    city = heuristic_blueprint("Create a cyberpunk city at night with a river and 12 towers.")
+    assert city["terrain"]["preset"] == "flat"
+    assert city["terrain"]["relief_m"] <= 8
+    hills = heuristic_blueprint("Create a modern city in a mountain valley.")
+    assert hills["terrain"]["preset"] == "valley"
+
+
+def test_cabins_do_not_create_a_grid_across_a_natural_landscape() -> None:
+    plan = heuristic_blueprint("Generate an alpine mountain valley at sunrise with a lake and 6 timber cabins.")
+    assert plan["roads"]["network"] == "none"
+    assert plan["buildings"]["style"] == "residential"
+
+
 def test_cyberpunk_counts_and_lighting():
     prompt = (
         "Create an 800m x 800m cyberpunk city at night with 12 buildings, a river, "

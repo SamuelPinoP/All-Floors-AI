@@ -132,7 +132,9 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
             buildings = max(buildings, 10)
         buildings = max(buildings, single)
     # Cabins, cottages and houses are small homes, not 60 m towers.
-    homely = buildings > 0 and homes * 2 >= buildings and theme not in ("cyberpunk", "industrial")
+    homely = buildings > 0 and (homes * 2 >= buildings or ("village" in text and not numbered)) and theme not in (
+        "cyberpunk", "industrial"
+    )
 
     roads_explicit = signals.count_near(prompt, ["roads", "streets", "avenues"])
     no_roads = bool(re.search(r"\bno\b[^.]{0,50}\broads\b", text)) or "without roads" in text
@@ -142,6 +144,8 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         network = "radial"
     elif "organic" in text or "winding" in text:
         network = "organic"
+    elif homely and not roads_explicit and not any(word in text for word in ("road", "street", "avenue")):
+        network = "none"
     elif buildings > 0 or roads_explicit or "road" in text:
         network = "grid"
     else:
@@ -151,6 +155,8 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         main_roads = 0
 
     relief = RELIEF_BY_PRESET.get(preset, 90)
+    if preset == "flat" and theme in ("cyberpunk", "modern", "industrial"):
+        relief = 6
     if any(word in text for word in ["steep", "tall", "high", "dramatic"]):
         relief = round(relief * 1.2)
 
@@ -250,8 +256,8 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
                 "residential" if homely
                 else "cyberpunk" if theme == "cyberpunk" else "industrial" if theme == "industrial" else "futuristic"
             ),
-            "min_height_m": 5 if homely else 20 if theme == "cyberpunk" else 10,
-            "max_height_m": 12 if homely else 130 if theme == "cyberpunk" else 60,
+            "min_height_m": 5 if homely else 20 if theme == "cyberpunk" else 8 if theme == "coastal" else 10,
+            "max_height_m": 12 if homely else 130 if theme == "cyberpunk" else 26 if theme == "coastal" else 60,
             "footprint_m": 10 if homely else 20 if theme == "cyberpunk" else 16,
             "district": "waterfront" if sea and buildings else "core",
         },

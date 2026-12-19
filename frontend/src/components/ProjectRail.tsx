@@ -3,6 +3,7 @@ import type { ProjectSummary, SceneObject } from "../types";
 import type { PromptPreset } from "../lib/presets";
 import { ChevronDown, ChevronRight, Folder, Plus, Server, Trash } from "./Icons";
 import { number, timeAgo } from "../lib/format";
+import { filterSceneObjects } from "../lib/sceneObjects";
 
 interface Props {
   projects: ProjectSummary[];
@@ -35,17 +36,23 @@ export function ProjectRail({
   onUsePrompt,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const filtered = useMemo(() => filterSceneObjects(objects, query).filter(
+    (object) => categoryFilter === "All" || object.category === categoryFilter,
+  ), [objects, query, categoryFilter]);
+  const categories = useMemo(() => [...new Set(objects.map((object) => object.category))].sort(), [objects]);
   const groups = useMemo(() => {
     const map = new Map<string, SceneObject[]>();
-    for (const object of objects) {
+    for (const object of filtered) {
       const list = map.get(object.category) ?? [];
       list.push(object);
       map.set(object.category, list);
     }
     return [...map.entries()].sort(
-      (a, b) => CATEGORY_ORDER.indexOf(a[0]) - CATEGORY_ORDER.indexOf(b[0]),
+      (a, b) => (CATEGORY_ORDER.indexOf(a[0]) + 1 || 99) - (CATEGORY_ORDER.indexOf(b[0]) + 1 || 99),
     );
-  }, [objects]);
+  }, [filtered]);
 
   const toggle = (category: string) =>
     setCollapsed((current) => {
@@ -107,17 +114,26 @@ export function ProjectRail({
 
       <div className="rail-section rail-hierarchy">
         <div className="rail-head">
-          <span className="eyebrow">Scene hierarchy</span>
+          <span className="eyebrow">Scene objects</span>
           <span className="rail-count">{objects.length}</span>
+        </div>
+        <div className="object-filters">
+          <input aria-label="Search scene objects" placeholder="Search objects…" value={query}
+            onChange={(event) => setQuery(event.target.value)} />
+          <select aria-label="Filter object category" value={categoryFilter}
+            onChange={(event) => setCategoryFilter(event.target.value)}>
+            <option value="All">All categories</option>
+            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
         </div>
         <div className="hierarchy">
           {!groups.length && (
             <div className="rail-empty">
-              Generate an environment to see its object tree. Every object keeps its own identity.
+              {objects.length ? "No objects match your filters." : "Generate a world to browse its objects here."}
             </div>
           )}
           {groups.map(([category, items]) => {
-            const isCollapsed = collapsed[category] ?? !OPEN_BY_DEFAULT.has(category);
+            const isCollapsed = query || categoryFilter !== "All" ? false : collapsed[category] ?? !OPEN_BY_DEFAULT.has(category);
             return (
               <div className="hierarchy-group" key={category}>
                 <button className="hierarchy-head" onClick={() => toggle(category)}>

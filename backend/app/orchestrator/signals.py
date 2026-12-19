@@ -105,6 +105,8 @@ def infer_preset(prompt: str, theme: str = "") -> str:
             return preset
     if theme == "coastal":
         return "coastal"
+    if theme in ("cyberpunk", "modern", "industrial"):
+        return "flat"
     if theme in ("natural",):
         return "hills"
     return "hills"

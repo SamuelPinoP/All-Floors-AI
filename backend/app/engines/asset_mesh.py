@@ -257,79 +257,44 @@ def _build_tower_setback(
 ) -> None:
     body, trim, glow_c = c["body"], c["trim"], c["glow"]
     tiers = max(2, min(3, int(_num(params, "tiers", 3))))
-    floors = max(2, _num(params, "floors", 12))
+    floors = max(2, min(40, int(_num(params, "floors", 12))))
     total = h * 0.9
     fractions = [0.52, 0.3, 0.18] if tiers == 3 else [0.64, 0.36]
     base = 0.0
     for tier in range(tiers):
-        fraction = fractions[tier]
-        tier_h = total * fraction
-        tw = w * (1 - tier * 0.12)
-        td = d * (1 - tier * 0.12)
+        tier_h = total * fractions[tier]
+        tw, td = w * (1 - tier * 0.12), d * (1 - tier * 0.12)
         _box(solid, 0, base, 0, tw, tier_h, td, shade_color(body, 0.9) if tier % 2 else body, "body")
-        floors_in_tier = max(1, int(math.floor(floors * fraction + 0.5)))
-        step = tier_h / max(1, floors_in_tier)
-        for floor in range(1, floors_in_tier):
-            y = base + floor * step
-            band = max(0.22, min(step * 0.34, 1.1))
-            window_colour = trim if floor % 3 == 0 else glow_c
-            glow.quad(
-                (-tw * 0.43, y, td / 2 + 0.03),
-                (tw * 0.43, y, td / 2 + 0.03),
-                (tw * 0.43, y + band, td / 2 + 0.03),
-                (-tw * 0.43, y + band, td / 2 + 0.03),
-                window_colour,
-                "glow",
-            )
-            glow.quad(
-                (tw * 0.43, y, -td / 2 - 0.03),
-                (-tw * 0.43, y, -td / 2 - 0.03),
-                (-tw * 0.43, y + band, -td / 2 - 0.03),
-                (tw * 0.43, y + band, -td / 2 - 0.03),
-                window_colour,
-                "glow",
-            )
-            glow.quad(
-                (tw / 2 + 0.03, y, -td * 0.41),
-                (tw / 2 + 0.03, y, td * 0.41),
-                (tw / 2 + 0.03, y + band, td * 0.41),
-                (tw / 2 + 0.03, y + band, -td * 0.41),
-                window_colour,
-                "glow",
-            )
-            glow.quad(
-                (-tw / 2 - 0.03, y, td * 0.41),
-                (-tw / 2 - 0.03, y, -td * 0.41),
-                (-tw / 2 - 0.03, y + band, -td * 0.41),
-                (-tw / 2 - 0.03, y + band, td * 0.41),
-                window_colour,
-                "glow",
-            )
-        for offset in (-0.3, 0, 0.3):
-            _box(solid, offset * tw, base, td / 2 + 0.06, 0.12, tier_h, 0.1, trim, "trim")
-            _box(solid, offset * tw, base, -td / 2 - 0.06, 0.12, tier_h, 0.1, trim, "trim")
-            _box(solid, tw / 2 + 0.06, base, offset * td, 0.1, tier_h, 0.12, trim, "trim")
-            _box(solid, -tw / 2 - 0.06, base, offset * td, 0.1, tier_h, 0.12, trim, "trim")
-        glow.quad(
-            (-tw * 0.4, 0.45, td / 2 + 0.04),
-            (tw * 0.4, 0.45, td / 2 + 0.04),
-            (tw * 0.4, 1.5, td / 2 + 0.04),
-            (-tw * 0.4, 1.5, td / 2 + 0.04),
-            glow_c,
-            "glow",
-        )
-        glow.quad(
-            (tw * 0.4, 0.45, -td / 2 - 0.04),
-            (-tw * 0.4, 0.45, -td / 2 - 0.04),
-            (-tw * 0.4, 1.5, -td / 2 - 0.04),
-            (tw * 0.4, 1.5, -td / 2 - 0.04),
-            glow_c,
-            "glow",
-        )
+        _box(solid, 0, base, 0, tw * 1.015, min(0.35, tier_h * 0.05), td * 1.015, trim, "trim")
+        levels = max(1, int(math.floor(floors * fractions[tier] + 0.5)))
+        bays = max(3, min(8, int(tw / 4 + 0.5)))
+        sides = max(3, min(8, int(td / 4 + 0.5)))
+        step = tier_h / levels
+        glass, lit_glass = shade_color(c["glass"], 1.65), shade_color(glow_c, 0.78)
+        for floor in range(levels):
+            y0, y1 = base + step * (floor + 0.18), base + step * (floor + 0.86)
+            for bay in range(bays):
+                x0, x1 = -tw / 2 + tw * (bay + 0.10) / bays, -tw / 2 + tw * (bay + 0.90) / bays
+                lit = (floor * 7 + bay * 3 + tier * 5) % 13 < 4
+                pane, role = (glow, "glow") if lit else (solid, "glass")
+                tint = lit_glass if lit else glass
+                pane.quad((x0,y0,td/2+0.035), (x1,y0,td/2+0.035), (x1,y1,td/2+0.035), (x0,y1,td/2+0.035), tint, role)
+                pane.quad((x1,y0,-td/2-0.035), (x0,y0,-td/2-0.035),
+                          (x0,y1,-td/2-0.035), (x1,y1,-td/2-0.035), tint, role)
+            for bay in range(sides):
+                z0, z1 = -td / 2 + td * (bay + 0.10) / sides, -td / 2 + td * (bay + 0.90) / sides
+                lit = (floor * 5 + bay * 7 + tier * 3) % 13 < 4
+                pane, role = (glow, "glow") if lit else (solid, "glass")
+                tint = lit_glass if lit else glass
+                pane.quad((tw/2+0.035,y0,z1), (tw/2+0.035,y0,z0), (tw/2+0.035,y1,z0), (tw/2+0.035,y1,z1), tint, role)
+                pane.quad((-tw/2-0.035,y0,z0), (-tw/2-0.035,y0,z1),
+                          (-tw/2-0.035,y1,z1), (-tw/2-0.035,y1,z0), tint, role)
         for sx in (-1, 1):
             for sz in (-1, 1):
-                _box(solid, sx * (tw / 2 - 0.18), base, sz * (td / 2 - 0.18), 0.3, tier_h, 0.3, trim, "trim")
-        _box(solid, 0, base, 0, tw * 1.01, 0.18, td * 1.01, trim, "trim")
+                _box(solid, sx * tw / 2, base, sz * td / 2, 0.22, tier_h, 0.22, trim, "trim")
+                _box(glow, sx * (tw / 2 + 0.04), base + tier_h * 0.08, sz * (td / 2 + 0.04),
+                     0.09, tier_h * 0.82, 0.09, shade_color(glow_c, 0.7), "glow")
+        _box(glow, 0, base + tier_h - 0.15, 0, tw * 1.008, 0.10, td * 1.008, shade_color(glow_c, 0.65), "glow")
         base += tier_h
     crown = _text(params, "crown", "spire")
     if crown == "spire":
@@ -356,140 +321,53 @@ def _build_tower_setback(
 
 
 def _build_tower_glass(
-    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str],
+    w: float, h: float, d: float,
 ) -> None:
-    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
-    floors = max(3, _num(params, "floors", 12))
-    podium_h = min(4.5, h * 0.12)
-    body_w, body_d = w * 0.86, d * 0.86
-    tower_h = h - podium_h - h * 0.05
-    top = podium_h + tower_h
-    _box(solid, 0, 0, 0, w * 1.14, podium_h, d * 1.14, body, "body")
-    _box(solid, 0, podium_h, 0, body_w, tower_h, body_d, body, "body")
-    columns = (-0.3, 0.0, 0.3)
-    strip_w, strip_d = body_w * 0.08, body_d * 0.08
-    bottom, top_edge = podium_h + 1.4, top - 1.2
-    for index, column in enumerate(columns):
-        colour = trim if index == 1 else glass
-        x, z = column * body_w, column * body_d
-        glow.quad(
-            (x - strip_w / 2, bottom, body_d / 2 + 0.03),
-            (x + strip_w / 2, bottom, body_d / 2 + 0.03),
-            (x + strip_w / 2, top_edge, body_d / 2 + 0.03),
-            (x - strip_w / 2, top_edge, body_d / 2 + 0.03),
-            colour,
-            "glow",
-        )
-        glow.quad(
-            (x + strip_w / 2, bottom, -body_d / 2 - 0.03),
-            (x - strip_w / 2, bottom, -body_d / 2 - 0.03),
-            (x - strip_w / 2, top_edge, -body_d / 2 - 0.03),
-            (x + strip_w / 2, top_edge, -body_d / 2 - 0.03),
-            colour,
-            "glow",
-        )
-        glow.quad(
-            (body_w / 2 + 0.03, bottom, z + strip_d / 2),
-            (body_w / 2 + 0.03, bottom, z - strip_d / 2),
-            (body_w / 2 + 0.03, top_edge, z - strip_d / 2),
-            (body_w / 2 + 0.03, top_edge, z + strip_d / 2),
-            colour,
-            "glow",
-        )
-        glow.quad(
-            (-body_w / 2 - 0.03, bottom, z - strip_d / 2),
-            (-body_w / 2 - 0.03, bottom, z + strip_d / 2),
-            (-body_w / 2 - 0.03, top_edge, z + strip_d / 2),
-            (-body_w / 2 - 0.03, top_edge, z - strip_d / 2),
-            colour,
-            "glow",
-        )
-    floor = 3
-    while floor < floors:
-        y = podium_h + tower_h * floor / floors
-        _box(solid, 0, y, 0, body_w * 1.02, 0.14, body_d * 1.02, trim, "trim")
-        floor += 3
-    floor = 6
-    while floor < floors:
-        y = podium_h + tower_h * floor / floors
-        band = min(0.8, tower_h / floors * 0.5)
-        glow.quad(
-            (-body_w * 0.4, y, body_d / 2 + 0.04),
-            (body_w * 0.4, y, body_d / 2 + 0.04),
-            (body_w * 0.4, y + band, body_d / 2 + 0.04),
-            (-body_w * 0.4, y + band, body_d / 2 + 0.04),
-            glow_c,
-            "glow",
-        )
-        glow.quad(
-            (body_w * 0.4, y, -body_d / 2 - 0.04),
-            (-body_w * 0.4, y, -body_d / 2 - 0.04),
-            (-body_w * 0.4, y + band, -body_d / 2 - 0.04),
-            (body_w * 0.4, y + band, -body_d / 2 - 0.04),
-            glow_c,
-            "glow",
-        )
-        glow.quad(
-            (body_w / 2 + 0.04, y, -body_d * 0.4),
-            (body_w / 2 + 0.04, y, body_d * 0.4),
-            (body_w / 2 + 0.04, y + band, body_d * 0.4),
-            (body_w / 2 + 0.04, y + band, -body_d * 0.4),
-            glow_c,
-            "glow",
-        )
-        glow.quad(
-            (-body_w / 2 - 0.04, y, body_d * 0.4),
-            (-body_w / 2 - 0.04, y, -body_d * 0.4),
-            (-body_w / 2 - 0.04, y + band, -body_d * 0.4),
-            (-body_w / 2 - 0.04, y + band, body_d * 0.4),
-            glow_c,
-            "glow",
-        )
-        floor += 6
+    floors = max(3, min(32, int(_num(params, "floors", 12))))
+    podium = min(4.5, h * 0.14)
+    tw, td = w * 0.82, d * 0.82
+    top = h * 0.91
+    _box(solid, 0, 0, 0, w * 1.04, podium, d * 1.04, c["body"], "body")
+    _box(solid, 0, podium, 0, tw, top - podium, td, shade_color(c["body"], 0.85), "body")
+    _box(solid, 0, podium - 0.22, 0, w * 1.07, 0.22, d * 1.07, c["trim"], "trim")
+    _box(solid, 0, 0, 0, w * 1.09, min(0.4, h * 0.025), d * 1.09, c["trim"], "trim")
+    step = (top - podium) / floors
+    bays = max(3, min(8, int(tw / 4 + 0.5)))
+    side_bays = max(3, min(8, int(td / 4 + 0.5)))
+    for floor in range(floors):
+        y0 = podium + floor * step + step * 0.16
+        y1 = podium + (floor + 1) * step - step * 0.10
+        for bay in range(bays):
+            x0 = -tw / 2 + tw * (bay + 0.07) / bays
+            x1 = -tw / 2 + tw * (bay + 0.93) / bays
+            lit = (floor * 7 + bay * 3) % 11 < 3
+            pane, role = (glow, "glow") if lit else (solid, "glass")
+            tint = c["glow"] if lit else shade_color(c["glass"], 1.08 if (floor + bay) % 3 == 0 else 0.92)
+            pane.quad((x0,y0,td/2+0.035), (x1,y0,td/2+0.035), (x1,y1,td/2+0.035), (x0,y1,td/2+0.035), tint, role)
+            pane.quad((x1,y0,-td/2-0.035), (x0,y0,-td/2-0.035), (x0,y1,-td/2-0.035), (x1,y1,-td/2-0.035), tint, role)
+        for bay in range(side_bays):
+            z0 = -td / 2 + td * (bay + 0.07) / side_bays
+            z1 = -td / 2 + td * (bay + 0.93) / side_bays
+            lit = (floor * 5 + bay * 7) % 13 < 3
+            pane, role = (glow, "glow") if lit else (solid, "glass")
+            tint = c["glow"] if lit else c["glass"]
+            pane.quad((tw/2+0.035,y0,z1), (tw/2+0.035,y0,z0), (tw/2+0.035,y1,z0), (tw/2+0.035,y1,z1), tint, role)
+            pane.quad((-tw/2-0.035,y0,z0), (-tw/2-0.035,y0,z1), (-tw/2-0.035,y1,z1), (-tw/2-0.035,y1,z0), tint, role)
     for sx in (-1, 1):
         for sz in (-1, 1):
-            _box(solid, sx * (body_w / 2 - 0.12), podium_h, sz * (body_d / 2 - 0.12), 0.26, tower_h, 0.26, trim, "trim")
-    crown_h = tower_h * 0.14
-    _box(solid, 0, top - crown_h, 0, body_w * 0.72, crown_h, body_d * 0.72, shade_color(body, 0.92), "body")
-    for sx in (-1, 1):
-        _box(glow, sx * body_w * 0.36, top - 0.35, 0, 0.16, 0.16, body_d * 0.72, glow_c, "glow")
-        _box(glow, 0, top - 0.35, sx * body_d * 0.36, body_w * 0.72, 0.16, 0.16, glow_c, "glow")
-    _box(solid, 0, h - h * 0.025, 0, body_w * 0.74, h * 0.025, body_d * 0.74, trim, "trim")
-    crown = _text(params, "crown", "ring")
-    if crown == "spire":
-        _cylinder(solid, 0, h, 0, 0.16, 0.05, h * 0.12, trim, 5, "trim")
-        _sphere(glow, 0, h + h * 0.12, 0, 0.24, 0.24, 0.24, glow_c, 6, 3, "glow")
-    else:
-        _cylinder(solid, 0, h, 0, 0.08, 0.03, h * 0.08, trim, 4, "trim")
-        _sphere(glow, 0, h + h * 0.08, 0, 0.18, 0.18, 0.18, glow_c, 5, 3, "glow")
+            _box(solid, sx * tw / 2, podium, sz * td / 2, 0.22, top - podium, 0.22, c["trim"], "trim")
+            _box(glow, sx * (tw / 2 + 0.04), podium + (top - podium) * 0.08, sz * (td / 2 + 0.04),
+                 0.09, (top - podium) * 0.84, 0.09, shade_color(c["glow"], 0.7), "glow")
+    _box(solid, 0, top, 0, tw * 1.04, h * 0.018, td * 1.04, c["trim"], "trim")
+    _box(solid, 0, top + h * 0.018, 0, tw * 0.66, h * 0.055, td * 0.66, shade_color(c["body"], 0.9), "body")
+    _box(solid, 0, h * 0.983, 0, tw * 0.68, h * 0.017, td * 0.68, c["trim"], "trim")
+    _box(solid, 0, podium * 0.78, d * 0.52 + 0.9, w * 0.48, 0.18, 2.2, c["trim"], "trim")
     glow.quad(
-        (-body_w * 0.4, 0.45, body_d / 2 + 0.04),
-        (body_w * 0.4, 0.45, body_d / 2 + 0.04),
-        (body_w * 0.4, 1.6, body_d / 2 + 0.04),
-        (-body_w * 0.4, 1.6, body_d / 2 + 0.04),
-        glow_c,
-        "glow",
+        (-w * 0.17, 0.35, d * 0.52 + 0.04), (w * 0.17, 0.35, d * 0.52 + 0.04),
+        (w * 0.17, podium * 0.72, d * 0.52 + 0.04), (-w * 0.17, podium * 0.72, d * 0.52 + 0.04),
+        c["glow"], "glow",
     )
-    glow.quad(
-        (body_w * 0.4, 0.45, -body_d / 2 - 0.04),
-        (-body_w * 0.4, 0.45, -body_d / 2 - 0.04),
-        (-body_w * 0.4, 1.6, -body_d / 2 - 0.04),
-        (body_w * 0.4, 1.6, -body_d / 2 - 0.04),
-        glow_c,
-        "glow",
-    )
-    _box(solid, 0, 2.8, body_d / 2 + 1.2, w * 0.42, 0.22, 2.4, trim, "trim")
-    for sx in (-1, 1):
-        _cylinder(solid, sx * w * 0.17, 0.2, body_d / 2 + 2.1, 0.12, 0.12, 2.6, trim, 5, "trim")
-    glow.quad(
-        (-w * 0.12, 0.4, body_d / 2 + 0.06),
-        (w * 0.12, 0.4, body_d / 2 + 0.06),
-        (w * 0.12, 2.4, body_d / 2 + 0.06),
-        (-w * 0.12, 2.4, body_d / 2 + 0.06),
-        glow_c,
-        "glow",
-    )
-    _box(solid, 0, 0, 0, w * 1.2, 0.35, d * 1.2, trim, "trim")
 
 
 def _build_slab_residential(
@@ -558,6 +436,8 @@ def _build_parametric_building(
     d: float,
 ) -> None:
     """Build a configurable low-rise facade with matching browser geometry."""
+    w -= min(0.5, w * 0.04)
+    d -= 2 * min(1.4, d * 0.12)
     style = _text(params, "style", "modern")
     wall_material = _text(params, "wall_material", "concrete")
     roof = _text(params, "roof", "flat")
@@ -566,9 +446,13 @@ def _build_parametric_building(
     rows = max(1, min(16, int(_num(params, "window_rows", floors))))
     has_door = _flag(params, "door")
     body_h = h * 0.84
-    roof_h = h * 0.12
+    roof_h = h * 0.16
     body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
     _box(solid, 0, 0, 0, w, body_h, d, body, "body")
+    base_h = min(0.6, h * 0.055)
+    edge = min(0.08, w * 0.018, d * 0.018)
+    _box(solid, 0, 0, 0, w + edge * 2, base_h, d + edge * 2, shade_color(body, 0.78), "body")
+    _box(solid, 0, body_h - h * 0.025, 0, w + edge * 2, h * 0.025, d + edge * 2, trim, "trim")
 
     # Material-specific facade joints or panels stay within the object bounds.
     if wall_material in ("concrete", "brick", "metal"):
@@ -589,7 +473,7 @@ def _build_parametric_building(
     back_z = -d / 2 - 0.035
     side_x = w / 2 + 0.035
     left_x = -w / 2 - 0.035
-    window_width = w * (0.74 if wall_material == "glass" else 0.68) / columns
+    window_width = w * (0.74 if wall_material == "glass" else 0.68) * 0.72 / columns
     window_height = body_h * 0.55 / rows
     pane = glow if style == "futuristic" else solid
     pane_color = glow_c if style == "futuristic" else glass
@@ -602,17 +486,40 @@ def _build_parametric_building(
             centre_x = -w * 0.34 + w * 0.68 * (column + 0.5) / columns
             x0 = centre_x - window_width / 2
             x1 = centre_x + window_width / 2
-            if has_door and row == 0 and abs(centre_x) < w * (0.16 if style == "industrial" else 0.1):
-                continue
-            pane.quad(
-                (x0, y0, front_z), (x1, y0, front_z), (x1, y1, front_z), (x0, y1, front_z),
-                pane_color, pane_role,
-            )
-            pane.quad(
-                (x1, y0, back_z), (x0, y0, back_z), (x0, y1, back_z), (x1, y1, back_z),
-                pane_color, pane_role,
-            )
-            side_width = d * (0.74 if wall_material == "glass" else 0.62) / columns
+            if not (has_door and row == 0 and abs(centre_x) < w * (0.16 if style == "industrial" else 0.1)):
+                border = min(0.16, window_width * 0.09, (y1 - y0) * 0.12)
+                frame = shade_color(body, 0.62)
+                solid.quad(
+                    (x0 - border, y0 - border, front_z - 0.01), (x1 + border, y0 - border, front_z - 0.01),
+                    (x1 + border, y1 + border, front_z - 0.01), (x0 - border, y1 + border, front_z - 0.01),
+                    frame, "body",
+                )
+                solid.quad(
+                    (x1 + border, y0 - border, back_z + 0.01), (x0 - border, y0 - border, back_z + 0.01),
+                    (x0 - border, y1 + border, back_z + 0.01), (x1 + border, y1 + border, back_z + 0.01),
+                    frame, "body",
+                )
+                pane.quad(
+                    (x0, y0, front_z), (x1, y0, front_z), (x1, y1, front_z), (x0, y1, front_z),
+                    pane_color, pane_role,
+                )
+                pane.quad(
+                    (x1, y0, back_z), (x0, y0, back_z), (x0, y1, back_z), (x1, y1, back_z),
+                    pane_color, pane_role,
+                )
+                bar, bar_color = min(0.055, window_width * 0.06), shade_color(body, 0.8)
+                solid.quad(
+                    (centre_x-bar, y0, front_z+0.006), (centre_x+bar, y0, front_z+0.006),
+                    (centre_x+bar, y1, front_z+0.006), (centre_x-bar, y1, front_z+0.006), bar_color, "body",
+                )
+                solid.quad(
+                    (centre_x+bar, y0, back_z-0.006), (centre_x-bar, y0, back_z-0.006),
+                    (centre_x-bar, y1, back_z-0.006), (centre_x+bar, y1, back_z-0.006), bar_color, "body",
+                )
+                if style in ("classic", "modern"):
+                    _box(solid, centre_x, y0 - border, front_z + border * 0.5,
+                         window_width + border * 2, border * 0.65, border * 2, trim, "trim")
+            side_width = d * 0.62 * 0.72 / columns
             centre_z = -d * 0.31 + d * 0.62 * (column + 0.5) / columns
             z0, z1 = centre_z - side_width / 2, centre_z + side_width / 2
             pane.quad(
@@ -648,27 +555,60 @@ def _build_parametric_building(
                 glow_c,
                 "glow",
             )
+        if style == "modern" and h >= 4:
+            canopy_h = door_height + min(0.25, h * 0.025)
+            depth = min(1.3, d * 0.12)
+            _box(solid, 0, canopy_h, d / 2 + depth / 2, door_width * 1.65,
+                 min(0.18, h * 0.025), depth, trim, "trim")
+        if style == "classic" and h >= 4:
+            depth, porch_width = min(1.2, d * 0.12), door_width * 1.8
+            _box(solid, 0, door_height, d / 2 + depth / 2, porch_width,
+                 min(0.18, h * 0.025), depth, trim, "trim")
+            for side in (-1, 1):
+                _box(solid, side * porch_width * 0.43, 0, d / 2 + depth * 0.85,
+                     0.12, door_height, 0.12, trim, "trim")
 
     if roof == "gable":
         _gable(solid, 0, body_h, 0, w, d, roof_h, trim, "trim")
+        tile = shade_color(trim, 0.84)
+        for sign in (-1, 1):
+            for row in range(1, 6):
+                z0, z1 = sign * d / 2 * (row / 6), sign * d / 2 * (row / 6 + 0.018)
+                y0 = body_h + roof_h * (1 - abs(z0) / (d / 2)) + 0.012
+                y1 = body_h + roof_h * (1 - abs(z1) / (d / 2)) + 0.012
+                a, b, c1, d1 = (-w/2, y0, z0), (w/2, y0, z0), (w/2, y1, z1), (-w/2, y1, z1)
+                if sign < 0:
+                    solid.quad(a, b, c1, d1, tile, "trim")
+                else:
+                    solid.quad(b, a, d1, c1, tile, "trim")
+        _box(solid, w * 0.24, body_h + roof_h * 0.65, 0, w * 0.09, roof_h * 0.3, d * 0.1, body, "body")
     elif roof == "hip":
         x0, x1 = -w / 2, w / 2
         z0, z1 = -d / 2, d / 2
         ridge = (0.0, body_h + roof_h, 0.0)
         corners = ((x0, body_h, z0), (x1, body_h, z0), (x1, body_h, z1), (x0, body_h, z1))
         for index in range(4):
-            solid.tri(corners[index], corners[(index + 1) % 4], ridge, trim, "trim")
+            solid.tri(corners[(index + 1) % 4], corners[index], ridge, trim, "trim")
     elif roof == "shed":
         solid.quad(
-            (-w / 2, body_h, -d / 2),
             (w / 2, body_h, -d / 2),
-            (w / 2, body_h + roof_h, d / 2),
+            (-w / 2, body_h, -d / 2),
             (-w / 2, body_h + roof_h, d / 2),
+            (w / 2, body_h + roof_h, d / 2),
             trim,
             "trim",
         )
     else:
-        _box(solid, 0, body_h, 0, w, max(0.08, h * 0.035), d, trim, "trim")
+        deck = body_h + max(0.08, h * 0.035)
+        _box(solid, 0, body_h, 0, w, deck - body_h, d, trim, "trim")
+        parapet_h = min(0.65, h * 0.055)
+        rim = min(0.28, w * 0.025, d * 0.025)
+        for sign in (-1, 1):
+            _box(solid, 0, deck, sign * (d - rim) / 2, w, parapet_h, rim, body, "body")
+            _box(solid, sign * (w - rim) / 2, deck, 0, rim, parapet_h, d - rim * 2, body, "body")
+        if w >= 5 and d >= 5:
+            _box(solid, w * 0.18, deck, -d * 0.15, w * 0.19, parapet_h * 0.8,
+                 d * 0.22, shade_color(trim, 0.8), "trim")
 
     if style == "futuristic":
         fin_width = max(0.06, min(w * 0.025, 0.35))
@@ -1139,14 +1079,19 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
     archetype = recipe["archetype"]
     params = recipe.get("params") or {}
     w, h, d = size
+    # Saved recipes without a detail version retain their original geometry and triangle counts.
+    detailed = params.get("detail_version") == 2
     if archetype == "tower_setback":
-        _build_tower_setback(solid, glow, params, colors, w, h, d)
+        builder = _build_tower_setback if detailed else _build_legacy_tower_setback
+        builder(solid, glow, params, colors, w, h, d)
     elif archetype == "tower_glass":
-        _build_tower_glass(solid, glow, params, colors, w, h, d)
+        builder = _build_tower_glass if detailed else _build_legacy_tower_glass
+        builder(solid, glow, params, colors, w, h, d)
     elif archetype == "slab_residential":
         _build_slab_residential(solid, glow, params, colors, w, h, d)
     elif archetype == "parametric_building":
-        _build_parametric_building(solid, glow, params, colors, w, h, d)
+        builder = _build_parametric_building if detailed else _build_legacy_parametric_building
+        builder(solid, glow, params, colors, w, h, d)
     elif archetype == "hall_industrial":
         _build_hall_industrial(solid, glow, params, colors, w, h, d)
     elif archetype == "pavilion":
@@ -1193,3 +1138,373 @@ def build_asset_mesh(recipe: dict[str, Any], size: tuple[float, float, float]) -
         used=solid.used | glow.used,
     )
     return mesh
+
+
+def _build_legacy_tower_setback(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glow_c = c["body"], c["trim"], c["glow"]
+    tiers = max(2, min(3, int(_num(params, "tiers", 3))))
+    floors = max(2, _num(params, "floors", 12))
+    total = h * 0.9
+    fractions = [0.52, 0.3, 0.18] if tiers == 3 else [0.64, 0.36]
+    base = 0.0
+    for tier in range(tiers):
+        fraction = fractions[tier]
+        tier_h = total * fraction
+        tw = w * (1 - tier * 0.12)
+        td = d * (1 - tier * 0.12)
+        _box(solid, 0, base, 0, tw, tier_h, td, shade_color(body, 0.9) if tier % 2 else body, "body")
+        floors_in_tier = max(1, int(math.floor(floors * fraction + 0.5)))
+        step = tier_h / max(1, floors_in_tier)
+        for floor in range(1, floors_in_tier):
+            y = base + floor * step
+            band = max(0.22, min(step * 0.34, 1.1))
+            window_colour = trim if floor % 3 == 0 else glow_c
+            glow.quad(
+                (-tw * 0.43, y, td / 2 + 0.03),
+                (tw * 0.43, y, td / 2 + 0.03),
+                (tw * 0.43, y + band, td / 2 + 0.03),
+                (-tw * 0.43, y + band, td / 2 + 0.03),
+                window_colour,
+                "glow",
+            )
+            glow.quad(
+                (tw * 0.43, y, -td / 2 - 0.03),
+                (-tw * 0.43, y, -td / 2 - 0.03),
+                (-tw * 0.43, y + band, -td / 2 - 0.03),
+                (tw * 0.43, y + band, -td / 2 - 0.03),
+                window_colour,
+                "glow",
+            )
+            glow.quad(
+                (tw / 2 + 0.03, y, -td * 0.41),
+                (tw / 2 + 0.03, y, td * 0.41),
+                (tw / 2 + 0.03, y + band, td * 0.41),
+                (tw / 2 + 0.03, y + band, -td * 0.41),
+                window_colour,
+                "glow",
+            )
+            glow.quad(
+                (-tw / 2 - 0.03, y, td * 0.41),
+                (-tw / 2 - 0.03, y, -td * 0.41),
+                (-tw / 2 - 0.03, y + band, -td * 0.41),
+                (-tw / 2 - 0.03, y + band, td * 0.41),
+                window_colour,
+                "glow",
+            )
+        for offset in (-0.3, 0, 0.3):
+            _box(solid, offset * tw, base, td / 2 + 0.06, 0.12, tier_h, 0.1, trim, "trim")
+            _box(solid, offset * tw, base, -td / 2 - 0.06, 0.12, tier_h, 0.1, trim, "trim")
+            _box(solid, tw / 2 + 0.06, base, offset * td, 0.1, tier_h, 0.12, trim, "trim")
+            _box(solid, -tw / 2 - 0.06, base, offset * td, 0.1, tier_h, 0.12, trim, "trim")
+        glow.quad(
+            (-tw * 0.4, 0.45, td / 2 + 0.04),
+            (tw * 0.4, 0.45, td / 2 + 0.04),
+            (tw * 0.4, 1.5, td / 2 + 0.04),
+            (-tw * 0.4, 1.5, td / 2 + 0.04),
+            glow_c,
+            "glow",
+        )
+        glow.quad(
+            (tw * 0.4, 0.45, -td / 2 - 0.04),
+            (-tw * 0.4, 0.45, -td / 2 - 0.04),
+            (-tw * 0.4, 1.5, -td / 2 - 0.04),
+            (tw * 0.4, 1.5, -td / 2 - 0.04),
+            glow_c,
+            "glow",
+        )
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                _box(solid, sx * (tw / 2 - 0.18), base, sz * (td / 2 - 0.18), 0.3, tier_h, 0.3, trim, "trim")
+        _box(solid, 0, base, 0, tw * 1.01, 0.18, td * 1.01, trim, "trim")
+        base += tier_h
+    crown = _text(params, "crown", "spire")
+    if crown == "spire":
+        _cone(solid, 0, base, 0, w * 0.16, h * 0.16, trim, 6, "trim")
+        _cone(glow, 0, base + h * 0.12, 0, w * 0.045, h * 0.06, glow_c, 5, "glow")
+    elif crown == "ring":
+        _cylinder(solid, 0, base, 0, w * 0.16, w * 0.16, 0.55, trim, 12, "trim")
+        _cylinder(glow, 0, base + 0.55, 0, w * 0.17, w * 0.17, 0.12, glow_c, 12, "glow")
+    elif crown == "antenna":
+        _cylinder(solid, 0, base, 0, 0.16, 0.06, h * 0.16, trim, 5, "trim")
+        _sphere(glow, 0, base + h * 0.17, 0, 0.3, 0.3, 0.3, glow_c, 6, 3, "glow")
+    _box(solid, w * 0.12, base, -d * 0.1, w * 0.2, 1.4, d * 0.2, trim, "trim")
+    _box(solid, 0, 2.6, d / 2 + 1.15, w * 0.44, 0.24, 2.5, trim, "trim")
+    for sx in (-1, 1):
+        _cylinder(solid, sx * w * 0.18, 0.2, d / 2 + 2.0, 0.12, 0.12, 2.45, trim, 5, "trim")
+    glow.quad(
+        (-w * 0.13, 0.4, d / 2 + 0.06),
+        (w * 0.13, 0.4, d / 2 + 0.06),
+        (w * 0.13, 2.35, d / 2 + 0.06),
+        (-w * 0.13, 2.35, d / 2 + 0.06),
+        glow_c,
+        "glow",
+    )
+
+
+
+def _build_legacy_tower_glass(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    floors = max(3, _num(params, "floors", 12))
+    podium_h = min(4.5, h * 0.12)
+    body_w, body_d = w * 0.86, d * 0.86
+    tower_h = h - podium_h - h * 0.05
+    top = podium_h + tower_h
+    _box(solid, 0, 0, 0, w * 1.14, podium_h, d * 1.14, body, "body")
+    _box(solid, 0, podium_h, 0, body_w, tower_h, body_d, body, "body")
+    columns = (-0.3, 0.0, 0.3)
+    strip_w, strip_d = body_w * 0.08, body_d * 0.08
+    bottom, top_edge = podium_h + 1.4, top - 1.2
+    for index, column in enumerate(columns):
+        colour = trim if index == 1 else glass
+        x, z = column * body_w, column * body_d
+        glow.quad(
+            (x - strip_w / 2, bottom, body_d / 2 + 0.03),
+            (x + strip_w / 2, bottom, body_d / 2 + 0.03),
+            (x + strip_w / 2, top_edge, body_d / 2 + 0.03),
+            (x - strip_w / 2, top_edge, body_d / 2 + 0.03),
+            colour,
+            "glow",
+        )
+        glow.quad(
+            (x + strip_w / 2, bottom, -body_d / 2 - 0.03),
+            (x - strip_w / 2, bottom, -body_d / 2 - 0.03),
+            (x - strip_w / 2, top_edge, -body_d / 2 - 0.03),
+            (x + strip_w / 2, top_edge, -body_d / 2 - 0.03),
+            colour,
+            "glow",
+        )
+        glow.quad(
+            (body_w / 2 + 0.03, bottom, z + strip_d / 2),
+            (body_w / 2 + 0.03, bottom, z - strip_d / 2),
+            (body_w / 2 + 0.03, top_edge, z - strip_d / 2),
+            (body_w / 2 + 0.03, top_edge, z + strip_d / 2),
+            colour,
+            "glow",
+        )
+        glow.quad(
+            (-body_w / 2 - 0.03, bottom, z - strip_d / 2),
+            (-body_w / 2 - 0.03, bottom, z + strip_d / 2),
+            (-body_w / 2 - 0.03, top_edge, z + strip_d / 2),
+            (-body_w / 2 - 0.03, top_edge, z - strip_d / 2),
+            colour,
+            "glow",
+        )
+    floor = 3
+    while floor < floors:
+        y = podium_h + tower_h * floor / floors
+        _box(solid, 0, y, 0, body_w * 1.02, 0.14, body_d * 1.02, trim, "trim")
+        floor += 3
+    floor = 6
+    while floor < floors:
+        y = podium_h + tower_h * floor / floors
+        band = min(0.8, tower_h / floors * 0.5)
+        glow.quad(
+            (-body_w * 0.4, y, body_d / 2 + 0.04),
+            (body_w * 0.4, y, body_d / 2 + 0.04),
+            (body_w * 0.4, y + band, body_d / 2 + 0.04),
+            (-body_w * 0.4, y + band, body_d / 2 + 0.04),
+            glow_c,
+            "glow",
+        )
+        glow.quad(
+            (body_w * 0.4, y, -body_d / 2 - 0.04),
+            (-body_w * 0.4, y, -body_d / 2 - 0.04),
+            (-body_w * 0.4, y + band, -body_d / 2 - 0.04),
+            (body_w * 0.4, y + band, -body_d / 2 - 0.04),
+            glow_c,
+            "glow",
+        )
+        glow.quad(
+            (body_w / 2 + 0.04, y, -body_d * 0.4),
+            (body_w / 2 + 0.04, y, body_d * 0.4),
+            (body_w / 2 + 0.04, y + band, body_d * 0.4),
+            (body_w / 2 + 0.04, y + band, -body_d * 0.4),
+            glow_c,
+            "glow",
+        )
+        glow.quad(
+            (-body_w / 2 - 0.04, y, body_d * 0.4),
+            (-body_w / 2 - 0.04, y, -body_d * 0.4),
+            (-body_w / 2 - 0.04, y + band, -body_d * 0.4),
+            (-body_w / 2 - 0.04, y + band, body_d * 0.4),
+            glow_c,
+            "glow",
+        )
+        floor += 6
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            _box(solid, sx * (body_w / 2 - 0.12), podium_h, sz * (body_d / 2 - 0.12), 0.26, tower_h, 0.26, trim, "trim")
+    crown_h = tower_h * 0.14
+    _box(solid, 0, top - crown_h, 0, body_w * 0.72, crown_h, body_d * 0.72, shade_color(body, 0.92), "body")
+    for sx in (-1, 1):
+        _box(glow, sx * body_w * 0.36, top - 0.35, 0, 0.16, 0.16, body_d * 0.72, glow_c, "glow")
+        _box(glow, 0, top - 0.35, sx * body_d * 0.36, body_w * 0.72, 0.16, 0.16, glow_c, "glow")
+    _box(solid, 0, h - h * 0.025, 0, body_w * 0.74, h * 0.025, body_d * 0.74, trim, "trim")
+    crown = _text(params, "crown", "ring")
+    if crown == "spire":
+        _cylinder(solid, 0, h, 0, 0.16, 0.05, h * 0.12, trim, 5, "trim")
+        _sphere(glow, 0, h + h * 0.12, 0, 0.24, 0.24, 0.24, glow_c, 6, 3, "glow")
+    else:
+        _cylinder(solid, 0, h, 0, 0.08, 0.03, h * 0.08, trim, 4, "trim")
+        _sphere(glow, 0, h + h * 0.08, 0, 0.18, 0.18, 0.18, glow_c, 5, 3, "glow")
+    glow.quad(
+        (-body_w * 0.4, 0.45, body_d / 2 + 0.04),
+        (body_w * 0.4, 0.45, body_d / 2 + 0.04),
+        (body_w * 0.4, 1.6, body_d / 2 + 0.04),
+        (-body_w * 0.4, 1.6, body_d / 2 + 0.04),
+        glow_c,
+        "glow",
+    )
+    glow.quad(
+        (body_w * 0.4, 0.45, -body_d / 2 - 0.04),
+        (-body_w * 0.4, 0.45, -body_d / 2 - 0.04),
+        (-body_w * 0.4, 1.6, -body_d / 2 - 0.04),
+        (body_w * 0.4, 1.6, -body_d / 2 - 0.04),
+        glow_c,
+        "glow",
+    )
+    _box(solid, 0, 2.8, body_d / 2 + 1.2, w * 0.42, 0.22, 2.4, trim, "trim")
+    for sx in (-1, 1):
+        _cylinder(solid, sx * w * 0.17, 0.2, body_d / 2 + 2.1, 0.12, 0.12, 2.6, trim, 5, "trim")
+    glow.quad(
+        (-w * 0.12, 0.4, body_d / 2 + 0.06),
+        (w * 0.12, 0.4, body_d / 2 + 0.06),
+        (w * 0.12, 2.4, body_d / 2 + 0.06),
+        (-w * 0.12, 2.4, body_d / 2 + 0.06),
+        glow_c,
+        "glow",
+    )
+    _box(solid, 0, 0, 0, w * 1.2, 0.35, d * 1.2, trim, "trim")
+
+
+
+def _build_legacy_parametric_building(
+    solid: MeshData,
+    glow: MeshData,
+    params: dict[str, Any],
+    c: dict[str, str],
+    w: float,
+    h: float,
+    d: float,
+) -> None:
+    """Build a configurable low-rise facade with matching browser geometry."""
+    style = _text(params, "style", "modern")
+    wall_material = _text(params, "wall_material", "concrete")
+    roof = _text(params, "roof", "flat")
+    floors = max(1, min(80, int(_num(params, "floors", max(1, round(h / 3.0))))))
+    columns = max(1, min(16, int(_num(params, "window_columns", max(1, round(w / 4.0))))))
+    rows = max(1, min(16, int(_num(params, "window_rows", floors))))
+    has_door = _flag(params, "door")
+    body_h = h * 0.84
+    roof_h = h * 0.12
+    body, trim, glass, glow_c = c["body"], c["trim"], c["glass"], c["glow"]
+    _box(solid, 0, 0, 0, w, body_h, d, body, "body")
+
+    # Material-specific facade joints or panels stay within the object bounds.
+    if wall_material in ("concrete", "brick", "metal"):
+        bands = max(1, min(floors, 12))
+        for index in range(1, bands + 1):
+            y = body_h * index / (bands + 1)
+            band_color = shade_color(body, 0.84) if wall_material == "concrete" else trim
+            _box(solid, 0, y, d / 2 + 0.012, w * 0.98, 0.035, 0.025, band_color, "body")
+            _box(solid, 0, y, -d / 2 - 0.012, w * 0.98, 0.035, 0.025, band_color, "body")
+    elif wall_material == "timber":
+        battens = max(3, min(columns * 2 + 1, 17))
+        for index in range(battens):
+            x = -w * 0.46 + w * 0.92 * index / max(1, battens - 1)
+            _box(solid, x, 0, d / 2 + 0.015, 0.045, body_h, 0.03, trim, "trim")
+            _box(solid, x, 0, -d / 2 - 0.015, 0.045, body_h, 0.03, trim, "trim")
+
+    front_z = d / 2 + 0.035
+    back_z = -d / 2 - 0.035
+    side_x = w / 2 + 0.035
+    left_x = -w / 2 - 0.035
+    window_width = w * (0.74 if wall_material == "glass" else 0.68) / columns
+    window_height = body_h * 0.55 / rows
+    pane = glow if style == "futuristic" else solid
+    pane_color = glow_c if style == "futuristic" else glass
+    pane_role = "glow" if style == "futuristic" else "glass"
+    for row in range(rows):
+        centre_y = body_h * 0.22 + body_h * 0.62 * (row + 0.5) / rows
+        y0 = centre_y - window_height / 2
+        y1 = centre_y + window_height / 2
+        for column in range(columns):
+            centre_x = -w * 0.34 + w * 0.68 * (column + 0.5) / columns
+            x0 = centre_x - window_width / 2
+            x1 = centre_x + window_width / 2
+            if has_door and row == 0 and abs(centre_x) < w * (0.16 if style == "industrial" else 0.1):
+                continue
+            pane.quad(
+                (x0, y0, front_z), (x1, y0, front_z), (x1, y1, front_z), (x0, y1, front_z),
+                pane_color, pane_role,
+            )
+            pane.quad(
+                (x1, y0, back_z), (x0, y0, back_z), (x0, y1, back_z), (x1, y1, back_z),
+                pane_color, pane_role,
+            )
+            side_width = d * (0.74 if wall_material == "glass" else 0.62) / columns
+            centre_z = -d * 0.31 + d * 0.62 * (column + 0.5) / columns
+            z0, z1 = centre_z - side_width / 2, centre_z + side_width / 2
+            pane.quad(
+                (side_x, y0, z1), (side_x, y0, z0), (side_x, y1, z0), (side_x, y1, z1),
+                pane_color, pane_role,
+            )
+            pane.quad(
+                (left_x, y0, z0), (left_x, y0, z1), (left_x, y1, z1), (left_x, y1, z0),
+                pane_color, pane_role,
+            )
+            if style == "classic":
+                _box(solid, centre_x, y1, d / 2 + 0.02, window_width * 1.14, 0.06, 0.035, trim, "trim")
+
+    if wall_material == "brick":
+        for column in range(max(1, min(columns * 2, 16))):
+            x = -w * 0.46 + w * 0.92 * (column + 0.5) / max(1, min(columns * 2, 16))
+            for row in range(max(1, min(floors * 2, 20))):
+                y = body_h * (row + 0.5) / max(1, min(floors * 2, 20))
+                if (row + column) % 2 == 0:
+                    _box(solid, x, y, d / 2 + 0.016, w * 0.018, 0.025, 0.025, trim, "trim")
+
+    if has_door:
+        door_width = w * (0.42 if style == "industrial" else 0.2)
+        door_height = min(body_h * 0.58, h * (0.52 if style == "industrial" else 0.28))
+        _box(solid, 0, 0, d / 2 + 0.045, door_width, door_height, 0.08, trim, "trim")
+        _box(solid, 0, 0.06, d / 2 + 0.09, door_width * 0.78, max(0.1, door_height - 0.06), 0.03, body, "body")
+        if style == "futuristic":
+            glow.quad(
+                (-door_width * 0.39, 0.1, d / 2 + 0.11),
+                (door_width * 0.39, 0.1, d / 2 + 0.11),
+                (door_width * 0.39, door_height, d / 2 + 0.11),
+                (-door_width * 0.39, door_height, d / 2 + 0.11),
+                glow_c,
+                "glow",
+            )
+
+    if roof == "gable":
+        _gable(solid, 0, body_h, 0, w, d, roof_h, trim, "trim")
+    elif roof == "hip":
+        x0, x1 = -w / 2, w / 2
+        z0, z1 = -d / 2, d / 2
+        ridge = (0.0, body_h + roof_h, 0.0)
+        corners = ((x0, body_h, z0), (x1, body_h, z0), (x1, body_h, z1), (x0, body_h, z1))
+        for index in range(4):
+            solid.tri(corners[index], corners[(index + 1) % 4], ridge, trim, "trim")
+    elif roof == "shed":
+        solid.quad(
+            (-w / 2, body_h, -d / 2),
+            (w / 2, body_h, -d / 2),
+            (w / 2, body_h + roof_h, d / 2),
+            (-w / 2, body_h + roof_h, d / 2),
+            trim,
+            "trim",
+        )
+    else:
+        _box(solid, 0, body_h, 0, w, max(0.08, h * 0.035), d, trim, "trim")
+
+    if style == "futuristic":
+        fin_width = max(0.06, min(w * 0.025, 0.35))
+        for x in (-w * 0.46, w * 0.46):
+            _box(glow, x, 0, d / 2 + 0.018, fin_width, body_h, 0.035, glow_c, "glow")

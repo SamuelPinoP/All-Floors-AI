@@ -124,6 +124,21 @@ def _building_recipe(
     height = float(obj["size"][1])
     width, depth = float(obj["size"][0]), float(obj["size"][2])
     style = spec.style
+    coastal = bp.theme == "coastal" or (bp.theme == "modern" and bp.terrain.preset == "coastal")
+    if height <= 30 and (coastal or style == "residential"):
+        seed = rng.randrange(100000)
+        palette = ["#e4cba5", "#e9dfc8", "#c98d78", "#d8b3a1", "#b7c6b8"]
+        obj["color"] = style_color(palette[seed % len(palette)], art["palette"])
+        roof = ("gable", "flat", "hip")[seed % 3]
+        archetype, params, materials = _parametric_building_recipe(
+            obj, {"style": "modern" if roof == "flat" else "classic", "roof": roof,
+                  "wall_material": "concrete", "seed": seed}, rng, art,
+        )
+        materials["trim"] = style_color(("#a9664e", "#9c8270", "#b57959")[seed % 3], art["palette"])
+        materials["glass"] = mix_color("#487c89", materials["trim"], 0.12)
+        materials["glow"] = "#ffd59a"
+        obj["accent"] = materials["trim"]
+        return archetype, params, materials
     if style == "industrial":
         archetype = "hall_industrial" if height >= 12 and max(width, depth) >= 14 else "pavilion"
     elif style == "residential":
@@ -387,6 +402,8 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
             archetype, params, materials = _vegetation_recipe(obj, rng, art)
         else:
             archetype, params, materials = _prop_recipe(obj, rng, art)
+        if archetype in ("tower_setback", "tower_glass", "parametric_building"):
+            params["detail_version"] = 2
         if steep_note and "steep site" not in str(obj.get("detail") or ""):
             obj["detail"] = f"{obj.get('detail', '')} · steep site, base extended"
         label, group, category = ASSET_ARCHETYPES[archetype]

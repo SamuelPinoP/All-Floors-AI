@@ -151,6 +151,16 @@ def direct_cases() -> list[dict[str, Any]]:
         "style": "modern", "floors": 3, "window_columns": 4, "window_rows": 2,
         "wall_material": "timber", "roof": "flat", "door": False, "seed": 43,
     }, (10.0, 10.0, 9.0))
+    add("tower_setback", {"floors": 15, "tiers": 3, "crown": "spire", "detail_version": 2})
+    add("tower_glass", {"floors": 12, "detail_version": 2})
+    add("parametric_building", {
+        "style": "modern", "floors": 3, "window_columns": 4, "window_rows": 3,
+        "wall_material": "concrete", "roof": "flat", "door": True, "detail_version": 2,
+    }, (12.0, 12.0, 10.0))
+    add("parametric_building", {
+        "style": "classic", "floors": 2, "window_columns": 3, "window_rows": 2,
+        "wall_material": "concrete", "roof": "hip", "door": True, "detail_version": 2,
+    }, (14.0, 8.0, 12.0))
     return cases
 
 
