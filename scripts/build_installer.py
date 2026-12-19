@@ -75,7 +75,7 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
             "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
         ))
         launcher = staging / LAUNCHER
-        compile_exe(csc, "Launcher.cs", launcher, extra_sources=("StudioWindow.cs",), references=references)
+        compile_exe(csc, "Launcher.cs", launcher, extra_sources=("StudioWindow.cs", "StudioChrome.cs"), references=references)
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)
         shutil.copy2(launcher, payload / LAUNCHER)
