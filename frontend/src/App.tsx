@@ -77,7 +77,9 @@ export default function App() {
     try {
       const restored = await api.restoreEditHistory(project.id, cursor);
       setProject(restored);
-      setSelection((id) => id && restored.preview?.objects.some((object) => object.id === id) ? id : null);
+          setSelection((id) => id && (restored.preview?.objects.some((object) => object.id === id) ||
+            restored.preview?.water_features?.some((feature) => feature.id === id) ||
+            restored.preview?.rivers.some((river) => river.id === id)) ? id : null);
       const list = await api.projects();
       setProjects(list.projects);
       setLastMessage("Scene edit history restored.");
@@ -391,7 +393,9 @@ export default function App() {
         } else if (event.event === "result") {
           finished = true;
           setProject(event.project);
-          if (selection && !event.project.preview?.objects.some((object) => object.id === selection)) {
+          if (selection && !event.project.preview?.objects.some((object) => object.id === selection) &&
+            !event.project.preview?.water_features?.some((feature) => feature.id === selection) &&
+            !event.project.preview?.rivers.some((river) => river.id === selection)) {
             setSelection(null);
           }
           setLastMessage(event.reply);

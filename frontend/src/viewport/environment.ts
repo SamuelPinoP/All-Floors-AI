@@ -8,7 +8,8 @@ export function sameEnvironment(a: Preview, b: Preview): boolean {
       t.min_height_m, t.max_height_m, t.heights, t.masks];
   };
   const environment = (preview: Preview) => JSON.stringify([
-    terrain(preview), preview.terrain_material, preview.water, preview.roads, preview.rivers, preview.lighting,
+    terrain(preview), preview.terrain_material, preview.water, preview.roads, preview.rivers,
+    preview.water_features, preview.hidden_water_ids, preview.lighting,
   ]);
   return environment(a) === environment(b);
 }

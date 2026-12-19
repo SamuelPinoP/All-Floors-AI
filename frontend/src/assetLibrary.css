@@ -82,6 +82,11 @@
   min-width: 0; width: 100%; color: #dce8fa; background: #172438; border: 1px solid #40536d; border-radius: 6px; padding: 6px;
 }
 .authoring-wind { grid-column: 1 / -1; border-top: 1px solid #40536d; padding-top: 12px; }
+.water-map { background: repeating-linear-gradient(0deg, transparent 0 31px, #314b5b 32px),
+  repeating-linear-gradient(90deg, #193444 0 31px, #314b5b 32px); }
+.water-point { display: flex; align-items: end; gap: 8px; }
+.water-point label { flex: 1; min-width: 0; }
+.water-point input { width: 100%; }
 .material-editor input[type=color] { width: 48px; height: 28px; padding: 0; border: 0; }
 .material-paint { width: min(256px, 100%); aspect-ratio: 1; border: 1px solid #40536d; touch-action: none; cursor: crosshair; }
 .material-editor small { color: #a8b8ce; }

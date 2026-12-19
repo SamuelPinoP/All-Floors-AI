@@ -39,11 +39,13 @@ from app.services.scene_edits import (
     EraseFoliage,
     GroupObjects,
     MoveObject,
+    RemoveWater,
     SceneEditBatch,
     SceneEditError,
     ScatterFoliage,
     SetTerrainMaterial,
     SetWind,
+    UpsertWater,
     UpdateObject,
     apply_blueprint_settings,
     apply_object_commands,
@@ -611,7 +613,7 @@ class GenerationService:
             for command in batch.commands
             if isinstance(command, (AddObject, AddAssetInstance, DuplicateObject, GroupObjects,
                                     UpdateObject, MoveObject, DeleteObjects, SetTerrainMaterial,
-                                    ScatterFoliage, EraseFoliage, SetWind))
+                                    ScatterFoliage, EraseFoliage, SetWind, UpsertWater, RemoveWater))
         ]
         preview, new_edits, object_changes = await asyncio.to_thread(
             apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {}
@@ -631,7 +633,7 @@ class GenerationService:
         entries = history["entries"][:cursor]
         changes = setting_changes + object_changes
         rebuild_history = setting_changes or any(
-            isinstance(cmd, (SetTerrainMaterial, SetWind)) for cmd in object_commands
+            isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater)) for cmd in object_commands
         )
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
         label = description or ", ".join(change["type"].replace("_", " ") for change in changes)

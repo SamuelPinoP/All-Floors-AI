@@ -4,13 +4,14 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import type { Preview, Road, SceneObject } from "../types";
+import type { Preview, Road, SceneObject, WaterFeature } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { sameEnvironment } from "./environment";
 import { createSkyMaterial } from "./sky";
 import { createReflectionSky } from "./skyEnvironment";
 import { pavingTexture, terrainDetailTexture } from "./textures";
 import { hasSeaSurface } from "./water";
+import { waterGeometry } from "./waterFeatures";
 import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
 import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
@@ -113,6 +114,8 @@ export class SceneView {
   private pickRanges = new Map<THREE.Mesh, Array<{ start: number; count: number; id: string }>>();
   private materialCache = new Map<string, THREE.Material>();
   private waterNormal: THREE.Texture | null = null;
+  private waterTime = { value: 0 };
+  private waterEffects: THREE.Points[] = [];
   private foliageWind = {
     time: { value: 0 },
     strength: { value: 0.35 },
@@ -229,6 +232,7 @@ export class SceneView {
     this.buildWater(preview);
     this.buildRoads(preview.roads, preview);
     this.buildRivers(preview.rivers);
+    this.buildWaterFeatures(preview);
     this.buildObjects(preview.objects, preview);
     this.buildWeather(preview);
     this.renderer.shadowMap.needsUpdate = true;
@@ -262,9 +266,8 @@ export class SceneView {
       this.selectionHelper = null;
     }
     if (!id) return;
-    const object = this.objectsById.get(id);
-    if (!object) return;
-    const box = this.objectBox(object);
+    const box = this.selectionBox(id);
+    if (!box) return;
     box.expandByScalar(Math.max(1.5, this.bounds.size * 0.004));
     const material = new THREE.LineBasicMaterial({ color: 0x8ce9ff, transparent: true, opacity: 0.95 });
     this.selectionHelper = new THREE.Box3Helper(box, 0x8ce9ff);
@@ -275,12 +278,12 @@ export class SceneView {
 
   focus(id: string) {
     const object = this.objectsById.get(id);
-    if (!object) return;
-    const box = this.objectBox(object);
+    const box = this.selectionBox(id);
+    if (!box) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
-    if (object.kind === "building" && object.size[1] < 30) {
+    if (object?.kind === "building" && object.size[1] < 30) {
       // Low-rise facades have their balconies and doors on the local +Z side.
       // Look at that face from a near-street three-quarter angle.
       const yaw = object.rotation_y + 0.55;
@@ -868,6 +871,7 @@ export class SceneView {
     this.objectsById.clear();
     this.pickRanges.clear();
     this.waterNormal = null;
+    this.waterEffects = [];
     this.rain = null;
     this.rainSpan = 0;
     this.materialCache.clear();
@@ -1226,18 +1230,26 @@ export class SceneView {
     return texture;
   }
 
-  private waterMaterial(preview: Preview): THREE.Material {
+  private selectionBox(id: string): THREE.Box3 | null {
+    const object = this.objectsById.get(id);
+    if (object) return this.objectBox(object);
+    const water = this.waterGroup.children.find((child) => child.userData.waterId === id);
+    return water ? new THREE.Box3().setFromObject(water) : null;
+  }
+
+  private waterMaterial(preview: Preview, feature?: WaterFeature): THREE.Material {
     const night = preview.lighting.time_of_day === "night";
-    const col = night ? "#12414f" : preview.lighting.neon ? "#1a4652" : "#2f7180";
-    return this.material(`water-${col}`, () => {
+    const col = feature?.color ?? (night ? "#12414f" : preview.lighting.neon ? "#1a4652" : "#2f7180");
+    return this.material(`water-${col}-${feature?.id ?? "base"}-${feature?.speed ?? 1}-${feature?.roughness ?? 0.2}-${feature?.opacity ?? 0.96}`, () => {
       const material = new THREE.MeshStandardMaterial({
         color: col,
         emissive: night ? "#07222c" : "#04181d",
         emissiveIntensity: 0.35,
-        roughness: 0.2,
+        roughness: feature?.roughness ?? 0.2,
         metalness: 0.12,
         transparent: true,
-        opacity: 0.96,
+        opacity: feature?.opacity ?? 0.96,
+        side: THREE.DoubleSide,
         normalMap: this.waterNormalTexture(),
         normalScale: new THREE.Vector2(0.55, 0.55),
       });
@@ -1248,8 +1260,12 @@ export class SceneView {
         shader.uniforms.waterHorizon = { value: horizon };
         shader.uniforms.waterSun = { value: sun };
         shader.uniforms.waterSunDirection = { value: direction };
-        shader.fragmentShader = `uniform vec3 waterHorizon, waterSun, waterSunDirection;\n` +
+        shader.uniforms.waterTime = this.waterTime;
+        shader.uniforms.waterSpeed = { value: feature?.speed ?? 1 };
+        shader.fragmentShader = `uniform vec3 waterHorizon, waterSun, waterSunDirection; uniform float waterTime, waterSpeed;\n` +
           shader.fragmentShader.replace("#include <opaque_fragment>", `
+            float rippleWater = sin(vNormalMapUv.x * 17.0 + vNormalMapUv.y * 9.0 - waterTime * waterSpeed * 2.0);
+            outgoingLight *= 1.0 + rippleWater * 0.035;
             float fresnelWater = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 4.0);
             vec3 reflectedWater = reflect(-normalize(vViewPosition), normal);
             vec3 sunView = normalize(mat3(viewMatrix) * waterSunDirection);
@@ -1401,8 +1417,74 @@ export class SceneView {
     if (!preview) return;
     const material = this.waterMaterial(preview);
     for (const river of rivers) {
+      if (preview.hidden_water_ids?.includes(river.id) || preview.water_features?.some((f) => f.id === river.id)) continue;
       if (river.points.length < 2) continue;
-      this.waterGroup.add(this.buildRibbon(river.points, river.width_m, material, 0.3, false));
+      const mesh = this.buildRibbon(river.points, river.width_m, material, 0.3, false);
+      mesh.userData.waterId = river.id;
+      this.waterGroup.add(mesh);
+    }
+  }
+
+  private buildWaterFeatures(preview: Preview) {
+    for (const feature of preview.water_features ?? []) {
+      const { positions, indices } = waterGeometry(feature);
+      const geometry = this.track(new THREE.BufferGeometry());
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      const uv: number[] = [];
+      const distances = [0];
+      for (let i = 1; i < feature.points.length; i++) {
+        const a = feature.points[i - 1], b = feature.points[i];
+        distances.push(distances[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+      }
+      for (let i = 0; i < positions.length / 3; i++) {
+        if (feature.kind === "surface") uv.push(positions[i * 3] * 0.005, positions[i * 3 + 2] * 0.005);
+        else {
+          const n = feature.points.length * 2, vertex = i % n;
+          uv.push((vertex % 2) * feature.width * 0.005, distances[Math.floor(vertex / 2)] * 0.005);
+        }
+      }
+      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, this.waterMaterial(preview, feature));
+      mesh.userData.waterId = feature.id;
+      mesh.receiveShadow = true;
+      this.waterGroup.add(mesh);
+      const particles: number[] = [], path = feature.points;
+      if (feature.kind === "waterfall") {
+        const p = path[path.length - 1];
+        for (let i = 0; i < Math.round(feature.splash * 90); i++) {
+          const angle = i * 2.399963, r = (i % 13) / 13 * feature.width * 0.5;
+          particles.push(p[0] + Math.cos(angle) * r, p[1] + (i % 7) * feature.splash * 0.12, p[2] + Math.sin(angle) * r);
+        }
+      } else if (feature.kind === "river") {
+        for (let j = 1; j < path.length; j++) {
+          const a = path[j - 1], b = path[j], dx = b[0] - a[0], dz = b[2] - a[2], len = Math.hypot(dx, dz) || 1;
+          const count = Math.min(60, Math.round(len * feature.foam));
+          for (let i = 0; i < count; i++) {
+            const t = (i + 0.5) / count, side = (i % 2 ? 1 : -1) * feature.width * (0.4 + (i % 5) * 0.02);
+            particles.push(a[0] + dx * t - dz / len * side, a[1] + (b[1] - a[1]) * t + 0.08, a[2] + dz * t + dx / len * side);
+          }
+        }
+      } else {
+        const [a, b] = path, angle = Math.atan2(b[2] - a[2], b[0] - a[0]), length = Math.hypot(b[0] - a[0], b[2] - a[2]);
+        for (let i = 0; i < Math.round(feature.foam * 100); i++) {
+          const t = i * 2.399963, x = Math.cos(t) * length, z = Math.sin(t) * feature.width / 2;
+          particles.push(a[0] + x * Math.cos(angle) - z * Math.sin(angle), a[1] + 0.08,
+            a[2] + x * Math.sin(angle) + z * Math.cos(angle));
+        }
+      }
+      if (particles.length) {
+        const g = this.track(new THREE.BufferGeometry());
+        g.setAttribute("position", new THREE.Float32BufferAttribute(particles, 3));
+        const m = this.track(new THREE.PointsMaterial({ color: "#d4f5ed", size: 0.24, transparent: true, opacity: 0.65, depthWrite: false }));
+        const points = new THREE.Points(g, m);
+        if (feature.kind === "waterfall") {
+          points.userData.splash = { base: Float32Array.from(particles), strength: feature.splash };
+        }
+        this.waterEffects.push(points);
+        this.waterGroup.add(points);
+      }
     }
   }
 
@@ -1414,6 +1496,7 @@ export class SceneView {
     simplified: boolean,
   ): THREE.Mesh {
     const positions: number[] = [];
+    const uv: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < points.length; i++) {
       const previous = points[Math.max(0, i - 1)];
@@ -1427,6 +1510,7 @@ export class SceneView {
       const point = points[i];
       positions.push(point[0] + nx * half, point[1] + yOffset, point[2] + nz * half);
       positions.push(point[0] - nx * half, point[1] + yOffset, point[2] - nz * half);
+      uv.push(0, i * 0.1, 1, i * 0.1);
     }
     for (let i = 0; i < points.length - 1; i++) {
       const a = i * 2;
@@ -1434,6 +1518,7 @@ export class SceneView {
     }
     const geometry = this.track(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, material);
@@ -1848,8 +1933,8 @@ export class SceneView {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const pickable = this.objectGroup.children.filter((child) =>
-      this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId);
+    const pickable = [...this.objectGroup.children, ...this.waterGroup.children].filter((child) =>
+      this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
     let found: string | null = null;
     for (const hit of hits) {
@@ -1865,6 +1950,10 @@ export class SceneView {
       }
       if (hit.object.userData.objectId) {
         found = hit.object.userData.objectId as string;
+        break;
+      }
+      if (hit.object.userData.waterId) {
+        found = hit.object.userData.waterId as string;
         break;
       }
     }
@@ -1885,6 +1974,22 @@ export class SceneView {
   private animate = () => {
     if (this.disposed) return;
     const delta = Math.min(0.05, this.clock.getDelta());
+    // Modal editors cover the viewport. Release the GPU while their controls are in use.
+    if (document.querySelector("dialog[open]")) return;
+    this.waterTime.value += delta;
+    for (let i = 0; i < this.waterEffects.length; i++) {
+      const effect = this.waterEffects[i], material = effect.material as THREE.PointsMaterial;
+      material.opacity = 0.55 + Math.sin(this.waterTime.value * 2 + i) * 0.15;
+      const splash = effect.userData.splash as { base: Float32Array; strength: number } | undefined;
+      if (splash) {
+        const attribute = effect.geometry.getAttribute("position") as THREE.BufferAttribute;
+        for (let j = 0; j < attribute.count; j++) {
+          const phase = (this.waterTime.value * 0.8 + j * 0.618) % 1;
+          attribute.setY(j, splash.base[j * 3 + 1] + Math.sin(phase * Math.PI) * splash.strength * 0.7);
+        }
+        attribute.needsUpdate = true;
+      }
+    }
     const wind = this.preview?.wind;
     this.foliageWind.time.value += delta * (wind?.speed ?? 1);
     this.foliageWind.strength.value = wind?.strength ?? 0.35;

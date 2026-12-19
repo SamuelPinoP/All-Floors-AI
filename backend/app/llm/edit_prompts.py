@@ -26,6 +26,10 @@ Allowed command objects:
   seed, detail, radius, count, height, width, variation, max_slope, mask and color.
 - erase_foliage: type, center [x,z], radius.
 - set_wind: type and wind with direction in degrees, strength, speed and time in seconds.
+- upsert_water: type and feature with optional id, label, kind (surface, river, waterfall),
+  points as [x,y,z] in metres, width, depth, speed, foam, splash, color, opacity and roughness.
+  The path follows the flow direction. For a surface, points 0 and 1 define its center and length.
+- remove_water: type and feature_id from the scene summary.
 - update_object may include foliage with species, seed and detail for a vegetation object.
 - move_object: type, object_id, position, optional rotation_y.
 - add_asset_instance: type, asset_id from the library, position, optional rotation_y.
@@ -309,6 +313,7 @@ def compact_scene_summary(
         ],
         "objects_truncated": len(source_objects) > len(rows),
         "rivers": rivers,
+        "water_features": (preview.get("water_features") or [])[:64],
         "terrain": {
             "preset": terrain.get("preset"),
             "size_m": terrain.get("size_m"),

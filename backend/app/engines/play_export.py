@@ -204,7 +204,11 @@ def export_glb(project: dict[str, Any]) -> bytes:
         points = [-s, level, -s, -s, level, s, s, level, -s, s, level, s]
         mesh = scene.mesh(points, [0, 1, 0] * 4, list(rgb("#438ca0")) * 4, [0, 1, 2, 2, 1, 3], 2)
         scene.node("Water", mesh)
-    for road in (preview.get("roads") or []) + (preview.get("rivers") or []):
+    hidden = set(preview.get("hidden_water_ids") or [])
+    features = preview.get("water_features") or []
+    overridden = hidden | {f["id"] for f in features}
+    rivers = [r for r in preview.get("rivers") or [] if r["id"] not in overridden]
+    for road in (preview.get("roads") or []) + rivers:
         points, normals, colors, faces = [], [], [], []
         path = road.get("points") or []
         if len(path) < 2:
@@ -222,6 +226,25 @@ def export_glb(project: dict[str, Any]) -> bytes:
                 a = (i - 1) * 2
                 faces.extend((a, a + 2, a + 1, a + 1, a + 2, a + 3))
         scene.node(str(road.get("label") or "Path"), scene.mesh(points, normals, colors, faces))
+    from app.services.water_features import water_geometry
+
+    for feature in features:
+        points, faces = water_geometry(feature)
+        normals = [0.0] * len(points)
+        for i in range(0, len(faces), 3):
+            a, b, c = (faces[i + j] * 3 for j in range(3))
+            u = [points[b + k] - points[a + k] for k in range(3)]
+            v = [points[c + k] - points[a + k] for k in range(3)]
+            cross = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+            for index in (a, b, c):
+                for k in range(3):
+                    normals[index + k] += cross[k]
+        for i in range(0, len(normals), 3):
+            length = math.sqrt(sum(n*n for n in normals[i:i+3])) or 1
+            normals[i:i+3] = [n / length for n in normals[i:i+3]]
+        material = scene.pbr({"base_color": feature["color"], "opacity": feature["opacity"],
+                              "roughness": feature["roughness"], "metalness": 0.12})
+        scene.node(feature["label"], scene.mesh(points, normals, [1.0] * len(points), faces, material))
     return scene.finish()
 
 

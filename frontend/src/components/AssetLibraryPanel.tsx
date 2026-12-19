@@ -4,6 +4,7 @@ import type { FoliageSettings, LibraryAsset, Project } from "../types";
 import { groundHeight } from "../viewport/playWorld";
 import { defaultMaterial, MaterialEditor } from "./MaterialEditor";
 import { FoliageEditor } from "./FoliageEditor";
+import { WaterEditor } from "./WaterEditor";
 import type { MaterialSettings } from "../types";
 
 interface Props {
@@ -34,7 +35,9 @@ function FoliageVariant({ initial, busy, onApply }: {
 export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
-  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface" | "foliage">("library");
+  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface" | "foliage" | "water">(
+    project.preview?.water_features?.some((f) => f.id === selectedId) ||
+    project.preview?.rivers.some((r) => r.id === selectedId) ? "water" : "library");
   const [materialVersion, setMaterialVersion] = useState(0);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -75,17 +78,18 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
     setColor(object.color);
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
     setError("");
-    try { await action(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    try { return await action(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return undefined; }
     finally { setBusy(false); }
   }
   async function edit(command: Record<string, unknown>) {
     const result = await api.edit(project.id, [command]);
-    const id = result.changes[0]?.object_id;
-    if (id) { selectObject(id, result.project); setChecked([id]); }
+    const objectId = result.changes[0]?.object_id;
+    const id = objectId ?? (command.type === "remove_water" ? undefined : result.changes[0]?.feature_id);
+    if (objectId) { selectObject(objectId, result.project); setChecked([objectId]); }
     onUpdated(result.project, id);
     return id;
   }
@@ -122,6 +126,7 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
         {value === "library" ? "Library" : value === "objects" ? "Scene objects" : "Terrain material"}
       </button>)}
       <button className={tab === "foliage" ? "active" : ""} onClick={() => setTab("foliage")}>Foliage & wind</button>
+      <button className={tab === "water" ? "active" : ""} onClick={() => setTab("water")}>Water</button>
       {tab === "surface" && <button className="active">Object surface</button>}
     </div>
     <div className="asset-dialog-body">
@@ -152,7 +157,9 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
             setFile(null); setName(""); setLicense(""); setPage(0); setQuery("");
           })}>Import asset</button>
         </details>
-      </> : tab === "foliage" && project.preview ? <FoliageEditor preview={project.preview} busy={busy}
+      </> : tab === "water" && project.preview ? <WaterEditor preview={project.preview} selectedId={selectedId}
+        busy={busy} edit={(command) => run(() => edit(command))} />
+      : tab === "foliage" && project.preview ? <FoliageEditor preview={project.preview} busy={busy}
         edit={(command) => void run(async () => { await edit(command); })} />
       : tab === "surface" && active ? <>
         <h3>{active.label} · Surface material</h3>

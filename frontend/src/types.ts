@@ -131,6 +131,21 @@ export interface River extends Road {
   length_m?: number;
 }
 
+export interface WaterFeature {
+  id?: string;
+  label: string;
+  kind: "surface" | "river" | "waterfall";
+  points: [number, number, number][];
+  width: number;
+  depth: number;
+  speed: number;
+  foam: number;
+  splash: number;
+  color: string;
+  opacity: number;
+  roughness: number;
+}
+
 export interface WaterBody {
   kind: string;
   level_m: number;
@@ -171,6 +186,8 @@ export interface AssetSummary {
 
 export interface Preview {
   wind?: WindSettings;
+  water_features?: WaterFeature[];
+  hidden_water_ids?: string[];
   terrain_material?: MaterialSettings | null;
   version: number;
   generator: string;
