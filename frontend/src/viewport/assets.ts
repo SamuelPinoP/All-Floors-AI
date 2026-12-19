@@ -487,6 +487,76 @@ function buildSlabResidential(solid: Builder, glow: Builder, params: Params, w: 
   glow.quad([-w * 0.09, 0.3, slabD / 2 + 0.03], [w * 0.09, 0.3, slabD / 2 + 0.03], [w * 0.09, 2.2, slabD / 2 + 0.03], [-w * 0.09, 2.2, slabD / 2 + 0.03], c.glow);
 }
 
+function faceZ(builder: Builder, x: number, y: number, z: number, w: number, h: number, sign: number, color: THREE.Color): void {
+  const a: Vec3 = [x - w / 2, y, z], b: Vec3 = [x + w / 2, y, z];
+  const c: Vec3 = [x + w / 2, y + h, z], d: Vec3 = [x - w / 2, y + h, z];
+  if (sign > 0) builder.quad(a, b, c, d, color);
+  else builder.quad(b, a, d, c, color);
+}
+
+function faceX(builder: Builder, x: number, y: number, z: number, w: number, h: number, sign: number, color: THREE.Color): void {
+  const a: Vec3 = [x, y, z + w / 2], b: Vec3 = [x, y, z - w / 2];
+  const c: Vec3 = [x, y + h, z - w / 2], d: Vec3 = [x, y + h, z + w / 2];
+  if (sign > 0) builder.quad(a, b, c, d, color);
+  else builder.quad(b, a, d, c, color);
+}
+
+function buildSlabResidentialV3(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const floors = Math.max(2, Math.min(32, Math.trunc(num(params, "floors", 8))));
+  const wing = flag(params, "wing"), cx = -w * 0.05;
+  const sw = w * (wing ? 0.72 : 0.9), sd = d * 0.58;
+  const pitched = text(params, "roof", "flat") === "gable";
+  const roofH = pitched ? Math.min(h * 0.12, sd * 0.18, 3.2) : Math.min(0.55, h * 0.055);
+  const bodyH = h - roofH, step = bodyH / floors;
+  const seed = Math.trunc(num(params, "seed", 0));
+  solid.box(cx, 0, 0, sw, bodyH, sd, c.body);
+  solid.box(cx, 0, 0, sw * 1.01, Math.min(0.45, h * 0.04), sd * 1.02, shade(c.body, 0.76));
+  if (wing) solid.box(w * 0.34, 0, d * 0.06, w * 0.3, bodyH, d * 0.66, shade(c.body, 0.92));
+  for (let floor = 0; floor < floors; floor++) {
+    const y = floor * step;
+    for (const sign of [-1, 1]) {
+      for (let bay = 0; bay < 3; bay++) {
+        const x = cx + (bay - 1) * sw * 0.27;
+        const ww = sw * 0.19, wh = step * 0.56, wy = y + step * 0.19;
+        faceZ(solid, x, wy, sign * (sd / 2 + 0.025), ww, wh, sign, shade(c.body, 0.6));
+        const lit = (floor * 7 + bay * 3 + seed % 11 + (sign < 0 ? 2 : 0)) % 11 < 2;
+        faceZ(lit ? glow : solid, x, wy + wh * 0.07, sign * (sd / 2 + 0.045), ww * 0.9, wh * 0.86, sign, lit ? shade(c.glow, 0.7) : shade(c.glass, 1.5));
+      }
+    }
+    for (const sign of [-1, 1]) {
+      if (wing && sign > 0) continue;
+      for (let bay = 0; bay < 2; bay++) {
+        const z = (bay - 0.5) * sd * 0.46;
+        faceX(solid, cx + sign * (sw / 2 + 0.025), y + step * 0.2, z, sd * 0.3, step * 0.54, sign, shade(c.glass, 1.5));
+      }
+    }
+    if (floor > 0) {
+      const depth = Math.min(1.5, sd * 0.18), bw = sw * 0.79;
+      solid.box(cx, y, sd / 2 + depth / 2, bw, 0.14, depth, shade(c.trim, 0.8));
+      solid.box(cx, y + 0.83, sd / 2 + depth - 0.04, bw, 0.05, 0.07, c.trim);
+      for (let post = 0; post < 4; post++) {
+        const x = cx - bw / 2 + bw * post / 3;
+        solid.box(x, y + 0.14, sd / 2 + depth - 0.04, 0.05, 0.69, 0.05, c.trim);
+      }
+    }
+    if (wing) {
+      for (const sign of [-1, 1]) {
+        faceZ(solid, w * 0.34, y + step * 0.2, d * 0.06 + sign * (d * 0.33 + 0.025), w * 0.19, step * 0.54, sign, shade(c.glass, 1.5));
+      }
+    }
+  }
+  if (pitched) {
+    solid.gable(cx, bodyH, 0, sw * 1.04, sd * 1.06, roofH, shade(c.trim, 0.75));
+  } else {
+    solid.box(cx, bodyH, 0, sw * 1.02, roofH * 0.36, sd * 1.02, shade(c.trim, 0.8));
+    const wall = Math.min(0.22, sd * 0.04), ph = roofH * 0.64;
+    for (const sign of [-1, 1]) {
+      solid.box(cx, bodyH + roofH * 0.36, sign * (sd / 2 - wall / 2), sw, ph, wall, c.body);
+      solid.box(cx + sign * (sw / 2 - wall / 2), bodyH + roofH * 0.36, 0, wall, ph, sd, c.body);
+    }
+  }
+}
+
 function buildParametricBuilding(solid: Builder, glow: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
   w -= Math.min(0.5, w * 0.04);
   d -= 2 * Math.min(1.4, d * 0.12);
@@ -814,7 +884,7 @@ function buildVehicle(solid: Builder, glow: Builder, params: Params, w: number, 
       solid.beam([sx * w * 0.44 - 0.13, h * 0.2, sz * d * 0.3], [sx * w * 0.44 + 0.13, h * 0.2, sz * d * 0.3], h * 0.1, c.body, 6);
     }
   }
-  glow.box(0, h * 0.26, d * 0.5, w * 0.56, h * 0.1, 0.05, c.glow);
+  if (params.detail_version !== 3) glow.box(0, h * 0.26, d * 0.5, w * 0.56, h * 0.1, 0.05, c.glow);
   glow.box(w * 0.32, h * 0.26, -d * 0.49, w * 0.16, h * 0.09, 0.05, c.trim);
   glow.box(-w * 0.32, h * 0.26, -d * 0.49, w * 0.16, h * 0.09, 0.05, c.trim);
 }
@@ -931,6 +1001,45 @@ function buildAntenna(solid: Builder, glow: Builder, params: Params, w: number, 
   glow.sphere(0, h * 0.97, 0, 0.16, 0.16, 0.16, c.glow, 6, 3);
 }
 
+function addStreetDetails(solid: Builder, glow: Builder, archetype: string, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const dark = shade(c.body, 0.65);
+  if (archetype === "vehicle") {
+    for (const sign of [-1, 1]) {
+      solid.box(sign * w * 0.36, h * 0.25, d * 0.49, w * 0.23, h * 0.17, 0.08, dark);
+      glow.box(sign * w * 0.36, h * 0.28, d * 0.5 + 0.04, w * 0.17, h * 0.1, 0.04, shade(c.glow, 0.75));
+      solid.box(sign * w * 0.51, h * 0.56, d * 0.16, w * 0.13, h * 0.12, d * 0.07, c.body);
+      solid.box(sign * w * 0.505, h * 0.4, -d * 0.12, 0.035, h * 0.035, d * 0.1, c.trim);
+    }
+    solid.box(0, h * 0.2, d * 0.505, w * 0.44, h * 0.17, 0.07, dark);
+    for (let i = 0; i < 3; i++) solid.box(0, h * (0.22 + i * 0.045), d * 0.52, w * 0.37, 0.018, 0.035, c.trim);
+  } else if (archetype === "streetlight" || archetype === "antenna") {
+    solid.cylinder(0, h * 0.045, 0, w * 0.36, w * 0.36, h * 0.025, dark, 8);
+    for (const sign of [-1, 1]) solid.cylinder(sign * w * 0.24, h * 0.05, 0, w * 0.06, w * 0.06, h * 0.018, c.trim, 6);
+  } else if (archetype === "bench") {
+    for (const sign of [-1, 1]) {
+      solid.box(sign * w * 0.42, h * 0.67, 0, 0.08, 0.07, d * 0.78, dark);
+      solid.box(sign * w * 0.42, h * 0.43, d * 0.31, 0.07, h * 0.25, 0.07, dark);
+    }
+  } else if (archetype === "crate" || archetype === "dumpster") {
+    for (const sign of [-1, 1]) {
+      solid.box(sign * w * 0.28, h * 0.08, d * 0.505, w * 0.045, h * 0.65, 0.04, dark);
+      solid.box(sign * w * 0.28, h * 0.08, -d * 0.505, w * 0.045, h * 0.65, 0.04, dark);
+    }
+  } else if (archetype === "vending_machine") {
+    solid.box(0, h * 0.82, d * 0.51, w * 0.88, h * 0.045, 0.06, c.trim);
+    solid.box(w * 0.34, h * 0.43, d * 0.55, w * 0.08, h * 0.06, 0.05, dark);
+    solid.box(0, h * 0.045, d * 0.55, w * 0.3, h * 0.035, 0.04, dark);
+  } else if (archetype === "billboard" || archetype === "neon_sign") {
+    for (const sign of [-1, 1]) {
+      solid.box(sign * w * 0.48, h * 0.33, d * 0.15, w * 0.025, h * 0.46, 0.06, c.trim);
+    }
+  } else if (archetype === "planter") {
+    for (const sign of [-1, 1]) {
+      solid.box(0, h * 0.1, sign * d * 0.5, w * 0.9, h * 0.035, 0.04, dark);
+    }
+  }
+}
+
 export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   const asset = resolveAsset(object);
   const [w, h, d] = object.size;
@@ -949,7 +1058,7 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
 
   if (archetype === "tower_setback") (params.detail_version === 2 ? buildTowerSetback : buildLegacyTowerSetback)(solid, glow, params, w, h, d, colors);
   else if (archetype === "tower_glass") (params.detail_version === 2 ? buildTowerGlass : buildLegacyTowerGlass)(solid, glow, params, w, h, d, colors);
-  else if (archetype === "slab_residential") buildSlabResidential(solid, glow, params, w, h, d, colors);
+  else if (archetype === "slab_residential") (params.detail_version === 3 ? buildSlabResidentialV3 : buildSlabResidential)(solid, glow, params, w, h, d, colors);
   else if (archetype === "parametric_building") (params.detail_version === 2 ? buildParametricBuilding : buildLegacyParametricBuilding)(solid, glow, params, w, h, d, colors);
   else if (archetype === "hall_industrial") buildHallIndustrial(solid, glow, params, w, h, d, colors);
   else if (archetype === "pavilion") buildPavilion(solid, glow, params, w, h, d, colors);
@@ -968,6 +1077,8 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   else if (archetype === "dumpster") buildDumpster(solid, params, w, h, d, colors);
   else if (archetype === "antenna") buildAntenna(solid, glow, params, w, h, d, colors);
   else solid.box(0, 0, 0, w, h, d, colors.body);
+
+  if (asset.group === "prop" && params.detail_version === 3) addStreetDetails(solid, glow, archetype, w, h, d, colors);
 
   const bucket: BuiltAsset["bucket"] =
     asset.group === "vegetation" ? "foliage" : asset.archetype === "vehicle" || asset.archetype === "antenna" ? "metal" : asset.group === "prop" ? "wood" : "structure";

@@ -402,11 +402,13 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
             archetype, params, materials = _vegetation_recipe(obj, rng, art)
         else:
             archetype, params, materials = _prop_recipe(obj, rng, art)
-        if archetype in ("tower_setback", "tower_glass", "parametric_building"):
+        label, group, category = ASSET_ARCHETYPES[archetype]
+        if archetype == "slab_residential" or group == "prop":
+            params["detail_version"] = 3
+        elif archetype in ("tower_setback", "tower_glass", "parametric_building"):
             params["detail_version"] = 2
         if steep_note and "steep site" not in str(obj.get("detail") or ""):
             obj["detail"] = f"{obj.get('detail', '')} · steep site, base extended"
-        label, group, category = ASSET_ARCHETYPES[archetype]
         size = (float(obj["size"][0]), float(obj["size"][1]), float(obj["size"][2]))
         triangles = len(
             build_asset_mesh({"archetype": archetype, "params": params, "materials": materials}, size).triangles
