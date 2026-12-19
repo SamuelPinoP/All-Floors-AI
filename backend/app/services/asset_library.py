@@ -104,8 +104,10 @@ def thumbnail(entry: dict[str, Any]) -> str:
     scale = min(132 / max(0.01, right - left), 88 / max(0.01, bottom - top))
     ox, oy = 80 - (left + right) * scale / 2, 60 - (top + bottom) * scale / 2
     polygons = []
-    if len(triangles) > 4000:
-        triangles = triangles[::math.ceil(len(triangles) / 4000)]
+    # Cards are small. Bound SVG complexity so a page of thumbnails stays responsive.
+    max_polygons = 600
+    if len(triangles) > max_polygons:
+        triangles = triangles[::math.ceil(len(triangles) / max_polygons)]
     for a, b, c, color, role in sorted(triangles, key=lambda tri: sum(p[0] + p[2] for p in tri[:3])):
         coords = " ".join(f"{ox + project(p)[0] * scale:.1f},{oy + project(p)[1] * scale:.1f}" for p in (a, b, c))
         u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
