@@ -50,7 +50,9 @@ To build the single Windows installer from the extracted portable folder, run
 .\.venv\Scripts\python.exe scripts\smoke_installer.py .runtime\installer\All-Floors-AI-Setup.exe
 ```
 
-The build uses the Windows .NET Framework C# compiler. The installer embeds the
+The build uses the Windows .NET Framework C# compiler and downloads the pinned
+WebView2 SDK from NuGet. Use `--webview2-sdk` with an extracted SDK to build
+from a local copy. The installer embeds the
 portable application and creates a desktop shortcut for the current user. The
 original tower icon can be rebuilt with
 `powershell -ExecutionPolicy Bypass -File packaging\windows\installer\Draw-TowerIcon.ps1`.

@@ -18,19 +18,35 @@ internal static class Installer
         if (String.IsNullOrEmpty(parent)) throw new ArgumentException("Choose an installation folder.");
         Directory.CreateDirectory(parent);
         Assembly assembly = Assembly.GetExecutingAssembly();
-        string launcher = Path.Combine(destination, "All Floors AI.exe");
         if (Directory.Exists(destination))
         {
             // Keep the existing studio, projects and model. Add the launcher if needed.
             if (!File.Exists(Path.Combine(destination, "start.bat")) ||
                 !File.Exists(Path.Combine(destination, "python", "python.exe")))
                 throw new IOException("The installation folder already exists and is not an All Floors AI installation.");
-            if (!File.Exists(launcher))
+            string staging = Path.Combine(parent, ".all-floors-install-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging);
+            try
             {
-                using (Stream source = assembly.GetManifestResourceStream("AllFloorsLauncher.exe"))
-                using (FileStream target = new FileStream(launcher, FileMode.CreateNew, FileAccess.Write))
-                    source.CopyTo(target);
+                using (Stream source = assembly.GetManifestResourceStream("AllFloorsPayload.zip"))
+                using (ZipArchive archive = new ZipArchive(source, ZipArchiveMode.Read))
+                    archive.ExtractToDirectory(staging);
+                string package = Path.Combine(staging, "All-Floors-AI");
+                foreach (string name in new string[] { "All Floors AI.exe", "Microsoft.Web.WebView2.Core.dll",
+                    "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll", "start.bat", "start.ps1", "LICENSE" })
+                    File.Copy(Path.Combine(package, name), Path.Combine(destination, name), true);
+                foreach (string name in new string[] { "python", "backend/app", "frontend/dist", "licenses" })
+                {
+                    string source = Path.Combine(package, name);
+                    foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+                    {
+                        string target = Path.Combine(destination, name, file.Substring(source.Length + 1));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));
+                        File.Copy(file, target, true);
+                    }
+                }
             }
+            finally { Directory.Delete(staging, true); }
         }
         else
         {

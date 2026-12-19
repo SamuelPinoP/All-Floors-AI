@@ -7,14 +7,12 @@ import json
 import os
 import subprocess
 import tempfile
-import time
-import urllib.error
 from pathlib import Path
 
 from smoke_portable import free_port, request
 
 
-def run(installer: Path) -> None:
+def run(installer: Path, screenshot: Path | None = None) -> None:
     if os.name != "nt":
         raise RuntimeError("The installer smoke test requires Windows.")
     subprocess.run([str(installer), "--check-wizard"], check=True, timeout=30)
@@ -56,33 +54,29 @@ def run(installer: Path) -> None:
         base = f"http://127.0.0.1:{port}"
         env = dict(os.environ, P2W_DATA_DIR=str(root / "test-data"), P2W_AUTO_START_MODEL="0",
                    P2W_MODEL_PATH=str(root / "missing.gguf"), P2W_LLAMA_SERVER=str(root / "missing.exe"))
-        process = subprocess.Popen([str(launcher), "--no-browser", "--port", str(port)], env=env)
+        result_file = root / "desktop-check.txt"
+        check_command = [str(launcher), "--check-desktop", "--port", str(port), "--result", str(result_file)]
+        if screenshot is not None:
+            check_command.extend(["--screenshot", str(screenshot.resolve())])
+        subprocess.run(check_command,
+                       env=env, check=True, timeout=120)
+        if not result_file.is_file() or result_file.read_text(encoding="utf-8") != "ok":
+            raise RuntimeError("The desktop window did not render the studio.")
         try:
-            deadline = time.monotonic() + 60
-            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    raise RuntimeError(f"Launcher exited with {process.returncode}.")
-                try:
-                    if json.loads(request(f"{base}/api/health", timeout=2))["status"] == "ok":
-                        break
-                except (OSError, urllib.error.URLError):
-                    pass
-                time.sleep(0.5)
-            else:
-                raise TimeoutError("The installed studio did not start.")
-            if b"<html" not in request(base).lower():
-                raise RuntimeError("The installed studio did not serve its page.")
-            print("Installer smoke passed: desktop shortcut, existing data preserved, launcher and studio.")
-        finally:
-            if process.poll() is None:
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
-            process.wait(timeout=20)
+            request(f"{base}/api/health", timeout=2)
+        except OSError:
+            pass
+        else:
+            raise RuntimeError("The desktop window left its backend running.")
+        print("Installer smoke passed: shortcut, preserved data, desktop rendering and shutdown.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("installer", type=Path)
-    run(parser.parse_args().installer.resolve())
+    parser.add_argument("--screenshot", type=Path, help="Save the rendered desktop studio as a PNG.")
+    args = parser.parse_args()
+    run(args.installer.resolve(), args.screenshot)
 
 
 if __name__ == "__main__":

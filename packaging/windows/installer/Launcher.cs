@@ -1,49 +1,55 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("All Floors AI")]
 [assembly: AssemblyProduct("All Floors AI")]
-[assembly: AssemblyDescription("Open the All Floors AI studio")]
+[assembly: AssemblyDescription("All Floors AI desktop studio")]
 
 internal static class Launcher
 {
     [STAThread]
     private static int Main(string[] args)
     {
+        int port = 0;
+        string result = null;
+        string screenshot = null;
         try
         {
-            string folder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            string arguments = "";
-            bool hidden = false;
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] == "--no-browser") { arguments += " -NoBrowser"; hidden = true; }
-                else if (args[i] == "--port" && i + 1 < args.Length)
-                {
-                    int port = Int32.Parse(args[++i]);
-                    if (port < 1024 || port > 65535) throw new ArgumentException("Invalid port.");
-                    arguments += " -Port " + port;
-                }
+                if (args[i] == "--check-desktop") continue;
+                if (args[i] == "--port" && i + 1 < args.Length) port = Int32.Parse(args[++i]);
+                else if (args[i] == "--result" && i + 1 < args.Length) result = Path.GetFullPath(args[++i]);
+                else if (args[i] == "--screenshot" && i + 1 < args.Length) screenshot = Path.GetFullPath(args[++i]);
                 else throw new ArgumentException("Unknown launcher option.");
             }
-            ProcessStartInfo start = new ProcessStartInfo(Path.Combine(folder, "start.bat"), arguments.Trim());
-            start.WorkingDirectory = folder;
-            start.UseShellExecute = true;
-            if (hidden) start.WindowStyle = ProcessWindowStyle.Hidden;
-            using (Process process = Process.Start(start))
+            if (port != 0 && (port < 1024 || port > 65535)) throw new ArgumentException("Invalid port.");
+            string folder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            string instance = "Local\\AllFloorsAIStudio";
+            if (result != null) instance += "Check" + Guid.NewGuid().ToString("N");
+            bool created;
+            using (Mutex mutex = new Mutex(true, instance, out created))
+            using (EventWaitHandle activate = new EventWaitHandle(false, EventResetMode.AutoReset, instance + "Activate"))
             {
-                if (process == null) throw new InvalidOperationException("Could not start the studio.");
-                process.WaitForExit();
-                return process.ExitCode;
+                if (!created)
+                {
+                    activate.Set();
+                    return 0;
+                }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (StudioWindow window = new StudioWindow(folder, port, result, screenshot, activate))
+                    Application.Run(window);
+                return result == null || (File.Exists(result) && File.ReadAllText(result) == "ok") ? 0 : 1;
             }
         }
         catch (Exception error)
         {
-            if (args.Length == 0) MessageBox.Show(error.Message, "All Floors AI", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            else Console.Error.WriteLine(error.Message);
+            if (result != null) File.WriteAllText(result, error.Message);
+            else MessageBox.Show(error.Message, "All Floors AI", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

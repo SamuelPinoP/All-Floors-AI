@@ -1,0 +1,14 @@
+All Floors AI includes Microsoft Edge WebView2.
+
+WebView2 collects required diagnostic data and may collect optional diagnostic
+data according to Windows settings. Microsoft describes this collection in its
+WebView2 data privacy documentation.
+
+Microsoft Privacy Statement
+https://privacy.microsoft.com/privacystatement
+
+WebView2 data privacy
+https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy
+
+The WebView2 SDK license is included in this folder. WebView2 Runtime is
+subject to Microsoft's applicable runtime terms.
