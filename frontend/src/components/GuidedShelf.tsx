@@ -1,5 +1,6 @@
 import type { Preview } from "../types";
-import { Cube, Layers, Sparkles, TopView } from "./Icons";
+import { Layers } from "./Icons";
+import { AssetArtwork } from "./AssetArtwork";
 
 interface Props {
   preview: Preview | null;
@@ -14,19 +15,18 @@ export function GuidedShelf({ preview, onCategory, onTerrain }: Props) {
     <section className="guided-shelf" aria-label="World asset library">
       <div className="shelf-heading">
         <span><Layers size={15} /> World assets</span>
-        <small>Browse scene</small>
+        <small>{preview.objects.length.toLocaleString()} objects · Browse scene</small>
       </div>
       <div className="shelf-items">
         <button onClick={onTerrain}>
-          <span className="shelf-art terrain-art"><TopView size={23} /></span>
+          <span className="shelf-art terrain-art"><AssetArtwork category="Terrain" /></span>
           <span>Terrain <small>Heightfield</small></span>
         </button>
         {categories.map((category) => {
           const count = preview.objects.filter((object) => object.category === category).length;
-          const Icon = /vegetation|tree/i.test(category) ? Sparkles : Cube;
           return (
             <button key={category} onClick={() => onCategory(category)}>
-              <span className="shelf-art"><Icon size={23} /></span>
+              <span className="shelf-art"><AssetArtwork category={category} /></span>
               <span>{category} <small>{count} in scene</small></span>
             </button>
           );
