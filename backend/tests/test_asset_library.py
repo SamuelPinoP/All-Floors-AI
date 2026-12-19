@@ -65,3 +65,10 @@ def test_library_instances_group_and_restore_without_losing_source(client):
     rebuilt = client.post(root + "/rebuild")
     assert rebuilt.status_code == 200
     assert any(obj.get("group_name") == "Triangles" for obj in rebuilt.json()["preview"]["objects"])
+
+def test_complex_import_thumbnail_has_bounded_polygon_count():
+    from app.services.asset_library import thumbnail
+
+    asset = import_obj("Detailed mesh", "Owned", TRIANGLE + "f 1 2 3\n" * 1200)
+    svg = thumbnail(asset)
+    assert 0 < svg.count("<polygon") <= 600
