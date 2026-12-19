@@ -253,7 +253,7 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     project = await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
-    return _asset_summary(entry)
+    return _asset_summary(project["asset_library"][entry["id"]])
 
 
 @router.get("/projects/{project_id}/assets/{asset_id}/thumbnail")

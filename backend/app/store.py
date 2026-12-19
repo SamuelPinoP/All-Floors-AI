@@ -221,6 +221,8 @@ class Store:
                 return None
             library = generated_assets((_loads(row["preview"]) or {}).get("objects") or [],
                                        _loads(row["asset_library"]) or {})
+            if entry["id"] in library:
+                return self.get(project_id)
             library[entry["id"]] = entry
             con.execute("UPDATE projects SET asset_library=?, updated_at=? WHERE id=?",
                         (json.dumps(library), _now(), project_id))

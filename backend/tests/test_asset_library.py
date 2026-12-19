@@ -29,6 +29,12 @@ def test_library_instances_group_and_restore_without_losing_source(client):
     response = client.post(root + "/assets/import", json={"name": "Triangle", "license": "Owned", "text": TRIANGLE})
     assert response.status_code == 200
     asset = response.json()
+    repeated = client.post(root + "/assets/import", json={
+        "name": "Other name", "license": "Other rights", "text": TRIANGLE,
+    })
+    assert repeated.status_code == 200
+    assert repeated.json()["label"] == "Triangle"
+    assert repeated.json()["license"] == "Owned"
     thumb = client.get(root + f"/assets/{asset['id']}/thumbnail")
     assert thumb.status_code == 200 and "<polygon" in thumb.text
     assert client.post(root + "/assets/import", json={
