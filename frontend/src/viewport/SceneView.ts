@@ -11,9 +11,10 @@ import { createSkyMaterial } from "./sky";
 import { createReflectionSky } from "./skyEnvironment";
 import { pavingTexture, terrainDetailTexture } from "./textures";
 import { hasSeaSurface } from "./water";
-import { findSpawn, groundHeight, moveWalker } from "./playWorld";
+import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
 import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
+import { daylight, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 
 export interface ViewportStats {
   fps: number;
@@ -25,6 +26,7 @@ export interface ViewportStats {
 interface Callbacks {
   onSelect: (id: string | null) => void;
   onStats: (stats: ViewportStats) => void;
+  onInteract?: (object: SceneObject) => void;
 }
 
 interface PickRange {
@@ -117,6 +119,8 @@ export class SceneView {
   private resizeObserver: ResizeObserver;
   private bounds = { size: 800, relief: 100, water: 0 };
   private walker: THREE.Group | null = null;
+  private guide: THREE.Group | null = null;
+  private guidePosition: { x: number; z: number } | null = null;
   private limbs: THREE.Group[] = [];
   private playKeys = new Set<string>();
   private walkPosition = { x: 0, z: 0 };
@@ -124,6 +128,16 @@ export class SceneView {
   private walkPitch = 0.22;
   private walkPhase = 0;
   private jumpMotion = GROUNDED;
+  private playTime = 0.5;
+  private firstPerson = false;
+  private cycleTime = true;
+  private playLighting: {
+    lights: Array<{ light: THREE.Light; intensity: number; position: THREE.Vector3 }>;
+    sky: THREE.ShaderMaterial | null;
+    uniforms: Record<string, THREE.Color | THREE.Vector3 | number>;
+    exposure: number;
+  } | null = null;
+  private lastPlayShadow = 0;
   private walkObstacles: THREE.Box3[] = [];
   private walkGroundRay = new THREE.Raycaster();
   private walkDown = new THREE.Vector3(0, -1, 0);
@@ -456,6 +470,95 @@ export class SceneView {
 
   isPlaying(): boolean { return this.walker !== null; }
 
+  getPlayPosition(): PlayPosition | null {
+    if (!this.walker) return null;
+    return { ...this.walkPosition, yaw: this.walkYaw, pitch: this.walkPitch, time: this.playTime,
+      firstPerson: this.firstPerson, cycle: this.cycleTime };
+  }
+
+  restorePlayPosition(position: PlayPosition): boolean {
+    if (!this.walker || !this.preview || !canWalk(position, this.preview)) return false;
+    this.walkPosition = { x: position.x, z: position.z };
+    this.walkYaw = position.yaw;
+    this.walkPitch = position.pitch;
+    this.playTime = position.time;
+    this.firstPerson = position.firstPerson;
+    this.cycleTime = position.cycle;
+    this.updateWalker(0);
+    this.updatePlayLighting();
+    return true;
+  }
+
+  setPlayOptions(firstPerson: boolean, cycle: boolean) {
+    this.firstPerson = firstPerson;
+    this.cycleTime = cycle;
+    this.updateWalker(0);
+  }
+
+  getPlayTarget(): SceneObject | null {
+    return this.preview && this.walker ? nearbyObject(this.preview.objects, this.walkPosition.x, this.walkPosition.z) : null;
+  }
+
+  private capturePlayLighting() {
+    const skyMesh = this.skyGroup.children[0];
+    const sky = skyMesh instanceof THREE.Mesh && skyMesh.material instanceof THREE.ShaderMaterial
+      ? skyMesh.material : null;
+    const uniforms: Record<string, THREE.Color | THREE.Vector3 | number> = {};
+    if (sky) for (const key of ["top", "horizon", "sunColor", "sunDirection", "night"]) {
+      const value = sky.uniforms[key]?.value;
+      if (value !== undefined) uniforms[key] = typeof value === "number" ? value : value.clone();
+    }
+    this.playLighting = {
+      lights: this.lightGroup.children.filter((item): item is THREE.Light => item instanceof THREE.Light)
+        .map((light) => ({ light, intensity: light.intensity, position: light.position.clone() })),
+      sky, uniforms, exposure: this.renderer.toneMappingExposure,
+    };
+  }
+
+  private updatePlayLighting() {
+    const state = this.playLighting;
+    if (!state) return;
+    const day = daylight(this.playTime);
+    const initialDay = daylight(initialTime(this.preview?.lighting.time_of_day ?? "day"));
+    const angle = (this.playTime - 0.25) * Math.PI * 2;
+    for (const { light, intensity } of state.lights) {
+      light.intensity = intensity * (0.22 + day * 0.78) / (0.22 + initialDay * 0.78);
+      if (light instanceof THREE.DirectionalLight && light.castShadow) {
+        light.position.set(Math.cos(angle), Math.max(0.12, Math.sin(angle)), 0.45)
+          .normalize().multiplyScalar((this.preview?.terrain.size_m ?? 800) * 1.6);
+      }
+    }
+    this.renderer.toneMappingExposure = state.exposure * (0.85 + (1 - day) * 0.22);
+    if (state.sky) {
+      const u = state.sky.uniforms;
+      for (const [key, night, noon] of [["top", "#14223d", "#508cc2"], ["horizon", "#394465", "#e3bb91"]]) {
+        const original = state.uniforms[key] as THREE.Color;
+        const value = u[key].value as THREE.Color;
+        if (day >= initialDay) value.copy(original).lerp(new THREE.Color(noon),
+          initialDay >= 1 ? 0 : (day - initialDay) / (1 - initialDay));
+        else value.copy(new THREE.Color(night)).lerp(original, initialDay ? day / initialDay : 1);
+      }
+      (u.sunDirection.value as THREE.Vector3).set(Math.cos(angle), Math.sin(angle), 0.45).normalize();
+      u.night.value = 1 - day;
+    }
+  }
+
+  private restorePlayLighting() {
+    const state = this.playLighting;
+    if (!state) return;
+    for (const { light, intensity, position } of state.lights) {
+      light.intensity = intensity;
+      light.position.copy(position);
+    }
+    if (state.sky) for (const [key, value] of Object.entries(state.uniforms)) {
+      if (typeof value === "number") state.sky.uniforms[key].value = value;
+      else state.sky.uniforms[key].value.copy(value);
+    }
+    this.renderer.toneMappingExposure = state.exposure;
+    this.playLighting = null;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   startPlay(): boolean {
     if (!this.preview || this.walker) return false;
     const spawn = findSpawn(this.preview);
@@ -478,8 +581,28 @@ export class SceneView {
     this.walkPitch = 0.22;
     this.walkPhase = 0;
     this.jumpMotion = GROUNDED;
+    this.playTime = initialTime(this.preview.lighting.time_of_day);
+    this.firstPerson = false;
+    this.cycleTime = true;
+    this.capturePlayLighting();
+    this.updatePlayLighting();
+    this.lastPlayShadow = performance.now();
     this.walker = this.makeWalker();
     this.scene.add(this.walker);
+    for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
+      const position = { x: spawn.x + dx, z: spawn.z + dz };
+      if (!canWalk(position, this.preview)) continue;
+      this.guidePosition = position;
+      this.guide = this.makeWalker(false);
+      this.guide.traverse((part) => {
+        if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial
+          && part.material.color.getHex() === 0x427c83) part.material.color.setHex(0xc08d50);
+      });
+      this.guide.position.set(position.x, this.walkSurface(position.x, position.z), position.z);
+      this.guide.rotation.y = Math.PI;
+      this.scene.add(this.guide);
+      break;
+    }
     this.camera.near = 0.1;
     this.camera.updateProjectionMatrix();
     window.addEventListener("keydown", this.onPlayKeyDown);
@@ -505,15 +628,20 @@ export class SceneView {
     canvas.removeEventListener("pointercancel", this.onPlayPointerUp);
     this.playKeys.clear();
     this.jumpMotion = GROUNDED;
+    this.restorePlayLighting();
     this.dragPointer = null;
     this.scene.remove(this.walker);
-    this.walker.traverse((part) => {
+    const disposeCharacter = (character: THREE.Group) => character.traverse((part) => {
       if (part instanceof THREE.Mesh) {
         part.geometry.dispose();
         const materials = Array.isArray(part.material) ? part.material : [part.material];
         materials.forEach((material) => material.dispose());
       }
     });
+    disposeCharacter(this.walker);
+    if (this.guide) { this.scene.remove(this.guide); disposeCharacter(this.guide); }
+    this.guide = null;
+    this.guidePosition = null;
     this.walker = null;
     this.limbs = [];
     this.walkObstacles = [];
@@ -532,7 +660,7 @@ export class SceneView {
     if (this.selectionHelper) this.selectionHelper.visible = true;
   }
 
-  private makeWalker(): THREE.Group {
+  private makeWalker(animated = true): THREE.Group {
     const character = new THREE.Group();
     const part = (parent: THREE.Group, geometry: THREE.BufferGeometry, shade: number, x: number, y: number, z: number) => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: shade, roughness: 0.78 }));
@@ -560,12 +688,24 @@ export class SceneView {
       part(arm, new THREE.CapsuleGeometry(0.085, 0.36, 4, 8), 0x427c83, 0, -0.25, 0);
       part(arm, new THREE.SphereGeometry(0.085, 8, 6), 0xd2a486, 0, -0.49, 0);
       character.add(arm);
-      this.limbs.push(leg, arm);
+      if (animated) this.limbs.push(leg, arm);
     }
     return character;
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
+    if (event.code === "KeyE" && !event.repeat && this.preview) {
+      if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walkPosition.x,
+        this.guidePosition.z - this.walkPosition.z) < 3.5) {
+        this.callbacks.onInteract?.({ id: "play-guide", label: "World guide", kind: "prop",
+          category: "guide", position: [this.guidePosition.x, 0, this.guidePosition.z], size: [1, 2, 1],
+          rotation_y: 0, color: "#c08d50", accent: "#c08d50", emissive: 0 });
+        return;
+      }
+      const object = nearbyObject(this.preview.objects, this.walkPosition.x, this.walkPosition.z);
+      if (object) this.callbacks.onInteract?.(object);
+      return;
+    }
     if (event.code === "Space") {
       event.preventDefault();
       if (!event.repeat) this.jumpMotion = beginJump(this.jumpMotion);
@@ -624,11 +764,18 @@ export class SceneView {
     this.jumpMotion = advanceJump(this.jumpMotion, delta);
     const y = this.walkSurface(x, z) + this.jumpMotion.height;
     this.walker.position.set(x, y + 0.02, z);
+    this.walker.visible = !this.firstPerson;
     this.limbs.forEach((limb, index) => {
       const sign = index === 0 || index === 3 ? 1 : -1;
       limb.rotation.x = magnitude ? Math.sin(this.walkPhase) * 0.48 * sign : 0;
     });
     const target = new THREE.Vector3(x, y + 1.28, z);
+    if (this.firstPerson) {
+      this.camera.position.set(x, y + 1.65, z);
+      this.camera.lookAt(x - Math.sin(this.walkYaw) * Math.cos(this.walkPitch),
+        y + 1.65 - Math.sin(this.walkPitch), z - Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
+      return;
+    }
     const offset = new THREE.Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch),
       Math.cos(this.walkYaw) * Math.cos(this.walkPitch)).multiplyScalar(4.8);
     const ray = new THREE.Ray(target, offset.clone().normalize());
@@ -1695,7 +1842,15 @@ export class SceneView {
       }
       attribute.needsUpdate = true;
     }
-    if (this.walker) this.updateWalker(delta);
+    if (this.walker) {
+      if (this.cycleTime) this.playTime = (this.playTime + delta / 240) % 1;
+      this.updateWalker(delta);
+      if (performance.now() - this.lastPlayShadow > 1000) {
+        this.updatePlayLighting();
+        this.renderer.shadowMap.needsUpdate = true;
+        this.lastPlayShadow = performance.now();
+      }
+    }
     else this.controls.update();
     this.renderer.info.reset();
     if (this.preview?.lighting.neon && this.preview.lighting.time_of_day === "night") {

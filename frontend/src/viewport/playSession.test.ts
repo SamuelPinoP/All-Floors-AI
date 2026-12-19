@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import type { Preview, SceneObject } from "../types";
+import { daylight, initialTime, nearbyObject, validPlaySave } from "./playSession";
+
+const object = { id: "building-1", kind: "building", position: [0, 0, 0], size: [4, 5, 4], rotation_y: 0 } as SceneObject;
+const preview = { terrain: { seed: 42, size_m: 100 }, objects: [object] } as Preview;
+const save = { version: 1, seed: 42, position: { x: 5, z: 0, yaw: 0, pitch: 0.2, time: 0.5,
+  firstPerson: false, cycle: true }, quest: null };
+
+describe("play sessions", () => {
+  it("cycles between daylight and night", () => {
+    expect(initialTime("night")).toBe(0);
+    expect(daylight(0)).toBe(0);
+    expect(daylight(0.5)).toBe(1);
+  });
+  it("finds nearby interactive objects and rejects distant ones", () => {
+    expect(nearbyObject([object], 5, 0)?.id).toBe(object.id);
+    expect(nearbyObject([object], 20, 0)).toBeNull();
+  });
+  it("restores only compatible saves", () => {
+    expect(validPlaySave(save, preview)).toBe(true);
+    expect(validPlaySave({ ...save, seed: 43 }, preview)).toBe(false);
+    expect(validPlaySave({ ...save, position: { ...save.position, x: 100 } }, preview)).toBe(false);
+  });
+});

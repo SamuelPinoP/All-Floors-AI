@@ -297,9 +297,9 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 
 - The meshes are **stylized and low-poly**, not photoreal. There are no textures, normal maps or PBR materials yet. PBR materials are planned, without a milestone yet.
 - The asset catalog has **20 archetypes**, not a full asset library. Parametric buildings support modern, classic, industrial and futuristic styles; unusual forms can still fall back to a nearby type.
-- Per-object export is **OBJ + MTL**, not GLB. GLB export and a Godot project are part of Milestone 8, play mode.
+- Per-object export is **OBJ + MTL**. The project inspector also exports the world as GLB or a Godot 4 project.
 - Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms; chat edits update the saved scene and rebuild its preview.
-- No LOD, collision or animation yet. Animation comes with characters (Milestone 6) and collision with play mode (Milestone 8); LODs are planned.
+- Play mode supports terrain and object collisions, camera modes, a day/night cycle, interactions and local play saves. LODs and full character animation remain planned.
 - The terrain is a 129×129 heightfield by default. It has no streaming or collision mesh.
 - The local model can return JSON that fails validation. The app retries once with the validation messages; unparseable JSON or runtime errors fall back immediately with a visible reason.
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
