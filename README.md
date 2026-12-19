@@ -17,7 +17,21 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 
 ## Download for Windows 11
 
-[Download All Floors AI for Windows x64](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.5.0-preview.1/All-Floors-AI-windows-x64.zip) · [Preview release notes](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1)
+<img src="packaging/windows/installer/tower.png" alt="All Floors AI ancient tower icon" width="96">
+
+[Download All-Floors-AI-Setup.exe for Windows x64](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.5.0-preview.2/All-Floors-AI-Setup.exe)
+· [Windows preview release notes](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.2)
+
+Open the EXE to install for your Windows user, create the **All Floors AI**
+desktop icon and open the studio. Use the desktop icon to start it again.
+Keep the launcher window open while using the studio.
+
+The installer keeps an existing All Floors AI installation and its projects.
+It does not bundle the optional local model. The earlier
+[portable ZIP preview](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1)
+remains available.
+
+### Portable ZIP alternative
 
 Extract the whole ZIP and double-click `Install All Floors AI.bat`. The installer
 opens the studio and adds a Start menu shortcut for your Windows user. Keep the
