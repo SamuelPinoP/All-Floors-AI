@@ -21,7 +21,7 @@ internal sealed class StudioTitleBar : Panel
     private readonly ToolTip tips = new ToolTip();
     private static readonly Color BarColor = Color.FromArgb(25, 38, 58);
 
-    internal StudioTitleBar(Form owner, Action showNotices)
+    internal StudioTitleBar(Form owner, Action showNotices, Action setupModel)
     {
         this.owner = owner;
         Height = 38;
@@ -55,7 +55,11 @@ internal sealed class StudioTitleBar : Panel
         closeButton = AddButton("Close", "close", delegate { owner.Close(); });
         maximize = AddButton("Maximize", "maximize", delegate { ToggleMaximize(); });
         minimizeButton = AddButton("Minimize", "minimize", delegate { owner.WindowState = FormWindowState.Minimized; });
-        helpButton = AddButton("Third-party notices", "help", showNotices);
+        ContextMenuStrip help = new ContextMenuStrip();
+        help.Items.Add("Set up local AI…", null, delegate { setupModel(); });
+        help.Items.Add("Third-party notices", null, delegate { showNotices(); });
+        Disposed += delegate { help.Dispose(); };
+        helpButton = AddButton("Studio help", "help", delegate { help.Show(helpButton, new Point(0, helpButton.Height)); });
         ArrangeButtons();
         owner.Resize += delegate
         {
