@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -19,7 +20,8 @@ internal sealed class StudioWindow : Form
     private readonly string screenshot;
     private readonly EventWaitHandle activate;
     private readonly WebView2 view = new WebView2();
-    private readonly Label loading = new Label();
+    private readonly StudioLoadingScreen loading = new StudioLoadingScreen();
+    private readonly StudioTitleBar titleBar;
     private readonly System.Windows.Forms.Timer activationTimer = new System.Windows.Forms.Timer();
     private readonly CancellationTokenSource stopping = new CancellationTokenSource();
     private readonly object logLock = new object();
@@ -37,32 +39,29 @@ internal sealed class StudioWindow : Form
         this.activate = activate;
         port = requestedPort;
         Text = "All Floors AI";
+        FormBorderStyle = FormBorderStyle.None;
         Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1440, 900);
         WindowState = FormWindowState.Maximized;
         MinimumSize = new Size(900, 600);
-        BackColor = Color.FromArgb(17, 38, 53);
-        MenuStrip menu = new MenuStrip();
-        ToolStripMenuItem help = new ToolStripMenuItem("Help");
-        ToolStripMenuItem notices = new ToolStripMenuItem("Third-party notices");
-        notices.Click += delegate { ShowNotices(); };
-        help.DropDownItems.Add(notices);
-        menu.Items.Add(help);
-        MainMenuStrip = menu;
-        Controls.Add(menu);
+        BackColor = Color.FromArgb(25, 38, 58);
+        MaximizedBounds = Screen.FromPoint(Cursor.Position).WorkingArea;
         view.Dock = DockStyle.Fill;
         view.Visible = false;
         Controls.Add(view);
         view.BringToFront();
-        loading.Dock = DockStyle.Fill;
-        loading.TextAlign = ContentAlignment.MiddleCenter;
-        loading.Font = new Font("Segoe UI", 16);
-        loading.ForeColor = Color.White;
-        loading.Text = "Starting All Floors AI...";
         Controls.Add(loading);
         loading.BringToFront();
-        menu.BringToFront();
+        titleBar = new StudioTitleBar(this, ShowNotices);
+        Controls.Add(titleBar);
+        titleBar.BringToFront();
+        Resize += delegate
+        {
+            Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(5);
+            titleBar.BringToFront();
+        };
+        Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(5);
         activationTimer.Interval = 300;
         activationTimer.Tick += delegate
         {
@@ -140,6 +139,7 @@ internal sealed class StudioWindow : Form
         {
             if (port == 0) port = AvailablePort();
             StartBackend();
+            loading.SetStage(1, "Starting the local studio service");
             string address = "http://127.0.0.1:" + port;
             using (HttpClient client = new HttpClient())
             {
@@ -160,12 +160,14 @@ internal sealed class StudioWindow : Form
                 }
                 if (!ready) throw new TimeoutException("The studio service did not start in time.");
             }
+            loading.SetStage(2, "Preparing the desktop renderer");
             string profile = Path.Combine(folder, ".runtime", "webview2");
             CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
             options.IsCustomCrashReportingEnabled = true;
             CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, profile, options);
             await view.EnsureCoreWebView2Async(environment);
             if (stopping.IsCancellationRequested) return;
+            loading.SetStage(3, "Opening your workspace");
             view.NavigationCompleted += PageLoaded;
             view.Source = new Uri(address);
         }
@@ -190,17 +192,33 @@ internal sealed class StudioWindow : Form
                     "!!(document.querySelector('canvas') && document.querySelector('textarea'))");
                 if (rendered == "true")
                 {
+                    loading.SetStage(4, "Workspace ready");
                     loading.Visible = false;
                     view.Visible = true;
                     view.BringToFront();
-                    MainMenuStrip.BringToFront();
+                    titleBar.BringToFront();
+                    view.Focus();
                     if (result != null)
                     {
+                        titleBar.CheckWindowControls();
                         if (screenshot != null)
                         {
                             await Task.Delay(1200, stopping.Token);
-                            using (FileStream image = File.Create(screenshot))
+                            using (MemoryStream image = new MemoryStream())
+                            {
                                 await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+                                image.Position = 0;
+                                using (Bitmap page = new Bitmap(image))
+                                using (Bitmap desktop = new Bitmap(page.Width, page.Height + titleBar.Height))
+                                using (Graphics graphics = Graphics.FromImage(desktop))
+                                using (Bitmap bar = new Bitmap(titleBar.Width, titleBar.Height))
+                                {
+                                    titleBar.DrawToBitmap(bar, new Rectangle(Point.Empty, bar.Size));
+                                    graphics.DrawImageUnscaled(bar, 0, 0);
+                                    graphics.DrawImageUnscaled(page, 0, titleBar.Height);
+                                    desktop.Save(screenshot, ImageFormat.Png);
+                                }
+                            }
                         }
                         File.WriteAllText(result, "ok");
                         Close();
@@ -220,6 +238,21 @@ internal sealed class StudioWindow : Form
         if (result != null) { File.WriteAllText(result, message); Close(); return; }
         MessageBox.Show(this, message, "All Floors AI could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
         Close();
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        const int hitTest = 0x0084;
+        if (message.Msg == hitTest && WindowState == FormWindowState.Normal)
+        {
+            Point point = PointToClient(Cursor.Position);
+            bool left = point.X < 6, right = point.X >= ClientSize.Width - 6;
+            bool top = point.Y < 6, bottom = point.Y >= ClientSize.Height - 6;
+            int hit = top && left ? 13 : top && right ? 14 : bottom && left ? 16 : bottom && right ? 17
+                : left ? 10 : right ? 11 : top ? 12 : bottom ? 15 : 0;
+            if (hit != 0) { message.Result = new IntPtr(hit); return; }
+        }
+        base.WndProc(ref message);
     }
 
     private async void CloseStudio(object sender, FormClosingEventArgs e)
