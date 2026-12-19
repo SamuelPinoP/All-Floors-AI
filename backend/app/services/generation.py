@@ -31,9 +31,12 @@ from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, Valid
 from app.services.chat_edit_fallback import deterministic_edit
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
+    AddAssetInstance,
     AddObject,
     ChatEditProposal,
     DeleteObjects,
+    DuplicateObject,
+    GroupObjects,
     MoveObject,
     SceneEditBatch,
     SceneEditError,
@@ -602,10 +605,11 @@ class GenerationService:
         object_commands = [
             command
             for command in batch.commands
-            if isinstance(command, (AddObject, UpdateObject, MoveObject, DeleteObjects))
+            if isinstance(command, (AddObject, AddAssetInstance, DuplicateObject, GroupObjects,
+                                    UpdateObject, MoveObject, DeleteObjects))
         ]
         preview, new_edits, object_changes = await asyncio.to_thread(
-            apply_object_commands, blueprint, preview, object_commands
+            apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {}
         )
         if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
             raise SceneEditError(

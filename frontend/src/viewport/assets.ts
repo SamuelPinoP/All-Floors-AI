@@ -1082,7 +1082,11 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   const params = asset.params ?? {};
   const archetype = asset.archetype;
 
-  if (archetype === "tower_setback") (params.detail_version === 2 ? buildTowerSetback : buildLegacyTowerSetback)(solid, glow, params, w, h, d, colors);
+  if (archetype === "imported_mesh" && asset.custom_mesh) {
+    const vertices = asset.custom_mesh.vertices.map(([x, y, z]): Vec3 => [x * w, y * h, z * d]);
+    for (const [a, b, c] of asset.custom_mesh.faces) solid.tri(vertices[a], vertices[b], vertices[c], colors.body);
+  }
+  else if (archetype === "tower_setback") (params.detail_version === 2 ? buildTowerSetback : buildLegacyTowerSetback)(solid, glow, params, w, h, d, colors);
   else if (archetype === "tower_glass") (params.detail_version === 2 ? buildTowerGlass : buildLegacyTowerGlass)(solid, glow, params, w, h, d, colors);
   else if (archetype === "slab_residential") (params.detail_version === 3 ? buildSlabResidentialV3 : buildSlabResidential)(solid, glow, params, w, h, d, colors);
   else if (archetype === "parametric_building") (params.detail_version === 2 || params.detail_version === 3 ? buildParametricBuilding : buildLegacyParametricBuilding)(solid, glow, params, w, h, d, colors);

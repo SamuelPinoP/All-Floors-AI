@@ -56,6 +56,7 @@ export interface AssetRecipe {
   params: Record<string, number | string | boolean>;
   materials: AssetMaterials;
   triangles: number;
+  custom_mesh?: { vertices: [number, number, number][]; faces: [number, number, number][] };
 }
 
 export interface SceneObject {
@@ -74,6 +75,19 @@ export interface SceneObject {
   neon?: boolean;
   detail?: string;
   asset?: AssetRecipe;
+  library_asset_id?: string;
+  group_id?: string;
+  group_name?: string;
+}
+
+export interface LibraryAsset {
+  id: string;
+  label: string;
+  source: string;
+  license: string;
+  size: [number, number, number];
+  category: string;
+  triangles: number;
 }
 
 export interface Road {

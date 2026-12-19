@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.services.asset_library import generated_assets
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -29,6 +31,7 @@ CREATE TABLE IF NOT EXISTS projects (
     scene_edits TEXT,
     chat_messages TEXT,
     edit_history TEXT,
+    asset_library TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -81,6 +84,8 @@ class Store:
                 con.execute("ALTER TABLE projects ADD COLUMN chat_messages TEXT")
             if "edit_history" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN edit_history TEXT")
+            if "asset_library" not in columns:
+                con.execute("ALTER TABLE projects ADD COLUMN asset_library TEXT")
 
     def count(self) -> int:
         with self._connect() as con:
@@ -100,6 +105,8 @@ class Store:
             "scene_edits": _loads(row["scene_edits"]) or [],
             "chat_messages": _loads(row["chat_messages"]) or [],
             "edit_history": _loads(row["edit_history"]) or {"entries": [], "cursor": 0},
+            "asset_library": generated_assets((_loads(row["preview"]) or {}).get("objects") or [],
+                                              _loads(row["asset_library"]) or {}),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -159,8 +166,12 @@ class Store:
     ) -> dict[str, Any]:
         with self._connect() as con:
             row = con.execute(
-                "SELECT history, scene_edits, edit_history FROM projects WHERE id=?", (project_id,)
+                "SELECT history, scene_edits, edit_history, preview, asset_library FROM projects WHERE id=?",
+                (project_id,),
             ).fetchone()
+            library = generated_assets(((_loads(row["preview"]) if row else None) or {}).get("objects") or [],
+                                       (_loads(row["asset_library"]) if row else None) or {})
+            library = generated_assets(preview.get("objects") or [], library)
             history = (_loads(row["history"]) if row else None) or []
             saved_edits = scene_edits if scene_edits is not None else (_loads(row["scene_edits"]) if row else None)
             saved_edits = saved_edits or []
@@ -181,7 +192,8 @@ class Store:
                 history = history[-20:]
             con.execute(
                 """UPDATE projects SET name=?, prompt=?, blueprint=?, plan=?, preview=?,
-                   validation=?, engine=?, history=?, scene_edits=?, edit_history=?, updated_at=? WHERE id=?""",
+                   validation=?, engine=?, history=?, scene_edits=?, edit_history=?, asset_library=?, updated_at=?
+                   WHERE id=?""",
                 (
                     name,
                     prompt,
@@ -193,6 +205,7 @@ class Store:
                     json.dumps(history),
                     json.dumps(saved_edits),
                     json.dumps(saved_edit_history or {"entries": [], "cursor": 0}),
+                    json.dumps(library),
                     _now(),
                     project_id,
                 ),
@@ -200,6 +213,20 @@ class Store:
         project = self.get(project_id)
         assert project is not None
         return project
+
+    def save_asset(self, project_id: str, entry: dict[str, Any]) -> dict[str, Any] | None:
+        with self._connect() as con:
+            row = con.execute("SELECT asset_library, preview FROM projects WHERE id=?", (project_id,)).fetchone()
+            if row is None:
+                return None
+            library = generated_assets((_loads(row["preview"]) or {}).get("objects") or [],
+                                       _loads(row["asset_library"]) or {})
+            if entry["id"] in library:
+                return self.get(project_id)
+            library[entry["id"]] = entry
+            con.execute("UPDATE projects SET asset_library=?, updated_at=? WHERE id=?",
+                        (json.dumps(library), _now(), project_id))
+        return self.get(project_id)
 
     def rename(self, project_id: str, name: str) -> dict[str, Any] | None:
         with self._connect() as con:

@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import type { LibraryAsset, Project } from "../types";
+import { groundHeight } from "../viewport/playWorld";
+
+interface Props {
+  project: Project;
+  selectedId: string | null;
+  onClose: () => void;
+  onUpdated: (project: Project, selected?: string) => void;
+}
+
+const vector = (values: string[]): number[] => values.map(Number);
+
+export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [assets, setAssets] = useState<LibraryAsset[]>([]);
+  const [tab, setTab] = useState<"library" | "objects">("library");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [activeId, setActiveId] = useState(selectedId);
+  const [checked, setChecked] = useState<string[]>(selectedId ? [selectedId] : []);
+  const [group, setGroup] = useState("");
+  const [name, setName] = useState("");
+  const [license, setLicense] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const initial = project.preview?.objects.find((object) => object.id === selectedId);
+  const [position, setPosition] = useState(initial?.position.map(String) ?? ["0", "0", "0"]);
+  const [size, setSize] = useState(initial?.size.map(String) ?? ["1", "1", "1"]);
+  const [rotation, setRotation] = useState(String(Math.round((initial?.rotation_y ?? 0) * 180 / Math.PI)));
+  const [color, setColor] = useState(initial?.color ?? "#ffffff");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const objects = project.preview?.objects ?? [];
+  const active = objects.find((object) => object.id === activeId);
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); };
+  }, []);
+  useEffect(() => {
+    let live = true;
+    void api.assets(project.id).then((result) => { if (live) setAssets(result.assets); })
+      .catch((cause: unknown) => { if (live) setError(String(cause)); });
+    return () => { live = false; };
+  }, [project.id]);
+  function selectObject(id: string, source: Project) {
+    const object = source.preview?.objects.find((item) => item.id === id);
+    if (!object) return;
+    setActiveId(id);
+    setPosition(object.position.map(String));
+    setSize(object.size.map(String));
+    setRotation(String(Math.round(object.rotation_y * 180 / Math.PI)));
+    setColor(object.color);
+  }
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try { await action(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setBusy(false); }
+  }
+  async function edit(command: Record<string, unknown>) {
+    const result = await api.edit(project.id, [command]);
+    const id = result.changes[0]?.object_id;
+    if (id) { selectObject(id, result.project); setChecked([id]); }
+    onUpdated(result.project, id);
+    return id;
+  }
+  function place(asset: LibraryAsset) {
+    const terrain = project.preview?.terrain;
+    const y = terrain ? groundHeight(terrain, 0, 0) : 0;
+    void run(async () => {
+      const id = await edit({ type: "add_asset_instance", asset_id: asset.id, position: [0, y, 0] });
+      if (id) setTab("objects");
+    });
+  }
+  const matches = assets.filter((asset) => (asset.label + " " + asset.category).toLowerCase().includes(query.toLowerCase()));
+  const matchingObjects = objects.filter((object) => (object.label + " " + (object.group_name ?? "")).toLowerCase().includes(query.toLowerCase()));
+  const changeVector = (setter: (value: string[]) => void, values: string[], index: number, value: string) =>
+    setter(values.map((item, i) => i === index ? value : item));
+
+  return <dialog ref={dialog} className="asset-dialog" onCancel={onClose} aria-label="Asset library">
+    <header className="asset-dialog-head">
+      <div><span className="eyebrow">Scene authoring</span><h2>Asset library</h2></div>
+      <button className="icon-btn" onClick={onClose} aria-label="Close asset library">×</button>
+    </header>
+    <div className="asset-tabs">
+      {(["library", "objects"] as const).map((value) => <button key={value}
+        className={tab === value ? "active" : ""} onClick={() => { setTab(value); setQuery(""); setPage(0); }}>
+        {value === "library" ? "Library" : "Scene objects"}
+      </button>)}
+    </div>
+    <div className="asset-dialog-body">
+      <input aria-label="Search assets or objects" placeholder="Search…" value={query}
+        onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
+      {tab === "library" ? <>
+        <div className="asset-grid">{matches.slice(page * 24, page * 24 + 24).map((asset) =>
+          <article className="asset-card" key={asset.id}>
+            <img loading="lazy" alt="" src={`/api/projects/${project.id}/assets/${asset.id}/thumbnail`} />
+            <strong>{asset.label}</strong><small>{asset.category} · {asset.license}</small>
+            <button disabled={busy || !project.preview} onClick={() => place(asset)}>Place instance</button>
+          </article>)}</div>
+        {!matches.length && <p>No matching assets.</p>}
+        <div className="asset-pagination">
+          <button disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
+          <span>{matches.length ? page + 1 : 0} / {Math.ceil(matches.length / 24)}</span>
+          <button disabled={(page + 1) * 24 >= matches.length} onClick={() => setPage(page + 1)}>Next</button>
+        </div>
+        <details className="asset-import"><summary>Import a local OBJ</summary>
+          <label>Mesh file<input type="file" accept=".obj" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
+          <label>Asset name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label>License or usage rights<input value={license} onChange={(event) => setLicense(event.target.value)} /></label>
+          <button disabled={busy || !file || !name.trim() || !license.trim()} onClick={() => void run(async () => {
+            if (!file || !file.name.toLowerCase().endsWith(".obj") || file.size > 4_000_000)
+              throw new Error("Choose an OBJ file up to 4 MB.");
+            await api.importAsset(project.id, name.trim(), license.trim(), await file.text());
+            setAssets((await api.assets(project.id)).assets);
+            setFile(null); setName(""); setLicense(""); setPage(0); setQuery("");
+          })}>Import asset</button>
+        </details>
+      </> : <div className="asset-object-editor">
+        <div className="asset-object-list">{matchingObjects.map((object) =>
+          <div className={activeId === object.id ? "active" : ""} key={object.id}>
+            <input type="checkbox" aria-label={`Select ${object.label}`} checked={checked.includes(object.id)}
+              onChange={(event) => setChecked(event.target.checked ? [...checked, object.id] : checked.filter((id) => id !== object.id))} />
+            <button onClick={() => selectObject(object.id, project)}>{object.label} {object.group_name && `· ${object.group_name}`}</button>
+          </div>)}</div>
+        <div className="asset-edit-form">
+          {active && <>
+            <h3>{active.label}</h3>
+            {([["Position", position, setPosition], ["Size", size, setSize]] as const).map(([label, values, setter]) =>
+              <fieldset key={label}><legend>{label}</legend><div className="asset-vector">
+                {values.map((value, i) => <label key={i}>{["X", "Y", "Z"][i]}
+                  <input type="number" step="any" value={value} onChange={(event) => changeVector(setter, values, i, event.target.value)} />
+                </label>)}
+              </div></fieldset>)}
+            <label>Rotation (degrees)<input type="number" value={rotation} onChange={(event) => setRotation(event.target.value)} /></label>
+            <label>Color<input type="color" value={color} onChange={(event) => setColor(event.target.value)} /></label>
+            <button disabled={busy} onClick={() => void run(async () => {
+              await edit({ type: "update_object", object_id: active.id, position: vector(position), size: vector(size),
+                rotation_y: ((Number(rotation) % 360) * Math.PI) / 180, color });
+            })}>Apply transform</button>
+            <button disabled={busy} onClick={() => void run(async () => {
+              const [x, y, z] = active.position;
+              await edit({ type: "duplicate_object", object_id: active.id, position: [x + active.size[0] + 1, y, z] });
+            })}>Duplicate object</button>
+          </>}
+          <label>Group name<input value={group} onChange={(event) => setGroup(event.target.value)} /></label>
+          <button disabled={busy || !checked.length || !group.trim()} onClick={() => void run(async () => {
+            await edit({ type: "group_objects", object_ids: checked, name: group.trim() });
+          })}>Group selected</button>
+          <button disabled={busy || !checked.length} onClick={() => void run(async () => {
+            await edit({ type: "group_objects", object_ids: checked, name: null });
+          })}>Ungroup selected</button>
+        </div>
+      </div>}
+      {error && <p role="alert" className="asset-error">{error}</p>}
+    </div>
+  </dialog>;
+}

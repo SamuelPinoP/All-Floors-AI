@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pytest
+
+from app.services.asset_library import import_obj
+
+TRIANGLE = "v -1 0 -1\nv 1 0 -1\nv 0 2 1\nf 1 2 3\n"
+
+
+def test_local_obj_import_normalizes_faces_and_rejects_unsupported_materials():
+    asset = import_obj("Triangle", "Owned", TRIANGLE)
+    assert asset["id"] == import_obj("Another name", "Owned", TRIANGLE)["id"]
+    assert asset["size"] == [2, 2, 2]
+    assert asset["recipe"]["custom_mesh"]["faces"] == [(0, 1, 2)]
+    with pytest.raises(ValueError, match="materials"):
+        import_obj("Triangle", "Owned", "mtllib external.mtl\n" + TRIANGLE)
+    with pytest.raises(ValueError, match="missing vertex"):
+        import_obj("Triangle", "Owned", TRIANGLE + "f 1 2 9")
+
+
+def test_library_instances_group_and_restore_without_losing_source(client):
+    project = client.get("/api/projects").json()["projects"][0]
+    root = f"/api/projects/{project['id']}"
+    assets = client.get(root + "/assets").json()["assets"]
+    assert assets and assets[0]["id"].startswith("gen_")
+    response = client.post(root + "/assets/import", json={"name": "Triangle", "license": "Owned", "text": TRIANGLE})
+    assert response.status_code == 200
+    asset = response.json()
+    repeated = client.post(root + "/assets/import", json={
+        "name": "Other name", "license": "Other rights", "text": TRIANGLE,
+    })
+    assert repeated.status_code == 200
+    assert repeated.json()["label"] == "Triangle"
+    assert repeated.json()["license"] == "Owned"
+    thumb = client.get(root + f"/assets/{asset['id']}/thumbnail")
+    assert thumb.status_code == 200 and "<polygon" in thumb.text
+    assert client.post(root + "/assets/import", json={
+        "name": "Bad", "license": "Owned", "text": "v 0 0 0\nf 1 2 3",
+    }).status_code == 422
+
+    def edit(command):
+        result = client.post(root + "/edits", json={"commands": [command]})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    placed = edit({"type": "add_asset_instance", "asset_id": asset["id"], "position": [0, 0, 0]})
+    first = placed["changes"][0]["object_id"]
+    copied = edit({"type": "duplicate_object", "object_id": first, "position": [4, 0, 0]})
+    second = copied["changes"][0]["object_id"]
+    grouped = edit({"type": "group_objects", "object_ids": [first, second], "name": "Triangles"})
+    objects = grouped["project"]["preview"]["objects"]
+    assert len({obj["group_id"] for obj in objects if obj["id"] in (first, second)}) == 1
+    archive = client.get(root + f"/objects/{first}/asset")
+    assert archive.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as files:
+        assert any(name.endswith(".obj") for name in files.namelist())
+    edit({"type": "delete_objects", "object_ids": [first, second]})
+    assert any(item["id"] == asset["id"] for item in client.get(root + "/assets").json()["assets"])
+    cursor = grouped["project"]["edit_history"]["cursor"]
+    restored = client.post(root + f"/edits/history/{cursor}").json()
+    assert {first, second} <= {obj["id"] for obj in restored["preview"]["objects"]}
+    rebuilt = client.post(root + "/rebuild")
+    assert rebuilt.status_code == 200
+    assert any(obj.get("group_name") == "Triangles" for obj in rebuilt.json()["preview"]["objects"])
