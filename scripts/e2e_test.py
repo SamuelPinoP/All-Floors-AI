@@ -35,7 +35,15 @@ import time
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+
+
+def save_screenshot(page: Page, path: Path) -> None:
+    """Save optional evidence without hanging the test on software WebGL runners."""
+    try:
+        page.screenshot(path=str(path), timeout=5000)
+    except PlaywrightTimeoutError:
+        print(f"Screenshot unavailable: {path.name}", flush=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = (
@@ -163,7 +171,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
         f"largest colour {stats['dominant']:.0%}, brightness spread {stats['lumaStd']:.1f}",
     ))
 
-    page.screenshot(path=str(out / "studio.png"))
+    save_screenshot(page, out / "studio.png")
     page.get_by_role("button", name="Play world").click()
     page.get_by_role("status").get_by_text("World exploration").wait_for(timeout=10_000)
     page.keyboard.press("e")
@@ -184,7 +192,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.get_by_text("Play state saved.").wait_for()
     page.get_by_role("button", name="Load", exact=True).click()
     page.get_by_text("Play state loaded.").wait_for()
-    page.screenshot(path=str(out / "play.png"))
+    save_screenshot(page, out / "play.png")
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name="Play world")).to_be_enabled()
     page.get_by_role("button", name="Play world").click()
@@ -197,7 +205,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.get_by_label("Scene edit message").press("Enter")
     chip = page.locator("button.chat-chip", has_text="Modern building").first
     chip.wait_for(timeout=GENERATION_TIMEOUT_MS)
-    page.screenshot(path=str(out / "chat.png"))
+    save_screenshot(page, out / "chat.png")
     chip.click()
     page.locator(".selection-strip", has_text="Modern building").wait_for(timeout=10_000)
     page.reload()
@@ -213,7 +221,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=30_000)
     page.get_by_role("button", name=re.compile(r"^History")).click()
     page.get_by_text("1 edit batch", exact=True).wait_for(timeout=10_000)
-    page.screenshot(path=str(out / "edit-history.png"))
+    save_screenshot(page, out / "edit-history.png")
     rows.append(("Scene chat", "Edit applied, object chip selected it, conversation survived reload"))
     rows.append(("Edit history", "Undo button and Ctrl+Y restored the edit after reload"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))
@@ -270,7 +278,7 @@ def main() -> int:
                     assert not page_errors, f"uncaught errors in the page: {page_errors}"
                 except Exception as exc:  # report every failure the same way, with the evidence saved
                     failure = f"{type(exc).__name__}: {exc}"
-                    page.screenshot(path=str(out / "studio.png"))
+                    save_screenshot(page, out / "studio.png")
                 finally:
                     context.tracing.stop(path=str(out / "trace.zip"))
                     browser.close()
