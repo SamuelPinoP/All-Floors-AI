@@ -10,6 +10,8 @@ export interface ViewportHandle {
   reset: () => void;
   top: () => void;
   focus: (id: string) => void;
+  startPlay: () => boolean;
+  stopPlay: () => void;
 }
 
 interface Props {
@@ -25,6 +27,8 @@ interface Props {
   onSelect: (id: string | null) => void;
   onStats: (stats: ViewportStats) => void;
   onUsePrompt: (text: string) => void;
+  playing: boolean;
+  onPlayEnded: () => void;
 }
 
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
@@ -41,6 +45,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     onSelect,
     onStats,
     onUsePrompt,
+    playing,
+    onPlayEnded,
   },
   ref,
 ) {
@@ -48,11 +54,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const viewRef = useRef<SceneView | null>(null);
   const selectRef = useRef(onSelect);
   const statsRef = useRef(onStats);
+  const playEndedRef = useRef(onPlayEnded);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
 
   selectRef.current = onSelect;
   statsRef.current = onStats;
+  playEndedRef.current = onPlayEnded;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -70,6 +78,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   useEffect(() => {
     if (!viewRef.current) return;
+    if (viewRef.current.isPlaying()) playEndedRef.current();
     if (preview) viewRef.current.load(preview);
     else viewRef.current.clear();
   }, [preview]);
@@ -82,6 +91,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     reset: () => viewRef.current?.resetView(),
     top: () => viewRef.current?.topView(),
     focus: (id: string) => viewRef.current?.focus(id),
+    startPlay: () => viewRef.current?.startPlay() ?? false,
+    stopPlay: () => viewRef.current?.stopPlay(),
   }));
 
   const toggleWireframe = () => {
@@ -91,10 +102,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   };
 
   return (
-    <div className="viewport">
+    <div className={`viewport ${playing ? "is-playing" : ""}`}>
       <div ref={hostRef} className="viewport-host" />
 
-      <div className="viewport-bar">
+      {!playing && <div className="viewport-bar">
         <div className={`render-badge ${preview ? "" : "empty"}`}>
           <i />
           {preview
@@ -133,9 +144,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
             <Orbit size={14} />
           </button>
         </div>
-      </div>
+      </div>}
 
-      {preview && (
+      {preview && !playing && (
         <div className="scene-caption">
           <span className="eyebrow">World viewport</span>
           <strong>{projectName}</strong>
@@ -143,7 +154,12 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         </div>
       )}
 
-      {preview ? (
+      {playing ? (
+        <div className="play-guide" role="status">
+          <strong><i /> World exploration</strong>
+          <span><kbd>W A S D</kbd> Move · <kbd>Shift</kbd> Run · Drag to look · <kbd>Esc</kbd> Exit</span>
+        </div>
+      ) : preview ? (
         <PerfPanel stats={stats} system={system} preview={preview} />
       ) : (
         <div className="empty-scene">
@@ -170,7 +186,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
       {busy && <GenerationProgress stages={stages} headline={headline} />}
 
-      {preview && (
+      {preview && !playing && (
         <div className="viewport-legend">
           <span><i className="legend-terrain" /> terrain</span>
           <span><i className="legend-water" /> water</span>

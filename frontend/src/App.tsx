@@ -13,7 +13,8 @@ import { PromptComposer } from "./components/PromptComposer";
 import type { PendingChat } from "./components/ChatPanel";
 import { Inspector, type InspectorTab } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
-import { Alert, Folder, Layers, Sparkles, X } from "./components/Icons";
+import { GuidedShelf } from "./components/GuidedShelf";
+import { Alert, X } from "./components/Icons";
 
 // three.js and the viewport load in their own chunk, so the studio's first
 // download stays small and the page draws while the 3D engine arrives.
@@ -29,6 +30,8 @@ export default function App() {
   const [selection, setSelection] = useState<string | null>(null);
   const [tab, setTab] = useState<InspectorTab>("chat");
   const [mobilePanel, setMobilePanel] = useState<"objects" | "inspector" | null>(null);
+  const [shelfCategory, setShelfCategory] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -200,7 +203,12 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setError(null);
+      if (event.key === "Escape") {
+        setError(null);
+        viewportRef.current?.stopPlay();
+        setPlaying(false);
+        setMobilePanel(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -446,7 +454,24 @@ export default function App() {
   function selectObjectFromTree(id: string) {
     setSelection(id);
     viewportRef.current?.focus(id);
-    if (mobilePanel === "objects") setMobilePanel(null);
+    setMobilePanel("inspector");
+  }
+
+  function togglePlay() {
+    if (playing) {
+      viewportRef.current?.stopPlay();
+      setPlaying(false);
+    } else if (viewportRef.current?.startPlay()) {
+      setMobilePanel(null);
+      setPlaying(true);
+    } else {
+      setError("No walkable starting point was found in this world.");
+    }
+  }
+
+  function togglePanel(panel: "objects" | "inspector") {
+    setShelfCategory(null);
+    setMobilePanel(mobilePanel === panel ? null : panel);
   }
 
   const aiAvailable = Boolean(system?.capabilities.local_llm);
@@ -470,21 +495,18 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <TopBar system={system} project={project} newRelease={newRelease} onOpenModel={() => {
+    <div className={`app guided-studio ${playing ? "playing-world" : ""}`}>
+      <TopBar system={system} project={project} newRelease={newRelease}
+        playing={playing} canPlay={Boolean(project?.preview) && !busy} panel={mobilePanel}
+        onPlay={togglePlay} onPanel={togglePanel} onOpenModel={() => {
         setTab("model");
         setMobilePanel("inspector");
       }} />
 
-      <nav className="mobile-nav" aria-label="Studio panels">
-        <button className={mobilePanel === "objects" ? "active" : ""} aria-expanded={mobilePanel === "objects"}
-          onClick={() => setMobilePanel(mobilePanel === "objects" ? null : "objects")}><Folder size={15} /> Objects</button>
-        <button className={mobilePanel === "inspector" ? "active" : ""} aria-expanded={mobilePanel === "inspector"}
-          onClick={() => setMobilePanel(mobilePanel === "inspector" ? null : "inspector")}><Sparkles size={15} /> Studio</button>
-        <span><Layers size={14} /> World view</span>
-      </nav>
       <main className={`workspace ${mobilePanel ? `show-${mobilePanel}` : ""}`}>
         <ProjectRail
+          key={`${project?.id ?? "none"}-${shelfCategory ?? "all"}`}
+          initialCategory={shelfCategory}
           projects={projects}
           currentId={project?.id ?? null}
           objects={project?.preview?.objects ?? []}
@@ -517,9 +539,14 @@ export default function App() {
               system={system}
               projectName={project?.name ?? "New project"}
               presets={PRESETS}
-              onSelect={setSelection}
+              onSelect={(id) => {
+                setSelection(id);
+                if (id) setMobilePanel("inspector");
+              }}
               onStats={setStats}
               onUsePrompt={usePrompt}
+              playing={playing}
+              onPlayEnded={() => setPlaying(false)}
             />
           </Suspense>
           <div className="composer-dock">
@@ -534,6 +561,9 @@ export default function App() {
               onUsePrompt={usePrompt}
             />
           </div>
+          <GuidedShelf preview={project?.preview ?? null}
+            onCategory={(category) => { setShelfCategory(category); setMobilePanel("objects"); }}
+            onTerrain={() => { setTab("terrain"); setMobilePanel("inspector"); }} />
         </section>
 
         <Inspector

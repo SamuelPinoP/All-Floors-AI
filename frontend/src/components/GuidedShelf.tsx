@@ -1,0 +1,37 @@
+import type { Preview } from "../types";
+import { Cube, Layers, Sparkles, TopView } from "./Icons";
+
+interface Props {
+  preview: Preview | null;
+  onCategory: (category: string) => void;
+  onTerrain: () => void;
+}
+
+export function GuidedShelf({ preview, onCategory, onTerrain }: Props) {
+  if (!preview) return null;
+  const categories = [...new Set(preview.objects.map((object) => object.category))].sort();
+  return (
+    <section className="guided-shelf" aria-label="World asset library">
+      <div className="shelf-heading">
+        <span><Layers size={15} /> World assets</span>
+        <small>Browse scene</small>
+      </div>
+      <div className="shelf-items">
+        <button onClick={onTerrain}>
+          <span className="shelf-art terrain-art"><TopView size={23} /></span>
+          <span>Terrain <small>Heightfield</small></span>
+        </button>
+        {categories.map((category) => {
+          const count = preview.objects.filter((object) => object.category === category).length;
+          const Icon = /vegetation|tree/i.test(category) ? Sparkles : Cube;
+          return (
+            <button key={category} onClick={() => onCategory(category)}>
+              <span className="shelf-art"><Icon size={23} /></span>
+              <span>{category} <small>{count} in scene</small></span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

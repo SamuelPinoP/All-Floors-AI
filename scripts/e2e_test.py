@@ -112,6 +112,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     started = time.perf_counter()
 
     page.goto(base)
+    page.get_by_role("button", name="Projects and objects").click()
     page.locator(".project-row").first.wait_for(timeout=30_000)
     rows.append(("Studio opens", f"{page.locator('.project-row').count()} project(s) in the rail"))
 
@@ -119,6 +120,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     page.get_by_title("New project").click()
     # Opening the new project clears the prompt box, so type only after it opened.
     page.get_by_text("New project created.").wait_for(timeout=15_000)
+    expect(page.get_by_role("button", name="Play world")).to_be_disabled()
     page.get_by_label("Environment prompt").fill(PROMPT)
     page.locator(".composer-actions button", has_text="Generate").click()
     done = page.get_by_text(re.compile(r"Generated [\d,]+ objects in [\d,]+ ms"))
@@ -162,6 +164,19 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     ))
 
     page.screenshot(path=str(out / "studio.png"))
+    page.get_by_role("button", name="Play world").click()
+    page.get_by_role("status").get_by_text("World exploration").wait_for(timeout=10_000)
+    page.keyboard.down("w")
+    page.wait_for_timeout(500)
+    page.keyboard.up("w")
+    page.screenshot(path=str(out / "play.png"))
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Play world")).to_be_enabled()
+    page.get_by_role("button", name="Play world").click()
+    page.get_by_role("button", name="Exit play").click()
+    expect(page.get_by_role("button", name="Play world")).to_be_enabled()
+    rows.append(("World exploration", "Character movement, Escape and visible exit controls exercised"))
+    page.get_by_role("button", name="Inspector and chat").click()
     page.get_by_role("button", name="Chat", exact=True).click()
     page.get_by_label("Scene edit message").fill("Add a modern building 10 feet tall with white walls.")
     page.get_by_label("Scene edit message").press("Enter")
@@ -171,6 +186,7 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
     chip.click()
     page.locator(".selection-strip", has_text="Modern building").wait_for(timeout=10_000)
     page.reload()
+    page.get_by_role("button", name="Inspector and chat").click()
     page.get_by_role("button", name="Chat", exact=True).click()
     page.locator("button.chat-chip", has_text="Modern building").first.wait_for(timeout=15_000)
     page.get_by_role("button", name="Undo", exact=True).click()

@@ -17,6 +17,7 @@ interface Props {
   onDeleteProject: (id: string) => void;
   onSelectObject: (id: string) => void;
   onUsePrompt: (text: string) => void;
+  initialCategory?: string | null;
 }
 
 const CATEGORY_ORDER = ["Buildings", "Props", "Vegetation", "Vehicles"];
@@ -34,10 +35,11 @@ export function ProjectRail({
   onDeleteProject,
   onSelectObject,
   onUsePrompt,
+  initialCategory,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory ?? "All");
   const filtered = useMemo(() => filterSceneObjects(objects, query).filter(
     (object) => categoryFilter === "All" || object.category === categoryFilter,
   ), [objects, query, categoryFilter]);
