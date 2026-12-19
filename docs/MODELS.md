@@ -1,5 +1,13 @@
 # Models, Runtime and License Verification
 
+## Windows installer build tools
+
+The installer uses the Windows-provided .NET Framework 4 C# compiler and
+Windows Forms and drawing components. They are Windows components governed by
+the Windows license. The compiler is used on the build machine and is not
+included in the installer. The installer uses the .NET Framework provided by
+Windows 11. The tower artwork is original to this repository.
+
 ## Portable Windows runtime
 
 The owner approved the [CPython 3.14.11 Windows x64 embeddable package](https://www.python.org/downloads/release/python-31411/) in [#76](https://github.com/SamuelPinoP/All-Floors-AI/issues/76#issuecomment-7853822990). It uses the PSF license, downloads as a 12.1 MB archive, and uses no VRAM. The portable build includes the Python license and the installed packages' notices.

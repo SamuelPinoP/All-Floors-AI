@@ -8,6 +8,8 @@ on:
       - '.github/workflows/portable-windows.yml'
       - 'scripts/build_portable.py'
       - 'scripts/smoke_portable.py'
+      - 'scripts/build_installer.py'
+      - 'scripts/smoke_installer.py'
       - 'packaging/windows/**'
       - 'backend/requirements.txt'
       - 'backend/app/**'
@@ -36,11 +38,21 @@ jobs:
         run: python scripts/build_portable.py
       - name: Launch the extracted package and generate a scene
         run: python scripts/smoke_portable.py .runtime/portable/All-Floors-AI-windows-x64.zip
+      - name: Build the single Windows installer
+        run: python scripts/build_installer.py .runtime/portable/All-Floors-AI
+      - name: Install and launch the executable
+        run: python scripts/smoke_installer.py .runtime/installer/All-Floors-AI-Setup.exe
       - name: Stage the ZIP for download
         run: Copy-Item .runtime/portable/All-Floors-AI-windows-x64.zip (Join-Path $env:RUNNER_TEMP 'All-Floors-AI-windows-x64.zip')
       - uses: actions/upload-artifact@v7
         with:
           name: All-Floors-AI-windows-x64
           path: ${{ runner.temp }}/All-Floors-AI-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: All-Floors-AI-Windows-Setup
+          path: .runtime/installer/All-Floors-AI-Setup.exe
           if-no-files-found: error
           retention-days: 7

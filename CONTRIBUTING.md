@@ -43,6 +43,19 @@ The build downloads the approved embedded Python distribution, builds the studio
 
 Extract the ZIP and double-click `start.bat`. The portable folder's `README.txt` explains how to create the per-user Start menu shortcut and remove the app. The package contains no model weights or existing projects.
 
+To build the single Windows installer from the extracted portable folder, run
+
+```powershell
+.\.venv\Scripts\python.exe scripts\build_installer.py .runtime\portable\All-Floors-AI
+.\.venv\Scripts\python.exe scripts\smoke_installer.py .runtime\installer\All-Floors-AI-Setup.exe
+```
+
+The build uses the Windows .NET Framework C# compiler. The installer embeds the
+portable application and creates a desktop shortcut for the current user. The
+original tower icon can be rebuilt with
+`powershell -ExecutionPolicy Bypass -File packaging\windows\installer\Draw-TowerIcon.ps1`.
+Choose a fresh output directory with `--output` when rebuilding.
+
 ## Run
 
 ```powershell
