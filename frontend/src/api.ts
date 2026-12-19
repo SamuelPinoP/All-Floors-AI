@@ -1,4 +1,5 @@
 import type { ChatStreamEvent, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { PlayQuest } from "./viewport/playSession";
 
 async function errorMessage(response: Response): Promise<string> {
   try {
@@ -34,6 +35,9 @@ export const api = {
   rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
   restoreEditHistory: (id: string, cursor: number) =>
     request<Project>(`/api/projects/${id}/edits/history/${cursor}`, { method: "POST" }),
+  playQuest: (id: string, objectId: string) => request<PlayQuest>(`/api/projects/${id}/play/quest`, {
+    method: "POST", body: JSON.stringify({ object_id: objectId }),
+  }),
   loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };

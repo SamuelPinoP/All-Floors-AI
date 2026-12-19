@@ -49,7 +49,7 @@ The recorded live prompt passed validation on its first attempt. The three saved
 
 - Do not say "photoreal", "production-ready meshes" or "final game assets". The meshes are stylized and low-poly.
 - Do not say "PBR materials". Materials are simple colors; PBR materials are planned.
-- Do not say "GLB export". Per-object export is OBJ + MTL; GLB export is planned under Milestone 8, play mode.
+- Export a world as GLB or a Godot project from the project inspector. Individual objects export as OBJ + MTL.
 - Do not say "instant" or "real-time" for generation. Inference alone was 7.02–11.77 s in the samples.
 - Do not quote FPS from a hidden or captured tab. The field shows `—` when frames are paused.
 - Do not say the viewport draws every object separately. It merges geometry by material; the data stays independent.

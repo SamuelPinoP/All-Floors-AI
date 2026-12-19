@@ -1057,6 +1057,14 @@ export function Inspector({
                     <Download size={12} /> Download project JSON
                   </a>
                 )}
+                {project?.preview && <>
+                  <a className="btn btn-tiny full-width" href={`/api/projects/${project.id}/play/export/glb`}>
+                    <Download size={12} /> Export world as GLB
+                  </a>
+                  <a className="btn btn-tiny full-width" href={`/api/projects/${project.id}/play/export/godot`}>
+                    <Download size={12} /> Export Godot project
+                  </a>
+                </>}
               </>
             )}
           </div>
