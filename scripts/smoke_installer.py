@@ -17,6 +17,7 @@ from smoke_portable import free_port, request
 def run(installer: Path) -> None:
     if os.name != "nt":
         raise RuntimeError("The installer smoke test requires Windows.")
+    subprocess.run([str(installer), "--check-wizard"], check=True, timeout=30)
     with tempfile.TemporaryDirectory(prefix="All Floors AI installer ") as temporary:
         root = Path(temporary)
         installed = root / "Installed studio"

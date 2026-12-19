@@ -26,13 +26,15 @@ def compiler() -> Path:
     raise FileNotFoundError("Windows .NET Framework 4 C# compiler was not found.")
 
 
-def compile_exe(csc: Path, source: str, output: Path, resources: tuple[str, ...] = ()) -> None:
+def compile_exe(
+    csc: Path, source: str, output: Path, resources: tuple[str, ...] = (), extra_sources: tuple[str, ...] = ()
+) -> None:
     subprocess.run([
         str(csc), "/nologo", "/target:winexe", "/optimize+", f"/out:{output}",
         f"/win32icon:{SOURCE / 'tower.ico'}", "/reference:System.Windows.Forms.dll",
         "/reference:System.Drawing.dll", "/reference:System.IO.Compression.dll",
         "/reference:System.IO.Compression.FileSystem.dll", "/reference:Microsoft.CSharp.dll",
-        *resources, str(SOURCE / source),
+        *resources, str(SOURCE / source), *(str(SOURCE / name) for name in extra_sources),
     ], check=True)
 
 
@@ -57,7 +59,7 @@ def build(package: Path, output: Path) -> Path:
         compile_exe(csc, "Installer.cs", setup, (
             f"/resource:{archive},AllFloorsPayload.zip",
             f"/resource:{launcher},AllFloorsLauncher.exe",
-        ))
+        ), ("SetupWizard.cs",))
         shutil.move(str(setup), target)
     return target
 
