@@ -156,9 +156,9 @@ jobs:
       # Opens the studio in Chromium, generates a scene with the deterministic
       # planner, and checks the object count against the API and that the
       # viewport really draws it. Also checks chat and undo/redo after reload.
-      # Windows software WebGL needs time to rebuild the edited object meshes.
+      # Windows software WebGL needs time for play controls and edited meshes.
       - name: Generate a scene in the studio and check the viewport draws it
-        timeout-minutes: 7
+        timeout-minutes: 12
         run: python scripts/e2e_test.py --out e2e-artifacts
       - name: Upload the screenshot and trace
         id: upload
