@@ -19,7 +19,7 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 
 <img src="packaging/windows/installer/tower.png" alt="All Floors AI ancient tower icon" width="96">
 
-[Open All Floors AI releases on GitHub](https://github.com/SamuelPinoP/All-Floors-AI/releases)
+[Open the All Floors AI Windows desktop preview on GitHub](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.5)
 
 Open the newest Windows preview and download `All-Floors-AI-Setup.exe` under **Assets**. Open it, choose an
 installation folder and select **Install**. Select **Finish** when setup
@@ -307,7 +307,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - No image or video generation yet. Those are roadmap media capabilities, not current features.
 - The [chat evaluation](portfolio/benchmarks/m4-chat.md) passed 50 of 50 commands, including six normalized responses. Other prompts may still need correction.
 - Windows-first. The setup script pins a Windows CUDA 12.4 build.
-- The [Windows preview ZIP](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1) includes an installer. First-run model download and automatic release attachment remain in [Milestone 5](https://github.com/SamuelPinoP/All-Floors-AI/issues/29).
+- The [Windows desktop preview](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.5) includes the setup executable. First-run model download and automatic release attachment remain in [Milestone 5](https://github.com/SamuelPinoP/All-Floors-AI/issues/29).
 - The Milestone 3 demonstration video is attached to the [v0.3.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0).
 
 ---
