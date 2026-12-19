@@ -1,7 +1,44 @@
+import math
+
 from app.engines.blockout import build_preview
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EnvironmentBlueprint
 from app.services.generation import add_placement_checks
+
+
+def test_urban_buildings_face_nearby_streets() -> None:
+    blueprint = EnvironmentBlueprint.model_validate({
+        "name": "Street District",
+        "theme": "modern",
+        "terrain": {"preset": "flat", "size_m": 600, "relief_m": 6, "seed": 42},
+        "buildings": {"count": 10, "footprint_m": 16, "district": "core"},
+        "roads": {"network": "grid", "width_m": 12, "main_roads": 4},
+        "vegetation": {"count": 0},
+        "props": [],
+        "water": {"sea": False, "river": False, "lake": False},
+    })
+    preview = build_preview(blueprint)
+    facing_streets = 0
+    for obj in preview["objects"]:
+        if obj["kind"] != "building":
+            continue
+        x, _, z = obj["position"]
+        nearest = None
+        for road in preview["roads"]:
+            for a, b in zip(road["points"], road["points"][1:], strict=False):
+                dx, dz = b[0] - a[0], b[2] - a[2]
+                t = max(0, min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / max(0.001, dx*dx + dz*dz)))
+                px, pz = a[0] + t*dx - x, a[2] + t*dz - z
+                distance = math.hypot(px, pz)
+                if nearest is None or distance < nearest[0]:
+                    nearest = (distance, px, pz, road["width_m"])
+        if nearest:
+            distance, dx, dz, width = nearest
+            yaw = obj["rotation_y"]
+            facing = (math.sin(yaw) * dx + math.cos(yaw) * dz) / max(distance, 0.001)
+            if distance < width / 2 + max(obj["size"][0], obj["size"][2]) + 12 and facing > 0.9:
+                facing_streets += 1
+    assert facing_streets >= 8
 
 
 def test_all_buildings_place_on_a_mountainous_island():

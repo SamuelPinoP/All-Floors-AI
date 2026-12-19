@@ -253,7 +253,13 @@ def _buildings(
                 if max(abs(x), abs(z)) > half * 0.86:
                     continue
             else:
-                x, z = rng.uniform(-half * 0.9, half * 0.9), rng.uniform(-half * 0.9, half * 0.9)
+                if bp.theme == "coastal" and spec.district == "waterfront" and placed:
+                    x = rng.gauss(placed[0]["position"][0], hf.size_m * 0.065)
+                    z = rng.gauss(placed[0]["position"][2], hf.size_m * 0.065)
+                    if max(abs(x), abs(z)) > half * 0.9:
+                        continue
+                else:
+                    x, z = rng.uniform(-half * 0.9, half * 0.9), rng.uniform(-half * 0.9, half * 0.9)
                 if spec.district == "waterfront" and hf.water_visible:
                     if hf.height_at(x, z) - hf.water_level_m > 16:
                         continue
@@ -262,8 +268,45 @@ def _buildings(
             gap = 5.0
         w = spec.footprint_m * rng.uniform(0.75, 1.35)
         d = (spec.footprint_depth_m or spec.footprint_m) * rng.uniform(0.72, 1.3)
-        corners = [(x - w / 2, z - d / 2), (x + w / 2, z - d / 2),
-                   (x - w / 2, z + d / 2), (x + w / 2, z + d / 2)]
+        street_yaw = None
+        if bp.theme in ("modern", "cyberpunk", "industrial") and bp.roads.network == "grid" and roads and not relaxed:
+            road = rng.choice(roads)
+            points = road["points"]
+            index = max(0, min(len(points) - 2, int(rng.gauss(0.5, 0.17) * (len(points) - 1))))
+            a, b = points[index], points[index + 1]
+            t = rng.random()
+            dx, dz = b[0] - a[0], b[2] - a[2]
+            length = math.hypot(dx, dz) or 1
+            side = rng.choice((-1, 1))
+            nx, nz = -dz / length * side, dx / length * side
+            offset = road["width_m"] / 2 + math.hypot(w, d) / 2 + rng.uniform(3, 8)
+            x, z = a[0] + t * dx + nx * offset, a[2] + t * dz + nz * offset
+            street_yaw = math.atan2(-nx, -nz)
+        elif bp.theme == "coastal" and roads and not relaxed:
+            nearest = (math.inf, 0.0, 0.0, 0.0)
+            for road in roads:
+                for a, b in pairwise(road["points"]):
+                    dx, dz = b[0] - a[0], b[2] - a[2]
+                    t = max(0, min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / max(0.001, dx*dx + dz*dz)))
+                    rx, rz = a[0] + t * dx, a[2] + t * dz
+                    vx, vz = rx - x, rz - z
+                    distance = math.hypot(vx, vz)
+                    if distance < nearest[0]:
+                        nearest = (distance, rx, rz, road["width_m"])
+            if nearest[0] < hf.size_m * 0.22:
+                distance, rx, rz, road_width = nearest
+                if distance > 0.01:
+                    nx, nz = (x - rx) / distance, (z - rz) / distance
+                    offset = road_width / 2 + math.hypot(w, d) / 2 + rng.uniform(2, 7)
+                    x, z = rx + nx * offset, rz + nz * offset
+                    street_yaw = math.atan2(-nx, -nz)
+        if street_yaw is None:
+            corners = [(x - w / 2, z - d / 2), (x + w / 2, z - d / 2),
+                       (x - w / 2, z + d / 2), (x + w / 2, z + d / 2)]
+        else:
+            cos, sin = math.cos(street_yaw), math.sin(street_yaw)
+            corners = [(x + u * cos + v * sin, z - u * sin + v * cos)
+                       for u in (-w / 2, w / 2) for v in (-d / 2, d / 2)]
         if not all(hf.is_land(cx, cz, water_margin) for cx, cz in corners):
             continue
         if hf.slope(x, z) > slope_limit:
@@ -287,7 +330,7 @@ def _buildings(
                 "category": "Buildings",
                 "position": [round(x, 2), round(base_y, 2), round(z, 2)],
                 "size": [round(w, 2), round(height, 2), round(d, 2)],
-                "rotation_y": round(rng.uniform(-0.16, 0.16), 3),
+                "rotation_y": round(street_yaw if street_yaw is not None else rng.uniform(-0.16, 0.16), 3),
                 "color": bodies[len(placed) % len(bodies)],
                 "accent": accents[len(placed) % len(accents)],
                 "emissive": 0.85 if bp.lighting.neon else 0.22,
@@ -455,7 +498,13 @@ def _vegetation(
 
     while len(objects) < spec.count and len(objects) < budget and attempts < max_attempts:
         attempts += 1
-        if rng.random() < 0.6:
+        if bp.theme == "coastal" and buildings and rng.random() < 0.72:
+            building = rng.choice(buildings)
+            angle = rng.uniform(0, math.tau)
+            radius = max(building["size"][0], building["size"][2]) / 2 + rng.uniform(5, 22)
+            x = building["position"][0] + math.cos(angle) * radius
+            z = building["position"][2] + math.sin(angle) * radius
+        elif rng.random() < 0.6:
             cx, cz = rng.choice(clusters)
             x = rng.gauss(cx, half * 0.13)
             z = rng.gauss(cz, half * 0.13)

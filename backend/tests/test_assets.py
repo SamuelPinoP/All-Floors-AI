@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import random
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from app.engines.assets import (
     decorate_assets,
     export_object_zip,
     mesh_to_obj,
+    _building_recipe,
 )
 from app.engines.blockout import build_preview
 from app.orchestrator.normalize import normalize_blueprint
@@ -36,6 +38,32 @@ def _blueprint(**overrides) -> EnvironmentBlueprint:
 
 def _preview():
     return build_preview(_blueprint())
+
+
+def test_coastal_low_rise_uses_residential_architecture() -> None:
+    bp = _blueprint(theme="coastal", buildings={"count": 8, "style": "futuristic"})
+    obj = {"size": [14, 12, 16], "color": "#d8d6d1"}
+    art = {"palette": "cinematic", "accent_color": "#4fd8ff", "secondary_color": "#ffd9a1"}
+    archetype, params, materials = _building_recipe(bp, obj, random.Random(4), art)
+    assert archetype == "parametric_building"
+    assert params["roof"] in ("gable", "flat", "hip")
+    assert params["style"] in ("classic", "modern")
+    assert materials["body"] != materials["glass"]
+
+
+def test_new_building_details_preserve_saved_recipes_and_requested_bounds() -> None:
+    recipe = {
+        "archetype": "parametric_building",
+        "params": {"style": "modern", "floors": 3, "window_columns": 4, "window_rows": 3,
+                   "wall_material": "concrete", "roof": "flat", "door": True},
+        "materials": {"body": "#f5f2e9", "trim": "#52677d", "glass": "#17263a", "glow": "#50ddff"},
+    }
+    old = build_asset_mesh(recipe, (12, 12, 10))
+    recipe["params"]["detail_version"] = 2
+    new = build_asset_mesh(recipe, (12, 12, 10))
+    assert len(new.triangles) > len(old.triangles)
+    points = [point for a, b, c, _color, _role in new.triangles for point in (a, b, c)]
+    assert all(abs(p[0]) <= 6.11 and 0 <= p[1] <= 12 and abs(p[2]) <= 5.11 for p in points)
 
 
 def test_asset_catalog_has_more_than_ten_categories():
@@ -331,7 +359,11 @@ def test_builders_emit_only_parameters_they_use():
     for obj in _preview()["objects"]:
         asset = obj["asset"]
         archetype = asset["archetype"]
-        assert set(asset["params"]) == EXPECTED_PARAMS[archetype] | {"seed"}, (obj["id"], archetype)
+        versioned = archetype in {"tower_setback", "tower_glass", "parametric_building"}
+        if versioned:
+            assert asset["params"]["detail_version"] == 2
+        metadata = {"seed", "detail_version"} if versioned else {"seed"}
+        assert set(asset["params"]) == EXPECTED_PARAMS[archetype] | metadata, (obj["id"], archetype)
 
 
 @pytest.mark.parametrize(

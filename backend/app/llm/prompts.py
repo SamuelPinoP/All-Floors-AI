@@ -82,6 +82,7 @@ Rules:
 - The terrain seed is chosen by the application, not by you; set it to 20261.
 
 Composition and beauty:
+- For cities, use flat or gently rolling terrain unless the user requests a coast, hills or mountains. Keep the main district on buildable land near its roads.
 - Choose one focal idea from the request (a skyline, a lake, a canyon bend) and make the counts support it. Do not scatter every feature evenly.
 - Vary building heights within the requested range. A skyline with one tall tower and lower neighbours reads better than a uniform row.
 - Match building style to theme: industrial for industry, residential or brutalist for towns, futuristic or cyberpunk for futuristic cities.
