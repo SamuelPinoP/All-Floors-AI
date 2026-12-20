@@ -87,6 +87,15 @@
 .water-point { display: flex; align-items: end; gap: 8px; }
 .water-point label { flex: 1; min-width: 0; }
 .water-point input { width: 100%; }
+.atmosphere-editor { display: grid; gap: 14px; }
+.atmosphere-editor h3, .atmosphere-editor p { margin: 3px 0; }
+.atmosphere-editor p, .atmosphere-editor small { color: #9aacc3; }
+.atmosphere-presets, .timeline-frames { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.atmosphere-presets label { flex: 1; }
+.atmosphere-fields { grid-template-columns: repeat(3, minmax(90px, 1fr)); }
+.atmosphere-fields input[type=range] { padding: 0; accent-color: #91aaff; }
+.atmosphere-timeline { border-top: 1px solid #40536d; padding-top: 12px; }
+.timeline-frames .active { border-color: #91aaff; background: #334569; }
 .material-editor input[type=color] { width: 48px; height: 28px; padding: 0; border: 0; }
 .material-paint { width: min(256px, 100%); aspect-ratio: 1; border: 1px solid #40536d; touch-action: none; cursor: crosshair; }
 .material-editor small { color: #a8b8ce; }

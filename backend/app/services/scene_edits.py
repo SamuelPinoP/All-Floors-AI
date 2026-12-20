@@ -15,6 +15,7 @@ from app.engines.assets import decorate_assets
 from app.engines.blockout import MAX_OBJECTS
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
+from app.services.atmosphere import AtmosphereSettings, AtmosphereTrack, BUILTIN_PRESETS
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
 from app.services.water_features import WaterFeature
@@ -247,6 +248,22 @@ class RemoveWater(EditModel):
     feature_id: str = Field(min_length=1, max_length=80)
 
 
+class SetAtmosphere(EditModel):
+    type: Literal["set_atmosphere"]
+    track: AtmosphereTrack
+
+
+class SaveAtmospherePreset(EditModel):
+    type: Literal["save_atmosphere_preset"]
+    name: str = Field(min_length=1, max_length=60)
+    settings: AtmosphereSettings
+
+
+class ApplyAtmospherePreset(EditModel):
+    type: Literal["apply_atmosphere_preset"]
+    name: str = Field(min_length=1, max_length=60)
+
+
 class DeleteObjects(EditModel):
     type: Literal["delete_objects"]
     object_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_SELECTED_OBJECTS)
@@ -309,7 +326,7 @@ class SetTerrain(EditModel):
 SceneEditCommand = Annotated[
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
-    | UpsertWater | RemoveWater,
+    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset,
     Field(discriminator="type"),
 ]
 
@@ -675,6 +692,13 @@ def apply_scene_edit_log(
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
         elif edit_type == "set_wind":
             result["wind"] = copy.deepcopy(edit["wind"])
+            if result.get("atmosphere"):
+                result["atmosphere"]["settings"]["wind"] = copy.deepcopy(edit["wind"])
+        elif edit_type == "set_atmosphere":
+            result["atmosphere"] = copy.deepcopy(edit["track"])
+            result["wind"] = copy.deepcopy(edit["track"]["settings"]["wind"])
+        elif edit_type == "set_atmosphere_presets":
+            result["atmosphere_presets"] = copy.deepcopy(edit["presets"])
         elif edit_type == "set_water_features":
             result["water_features"] = copy.deepcopy(edit["features"])
             result["hidden_water_ids"] = list(edit["hidden"])
@@ -697,7 +721,45 @@ def apply_object_commands(
     changes: list[dict[str, Any]] = []
 
     for command in commands:
-        if isinstance(command, (UpsertWater, RemoveWater)):
+        if isinstance(command, (SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting)):
+            track = result.get("atmosphere")
+            if isinstance(command, SaveAtmospherePreset):
+                presets = result.setdefault("atmosphere_presets", {})
+                if command.name not in presets and len(presets) >= 32:
+                    raise SceneEditError("A project can save at most 32 atmosphere presets.")
+                presets[command.name] = command.settings.model_dump(mode="json")
+                replay.append({"type": "set_atmosphere_presets", "presets": copy.deepcopy(presets)})
+            else:
+                if isinstance(command, SetAtmosphere):
+                    track = command.track.model_dump(mode="json")
+                elif isinstance(command, ApplyAtmospherePreset):
+                    saved = (result.get("atmosphere_presets") or {}).get(command.name)
+                    if saved is None and command.name in BUILTIN_PRESETS:
+                        saved = BUILTIN_PRESETS[command.name].model_dump(mode="json")
+                    if saved is None:
+                        raise SceneEditError("That atmosphere preset was not found.")
+                    track = AtmosphereTrack(settings=AtmosphereSettings.model_validate(saved)).model_dump(mode="json")
+                elif track:
+                    track = copy.deepcopy(track)
+                    settings = track["settings"]
+                    if command.time_of_day is not None:
+                        settings["hour"] = {"dawn": 6, "day": 12, "dusk": 18, "night": 0}[command.time_of_day]
+                        settings["elevation"] = None
+                    if command.weather is not None:
+                        settings["rain"] = 0.8 if command.weather == "rain" else 0
+                        settings["cloud"] = 0.9 if command.weather in ("rain", "overcast", "foggy") else 0.38
+                    if command.fog is not None:
+                        settings["fog"] = command.fog
+                    if any(value is not None for value in (command.time_of_day, command.weather, command.fog)):
+                        track["keyframes"] = []
+                        track["playing"] = False
+                if track:
+                    result["atmosphere"] = track
+                    result["wind"] = copy.deepcopy(track["settings"]["wind"])
+                    replay.append({"type": "set_atmosphere", "track": copy.deepcopy(track)})
+            if not isinstance(command, SetLighting):
+                changes.append({"type": command.type})
+        elif isinstance(command, (UpsertWater, RemoveWater)):
             features = result.setdefault("water_features", [])
             hidden = result.setdefault("hidden_water_ids", [])
             original_ids = {river["id"] for river in result.get("rivers", [])}
@@ -745,6 +807,8 @@ def apply_object_commands(
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind
+            if result.get("atmosphere"):
+                result["atmosphere"]["settings"]["wind"] = copy.deepcopy(wind)
             replay.append({"type": command.type, "wind": wind})
             changes.append({"type": command.type})
         elif isinstance(command, SetTerrainMaterial):

@@ -33,6 +33,7 @@ from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     AddAssetInstance,
     AddObject,
+    ApplyAtmospherePreset,
     ChatEditProposal,
     DeleteObjects,
     DuplicateObject,
@@ -42,8 +43,11 @@ from app.services.scene_edits import (
     RemoveWater,
     SceneEditBatch,
     SceneEditError,
+    SaveAtmospherePreset,
     ScatterFoliage,
     SetTerrainMaterial,
+    SetAtmosphere,
+    SetLighting,
     SetWind,
     UpsertWater,
     UpdateObject,
@@ -613,7 +617,8 @@ class GenerationService:
             for command in batch.commands
             if isinstance(command, (AddObject, AddAssetInstance, DuplicateObject, GroupObjects,
                                     UpdateObject, MoveObject, DeleteObjects, SetTerrainMaterial,
-                                    ScatterFoliage, EraseFoliage, SetWind, UpsertWater, RemoveWater))
+                                    ScatterFoliage, EraseFoliage, SetWind, UpsertWater, RemoveWater,
+                                    SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting))
         ]
         preview, new_edits, object_changes = await asyncio.to_thread(
             apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {}
@@ -633,7 +638,8 @@ class GenerationService:
         entries = history["entries"][:cursor]
         changes = setting_changes + object_changes
         rebuild_history = setting_changes or any(
-            isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater)) for cmd in object_commands
+            isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater, SetAtmosphere,
+                             SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting)) for cmd in object_commands
         )
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
         label = description or ", ".join(change["type"].replace("_", " ") for change in changes)

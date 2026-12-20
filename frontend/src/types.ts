@@ -95,6 +95,17 @@ export interface WindSettings {
   time: number;
 }
 
+export interface AtmosphereSettings {
+  hour: number; azimuth: number; elevation: number | null;
+  sun_intensity: number; sky_intensity: number; exposure: number; fog: number; rain: number; cloud: number;
+  sky_top: string; horizon: string; fog_color: string; sun_color: string; wind: WindSettings;
+}
+export interface AtmosphereTrack {
+  settings: AtmosphereSettings;
+  keyframes: { time: number; settings: AtmosphereSettings }[];
+  duration: number; cursor: number; playing: boolean;
+}
+
 export type MaterialChannel = "base_color" | "roughness" | "metalness" | "normal" | "opacity";
 export interface MaterialSettings {
   base_color: string;
@@ -185,6 +196,8 @@ export interface AssetSummary {
 }
 
 export interface Preview {
+  atmosphere?: AtmosphereTrack;
+  atmosphere_presets?: Record<string, AtmosphereSettings>;
   wind?: WindSettings;
   water_features?: WaterFeature[];
   hidden_water_ids?: string[];

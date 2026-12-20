@@ -251,6 +251,18 @@ def run(page: Page, base: str, out: Path, rows: list[tuple[str, str]]) -> None:
         page.get_by_role("button", name="Save water feature").click()
     assert saved.value.ok, "Water feature could not be saved"
     rows.append(("Water editor", "Waterfall controls opened and a feature was saved"))
+    page.get_by_role("button", name="Atmosphere", exact=True).click()
+    save_screenshot(page, out / "atmosphere-editor.png")
+    with page.expect_response(lambda response: response.url.endswith("/edits") and response.request.method == "POST") as saved:
+        page.get_by_role("button", name="Apply preset", exact=True).click()
+    assert saved.value.ok, "Atmosphere preset could not be applied"
+    expect(page.get_by_label("Time of day", exact=True)).to_have_value("10", timeout=60_000)
+    expect(page.get_by_role("button", name="Save preset", exact=True)).to_be_disabled()
+    page.get_by_label("New preset name").fill("Test daylight")
+    with page.expect_response(lambda response: response.url.endswith("/edits") and response.request.method == "POST") as saved:
+        page.get_by_role("button", name="Save preset", exact=True).click()
+    assert saved.value.ok, "Atmosphere preset could not be saved"
+    rows.append(("Atmosphere editor", "A lighting preset was applied and a named preset was saved"))
     page.get_by_role("button", name="Close asset library").click()
     rows.append(("Surface materials", "Object and terrain material edits were saved"))
     rows.append(("Total", f"{time.perf_counter() - started:.1f} s in the browser"))

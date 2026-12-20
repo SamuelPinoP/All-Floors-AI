@@ -12,6 +12,8 @@ import { createReflectionSky } from "./skyEnvironment";
 import { pavingTexture, terrainDetailTexture } from "./textures";
 import { hasSeaSurface } from "./water";
 import { waterGeometry } from "./waterFeatures";
+import { resolvedLighting, sampleAtmosphere } from "./atmosphere";
+import type { AtmosphereSettings } from "../types";
 import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
 import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
@@ -116,6 +118,9 @@ export class SceneView {
   private waterNormal: THREE.Texture | null = null;
   private waterTime = { value: 0 };
   private waterEffects: THREE.Points[] = [];
+  private atmosphereElapsed = 0;
+  private atmosphereUpdate = 0;
+  private liveAtmosphere: AtmosphereSettings | null = null;
   private foliageWind = {
     time: { value: 0 },
     strength: { value: 0.35 },
@@ -206,18 +211,25 @@ export class SceneView {
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
     this.stopPlay();
+    this.atmosphereElapsed = 0;
+    this.atmosphereUpdate = 0;
+    this.liveAtmosphere = null;
+    const atmosphere = preview.atmosphere ? sampleAtmosphere(preview.atmosphere, preview.atmosphere.cursor) : null;
+    const display = atmosphere ? { ...preview, lighting: resolvedLighting(preview.lighting, atmosphere) } : preview;
     if (this.preview?.wind?.time !== preview.wind?.time) this.foliageWind.time.value = preview.wind?.time ?? 0;
     if (this.preview && sameEnvironment(this.preview, preview)) {
       this.preview = preview;
       this.clearObjects();
       this.buildObjects(preview.objects, preview);
-      this.buildWeather(preview);
+      this.buildWeather(display);
+      if (atmosphere) this.applyLiveAtmosphere(atmosphere);
       this.renderer.shadowMap.needsUpdate = true;
       if (this.selectedId) this.setSelection(this.selectedId);
       return;
     }
     const keepView = this.preview &&
-      sameEnvironment({ ...this.preview, terrain_material: preview.terrain_material }, preview);
+      sameEnvironment({ ...this.preview, terrain_material: preview.terrain_material, lighting: preview.lighting,
+        atmosphere: preview.atmosphere, water_features: preview.water_features, hidden_water_ids: preview.hidden_water_ids }, preview);
     const view = keepView ? { position: this.camera.position.clone(), target: this.controls.target.clone() } : null;
     this.preview = preview;
     this.clearScene();
@@ -226,15 +238,16 @@ export class SceneView {
       relief: Math.max(1, preview.terrain.relief_m),
       water: preview.terrain.water_level_m,
     };
-    this.applyAtmosphere(preview);
-    this.buildSky(preview);
+    this.applyAtmosphere(display);
+    this.buildSky(display);
     this.buildTerrain(preview);
     this.buildWater(preview);
     this.buildRoads(preview.roads, preview);
     this.buildRivers(preview.rivers);
     this.buildWaterFeatures(preview);
     this.buildObjects(preview.objects, preview);
-    this.buildWeather(preview);
+    this.buildWeather(display);
+    if (atmosphere) this.applyLiveAtmosphere(atmosphere);
     this.renderer.shadowMap.needsUpdate = true;
     this.resetView();
     if (view) {
@@ -536,6 +549,13 @@ export class SceneView {
   }
 
   private updatePlayLighting() {
+    if (this.preview?.atmosphere) {
+      const track = this.preview.atmosphere;
+      const cursor = track.playing ? (track.cursor + this.atmosphereElapsed / track.duration) % 1 : track.cursor;
+      const settings = sampleAtmosphere(track, cursor);
+      this.applyLiveAtmosphere(this.cycleTime ? { ...settings, hour: this.playTime * 24 } : settings);
+      return;
+    }
     const state = this.playLighting;
     if (!state) return;
     const day = daylight(this.playTime);
@@ -946,6 +966,49 @@ export class SceneView {
     sun.shadow.bias = -0.00008;
     sun.shadow.normalBias = Math.max(0.035, size * 0.00015);
     this.lightGroup.add(sun, sun.target);
+  }
+
+  private applyLiveAtmosphere(settings: AtmosphereSettings) {
+    if (!this.preview) return;
+    if (this.liveAtmosphere) this.foliageWind.time.value += settings.wind.time - this.liveAtmosphere.wind.time;
+    else this.foliageWind.time.value = settings.wind.time;
+    this.liveAtmosphere = settings;
+    const lighting = resolvedLighting(this.preview.lighting, settings);
+    const direction = new THREE.Vector3(...lighting.direction).normalize();
+    this.scene.background = color(lighting.sky_horizon);
+    const fogColor = color(lighting.sky_horizon).lerp(color(lighting.fog_color), 0.25);
+    const density = (0.12 + settings.fog * 0.9) / this.preview.terrain.size_m;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(fogColor);
+      this.scene.fog.density = density;
+    } else this.scene.fog = new THREE.FogExp2(fogColor, density);
+    this.renderer.toneMappingExposure = settings.exposure;
+    for (const light of this.lightGroup.children) {
+      if (light instanceof THREE.HemisphereLight) {
+        light.intensity = lighting.ambient_intensity;
+        light.color.set(lighting.sky_horizon);
+        light.groundColor.set(lighting.fog_color).multiplyScalar(0.55);
+      } else if (light instanceof THREE.DirectionalLight && light.castShadow) {
+        light.intensity = lighting.sun_intensity;
+        light.color.set(lighting.sun);
+        light.position.copy(direction).multiplyScalar(this.preview.terrain.size_m * 1.6);
+      }
+    }
+    const sky = this.skyGroup.children[0];
+    if (sky instanceof THREE.Mesh && sky.material instanceof THREE.ShaderMaterial) {
+      const u = sky.material.uniforms;
+      (u.top.value as THREE.Color).set(lighting.sky_top);
+      (u.horizon.value as THREE.Color).set(lighting.sky_horizon);
+      (u.sunColor.value as THREE.Color).set(lighting.sun);
+      (u.sunDirection.value as THREE.Vector3).copy(direction);
+      u.cloudAmount.value = settings.cloud;
+      u.night.value = lighting.time_of_day === "night" ? 1 : 0;
+    }
+    if (this.rain) {
+      this.rain.visible = settings.rain > 0.01;
+      (this.rain.material as THREE.PointsMaterial).opacity = settings.rain * 0.65;
+      this.rain.geometry.setDrawRange(0, Math.round(1800 * settings.rain));
+    }
   }
 
   private buildSky(preview: Preview) {
@@ -1872,7 +1935,7 @@ export class SceneView {
   }
 
   private buildWeather(preview: Preview) {
-    if (!preview.lighting.rain) return;
+    if (!preview.lighting.rain && !preview.atmosphere) return;
     const size = preview.terrain.size_m;
     const count = 1800;
     const positions = new Float32Array(count * 3);
@@ -1887,13 +1950,21 @@ export class SceneView {
     const material = this.track(
       new THREE.PointsMaterial({
         color: 0xb8d4e8,
-        size: Math.max(0.7, size * 0.0016),
+        size: Math.max(1.5, size * 0.003),
         transparent: true,
         opacity: 0.42,
         depthWrite: false,
         sizeAttenuation: true,
       }),
     );
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <map_particle_fragment>", `
+        #include <map_particle_fragment>
+        vec2 streak = gl_PointCoord - vec2(0.5);
+        diffuseColor.a *= (1.0 - smoothstep(0.03, 0.16, abs(streak.x + streak.y * 0.16)))
+          * (1.0 - smoothstep(0.25, 0.5, abs(streak.y)));
+      `);
+    };
     this.rain = new THREE.Points(geometry, material);
     this.rain.frustumCulled = false;
     this.rainSpan = size * 0.5;
@@ -1976,6 +2047,18 @@ export class SceneView {
     const delta = Math.min(0.05, this.clock.getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
     if (document.querySelector("dialog[open]")) return;
+    const track = this.preview?.atmosphere;
+    if (track?.playing) {
+      this.atmosphereElapsed += delta;
+      this.atmosphereUpdate += delta;
+      if (this.atmosphereUpdate >= 0.1) {
+        const cursor = (track.cursor + this.atmosphereElapsed / track.duration) % 1;
+        const settings = sampleAtmosphere(track, cursor);
+        this.applyLiveAtmosphere(this.walker && this.cycleTime ? { ...settings, hour: this.playTime * 24 } : settings);
+        this.atmosphereUpdate = 0;
+        if (Math.floor(this.atmosphereElapsed * 10) % 10 === 0) this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     this.waterTime.value += delta;
     for (let i = 0; i < this.waterEffects.length; i++) {
       const effect = this.waterEffects[i], material = effect.material as THREE.PointsMaterial;
@@ -1990,11 +2073,17 @@ export class SceneView {
         attribute.needsUpdate = true;
       }
     }
-    const wind = this.preview?.wind;
+    const wind = this.liveAtmosphere?.wind ?? this.preview?.wind;
     this.foliageWind.time.value += delta * (wind?.speed ?? 1);
     this.foliageWind.strength.value = wind?.strength ?? 0.35;
     const windAngle = (wind?.direction ?? 35) * Math.PI / 180;
     this.foliageWind.direction.value.set(Math.cos(windAngle), Math.sin(windAngle));
+    const sky = this.skyGroup.children[0];
+    if (sky instanceof THREE.Mesh && sky.material instanceof THREE.ShaderMaterial && sky.material.uniforms.cloudTime) {
+      sky.material.uniforms.cloudTime.value += delta * (wind?.speed ?? 1);
+      (sky.material.uniforms.cloudWind.value as THREE.Vector2).set(
+        Math.cos(windAngle) * (wind?.strength ?? 0.35), Math.sin(windAngle) * (wind?.strength ?? 0.35));
+    }
     if (this.waterNormal) {
       this.waterNormal.offset.x += delta * 0.015;
       this.waterNormal.offset.y += delta * 0.008;
@@ -2002,9 +2091,14 @@ export class SceneView {
     if (this.rain && this.rainSpan > 0) {
       const attribute = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
       const array = attribute.array as Float32Array;
-      for (let index = 1; index < array.length; index += 3) {
-        array[index] -= delta * this.rainSpan * 0.9;
-        if (array[index] < 0) array[index] += this.rainSpan;
+      const drift = (wind?.strength ?? 0.35) * Math.cos((wind?.direction ?? 35) * Math.PI / 180);
+      for (let index = 0; index < array.length; index += 3) {
+        array[index] += delta * this.rainSpan * drift * 0.12;
+        array[index + 1] -= delta * this.rainSpan * 0.9;
+        if (array[index + 1] < 0) array[index + 1] += this.rainSpan;
+        const limit = this.bounds.size * 0.65;
+        if (array[index] > limit) array[index] -= limit * 2;
+        if (array[index] < -limit) array[index] += limit * 2;
       }
       attribute.needsUpdate = true;
     }

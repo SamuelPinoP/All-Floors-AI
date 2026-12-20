@@ -37,6 +37,11 @@ Allowed command objects:
 - group_objects: type, object_ids, name. Use null for name to ungroup.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
+- set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
+  cursor from 0 to 1 and playing. Settings include hour, azimuth, elevation, sun_intensity, sky_intensity,
+  exposure, fog, rain, cloud, sky_top, horizon, fog_color, sun_color and wind.
+- apply_atmosphere_preset: type and name, such as Sunlit valley or Rainy forest.
+- save_atmosphere_preset: type, name and settings.
 - set_terrain: type and one or more of preset, size_m, relief_m, water_coverage, roughness.
 
 Rules:
@@ -314,6 +319,8 @@ def compact_scene_summary(
         "objects_truncated": len(source_objects) > len(rows),
         "rivers": rivers,
         "water_features": (preview.get("water_features") or [])[:64],
+        "atmosphere": preview.get("atmosphere"),
+        "atmosphere_presets": list((preview.get("atmosphere_presets") or {}).keys()),
         "terrain": {
             "preset": terrain.get("preset"),
             "size_m": terrain.get("size_m"),
