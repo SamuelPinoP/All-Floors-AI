@@ -5,6 +5,7 @@ import { groundHeight } from "../viewport/playWorld";
 import { defaultMaterial, MaterialEditor } from "./MaterialEditor";
 import { FoliageEditor } from "./FoliageEditor";
 import { WaterEditor } from "./WaterEditor";
+import { AtmosphereEditor } from "./AtmosphereEditor";
 import type { MaterialSettings } from "../types";
 
 interface Props {
@@ -35,7 +36,7 @@ function FoliageVariant({ initial, busy, onApply }: {
 export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
-  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface" | "foliage" | "water">(
+  const [tab, setTab] = useState<"library" | "objects" | "terrain" | "surface" | "foliage" | "water" | "atmosphere">(
     project.preview?.water_features?.some((f) => f.id === selectedId) ||
     project.preview?.rivers.some((r) => r.id === selectedId) ? "water" : "library");
   const [materialVersion, setMaterialVersion] = useState(0);
@@ -127,6 +128,7 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
       </button>)}
       <button className={tab === "foliage" ? "active" : ""} onClick={() => setTab("foliage")}>Foliage & wind</button>
       <button className={tab === "water" ? "active" : ""} onClick={() => setTab("water")}>Water</button>
+      <button className={tab === "atmosphere" ? "active" : ""} onClick={() => setTab("atmosphere")}>Atmosphere</button>
       {tab === "surface" && <button className="active">Object surface</button>}
     </div>
     <div className="asset-dialog-body">
@@ -157,7 +159,10 @@ export function AssetLibraryPanel({ project, selectedId, onClose, onUpdated }: P
             setFile(null); setName(""); setLicense(""); setPage(0); setQuery("");
           })}>Import asset</button>
         </details>
-      </> : tab === "water" && project.preview ? <WaterEditor preview={project.preview} selectedId={selectedId}
+      </> : tab === "atmosphere" && project.preview ? <AtmosphereEditor key={JSON.stringify(project.preview.atmosphere ?? null)}
+        preview={project.preview} busy={busy} close={onClose}
+        edit={async (command) => (await run(async () => { await edit(command); return true; })) ?? false} />
+      : tab === "water" && project.preview ? <WaterEditor preview={project.preview} selectedId={selectedId}
         busy={busy} edit={(command) => run(() => edit(command))} />
       : tab === "foliage" && project.preview ? <FoliageEditor preview={project.preview} busy={busy}
         edit={(command) => void run(async () => { await edit(command); })} />

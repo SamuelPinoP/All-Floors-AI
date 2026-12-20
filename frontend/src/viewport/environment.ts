@@ -9,7 +9,7 @@ export function sameEnvironment(a: Preview, b: Preview): boolean {
   };
   const environment = (preview: Preview) => JSON.stringify([
     terrain(preview), preview.terrain_material, preview.water, preview.roads, preview.rivers,
-    preview.water_features, preview.hidden_water_ids, preview.lighting,
+    preview.water_features, preview.hidden_water_ids, preview.lighting, preview.atmosphere,
   ]);
   return environment(a) === environment(b);
 }

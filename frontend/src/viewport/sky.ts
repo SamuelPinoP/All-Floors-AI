@@ -17,6 +17,8 @@ export function createSkyMaterial(lighting: Preview["lighting"]): THREE.ShaderMa
       sunDirection: { value: new THREE.Vector3(...lighting.direction).normalize() },
       cloudAmount: { value: night ? 0.3 : lighting.weather === "overcast" || lighting.weather === "rain" ? 0.8 : 0.38 },
       night: { value: night ? 1 : 0 },
+      cloudTime: { value: 0 },
+      cloudWind: { value: new THREE.Vector2(0.82, 0.57) },
     },
     vertexShader: `
       varying vec3 worldPosition;
@@ -28,7 +30,8 @@ export function createSkyMaterial(lighting: Preview["lighting"]): THREE.ShaderMa
     `,
     fragmentShader: `
       uniform vec3 top, horizon, sunColor, sunDirection;
-      uniform float cloudAmount, night;
+      uniform float cloudAmount, night, cloudTime;
+      uniform vec2 cloudWind;
       varying vec3 worldPosition;
       float hash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -57,7 +60,7 @@ export function createSkyMaterial(lighting: Preview["lighting"]): THREE.ShaderMa
         col += sunColor * (pow(sun, 18.0) * 0.16 + pow(sun, 180.0) * 0.32);
         col = mix(col, sunColor * 1.7, smoothstep(0.9994, 0.9998, sun) * (1.0 - night));
         vec2 p = ray.xz / max(altitude + 0.13, 0.13) * 2.3;
-        float cloud = smoothstep(0.49, 0.76, clouds(p));
+        float cloud = smoothstep(0.49, 0.76, clouds(p + cloudWind * cloudTime * 0.008));
         cloud *= smoothstep(0.025, 0.22, altitude) * cloudAmount;
         vec3 cloudColor = mix(horizon, vec3(0.95, 0.94, 0.90), 0.55 * (1.0 - night));
         col = mix(col, cloudColor + sunColor * pow(sun, 8.0) * 0.15, cloud);

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.atmosphere import BUILTIN_PRESETS
 from app.services.scene_edits import SceneEditBatch
 
 COLORS = {
@@ -79,6 +80,22 @@ def deterministic_edit(
     """Recognize a small, unambiguous set of edit phrases; return None rather than guess."""
     text = message.strip().rstrip(" .!?")
     objects = _scene_objects(project)
+
+    preset = re.fullmatch(r"(?:please\s+)?(?:apply|use|load)\s+(?:the\s+)?(.+?)(?:\s+preset)?", text, re.I)
+    if preset:
+        names = [*BUILTIN_PRESETS, *((project.get("preview") or {}).get("atmosphere_presets") or {})]
+        matches = [name for name in names if name.casefold() == preset.group(1).strip().casefold()]
+        if matches:
+            return SceneEditBatch.model_validate({
+                "commands": [{"type": "apply_atmosphere_preset", "name": matches[0]}]
+            })
+
+    weather = re.fullmatch(r"(?:make it|set weather to)\s+(clear|overcast|foggy|rainy|rain)", text, re.I)
+    if weather:
+        value = weather.group(1).casefold()
+        return SceneEditBatch.model_validate({"commands": [{
+            "type": "set_lighting", "weather": "rain" if value == "rainy" else value,
+        }]})
 
     duplicate = re.fullmatch(r"(?:please\s+)?(?:duplicate|copy)\s+(?:the\s+)?(.+)", text, re.I)
     if duplicate:
