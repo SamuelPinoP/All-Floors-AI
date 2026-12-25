@@ -86,6 +86,8 @@ class GameOptions:
     models: list[str] | None = None
     # Where the sounds are kept that people brought.
     own_sounds: Path | None = None
+    # Where the models are kept that people brought.
+    own_models: Path | None = None
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -168,7 +170,8 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         scripts = {
             "people.js": files_script(
                 "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),
-            "models.js": files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",)),
+            "models.js": files_script(
+                "ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",), options.own_models),
             "sounds.js": files_script("ALL_FLOORS_SOUNDS", sounds, sounds_in(project["preview"], sounds) + own,
                                       own=options.own_sounds),
         }

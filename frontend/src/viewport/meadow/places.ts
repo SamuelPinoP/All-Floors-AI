@@ -132,7 +132,7 @@ export class Places {
   private material: THREE.ShaderMaterial;
   private sheet: THREE.Mesh;
 
-  constructor(private ground: Record<string, THREE.IUniform>, heights: THREE.IUniform, map: THREE.IUniform) {
+  constructor(private ground: Record<string, THREE.IUniform>, private heights: THREE.IUniform, map: THREE.IUniform) {
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
       uniforms: {
@@ -154,9 +154,9 @@ export class Places {
     return { plant, gap, side, salt, amount, target };
   }
 
-  /** Changes whenever what grows where may have changed: paint, roads, fresh snow, the water's level. */
+  /** Changes whenever what grows where may have changed: paint, roads, fresh snow, the water's level, and the ground itself. */
   stamp(): string {
-    return Object.values(this.ground).map(({ value }) => value?.isTexture ? `${value.id}.${value.version}`
+    return [...Object.values(this.ground), this.heights].map(({ value }) => value?.isTexture ? `${value.id}.${value.version}`
       : typeof value === "number" ? value.toFixed(2) : Array.isArray(value) || value === null ? "" : (value.toArray?.() ?? []).map((part: number) => part.toFixed(2)).join()).join("|");
   }
 

@@ -9,18 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.orchestrator import request, signals
+from app.orchestrator import naming, request, signals
 from app.orchestrator.request import PROPS
-
-NAME_BY_THEME = {
-    "cyberpunk": "Neon Harbor",
-    "coastal": "Tidefall Isle",
-    "natural": "Wildland Basin",
-    "industrial": "Ironworks District",
-    "fantasy": "Elderwood Vale",
-    "modern": "Meridian City",
-    "post_apocalyptic": "Ashfall Waste",
-}
 
 RELIEF_BY_PRESET = {
     "mountainous_island": 240,
@@ -165,37 +155,20 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
     elif style is None or theme == "cyberpunk":
         style = {"cyberpunk": "cyberpunk", "industrial": "industrial"}.get(theme, "futuristic")
 
-    name = NAME_BY_THEME.get(theme, "Generated Environment")
-    features = []
-    if buildings:
-        features.append(f"{buildings} building" + "s" * (buildings > 1))
-    if river:
-        features.append("river")
-    if lake:
-        features.append("lake")
-    if sea:
-        features.append("coastline")
-    if vegetation:
-        features.append(f"{vegetation} tree" + "s" * (vegetation > 1))
     people = request.people_count(wish, theme, buildings, homely)
-    if people:
-        features.append("one person" if people == 1 else f"{people} people")
-    summary = (
-        f"{name}: a {size:.0f} m {preset.replace('_', ' ')} at {tod}"
-        + (f" with {', '.join(features)}" if features else "")
-        + "."
+    name = naming.world_name(theme, preset, homely=homely, urban=urban and buildings > 0, lake=lake, seed=seed)
+    summary = naming.world_summary(
+        preset, tod, weather, homely=homely, urban=urban, buildings=buildings, trees=vegetation, people=people,
+        river=river, lake=lake, sea=sea,
     )
 
     assumptions = [
-        "Milestone 2 terrain engine: gradient-noise fBm, erosion, hydrology and biome masks are active.",
-        "Milestone 3 detailed procedural assets: parametric buildings, vegetation and props are active.",
-        "PBR materials and game-ready LODs are planned.",
-        f"Seed {seed} makes this scene reproducible.",
+        "Built without the local AI, from the words it knows in your prompt. The same words make the same world.",
     ]
-    if river:
-        assumptions.append("Hydrology routes rivers downhill with D8 flow and carves channels.")
+    if signals.parse_size_m(text) is None:
+        assumptions.append(f"You gave no size, so the world is {size:.0f} m on each side.")
     if buildings == 0:
-        assumptions.append("No buildings were requested, so the scene stays natural.")
+        assumptions.append("You asked for no buildings, so the land stays wild.")
 
     palette, accent, secondary = ART_BY_THEME.get(theme, ("cinematic", "#7fe8ff", "#ffd9a1"))
     if tod == "night" and theme == "cyberpunk":

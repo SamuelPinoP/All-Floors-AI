@@ -1,5 +1,7 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { sortSlots } from "./field";
+import { Places } from "./places";
 
 /** A square of 2 by 2 tiles with 3 by 3 slots each; every slot needs what `need` says. */
 function square(need: (x: number, z: number) => number) {
@@ -27,5 +29,14 @@ describe("sortSlots", () => {
 
   it("finds nothing on bare ground", () => {
     expect(sortSlots(square(() => 9), 6, 3, 0, 1, new Float32Array(9))[64]).toBe(0);
+  });
+});
+
+describe("Places", () => {
+  it("are drawn again when the ground under a building was levelled", () => {
+    const heights = new THREE.DataTexture(new Float32Array(4), 2, 2, THREE.RedFormat, THREE.FloatType), places = new Places({ paint: { value: null } }, { value: heights }, { value: new THREE.Vector3() }), before = places.stamp();
+    expect(places.stamp()).toBe(before);
+    heights.needsUpdate = true;
+    expect(places.stamp()).not.toBe(before);
   });
 });

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BOUNCE_GLSL } from "./bounce/shaders";
+import { installWorldLook } from "./worldLook";
 
 /** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
 export const HAZE_SUN = 0.07;
@@ -82,8 +83,10 @@ const COAT = `
 /**
  * What the lamp map holds (streets/lampLight.ts): its left half the colour of the lamps' light on
  * the ground, its right half where that light comes from, as metres east and south and a height.
+ * Walls keep it out of the rooms, which define INDOORS.
  */
-const LAMPS = mapLights(`if ( ${isLamps("spotLights[ i ]")} ) {
+const LAMPS = `#ifndef INDOORS
+${mapLights(`if ( ${isLamps("spotLights[ i ]")} ) {
     vec2 lampAt = clamp( vSpotLightCoord[ i ].xy, 0.002, 0.998 ) * vec2( 0.5, 1.0 );
     vec4 lampGlow = texture2D( spotLightMap[ i ], lampAt );
     if ( lampGlow.a > 0.001 ) {
@@ -94,7 +97,8 @@ const LAMPS = mapLights(`if ( ${isLamps("spotLights[ i ]")} ) {
       directLight.visible = true;
       RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
     }
-  }`);
+  }`)}
+#endif`;
 
 /** Close to the viewer, what bounces around takes the place of the sky's even light, and reflections fade where little light comes. */
 const BOUNCE = `
@@ -215,4 +219,5 @@ ${CLOUD_SHADE}
 ${LAMPS}
 
 ${lights.slice(end)}`;
+  installWorldLook(chunks);
 }

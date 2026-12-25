@@ -24,7 +24,7 @@ export const SOUNDS = {
   thunder: { label: "Thunder", kind: "nature", heard: ["thunder"] },
   bird: { label: "Birds", kind: "nature", heard: ["bird"] },
   crickets: { label: "Crickets", kind: "nature", heard: ["crickets"] },
-  door: { label: "Doors", kind: "things", heard: ["door-open", "door-close"] },
+  door: { label: "Doors", kind: "things", heard: ["door-open", "door-close", "door-slide", "gate"] },
   lift: { label: "Lifts", kind: "things", heard: ["lift-stop"] },
   coin: { label: "Coins", kind: "things", heard: ["coin"] },
   use: { label: "Buttons", kind: "things", heard: ["use"] },

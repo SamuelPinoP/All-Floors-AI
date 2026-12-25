@@ -3,10 +3,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
-import { Buildings, ironLamps } from "./buildings/buildings";
+import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
+import { doorOf } from "./buildings/doors";
 import { PlainWalls } from "./buildings/models";
-import { bush } from "./buildings/parts";
-import { planOf } from "./buildings/plan";
+import { insideOf } from "./buildings/rooms";
+import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { buildAssetGeometry } from "./assets";
@@ -39,7 +40,7 @@ import { LightRig } from "./lightRig";
 import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, floorAt, groundHeight } from "./playWorld";
+import { canWalk, floorAt, groundHeight, lidOver } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
@@ -54,7 +55,8 @@ import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
-import { worldPack } from "./worldPack";
+import { PackMaker, worldPack, solidsOf } from "./worldPack";
+import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
@@ -64,13 +66,16 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { seated, shapeGround } from "./ground/shape";
+import { onSolidGround } from "./ground/pads";
 import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
-import { keyView } from "./keyView";
-import { clearView, type Box, type View } from "./cameraPath";
+import { keyView, orbited } from "./keyView";
+import type { Facing } from "../lib/axisBall";
+import { applyLook, type WorldLook } from "./worldLook";
+import { clearView, obstacle, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
 import { Marquee, type Frame } from "./marquee";
 import { Handles, type HandleMode } from "./handles";
@@ -80,7 +85,13 @@ import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
 
 export interface MenuSpot { x: number; y: number; id: string | null; ground: [number, number, number] | null }
-export type Side = "above" | "front" | "side";
+/** How far the view turns for each pixel the axis ball is dragged. */
+const DRAG_TURN = 0.012;
+
+/** Things further apart than this, in metres, don't fit in one look. */
+const MOST_IN_SIGHT = 90;
+
+export type Side = "above" | "front" | "back" | "left" | "right";
 
 const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
 
@@ -103,6 +114,8 @@ interface Callbacks {
   onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
   /** Everything in a frame drawn over the world. */
   onFrame: (ids: string[], add: boolean) => void;
+  /** The camera faces another way. */
+  onTurned: (facing: Facing) => void;
   /** Objects were dragged from one set of poses to another. */
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
@@ -117,7 +130,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -146,21 +159,6 @@ interface MergedBuffers {
 const PLAY_DAY_SECONDS = 900;
 /** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
 const VIEW_REACH = 26;
-
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function color(value: string): THREE.Color {
-  return new THREE.Color(value);
-}
 
 /** Places on a picture that covers `reach` metres from straight above. */
 function planarUV(geometry: THREE.BufferGeometry, reach: number) {
@@ -202,14 +200,16 @@ export class SceneView {
   /** Makes things for their pictures in the Add panel. */
   private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
   private marquee: Marquee;
+  /** Which way the camera faced when that was last told. */
+  private faced = new THREE.Quaternion();
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
   /** What is on screen. It differs from `saved` while a change is being tried out. */
   private preview: Preview | null = null;
   private saved: Preview | null = null;
-  /** An object that is being tried out: its meshes, the one with a chosen material first. */
-  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial; pose: string } | null = null;
+  /** An object that is being tried out: its meshes, and the surfaces chosen for them. */
+  private trial: { id: string; meshes: THREE.Mesh[]; own: Own<LiveMaterial>; pose: string } | null = null;
   private brush: Brush;
   private land: GroundTiles | null = null;
   private trail = new Trail((x, z) => this.walkSurface(x, z));
@@ -223,11 +223,11 @@ export class SceneView {
   private shadowsDue = 0;
   private arrival: Arrival;
   private disposed = false;
-  private wireframe = false;
+  private worldLook: WorldLook = "finished";
 
   /** The land around the ground you can edit. */
   private aroundMesh: THREE.Mesh | null = null;
-  private dressing: THREE.Object3D[] = [];
+  private dressing: THREE.Mesh[] = [];
   private terrainGroup = new THREE.Group();
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
@@ -381,6 +381,7 @@ export class SceneView {
     );
 
     this.mover = new Mover(this.pickRanges, this.objectsById);
+    this.buildings.furnished = (mesh, ranges) => this.pickRanges.set(mesh, ranges);
     this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
       ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
       lowest: (x, z) => this.lowest(x, z),
@@ -414,6 +415,7 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    preview = onSolidGround(preview);
     if (this.walker && this.redirect(preview)) return;
     this.arrival.stop();
     this.open(preview);
@@ -431,6 +433,7 @@ export class SceneView {
 
   /** Shows a new world one part at a time: its land, then its water, its plants and its buildings. */
   arrive(preview: Preview) {
+    preview = onSolidGround(preview);
     const [land, ...parts] = arrivalParts(preview);
     this.arrival.stop();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -486,6 +489,7 @@ export class SceneView {
   }
 
   private open(preview: Preview) {
+    preview = onSolidGround(preview);
     this.stopPlay();
     this.test?.cancel();
     this.probe?.cancel();
@@ -502,7 +506,7 @@ export class SceneView {
   tryOut(change: Partial<Preview> | null) {
     if (!this.saved || this.walker) return;
     this.settle();
-    this.show(change ? { ...this.saved, ...change } : this.saved);
+    this.show(onSolidGround(change ? { ...this.saved, ...change } : this.saved));
   }
 
   /** Shows one object with another look before it is saved. Null goes back. */
@@ -514,7 +518,7 @@ export class SceneView {
     if (stands && this.selected.length === 1 && this.selected[0] === id) this.handles.select([poseOf(stands)], { ground: this.ground, half: this.bounds.size / 2 });
     if (object && saved && this.forest.has(id)) {
       this.forest.show(object);
-      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial(), pose: "" };
+      this.trial ??= { id, meshes: [], own: {}, pose: "" };
       return;
     }
     if (saved && this.crowd.preview(object ?? saved)) {
@@ -522,9 +526,14 @@ export class SceneView {
       return;
     }
     const pose = object ? JSON.stringify(poseOf(object)) : "";
-    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed && this.trial.pose === pose) {
-      projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
-      this.trial.meshes[0].material = this.trial.material.set(object.material);
+    const looks = object ? chosen(object) : {}, sides = Object.keys(looks) as Clad[], trial = this.trial;
+    if (object && sides.length && trial?.id === id && trial.meshes.length && trial.pose === pose && String(sides) === String(Object.keys(trial.own))) {
+      for (const mesh of trial.meshes) {
+        const side = mesh.userData.own as Clad | undefined;
+        if (!side) continue;
+        lay(mesh.geometry, object, side, looks[side]!);
+        mesh.material = trial.own[side]!.set(looks[side]!);
+      }
       return;
     }
     this.dropTrial();
@@ -537,18 +546,20 @@ export class SceneView {
     }
     this.mover.hide(id);
     this.buildings.props.hide(id);
-    const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
-    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material, pose };
+    const live: Own<LiveMaterial> = {}, own: Own = {};
+    for (const side of sides) own[side] = (live[side] = new LiveMaterial()).set(looks[side]!);
+    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own.walls), own: live, pose };
     if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
     this.rig.invalidate();
   }
 
-  private drawProp(object: SceneObject, own: THREE.Material | null): THREE.Mesh[] {
+  private drawProp(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
     const built = buildAssetGeometry(object);
     if (!built.solid) return [];
     if (object.material) projectGeometry(built.solid, object.size, object.material);
     const mesh = new THREE.Mesh(built.solid, own ?? this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
     mesh.castShadow = mesh.receiveShadow = true;
+    if (own) mesh.userData.own = "walls";
     const meshes = [mesh];
     if (built.glow && this.lampGlow) {
       meshes.push(new THREE.Mesh(built.glow, this.lampGlow));
@@ -563,8 +574,8 @@ export class SceneView {
 
   /** One object by itself, as it looks in the world. */
   private drawAlone(object: SceneObject): Drawn {
-    const own = object.material ? this.ownSurfaces().get(object.id) ?? null : null, { glows } = this.buildings, before = glows.length;
-    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own));
+    const own = this.ownSurfaces().get(object.id), { glows } = this.buildings, before = glows.length;
+    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own?.walls));
     if (object.asset?.archetype !== "door") return { meshes: draw(object), glows: glows.splice(before) };
     // A door's frame stays where it is.
     const part = (only: string) => draw({ ...object, asset: { ...object.asset!, params: { ...object.asset!.params, only } } }), frame = part("frame");
@@ -578,7 +589,7 @@ export class SceneView {
       mesh.removeFromParent();
       mesh.geometry.dispose();
     }
-    this.trial.material.dispose();
+    for (const surface of Object.values(this.trial.own)) surface.dispose();
     this.trial = null;
   }
 
@@ -591,13 +602,18 @@ export class SceneView {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
     if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
-    shapeGround(preview, changed.has("world") ? null : before);
+    const moved = shapeGround(preview).moved.splice(0);
     if (changed.has("world")) {
       this.build(preview, display, before);
       return;
     }
+    if (moved.length) {
+      this.land?.refresh(moved);
+      this.groundCover?.refresh();
+      this.waters.refresh();
+    }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
-    if (changed.has("water")) this.waters.fill(preview, this.outsideHeight);
+    if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight);
     if (changed.has("objects")) {
       this.terrainSurface?.update(preview);
       this.clearObjects();
@@ -758,13 +774,25 @@ export class SceneView {
     this.shadowsDue = performance.now() + 90;
   }
 
-  focus(id: string) {
-    const object = this.objectsById.get(id);
-    const box = this.selectionBox(id);
+  /** Goes to a thing, or to where all of several are in sight. Those far from the first one are left out. */
+  focus(ids: string | string[]) {
+    const [id, ...more] = [ids].flat(), object = this.objectsById.get(id);
+    const box = id ? this.selectionBox(id) : null;
     if (!box) return;
-    const size = box.getSize(new THREE.Vector3());
+    const boxes = [box.clone()], size = box.getSize(new THREE.Vector3()), all = new Set([id]);
+    for (const other of more) {
+      const next = this.selectionBox(other), wide = next?.clone().union(box).getSize(size);
+      if (!next || !wide || Math.max(wide.x, wide.z) > MOST_IN_SIGHT) continue;
+      box.union(next);
+      boxes.push(next);
+      all.add(other);
+    }
+    box.getSize(size);
     let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
-    if (object?.kind === "building" && object.size[1] < 30) {
+    if (boxes.length > 1) {
+      direction.y = Math.max(0.5, direction.y);
+      direction.normalize();
+    } else if (object?.kind === "building" && object.size[1] < 30) {
       // Low-rise facades have their balconies and doors on the local +Z side.
       // Look at that face from a near-street three-quarter angle.
       const yaw = object.rotation_y + 0.55;
@@ -776,8 +804,10 @@ export class SceneView {
       direction.normalize();
     }
     const longest = Math.max(size.x, size.y, size.z);
-    const others = object ? this.preview!.objects.filter((other) => other !== object).map((other) => plain(this.objectBox(other))) : [];
-    this.steering.go(clearView(plain(box), direction.toArray(), longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5)), others, this.ground));
+    const others = object ? this.preview!.objects.filter((other) => !all.has(other.id)).map((other) => obstacle(other) ?? plain(this.objectBox(other))) : [];
+    const several = boxes.length > 1 ? boxes.map((one) => [(one.min.x + one.max.x) / 2, one.max.y - (one.max.y - one.min.y) * 0.1, (one.min.z + one.max.z) / 2] as [number, number, number]) : undefined;
+    const far = several ? longest * 1.25 + 8 : longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5));
+    this.steering.go(clearView(plain(box), direction.toArray(), far, others, this.ground, several));
   }
 
   /** Looks at what is selected, or at the whole world, from one side. */
@@ -790,7 +820,7 @@ export class SceneView {
     const size = box?.getSize(new THREE.Vector3()), { size: across } = this.bounds;
     const far = size ? Math.max(size.x, size.y, size.z) * 2.3 + 4 : across * (side === "above" ? 1.35 : 0.8);
     const target = box?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3(0, side === "above" ? 0 : this.ground(0, 0), 0);
-    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], side: [1, 0.2, 0] }[side];
+    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], back: [0, 0.2, -1], right: [1, 0.2, 0], left: [-1, 0.2, 0] }[side];
     const camera = new THREE.Vector3(...way).setLength(far).add(target);
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), target.toArray()]);
@@ -1055,18 +1085,31 @@ export class SceneView {
     return true;
   }
 
+  /** Turns the view as far as the mouse was dragged, in pixels. */
+  turnBy(across: number, down: number) {
+    if (!this.preview || this.walker) return;
+    this.steering.settle();
+    this.camera.position.set(...orbited(this.camera.position.toArray(), this.controls.target.toArray(), -across * DRAG_TURN, -down * DRAG_TURN));
+    this.controls.update();
+  }
+
+  /** What is right, up and towards the viewer now. */
+  facing(): Facing {
+    const [right, up, back] = [0, 1, 2].map((column) => new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, column).toArray());
+    return { right, up, back };
+  }
+
   toggleAutoRotate(): boolean {
     this.controls.autoRotate = !this.controls.autoRotate;
     return this.controls.autoRotate;
   }
 
-  setWireframe(on: boolean) {
-    this.wireframe = on;
-    for (const material of this.materialCache.values()) {
-      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) {
-        material.wireframe = on;
-      }
-    }
+  /** Draws the world as it is, or in a way that shows its shapes, colours or edges. */
+  setWorldLook(look: WorldLook) {
+    if (look === this.worldLook) return;
+    this.worldLook = look;
+    applyLook(this.scene, look);
+    this.rig.invalidate();
   }
 
   isPlaying(): boolean { return this.walker !== null; }
@@ -1145,10 +1188,11 @@ export class SceneView {
   }
 
   /** Surfaces that were made for a single object, by its id. */
-  private ownSurfaces(): Map<string, THREE.Material> {
-    const surfaces = new Map<string, THREE.Material>();
+  private ownSurfaces(): Map<string, Own> {
+    const surfaces = new Map<string, Own>();
     for (const [mesh, [{ id }]] of this.pickRanges) {
-      if (this.objectsById.get(id)?.material && mesh.userData.kind === undefined && !surfaces.has(id)) surfaces.set(id, mesh.material as THREE.Material);
+      const side = mesh.userData.own as Clad | undefined;
+      if (side) surfaces.set(id, { ...surfaces.get(id), [side]: mesh.material as THREE.Material });
     }
     return surfaces;
   }
@@ -1171,9 +1215,27 @@ export class SceneView {
     this.settle();
     await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
-    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object), { buildings } = this;
+    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
+    return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
+  }
+
+  /** The same for one thing that needn't be in the world. */
+  async packThing(object: SceneObject): Promise<Blob> {
+    await this.buildings.props.ready;
+    return this.pack(object.label, [object], true, PICTURE_SIDE);
+  }
+
+  /** One thing on a stand, to turn around. Dispose of it afterwards. */
+  async inspect(object: SceneObject): Promise<Turntable | null> {
+    await this.buildings.props.ready;
+    if (this.disposed) return null;
+    return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size, solidsOf(object));
+  }
+
+  private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
+    const { buildings } = this;
     return worldPack(title, {
-      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
+      objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
@@ -1425,8 +1487,11 @@ export class SceneView {
 
   /** One picture of the world. */
   private draw() {
+    // What was made since the last frame gets the same look.
+    if (this.worldLook !== "finished") applyLook(this.scene, this.worldLook);
     if (this.mirrored) this.drawReflections();
-    if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
+    // Film and glow belong to the finished world, and would change the colours that somebody wants to see.
+    if (this.finish && (this.worldLook === "finished" || this.worldLook === "clay")) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
   }
 
@@ -1551,6 +1616,7 @@ export class SceneView {
     this.cover = { grass: decodeMask(grass), sand: decodeMask(sand), rock: decodeMask(rock), snow: decodeMask(snow) };
     this.sound.start(this.preview, () => this.stage?.sounding() ?? []);
     this.follow.setWalls(this.preview.objects.filter(({ id }) => !this.stage?.apart.has(id)));
+    this.follow.setDoors(this.stage?.closed ?? []);
     this.paused = this.jumpAsked = false;
     this.nearby = null;
     this.firstPerson = false;
@@ -1584,14 +1650,18 @@ export class SceneView {
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
     const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
-      (object) => this.drawAlone(object), () => this.glowTexture(), () => {
+      (object) => this.drawAlone(object), () => this.glowTexture(), {
+        draw: (id) => { const { building, leaf } = doorOf(id)!, object = this.objectsById.get(building); return object ? this.buildings.leaf(object, leaf) : []; },
+        hide: (id, hidden) => { if (hidden) this.mover.hide(id); else this.mover.bring(id); },
+      }, () => {
         const land = this.streets();
         return { height: (x, z) => this.walkSurface(x, z), open: (x, z) => land.open(x, z), way: (from, to) => land.way(from, to) };
       });
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
     stage.knock = (object, force) => this.sound.knock(object, force);
-    this.scene.add(stage.objects);
+    stage.swung = (door, open) => { this.sound.door(door, open); this.follow.setDoors(stage.closed); };
+    this.scene.add(stage.objects, stage.doors);
     if (stage.fight) this.beginFight(stage.fight);
   }
 
@@ -1893,7 +1963,7 @@ export class SceneView {
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     if (this.magic) this.camera.position.add(this.magic.jolt);
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
-    const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : this.usable(x, z));
+    const nearby = this.stage?.offer ?? (guide ? "Talk to the guide" : this.usable(x, z));
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
   }
 
@@ -1915,7 +1985,8 @@ export class SceneView {
   private hear(delta: number, pace: number) {
     const { x, z, jump, on } = this.walk, { preview, rig } = this;
     if (!preview || delta <= 0) return;
-    this.sound.update(delta, { x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
+    const under = on ? this.objectsById.get(on) : undefined, indoors = Boolean(under && insideOf(under)) && lidOver(this.around, x, z, this.walk.floor ?? 0) < Infinity;
+    this.sound.update(delta, { indoors, x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
       pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null,
       ground: () => underfoot(preview, this.cover, { x, z }, on ? this.objectsById.get(on) ?? null : null, Boolean(this.roadHeights?.at(x, z)), this.weather.lying.snow > 0.4),
     });
@@ -2197,7 +2268,7 @@ export class SceneView {
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
-    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
+    const raised = this.buildings.build(objects, (object) => Object.fromEntries(Object.entries(chosen(object)).map(([side, settings]) => [side, pbrMaterial(settings, keep)])),
       ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
       clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     if (raised.size) this.objectGroup.add(this.buildings);
@@ -2218,6 +2289,7 @@ export class SceneView {
           const mesh = new THREE.Mesh(this.track(built.solid), material);
           mesh.applyMatrix4(matrix);
           mesh.castShadow = mesh.receiveShadow = true;
+          mesh.userData.own = "walls";
           this.pickRanges.set(mesh, [{ start: 0, count: built.solid.getAttribute("position").count / 3, id: object.id }]);
           this.objectGroup.add(mesh);
         } else {
@@ -2325,117 +2397,21 @@ export class SceneView {
     this.objectGroup.add(new THREE.Mesh(geometry, material));
   }
 
+  /** The paving, kerbs and beds around buildings that have no garden. */
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
-    this.dressing = [];
-    // Houses stand in their gardens; the others get a paved strip and planted beds.
-    const buildings = objects.filter((object) => object.kind === "building" && planOf(object).look !== "house");
-    if (!buildings.length) return;
-    const heightAt = (x: number, z: number) => groundHeight(preview.terrain, x, z);
-    const paving = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const curbs = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const beds = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const shrubs: { x: number; y: number; z: number; scale: number; tint: THREE.Color }[] = [];
-    const random = mulberry32(4817);
-    const patch = (corners: [number, number][], surface = paving, elevation = 0.16) => {
-      const { positions, uvs, indices } = surface;
-      const start = positions.length / 3;
-      for (let row = 0; row <= 4; row++) for (let col = 0; col <= 4; col++) {
-        const u = col / 4, v = row / 4;
-        const x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][0], corners[1][0], u),
-          THREE.MathUtils.lerp(corners[3][0], corners[2][0], u), v);
-        const z = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][1], corners[1][1], u),
-          THREE.MathUtils.lerp(corners[3][1], corners[2][1], u), v);
-        positions.push(x, heightAt(x, z) + elevation, z);
-        uvs.push(x / 5, z / 5);
-      }
-      for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
-        const a = start + row * 5 + col;
-        indices.push(a, a+5, a+1, a+1, a+5, a+6);
-      }
-    };
-    for (const object of buildings) {
-      const [x, , z] = object.position, [w, , d] = object.size;
-      const c = Math.cos(object.rotation_y), s = Math.sin(object.rotation_y);
-      const margin = Math.max(1.8, Math.min(4, Math.min(w, d) * 0.18));
-      const hw = w / 2 + margin, hd = d / 2 + margin, edge = 0.28;
-      const localPatch = (x0: number, z0: number, x1: number, z1: number, surface = paving, elevation = 0.16) =>
-        patch([[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([u,v]) => [x+u*c+v*s, z-u*s+v*c]), surface, elevation);
-      localPatch(-hw, -hd, hw, hd);
-      // Leave a pedestrian opening in the front curb.
-      localPatch(-hw, -hd, hw, -hd+edge, curbs, 0.27);
-      localPatch(-hw, -hd+edge, -hw+edge, hd-edge, curbs, 0.27);
-      localPatch(hw-edge, -hd+edge, hw, hd-edge, curbs, 0.27);
-      const opening = Math.min(2.2, w * 0.2);
-      localPatch(-hw, hd-edge, -opening, hd, curbs, 0.27);
-      localPatch(opening, hd-edge, hw, hd, curbs, 0.27);
-      const frontX = x + s * hd, frontZ = z + c * hd;
-      if (margin >= 2.2) for (const side of [-1, 1]) {
-        const centre = side * w * 0.32, bedHalf = Math.min(w * 0.12, 2.1);
-        const near = d / 2 + 0.32, far = hd - 0.46;
-        localPatch(centre-bedHalf, near, centre+bedHalf, far, curbs, 0.24);
-        localPatch(centre-bedHalf+0.14, near+0.14, centre+bedHalf-0.14, far-0.14, beds, 0.26);
-        for (let i = 0; i < 3; i++) {
-          const u = centre + (i-1) * bedHalf * 0.52, v = (near+far) / 2;
-          const sx = x + u*c + v*s, sz = z - u*s + v*c;
-          shrubs.push({ x: sx, y: heightAt(sx, sz) + 0.28, z: sz, scale: Math.min(0.8, margin * 0.23) * (0.85 + random()*0.2),
-            tint: color(["#d8e6cf", "#ffffff", "#c9d8bd"][Math.floor(random()*3)]) });
-        }
-      }
-      let nearest: [number, number, number] = [Infinity, 0, 0];
-      for (const road of preview.roads) for (let i = 1; i < road.points.length; i++) {
-        const p = road.points[i-1], q = road.points[i];
-        const dx = q[0]-p[0], dz = q[2]-p[2];
-        const t = THREE.MathUtils.clamp(((frontX-p[0])*dx + (frontZ-p[2])*dz) / (dx*dx+dz*dz || 1), 0, 1);
-        const rx = p[0]+t*dx, rz = p[2]+t*dz, distance = Math.hypot(rx-frontX, rz-frontZ);
-        if (distance < nearest[0]) nearest = [distance, rx, rz];
-      }
-      if (nearest[0] < 65 && nearest[0] > 2) {
-        const dx = (nearest[1]-frontX)/nearest[0], dz = (nearest[2]-frontZ)/nearest[0];
-        patch([[frontX-dz,frontZ+dx],[frontX+dz,frontZ-dx],
-          [nearest[1]+dz,nearest[2]-dx],[nearest[1]-dz,nearest[2]+dx]]);
-      }
-    }
-    const surfaceMesh = (surface: typeof paving, material: THREE.Material) => {
-      if (!surface.positions.length) return;
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(surface.positions, 3));
-      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uvs, 2));
-      geometry.setIndex(surface.indices);
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = true;
+    this.dressing = buildingSites(objects, preview, {
+      paving: () => this.material("building-paving", () => new THREE.MeshStandardMaterial({
+        color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
+        roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
+      })),
+      curbs: () => this.material("building-curbs", () => new THREE.MeshStandardMaterial({ color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide })),
+      beds: () => this.material("building-beds", () => new THREE.MeshStandardMaterial({ color: "#50483a", roughness: 1, side: THREE.DoubleSide })),
+    }, this.quality.buildingDetail > 0 ? 420 : 120);
+    for (const mesh of this.dressing) {
+      this.track(mesh.geometry);
+      if (mesh instanceof THREE.InstancedMesh) { this.track(mesh); this.track(mesh.material as THREE.Material); }
       this.objectGroup.add(mesh);
-      this.dressing.push(mesh);
-    };
-    const material = this.material("building-paving", () => new THREE.MeshStandardMaterial({
-      color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
-      roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
-    }));
-    surfaceMesh(paving, material);
-    surfaceMesh(curbs, this.material("building-curbs", () => new THREE.MeshStandardMaterial({
-      color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide,
-    })));
-    surfaceMesh(beds, this.material("building-beds", () => new THREE.MeshStandardMaterial({
-      color: "#50483a", roughness: 1, side: THREE.DoubleSide,
-    })));
-    if (!shrubs.length) return;
-    const shrubGeometry = this.track(bush(this.quality.buildingDetail > 0 ? 420 : 120));
-    const shrubMaterial = this.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
-    const planting = this.track(new THREE.InstancedMesh(shrubGeometry, shrubMaterial, shrubs.length));
-    const transform = new THREE.Object3D();
-    shrubs.forEach((shrub, index) => {
-      transform.position.set(shrub.x, shrub.y, shrub.z);
-      transform.rotation.y = random() * Math.PI * 2;
-      transform.scale.set(shrub.scale, shrub.scale * 0.75, shrub.scale * 0.85);
-      transform.updateMatrix();
-      planting.setMatrixAt(index, transform.matrix);
-      planting.setColorAt(index, shrub.tint);
-    });
-    planting.castShadow = true;
-    planting.receiveShadow = true;
-    planting.name = "Shrubs";
-    this.objectGroup.add(planting);
-    this.dressing.push(planting);
+    }
   }
 
   /** A soft shine around each lamp, which grows as the lamps come on. */
@@ -2579,6 +2555,11 @@ export class SceneView {
       this.controls.update();
       this.keepCameraAboveGround();
     }
+    if (!this.walker && 1 - Math.abs(this.camera.quaternion.dot(this.faced)) > 1e-7) {
+      this.faced.copy(this.camera.quaternion);
+      this.camera.updateMatrixWorld();
+      this.callbacks.onTurned(this.facing());
+    }
     this.drawWeather(delta);
     const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;
     const near = this.walker || this.photo ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
@@ -2592,9 +2573,11 @@ export class SceneView {
       this.wild.update(position),
       this.rocks?.update(position),
       this.buildings.props.update(position),
+      this.buildings.update(position),
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.invalidate();
+    this.finish?.indoors(this.buildings.holds(position));
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);

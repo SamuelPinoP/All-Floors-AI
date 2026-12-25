@@ -45,6 +45,8 @@ export class GroundCover {
   readonly group = new THREE.Group();
   private fields: Field[] = [];
   private heights: THREE.DataTexture;
+  /** Writes the world's finer ground into the heights that plants stand on. */
+  private lay: () => void = () => {};
   private map: { value: THREE.Vector3 };
   private places: Places;
   private shared: Record<string, THREE.IUniform>;
@@ -71,13 +73,18 @@ export class GroundCover {
       map = new Float32Array(wide * wide);
       for (let iz = 0; iz < wide; iz++) for (let ix = 0; ix < wide; ix++) {
         const x = ix - first, z = iz - first;
-        if (x >= 0 && z >= 0 && x < shape.side && z < shape.side) { map[iz * wide + ix] = shape.heights[z * shape.side + x]; continue; }
+        if (x >= 0 && z >= 0 && x < shape.side && z < shape.side) continue;
         const cx = Math.min(side - 2, Math.floor(ix / times)), cz = Math.min(side - 2, Math.floor(iz / times)), fx = ix / times - cx, fz = iz / times - cz;
         const a = coarse[cz * side + cx], d = coarse[cz * side + cx + 1], b = coarse[(cz + 1) * side + cx], c = coarse[(cz + 1) * side + cx + 1];
         map[iz * wide + ix] = fx + fz <= 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
       }
     }
-    this.heights = new THREE.DataTexture(map, wide, wide, THREE.RedFormat, THREE.FloatType);
+    const land = map;
+    if (shape && times > 1) this.lay = () => {
+      for (let z = 0; z < shape.side; z++) land.set(shape.heights.subarray(z * shape.side, (z + 1) * shape.side), (z + margin * times) * wide + margin * times);
+    };
+    this.lay();
+    this.heights = new THREE.DataTexture(land, wide, wide, THREE.RedFormat, THREE.FloatType);
     this.heights.needsUpdate = true;
     this.map = { value: new THREE.Vector3(corner, cell / times, wide) };
     this.places = new Places(
@@ -149,6 +156,12 @@ export class GroundCover {
       if (height > high) high = height;
     }
     return [low, high];
+  }
+
+  /** The ground moved: plants stand on it again. */
+  refresh() {
+    this.lay();
+    this.heights.needsUpdate = true;
   }
 
   /** `feet` is where the player stands, or null outside Play. `ground` is the height under the camera. */

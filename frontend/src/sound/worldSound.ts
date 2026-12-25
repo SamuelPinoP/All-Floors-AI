@@ -30,6 +30,8 @@ const MUSIC_UNDER = 0.45;
 const LISTEN = 0.2;
 /** Milliseconds a chime gets to ring out in a pause. */
 const RING_OUT = 5000;
+/** How much of the weather and the water is heard in a room. */
+const THROUGH_WALLS = 0.3;
 const CHIMES: Shot[] = ["coin", "win", "use"];
 
 /** Lets a sound come and go as softly as somebody asked. */
@@ -266,6 +268,15 @@ export class WorldSound {
     if (loud > 0.02) this.play(NOISES[name], loud, sideOf(x, z, this.ear));
   }
 
+  /** A door of a building starts to open, or has closed. */
+  door(door: SceneObject, open: boolean) {
+    if (!this.ear) return;
+    const away = Math.hypot(door.position[0] - this.ear.x, door.position[2] - this.ear.z), loud = 1 / (1 + (away / 6) ** 2), by = door.parts?.motion?.by;
+    const name: Shot = !by ? (open ? "door-open" : "door-close") : by[1] ? "gate" : "door-slide";
+    // What slides or rolls sounds while it moves, which is when it starts.
+    if (loud > 0.05 && (open || !by)) this.play(name, loud, sideOf(door.position[0], door.position[2], this.ear));
+  }
+
   /** One frame of Play. */
   update(delta: number, ear: Ear, feet: Feet) {
     if (!this.context || !this.world) return;
@@ -281,7 +292,7 @@ export class WorldSound {
     }
     if (this.heard?.birds && (this.nextBird -= delta) <= 0) {
       this.nextBird = 60 / this.heard.birds * (0.3 + this.roll() * 1.4);
-      this.play("bird", 0.12 + this.roll() * 0.24, this.roll() * 1.6 - 0.8);
+      this.play("bird", (0.12 + this.roll() * 0.24) * (ear.indoors ? 0.3 : 1), this.roll() * 1.6 - 0.8);
     }
   }
 
@@ -355,7 +366,7 @@ export class WorldSound {
   private surround(heard: Ambience) {
     const now = this.context!.currentTime;
     for (const name of AMBIENCE) {
-      const { volume, side } = heard[name], loud = volume * MIX[name] * changed(this.world!.sound, name).loud;
+      const { volume, side } = heard[name], loud = volume * MIX[name] * changed(this.world!.sound, name).loud * (this.ear?.indoors ? THROUGH_WALLS : 1);
       let playing = this.loops.get(name);
       if (!playing) {
         playing = loud < 0.01 ? undefined : this.goOn(name, side);

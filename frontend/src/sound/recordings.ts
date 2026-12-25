@@ -21,13 +21,15 @@ export const FIRE = ["form", "fly", "hit", "burn"] as const;
 export const BOLT = ["charge", "hit"] as const;
 /** A golem walks, roars, swings its arms, strikes the ground and falls apart. */
 export const GOLEM = ["step", "roar", "swing", "slam", "fall"] as const;
+/** The doors of buildings: of wood, of glass that slides, and a gate that rolls up. */
+export const DOORS = ["door-open", "door-close", "door-slide", "gate"] as const;
 /** Sounds that are heard once. */
-export type Shot = `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "door-open" | "door-close" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
+export type Shot = (typeof DOORS)[number] | `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
 export const SHOTS: Shot[] = [
   ...GROUNDS.map((ground) => `step-${ground}` as const), ...GROUNDS.map((ground) => `land-${ground}` as const),
-  ...STUFF.map((stuff) => `knock-${stuff}` as const), ...ICE.map((what) => `ice-${what}` as const),
+  ...STUFF.map((stuff) => `knock-${stuff}` as const), ...DOORS, ...ICE.map((what) => `ice-${what}` as const),
   ...FIRE.map((what) => `fire-${what}` as const), ...BOLT.map((what) => `bolt-${what}` as const),
-  ...GOLEM.map((what) => `golem-${what}` as const), "hurt", "door-open", "door-close", "lift-stop", "bell", "coin", "win", "use", "bird", "thunder",
+  ...GOLEM.map((what) => `golem-${what}` as const), "hurt", "lift-stop", "bell", "coin", "win", "use", "bird", "thunder",
 ];
 
 /** The recordings behind the names that rules and parts use. Worlds are saved with those names, so they stay. */

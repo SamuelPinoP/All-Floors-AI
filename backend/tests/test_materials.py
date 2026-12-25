@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.services.materials import MaterialSettings
+from app.world_file import read_world, write_world
 
 
 def png_url(pixel=(32, 64, 128, 255)):
@@ -48,3 +49,34 @@ def test_material_edits_survive_history_and_rebuild(client):
     assert rebuilt["preview"]["terrain_material"]["base_color"] == "#aabbcc"
     kept = next(item for item in rebuilt["preview"]["objects"] if item["id"] == obj["id"])
     assert kept["material"]["maps"] == material["maps"]
+
+
+def test_a_building_has_a_roof_of_its_own_to_cover(client):
+    project = client.get("/api/projects").json()["projects"][0]
+    root = f"/api/projects/{project['id']}"
+    objects = client.get(root).json()["preview"]["objects"]
+    house = next(item for item in objects if item["kind"] == "building")
+    other = next(item for item in objects if item["kind"] not in ("building", "person"))
+    roof = {"base_color": "#aa5533", "maps": {"base_color": png_url()}}
+
+    def edit(**change):
+        return client.post(root + "/edits", json={"commands": [{"type": "update_object", **change}]})
+
+    def shown(preview):
+        return next(item for item in preview["objects"] if item["id"] == house["id"])
+
+    covered = edit(object_id=house["id"], material=roof, material_on="roof")
+    assert covered.status_code == 200, covered.text
+    found = shown(covered.json()["project"]["preview"])
+    assert found["roof_material"]["base_color"] == "#aa5533" and "material" not in found
+    # Another floor, a rebuild and a world file keep it.
+    taller = edit(object_id=house["id"], floors=3).json()["project"]["preview"]
+    assert shown(taller)["roof_material"] == found["roof_material"]
+    assert shown(client.post(root + "/rebuild").json()["preview"])["roof_material"] == found["roof_material"]
+    saved = write_world(client.get(root).json())
+    assert shown(read_world(saved)[0]["preview"])["roof_material"] == found["roof_material"]
+    cleared = edit(object_id=house["id"], clear_material=True, material_on="roof")
+    assert "roof_material" not in shown(cleared.json()["project"]["preview"])
+    refused = edit(object_id=other["id"], material=roof, material_on="roof")
+    assert refused.status_code == 422 and "roof" in refused.text
+    assert edit(object_id=house["id"], material_on="roof", color="#ffffff").status_code == 422

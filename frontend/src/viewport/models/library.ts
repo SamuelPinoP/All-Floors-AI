@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { anyModel } from "./anyModel";
 import { readModel } from "./files";
 
 /** A model that was sculpted ahead of time (see `art/`), with a lighter copy for each distance. */
@@ -21,7 +22,7 @@ const waiting = new Map<string, Promise<Model>>();
 export function openModel(group: string, name: string): Promise<Model> {
   const file = `${group}/${name}.glb`, existing = waiting.get(file);
   if (existing) return existing;
-  const opened = readModel(file).then((data) => new GLTFLoader().parseAsync(data, "")).then(({ scene }) => group === "cars" ? inOnePiece(scene, name) : oneMaterial(scene, name));
+  const opened = readModel(file).then((data) => new GLTFLoader().parseAsync(data, "")).then(({ scene }) => group === "cars" ? inOnePiece(scene, name) : group === "own" ? anyModel(scene, name) : oneMaterial(scene, name));
   waiting.set(file, opened);
   // A file that didn't arrive may arrive next time.
   opened.catch(() => waiting.delete(file));

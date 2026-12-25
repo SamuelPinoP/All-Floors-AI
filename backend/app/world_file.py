@@ -31,7 +31,9 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
-from app.services.own_sounds import NAME, Kept, Take, keep, kept_in
+from app.services import own_models, own_sounds
+from app.services.own_models import inspect, models_in
+from app.services.own_sounds import Kept, Take, kept_in
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_SCENE_OBJECTS
@@ -201,7 +203,7 @@ class Heard(Open):
 class Recording(Kept):
     """A sound file beside world.json, and what is known about it."""
 
-    file: str = Field(pattern=r"^sounds/" + NAME.pattern.removeprefix("^"))
+    file: str = Field(pattern=r"^sounds/" + own_sounds.NAME.pattern.removeprefix("^"))
 
 
 class World(Open):
@@ -278,13 +280,15 @@ def _write_object(item: dict[str, Any], writer: _Writer) -> dict[str, Any]:
     rest = dict(item)
     # What it does in Play is a few parts already.
     parts: dict[str, Any] = dict(rest.pop("parts", None) or {})
-    asset, material = rest.pop("asset", None), rest.pop("material", None)
+    asset, material, roof = rest.pop("asset", None), rest.pop("material", None), rest.pop("roof_material", None)
     if asset is not None:
         parts["shape"] = {key: value for key, value in asset.items() if key != "custom_mesh"}
         if asset.get("custom_mesh"):
             parts["shape"]["mesh"] = writer.shape(asset["custom_mesh"])
     if material is not None:
         parts["surface"] = {"surface": writer.surface(material)}
+    if roof is not None:
+        parts["roof"] = {"surface": writer.surface(roof)}
     for name, fields in (("look", LOOK), ("plant", PLANT), ("studio", STUDIO_OBJECT)):
         if part := _picked(rest, fields):
             parts[name] = part
@@ -312,8 +316,9 @@ def _heights(values: list[float]) -> tuple[bytes, int]:
     return packed.tobytes(), decimals
 
 
-def write_world(project: dict[str, Any], picture: bytes | None = None, sounds: Path | None = None) -> bytes:
-    """`sounds` is where the sounds that people brought are kept."""
+def write_world(project: dict[str, Any], picture: bytes | None = None, sounds: Path | None = None,
+                models: Path | None = None) -> bytes:
+    """`sounds` and `models` are where those are kept that people brought."""
     preview = project.get("preview") or {}
     terrain = dict(preview.get("terrain") or {})
     count = int(terrain.get("resolution") or 0)
@@ -351,6 +356,10 @@ def write_world(project: dict[str, Any], picture: bytes | None = None, sounds: P
         archive.writestr("world.json", json.dumps(world, indent=1, ensure_ascii=False))
         for name, content in writer.files.items():
             archive.writestr(name, content)
+        for name in sorted(models_in(project)) if models else ():
+            if (models / f"{name}.glb").is_file():
+                # Its pictures are packed already.
+                archive.write(models / f"{name}.glb", f"models/{name}.glb", zipfile.ZIP_STORED)
         if picture:
             archive.writestr("picture.jpg", picture, zipfile.ZIP_STORED)
         for name in sorted(kept_in(preview)) if sounds else ():
@@ -468,6 +477,8 @@ def _read_object(item: dict[str, Any], surfaces: dict[str, Any], shapes: dict[st
         result["asset"] = asset
     if surface := parts.pop("surface", None):
         result["material"] = surfaces[surface["surface"]]
+    if roof := parts.pop("roof", None):
+        result["roof_material"] = surfaces[roof["surface"]]
     if play := {name: parts.pop(name) for name in PlayParts.model_fields if name in parts}:
         try:
             result |= {"parts": saved} if (saved := read_parts(play).saved()) else {}
@@ -575,11 +586,29 @@ def take_sounds(raw: bytes, project: dict[str, Any], folder: Path) -> None:
             continue
         sound = archive.read(f"sounds/{name}")
         try:
-            same = keep(folder, sound) == name
+            same = own_sounds.keep(folder, sound) == name
         except ValueError:
             same = False
         if not same:
             raise WorldFileError("This world file is damaged: a sound isn't the one it says.")
+
+
+def take_models(raw: bytes, project: dict[str, Any], folder: Path) -> None:
+    """Keeps the models that a world file brought along, once each of them has been checked."""
+    if raw[:1] == b"{" or not (needed := models_in(project)):
+        return
+    archive = _Archive(raw)
+    for name in needed:
+        inside = f"models/{name}.glb"
+        if not own_models.NAME.match(name) or inside not in archive.sizes:
+            continue
+        model = archive.read(inside)
+        try:
+            inspect(model)
+        except ValueError as exc:
+            raise WorldFileError(f"This world file is damaged: {exc}") from exc
+        if own_models.keep(folder, model) != name:
+            raise WorldFileError("This world file is damaged: a model isn't the one it says.")
 
 
 def _read_project(data: Any) -> dict[str, Any]:

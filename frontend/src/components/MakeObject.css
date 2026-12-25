@@ -1,0 +1,59 @@
+.make {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.make__drop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 7rem;
+  padding: var(--space-3);
+  overflow: hidden;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-m);
+  color: var(--text-2);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--motion-fast), color var(--motion-fast);
+}
+
+.make__drop:hover,
+.make__drop:focus-within,
+.make__drop--over {
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+
+.make__drop input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.make__picture {
+  max-width: 100%;
+  max-height: 11rem;
+  border-radius: var(--radius-m);
+  object-fit: contain;
+}
+
+.make__words {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+.make__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.make__note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-s);
+  line-height: 1.5;
+}

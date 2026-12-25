@@ -347,32 +347,52 @@ def knocks() -> dict:
     return listed
 
 
-# ---- Doors and machines --------------------------------------------------------------------------
-
 def doors() -> dict:
-    """A plank door that is opened and shut, the clunk of a lift that stops, and a bell."""
-    creaks, latch = [recorded("kenney", f"rpg-audio/creak{n}.mp3") for n in (1, 2, 3)], recorded("kenney", "rpg-audio/metalLatch.mp3")
-    opens, shuts = pick("kenney", "rpg-audio/doorOpen"), pick("kenney", "rpg-audio/doorClose")
+    """The doors of buildings: a wooden one that opens and falls shut, a glass one that glides and a steel gate that rolls up."""
+    roll = np.random.default_rng(345)
+    room = outdoors(roll, 0.35, -20, 4000)
+    opens, shuts, creaks = (pick("kenney", f"rpg-audio/{name}") for name in ("doorOpen", "doorClose", "creak"))
+    listed, cuts = {}, []
+    for n, (by, creak) in enumerate(((1, 1), (1, 0), (0.93, 2))):
+        latch = loud(band(faster(opens[n % 2], by), 80, 7000), 0)[:int(0.95 * RATE)]
+        cuts.append(placed(lay([(0, latch), (0.34, loud(band(faster(creaks[creak], 0.86), 200, 4000), -17))], 1.05), room))
+    listed["door-open"] = shelfful("door-open", [ends(cut * db(-17), 0.004, 0.25) for cut in cuts], 96)
+    cuts = []
+    for shut in shuts:
+        # From just before the blow: the door is shut when it is heard.
+        blow = int(np.argmax(np.convolve(shut ** 2, np.ones(1000), "same")))
+        cuts.append(placed(lay([(0, held(loud(band(shut[max(0, blow - int(0.07 * RATE)):], 55, 6000), 0), 1.8))], 0.6), room))
+    listed["door-close"] = shelfful("door-close", [ends(cut * db(-14), 0.004, 0.2) for cut in cuts], 96)
+    rail, pane = recorded("wyzowl", "mechanical/mechanical-slider-light.flac"), recorded("wyzowl", "foley/foley-glass-slide.flac")
+    cuts = []
+    for by in (0.52, 0.58):
+        # The same slide, slower: rollers in a rail, and air at the seal of the panes.
+        glide = lay([(0, loud(band(faster(pane, by), 120, 2600), -3)), (0.05, loud(band(faster(rail, by), 90, 3000), -5))], 1.2)
+        cuts.append(placed(glide, room))
+    listed["door-slide"] = shelfful("door-slide", [ends(cut * db(-23), 0.05, 0.3) for cut in cuts], 96)
+    slats, drum = pick("kenney", "impact-sounds/impactMetal_light"), recorded("wyzowl", "mechanical/mechanical-slider-heavy.flac")
+    cuts = []
+    for _ in range(2):
+        # Slat after slat over the drum, each a little different, and a stop at the top.
+        parts, at = [(0.02, loud(band(faster(drum, 0.3), 45, 900), -4))], 0.06
+        while at < 2.3:
+            parts.append((at, loud(band(faster(slats[roll.integers(len(slats))], roll.uniform(0.7, 0.95)), 150, 5000), roll.uniform(-15, -9))))
+            at += roll.uniform(0.075, 0.105)
+        parts.append((at + 0.03, loud(band(faster(slats[0], 0.55), 60, 4000), -3)))
+        cuts.append(placed(held(lay(parts, 3), 1.6), room))
+    listed["gate"] = shelfful("gate", [ends(cut * db(-17), 0.02, 0.4) for cut in cuts], 96)
+    return listed
+
+
+def bells() -> dict:
+    """The clunk of a lift that stops, and a bell."""
     heavy, soft, plate = pick("kenney", "impact-sounds/impactPlate_heavy"), pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactMetal_heavy")
-    bells = pick("kenney", "impact-sounds/impactBell_heavy")
-    listed = {}
-    cuts = []
-    for n in range(4):
-        roll = np.random.default_rng([81, n])
-        slow = band(faster(creaks[n % 3], roll.uniform(0.7, 0.9)), 120, 5000)
-        cuts.append(ends(lay([(0, loud(faster(opens[n % 2], roll.uniform(0.94, 1.06)), 0)), (0.16, loud(slow, -9))], 1.15), 0.002, 0.25) * db(-16))
-    listed["door-open"] = shelfful("door-open", cuts, 96)
-    cuts = []
-    for n in range(4):
-        roll = np.random.default_rng([82, n])
-        cuts.append(ends(lay([(0, loud(faster(shuts[n % len(shuts)], roll.uniform(0.92, 1.03)), 0)), (0.004, loud(band(soft[n], 45, 300), -4)), (0.05, loud(latch, -16))], 0.9), 0.002, 0.2) * db(-14))
-    listed["door-close"] = shelfful("door-close", cuts, 96)
-    cuts = []
+    struck, listed, cuts = pick("kenney", "impact-sounds/impactBell_heavy"), {}, []
     for n in range(3):
         cuts.append(ends(lay([(0, loud(band(faster(plate[n], 0.62), 60, 3500), 0)), (0.006, loud(band(soft[n], 40, 260), 0)), (0.09, loud(band(faster(heavy[n], 0.7), 80, 2500), -9))], 0.8), 0.002, 0.3) * db(-16))
     listed["lift-stop"] = shelfful("lift-stop", cuts, 96)
     room = outdoors(np.random.default_rng(83), 0.9, -15, 6000)
-    listed["bell"] = shelfful("bell", [ends(placed(loud(faster(bells[n], 0.8), -17), room), 0.001, 0.5) for n in range(2)], 112)
+    listed["bell"] = shelfful("bell", [ends(placed(loud(faster(struck[n], 0.8), -17), room), 0.001, 0.5) for n in range(2)], 112)
     return listed
 
 
@@ -946,8 +966,8 @@ def chimes() -> dict:
     return listed
 
 
-MAKERS = {"steps": steps, "knocks": knocks, "doors": doors, "things": things, "stream": stream, "wind": wind, "leaves": leaves, "rain": rain, "shore": shore,
-          "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
+MAKERS = {"steps": steps, "knocks": knocks, "doors": doors, "bells": bells, "things": things, "stream": stream, "wind": wind, "leaves": leaves,
+          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
 
 
 def main() -> None:

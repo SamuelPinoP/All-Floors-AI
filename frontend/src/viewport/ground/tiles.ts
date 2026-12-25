@@ -97,6 +97,18 @@ export class GroundTiles extends THREE.Group {
     for (const tile of this.tiles) this.drop(tile);
   }
 
+  /** Draw the tiles again whose points moved. */
+  refresh(moved: Iterable<number>) {
+    const { side } = this.shape, across = Math.ceil((side - 1) / TILE), stale = new Set<number>();
+    // A point also turns the light on the points around it, which may be a neighbour's.
+    for (const index of moved) for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+      const x = Math.min(side - 2, Math.max(0, (index % side) + dx)), z = Math.min(side - 2, Math.max(0, Math.floor(index / side) + dz));
+      stale.add(Math.floor(z / TILE) * across + Math.floor(x / TILE));
+    }
+    for (const index of stale) this.drop(this.tiles[index]);
+    if (stale.size) this.seenFrom.x = Infinity;
+  }
+
   private rim = (x: number, z: number, normal: THREE.Vector3) => {
     const { side, times } = this.shape, n = (side - 1) / times + 1, along = x === 0 || x === side - 1 ? z : x;
     const from = Math.floor(along / times), share = along / times - from;
