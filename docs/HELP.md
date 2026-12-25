@@ -94,7 +94,7 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 
 ## Hear a world
 
-In Play, wind, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands with a thud. The app makes all of it itself; there is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
+In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
 ## Make a game
 
@@ -136,6 +136,7 @@ If Windows is set to show fewer animations, a new world shows at once and panels
 - **It says Built without AI.** The local model isn't installed or didn't start. **Details > AI** shows which; the log is `.runtime/logs/llama-server.log`.
 - **Out of graphics memory.** Unload the model in **Details > AI**, and close other programs that use the graphics card.
 - **The view is empty or looks wrong.** Open **Details > Steps** and press **Rebuild**.
+- **A world is slow.** Look at the slow spot, open **Details**, then **Speed**, and press **Find what's slow**. It says how long each part of the picture takes, lists the heaviest things, and what to do about each. Press a thing in the list to select it.
 - **Port 8000 is busy** (source code only). Start on another one: `powershell -ExecutionPolicy Bypass -File start.ps1 -Port 8001`.
 - **The model files are missing** (source code only). Run `powershell -ExecutionPolicy Bypass -File setup.ps1 -Model`.
 - **Your changes to the studio don't show** (source code only). Run `setup.ps1` again.

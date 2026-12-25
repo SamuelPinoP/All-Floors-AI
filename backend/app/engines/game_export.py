@@ -144,6 +144,7 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
             "people.js": files_script(
                 "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),
             "models.js": files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",)),
+            "sounds.js": files_script("ALL_FLOORS_SOUNDS", player.parent / "sounds", None, (".mp3",)),
         }
         files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:

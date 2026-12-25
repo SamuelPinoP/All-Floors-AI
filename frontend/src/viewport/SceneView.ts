@@ -13,6 +13,7 @@ import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
 import { chooseQuality, quality, type Quality, type QualityLevel } from "./quality";
+import { CostProbe, heaviest, withTips, type Costs, type DrawCost, type Part, type Weight } from "./costs";
 import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
@@ -240,6 +241,8 @@ export class SceneView {
   private reflections: Reflections;
   private skyline: Skyline | null = null;
   private test: SpeedTest | null = null;
+  private probe: CostProbe | null = null;
+  private mirrored = true;
   private route: { from: THREE.Vector3; target: THREE.Vector3; spot: { x: number; y: number; z: number; yaw: number } } | null = null;
   private changedAt = 0;
   private sharpness = 1;
@@ -487,6 +490,7 @@ export class SceneView {
   private open(preview: Preview) {
     this.stopPlay();
     this.test?.cancel();
+    this.probe?.cancel();
     this.atmosphereElapsed = 0;
     this.atmosphereUpdate = 0;
     this.liveAtmosphere = null;
@@ -643,6 +647,7 @@ export class SceneView {
     this.arrival.stop();
     this.stopPlay();
     this.test?.cancel();
+    this.probe?.cancel();
     this.preview = this.saved = null;
     this.setSelection([]);
     this.clearScene();
@@ -1160,7 +1165,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -1361,7 +1366,7 @@ export class SceneView {
 
   /** Fly once through the world and say how fast it draws. Null when something gets in the way. */
   measure(): Promise<SpeedResult | null> {
-    if (!this.preview || this.walker || this.test || this.arrival.active) return Promise.resolve(null);
+    if (!this.preview || this.walker || this.test || this.probe || this.arrival.active) return Promise.resolve(null);
     this.setSelection([]);
     const back = this.viewpoint();
     this.resetView();
@@ -1378,6 +1383,82 @@ export class SceneView {
         resolve(result && { ...result, level: this.quality.level, width, height, triangles, calls });
       });
     });
+  }
+
+  /** Say what each part of the picture on screen costs, and which objects are the heaviest. Null when something gets in the way. */
+  findCosts(): Promise<Costs | null> {
+    if (!this.preview || this.walker || this.test || this.probe || this.arrival.active) return Promise.resolve(null);
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, pixel = new Uint8Array(4), { shadowMap, info } = this.renderer;
+    // Reading a pixel waits until the graphics card has finished what it was told to draw.
+    const finished = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    let first: (() => void) | null = null;
+    const draw = (): DrawCost => {
+      finished();
+      const began = performance.now();
+      info.reset();
+      first?.();
+      this.draw();
+      finished();
+      return { ms: performance.now() - began, triangles: info.render.triangles, calls: info.render.calls };
+    };
+    const without = (find: () => THREE.Object3D[]) => () => {
+      const shown = find().filter(({ visible }) => visible);
+      for (const object of shown) object.visible = false;
+      return () => { for (const object of shown) object.visible = true; };
+    };
+    const own: THREE.Object3D[] = [this.forest, this.buildings, this.crowd.group, this.wild];
+    const parts: Array<Part & { here?: boolean }> = [
+      { name: "ground", change: without(() => this.terrainGroup.children.filter((child) => child !== this.rocks)) },
+      { name: "rocks", here: this.rocks !== null && this.rocks.children.length > 0, change: without(() => this.rocks ? [this.rocks] : []) },
+      { name: "grass", here: this.groundCover !== null, change: without(() => this.groundCover ? [this.groundCover.group] : []) },
+      { name: "wild", here: this.wild.children.length > 0, change: without(() => [this.wild]) },
+      { name: "trees", here: this.forest.parent !== null, change: without(() => [this.forest]) },
+      { name: "buildings", here: this.buildings.parent !== null, change: without(() => [this.buildings]) },
+      { name: "streets", here: this.roadGroup.children.length > 0, change: without(() => [this.roadGroup]) },
+      { name: "things", change: without(() => this.objectGroup.children.filter((child) => !own.includes(child))) },
+      { name: "people", here: this.crowd.weights().length > 0, change: without(() => [this.crowd.group]) },
+      { name: "water", here: this.waters.children.length > 0, change: without(() => [this.waters]) },
+      { name: "mirror", here: this.reflections.on, change: () => { this.mirrored = false; return () => { this.mirrored = true; }; } },
+      { name: "finish", here: this.finish !== null, change: () => { this.finish?.plain(true); return () => this.finish?.plain(false); } },
+      // As in play, where the sun moves: a part of its bounced light, and the sharpest shadows, are drawn anew in every picture.
+      { name: "bounce", adds: true, here: this.bounce !== null, change: () => { first = () => this.bounce?.again(); return () => { first = null; }; } },
+      { name: "shadows", adds: true, change: () => { this.rig.refresh(); return () => { shadowMap.needsUpdate = false; }; } },
+    ];
+    return new Promise((resolve) => {
+      const probe = new CostProbe(parts.filter(({ here }) => here !== false), draw, (found) => {
+        this.probe = null;
+        const { level } = this.quality;
+        resolve(found && { ...found, level, parts: withTips(found.parts, found.frame, level), things: heaviest(this.weights(), this.objectsById, found.parts, found.frame) });
+      });
+      this.probe = probe;
+    });
+  }
+
+  /** Tries one part of the picture. What the screen shows is drawn afterwards, as always. */
+  private tryPart(work: number) {
+    const { shadowMap } = this.renderer, waiting = shadowMap.needsUpdate;
+    shadowMap.needsUpdate = false;
+    this.probe?.step(work);
+    shadowMap.needsUpdate = waiting;
+  }
+
+  /** How many triangles each object brings to the picture. */
+  private weights(): Weight[] {
+    const made: Weight[] = [...this.pickRanges].flatMap(([mesh, ranges]) => {
+      const part = mesh.parent === this.buildings ? "buildings" as const : "things" as const;
+      return ranges.map(({ id, count }) => ({ id, part, triangles: count }));
+    });
+    return [...made, ...this.forest.weights().map((tree) => ({ ...tree, part: "trees" as const })), ...this.crowd.weights().map((person) => ({ ...person, part: "people" as const }))];
+  }
+
+  /** One picture of the world. */
+  private draw() {
+    // What was made since the last frame gets the same look.
+    if (this.worldLook !== "finished") applyLook(this.scene, this.worldLook);
+    if (this.mirrored) this.drawReflections();
+    // Film and glow belong to the finished world, and would change the colours that somebody wants to see.
+    if (this.finish && (this.worldLook === "finished" || this.worldLook === "clay")) this.finish.render(this.rig.state?.night ?? 0);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   private fly(share: number) {
@@ -1468,6 +1549,7 @@ export class SceneView {
   startPlay(): boolean {
     this.settle();
     this.test?.cancel();
+    this.probe?.cancel();
     if (!this.preview || this.walker) return false;
     this.steering.settle();
     const spawn = this.opening(this.preview);
@@ -1809,6 +1891,7 @@ export class SceneView {
   dispose() {
     this.stopPlay();
     this.test?.cancel();
+    this.probe?.cancel();
     this.sound.dispose();
     this.cast.dispose();
     this.disposed = true;
@@ -2415,6 +2498,7 @@ export class SceneView {
 
   /** Move everything on by `delta` seconds and draw it. */
   private frame(delta: number) {
+    const began = performance.now();
     const track = this.preview?.atmosphere;
     if (track?.playing) {
       this.atmosphereElapsed += delta;
@@ -2469,15 +2553,11 @@ export class SceneView {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
+    if (this.probe) this.tryPart(performance.now() - began);
     this.renderer.info.reset();
     const { test } = this, share = test?.begin(performance.now());
     if (share !== undefined) this.fly(share);
-    // What was made since the last frame gets the same look.
-    if (this.worldLook !== "finished") applyLook(this.scene, this.worldLook);
-    this.drawReflections();
-    // Film and glow belong to the finished world, and would change the colours that somebody wants to see.
-    if (this.finish && (this.worldLook === "finished" || this.worldLook === "clay")) this.finish.render(this.rig.state?.night ?? 0);
-    else this.renderer.render(this.scene, this.camera);
+    this.draw();
     if (!this.walker) {
       this.trail.render(this.renderer, this.camera);
       this.handles.render(this.renderer);
@@ -2496,7 +2576,7 @@ export class SceneView {
         calls: this.renderer.info.render.calls,
         objects: this.preview?.stats.object_count ?? 0,
         level: this.quality.level,
-        settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test && !this.photo,
+        settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test && !this.probe && !this.photo,
       });
     }
   }

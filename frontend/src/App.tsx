@@ -201,6 +201,7 @@ export default function App() {
     setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it in Settings.`);
   }, []);
   const measure = useCallback(() => viewportRef.current?.measure() ?? Promise.resolve(null), []);
+  const findCosts = useCallback(() => viewportRef.current?.findCosts() ?? Promise.resolve(null), []);
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
@@ -961,7 +962,8 @@ export default function App() {
         {!playing && (panels.details ? (
           <Dock side="right" title="Details" onClose={() => show({ details: false })}>
             <DetailsPanel tab={panels.detailsTab} onTab={(detailsTab) => show({ detailsTab })} project={project} system={system}
-              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure}
+              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure} onFindCosts={findCosts}
+              onSelect={(ids) => selectNamed(ids.slice(0, MOST_SELECTED))}
               connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
               onRestore={restoreEditHistory} onLoadModel={handleLoadModel} onUnloadModel={handleUnloadModel} />
           </Dock>

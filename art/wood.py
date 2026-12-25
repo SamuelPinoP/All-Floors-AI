@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from noise import cells, fbm, gradient, ridged, smooth_max, smooth_min, smoothstep  # noqa: E402
-from rocks import keep_largest, surface  # noqa: E402
+from noise import cells, fbm, gradient, ridged, smooth_max, smooth_min, smoothstep
+from rocks import keep_largest, surface
 
 OUT = Path(__file__).resolve().parent.parent / "frontend" / "public" / "models" / "wood"
 UP, F = np.array([0.0, 0.0, 1.0]), np.float32
@@ -211,8 +211,8 @@ def tone(points, faces, spec):
     _, made = grown(spec["limbs"](), points)
     bark, furrow, out, along, cut = made.T
     seed, n, up = spec["seed"] + 500, len(points), normal[:, 2]
-    colour = lambda *c: np.array(c, F)[None]  # noqa: E731
-    mix = lambda a, b, t: a + (b - a) * np.clip(t, 0, 1)[:, None]  # noqa: E731
+    colour = lambda *c: np.array(c, F)[None]
+    mix = lambda a, b, t: a + (b - a) * np.clip(t, 0, 1)[:, None]
     patch = 0.5 + 0.9 * fbm(points, 2.2, 4, seed)
     _, _, number = cells(points * 14, seed + 2)
     # Bark: grey ridges, red-brown sides, and nearly black at the bottom of the furrows.
