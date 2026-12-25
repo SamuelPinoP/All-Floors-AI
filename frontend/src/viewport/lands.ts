@@ -15,8 +15,8 @@ export interface Land {
   holds: (x: number, z: number) => boolean;
 }
 
-/** Metres from a floor's edge to where its ground takes over from the master's, about in the middle of the seam. */
-export const SEAM_M = 10;
+/** Metres from a floor's edge to where its ground takes over from the master's. It is a little outside, so that the foot of its slopes is its own. */
+export const SEAM_M = -12;
 
 /** Metres from the edge of a floor, positive inside it. */
 export const insideFloor = ({ x, z, size_m }: Pick<JoinedFloor, "x" | "z" | "size_m">, px: number, pz: number) =>

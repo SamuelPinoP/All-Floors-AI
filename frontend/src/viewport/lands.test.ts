@@ -10,7 +10,7 @@ const world = (floors: object[]) => ({ theme: "natural", terrain: { preset: "hil
 test("every place belongs to one land: the master's or a floor's", () => {
   const [own, canyon] = landsOf(world([floor(1, 100, 100)]));
   expect([own.preset, canyon.preset, canyon.relief]).toEqual(["hills", "canyon", 40]);
-  for (const [x, z, mine] of [[100, 100, false], [165, 100, false], [195, 100, true], [-300, 0, true]] as const) {
+  for (const [x, z, mine] of [[100, 100, false], [165, 100, false], [205, 100, false], [225, 100, true], [-300, 0, true]] as const) {
     expect(own.holds(x, z)).toBe(mine);
     expect(canyon.holds(x, z)).toBe(!mine);
   }

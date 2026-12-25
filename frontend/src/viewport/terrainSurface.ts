@@ -118,8 +118,11 @@ export const GROUND_RULES = /* glsl */ `
       for (int i = 0; i < FLOORS; i++) {
         if (i >= groundFloorCount) break;
         vec2 gap = groundFloors[i].z - abs(at - groundFloors[i].xy);
-        float share = left * smoothstep(-13.0, 13.0, min(gap.x, gap.y) - ${SEAM_M.toFixed(1)} + wander + slope);
         int kind = int(groundFloors[i].w);
+        // Sand runs out further over the land around it than grass does.
+        float drift = 0.0;
+        for (int k = 1; k < KINDS; k++) if (k == kind && groundKinds[k].w > 2.5 && groundKinds[k].w < 3.5) drift = 38.0;
+        float share = left * smoothstep(-13.0, 13.0, min(gap.x, gap.y) - (${SEAM_M.toFixed(1)}) + wander + slope + drift);
         for (int k = 1; k < KINDS; k++) if (k == kind) groundShares[k] += share;
         left -= share;
       }
@@ -145,7 +148,7 @@ export const GROUND_RULES = /* glsl */ `
   float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
     // A steep side of a floor is its own rock, all the way down to the land around it.
-    groundKindAt(at.xz, smoothstep(0.10, 0.30, 1.0 - up.y) * 75.0);
+    groundKindAt(at.xz, smoothstep(0.015, 0.09, 1.0 - up.y) * 85.0);
     broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
     local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
     vec2 plan = at.xz / groundSize + 0.5;
