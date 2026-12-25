@@ -214,6 +214,10 @@ ${COAT}
   #endif
 ${CLOUD_SHADE}
   getDirectionalLightInfo( directionalLights[ 0 ], directLight );
+  #ifdef SUN_LEFT
+    // What a plant knows about the shade of its neighbours, which are too fine for a shadow map.
+    sunShade *= SUN_LEFT;
+  #endif
   directLight.color *= sunShade;
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   #ifdef LEAF_THROUGH

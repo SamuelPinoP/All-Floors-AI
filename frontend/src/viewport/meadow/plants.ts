@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GROUND_MEADOW, GROUND_NOISE } from "../terrainSurface";
+import { GROUND_MEADOW, GROUND_NOISE, GROUND_VARIES } from "../terrainSurface";
 import { WIND_GLSL } from "../wind";
 import { DICE_GLSL } from "./places";
 
@@ -17,7 +17,11 @@ export const PLANT = /* glsl */ `
   varying vec3 vCover;
   // Across a blade from -1 to 1, along it from 0 to 1, how close by it is, and how much it shines.
   varying vec4 vBlade;
+  // How much sun finds its way to it past the grass around it. coverMown is how tall that grass is, in metres, or 0 where the picture quality leaves its shade out.
+  varying float vSunlit;
+  uniform float coverMown;
   ${GROUND_NOISE}
+  ${GROUND_VARIES}
   ${GROUND_MEADOW}
   ${DICE_GLSL}
   ${WIND_GLSL}
@@ -46,6 +50,24 @@ export const PLANT = /* glsl */ `
   vec2 coverSway(float height) {
     float flutter = sin(windTime * 5.0 + coverDice.w * 40.0 + coverRoot.x) * 0.05;
     return windDirection * windStrength * height * (0.10 + windGust(coverRoot.xz, windTime, windDirection) + flutter);
+  }
+  // How high the grass stands at a place: by parts of the meadow, and bunch by bunch.
+  float coverTop(vec2 at) {
+    return coverMown * mix(0.40, 0.96, smoothstep(0.30, 0.70, groundLocal(at) * 0.6 + coverBroad * 0.4)) * mix(0.72, 1.12, groundNoise(at * 1.7 + 4.0));
+  }
+  float coverLight(vec3 at) {
+    if (coverMown <= 0.0) return 1.0;
+    float climb = max(coverSun.y, 0.07), flat2 = max(length(coverSun.xz), 0.001), high = at.y - coverRoot.y;
+    vec2 way = coverSun.xz / flat2;
+    // Blades between here and the open sky: the lower the sun, the longer its way through them.
+    float light = exp(-max(0.0, coverTop(at.xz) * 0.92 - high) / climb * 1.5);
+    // Tall bunches towards the sun.
+    if (coverAway < 26.0) for (int i = 0; i < 3; i++) {
+      float far = i == 0 ? 0.32 : i == 1 ? 0.85 : 1.9;
+      float over = coverTop(at.xz + way * far) - dot(coverUp.xz, way) / coverUp.y * far - high - far * climb / flat2;
+      light *= 1.0 - 0.60 * smoothstep(-0.04, 0.14, over) * (1.0 - smoothstep(16.0, 26.0, coverAway));
+    }
+    return mix(0.10, 1.0, light);
   }
   vec2 coverPush(vec2 at, float height, out float pressed) {
     vec2 from = at - coverFeet.xz;

@@ -85,7 +85,7 @@ export class GroundCover {
       Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
       { value: this.heights }, this.map);
     this.shared = {
-      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, groundBase: surface.uniforms.groundBase,
+      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: { value: quality.coverDensity >= 1 ? plants.grass * 1.12 : 0 }, groundBase: surface.uniforms.groundBase,
       windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction,
     };
     const tint = (index: number) => ({ value: (surface.uniforms.groundTint.value as THREE.Vector3[])[index].clone() });
@@ -130,11 +130,11 @@ export class GroundCover {
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, this.shared, own, extra);
         shader.vertexShader = PLANT + code + shader.vertexShader
-          .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);")
+          .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);\n vSunlit = coverLight(coverPoint);")
           // Plants know their place in the world, and a tile stands somewhere in it.
           .replace("#include <begin_vertex>", "vec3 transformed = coverPoint - modelMatrix[3].xyz;");
         // Blades are too thin to mirror water: wet grass is only darker.
-        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}varying vec3 vCover;\nvarying vec4 vBlade;\n` + shader.fragmentShader
+        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}#define SUN_LEFT vSunlit\nvarying float vSunlit;\nvarying vec3 vCover;\nvarying vec4 vBlade;\n` + shader.fragmentShader
           // Close by, a blade has a fold along its middle and fine veins beside it.
           .replace("#include <map_fragment>", "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, 0.44, vBlade.z * vBlade.w);")
