@@ -127,8 +127,8 @@ function armpits({ meta, arrays: { bones, pulls } }: Parts<BodyMeta>): number[] 
 }
 
 /** The triangles of the skin that an outfit leaves in sight. */
-function uncovered({ near, from }: Record<string, Numbers>, hidden: Numbers, more: number[]): Uint16Array {
-  const gone = new Set([...Array.from(hidden), ...more]), out: number[] = [];
+function uncovered({ near, from }: Record<string, Numbers>, hidden: Numbers): Uint16Array {
+  const gone = new Set(Array.from(hidden)), out: number[] = [];
   for (let t = 0; t < near.length; t += 3) if (!gone.has(from[near[t]]) && !gone.has(from[near[t + 1]]) && !gone.has(from[near[t + 2]])) out.push(near[t], near[t + 1], near[t + 2]);
   return Uint16Array.from(out);
 }
@@ -147,8 +147,8 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   };
   const far = detail === "far", { arrays } = body, cloth = pieces.get(names.outfit)!.arrays;
   // Outfits that came later say themselves what they hide.
-  const under = (part: string) => cloth[`skin.${part}`] ?? arrays[`${recipe.outfit}.${part}`], bare = uncovered(arrays, under("gone"), /dress/.test(recipe.outfit) ? [] : armpits(body)), skin: Sheet = {
-    picture: `skin-${recipe.skin}`, normal: false, cut: false, twoSided: false, places, from: arrays.from, uv: arrays.uv, fine: bare, index: detail === "near" ? bare : under(detail),
+  const under = (part: string) => cloth[`skin.${part}`] ?? arrays[`${recipe.outfit}.${part}`], gone = Array.from(under("gone")), bare = uncovered(arrays, gone), skin: Sheet = {
+    picture: `skin-${recipe.skin}`, normal: false, cut: false, twoSided: false, places, from: arrays.from, uv: arrays.uv, fine: bare, index: detail !== "near" ? under(detail) : /dress/.test(recipe.outfit) ? bare : uncovered(arrays, [...gone, ...armpits(body)]),
     bones: arrays.bones, pulls: arrays.pulls, shade: arrays[`shade.${recipe.skin}`], colour: tinted(body, recipe, far),
   };
   const outfit = sheet(names.outfit), shoes = sheet(names.shoes);
