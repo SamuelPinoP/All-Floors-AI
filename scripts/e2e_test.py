@@ -1075,7 +1075,7 @@ def own_models(studio: Studio) -> str:
     objects["state"] = "installed"
     studio.shot("maker-download")
     make = studio.button("Make it")
-    expect(make).to_be_disabled(timeout=10_000)
+    expect(make).to_be_disabled(timeout=60_000)
     page.get_by_label("Picture of one thing").set_input_files(
         {"name": "old_stone.png", "mimeType": "image/png", "buffer": TINY_PNG})
     make.click()
@@ -1083,8 +1083,9 @@ def own_models(studio: Studio) -> str:
     expect(page.get_by_text("Adding detail · 1 min 15 s")).to_be_visible()
     studio.shot("maker-working")
     maker["job"].update(state="done", message="Old stone is ready.", asset=boulder["library_asset_id"])
-    with page.expect_response(lambda response: response.url.endswith("/edits")) as placed:
-        studio.button("Put it in the world").click(timeout=10_000)
+    with page.expect_response(lambda response: response.url.endswith("/edits"), timeout=90_000) as placed:
+        # Without a graphics card the pictures of the things in the panel can hold the page for a while.
+        studio.button("Put it in the world").click(timeout=60_000)
     assert placed.value.request.post_data_json["commands"][0]["asset_id"] == boulder["library_asset_id"]
     return "a GLB file stood in the world with its pictures, and an object from a picture went the same way"
 
