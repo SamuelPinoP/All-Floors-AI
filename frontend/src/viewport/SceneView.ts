@@ -1226,7 +1226,7 @@ export class SceneView {
     // Finished models have parts and names of their own, which are what somebody needs who wants to change them.
     const { props, old } = this.buildings, car = props.carOf(object, old), brought = props.broughtFor(object, old);
     if (car) return inWorldSize(openGlb(toWorkOn(dressed(await readModel(`cars/${car.name}.glb`), `SM_${car.name}`, plainName(object.label), car.paint).buffer).buffer), object.label, car.scale, new THREE.Vector3());
-    if (brought?.made) return inWorldSize(openGlb(await readModel(propFile(`own/${brought.name}`))), object.label, new THREE.Vector3(...object.size).divide(brought.made.size), brought.made.foot);
+    if (brought?.made) return inWorldSize(openGlb(toWorkOn(await readModel(propFile(`own/${brought.name}`))).buffer), object.label, new THREE.Vector3(...object.size).divide(brought.made.size), brought.made.foot);
     return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side), 0)[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 
