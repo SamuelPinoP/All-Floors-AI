@@ -202,9 +202,10 @@ export function FieldGroup({ title, hint, folded, children }: {
   folded?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  // What was open before it could be folded stays open: an object that is ready must not disappear.
+  const [open, setOpen] = useState(!folded);
   if (folded) return (
-    <details className="field-group__fold" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="field-group__fold" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="field-group__title field-group__title--fold"><ChevronRight size={14} />{title}</summary>
       {open && <div className="field-group">
         {hint && <p className="field-group__hint">{hint}</p>}
