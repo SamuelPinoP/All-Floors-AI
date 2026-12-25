@@ -614,6 +614,12 @@ def handles(studio: Studio) -> str:
         return Math.hypot(end.x + end.width / 2 - ball.x - ball.width / 2, end.y + end.height / 2 - ball.y - ball.height / 2) < 3;
     }""", timeout=20_000)
     studio.button("Look at it").click()
+    # Clay and edges cover the whole world, and the finished look comes back.
+    for look in ("Clay", "Wireframe", "Finished"):
+        studio.button("How the world is drawn").click()
+        page.get_by_role("menuitemradio", name=look).click()
+        page.wait_for_timeout(400)
+        studio.shot(f"look-{look.lower()}")
     box = page.locator(".viewport canvas").first.bounding_box()
     assert box is not None
     # Looking at a thing puts it in the middle of the view, so this holds the cottage itself.

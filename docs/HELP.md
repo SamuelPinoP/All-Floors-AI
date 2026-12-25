@@ -66,7 +66,7 @@ It works like Unreal, Unity and other game engines.
 
 The first time a world opens, a small card shows how to get around. **Settings > Shortcuts** brings it back.
 
-The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world.
+The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
 ## Keep and share a world
 

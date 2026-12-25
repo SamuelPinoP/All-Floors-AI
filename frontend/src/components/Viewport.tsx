@@ -3,6 +3,8 @@ import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { SpeedResult } from "../viewport/speedTest";
+import type { WorldLook } from "../viewport/worldLook";
+import { Menu } from "../ui/Menu";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
@@ -56,6 +58,13 @@ export interface ViewportHandle {
 export interface WorldBrush extends BrushTool {
   onStroke: (path: GroundSpot[]) => void;
 }
+
+const LOOKS: Array<{ look: WorldLook; label: string; note: string }> = [
+  { look: "finished", label: "Finished", note: "As it looks in Play" },
+  { look: "clay", label: "Clay", note: "Shapes and light, without color" },
+  { look: "colors", label: "Colors only", note: "Colors, without light" },
+  { look: "wireframe", label: "Wireframe", note: "The edges of every shape" },
+];
 
 interface Props {
   preview: Preview | null;
@@ -136,7 +145,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const loweredRef = useRef<QualityLevel | null>(null);
   const lookRef = useRef<Look | null>(null);
   const [arriving, setArriving] = useState<ArrivalPart | null>(null);
-  const [wireframe, setWireframe] = useState(false);
+  const [look, setLook] = useState<WorldLook>("finished");
   const [orbiting, setOrbiting] = useState(false);
   const [drawn, setDrawn] = useState(false);
   const [mode, setMode] = useState<HandleMode>("move");
@@ -226,7 +235,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode, drawing]);
   useEffect(() => { viewRef.current?.setSnap(snap); }, [snap, drawing]);
   useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy, drawing]);
-  useEffect(() => { viewRef.current?.setWireframe(wireframe); }, [wireframe, drawing]);
+  useEffect(() => { viewRef.current?.setWorldLook(playing ? "finished" : look); }, [look, playing, drawing]);
   useEffect(() => { setOrbiting(false); }, [drawing]);
 
   // Escape gives up a drag before it means anything else.
@@ -240,13 +249,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   // Not while something is selected or being played: the picture is of the world alone.
   useEffect(() => {
-    if (!preview || !projectId || !drawn || selected.length || playing || shown !== preview || hasChosenPicture(projectId)) return;
+    if (!preview || !projectId || !drawn || selected.length || playing || look !== "finished" || shown !== preview || hasChosenPicture(projectId)) return;
     const timer = window.setTimeout(async () => {
       const picture = await viewRef.current?.picture();
       if (picture) pictureRef.current(projectId, picture);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [preview, shown, projectId, drawn, selected, playing]);
+  }, [preview, shown, projectId, drawn, selected, playing, look]);
 
   /** Makes a file of the world as it was made, also while a part of it is hidden from view. */
   const whole = async (make: (view: SceneView) => Promise<Blob>): Promise<Blob> => {
@@ -329,7 +338,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
             <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
             <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
               onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
-            <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}><Wireframe size={16} /></IconButton>
+            <Menu label="How the world is drawn" icon items={LOOKS.map(({ look: one, ...item }) => ({ ...item, checked: look === one, onSelect: () => setLook(one) }))}><Wireframe size={16} /></Menu>
           </div>
         </div>
       )}

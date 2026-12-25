@@ -64,6 +64,7 @@ import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
 import { keyView, orbited } from "./keyView";
 import type { Facing } from "../lib/axisBall";
+import { applyLook, type WorldLook } from "./worldLook";
 import { clearView, obstacle, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
 import { Marquee, type Frame } from "./marquee";
@@ -227,7 +228,7 @@ export class SceneView {
   private shadowsDue = 0;
   private arrival: Arrival;
   private disposed = false;
-  private wireframe = false;
+  private worldLook: WorldLook = "finished";
 
   /** The land around the ground you can edit. */
   private aroundMesh: THREE.Mesh | null = null;
@@ -1084,13 +1085,12 @@ export class SceneView {
     return this.controls.autoRotate;
   }
 
-  setWireframe(on: boolean) {
-    this.wireframe = on;
-    for (const material of this.materialCache.values()) {
-      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) {
-        material.wireframe = on;
-      }
-    }
+  /** Draws the world as it is, or in a way that shows its shapes, colours or edges. */
+  setWorldLook(look: WorldLook) {
+    if (look === this.worldLook) return;
+    this.worldLook = look;
+    applyLook(this.scene, look);
+    this.rig.invalidate();
   }
 
   isPlaying(): boolean { return this.walker !== null; }
@@ -2472,8 +2472,11 @@ export class SceneView {
     this.renderer.info.reset();
     const { test } = this, share = test?.begin(performance.now());
     if (share !== undefined) this.fly(share);
+    // What was made since the last frame gets the same look.
+    if (this.worldLook !== "finished") applyLook(this.scene, this.worldLook);
     this.drawReflections();
-    if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
+    // Film and glow belong to the finished world, and would change the colours that somebody wants to see.
+    if (this.finish && (this.worldLook === "finished" || this.worldLook === "clay")) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
     if (!this.walker) {
       this.trail.render(this.renderer, this.camera);
