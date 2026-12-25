@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { FoliageSettings, Project, SceneObject } from "../../types";
+import type { FoliageSettings, SceneObject } from "../../types";
 import type { EditScene } from "../../lib/edits";
-import { Button, ButtonLink, IconButton } from "../../ui/Button";
+import { Button, IconButton, Spinner } from "../../ui/Button";
 import { ColorField, FieldGroup, NumberField, Select, Slider, VectorField } from "../../ui/Field";
 import { Copy, Download, Focus, Trash } from "../Icons";
 import { MaterialEditor } from "../MaterialEditor";
@@ -21,9 +21,9 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplicate, onDelete, onTry }: {
-  project: Project; object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
-  onDuplicate: () => void; onDelete: () => void;
+export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry }: {
+  object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
+  onDuplicate: () => void; onDelete: () => void; onDownload: () => Promise<void>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
 }) {
@@ -33,6 +33,12 @@ export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplica
   const color = useDraft(object.color, (value) => onTry(value === null ? null : painted(object, value)),
     (value) => edit({ type: "update_object", object_id: object.id, color: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
+  const [saving, setSaving] = useState(false);
+
+  async function download() {
+    setSaving(true);
+    try { await onDownload(); } finally { setSaving(false); }
+  }
 
   function save(field: "position" | "size" | "rotation_y") {
     const same = field === "position" ? String(position) === String(rounded(object.position))
@@ -53,9 +59,9 @@ export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplica
         <IconButton label="Duplicate" keys="Ctrl D" disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
         <IconButton label="Delete" keys="Del" disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
         {object.asset && (
-          <ButtonLink kind="quiet" href={`/api/projects/${project.id}/objects/${object.id}/asset`}>
-            <Download size={16} /> OBJ
-          </ButtonLink>
+          <Button kind="quiet" disabled={saving} title="Download this object as a GLB file" onClick={() => void download()}>
+            {saving ? <Spinner /> : <Download size={16} />} GLB
+          </Button>
         )}
       </div>
       <FieldGroup title="Place">

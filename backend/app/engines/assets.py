@@ -3,9 +3,9 @@
 The validated blueprint still decides *what* exists and where. This module gives
 every scene object a compact asset recipe: an archetype, a variant, parametric
 detail (floors, bays, canopy layers, wheels, fronds) and a material palette.
-The browser builds the real-time meshes from that recipe. The backend builds
-the same mesh from the same recipe (see asset_mesh.py) as a portable OBJ + MTL
-ZIP for per-object export.
+The studio builds what you see, and what you export, from that recipe. The
+backend has a builder of its own (asset_mesh.py) for triangle counts and the
+pictures in the library.
 
 No image models and no external mesh libraries are used. Geometry is generated
 from primitives with pure Python and is deterministic for the object seed.
@@ -14,15 +14,11 @@ from primitives with pure Python and is deterministic for the object seed.
 from __future__ import annotations
 
 import colorsys
-import io
 import json
-import math
 import random
-import zipfile
 from typing import Any
 
 from app.engines.asset_mesh import (
-    MeshData,
     build_asset_mesh,
     clamp,
     hex_to_rgb,
@@ -30,7 +26,6 @@ from app.engines.asset_mesh import (
     rgb_to_hex,
 )
 from app.schemas import EnvironmentBlueprint
-from app.services.materials import projected_uv, texture_bytes
 
 ASSET_ENGINE = "p2w-assets-v1"
 
@@ -458,134 +453,5 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
         "triangles": total,
         "categories": categories,
         "counts": dict(sorted(used.items())),
-        "export": "per-object OBJ + MTL ZIP",
         "render": "merged vertex-colour geometry with a glow pass",
     }
-
-
-def _normal(
-    a: tuple[float, float, float], b: tuple[float, float, float], c: tuple[float, float, float]
-) -> tuple[float, float, float]:
-    ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
-    vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
-    nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-    length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
-    return nx / length, ny / length, nz / length
-
-
-def mesh_to_obj(mesh: MeshData, name: str, mtl_name: str, material_settings: dict | None = None,
-                size: tuple[float, float, float] = (1, 1, 1)) -> tuple[str, str]:
-    """Write a portable OBJ and MTL with one material group per surface type."""
-    lines = [
-        f"# {ASSET_ENGINE} · All Floors AI",
-        f"# object: {name}",
-        f"mtllib {mtl_name}",
-        f"o {name}",
-    ]
-    groups: dict[
-        str, list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float], str]]
-    ] = {}
-    for a, b, c, color, material in mesh.triangles:
-        groups.setdefault(material, []).append((a, b, c, color))
-    vertex = 0
-    normal_index = 0
-    vertex_lines: list[str] = []
-    face_lines: list[str] = []
-    for material, triangles in groups.items():
-        face_lines.append(f"usemtl {material}")
-        for a, b, c, color in triangles:
-            normal = _normal(a, b, c)
-            for point in (a, b, c):
-                vertex += 1
-                vertex_lines.append(
-                    f"v {point[0]:.4f} {point[1]:.4f} {point[2]:.4f} "
-                    f"{hex_to_rgb(color)[0]:.3f} {hex_to_rgb(color)[1]:.3f} {hex_to_rgb(color)[2]:.3f}"
-                )
-                if material_settings:
-                    u, v = projected_uv(point, normal, size, material_settings)
-                    vertex_lines.append(f"vt {u:.6f} {v:.6f}")
-            normal_index += 1
-            vertex_lines.append(f"vn {normal[0]:.4f} {normal[1]:.4f} {normal[2]:.4f}")
-            faces = (f"{i}/{i}/{normal_index}" if material_settings else f"{i}//{normal_index}"
-                     for i in range(vertex - 2, vertex + 1))
-            face_lines.append("f " + " ".join(faces))
-    lines.extend(vertex_lines)
-    lines.extend(face_lines)
-    mtl = [f"# {ASSET_ENGINE} materials for {name}"]
-    for material in sorted(mesh.used):
-        override = material_settings if material != "glow" else None
-        color = override["base_color"] if override else mesh.materials.get(material, "#8a8f98")
-        r, g, b = hex_to_rgb(color)
-        mtl.extend(
-            [
-                f"newmtl {material}",
-                f"Kd {r:.4f} {g:.4f} {b:.4f}",
-                "Ka 0.05 0.05 0.05",
-                "Ks 0.22 0.22 0.22",
-                "Ns 48.0",
-                "d 1.0",
-                "illum 2",
-                f"Ke {r * 0.5 if material == 'glow' else 0:.4f} {g * 0.5 if material == 'glow' else 0:.4f} "
-                f"{b * 0.5 if material == 'glow' else 0:.4f}",
-            ]
-        )
-        if override:
-            roughness = override["roughness"]
-            mtl.extend((f"Pr {roughness:.4f}", f"Pm {override['metalness']:.4f}", f"d {override['opacity']:.4f}"))
-            names = {"base_color": "map_Kd", "roughness": "map_Pr", "metalness": "map_Pm",
-                     "normal": "norm", "opacity": "map_d"}
-            for channel in override.get("maps") or {}:
-                mtl.append(f"{names[channel]} {channel}.png")
-    return "\n".join(lines) + "\n", "\n".join(mtl) + "\n"
-
-
-def export_object_zip(project: dict[str, Any], object_id: str) -> bytes:
-    """Return a ZIP with asset.obj, asset.mtl and metadata.json."""
-    preview = project.get("preview") or {}
-    objects = preview.get("objects") or []
-    if not objects:
-        raise ValueError("This project has no preview. Generate or rebuild it first.")
-    obj = next((item for item in objects if item.get("id") == object_id), None)
-    if obj is None:
-        raise ValueError("Object not found in this project.")
-    recipe = obj.get("asset")
-    if not recipe or not recipe.get("archetype"):
-        raise ValueError("This object has no M3 asset data. Rebuild the project to add detailed assets.")
-    size = tuple(float(value) for value in obj.get("size", [1, 1, 1]))
-    mesh = build_asset_mesh(recipe, size)  # type: ignore[arg-type]
-    material = obj.get("material")
-    obj_text, mtl_text = mesh_to_obj(mesh, object_id, "asset.mtl", material, size)
-    metadata = {
-        "engine": ASSET_ENGINE,
-        "project": project.get("name"),
-        "object_id": object_id,
-        "label": obj.get("label"),
-        "archetype": recipe.get("archetype"),
-        "variant": recipe.get("variant"),
-        "params": recipe.get("params"),
-        "materials": {role: mesh.materials[role] for role in sorted(mesh.used)},
-        "size_m": list(size),
-        "position": obj.get("position"),
-        "rotation_y": obj.get("rotation_y"),
-        "triangles": len(mesh.triangles),
-        "vertices": len(mesh.triangles) * 3,
-        "groups": sorted(mesh.used),
-        "space": "local, Y-up, base at y=0; OBJ uses the same axes",
-        "note": (
-            "Exported from the same deterministic asset recipe the viewport uses. "
-            "The browser builds the real-time mesh; this OBJ is the portable mesh."
-        ),
-    }
-    if material:
-        metadata["material"] = {key: value for key, value in material.items() if key != "maps"}
-        metadata["texture_color_spaces"] = {
-            channel: "sRGB" if channel == "base_color" else "linear" for channel in material.get("maps", {})
-        }
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("asset.obj", obj_text)
-        archive.writestr("asset.mtl", mtl_text)
-        archive.writestr("metadata.json", json.dumps(metadata, indent=2))
-        for channel, data in (material or {}).get("maps", {}).items():
-            archive.writestr(f"{channel}.png", texture_bytes(data))
-    return buffer.getvalue()

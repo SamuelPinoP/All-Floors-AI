@@ -1,9 +1,8 @@
 """Procedural asset geometry (Milestone 3).
 
-This module is the Python twin of frontend/src/viewport/assets.ts. Both build
-the same triangles, in the same order, from the same recipe: the browser draws
-them live and the backend writes them to OBJ + MTL. Change one side and the
-other together, then run scripts/check_asset_parity.py.
+frontend/src/viewport/assets.ts builds what the studio draws and exports. This
+older builder of the same recipes gives the backend triangle counts and the
+pictures in the library, so a new look belongs there and not here.
 
 Coordinates are local, Y-up, with the base at y = 0. Colours are sRGB hex.
 """

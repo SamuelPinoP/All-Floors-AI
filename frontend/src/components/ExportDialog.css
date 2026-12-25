@@ -1,0 +1,36 @@
+.export {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.export__format {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.export__format p {
+  margin: var(--space-1) 0 0;
+}
+
+.export__title {
+  color: var(--text-1);
+  font-size: var(--type-m);
+}
+
+.export__without {
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
+
+.export__problem:empty {
+  display: none;
+}
+
+.export__problem {
+  color: var(--bad);
+}

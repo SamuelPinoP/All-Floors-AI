@@ -1,8 +1,7 @@
 """Generate Milestone 3 detailed-asset samples through the local model.
 
 Requires the backend on 127.0.0.1:8000 and the local Qwen3-VL model files.
-Writes each project JSON plus three per-object OBJ/MTL export ZIPs to
-portfolio/sample_projects/. The prompts ask for cities, vegetation and props so
+Writes each project JSON to portfolio/sample_projects/. The prompts ask for cities, vegetation and props so
 the asset catalog is exercised across all three asset groups.
 """
 
@@ -74,7 +73,7 @@ def main() -> int:
             f"[ok] {data['name']} ({sample}) · {elapsed:.1f}s wall · {engine['kind']} · "
             f"{engine.get('completion_tokens')} tokens · {engine.get('tokens_per_second')} tok/s · "
             f"preset {preview['terrain']['preset']} · {stats['object_count']} objects · "
-            f"{assets['used_archetypes']} asset types · {assets['triangles']} exact export tris · "
+            f"{assets['used_archetypes']} asset types · {assets['triangles']} tris · "
             f"assets stage {preview['stage_ms'].get('assets', 0)} ms"
         )
         (OUT / f"{sample}.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -84,28 +83,6 @@ def main() -> int:
             if item.get("prompt") == prompt and item["id"] != project["id"]:
                 client.delete(f"{BASE}/projects/{item['id']}")
 
-        examples: list[dict] = []
-        for group in ("building", "vegetation", "prop"):
-            found = next(
-                (obj for obj in preview["objects"] if obj.get("asset", {}).get("group") == group),
-                None,
-            )
-            if found:
-                examples.append(found)
-        for obj in examples[:3]:
-            exported = client.get(
-                f"{BASE}/projects/{project['id']}/objects/{obj['id']}/asset"
-            )
-            if exported.status_code != 200:
-                print(
-                    f"[fail] asset export {obj['id']}: HTTP {exported.status_code} "
-                    f"{exported.text[:200]}"
-                )
-                return 1
-            suffix = obj["asset"]["archetype"]
-            path = OUT / f"{sample}-asset-{suffix}.zip"
-            path.write_bytes(exported.content)
-            print(f"     saved {path.name} ({obj['label']})")
         print(f"     saved {sample}.json")
     return 0
 

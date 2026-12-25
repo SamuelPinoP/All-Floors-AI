@@ -1,0 +1,59 @@
+import { useState } from "react";
+import type { Project } from "../types";
+import { fileName, saveFile } from "../lib/saveFile";
+import { api } from "../api";
+import { Button, ButtonLink, Spinner } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import "./ExportDialog.css";
+
+const SCENERY = "grass and flowers, which grow around you as you walk, and movement: water, wind and weather";
+
+/** Every way to take a world out of the studio, and what each file can't hold. */
+export function ExportDialog({ project, model, onClose }: {
+  project: Project; model: () => Promise<Blob>; onClose: () => void;
+}) {
+  const [making, setMaking] = useState("");
+  const [problem, setProblem] = useState("");
+  const files = `/api/projects/${project.id}`;
+  const name = fileName(project.name, "world");
+
+  async function make(format: string, ending: string, build: () => Promise<Blob>) {
+    setMaking(format);
+    setProblem("");
+    // Let the button show that it's working before the graphics card gets busy.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    try { saveFile(await build(), `${name}${ending}`); }
+    catch (error) { setProblem(error instanceof Error ? error.message : "The file could not be made."); }
+    finally { setMaking(""); }
+  }
+
+  const formats = [
+    { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place.",
+      without: `${SCENERY}, and the sky`, run: () => make("3D model", ".glb", model) },
+    { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world, a sky and a player.",
+      without: SCENERY, run: () => make("Godot project", "-godot.zip", async () => api.godotProject(project.id, await model())) },
+    { title: "Terrain", about: "The bare land as a heightmap, surface masks and a mesh, for a terrain tool.",
+      without: "objects, plants, roads and water", href: `${files}/terrain/export` },
+    { title: "Project file", about: "Everything the studio knows about this world, as JSON.",
+      without: "shapes and pictures: only the studio can draw it", href: `${files}/export` },
+  ];
+  return (
+    <Dialog title="Export this world" onClose={onClose}>
+      <ul className="export">
+        {formats.map(({ title, about, without, run, href }) => (
+          <li key={title} className="export__format">
+            <div>
+              <h3 className="export__title">{title}</h3>
+              <p>{about}</p>
+              <p className="export__without">Leaves out {without}.</p>
+            </div>
+            {run ? <Button kind="main" disabled={Boolean(making)} onClick={() => void run()} aria-label={`Download ${title}`}>
+              {making === title ? <><Spinner /> Making…</> : "Download"}
+            </Button> : <ButtonLink href={href} aria-label={`Download ${title}`}>Download</ButtonLink>}
+          </li>
+        ))}
+      </ul>
+      <p role="status" className="export__problem">{problem}</p>
+    </Dialog>
+  );
+}

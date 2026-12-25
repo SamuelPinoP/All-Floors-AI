@@ -1,0 +1,89 @@
+import * as THREE from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SceneObject } from "../types";
+import { buildAssetGeometry } from "./assets";
+import { worldScene, type WorldParts } from "./worldExport";
+
+function thing(id: string, x: number, archetype = "crate", more: Partial<SceneObject> = {}): SceneObject {
+  return {
+    id, label: `Thing ${id}`, kind: "prop", category: "Props", position: [x, 2, -x], size: [2, 3, 4], rotation_y: 0.5, color: "#907050", accent: "#705030", emissive: 0,
+    asset: { archetype, params: {}, materials: { body: "#907050", trim: "#705030", glass: "#8899aa", glow: "#ffffff" } },
+    ...more,
+  } as unknown as SceneObject;
+}
+
+const nothing = (): WorldParts => ({
+  terrain: null, ground: null, around: null, aroundGround: null, roads: new THREE.Group(), water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), sky: null,
+});
+const meshes = (root: THREE.Object3D) => root.children.flatMap((child) => child instanceof THREE.Mesh ? [child] : []);
+
+/** Leaf pictures are drawn on a canvas. These tests look at shapes, so an empty one will do. */
+function emptyCanvas() {
+  const pen = new Proxy({} as Record<string, unknown>, {
+    get: (_, key) => key === "getImageData" ? (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {},
+    set: () => true,
+  });
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => pen }) });
+}
+
+describe("the exported world", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("holds every object as the viewport builds it, by name, and shares equal shapes", () => {
+    const objects = [thing("a", 0), thing("b", 10), thing("c", 20, "vehicle")];
+    const scene = worldScene({ ...nothing(), objects });
+    const [a, b, c] = objects.map(({ label }) => scene.getObjectByName(label)!);
+    expect(b.position.toArray()).toEqual([10, 2, -10]);
+    expect(b.rotation.y).toBeCloseTo(0.5);
+    expect(meshes(a)[0].geometry).toBe(meshes(b)[0].geometry);
+    const built = buildAssetGeometry(objects[2]);
+    expect(Array.from(meshes(c)[0].geometry.getAttribute("position").array)).toEqual(Array.from(built.solid!.getAttribute("position").array));
+    expect(meshes(c).map((mesh) => mesh.name)).toEqual(["Thing c", "Glow"]);
+  });
+
+  it("uses the studio's own trees and few surfaces", () => {
+    emptyCanvas();
+    const colour = (green: string) => ({ archetype: "pine_tree", params: {}, materials: { body: "#4a3628", trim: green } }) as unknown as SceneObject["asset"];
+    const trees = Array.from({ length: 40 }, (_, i) => thing(String(i), i * 5, "pine_tree", { kind: "tree", size: [4, 9, 4], asset: colour(i % 2 ? "#487449" : "#497549") }));
+    const scene = worldScene({ ...nothing(), objects: trees });
+    const shapes = new Set<THREE.BufferGeometry>(), surfaces = new Set<THREE.Material>();
+    for (const tree of scene.children) {
+      const [trunk, leaves] = meshes(tree);
+      expect([trunk.name, leaves.name]).toEqual(["Trunk", "Leaves"]);
+      shapes.add(leaves.geometry);
+      surfaces.add(leaves.material as THREE.Material);
+    }
+    expect(scene.children).toHaveLength(40);
+    expect(shapes.size).toBeLessThanOrEqual(5);
+    expect(surfaces.size).toBeLessThan(20);
+  });
+
+  it("keeps water and shrubs as plain meshes, and leaves spray out", () => {
+    const water = new THREE.Group(), lake = new THREE.Mesh(new THREE.CircleGeometry(5), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.7 }));
+    lake.position.set(3, 1, 0);
+    water.add(lake, new THREE.Points());
+    water.updateMatrixWorld(true);
+    const shrubs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 2);
+    shrubs.name = "Shrubs";
+    shrubs.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-10, 0, 0));
+    shrubs.setMatrixAt(1, new THREE.Matrix4().makeTranslation(10, 0, 0));
+    const scene = worldScene({ ...nothing(), water, dressing: [shrubs] });
+    expect(scene.children.map((child) => child.name)).toEqual(["Water", "Shrubs"]);
+    const [lakeCopy, shrubCopy] = meshes(scene);
+    expect(lakeCopy.position.toArray()).toEqual([3, 1, 0]);
+    expect((lakeCopy.material as THREE.Material).opacity).toBe(0.7);
+    expect(shrubCopy).not.toBeInstanceOf(THREE.InstancedMesh);
+    shrubCopy.geometry.computeBoundingBox();
+    expect(shrubCopy.geometry.boundingBox!.min.x).toBeCloseTo(-10.5);
+    expect(shrubCopy.geometry.boundingBox!.max.x).toBeCloseTo(10.5);
+  });
+
+  it("shines the sun from where the studio has it", () => {
+    const scene = worldScene({ ...nothing(), sky: { light: [1, 0.9, 0.8], lightDirection: [0, 1, 1], lightIntensity: 3 } as unknown as WorldParts["sky"] });
+    const sun = scene.getObjectByName("Sun")!;
+    // A glTF light shines along its own -Z, so its +Z points at the sun.
+    const back = new THREE.Vector3(0, 0, 1).applyQuaternion(sun.quaternion);
+    expect(back.y).toBeCloseTo(Math.SQRT1_2);
+    expect(back.z).toBeCloseTo(Math.SQRT1_2);
+  });
+});
