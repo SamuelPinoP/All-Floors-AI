@@ -2,11 +2,11 @@ import * as THREE from "three";
 import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
 import { CLOVER, clover, FERN, fern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
-import { Field, type Spread } from "./meadow/field";
+import { Field, type Lands, type Spread } from "./meadow/field";
 import { BLOOM, BLOOM_COLOUR, BLOOMS } from "./meadow/flowers";
 import { Places, type Plant } from "./meadow/places";
 import type { Quality } from "./quality";
-import { GROUND_RULES, type TerrainSurface } from "./terrainSurface";
+import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
 import type { Wind } from "./wind";
 
 interface Planting {
@@ -23,6 +23,9 @@ interface Planting {
   mushrooms: number;
   shells: number;
 }
+
+/** What there can be more or less of. */
+type Amount = Exclude<keyof Planting, "flowers" | "dry">;
 
 /** What grows on a theme's open ground. */
 export function planting(theme: string, preset: string): Planting | null {
@@ -46,6 +49,8 @@ export class GroundCover {
   readonly group = new THREE.Group();
   private fields: Field[] = [];
   private heights: THREE.DataTexture;
+  /** Writes the world's finer ground into the heights that plants stand on. */
+  private lay: () => void = () => {};
   private map: { value: THREE.Vector3 };
   private places: Places;
   private shared: Record<string, THREE.IUniform>;
@@ -53,7 +58,7 @@ export class GroundCover {
   private feet = { value: new THREE.Vector3(0, -1e5, 0) };
 
   constructor(
-    preview: Preview, plants: Planting, surface: TerrainSurface,
+    preview: Preview, growing: Array<Planting | null>, surface: TerrainSurface,
     outside: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>,
   ) {
     this.group.name = "ground-cover";
@@ -72,59 +77,72 @@ export class GroundCover {
       map = new Float32Array(wide * wide);
       for (let iz = 0; iz < wide; iz++) for (let ix = 0; ix < wide; ix++) {
         const x = ix - first, z = iz - first;
-        if (x >= 0 && z >= 0 && x < shape.side && z < shape.side) { map[iz * wide + ix] = shape.heights[z * shape.side + x]; continue; }
+        if (x >= 0 && z >= 0 && x < shape.side && z < shape.side) continue;
         const cx = Math.min(side - 2, Math.floor(ix / times)), cz = Math.min(side - 2, Math.floor(iz / times)), fx = ix / times - cx, fz = iz / times - cz;
         const a = coarse[cz * side + cx], d = coarse[cz * side + cx + 1], b = coarse[(cz + 1) * side + cx], c = coarse[(cz + 1) * side + cx + 1];
         map[iz * wide + ix] = fx + fz <= 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
       }
     }
-    this.heights = new THREE.DataTexture(map, wide, wide, THREE.RedFormat, THREE.FloatType);
+    const land = map;
+    if (shape && times > 1) this.lay = () => {
+      for (let z = 0; z < shape.side; z++) land.set(shape.heights.subarray(z * shape.side, (z + 1) * shape.side), (z + margin * times) * wide + margin * times);
+    };
+    this.lay();
+    this.heights = new THREE.DataTexture(land, wide, wide, THREE.RedFormat, THREE.FloatType);
     this.heights.needsUpdate = true;
     this.map = { value: new THREE.Vector3(corner, cell / times, wide) };
     this.places = new Places(
       Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
-      { value: this.heights }, this.map);
+      surface.uniforms.groundTints, { value: this.heights }, this.map);
     this.shared = {
-      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: { value: quality.coverDensity >= 1 ? plants.grass * 1.12 : 0 }, groundBase: surface.uniforms.groundBase,
+      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: { value: quality.coverDensity >= 1 ? Math.max(...growing.map((plants) => plants?.grass ?? 0)) * 1.12 : 0 },
       windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction,
     };
-    const tint = (index: number) => ({ value: (surface.uniforms.groundTint.value as THREE.Vector3[])[index].clone() });
+    // One set of fields for all the kinds of land here, each with its own share of every plant.
+    const most = (what: Amount) => Math.max(...growing.map((plants) => plants?.[what] ?? 0));
+    const plants = { grass: most("grass"), ferns: most("ferns"), stones: most("stones"), reeds: most("reeds"), mushrooms: most("mushrooms"), shells: most("shells"),
+      flowers: growing.map((one) => one?.flowers ?? []).sort((a, b) => b.length - a.length)[0] };
+    const shares = (what: Amount | "flowers") => Array.from({ length: KINDS }, (_, kind) => {
+      const one = growing[kind], tall = one?.grass ?? 0;
+      const share = !one ? 0 : what === "flowers" ? Math.sign(one.flowers.length) : what === "grass" ? Math.sign(tall) : one[what] / Math.max(0.001, plants[what]);
+      return new THREE.Vector3(share, one?.dry ?? 0, tall / Math.max(0.001, plants.grass));
+    });
     const petals = plants.flowers.map((colour) => new THREE.Color(colour)).map(({ r, g, b }) => new THREE.Vector3(r, g, b));
 
-    const { coverDensity: density, coverReach: stretch } = quality, fine = density >= 0.5, green = { coverTint: tint(0) };
-    const add = (plant: Plant, { reach, gap, from = 0, ...rest }: Spread, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform>, both = true) =>
-      this.add(plant, { ...rest, reach: reach * stretch, gap: gap / Math.sqrt(density), from: from * stretch }, shapes, code, extra, both);
+    const { coverDensity: density, coverReach: stretch } = quality, fine = density >= 0.5;
+    const add = (plant: Plant, what: Amount | "flowers", { reach, gap, from = 0, ...rest }: Spread, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform> = {}, both = true) =>
+      this.add(plant, { ...rest, reach: reach * stretch, gap: gap / Math.sqrt(density), from: from * stretch, layer: what === "stones" ? 2 : 0, kinds: shares(what) }, shapes, code, extra, both);
     if (plants.grass) {
       const tall = plants.grass * 1.12, thick = Math.min(2.4, 1 / Math.sqrt(density));
       const grass = (spread: Spread, shapes: THREE.BufferGeometry[], width: number, taller = 1) =>
-        add("grass", { ...spread, tiles: 8 }, shapes, GRASS, { ...green, coverTall: { value: tall * taller }, coverWide: { value: width * thick }, coverDry: { value: plants.dry } });
+        add("grass", "grass", { ...spread, tiles: 8 }, shapes, GRASS, { coverTall: { value: tall * taller }, coverWide: { value: width * thick } });
       grass({ reach: 16, gap: 0.105, amount: 1.35 }, [tuft(5, fine ? 5 : 2), tuft(5, fine ? 3 : 2)], 0.0052);
       grass({ reach: 48, gap: 0.29, amount: 1.25, from: 8 }, [tuft(5, fine ? 3 : 2), tuft(5, 2)], 0.0095);
       if (fine) grass({ reach: 128, gap: 0.84, amount: 1.15, from: 34 }, [tuft(5, 2), tuft(5, 1)], 0.026, 1.08);
-      if (fine) add("thatch", { reach: 9, gap: 0.10, amount: 1.5 }, [tuft(5, 2), tuft(4, 1)], THATCH, green);
-      add("stalk", { reach: 36, gap: 0.40, amount: 0.62 }, [stalk(20, 4), stalk(9, 2)], STALK, { ...green, coverTall: { value: tall } });
-      if (fine && plants.flowers.length) add("clover", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER, green);
+      if (fine) add("thatch", "grass", { reach: 9, gap: 0.10, amount: 1.5 }, [tuft(5, 2), tuft(4, 1)], THATCH);
+      add("stalk", "grass", { reach: 36, gap: 0.40, amount: 0.62 }, [stalk(20, 4), stalk(9, 2)], STALK, { coverTall: { value: tall } });
+      if (fine && plants.flowers.length) add("clover", "flowers", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER);
     }
     if (plants.flowers.length) {
       // Modelled flowers around your feet, and simpler ones at the very same places further away.
       const spread = { gap: 0.46, amount: 0.85, salt: 505.3 }, near = 9;
-      add("flower", { ...spread, reach: 46, from: fine ? near * 0.8 : 0 }, [flower()], FLOWER, { ...green, coverPetals: { value: petals } });
+      add("flower", "flowers", { ...spread, reach: 46, from: fine ? near * 0.8 : 0 }, [flower()], FLOWER, { coverPetals: { value: petals } });
       if (fine) for (const kind of ["daisy", "dandelion", "poppy", "bellflower", "lavender"] as const) {
-        add(kind, { ...spread, reach: near }, [BLOOMS[kind]()], BLOOM, { ...green, coverPetal: { value: petals[BLOOM_COLOUR[kind]] } });
+        add(kind, "flowers", { ...spread, reach: near }, [BLOOMS[kind]()], BLOOM, { coverPetal: { value: petals[BLOOM_COLOUR[kind]] } });
       }
     }
-    if (plants.ferns) add("fern", { reach: 42, gap: 1.15, amount: plants.ferns }, [fern(7)], FERN, { ...green, coverFronds: { value: 7 } });
-    if (plants.reeds) add("reed", { reach: 95, gap: 0.62, amount: plants.reeds * 1.5 }, [tuft(6, fine ? 6 : 3), tuft(6, 3)], REED, green);
-    if (plants.mushrooms && fine) add("mushroom", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM, green);
-    if (plants.shells && fine) add("shell", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL, green);
+    if (plants.ferns) add("fern", "ferns", { reach: 42, gap: 1.15, amount: plants.ferns }, [fern(7)], FERN, { coverFronds: { value: 7 } });
+    if (plants.reeds) add("reed", "reeds", { reach: 95, gap: 0.62, amount: plants.reeds * 1.5 }, [tuft(6, fine ? 6 : 3), tuft(6, 3)], REED);
+    if (plants.mushrooms && fine) add("mushroom", "mushrooms", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM);
+    if (plants.shells && fine) add("shell", "shells", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL);
     if (plants.stones) {
       const stone = (detail: number) => new THREE.IcosahedronGeometry(1, detail).deleteAttribute("uv").deleteAttribute("normal");
-      add("stone", { reach: 30, gap: 0.75, amount: plants.stones }, [stone(1)], STONE, { coverTint: tint(2), coverBig: { value: 0.11 } }, false);
-      add("stone", { reach: 110, gap: 4.6, amount: plants.stones }, [stone(fine ? 3 : 1), stone(fine ? 2 : 1)], STONE, { coverTint: tint(2), coverBig: { value: 0.5 } }, false);
+      add("stone", "stones", { reach: 30, gap: 0.75, amount: plants.stones }, [stone(1)], STONE, { coverBig: { value: 0.11 } }, false);
+      add("stone", "stones", { reach: 110, gap: 4.6, amount: plants.stones }, [stone(fine ? 3 : 1), stone(fine ? 2 : 1)], STONE, { coverBig: { value: 0.5 } }, false);
     }
   }
 
-  private add(plant: Plant, spread: Spread, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform>, both: boolean) {
+  private add(plant: Plant, spread: Spread & Lands, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform>, both: boolean) {
     this.fields.push(new Field(this.group, plant, spread, spread.salt ?? 17.3 * (this.fields.length + 1), shapes, (_, own) => {
       const material = new THREE.MeshStandardMaterial({ roughness: both ? 0.78 : 0.93, metalness: 0, side: both ? THREE.DoubleSide : THREE.FrontSide });
       material.onBeforeCompile = (shader) => {
@@ -157,6 +175,12 @@ export class GroundCover {
       if (height > high) high = height;
     }
     return [low, high];
+  }
+
+  /** The ground moved: plants stand on it again. */
+  refresh() {
+    this.lay();
+    this.heights.needsUpdate = true;
   }
 
   /** `feet` is where the player stands, or null outside Play. `ground` is the height under the camera. */

@@ -4,6 +4,7 @@ import { BANK_REACH, groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import { rocksOf } from "./scenery/rockPlaces";
+import { SEAM_M, landsOf } from "./lands";
 import type { Quality } from "./quality";
 import { WET_GLSL, type MirrorUniforms } from "./reflections";
 import { RINGS_GLSL } from "./weather";
@@ -38,9 +39,31 @@ export function groundLook(theme: string, preset: string): Look {
   return { base: 0, bare: 0.22, layers: 0.3, tints: [theme === "coastal" ? "#d6ffcf" : "#deffd9", ...PLAIN.slice(1)] };
 }
 
+/** Whether rivers here run cold: no beaches, and snow on high ground. */
+const isCold = (preset: string) => !["island", "coastal", "lake", "flat", "canyon", "plateau"].includes(preset);
+
+interface Kind { look: Look; cold: boolean; theme: string; preset: string }
+
+/** The kinds of land in a world, its own first, and which one each of its floors is. A floor of the world's own kind needs no line. */
+export function groundKinds(preview: Pick<Preview, "theme" | "terrain" | "floors">): { kinds: Kind[]; floors: Array<[x: number, z: number, half: number, kind: number]> } {
+  const kinds: Kind[] = [], names: string[] = [], floors: Array<[number, number, number, number]> = [];
+  landsOf(preview).forEach((land, index) => {
+    const kind = { look: groundLook(land.theme, land.preset), cold: isCold(land.preset) }, name = JSON.stringify(kind);
+    let at = names.indexOf(name);
+    if (at < 0) at = kinds.length < KINDS ? names.push(name) && kinds.push({ ...kind, theme: land.theme, preset: land.preset }) - 1 : 0;
+    const floor = preview.floors?.[index - 1];
+    if (floor && at > 0 && floors.length < FLOORS) floors.push([floor.x, floor.z, floor.size_m / 2, at]);
+  });
+  return { kinds, floors };
+}
+
 const VERTEX = `varying vec3 vGroundAt;
 varying vec3 vGroundUp;
 `;
+
+/** The most lakes, kinds of land and floors that the ground's shader knows. */
+const LAKES = 16, FLOORS = 32;
+export const KINDS = 5;
 
 export const GROUND_NOISE = /* glsl */ `
   float groundHash(vec2 p) {
@@ -71,22 +94,80 @@ export const GROUND_MEADOW = /* glsl */ `
 
 /** What grows or lies where. The terrain draws it, and plants and stones follow it. */
 export const GROUND_RULES = /* glsl */ `
+  #define LAKES ${LAKES}
+  #define KINDS ${KINDS}
+  #define FLOORS ${FLOORS}
   uniform sampler2D groundMasks, groundWear;
-  uniform vec4 groundLake; // centre x and z, radius, level
-  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods, groundShore, groundFresh;
+  // Each lake: centre x and z, radius, level, and the area it can't leave as west, north, east and south.
+  uniform vec4 groundLakes[LAKES], groundLakeAreas[LAKES];
+  uniform int groundLakeCount;
+  uniform float groundSize, groundCell, groundWater, groundSnowLine, groundWoods, groundFresh;
   uniform vec4 groundEdge;
-  uniform int groundBase;
+  // What each kind of land here is like: how bare, how layered its cliffs are, how wide its rivers' beaches, and what covers level ground.
+  // The first is the world's own. Floors that were brought in have theirs.
+  uniform vec4 groundKinds[KINDS];
+  uniform vec4 groundFloors[FLOORS]; // centre x and z, half its size, which kind
+  uniform int groundFloorCount;
 
   ${GROUND_NOISE}
   ${GROUND_VARIES}
+  // The lake at this spot: its centre, radius and level. No lake has no radius.
+  vec4 groundLakeAt(vec2 at) {
+    vec4 found = vec4(0.0);
+    for (int i = 0; i < LAKES; i++) {
+      if (i >= groundLakeCount) break;
+      vec4 lake = groundLakes[i], area = groundLakeAreas[i];
+      if (distance(at, lake.xy) < lake.z && all(greaterThan(at, area.xy)) && all(lessThan(at, area.zw)) && (found.z == 0.0 || lake.w > found.w)) found = lake;
+    }
+    return found;
+  }
   // How much of the ground is grass, soil, rock, sand, snow, litter and paving.
   // How high the water stands at this spot. A lake's level counts only at the lake.
   float groundWaterAt(vec2 at) {
-    return distance(at, groundLake.xy) < groundLake.z ? max(groundWater, groundLake.w) : groundWater;
+    vec4 lake = groundLakeAt(at);
+    return lake.z > 0.0 ? max(groundWater, lake.w) : groundWater;
+  }
+  // How much of each kind of land this spot is, and what follows from that. The line between two of them wanders.
+  float groundShares[KINDS], groundBare, groundLayers, groundShore, groundPaved, groundSandy;
+  void groundKindAt(vec2 at, float slope) {
+    float left = 1.0;
+    for (int k = 0; k < KINDS; k++) groundShares[k] = 0.0;
+    if (groundFloorCount > 0) {
+      float wander = (groundNoise(at * 0.021 + 60.0) * 0.6 + groundNoise(at * 0.063 + 17.0) * 0.3 + groundNoise(at * 0.35) * 0.1 - 0.5) * 62.0;
+      for (int i = 0; i < FLOORS; i++) {
+        if (i >= groundFloorCount) break;
+        vec2 gap = groundFloors[i].z - abs(at - groundFloors[i].xy);
+        int kind = int(groundFloors[i].w);
+        // Sand runs out further over the land around it than grass does, here more and there less.
+        float drift = 0.0;
+        for (int k = 1; k < KINDS; k++) if (k == kind && groundKinds[k].w > 2.5 && groundKinds[k].w < 3.5) drift = 34.0 + (groundNoise(at * 0.009 + 23.0) - 0.5) * 100.0;
+        float share = left * smoothstep(-13.0, 13.0, min(gap.x, gap.y) - (${SEAM_M.toFixed(1)}) + wander + slope + drift);
+        for (int k = 1; k < KINDS; k++) if (k == kind) groundShares[k] += share;
+        left -= share;
+      }
+    }
+    groundShares[0] = left;
+    if (left > 0.999) {
+      // Most ground is of one kind, and pays for no more than that.
+      vec4 own = groundKinds[0];
+      groundBare = own.x; groundLayers = own.y; groundShore = own.z;
+      groundPaved = float(own.w > 5.5); groundSandy = float(own.w > 2.5 && own.w < 3.5);
+      return;
+    }
+    groundBare = groundLayers = groundShore = groundPaved = groundSandy = 0.0;
+    for (int k = 0; k < KINDS; k++) {
+      float share = groundShares[k];
+      if (share <= 0.0) continue;
+      vec4 kind = groundKinds[k];
+      groundBare += share * kind.x; groundLayers += share * kind.y; groundShore += share * kind.z;
+      groundPaved += share * float(kind.w > 5.5); groundSandy += share * float(kind.w > 2.5 && kind.w < 3.5);
+    }
   }
   // Metres from a river's edge, below 0 in the river.
   float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
+    // A steep side of a floor is its own rock, all the way down to the land around it.
+    groundKindAt(at.xz, smoothstep(0.015, 0.09, 1.0 - up.y) * 85.0);
     broad = groundBroad(at.xz); local = groundLocal(at.xz);
     vec2 plan = at.xz / groundSize + 0.5;
     beyond = max(max(abs(at.x), abs(at.z)) / groundSize - 0.5, 0.0);
@@ -110,7 +191,7 @@ export const GROUND_RULES = /* glsl */ `
 
     for (int i = 0; i < 7; i++) weight[i] = 0.0;
     float cliff = max(smoothstep(0.55, 0.95, mask.b + (local - 0.5) * 0.5) * 0.8, smoothstep(0.17, 0.33, steep + (local - 0.5) * 0.10));
-    if (groundBase == 6) cliff = smoothstep(0.25, 0.4, steep);
+    cliff = mix(cliff, smoothstep(0.25, 0.4, steep), groundPaved);
     float rest = 1.0 - cliff;
     weight[2] = cliff;
     float snow = smoothstep(0.30, 0.55, mask.a + (local - 0.5) * 0.35) * (1.0 - smoothstep(0.30, 0.46, steep + (local - 0.5) * 0.12));
@@ -123,18 +204,16 @@ export const GROUND_RULES = /* glsl */ `
     weight[3] = rest * sand;
     rest *= 1.0 - sand;
     float bare = smoothstep(0.84 - groundBare * 0.45, 1.16 - groundBare * 0.45, local * 0.5 + broad * 0.5 + steep * 0.9) * 0.85;
-    bare = max(bare * float(groundBase != 6), smoothstep(0.25, 0.75, wear.g + (local - 0.5) * 0.7) * float(groundBase != 6));
-    float litter = smoothstep(0.30, 0.95, wear.r * 0.9 + (local - 0.5) * 0.9) * 0.8 * float(groundBase != 6);
+    bare = max(bare, smoothstep(0.25, 0.75, wear.g + (local - 0.5) * 0.7)) * (1.0 - groundPaved);
+    float litter = smoothstep(0.30, 0.95, wear.r * 0.9 + (local - 0.5) * 0.9) * 0.8 * (1.0 - groundPaved);
     weight[5] = rest * litter;
     rest *= 1.0 - litter;
     weight[1] = rest * bare;
     rest *= 1.0 - bare;
-    if (groundBase == 3) {
-      float tuft = smoothstep(0.52, 0.72, local * 0.6 + broad * 0.4) * mask.r;
-      weight[0] = rest * tuft;
-      rest *= 1.0 - tuft;
-    }
-    weight[groundBase] += rest;
+    float tuft = smoothstep(0.52, 0.72, local * 0.6 + broad * 0.4) * mask.r;
+    weight[3] += rest * groundSandy * (1.0 - tuft);
+    weight[6] = rest * groundPaved;
+    weight[0] = rest * (1.0 - groundPaved - groundSandy * (1.0 - tuft));
   }
   ${GROUND_MEADOW}
 `;
@@ -142,16 +221,23 @@ export const GROUND_RULES = /* glsl */ `
 /** Colour, bumps and finish of every ground surface at any place in the world, for materials that lie on it. */
 export const GROUND_SURFACES = /* glsl */ `
   precision highp sampler2DArray;
+  ${GROUND_RULES}
   uniform sampler2DArray groundColour, groundShape;
-  uniform vec3 groundTint[7];
+  uniform vec3 groundTints[KINDS * 7];
   uniform float groundRain;
   ${RINGS_GLSL}
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
   const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0;
+  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
-  ${GROUND_RULES}
+  // A surface's colour here, between the kinds of land that meet.
+  vec3 groundTint(int layer) {
+    if (groundShares[0] > 0.999) return groundTints[layer];
+    vec3 tint = groundTints[layer] * groundShares[0];
+    for (int k = 1; k < KINDS; k++) if (groundShares[k] > 0.0) tint += groundTints[k * 7 + layer] * groundShares[k];
+    return tint;
+  }
   // One surface at one place: its colour and height, and its bumps, roughness and shade.
   void groundTap(int layer, vec2 at, vec2 dx, vec2 dy, out vec4 colour, out vec4 shape) {
     float metres = GROUND_METRES[layer];
@@ -174,6 +260,11 @@ export const GROUND_SURFACES = /* glsl */ `
       colour.rgb = mix(colour.rgb, other.rgb, far * 0.65);
       shape.xy = mix(shape.xy, otherShape.xy, far * 0.8);
     #endif
+    // From high up even the larger copy shows as a grid, so only its own colour is left of it.
+    if (groundVast > 0.0) {
+      colour.rgb = mix(colour.rgb, textureLod(groundColour, vec3(0.5, 0.5, float(layer)), 12.0).rgb, groundVast * 0.9);
+      shape.xy *= 1.0 - groundVast * 0.8;
+    }
     bump = vec3(shape.x, 0.0, shape.y);
     finish = shape.zw;
   }
@@ -203,6 +294,7 @@ export const GROUND_SURFACES = /* glsl */ `
   vec3 groundSurface(float distance) {
     vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
     float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
+    groundVast = smoothstep(80.0, 380.0, distance);
     float weight[7], broad, local, beyond, woods;
     groundWeights(at, up, weight, broad, local, beyond, woods);
 
@@ -214,7 +306,7 @@ export const GROUND_SURFACES = /* glsl */ `
       if (i == 2) groundSteep(i, at, dx, dy, up, far, colour, bump, finish);
       else groundFlat(i, at, dx, dy, far, patchwork, colour, bump, finish);
       float w = pow(weight[i], 1.5) * (0.12 + pow(colour.a, 2.0) * 3.0 * (1.0 - weight[i]) + weight[i]);
-      vec3 shown = colour.rgb * groundTint[i];
+      vec3 shown = colour.rgb * groundTint(i);
       if (i == 0) shown *= groundMeadow(broad, local);
       // Woods on far hills: darker, cooler and rough like treetops.
       if (i == 0) shown *= mix(vec3(1.0), vec3(0.44, 0.56, 0.42) * (0.75 + 0.5 * groundNoise(at.xz * 0.16)), woods);
@@ -281,7 +373,7 @@ export function createTerrainSurface(
   textures: GroundTextures, quality: Quality, street?: { film: { value: number }; mirror: MirrorUniforms }, weather: WeatherUniforms = DRY,
 ): TerrainSurface {
   const { resolution: n, size_m: size } = preview.terrain;
-  const look = groundLook(preview.theme, preview.terrain.preset);
+  const look = groundLook(preview.theme, preview.terrain.preset), { kinds, floors } = groundKinds(preview);
   const cover = new Uint8Array(n * n * 4);
   for (let i = 0; i < n * n; i++) {
     cover[i * 4] = masks.grass?.[i] ?? 255;
@@ -294,32 +386,40 @@ export function createTerrainSurface(
   for (let i = 0; i < n; i++) for (const at of [i, (n - 1) * n + i, i * n, i * n + n - 1]) {
     for (let c = 0; c < 4; c++) rim[c] += cover[at * 4 + c] / (n * 4 * 255);
   }
-  const cold = !["island", "coastal", "lake", "flat", "canyon", "plateau"].includes(preview.terrain.preset);
+  const cold = isCold(preview.terrain.preset);
   const image = (data: Uint8Array, side: number) => {
     const texture = new THREE.DataTexture(data, side, side, THREE.RGBAFormat);
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
   };
-  const lake = preview.water.bodies?.find((body) => body.kind === "lake");
+  const lakes = (preview.water.bodies ?? []).filter((body) => body.kind === "lake").sort((a, b) => b.radius_m - a.radius_m).slice(0, LAKES);
+  const filled = <T,>(length: number, of: (index: number) => T) => Array.from({ length }, (_, index) => of(index));
   const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
     groundMasks: { value: maskMap }, groundWear: { value: wearMap },
-    groundTint: { value: look.tints.map((tint) => {
+    groundTints: { value: filled(KINDS, (kind) => (kinds[kind] ?? kinds[0]).look.tints).flat().map((tint) => {
       const shade = new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace);
       return new THREE.Vector3(shade.r, shade.g, shade.b);
     }) },
+    // Warm rivers have beaches.
+    groundKinds: { value: filled(KINDS, (index) => {
+      const kind = kinds[index] ?? kinds[0];
+      return new THREE.Vector4(kind.look.bare, kind.look.layers, kind.cold ? -1.6 : 1.2, kind.look.base);
+    }) },
+    groundFloors: { value: filled(FLOORS, (index) => new THREE.Vector4(...(floors[index] ?? [0, 0, 0, 0]))) },
+    groundFloorCount: { value: floors.length },
     groundSize: { value: size }, groundCell: { value: size / (n - 1) },
-    groundBare: { value: look.bare }, groundLayers: { value: look.layers }, groundBase: { value: look.base },
     // The same snow line as the terrain engine's own.
     groundSnowLine: { value: cold ? Math.max(180, preview.terrain.relief_m * 0.62) : 1e5 },
     groundWoods: { value: look.base === 0 && preview.theme !== "post_apocalyptic" ? 0.85 : 0 },
     groundEdge: { value: new THREE.Vector4(...rim) },
-    // Warm rivers have beaches.
-    groundShore: { value: cold ? -1.6 : 1.2 },
     groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
-    groundLake: { value: lake ? new THREE.Vector4(...lake.center, lake.radius_m, lake.level_m) : new THREE.Vector4() },
+    groundLakes: { value: filled(LAKES, (index) => (lakes[index]
+      ? new THREE.Vector4(...lakes[index].center, lakes[index].radius_m, lakes[index].level_m) : new THREE.Vector4())) },
+    groundLakeAreas: { value: filled(LAKES, (index) => new THREE.Vector4(...(lakes[index]?.area ?? [-1e5, -1e5, 1e5, 1e5]))) },
+    groundLakeCount: { value: lakes.length },
   };
   Object.assign(uniforms, weather);
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), wet = Boolean(street) && look.base === 6 && quality.detailedGround;

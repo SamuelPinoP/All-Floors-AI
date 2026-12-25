@@ -8,12 +8,12 @@ export const PLANT = /* glsl */ `
   precision highp float;
   precision highp int;
   precision highp sampler2D;
-  uniform sampler2D meadowRoot, meadowLie, meadowKind;
-  uniform vec3 coverEye, coverFeet, coverSun, coverTint;
+  uniform sampler2D meadowRoot, meadowLie, meadowKind, meadowTint;
+  uniform vec3 coverEye, coverFeet, coverSun;
   uniform vec2 windDirection;
   attribute float slot;
   uniform float coverGap, coverFrom, coverReach, coverSalt, windTime, windStrength;
-  uniform int coverTile, coverSide, groundBase;
+  uniform int coverTile, coverSide;
   varying vec3 vCover;
   // Across a blade from -1 to 1, along it from 0 to 1, how close by it is, and how much it shines.
   varying vec4 vBlade;
@@ -26,8 +26,8 @@ export const PLANT = /* glsl */ `
   ${DICE_GLSL}
   ${WIND_GLSL}
 
-  vec2 coverId; vec4 coverDice, coverKind; vec3 coverRoot, coverUp;
-  float coverAway, coverRoom, coverNeed, coverBroad, coverLocal;
+  vec2 coverId; vec4 coverDice, coverKind; vec3 coverRoot, coverUp, coverTint;
+  float coverAway, coverRoom, coverNeed, coverBroad, coverLocal, coverGreen;
   // This plant's place: always the same for the same patch of ground, wherever the camera is.
   void coverSpot() {
     int own = int(slot + 0.5);
@@ -35,6 +35,8 @@ export const PLANT = /* glsl */ `
     ivec2 spot = (cell + coverSide * 1024) % coverSide;
     vec4 root = texelFetch(meadowRoot, spot, 0), lie = texelFetch(meadowLie, spot, 0);
     coverKind = texelFetch(meadowKind, spot, 0);
+    vec4 land = texelFetch(meadowTint, spot, 0);
+    coverTint = land.rgb; coverGreen = land.a;
     coverId = vec2(cell);
     coverDice = coverRandom(coverId + coverSalt);
     coverRoot = root.xyz; coverNeed = root.w;
@@ -105,13 +107,13 @@ function shape(position: number[], index: number[]) {
 
 /** Three sorts of grass: soft meadow grass, broad arching blades, and fine upright bunches. */
 export const GRASS = /* glsl */ `
-  uniform float coverTall, coverWide, coverDry;
+  uniform float coverTall, coverWide;
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
     float grow = coverGrow();
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
-    float t = position.y, dry = max(coverKind.w, coverDry);
+    float t = position.y, dry = coverKind.w;
     int sort = int(coverKind.x + 0.5);
     vec4 dice = coverRandom(coverId * 1.7 + position.z * vec2(13.7, 31.1) + coverSalt);
     // How tall, how wide and how far it arches.
@@ -392,7 +394,7 @@ export const STONE = /* glsl */ `
     point = coverRoot + body + coverUp * size * 0.14;
     facing = normalize(mix(normalAt, normalize(body), 0.4));
     vec3 tone = mix(vec3(0.42, 0.40, 0.375), vec3(0.64, 0.615, 0.575), dice.w * 0.7 + stoneBump(way * 2.0, seed) * 0.3) * coverTint;
-    tone = mix(tone, vec3(0.40, 0.43, 0.24), smoothstep(0.45, 0.95, facing.y) * smoothstep(0.35, 0.6, coverLocal) * 0.35 * float(groundBase == 0));
+    tone = mix(tone, vec3(0.40, 0.43, 0.24), smoothstep(0.45, 0.95, facing.y) * smoothstep(0.35, 0.6, coverLocal) * 0.35 * coverGreen);
     vCover = tone * tone * mix(0.5, 1.0, smoothstep(-0.5, 0.3, way.y));
   }
 `;

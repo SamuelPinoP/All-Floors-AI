@@ -16,11 +16,13 @@ const TURNS: Record<string, [turn: number, tilt: number, near: number]> = {
 const count = new Intl.NumberFormat("en-US");
 
 /** One model by itself: turn it around, see what it costs a game, and save it for one. */
-export function AssetWindow({ thing, busy, inspect, onAdd, onSave, onClose }: {
+export function AssetWindow({ thing, busy, inspect, onAdd, onEdit, onSave, onClose }: {
   thing: SceneObject; busy: boolean;
   inspect: (thing: SceneObject) => Promise<Turntable | null>;
   /** Left out when it stands in the world already. */
-  onAdd?: () => void; onSave: () => Promise<void>; onClose: () => void;
+  onAdd?: () => void;
+  /** Opens it to change its parts. */
+  onEdit: () => void; onSave: () => Promise<void>; onClose: () => void;
 }) {
   const [table, setTable] = useState<Turntable | null>(null);
   const [problem, setProblem] = useState("");
@@ -98,6 +100,7 @@ export function AssetWindow({ thing, busy, inspect, onAdd, onSave, onClose }: {
   const facts = table?.facts, metres = facts?.size.map((side) => String(Number(side.toFixed(side < 10 ? 2 : 1)))).join(" × ");
   return (
     <Dialog wide title={thing.label} onClose={onClose} actions={<>
+      <Button disabled={!table} onClick={onEdit}>Edit the model</Button>
       {onAdd && <Button disabled={busy} onClick={onAdd}>Add to the world</Button>}
       <Button kind="main" disabled={!table || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save for a game"}</Button>
     </>}>

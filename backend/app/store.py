@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -36,8 +37,14 @@ CREATE TABLE IF NOT EXISTS projects (
     picture_at TEXT,
     deleted_at TEXT,
     base TEXT,
+    master_id TEXT,
+    place TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS floor_versions (
+    id TEXT PRIMARY KEY,
+    content BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS talks (
     number INTEGER PRIMARY KEY,
@@ -53,7 +60,7 @@ CREATE INDEX IF NOT EXISTS talks_of ON talks (project_id, person_id);
 
 
 # Counts up when a release changes how worlds are saved, so that they are copied first.
-DATA_VERSION = 1
+DATA_VERSION = 2
 
 
 def _now() -> str:
@@ -128,11 +135,14 @@ class Store:
             if "asset_library" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN asset_library TEXT")
             for column, kind in (("picture", "BLOB"), ("picture_at", "TEXT"), ("deleted_at", "TEXT"),
-                                 ("base", "TEXT")):
+                                 ("base", "TEXT"), ("master_id", "TEXT"), ("place", "TEXT")):
                 if column not in columns:
                     con.execute(f"ALTER TABLE projects ADD COLUMN {column} {kind}")
             # A deleted project can be brought back until the app starts again.
             con.execute("DELETE FROM projects WHERE deleted_at IS NOT NULL")
+            con.execute("""UPDATE projects SET master_id=NULL, place=NULL
+                           WHERE master_id IS NOT NULL AND master_id NOT IN (SELECT id FROM projects)""")
+            self._drop_old_floors(con)
             con.execute("DELETE FROM talks WHERE project_id NOT IN (SELECT id FROM projects)")
             con.execute(f"PRAGMA user_version = {DATA_VERSION}")
 
@@ -156,6 +166,8 @@ class Store:
             "edit_history": _loads(row["edit_history"]) or {"entries": [], "cursor": 0},
             "asset_library": generated_assets((_loads(row["preview"]) or {}).get("objects") or [],
                                               _loads(row["asset_library"]) or {}),
+            "master_id": row["master_id"],
+            "place": _loads(row["place"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -165,9 +177,13 @@ class Store:
             # SQLite reads the two values out of the JSON itself: parsing every saved
             # scene in Python makes the list slow once there are a few dozen.
             rows = con.execute(
-                """SELECT id, name, prompt, updated_at, picture_at, preview IS NOT NULL AS has_preview,
+                """SELECT id, name, prompt, updated_at, picture_at, preview IS NOT NULL AS has_preview, place,
+                          (SELECT master.id FROM projects AS master WHERE master.id = projects.master_id
+                           AND master.deleted_at IS NULL) AS master_id,
                           CASE WHEN json_valid(preview)
                                THEN json_extract(preview, '$.stats.object_count') END AS object_count,
+                          CASE WHEN json_valid(preview)
+                               THEN json_extract(preview, '$.terrain.size_m') END AS size_m,
                           CASE WHEN json_valid(engine) THEN json_extract(engine, '$.kind') END AS engine
                    FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC"""
             ).fetchall()
@@ -181,6 +197,10 @@ class Store:
                 "engine": row["engine"],
                 "has_preview": bool(row["has_preview"]),
                 "picture_at": row["picture_at"],
+                # A floor stands under its master, and shows by itself while that one is deleted.
+                "master_id": row["master_id"],
+                "place": _loads(row["place"]) if row["master_id"] else None,
+                "size_m": row["size_m"],
             }
             for row in rows
         ]
@@ -338,16 +358,74 @@ class Store:
             row = con.execute("SELECT * FROM projects WHERE id=? AND deleted_at IS NULL", (project_id,)).fetchone()
             if row is None:
                 return None
-            copied = dict(row) | {"id": copy_id, "name": f"{row['name'][:55]} copy", "created_at": _now(),
-                                  "updated_at": _now()}
-            con.execute(
-                f"INSERT INTO projects ({', '.join(copied)}) VALUES ({', '.join('?' * len(copied))})",
-                tuple(copied.values()),
-            )
-            con.execute("INSERT INTO talks (project_id, person_id, at, you, they, source) "
-                        "SELECT ?, person_id, at, you, they, source FROM talks WHERE project_id=? ORDER BY number",
-                        (copy_id, project_id))
+            # A copy of a floor is a world of its own, since its place on the master is taken.
+            rows = [dict(row) | {"id": copy_id, "name": f"{row['name'][:55]} copy", "master_id": None, "place": None}]
+            # A copy of a master has floors of its own.
+            rows += [dict(floor) | {"id": "p_" + uuid.uuid4().hex[:10], "master_id": copy_id, "was": floor["id"]}
+                     for floor in con.execute(
+                         "SELECT * FROM projects WHERE master_id=? AND deleted_at IS NULL", (project_id,))]
+            for copied in rows:
+                was = project_id if copied["id"] == copy_id else copied.pop("was")
+                copied |= {"created_at": _now(), "updated_at": _now()}
+                con.execute(
+                    f"INSERT INTO projects ({', '.join(copied)}) VALUES ({', '.join('?' * len(copied))})",
+                    tuple(copied.values()),
+                )
+                con.execute("INSERT INTO talks (project_id, person_id, at, you, they, source) "
+                            "SELECT ?, person_id, at, you, they, source FROM talks WHERE project_id=? ORDER BY number",
+                            (copied["id"], was))
         return self.get(copy_id)
+
+    # ------------------------------------------------------------ a master and its floors
+    def floors(self, master_id: str) -> list[dict[str, Any]]:
+        """The worlds under a master, by number, without their scenes."""
+        with self._connect() as con:
+            rows = con.execute(
+                """SELECT id, name, prompt, place, picture_at, updated_at, preview IS NOT NULL AS has_preview,
+                          CASE WHEN json_valid(preview)
+                               THEN json_extract(preview, '$.stats.object_count') END AS object_count
+                   FROM projects WHERE master_id=? AND deleted_at IS NULL""", (master_id,)).fetchall()
+        floors = [dict(row) | {"place": _loads(row["place"]), "has_preview": bool(row["has_preview"]),
+                               "object_count": row["object_count"] or 0} for row in rows]
+        return sorted(floors, key=lambda floor: floor["place"]["number"])
+
+    def raw_scene(self, project_id: str) -> str | None:
+        """A world's scene and its plan as they are saved, to tell whether they are still the same."""
+        with self._connect() as con:
+            row = con.execute("SELECT preview, blueprint FROM projects WHERE id=? AND deleted_at IS NULL",
+                              (project_id,)).fetchone()
+        return row["preview"] + (row["blueprint"] or "") if row and row["preview"] else None
+
+    def set_place(self, project_id: str, master_id: str | None, place: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Put a world under a master at a place there, or let it stand by itself. Its own scene stays as it is."""
+        with self._connect() as con:
+            con.execute("UPDATE projects SET master_id=?, place=? WHERE id=?",
+                        (master_id, json.dumps(place) if place else None, project_id))
+        return self.get(project_id)
+
+    def keep_floor(self, version: str, content: dict[str, Any]) -> None:
+        """Keep a floor as it goes into its master, so that the master can be made again whatever happens to it."""
+        packed = zlib.compress(json.dumps(content, separators=(",", ":")).encode(), 6)
+        with self._connect() as con:
+            con.execute("INSERT OR IGNORE INTO floor_versions (id, content) VALUES (?, ?)", (version, packed))
+
+    def kept_floor(self, version: str) -> dict[str, Any] | None:
+        with self._connect() as con:
+            row = con.execute("SELECT content FROM floor_versions WHERE id=?", (version,)).fetchone()
+        return json.loads(zlib.decompress(row["content"])) if row else None
+
+    @staticmethod
+    def _drop_old_floors(con: sqlite3.Connection) -> None:
+        """Forget the versions of floors that no master has in it, nor in a step that can be undone."""
+        used: set[str] = set()
+        for row in con.execute("""SELECT scene_edits, edit_history FROM projects
+                                  WHERE scene_edits LIKE '%bring_floor%' OR edit_history LIKE '%bring_floor%'"""):
+            edits = list(_loads(row["scene_edits"]) or [])
+            for entry in (_loads(row["edit_history"]) or {}).get("entries") or []:
+                edits += entry.get("edits") or []
+            used |= {edit["version"] for edit in edits if edit.get("type") == "bring_floor"}
+        old = [(row["id"],) for row in con.execute("SELECT id FROM floor_versions") if row["id"] not in used]
+        con.executemany("DELETE FROM floor_versions WHERE id=?", old)
 
     def save_picture(self, project_id: str, picture: bytes) -> str | None:
         """Keep a picture of the world for the home screen. Not an edit, so updated_at stays."""
@@ -358,7 +436,7 @@ class Store:
         return stamp if saved else None
 
     def add(self, project: dict[str, Any], picture: bytes | None = None) -> dict[str, Any]:
-        """Keep a world that came from a file, as a new project."""
+        """Keep a world that is already made, from a file or cut from a bigger one, as a new project."""
         project_id, stamp = "p_" + uuid.uuid4().hex[:10], _now()
         columns = ("blueprint", "plan", "preview", "validation", "engine", "history", "scene_edits",
                    "chat_messages", "edit_history", "asset_library", "base")

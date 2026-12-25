@@ -1,6 +1,6 @@
 """Measure how fast the studio draws a world, and check it against the speed budget.
 
-It opens the real studio in Chromium, builds the six worlds of the quality audit
+It opens the real studio in Chromium, builds the six worlds of the quality audit and a master of 2 km
 with the deterministic planner (NOT AI), fills a 1920 x 1080 window with each one
 and runs the studio's own speed test: a flight around the world, then a look
 around at eye height. The budget is in docs/ARCHITECTURE.md: 60 frames per second
@@ -44,21 +44,39 @@ CARD = """() => {
 }"""
 
 
-def measure(browser, base: str, world: str, level: str) -> dict:
-    import httpx
-    from capture_look import ONLY_THE_WORLD, WORLDS
-    from e2e_test import speed_test
+# Two worlds of 800 m joined in one of 2 km, the largest there is.
+MASTER = "master"
 
+
+def make(base: str, world: str) -> str:
+    """One world to measure. Returns its project."""
+    import httpx
+    from capture_look import WORLDS
+
+    if world == MASTER:
+        lying = [{"id": make(base, name), "x": x, "z": 0} for name, x in (("village", -465), ("coastal", 465))]
+        answer = httpx.post(f"{base}/api/worlds/together/stream", timeout=300, json={
+            "name": world, "words": "Green hills with a river and woods", "size_m": 2000, "worlds": lying})
+        answer.raise_for_status()
+        return json.loads(answer.text.strip().split("data: ")[-1])["project"]["id"]
     project = httpx.post(f"{base}/api/projects", json={"name": world}, timeout=10).json()
     httpx.post(f"{base}/api/projects/{project['id']}/blueprint", json={"prompt": WORLDS[world]},
                timeout=120).raise_for_status()
+    return project["id"]
+
+
+def measure(browser, base: str, world: str, level: str) -> dict:
+    from capture_look import ONLY_THE_WORLD
+    from e2e_test import speed_test
+
+    project = make(base, world)
     context = browser.new_context(viewport=SIZE, device_scale_factor=1, reduced_motion="reduce")
     try:
         context.add_init_script(f"localStorage.setItem('p2w-quality', '{level}');"
                                 "localStorage.setItem('p2w-panels', '{\"details\":true,\"detailsTab\":\"speed\"}')")
         page = context.new_page()
         page.set_default_timeout(120_000)
-        page.goto(f"{base}/#/world/{project['id']}")
+        page.goto(f"{base}/#/world/{project}")
         page.locator(".viewport[data-drawn=true]").wait_for()
         page.add_style_tag(content=ONLY_THE_WORLD)
         page.wait_for_timeout(4000)
@@ -104,8 +122,8 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--level", nargs="+", choices=LEVELS, default=["high"], help="Quality levels to measure.")
-    parser.add_argument("--only", nargs="+", choices=list(WORLDS), default=list(WORLDS), metavar="WORLD",
-                        help=f"Measure only these: {', '.join(WORLDS)}.")
+    parser.add_argument("--only", nargs="+", choices=[*WORLDS, MASTER], default=[*WORLDS, MASTER], metavar="WORLD",
+                        help=f"Measure only these: {', '.join(WORLDS)}, {MASTER}.")
     parser.add_argument("--out", type=Path, default=ROOT / "portfolio" / "benchmarks", help="Folder for viewport.json and viewport.md.")
     args = parser.parse_args()
     if not (ROOT / "frontend" / "dist" / "index.html").is_file():

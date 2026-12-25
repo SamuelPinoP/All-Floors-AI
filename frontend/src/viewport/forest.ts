@@ -164,6 +164,12 @@ export function crownOf(object: SceneObject): [number, number, number] | null {
   return kind && kind !== "dead" ? CROWNS[kind] : null;
 }
 
+/** The trees of the world's own land, which the woods around it are like. Those of a floor stay on it. */
+function ownTrees(trees: readonly Tree[]): Tree[] {
+  const own = trees.filter(({ id }) => !/^f\d+_/.test(id ?? ""));
+  return own.length ? own : trees.slice();
+}
+
 /**
  * Every tree of the world: branches, bark and leaves that move in the wind.
  *
@@ -221,7 +227,7 @@ export class Forest extends THREE.Object3D {
 
   /** Woods on the hills around the terrain, of the kinds that grow in it. They are scenery and can't be picked. */
   private beyond(preview: Preview, outside: (x: number, z: number) => number): Tree[] {
-    const size = preview.terrain.size_m, inside = this.trees.slice(), dry = ["canyon", "plateau"].includes(preview.terrain.preset);
+    const size = preview.terrain.size_m, inside = ownTrees(this.trees), dry = ["canyon", "plateau"].includes(preview.terrain.preset);
     const sea = preview.water.visible && preview.water.kind.startsWith("sea") ? preview.water.level_m + 2.5 : -Infinity;
     const cold = !["island", "coastal", "lake", "flat", "canyon", "plateau"].includes(preview.terrain.preset);
     const treeline = cold ? Math.max(180, preview.terrain.relief_m * 0.62) * 0.8 : Infinity;

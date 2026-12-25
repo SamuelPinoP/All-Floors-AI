@@ -17,6 +17,8 @@ export interface Ground {
   streets?: { corners: Float32Array; triangles: Uint32Array } | null;
   /** What lies around that no object stands for, such as boulders and barrels: the middle of its foot, its size and how it's turned. */
   lying?: { foot: [number, number, number]; size: [number, number, number]; turn: number }[];
+  /** The walls, floors and furniture of a building that can be walked into, or null for something that is solid all through. */
+  hollow?(object: SceneObject): NonNullable<Ground["lying"]> | null;
   /** The surface of a lake or river there, or null. */
   water(x: number, z: number): number | null;
 }
@@ -61,15 +63,17 @@ export class Physics {
     this.world = new library.World({ x: 0, y: -GRAVITY, z: 0 });
     this.world.timestep = TICK;
     this.land();
+    const boxes = [...ground.lying ?? []];
     for (const object of objects) {
       const me = game.live.get(object.id), part = object.parts?.body;
       if (me && part) this.add(me, part);
       else if (object.parts?.item || soft(object) || walksAbout(object)) continue;
       else if (me) this.carry(me);
+      else if (ground.hollow?.(object)) boxes.push(...ground.hollow(object)!);
       else this.world.createCollider(this.shape(object).setTranslation(...poseOf(object).middle).setRotation(upright(object.rotation_y)));
     }
     const { RigidBodyDesc, ColliderDesc } = library;
-    for (const { foot: [x, y, z], size: [w, h, d], turn } of ground.lying ?? []) {
+    for (const { foot: [x, y, z], size: [w, h, d], turn } of boxes) {
       this.world.createCollider(ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y + h / 2, z).setRotation(upright(turn)));
     }
     this.player = this.world.createRigidBody(RigidBodyDesc.kinematicPositionBased().setTranslation(0, -1000, 0));
