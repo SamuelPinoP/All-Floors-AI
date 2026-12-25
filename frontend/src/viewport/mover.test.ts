@@ -29,3 +29,13 @@ it("shows each step from where the object is saved, and can put it back", () => 
   mover.reset();
   expect(at()).toEqual(before);
 });
+
+it("moves an object in a mesh whose faces share corners, and lights that have no normals", () => {
+  const geometry = new THREE.BufferGeometry(), square = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([...square, ...square.map((value, i) => i % 3 ? value : value + 10)], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const mesh = new THREE.Mesh(geometry), object = { id: "b", position: [10, 0, 0], size: [1, 1, 1], rotation_y: 0 } as unknown as SceneObject;
+  const mover = new Mover(new Map([[mesh, [{ id: "a", start: 0, count: 2 }, { id: "b", start: 2, count: 2 }]]]), new Map([["b", object]]));
+  mover.show([{ ...poseOf(object), position: [20, 0, 0] }]);
+  expect([...geometry.getAttribute("position").array].filter((_, i) => i % 3 === 0)).toEqual([0, 1, 1, 0, 20, 21, 21, 20]);
+});

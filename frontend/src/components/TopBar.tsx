@@ -63,8 +63,8 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
           </Button>
         )}
         {project && <Menu label="Export" disabled={!project.preview} items={[
-          { label: "3D model", note: "GLB, for Blender, Unreal and others", href: `${files}/play/export/glb` },
-          { label: "Godot project", note: "Ready to open and play in Godot 4", href: `${files}/play/export/godot` },
+          { label: "3D model", note: "GLB, for Blender, Unreal and others. Buildings, trees and ground are simpler than here", href: `${files}/play/export/glb` },
+          { label: "Godot project", note: "Ready to open and play in Godot 4, with the same simpler shapes", href: `${files}/play/export/godot` },
           { label: "Terrain", note: "Heightmap, masks and mesh", href: `${files}/terrain/export` },
           { label: "Project file", note: "Everything the studio knows, as JSON", href: `${files}/export` },
         ]}>
