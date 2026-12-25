@@ -13,7 +13,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from app.engines.noise import clamp, noise_grid, smoothstep
+from app.engines.noise import clamp, noise_grid, smoothstep, value_noise
 from app.engines.terrain import Heightfield
 
 Point = tuple[float, float]
@@ -26,7 +26,9 @@ Held = tuple[float, float, float, float]
 WANDER_M = (6.0, 52.0)
 # Metres of slope for each metre between the two sides, and the longest slope on the master's.
 STRETCH = 2.7
-LONGEST_M = 150.0
+LONGEST_M = 250.0
+# The land rises towards a high floor, by this much at most.
+HIGHEST_FOOT_M = 40.0
 NEAREST_M = 26.0
 # Half the strip around the line where one land's ground turns into the other's.
 FADE_M = 11.0
@@ -238,7 +240,7 @@ def blend(
         if abs(side) < cell * 1.6:
             own = behind(at, there, x, z)
             # A great difference is mostly the floor's to make up, or a plain would get a wall of hills around it.
-            share = 0.5 - 0.16 * smoothstep(25.0, 110.0, abs(height - own))
+            share = 0.5 - 0.08 * smoothstep(25.0, 110.0, abs(height - own))
             share += (1.0 - share) * pull[at] if pull[at] > 0 else share * pull[at]
             meet = own + (height - own) * share
             line[at] = meet - height, meet - own
@@ -249,14 +251,16 @@ def blend(
         return
 
     ours, theirs = _spread(count, line)
-    longest = min(LONGEST_M, place.size_m * 0.24)
+    swell = _swell(floor, lift, [master.heights[there] for at, there, _, _ in points if at in line])
+    longest = min(150.0, place.size_m * 0.24)
+    inner = place.size_m * 0.18
     dams = [dam for dam in dams if any(True for _ in _around(seam, dam[0], dam[1], dam[2]))]
     for at, there, x, z in points:
         side = seam.side[at]
         if side <= -LONGEST_M:
             continue
         own = behind(at, there, x, z)
-        reach = clamp(abs(theirs[at]) * STRETCH * seam.reach[at], NEAREST_M, LONGEST_M)
+        reach = clamp(abs(theirs[at]) * STRETCH * seam.reach[at], NEAREST_M, 150.0)
         low = own + theirs[at] * (1.0 - smoothstep(0.0, reach, -side)) * (1.0 + min(0.0, pull[at]))
         if side <= -FADE_M:
             height = low
@@ -269,7 +273,39 @@ def blend(
             for cx, cz, reach, level in dams:
                 if math.hypot(x - cx, z - cz) < reach + 2 * cell:
                     height = max(height, level + 0.9)
+        if swell > 2.0 and side < inner:
+            height += _foothill(master, floor, place, x, z, side, own, height, swell, inner) * (1.0 - abs(pull[at]))
         master.heights[there] = round(height, 2)
+
+
+def _swell(floor: Heightfield, lift: float, around: list[float]) -> float:
+    """How high the land may rise round a floor: more the higher the floor stands over it, and not at all in a plain."""
+    if not around:
+        return 0.0
+    high = sorted(floor.heights[:: 7])
+    over = high[int(len(high) * 0.85)] + lift - sorted(around)[len(around) // 2]
+    return clamp((over - 45.0) * 0.32, 0.0, HIGHEST_FOOT_M)
+
+
+def _foothill(
+    master: Heightfield, floor: Heightfield, place: Place, x: float, z: float, side: float, own: float, height: float,
+    swell: float, inner: float,
+) -> float:
+    """What the ground needs here to be a foothill of the floor. It is highest at the line and leaves water alone."""
+    near = (1.0 + side / LONGEST_M) ** 2 if side < 0 else 1.0 - smoothstep(0.0, inner, side)
+    lumps = 0.62 + 0.42 * value_noise(x / 88, z / 88, 77) + 0.2 * value_noise(x / 37, z / 37, 78)
+    short = own + swell * near * max(0.0, lumps) - height
+    if short < -12.0:
+        return 0.0
+    dry = smoothstep(8.0, 95.0, master.nearest_river(x, z)[0])
+    if side > -40.0:
+        dry *= smoothstep(4.0, 60.0, floor.nearest_river(*place.into(x, z))[0])
+    for source, (px, pz) in ((master, (x, z)), (floor, place.into(x, z))):
+        for body in source.water_bodies:
+            shore = math.hypot(px - body["center"][0], pz - body["center"][1]) - body["radius_m"]
+            dry *= smoothstep(10.0, 100.0, shore)
+    # Grows out of the slopes that are there already, without a crease.
+    return dry * (short + math.sqrt(short * short + 36.0)) / 2
 
 
 def _spread(count: int, known: dict[int, tuple[float, float]]) -> tuple[list[float], list[float]]:

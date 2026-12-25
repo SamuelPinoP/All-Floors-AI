@@ -15,6 +15,7 @@ import base64
 import copy
 import heapq
 import math
+import random
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -36,6 +37,8 @@ SPRING_M = 130.0
 CUT_M = 16.0
 # Snow thins out over about this much ground from the line.
 SNOW_FADE_M = 62.0
+# How far from the line woods grow on a floor's foothills.
+WOODS_M = 190.0
 # How far from its bank the land beside a river is kept from lying far below the water.
 SHOULDER_M = 60.0
 
@@ -906,6 +909,7 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
     def ours(x: float, z: float) -> bool:
         return seam.at(x, z) > 0
 
+    moving = [obj for obj in result["objects"] if ours(obj["position"][0], obj["position"][2])]
     result["objects"] = [obj for obj in result["objects"] if not ours(obj["position"][0], obj["position"][2])]
     result["paths"] = [path for path in result.get("paths") or [] if not any(ours(p[0], p[2]) for p in path["points"])]
     ids = {obj["id"] for obj in content["objects"]}
@@ -930,6 +934,36 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
     _join_roads(result, land, before, content, floor, seam, lift, homes)
     _grounds(land, own, seam)
     _clear_the_way(result, land, seam)
+    _woods(result, land, before, seam, [obj for obj in moving if obj["kind"] == "tree"], homes, stood)
+
+
+def _woods(
+    result: dict[str, Any], land: Heightfield, before: list[float], seam: Seam, trees: list[dict[str, Any]],
+    homes: list[Held], stood: dict[str, float],
+) -> None:
+    """The master's trees that made room for a floor grow on its foothills, where the land rises towards it."""
+    n, size, half = land.resolution, land.size_m, seam.place.size_m / 2 + WOODS_M
+    lanes, rng = layout.Lanes(result.get("roads") or []), random.Random(f"{seam.place}:woods")
+    taken: list[Point] = []
+    for tree in trees:
+        for _ in range(24):
+            x, z = seam.place.x + rng.uniform(-half, half), seam.place.z + rng.uniform(-half, half)
+            if not -WOODS_M < seam.at(x, z) < -3 or max(abs(x), abs(z)) > size / 2 - 6:
+                continue
+            up = land.height_at(x, z)
+            # In groves, and only where the land went up.
+            if up - rivers.height_at(before, n, size, x, z) < 2.5 or value_noise(x / 58, z / 58, 91) < 0.05:
+                continue
+            steep = max(abs(land.height_at(x + 4, z) - up), abs(land.height_at(x, z + 4) - up)) / 4
+            if steep > 0.7 or not land.is_land(x, z, 1.0) or lanes.gap(x, z) < 3:
+                continue
+            if any(math.dist((x, z), spot) < 5.5 for spot in taken) or any(
+                    math.hypot(x - hx, z - hz) < radius + 4 for hx, hz, radius, _ in homes):
+                continue
+            taken.append((x, z))
+            stood[tree["id"]] = up
+            result["objects"].append(tree | {"position": [round(x, 3), round(up, 3), round(z, 3)]})
+            break
 
 
 def _join_rivers(
