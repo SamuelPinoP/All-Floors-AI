@@ -1,0 +1,73 @@
+# World files
+
+A world file holds a whole world: its land, water, sky, surfaces, objects and people. **Export > World file** saves one and **Open a world file** on the home screen opens it. The format is open, so other programs can read and write it. [`backend/app/world_file.py`](../backend/app/world_file.py) is the reference reader and writer.
+
+A `.allfloors` file is an ordinary ZIP:
+
+| File | What it holds |
+|---|---|
+| `world.json` | The world, in UTF-8 JSON. The only file that must be there, with the ones it names |
+| `land/heights.f32` | Heights in metres: `resolution` × `resolution` 32-bit floats, little-endian, row by row |
+| `land/<cover>.u8` | How much `grass`, `rock`, `sand`, `snow` or `water` covers each of the same points, 0 to 255 |
+| `surfaces/<id>.png` | Pictures of surfaces |
+| `shapes/<id>.obj` | Imported shapes, as Wavefront OBJ with triangles only. They fill a box one metre wide and are scaled to the object's `size` |
+| `picture.jpg` | A picture of the world, optional |
+| `studio.json` | What only All Floors AI needs to go on editing: the plan, the undo steps and the chat. Other programs can ignore it or leave it out |
+
+## Space
+
+Lengths are metres and turns are radians. `y` points up. The land is a square with its middle at `x = 0`, `z = 0`. The first height is at the lowest `x` and `z`; the next one lies further along `x`. An object's `position` is the middle of its bottom side, `size` is its width, height and depth, and `turn` rotates it round the `y` axis, from `z` towards `x`.
+
+## world.json, version 1
+
+```json
+{
+  "format": "all-floors-world",
+  "version": 1,
+  "name": "First Light Valley",
+  "theme": "natural",
+  "land": {
+    "size_m": 800, "resolution": 193, "water_level_m": 12.5,
+    "heights": { "file": "land/heights.f32", "decimals": 2 },
+    "cover": { "grass": "land/grass.u8" },
+    "surface": null
+  },
+  "water": { "surface": {}, "rivers": [], "features": [], "hidden": [] },
+  "light": { "day": {}, "sky": {}, "wind": {} },
+  "roads": [{ "id": "road_1", "width_m": 6, "points": [[0, 12, 0], [40, 12.4, 8]] }],
+  "paths": [],
+  "objects": [{
+    "id": "bld_001", "name": "Cabin", "kind": "building",
+    "position": [24.1, 13.2, -8], "size": [8, 5.5, 10], "turn": 0.6,
+    "parts": {
+      "shape": { "archetype": "parametric_building", "params": { "floors": 2 }, "materials": { "body": "#8a6a4a" } },
+      "surface": { "surface": "s1f0c" },
+      "look": { "color": "#8a6a4a", "accent": "#5a4634", "emissive": 0.2 }
+    }
+  }],
+  "surfaces": { "s1f0c": { "base_color": "#ffffff", "roughness": 0.8, "pictures": { "base_color": "surfaces/9ab1.png" } } },
+  "shapes": {},
+  "sounds": []
+}
+```
+
+- **Needed:** `format`, `version`, `name` and `land` with its size, resolution and heights. Everything else has a sensible default.
+- **`decimals`** says how far to round the heights, so that they come back exactly as they were saved.
+- **An object is a set of parts.** `shape` says what it is: a recipe the studio builds, or `mesh` for an imported shape. `surface` is what it's made of, `look` its colours and glow, `plant` its species and growth. Anything an object gains later is a part with a name of its own, such as `person`.
+- **Unknown fields and parts are kept**, not dropped, when a file is opened and saved again.
+- **`light.day`** is the light of the whole scene; **`light.sky`** is a sky somebody set up by hand, with its hour, clouds, rain and changes over time.
+
+## Versions
+
+- A reader refuses a file whose `version` is higher than it knows, and says to update.
+- An older version is brought up to date step by step while it's opened (`UPGRADES` in `world_file.py`). The file itself isn't changed. `backend/tests/test_world_file.py` saves and opens every sample world since the first milestone.
+- The project files of 0.5 and before (`.p2w.json`) open too.
+- A change that an older reader would get wrong raises the version. A new optional field or part doesn't.
+
+## Limits
+
+A file is read in memory and never unpacked to the disk. Up to 200 MB zipped and 600 MB unpacked, 1,500 objects, and land up to 1,025 points a side. Whatever is outside the limits, or not a number, is refused with a message that says where it is.
+
+## Copies of your worlds
+
+When a new version of the studio changes how worlds are saved, its first start copies all of them to `backups` in the data folder before it touches them.

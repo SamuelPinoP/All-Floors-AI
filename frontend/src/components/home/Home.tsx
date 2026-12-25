@@ -3,6 +3,7 @@ import { pictureUrl } from "../../api";
 import type { PromptPreset } from "../../lib/presets";
 import type { ProjectSummary } from "../../types";
 import { number, timeAgo } from "../../lib/format";
+import { FileButton } from "../../ui/Field";
 import { Menu } from "../../ui/Menu";
 import { More } from "../Icons";
 import { RenameDialog } from "./RenameDialog";
@@ -10,17 +11,26 @@ import { WorldCard } from "./WorldCard";
 import "./Home.css";
 
 /** Where the studio opens: a place to type, ideas to start from, and the saved worlds. */
-export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete }: {
+export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile }: {
   mainRef: Ref<HTMLElement>; projects: ProjectSummary[]; presets: PromptPreset[]; busy: boolean;
   /** The prompt bar, or the progress while a world is built. */
   prompt: ReactNode;
   onStart: (text: string) => void; onOpen: (id: string) => void; onRename: (id: string, name: string) => void;
   onDuplicate: (id: string) => void; onDelete: (id: string) => void;
+  /** A world file that was chosen or dropped here. */
+  onOpenFile: (file: File) => void;
 }) {
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
   const worlds = projects.filter((item) => item.has_preview);
   return (
-    <main className="home" ref={mainRef} tabIndex={-1}>
+    <main className="home" ref={mainRef} tabIndex={-1}
+      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
+      onDrop={(event) => {
+        const file = event.dataTransfer.files[0];
+        if (!file) return;
+        event.preventDefault();
+        onOpenFile(file);
+      }}>
       <div className="home__page">
         <div className="home__top">
           <h1 className="home__title">What do you want to build?</h1>
@@ -38,26 +48,27 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
             ))}
           </div>
         </section>
-        {worlds.length > 0 && (
-          <section aria-labelledby="home-worlds">
-            <div className="home__head">
-              <h2 className="home__heading" id="home-worlds">Your worlds</h2>
-              <span className="home__note">{number(worlds.length)}, saved on this PC</span>
+        <section aria-labelledby="home-worlds">
+          <div className="home__head">
+            <h2 className="home__heading" id="home-worlds">Your worlds</h2>
+            <div className="home__side">
+              <span className="home__note">{worlds.length ? `${number(worlds.length)}, saved on this PC` : "None yet"}</span>
+              <FileButton label="Open a world file" accept=".allfloors,.json" onFile={onOpenFile} />
             </div>
-            <div className="home__grid">
-              {worlds.map((item) => (
-                <WorldCard key={item.id} name={item.name} meta={`${timeAgo(item.updated_at)} · ${number(item.object_count)} objects`}
-                  picture={pictureUrl(item)} busy={busy} onOpen={() => onOpen(item.id)} menu={
-                    <Menu label={`${item.name} options`} up disabled={busy} items={[
-                      { label: "Rename", onSelect: () => setRenaming(item) },
-                      { label: "Duplicate", onSelect: () => onDuplicate(item.id) },
-                      { label: "Delete", onSelect: () => onDelete(item.id) },
-                    ]}><More size={16} /></Menu>
-                  } />
-              ))}
-            </div>
-          </section>
-        )}
+          </div>
+          <div className="home__grid">
+            {worlds.map((item) => (
+              <WorldCard key={item.id} name={item.name} meta={`${timeAgo(item.updated_at)} · ${number(item.object_count)} objects`}
+                picture={pictureUrl(item)} busy={busy} onOpen={() => onOpen(item.id)} menu={
+                  <Menu label={`${item.name} options`} up disabled={busy} items={[
+                    { label: "Rename", onSelect: () => setRenaming(item) },
+                    { label: "Duplicate", onSelect: () => onDuplicate(item.id) },
+                    { label: "Delete", onSelect: () => onDelete(item.id) },
+                  ]}><More size={16} /></Menu>
+                } />
+            ))}
+          </div>
+        </section>
       </div>
       {renaming && <RenameDialog name={renaming.name} onClose={() => setRenaming(null)}
         onRename={(name) => onRename(renaming.id, name)} />}

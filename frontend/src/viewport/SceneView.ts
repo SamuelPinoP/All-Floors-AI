@@ -224,7 +224,7 @@ export class SceneView {
   private playKeys = new Set<string>();
   /** What a gamepad or a touch screen asks for, beside the keys. */
   private steer = { forward: 0, right: 0, run: false };
-  private look = { speed: 1, inverted: false };
+  private mouse = { speed: 1, inverted: false };
   private walk: Walker = standing(0, 0);
   private follow = new FollowCamera();
   private jumpAsked = false;
@@ -1203,14 +1203,14 @@ export class SceneView {
   /** Turn the view by a distance on screen, in pixels. */
   lookBy(across: number, down: number) {
     if (!this.walker || this.paused) return;
-    const { speed, inverted } = this.look;
+    const { speed, inverted } = this.mouse;
     this.walkYaw -= across * 0.005 * speed;
     this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004 * speed * (inverted ? -1 : 1), this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
   }
 
   /** How fast the view turns, next to 1, and whether up and down are swapped. */
   setLook(speed: number, inverted: boolean) {
-    this.look = { speed, inverted };
+    this.mouse = { speed, inverted };
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {

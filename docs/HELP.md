@@ -54,6 +54,10 @@ It works like Unreal, Unity and other game engines.
 
 The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
 
+## Keep and share a world
+
+**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
+
 ## Make a game
 
 **Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
