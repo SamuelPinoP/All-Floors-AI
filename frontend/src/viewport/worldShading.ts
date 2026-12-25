@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BOUNCE_GLSL } from "./bounce/shaders";
+import { installWorldLook } from "./worldLook";
 
 /** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
 export const HAZE_SUN = 0.07;
@@ -202,17 +203,28 @@ ${COAT}
   }
   #pragma unroll_loop_end
   #endif
+  #ifdef LEAF_THROUGH
+    // A leaf can say which way it faces and how near the outside of its crown it is.
+    #ifndef LEAF_SIDE
+      #define LEAF_SIDE geometryNormal
+      #define LEAF_OPEN 0.0
+    #endif
+    // Some light finds its way through the other leaves of a crown, which a shadow map knows nothing of.
+    sunShade = max( sunShade, 0.01 );
+    float leafShade = max( sunShade, 0.26 * LEAF_OPEN ) / sunShade;
+  #endif
 ${CLOUD_SHADE}
   getDirectionalLightInfo( directionalLights[ 0 ], directLight );
   directLight.color *= sunShade;
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   #ifdef LEAF_THROUGH
-    // Sun behind a leaf shines through it.
-    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * RECIPROCAL_PI * float( LEAF_THROUGH )
-      * pow( saturate( dot( -geometryViewDir, directLight.direction ) * 0.5 + 0.5 ), 3.0 );
+    // Sun on a leaf's other side shines through it, yellower than what a leaf throws back, and most when looking into the sun.
+    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * vec3( 1.30, 1.16, 0.52 ) * RECIPROCAL_PI * float( LEAF_THROUGH )
+      * ( 0.75 * saturate( - dot( LEAF_SIDE, directLight.direction ) ) + leafShade * 0.95 * pow( saturate( dot( -geometryViewDir, directLight.direction ) * 0.5 + 0.5 ), 3.0 ) );
   #endif
 #endif
 ${LAMPS}
 
 ${lights.slice(end)}`;
+  installWorldLook(chunks);
 }

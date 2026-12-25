@@ -24,6 +24,13 @@ function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode
   );
 }
 
+export const Picture = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <circle cx="8.5" cy="9.5" r="1.5" />
+    <path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" />
+  </Svg>
+);
 export const Sparkles = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8L12 3z" />
@@ -233,17 +240,6 @@ export const Tree = (p: IconProps) => (
     <path d="M12 21v-8M12 16l3-2.5M7.5 14.5a4 4 0 0 1-1.6-7.4 5.6 5.6 0 0 1 11.3-.9 4.3 4.3 0 0 1-.9 8.3z" />
   </Svg>
 );
-
-/** A box with the face that is looked at filled in. */
-const BoxView = ({ face, ...p }: IconProps & { face: string }) => (
-  <Svg {...p}>
-    <path d={face} fill="currentColor" stroke="none" opacity="0.5" />
-    <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />
-  </Svg>
-);
-export const AboveView = (p: IconProps) => <BoxView {...p} face="M12 3l8 4.5-8 4.5-8-4.5z" />;
-export const FrontView = (p: IconProps) => <BoxView {...p} face="M4 7.5l8 4.5v9l-8-4.5z" />;
-export const SideView = (p: IconProps) => <BoxView {...p} face="M20 7.5L12 12v9l8-4.5z" />;
 
 export const Wireframe = (p: IconProps) => (
   <Svg {...p}>

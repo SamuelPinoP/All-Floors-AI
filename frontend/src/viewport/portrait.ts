@@ -49,16 +49,80 @@ function standingShadow(box: THREE.Box3): THREE.Mesh {
   return mesh;
 }
 
+/** Even daylight around one thing, for pictures of it with nothing behind it. */
+export class Booth {
+  readonly corners: THREE.Vector3[];
+  readonly box: THREE.Box3;
+  /** Holds the thing and its shadow. Turning it leaves the light where it is. */
+  readonly table = new THREE.Group();
+  private scene = new THREE.Scene();
+  private shadow: THREE.Mesh;
+  private light = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  private shown = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private page: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+
+  constructor(private renderer: THREE.WebGLRenderer, thing: THREE.Object3D) {
+    this.corners = outline(thing);
+    this.box = new THREE.Box3().setFromPoints(this.corners);
+    this.shadow = standingShadow(this.box);
+    const sun = new THREE.DirectionalLight("#fff0d8", 5), rim = new THREE.DirectionalLight("#bcd4ff", 1.6);
+    sun.position.set(-0.75, 1, 0.7);
+    rim.position.set(0.9, 0.4, -0.6);
+    this.table.add(thing, this.shadow);
+    this.scene.add(this.table, sun, rim, new THREE.HemisphereLight("#dfeaf8", "#6f685c", 0.75));
+    this.scene.environment = room(renderer);
+    this.scene.environmentIntensity = 0.75;
+    // Render targets hold plain light. This turns it into what a screen shows.
+    this.page = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, uniforms: { light: { value: this.light.texture } },
+      vertexShader: "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `
+        varying vec2 at;
+        uniform sampler2D light;
+        void main() {
+          vec4 seen = texture2D(light, at);
+          vec3 tone = seen.rgb / max(seen.a, 0.001) * 0.72;
+          tone = tone * (1.0 + tone / 6.0) / (1.0 + tone * 0.55);
+          gl_FragColor = vec4(pow(clamp(tone, 0.0, 1.0), vec3(1.0 / 2.2)), seen.a);
+        }`,
+    }));
+    this.page.frustumCulled = false;
+  }
+
+  take(camera: THREE.Camera, wide: number, tall: number): HTMLCanvasElement {
+    const { renderer, light, shown } = this;
+    light.setSize(wide, tall);
+    shown.setSize(wide, tall);
+    const before = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), colour: renderer.getClearColor(new THREE.Color()), shadows: renderer.shadowMap.needsUpdate, clip: renderer.clippingPlanes };
+    renderer.clippingPlanes = [ABOVE];
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(light);
+    renderer.clear();
+    renderer.render(this.scene, camera);
+    renderer.clippingPlanes = before.clip;
+    renderer.setRenderTarget(shown);
+    renderer.clear();
+    renderer.render(this.page, camera);
+    const canvas = canvasOf(renderer, shown);
+    renderer.setRenderTarget(before.target);
+    renderer.setClearColor(before.colour, before.alpha);
+    renderer.shadowMap.needsUpdate = before.shadows;
+    return canvas;
+  }
+
+  /** The thing itself stays whole: it may be used elsewhere. */
+  dispose() {
+    this.table.clear();
+    this.shadow.geometry.dispose();
+    (this.shadow.material as THREE.Material).dispose();
+    this.page.geometry.dispose();
+    for (const used of [this.light, this.shown, this.page.material]) used.dispose();
+  }
+}
+
 /** A small picture of one thing in even daylight, with nothing behind it. */
 export function portrait(renderer: THREE.WebGLRenderer, thing: THREE.Object3D): HTMLCanvasElement {
-  const scene = new THREE.Scene(), corners = outline(thing), box = new THREE.Box3().setFromPoints(corners), middle = box.getCenter(new THREE.Vector3());
-  const sun = new THREE.DirectionalLight("#fff1dc", 3.6), rim = new THREE.DirectionalLight("#bcd4ff", 1.1);
-  sun.position.set(-0.35, 1, 0.9);
-  rim.position.set(0.9, 0.4, -0.6);
-  const shadow = standingShadow(box);
-  scene.add(thing, shadow, sun, rim, new THREE.HemisphereLight("#dfeaf8", "#8a8272", 1.6));
-  scene.environment = room(renderer);
-  scene.environmentIntensity = 0.7;
+  const booth = new Booth(renderer, thing), { corners } = booth, middle = booth.box.getCenter(new THREE.Vector3());
 
   // As close as every corner allows, looking a little down on it.
   const camera = new THREE.PerspectiveCamera(24, WIDE / TALL, 0.1, 5000), way = FROM.clone();
@@ -80,45 +144,7 @@ export function portrait(renderer: THREE.WebGLRenderer, thing: THREE.Object3D): 
   }
   camera.position.copy(middle).addScaledVector(way, far);
 
-  const light = new THREE.WebGLRenderTarget(WIDE, TALL, { type: THREE.HalfFloatType, samples: 4 });
-  const shown = new THREE.WebGLRenderTarget(WIDE, TALL, { depthBuffer: false });
-  // Render targets hold plain light. This turns it into what a screen shows.
-  const develop = new THREE.ShaderMaterial({
-    depthTest: false, depthWrite: false, uniforms: { light: { value: light.texture } },
-    vertexShader: "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-    fragmentShader: `
-      varying vec2 at;
-      uniform sampler2D light;
-      void main() {
-        vec4 seen = texture2D(light, at);
-        vec3 tone = seen.rgb / max(seen.a, 0.001) * 0.72;
-        tone = tone * (1.0 + tone / 6.0) / (1.0 + tone * 0.55);
-        gl_FragColor = vec4(pow(clamp(tone, 0.0, 1.0), vec3(1.0 / 2.2)), seen.a);
-      }`,
-  });
-  const page = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), develop), darkroom = new THREE.Scene();
-  page.frustumCulled = false;
-  darkroom.add(page);
-
-  const before = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), colour: renderer.getClearColor(new THREE.Color()), shadows: renderer.shadowMap.needsUpdate, clip: renderer.clippingPlanes };
-  renderer.clippingPlanes = [ABOVE];
-  renderer.setClearColor(0x000000, 0);
-  renderer.setRenderTarget(light);
-  renderer.clear();
-  renderer.render(scene, camera);
-  renderer.clippingPlanes = before.clip;
-  renderer.setRenderTarget(shown);
-  renderer.clear();
-  renderer.render(darkroom, camera);
-  const canvas = canvasOf(renderer, shown);
-  renderer.setRenderTarget(before.target);
-  renderer.setClearColor(before.colour, before.alpha);
-  renderer.shadowMap.needsUpdate = before.shadows;
-
-  scene.remove(thing);
-  shadow.geometry.dispose();
-  (shadow.material as THREE.Material).dispose();
-  page.geometry.dispose();
-  for (const used of [light, shown, develop]) used.dispose();
+  const canvas = booth.take(camera, WIDE, TALL);
+  booth.dispose();
   return canvas;
 }

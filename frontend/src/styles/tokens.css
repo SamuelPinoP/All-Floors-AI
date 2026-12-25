@@ -35,6 +35,10 @@
   --warn-soft: rgba(242, 163, 104, 0.13);
   --bad: #f49186;
   --bad-soft: rgba(244, 145, 134, 0.13);
+  /* X, Y and Z, the same as the handles in the 3D view (viewport/handles.ts). */
+  --axis-x: #e26d5c;
+  --axis-y: #86b85a;
+  --axis-z: #5b9be0;
 
   /* Type. rem, so the browser's text size setting scales all of it. */
   --font: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
@@ -69,8 +73,8 @@
   --radius-l: 14px;
   --radius-round: 999px;
 
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 10px 32px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.38);
+  --shadow-2: 0 10px 32px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.38);
   /* Under words that stand on a picture. */
   --shadow-text: 0 1px 2px rgba(0, 0, 0, 0.55), 0 2px 24px rgba(0, 0, 0, 0.65);
   --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px var(--accent);
