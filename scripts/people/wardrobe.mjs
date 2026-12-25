@@ -108,7 +108,7 @@ export const MORE = [
   ...file([{ id: "fedora", from: "fedora01", slot: () => "hat" }], "felt"),
 ];
 
-const sides = (name) => ["l", "r"].map((side) => name.replace("*", side));
+const sides = (name) => ["l", "r"].map((side) => name.replaceAll("*", side));
 /**
  * What somebody can be shaped by, one thing at a time: the moves of the body that make it less, and those that make it more.
  * The studio's names and limits for them are in `viewport/people/figure.ts`.

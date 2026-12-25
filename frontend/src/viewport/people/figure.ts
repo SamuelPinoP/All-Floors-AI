@@ -23,7 +23,14 @@ export interface Figure {
   /** The colour of the beard, when it isn't that of the hair. */
   beardColor?: string | null;
   marks?: Marks | null;
+  /** From 0, like a real person, to 1, like a drawing. */
+  drawn?: number | null;
 }
+/** What a drawing does to a face and a body: large eyes, a small nose and mouth, a narrow chin, long legs. */
+export const DRAWN: Partial<Record<Feature, number>> = {
+  eyeSize: 1.7, eyeOpen: 0.7, eyeBags: -0.8, eyeApart: 0.15, browRidge: -1, browHeight: 0.25, noseLength: -0.35, noseWidth: -0.8, noseDepth: -0.4, noseHump: -0.5, nostrils: -0.9, bridge: -0.4,
+  mouthWidth: -0.6, laughLines: -1, jaw: -0.7, chinWidth: -0.9, cheekbones: -0.2, cheeks: 0.1, faceLength: -0.25, forehead: 0.2, neckWidth: -0.7, neckLength: 0.2, legLength: 0.7, hands: -0.3, earSize: -0.3, shoulders: -0.15,
+};
 export type Roots = "african" | "asian" | "european";
 export type Glasses = "none" | "round" | "square" | "sun";
 /** What is on the skin, from 0 to 1, and colours for make-up. */

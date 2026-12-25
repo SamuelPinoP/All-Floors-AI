@@ -11,11 +11,11 @@ const PORES = "vMapUv * (vMapUv.x < 0.531 ? vec2(24.0, 24.0) : vec2(62.0, 62.0))
  * Skin lets light in: it goes on a little way past the edge of a shadow, reddest there, and glows where light grazes it.
  * Close up it has pores, places that shine less, and it's nowhere quite one colour.
  */
-function softenSkin(material: THREE.MeshStandardMaterial, relief: THREE.Texture) {
+function softenSkin(material: THREE.MeshStandardMaterial, relief: THREE.Texture, sharp = 1) {
   // The relief isn't the material's own bump map, since that would be written into people who are exported.
   const bumps = THREE.ShaderChunk.bumpmap_pars_fragment.replace("#ifdef USE_BUMPMAP", "").replace(/#endif\s*$/, "").replaceAll("vBumpMapUv", `(${PORES})`);
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { bumpMap: { value: relief }, bumpScale: { value: 0.8 } });
+    Object.assign(shader.uniforms, { bumpMap: { value: relief }, bumpScale: { value: 0.8 * sharp } });
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <bumpmap_pars_fragment>", bumps)
       .replace("#include <normal_fragment_maps>", "normal = perturbNormalArb(-vViewPosition, normal, dHdxy_fwd(), faceDirection);")
@@ -121,8 +121,7 @@ export class Pictures {
 
   private paintNew(paint: Paint, picture: string, tint: [number, number, number]) {
     const plain = this.material({ picture, normal: false, cut: false, twoSided: false }), material = plain.clone(), own = { material, used: 1 };
-    material.onBeforeCompile = plain.onBeforeCompile;
-    material.customProgramCacheKey = plain.customProgramCacheKey;
+    softenSkin(material, this.shared("pores", false), 1 - (paint.flat ?? 0));
     this.painting.set(paint.key, own);
     const under = plain.map!, older = paint.older && this.shared(`skin-${paint.older.picture}`, true);
     // Until the pictures are read, the skin shows as it is.

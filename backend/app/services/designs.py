@@ -55,16 +55,22 @@ class Plan:
     shape: dict[str, float]
 
 
+# fmt: off
 _PLANS = (
     Plan("Lean", "Tall and lean", 1.045, {"weight": -0.5, "muscle": 0.25},
-         {"legLength": 0.45, "shoulders": -0.1, "neckLength": 0.35, "faceLength": 0.25, "cheeks": -0.3, "faceWidth": -0.3, "jaw": 0.1}),
+         {"legLength": 0.45, "shoulders": -0.1, "neckLength": 0.35, "faceLength": 0.25,
+          "cheeks": -0.3, "faceWidth": -0.3, "jaw": 0.1}),
     Plan("Broad", "Broad and strong", 1.02, {"weight": 0.1, "muscle": 0.7},
-         {"shoulders": 0.6, "taper": 0.5, "arms": 0.4, "neckWidth": 0.35, "jaw": 0.55, "chinWidth": 0.35, "browRidge": 0.25}),
+         {"shoulders": 0.6, "taper": 0.5, "arms": 0.4, "neckWidth": 0.35, "jaw": 0.55,
+          "chinWidth": 0.35, "browRidge": 0.25}),
     Plan("Small", "Small and light", 0.93, {"weight": -0.3, "muscle": 0.12},
-         {"shoulders": -0.45, "arms": -0.3, "faceLength": -0.35, "chinHeight": -0.35, "eyeSize": 0.3, "noseLength": -0.35, "chinWidth": -0.35}),
+         {"shoulders": -0.45, "arms": -0.3, "faceLength": -0.35, "chinHeight": -0.35,
+          "eyeSize": 0.3, "noseLength": -0.35, "chinWidth": -0.35}),
     Plan("Sturdy", "Sturdy and round", 0.98, {"weight": 0.38, "muscle": 0.35},
-         {"belly": 0.35, "hips": 0.25, "fullness": 0.4, "cheeks": 0.4, "faceWidth": 0.35, "noseWidth": 0.3, "legLength": -0.2}),
-)  # fmt: skip
+         {"belly": 0.35, "hips": 0.25, "fullness": 0.4, "cheeks": 0.4,
+          "faceWidth": 0.35, "noseWidth": 0.3, "legLength": -0.2}),
+)
+# fmt: on
 
 # Clothes that suit the same life, so a design in other clothes is still who was asked for.
 _WARDROBES = (
@@ -77,7 +83,7 @@ _WARDROBES = (
 CLOTHES: dict[str, str] = {
     "raincoat": "raincoat", "long-coat": "long coat", "overalls": "dungarees", "jacket": "jacket",
     "long-tee": "jumper", "jumper": "work shirt", "plain-shirt": "shirt", "tee": "T-shirt", "robe": "robe",
-    "tunic": "tunic", "black-suit": "suit", "suit": "double-breasted suit", "bow-tie-suit": "suit with a bow tie",
+    "tunic": "tunic", "black-suit": "suit", "suit": "double-breasted suit", "bow-tie-suit": "tuxedo",
     "skirt-suit": "skirt suit", "tiered-dress": "long dress", "halter-dress": "evening dress",
     "lace-dress": "short dress", "ruffle-dress": "strapless dress", "skirt": "skirt", "shorts": "shorts",
 }  # fmt: skip
@@ -113,9 +119,8 @@ CHANGE = {
 
 
 def _style(drawn: float) -> str:
-    return (
-        "realistic" if drawn < 0.15 else "a little drawn" if drawn < 0.45 else "half drawn" if drawn < 0.75 else "drawn"
-    )
+    """What shows of it with the bodies there are now. Theirs are photos of people, so a drawing only goes so far."""
+    return "realistic" if drawn < 0.15 else "smoother skin" if drawn < 0.6 else "smooth skin, larger eyes"
 
 
 def _short(words: str) -> str:
@@ -130,7 +135,8 @@ def _with(person: people.Person, **figure: Any) -> people.Person:
 def _suits(person: people.Person, usual: str | None) -> list[str]:
     """Outfits for somebody, those most like their usual one first."""
     wrong = _FOR_WOMEN if person.body == "man" else _FOR_MEN
-    alike = [rack for rack in _WARDROBES if usual in rack] or [_WARDROBES[4] | {"long-coat", "blazer", "black-suit", "lace-dress"}]
+    plain = _WARDROBES[4] | {"long-coat", "blazer", "black-suit", "lace-dress"}
+    alike = [rack for rack in _WARDROBES if usual in rack] or [plain]
     return [name for name in CLOTHES if name not in wrong and any(name in rack for rack in alike)]
 
 

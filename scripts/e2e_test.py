@@ -1398,6 +1398,25 @@ def describe_somebody(studio: Studio) -> str:
     prompt = page.get_by_label("Change this world")
     prompt.fill("Make an old fisherman with a grey beard, round glasses and a scar on his cheek")
     prompt.press("Enter")
+    # Four designs come first, and nobody is in the world until one is picked.
+    designs = page.get_by_role("dialog", name="Pick a design")
+    designs.wait_for(timeout=GENERATION_TIMEOUT_MS)
+    ready = designs.locator("canvas[data-ready]")
+    expect(ready).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(500)
+    studio.shot("designs")
+    now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]["objects"]
+    assert all(item["kind"] != "person" for item in now), "somebody is in the world before a design was picked"
+    designs.get_by_role("tab", name="Face").click()
+    page.wait_for_timeout(1500)
+    studio.shot("designs-faces")
+    designs.get_by_role("button", name="In between").click()
+    expect(designs.get_by_role("button", name="2. In between")).to_have_attribute("aria-pressed", "true", timeout=60_000)
+    expect(ready).to_have_count(4, timeout=180_000)
+    designs.get_by_role("button", name="1. First designs").click()
+    expect(ready).to_have_count(4, timeout=180_000)
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
     expect(page.locator(".prompt__answer")).to_contain_text("grey beard", timeout=GENERATION_TIMEOUT_MS)
     made = somebody()
     figure = made["person"]["figure"]

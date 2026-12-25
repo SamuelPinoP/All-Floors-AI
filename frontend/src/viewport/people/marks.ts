@@ -16,6 +16,8 @@ export interface Paint {
   areas: { corners: Float32Array; colour: string; clear: number; soft: number; red?: boolean }[];
   /** A photo of older skin to lay over this one, and how much of it. */
   older?: { picture: string; clear: number };
+  /** How much of what a photo of skin shows is smoothed away, as in a drawing. */
+  flat?: number;
 }
 type Dot = [u: number, v: number, wide: number, colour: string, clear: number];
 type V3 = [number, number, number];
@@ -36,8 +38,9 @@ export function tinted({ arrays }: Parts<BodyMeta>, { colours: { skin, hair: roo
 }
 
 export function marksOf(body: Parts<BodyMeta>, recipe: Recipe): Paint | undefined {
-  const { figure: { marks }, face } = recipe;
-  if (!marks) return undefined;
+  const { figure: { marks: set, drawn }, face } = recipe;
+  if (!set && !drawn) return undefined;
+  const marks = set ?? {};
   const { positions, from, uv, near } = body.arrays, paint: Paint = { key: "", dots: [], lines: [], areas: [] };
   const at = (vertex: number): V3 => [positions[from[vertex] * 3], positions[from[vertex] * 3 + 1], positions[from[vertex] * 3 + 2]];
   const spot = (vertex: number): [number, number] => [uv[vertex * 2] * UNIT, 1 - uv[vertex * 2 + 1] * UNIT];
@@ -88,8 +91,9 @@ export function marksOf(body: Parts<BodyMeta>, recipe: Recipe): Paint | undefine
   if (lipstick) paint.areas.push({ corners: area(LIPS), colour: lipstick, clear: 0.85, soft: 0.004, red: true });
   if (shadow) paint.areas.push({ corners: area(LIDS), colour: shadow, clear: 0.5, soft: 0.009 });
   if (war) paint.areas.push({ corners: area((x, y, z) => (Math.abs(y - 7.24) < 0.13 && z > 0.7 ? 1 : 0)), colour: war, clear: 0.82, soft: 0.003 });
-  if (!paint.dots.length && !paint.lines.length && !paint.areas.length && !paint.older) return undefined;
-  paint.key = JSON.stringify([face, recipe.skin, marks satisfies Marks]);
+  if (drawn) paint.flat = drawn;
+  if (!paint.dots.length && !paint.lines.length && !paint.areas.length && !paint.older && !paint.flat) return undefined;
+  paint.key = JSON.stringify([face, recipe.skin, marks satisfies Marks, drawn ?? 0]);
   return paint;
 }
 
@@ -103,6 +107,13 @@ export function paintSkin(skin: Drawn, paint: Paint, tint: Tone, older?: Drawn):
   if (older && paint.older) {
     context.globalAlpha = paint.older.clear;
     context.drawImage(older, 0, 0, width, height);
+    context.globalAlpha = 1;
+  }
+  if (paint.flat) {
+    context.globalAlpha = paint.flat;
+    context.filter = `blur(${width * 0.009}px)`;
+    context.drawImage(canvas, 0, 0);
+    context.filter = "none";
     context.globalAlpha = 1;
   }
   const own = (colour: string) => `rgb(${toneOf(colour).map((value, k) => { const light = Math.min(1, value / Math.max(0.05, tint[k])); return Math.round(255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)); }).join(",")})`;

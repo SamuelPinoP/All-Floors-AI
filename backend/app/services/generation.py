@@ -835,10 +835,12 @@ class GenerationService:
 
             async def offered(done: people_chat.Directed, engine: EngineInfo) -> dict[str, Any]:
                 """Several designs to pick from, in place of one person. Nothing is in the world yet."""
-                rounds = [{"title": "First designs", "designs": await asyncio.to_thread(self._designs, project, done.recipe)}]
+                made = await asyncio.to_thread(self._designs, project, done.recipe)
+                rounds = [{"title": "First designs", "designs": made}]
                 reply = f"Here are {designs.COUNT} designs to pick from, for {done.about}"
                 result = self._chat_edit_result({"project": project, "changes": []}, engine, project, reply)
-                kept = {"kind": "person", "rounds": rounds, "question": designs.STYLE, "picked": [], "recipe": asdict(done.recipe)}
+                kept = {"kind": "person", "rounds": rounds, "question": designs.STYLE, "picked": []}
+                kept["recipe"] = asdict(done.recipe)
                 return await self._record_chat(project_id, message, result | {"designs": kept})
 
             async def directed(direction: people_chat.Direction | str, reason: str) -> dict[str, Any]:
@@ -901,12 +903,14 @@ class GenerationService:
                                     "The proposal was empty. Return a command for a clear supported edit, "
                                     "or leave it empty if the request needs clarification."
                                 )
-                            if len(proposal.commands) == 1 and isinstance(proposal.commands[0], (AddPerson, DirectPerson)):
+                            alone = proposal.commands[0] if len(proposal.commands) == 1 else None
+                            if isinstance(alone, (AddPerson, DirectPerson)):
                                 done = await asyncio.to_thread(
-                                    people_chat.carry_out, proposal.commands[0], project, selected_object_id, looking_at
+                                    people_chat.carry_out, alone, project, selected_object_id, looking_at
                                 )
                                 if done.recipe:
-                                    return await offered(done, self._chat_model_engine(model_status, model_results, notes))
+                                    engine = self._chat_model_engine(model_status, model_results, notes)
+                                    return await offered(done, engine)
                             batch, reply, placed = await asyncio.to_thread(
                                 people_chat.expand, proposal.commands, project, selected_object_id, looking_at
                             )
@@ -976,11 +980,17 @@ class GenerationService:
             return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine, project))
 
     @staticmethod
-    def _designs(project: dict[str, Any], recipe: designs.Recipe, like: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        clothes, rng = people.wardrobe(EnvironmentBlueprint.model_validate(project["blueprint"])), random.Random(uuid.uuid4().hex)
+    def _designs(
+        project: dict[str, Any], recipe: designs.Recipe, like: designs.Design | None = None
+    ) -> list[designs.Design]:
+        clothes = people.wardrobe(EnvironmentBlueprint.model_validate(project["blueprint"]))
+        rng = random.Random(uuid.uuid4().hex)
         return designs.alike(recipe, like, clothes, rng) if like else designs.fresh(recipe, clothes, rng)
 
-    def _set_of(self, project_id: str, turn_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], designs.Recipe]:
+    def _set_of(
+        self, project_id: str, turn_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], designs.Recipe]:
+        """A world, the message with the designs, the designs, and what they are made from."""
         project = self.store.get(project_id)
         if project is None:
             raise ProjectNotFound("Project not found.")
@@ -1000,7 +1010,9 @@ class GenerationService:
                     return design
         raise designs.NoDesign("That design isn't one of these.")
 
-    async def more_designs(self, project_id: str, turn_id: str, like: str | None = None, answer: str | None = None) -> dict[str, Any]:
+    async def more_designs(
+        self, project_id: str, turn_id: str, like: str | None = None, answer: str | None = None
+    ) -> dict[str, Any]:
         """Another round: close to one design, from the answer to the question, or just others."""
         async with self.lock:
             project, _, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
@@ -1031,7 +1043,8 @@ class GenerationService:
                 raise designs.NoDesign("This design can't be read.") from exc
             applied = await self._apply_edits_unlocked(project_id, batch, turn["message"])
             engine = EngineInfo.model_validate(turn["engine"])
-            result = self._chat_edit_result(applied, engine, project, recipe.reply or f"{design['name']} is in the world.")
+            reply = recipe.reply or f"{design['name']} is in the world."
+            result = self._chat_edit_result(applied, engine, project, reply)
             change = {key: result[key] for key in ("reply", "changes", "links", "edited_at")}
             change["designs"] = kept | {"picked": [*kept["picked"], design_id]}
             return {**result, "project": await asyncio.to_thread(self.store.change_chat, project_id, turn_id, change)}

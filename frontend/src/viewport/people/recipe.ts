@@ -1,6 +1,6 @@
 import type { Look } from "../character/look";
 import type { Wearing } from "./extras";
-import { ages as agesOf, features, moves, skinAge, type Cut, type Feature, type Figure, type OutfitName } from "./figure";
+import { ages as agesOf, DRAWN, features, moves, skinAge, type Cut, type Feature, type Figure, type OutfitName } from "./figure";
 import type { Kin, SkinFile } from "./library";
 
 /** Everything needed to make somebody: how the body is shaped, what is worn and in which colours. */
@@ -120,6 +120,8 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
   add(pickOne(face, "head", HEADS), 0.25 + roll() * 0.5);
   const shape = features(figure, roll);
   shapes.push(...moves(shape));
+  const drawn = figure.drawn ?? 0;
+  if (drawn) shapes.push(...moves(Object.fromEntries(Object.entries(DRAWN).map(([name, amount]) => [name, amount * drawn]))));
   // Weight shows in the face and round the middle first.
   const extra = Math.max(0, Math.abs(weight) - 0.5) * 2;
   if (extra) shapes.push(...moves(weight > 0 ? { belly: extra * 0.55, fullness: extra * 0.5, doubleChin: extra * 0.45, neckWidth: extra * 0.4 } : { fullness: extra * -0.5, cheeks: extra * -0.4 }));
@@ -128,7 +130,7 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
   const worn = skins.find((file) => file.age === years && file.kin === main && file.sex === sex) ?? skins[0], base = worn.tone.map((value) => channel(value / 255)) as Tone;
   const tint = skin.map((value, i) => Math.min(1.5, Math.max(0.45, (value * 0.8) / base[i]))) as Tone, hair = toneOf(look.hair), eyes = toneOf(look.eyes), choices = chosen(look, face);
   return {
-    wearing: look, shapes, shape, figure, face, height, head: age === "child" || (figure.years ?? 30) < 18 ? 1 + Math.max(0, 1.62 - height) * 0.38 : 1, skin: worn.id,
+    wearing: look, shapes, shape, figure, face, height, head: age === "child" || (figure.years ?? 30) < 18 ? 1 + Math.max(0, 1.62 - height) * 0.38 : 1 + drawn * 0.05, skin: worn.id,
     ...choices, brows: `${choices.brows}`, beard: look.beard === "none" ? null : look.beard, lashes: sex === "female" ? "2" : "1",
     eyes: EYES.reduce((a, b) => apart(toneOf(b[1]), eyes) < apart(toneOf(a[1]), eyes) ? b : a)[0],
     colours: { own: [1, 1, 1], skin: tint, hair, beard: (figure.beardColor ? toneOf(figure.beardColor) : hair).map((value) => Math.min(0.95, value * 1.7)) as Tone, jacket: toneOf(look.jacket), trim: toneOf(look.trim), shirt: toneOf(look.shirt), trousers: toneOf(look.trousers), boots: toneOf(look.boots), hat: toneOf(look.hatColor) },
