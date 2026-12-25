@@ -16,6 +16,11 @@ internal static class Launcher
         int port = 0;
         string result = null;
         string screenshot = null;
+        string pictures = null;
+        string uninstall = null;
+        string updates = null;
+        bool quiet = false;
+        string folder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         try
         {
             for (int i = 0; i < args.Length; i++)
@@ -24,10 +29,19 @@ internal static class Launcher
                 if (args[i] == "--port" && i + 1 < args.Length) port = Int32.Parse(args[++i]);
                 else if (args[i] == "--result" && i + 1 < args.Length) result = Path.GetFullPath(args[++i]);
                 else if (args[i] == "--screenshot" && i + 1 < args.Length) screenshot = Path.GetFullPath(args[++i]);
+                else if (args[i] == "--uninstall")
+                    uninstall = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) ? Path.GetFullPath(args[++i]) : folder;
+                else if (args[i] == "--quiet") quiet = true;
+                else if (args[i] == "--pictures" && i + 1 < args.Length) pictures = Path.GetFullPath(args[++i]);
+                else if (args[i] == "--check-update" && i + 1 < args.Length) updates = args[++i];
                 else throw new ArgumentException("Unknown launcher option.");
             }
             if (port != 0 && (port < 1024 || port > 65535)) throw new ArgumentException("Invalid port.");
-            string folder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (uninstall != null) return UninstallWindow.Start(uninstall, quiet, pictures);
+            if (pictures != null) { UpdateWindow.SavePictures(folder, pictures); return 0; }
+            if (updates != null) { File.WriteAllText(result, Updater.Check(updates, folder)); return 0; }
             string instance = "Local\\AllFloorsAIStudio";
             if (result != null) instance += "Check" + Guid.NewGuid().ToString("N");
             bool created;
@@ -39,8 +53,7 @@ internal static class Launcher
                     activate.Set();
                     return 0;
                 }
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
+                Updater.RemoveDownloads(folder);
                 if (result == null)
                 {
                     string marker = Path.Combine(folder, ".runtime", "webview2-notice-shown");

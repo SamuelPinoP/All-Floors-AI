@@ -1,96 +1,17 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 
 internal sealed class InstallStopped : Exception { }
-
-// Where the studio goes: its folder and the folders that get an icon.
-internal sealed class InstallTarget
-{
-    internal const string Name = "All Floors AI";
-    internal const string Launcher = Name + ".exe";
-    internal string Folder;
-    internal string Desktop;
-    internal string StartMenu;
-
-    internal static InstallTarget ForCurrentUser()
-    {
-        InstallTarget target = new InstallTarget();
-        target.Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name);
-        target.Desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        target.StartMenu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        return target;
-    }
-
-    // Setup replaces files, so it only works in a folder that is new, empty or its own.
-    // Anything else the person picks, like Documents, gets a folder inside it.
-    internal static string Resolve(string chosen)
-    {
-        if (String.IsNullOrWhiteSpace(chosen)) throw new ArgumentException("Choose a folder for the studio.");
-        string folder = Path.GetFullPath(chosen.Trim()).TrimEnd(Path.DirectorySeparatorChar);
-        bool drive = Path.GetDirectoryName(folder) == null;
-        if (!drive && (!Directory.Exists(folder) || IsStudio(folder) ||
-            Directory.GetFileSystemEntries(folder).Length == 0)) return folder;
-        string inside = Path.Combine(folder + Path.DirectorySeparatorChar, Name);
-        if (!Directory.Exists(inside) || IsStudio(inside) || Directory.GetFileSystemEntries(inside).Length == 0) return inside;
-        throw new IOException("That folder is used by something else. Choose another one.");
-    }
-
-    // True for a working copy, for one that stopped halfway and for the worlds an
-    // uninstall left behind. A source checkout has the same folders and isn't one.
-    internal static bool IsStudio(string folder)
-    {
-        if (Directory.Exists(Path.Combine(folder, ".git")) || File.Exists(Path.Combine(folder, "AGENTS.md"))) return false;
-        return File.Exists(Path.Combine(folder, Launcher)) ||
-            File.Exists(Path.Combine(folder, "python", "python.exe")) ||
-            Directory.Exists(Path.Combine(folder, "backend", "app")) ||
-            Directory.Exists(Path.Combine(folder, "backend", "data")) ||
-            Directory.Exists(Path.Combine(folder, ".runtime"));
-    }
-
-    internal bool HasStudio { get { return File.Exists(Path.Combine(Folder, "python", "python.exe")); } }
-
-    // An icon that already exists is pointed at this copy. A blocked folder doesn't undo
-    // the installation: the caller gets the reason and the other icon is still made.
-    internal Exception CreateShortcuts()
-    {
-        Exception problem = null;
-        foreach (string place in new string[] { StartMenu, Desktop })
-        {
-            try { Shortcut.Save(Path.Combine(place, Name + ".lnk"), Path.Combine(Folder, Launcher), Folder); }
-            catch (Exception error) { problem = error; }
-        }
-        return problem;
-    }
-
-    internal Process Launch()
-    {
-        ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Folder, Launcher));
-        start.UseShellExecute = true;
-        start.WorkingDirectory = Folder;
-        return Process.Start(start);
-    }
-}
 
 // Unpacks the new version next to the old one, then swaps them. Until the swap nothing
 // in the installed folder changes, and a swap that fails puts every file back.
 internal sealed class InstallEngine
 {
     private const string StagingPrefix = ".all-floors-install-";
-    // Everything setup has ever installed. Worlds (backend\data), the local model and
-    // settings (.runtime) are not here, so no installation touches them.
-    private static readonly string[] Owned = {
-        "python", "backend\\app", "frontend\\dist", "licenses", "LICENSE", "README.txt", "start.bat", "start.ps1",
-        "Create Start Menu Shortcut.ps1", "Install All Floors AI.bat", "Install All Floors AI.ps1", InstallTarget.Launcher,
-        "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"
-    };
     private readonly InstallTarget target;
     private volatile bool stopped;
     private bool keepStaging;
@@ -166,7 +87,7 @@ internal sealed class InstallEngine
 
     private void Swap(string package, string old)
     {
-        List<string> items = new List<string>(Owned);
+        List<string> items = new List<string>(InstallTarget.Owned);
         foreach (string item in PackagedItems(package))
             if (!items.Exists(delegate(string known) { return String.Equals(known, item, StringComparison.OrdinalIgnoreCase); }))
                 items.Add(item);
@@ -243,102 +164,5 @@ internal sealed class InstallEngine
             catch (UnauthorizedAccessException) { }
             Thread.Sleep(200);
         }
-    }
-}
-
-// The studio, its local service and its local model, when they run from one folder.
-internal static class RunningStudio
-{
-    private static List<Process> Find(string folder)
-    {
-        List<Process> found = new List<Process>();
-        string prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        foreach (string name in new string[] { InstallTarget.Name, "python", "llama-server" })
-            foreach (Process process in Process.GetProcessesByName(name))
-            {
-                bool ours = false;
-                try { ours = process.MainModule.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase); }
-                catch (Win32Exception) { }
-                catch (InvalidOperationException) { }
-                if (ours) found.Add(process);
-                else process.Dispose();
-            }
-        return found;
-    }
-
-    internal static bool IsOpen(string folder)
-    {
-        List<Process> running = Find(folder);
-        foreach (Process process in running) process.Dispose();
-        return running.Count > 0;
-    }
-
-    // Closing the window lets the studio stop its own service. What is left after
-    // 25 seconds is ended, or its files could not be replaced.
-    internal static void Close(string folder)
-    {
-        foreach (Process process in Find(folder)) using (process)
-        {
-            try { process.CloseMainWindow(); }
-            catch (InvalidOperationException) { }
-        }
-        for (int i = 0; i < 100 && IsOpen(folder); i++) Thread.Sleep(250);
-        foreach (Process process in Find(folder)) using (process)
-        {
-            try { process.Kill(); process.WaitForExit(5000); }
-            catch (Win32Exception) { }
-            catch (InvalidOperationException) { }
-        }
-    }
-}
-
-// Windows' own shortcut interface. The scripting one fails on user names outside the PC's code page.
-internal static class Shortcut
-{
-    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
-    private class ShellLink { }
-
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLink
-    {
-        void GetPath([MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int length, IntPtr data, uint flags);
-        void GetIDList(out IntPtr list);
-        void SetIDList(IntPtr list);
-        void GetDescription([MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int length);
-        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
-        void GetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] StringBuilder folder, int length);
-        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
-        void GetArguments([MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int length);
-        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
-        void GetHotkey(out short key);
-        void SetHotkey(short key);
-        void GetShowCmd(out int command);
-        void SetShowCmd(int command);
-        void GetIconLocation([MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int length, out int index);
-        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
-        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string file, uint reserved);
-        void Resolve(IntPtr window, uint flags);
-        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern void SHChangeNotify(int change, uint flags, string item, IntPtr other);
-
-    internal static void Save(string shortcut, string program, string folder)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(shortcut));
-        object shell = new ShellLink();
-        try
-        {
-            IShellLink link = (IShellLink)shell;
-            link.SetPath(program);
-            link.SetWorkingDirectory(folder);
-            link.SetIconLocation(program, 0);
-            link.SetDescription("Turn a sentence into a 3D world");
-            ((System.Runtime.InteropServices.ComTypes.IPersistFile)shell).Save(shortcut, true);
-        }
-        finally { Marshal.FinalReleaseComObject(shell); }
-        // Ask Explorer to draw the icon now: SHCNE_UPDATEITEM, SHCNF_PATHW.
-        SHChangeNotify(0x00002000, 0x0005, shortcut, IntPtr.Zero);
     }
 }
