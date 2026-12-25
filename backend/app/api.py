@@ -77,6 +77,9 @@ class GameRequest(BaseModel):
     # The files its people are made from. The studio knows which; without them, all go along.
     people: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}\.(bin|webp)$")]] | None = Field(
         default=None, max_length=300)
+    # The finished models it shows, in the same way.
+    models: list[Annotated[str, Field(pattern=r"^(rocks|props)/[a-z0-9_]{1,60}\.glb$")]] | None = Field(
+        default=None, max_length=300)
 
 
 class ImportAssetRequest(BaseModel):

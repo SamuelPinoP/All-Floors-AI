@@ -777,6 +777,11 @@ def a_game(studio: Studio) -> str:
         # A page from the disk can't fetch the files that people are made from, so they come in a script.
         page.wait_for_function("document.querySelector('script[src=\"people.js\"]') && window.ALL_FLOORS_PEOPLE"
                                " && !window.ALL_FLOORS_PEOPLE['body.bin']", timeout=60_000)
+        # The finished models come the same way, and each leaves the script once it is opened.
+        packed = (folder / "models.js").read_text(encoding="ascii").count(".glb")
+        if packed:
+            page.wait_for_function("(all) => window.ALL_FLOORS_MODELS && Object.keys(window.ALL_FLOORS_MODELS).length < all",
+                                   arg=packed, timeout=60_000)
         page.get_by_role("button", name="Play", exact=True).click()
         stage("playing")
         expect(page.get_by_text("Someone left a light on.")).to_be_visible(timeout=20_000)

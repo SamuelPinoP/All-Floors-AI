@@ -291,6 +291,8 @@ export interface Preview {
   };
   stage_ms: Record<string, number>;
   total_ms: number;
+  /** In Play, the world as it was drawn: rocks and street clutter stay where they lay when things move or go. Never saved. */
+  drawn?: Preview;
 }
 
 export interface PlanTask {

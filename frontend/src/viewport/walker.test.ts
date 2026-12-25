@@ -67,8 +67,8 @@ describe("walking", () => {
     expect(walker.x - from).toBeGreaterThan(0.7);
   });
 
-  const box = (id: string, x: number, height: number, size = 4, y = 0) => ({ id, label: id, kind: "prop", category: "",
-    position: [x, y, 0], size: [size, height, 8], rotation_y: 0, color: "", accent: "", emissive: 0 }) as SceneObject;
+  const box = (id: string, x: number, height: number, size = 4, y = 0) => ({ id, label: id, kind: "prop", category: "", asset: { archetype: "block", params: {}, materials: {} },
+    position: [x, y, 0], size: [size, height, 8], rotation_y: 0, color: "", accent: "", emissive: 0 }) as unknown as SceneObject;
   const feet = (walker: Walker) => walker.floor! + walker.jump.height;
 
   it("steps up onto something low and down again, without falling", () => {

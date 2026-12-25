@@ -12,7 +12,7 @@ export interface GameOptions {
   collect?: boolean;
   /** The files that its people are made from. */
   people: string[];
-  /** The sculpted models that stand in it, such as rocks. */
+  /** The finished models that it shows. */
   models: string[];
 }
 

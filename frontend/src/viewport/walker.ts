@@ -43,7 +43,7 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   const before = walker.floor ?? groundHeight(preview.terrain, x, z), feet = before + motion.height, startX = x, startZ = z;
   // Something that moved into the body, such as a closing door, never holds it there.
   if (preview.objects.some((object) => hitsObject({ x, z }, object, undefined, feet))) {
-    preview = { ...preview, objects: preview.objects.filter((object) => !hitsObject({ x, z }, object, undefined, feet)) };
+    preview = { ...preview, drawn: preview.drawn ?? preview, objects: preview.objects.filter((object) => !hitsObject({ x, z }, object, undefined, feet)) };
   }
   const steps = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.2));
   for (let i = 0; i < steps; i++) {

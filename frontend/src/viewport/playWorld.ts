@@ -1,5 +1,6 @@
 import type { Preview, SceneObject } from "../types";
 import { hitsRock } from "./scenery/rockPlaces";
+import { hitsClutter } from "./streets/clutter";
 import { inRiver, waterLevelAt } from "./water";
 
 type Terrain = Preview["terrain"];
@@ -23,6 +24,8 @@ export function groundHeight(terrain: Terrain, x: number, z: number): number {
 /** How high a foot steps up without a jump, and how much room a body needs above it, in metres. */
 export const STEP = 0.45;
 const TALL = 1.75;
+/** Bins, barrels and barriers are lower than this, so somebody on a bridge passes above them. */
+const LOW = 1.2;
 
 const topOf = (object: SceneObject) => object.position[1] + object.size[1];
 
@@ -70,7 +73,8 @@ export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z);
   if (water !== null && groundHeight(preview.terrain, point.x, point.z) < water + 0.15) return false;
-  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview);
+  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview)
+    && !(hitsClutter(point, preview) && (feet === undefined || feet < groundHeight(preview.terrain, point.x, point.z) + LOW));
 }
 
 export function findSpawn(preview: Preview, blocked?: Blocked): Point | null {

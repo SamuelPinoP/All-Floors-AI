@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../types";
 import { api } from "../api";
-import { modelFiles, peopleFiles } from "../lib/gameFiles";
+import { modelFiles } from "../lib/gameModels";
+import { peopleFiles } from "../lib/gamePeople";
 import { goalsOf } from "../lib/goals";
 import { fileName, saveFile } from "../lib/saveFile";
 import { Button, Spinner } from "../ui/Button";

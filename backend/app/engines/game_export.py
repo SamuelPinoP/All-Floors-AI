@@ -57,7 +57,7 @@ class GameOptions:
     collect: bool = False
     # The files its people are made from, or None for every file there is.
     people: list[str] | None = None
-    # The sculpted models in it, in the same way.
+    # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
     models: list[str] | None = None
 
 
@@ -86,13 +86,13 @@ def game_file(project: dict[str, Any], options: GameOptions) -> dict[str, Any]:
             "preview": world}
 
 
-def files_script(variable: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
+def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
     """Files as one script, because a page opened from the disk may not read files beside it."""
     paths = [folder / name for name in names] if names is not None else [
         path for path in folder.rglob("*.*") if path.suffix in kinds]
     files = {path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
              for path in sorted(set(paths))}
-    return f"window.{variable} = {json.dumps(files, separators=(',', ':'))};\n"
+    return f"window.{shelf} = {json.dumps(files, separators=(',', ':'))};\n"
 
 
 def export_game(project: dict[str, Any], options: GameOptions, player: Path, picture: bytes | None) -> bytes:

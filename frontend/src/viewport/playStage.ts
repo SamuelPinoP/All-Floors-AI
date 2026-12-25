@@ -25,7 +25,7 @@ export class PlayStage {
   /** The world with everything where it is now, to walk through. */
   get world(): Preview {
     const { solid } = this.game;
-    return this.around?.objects === solid ? this.around : (this.around = { ...this.preview, objects: solid });
+    return this.around?.objects === solid ? this.around : (this.around = { ...this.preview, objects: solid, drawn: this.preview });
   }
 
   /** One frame, before the player moves. Returns the player, carried by whatever they stand on. */
