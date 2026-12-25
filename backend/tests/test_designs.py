@@ -140,3 +140,55 @@ def test_a_different_one_takes_the_same_place(client):
     now = next(obj for obj in after["preview"]["objects"] if obj["id"] == mara["id"])
     assert now["position"] == mara["position"]
     assert now["person"]["face"] == chosen["person"]["face"] != mara["person"]["face"]
+
+
+def shown(*names: str) -> dict:
+    return {"rounds": [{"title": "First designs", "designs": [{"id": name.split()[0].lower(), "name": name} for name in names]}]}
+
+
+@pytest.mark.parametrize(
+    ("message", "wish"),
+    [
+        ("The second one", {"pick": "broad"}),
+        ("I'll take number 3, please", {"pick": "small"}),
+        ("pick the lean one", {"pick": "lean"}),
+        ("the last one", {"pick": "small"}),
+        ("4", None),
+        ("Others", {}),
+        ("show me some others", {}),
+        ("more like the broad one", {"like": "broad"}),
+        ("More like 1", {"like": "lean"}),
+        ("Make them more realistic", {"answer": "real"}),
+        ("more animated", {"answer": "drawn"}),
+        ("in between", {"answer": "between"}),
+        ("older ones", {"answer": "older"}),
+        # These are about the world.
+        ("make him older", None),
+        ("Add three streetlights", None),
+        ("add the fisherman to the boat", None),
+        ("Make a tall woman", None),
+        ("more trees", None),
+    ],
+)
+def test_an_answer_in_the_chat_is_told_from_other_messages(message, wish):
+    kept = shown("Lean fisherman", "Broad fisherman", "Small fisherman")
+    assert designs.read(message, kept) == (None if wish is None else designs.Wish(**wish))
+
+
+def test_designs_can_be_asked_for_and_picked_in_the_chat(client):
+    state = client.app.state
+    base = asyncio.run(seed_project(state.generation, state.store))["id"]
+
+    def say(message: str) -> dict:
+        return asyncio.run(state.generation.chat_edit(base, message))
+
+    say("Make a tall woman in a long coat")
+    more = say("more realistic")
+    assert more["reply"] == "Here are 4 more: more realistic." and more["changes"] == []
+    assert [each["title"] for each in more["designs"]["rounds"]] == ["First designs", "More realistic"]
+    third = more["designs"]["rounds"][1]["designs"][2]
+    picked = say("The third one")
+    turns = picked["project"]["chat_messages"]
+    [new] = [obj for obj in picked["project"]["preview"]["objects"] if obj["id"] == picked["changes"][0]["object_id"]]
+    assert new["person"]["face"] == third["person"]["face"] and "designs" not in turns[-1]
+    assert turns[-2]["designs"]["picked"] == [third["id"]]

@@ -581,7 +581,7 @@ export default function App() {
           const turn = event.project.chat_messages?.at(-1), made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
-          if (turn?.designs) setPicking(turn.id);
+          if (turn?.designs && !made.length) setPicking(turn.id);
           // Something new is worth seeing, wherever the person was looking.
           else showMade(event.project, made);
         } else {

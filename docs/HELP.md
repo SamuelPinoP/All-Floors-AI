@@ -50,6 +50,7 @@ Describe somebody and you get four designs side by side, with other bodies, clot
 
 - **More like this** makes four that differ from it in one thing each: clothes, hair, face or colors. **Others** makes four new ones.
 - The question under them, such as "More realistic" or "More drawn", shapes the next four.
+- Right after designs were shown you can answer in the chat too: `the second one`, `others`, `more like the lean one`, `more realistic`, `older ones`.
 - Designs you don't pick stay with your message: **Conversation > See the designs** opens them again.
 
 Then change whoever you picked until they are right:

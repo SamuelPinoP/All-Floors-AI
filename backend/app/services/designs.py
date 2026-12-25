@@ -7,6 +7,7 @@ It works from the data of a person alone (`engines/people.py`), whatever the stu
 from __future__ import annotations
 
 import random
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -284,3 +285,60 @@ def answered(recipe: Recipe, answer: str) -> str:
         recipe.extra = [*recipe.extra, words][-6:]
         return label
     raise NoDesign("That isn't one of the answers.")
+
+
+_NUMBERS = {
+    word: at
+    for at, words in enumerate(("first 1 one", "second 2 two", "third 3 three", "fourth 4 four"))
+    for word in words.split()
+}
+_CHOOSE = r"(?:i(?:'ll| will)? )?(?:pick|choose|take|use|like|want|add|go with) "
+_WHICH = rf"(?:the |number |design |no\.? )*(?P<which>{'|'.join(_NUMBERS)}|last|\w+)(?: one| design)?"
+_OTHERS = (
+    r"(?:(?:show|give|make)(?: me)? )?(?:some |four |4 )?"
+    r"(?:others|other ones|more|more designs|more of them|different ones|new ones)"
+)
+_WISHES = {
+    "real": r"(?:more|very) (?:realistic|real|like (?:a )?(?:photos?|real people))"
+    r"|less (?:drawn|animated|cartoon\w*|like anime)",
+    "drawn": r"(?:more|very) (?:drawn|animated|cartoon\w*|styli[sz]ed|like (?:a )?(?:drawings?|anime|cartoons?))"
+    r"|less realistic",
+    "between": r"(?:something )?in between",
+    **{name: rf"{words}(?: ones)?" for name, (_, words) in _CHANGES.items()},
+}
+
+
+@dataclass(frozen=True)
+class Wish:
+    """What a message says about the designs that were just shown."""
+
+    pick: str | None = None
+    like: str | None = None
+    answer: str | None = None
+
+
+def read(message: str, kept: dict[str, Any]) -> Wish | None:
+    """"The second one", "others", "more like the lean one", "make them more realistic". None when it's about something else."""
+    words = re.sub(r"\s+", " ", re.sub(r"[^\w\s'.-]", " ", message.casefold())).strip(" .")
+    words = re.sub(r"^(?:please|ok|okay|yes|no) |(?: please)$", "", words)
+    shown = kept["rounds"][-1]["designs"]
+
+    def named(word: str) -> str | None:
+        if word == "last":
+            return shown[-1]["id"]
+        if word in _NUMBERS:
+            return shown[_NUMBERS[word]]["id"] if _NUMBERS[word] < len(shown) else None
+        found = [design["id"] for design in shown if word in design["name"].casefold().split()]
+        return found[0] if len(found) == 1 else None
+
+    if match := re.fullmatch(rf"(?:show me |make )?more like {_WHICH}", words):
+        found = named(match["which"])
+        return Wish(like=found) if found else None
+    if match := re.fullmatch(rf"(?:{_CHOOSE})?{_WHICH}", words):
+        found = named(match["which"])
+        if found:
+            return Wish(pick=found)
+    if re.fullmatch(_OTHERS, words):
+        return Wish()
+    asked = re.sub(r"^(?:(?:make|show|draw)(?: them| me| all of them)?|i want(?: them)?|they should be) ", "", words)
+    return next((Wish(answer=name) for name, said in _WISHES.items() if re.fullmatch(said, asked)), None)
