@@ -27,6 +27,10 @@ const classic = { style: "classic", roof: "gable" };
 const EVERY: [string, SceneObject][] = [
   ...[1, 2, 3, 4, 5].map((seed): [string, SceneObject] => [`house ${seed}`, custom([9 + seed * 1.5, 7.5, 8 + seed], { ...classic, roof: seed % 3 ? "gable" : "hip", floors: 2, window_columns: 3, window_rows: 2, seed })]),
   ["cottage", custom([6, 3.6, 5], { ...classic, floors: 1, window_columns: 2, window_rows: 1, seed: 8 })],
+  ["shed", custom([3, 2.7, 3], { ...classic, floors: 1, window_columns: 1, window_rows: 1, seed: 4 })],
+  ["garden room", custom([4, 3, 3], { floors: 1, window_columns: 1, window_rows: 1, seed: 4 })],
+  ["small workshop", custom([4, 3.2, 4], { style: "industrial", roof: "flat", floors: 1, window_columns: 1, window_rows: 1, seed: 2 })],
+  ["flats with low floors", custom([14, 12, 12], { floors: 6, window_columns: 3, window_rows: 6, seed: 4 })],
   ["narrow house", custom([8, 11, 12.5], { ...classic, floors: 4, window_columns: 2, window_rows: 4, seed: 5 })],
   ["10 feet tall", custom([10, 3.048, 8], { floors: 1, window_columns: 3, window_rows: 1, seed: 9 })],
   ...[3, 4].map((seed): [string, SceneObject] => [`villa ${seed}`, custom([14, 6.4, 11], { floors: 2, window_columns: 4, window_rows: 2, seed })]),
