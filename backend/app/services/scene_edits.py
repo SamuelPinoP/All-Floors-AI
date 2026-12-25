@@ -382,13 +382,13 @@ class SetTerrain(EditModel):
         return self
 
 
-SceneEditCommand = Annotated[
+_Edit = (
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
     | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
-    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset,
-    Field(discriminator="type"),
-]
+    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
+)
+SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
 
 
 Ends = Literal["back", "round", "stop"]
@@ -421,13 +421,8 @@ class DirectPerson(EditModel):
     ends: Ends = "stop"
 
 
-ChatCommand = Annotated[
-    AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
-    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
-    | AddPerson | DirectPerson,
-    Field(discriminator="type"),
-]
+# What the local AI may answer: every edit, and people in words.
+ChatCommand = Annotated[_Edit | AddPerson | DirectPerson, Field(discriminator="type")]
 
 
 class SceneEditBatch(EditModel):
