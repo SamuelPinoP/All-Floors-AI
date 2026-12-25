@@ -10,6 +10,8 @@ export interface GameOptions {
   goal: string | null;
   /** Won when everything is picked up. */
   collect?: boolean;
+  /** A program with a window of its own, in place of a page for a browser. */
+  windows?: boolean;
   /** The files that its people are made from. */
   people: string[];
   /** The finished models that it shows. */
@@ -46,8 +48,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Somebody in the world, and what was said before. */
+export interface Meeting { greeting: string; turns: Array<{ you: string; they: string }> }
+
 export const api = {
   starters: () => request<{ starters: LibraryAsset[] }>("/api/starters"),
+  meet: (id: string, person: string) => request<Meeting>(`/api/projects/${id}/people/${encodeURIComponent(person)}`),
+  talk: (id: string, person: string, said: { message: string; here: [number, number]; hour: number }) =>
+    request<{ say: string; source: "local AI" | "rules"; project: Project | null }>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talk`, {
+      method: "POST", body: JSON.stringify(said),
+    }),
+  forget: (id: string, person: string) =>
+    request<unknown>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talks`, { method: "DELETE" }),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),
   importAsset: (id: string, name: string, license: string, text: string) =>
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
@@ -88,6 +100,8 @@ export const api = {
   openWorld: (file: Blob) => request<Project>("/api/worlds", {
     method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
   }),
+  /** What a world can become in this studio. */
+  gameKinds: () => request<{ browser: boolean; windows: boolean }>("/api/games"),
   /** The world as a game that plays without the studio, zipped. */
   game: async (id: string, options: GameOptions) => {
     const response = await reach(`/api/projects/${id}/export/game`, {

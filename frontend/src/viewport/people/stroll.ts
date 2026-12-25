@@ -35,6 +35,16 @@ export class Stroller implements Body {
     this.rest = route ? 0.4 : random() * 5;
   }
 
+  /** Whether they stand at the last place of their route. */
+  get arrived(): boolean { return this.stop < 0 && !this.way.length && this.speed === 0; }
+
+  /** Slows down and stands, for as long as this is called instead of `walk`. */
+  wait(delta: number) {
+    this.speed *= Math.exp(-delta * 6);
+    if (this.speed < 0.05) this.speed = 0;
+    this.vx = this.vz = 0;
+  }
+
   /** The next place to walk to, or null to stay. */
   private aim(ground: Ground, home: Spot): Spot | null {
     if (this.route) {
