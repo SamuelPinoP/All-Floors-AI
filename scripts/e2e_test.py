@@ -396,9 +396,56 @@ def atmosphere(studio: Studio) -> str:
     return "a lighting preset was applied and a named preset was saved"
 
 
+def handles(studio: Studio) -> str:
+    """Drag a cottage with the mouse, add another by dragging its card, then undo it all."""
+    page = studio.page
+    world = studio.open_world()
+    cottage = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
+    studio.button("Objects").click()
+    page.locator(".objects__row", has_text=cottage["label"]).first.click()
+    expect(page.locator(".transform [aria-pressed=true]").first).to_have_accessible_name("Move")
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    # Looking at a thing puts it in the middle of the view, so this holds the cottage itself.
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.47
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 40, y + 10, steps=4)
+        expect(page.locator(".transform__note")).to_contain_text(" m")
+        studio.shot("handles")
+        page.mouse.up()
+    assert saved.value.ok, f"the move was not saved (HTTP {saved.value.status})"
+    command = saved.value.request.post_data_json["commands"][0]
+    assert command["type"] == "move_object" and command["object_id"] == cottage["id"], command
+    assert command["position"] != cottage["position"], "the cottage did not move"
+
+    page.keyboard.press("e")
+    expect(studio.button("Turn")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("w")
+
+    studio.button("Add").click()
+    card = page.locator(".library__card").first
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as dropped:
+        card.drag_to(page.locator(".viewport"), target_position={"x": box["width"] / 2, "y": box["height"] * 0.6})
+    assert dropped.value.ok, f"the dropped thing was not added (HTTP {dropped.value.status})"
+    assert dropped.value.request.post_data_json["commands"][0]["type"] == "add_asset_instance"
+
+    before = world["preview"]["objects"]
+    for _ in range(2):
+        with page.expect_response(lambda response: "/edits/history/" in response.url) as undone:
+            studio.button("Undo").click()
+        assert undone.value.ok
+        expect(page.get_by_text("Undone.", exact=True)).to_be_visible()
+    after = undone.value.json()["preview"]["objects"]
+    assert after == before, "undo did not bring the world back"
+    return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
+
+
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
+    "handles": ("Move things by hand", handles),
     "play": ("Play the world", play_the_world),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
     "materials": ("Surface materials", surface_materials),

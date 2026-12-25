@@ -1,6 +1,10 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Preview } from "../types";
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
+import type { HandleMode } from "../viewport/handles";
+import { poseEdits, type Pose } from "../viewport/poses";
+import { ASSET_DRAG, type EditScene } from "../lib/edits";
+import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
 import { Orbit, Reset, TopView, Wireframe } from "./Icons";
 import { PlayScreen } from "./PlayScreen";
@@ -18,9 +22,11 @@ export interface ViewportHandle {
 
 interface Props {
   preview: Preview | null;
-  selectedId: string | null;
+  selected: string[];
+  busy: boolean;
+  edit: EditScene;
   projectId: string | null;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, add: boolean) => void;
   onStats: (stats: ViewportStats) => void;
   playing: boolean;
   onPlayEnded: () => void;
@@ -32,7 +38,9 @@ interface Props {
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   {
     preview,
-    selectedId,
+    selected,
+    busy,
+    edit,
     projectId,
     onSelect,
     onStats,
@@ -52,6 +60,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
   const [drawn, setDrawn] = useState(false);
+  const [mode, setMode] = useState<HandleMode>("move");
+  const [snap, setSnap] = useState(true);
+  const [note, setNote] = useState<string | null>(null);
+  const posedRef = useRef<(from: Pose[], to: Pose[]) => void>(() => {});
 
   const getView = useCallback(() => viewRef.current, []);
 
@@ -60,11 +72,18 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   playEndedRef.current = onPlayEnded;
   pictureRef.current = onPicture;
 
+  posedRef.current = async (from, to) => {
+    const changes = poseEdits(from, to);
+    if (!changes.length || !await edit(...changes)) viewRef.current?.resetPoses();
+  };
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const view = new SceneView(host, {
-      onSelect: (id) => selectRef.current(id),
+      onSelect: (id, add) => selectRef.current(id, add),
+      onPosed: (from, to) => posedRef.current(from, to),
+      onNote: setNote,
       onStats: (value) => {
         statsRef.current(value);
         setDrawn(value.triangles > 0);
@@ -85,18 +104,31 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   }, [preview]);
 
   useEffect(() => {
-    viewRef.current?.setSelection(selectedId);
-  }, [selectedId]);
+    viewRef.current?.setSelection(selected);
+  }, [selected]);
+
+  useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode]);
+  useEffect(() => { viewRef.current?.setSnap(snap); }, [snap]);
+  useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy]);
+
+  // Escape gives up a drag before it means anything else.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && viewRef.current?.cancelDrag()) event.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // Not while something is selected or being played: the picture is of the world alone.
   useEffect(() => {
-    if (!preview || !projectId || !drawn || selectedId || playing) return;
+    if (!preview || !projectId || !drawn || selected.length || playing) return;
     const timer = window.setTimeout(async () => {
       const picture = await viewRef.current?.picture();
       if (picture) pictureRef.current(projectId, picture);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [preview, projectId, drawn, selectedId, playing]);
+  }, [preview, projectId, drawn, selected, playing]);
 
   useImperativeHandle(ref, () => ({
     reset: () => viewRef.current?.resetView(),
@@ -114,8 +146,22 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   };
 
   return (
-    <div className="viewport" data-drawn={Boolean(preview) && drawn}>
+    <div className="viewport" data-drawn={Boolean(preview) && drawn}
+      onDragOver={(event) => {
+        if (!preview || busy || playing || !event.dataTransfer.types.includes(ASSET_DRAG)) return;
+        if (viewRef.current?.groundAt(event.clientX, event.clientY)) event.preventDefault();
+      }}
+      onDragLeave={(event) => viewRef.current?.groundAt(event.clientX, event.clientY, false)}
+      onDrop={(event) => {
+        const asset = event.dataTransfer.getData(ASSET_DRAG);
+        const position = viewRef.current?.groundAt(event.clientX, event.clientY, false);
+        if (!asset || !position) return;
+        event.preventDefault();
+        void edit({ type: "add_asset_instance", asset_id: asset, position });
+      }}>
       <div ref={hostRef} className="viewport__canvas viewport-host" />
+
+      {preview && !playing && <TransformBar mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
 
       {preview && !playing && (
         <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">

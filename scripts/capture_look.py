@@ -104,7 +104,7 @@ class Camera:
 
     @contextmanager
     def studio(self, size: dict[str, int], prompt: str | None) -> Iterator[Page]:
-        """A fresh page of the studio on a new project, with a world when there is a prompt."""
+        """A fresh page of the studio, on a new world when there is a prompt and on the home screen when there is none."""
         self.notes, self.started = [], time.perf_counter()
         project = httpx.post(f"{self.base}/api/projects", json={"name": "Look"}, timeout=10).json()
         if prompt:
@@ -118,8 +118,8 @@ class Camera:
             page.set_default_timeout(SLOW_MS)
             page.on("pageerror", lambda error: self.note(f"page error: {error}"))
             page.on("console", lambda message: message.type == "error" and self.note(f"console: {message.text}"))
-            page.goto(self.base)
-            self.until(page, "document.querySelector('.viewport canvas') !== null", "the view is there")
+            page.goto(f"{self.base}/#/world/{project['id']}" if prompt else self.base)
+            self.until(page, "document.querySelector('main textarea') !== null", "the studio is there")
             if prompt:
                 self.until(page, "document.querySelector('.viewport[data-drawn=true]') !== null", "the world is drawn")
             page.wait_for_timeout(2000)
@@ -174,6 +174,9 @@ def studio(camera: Camera) -> None:
         camera.press(page, "Objects")
         page.wait_for_timeout(1500)
         camera.shot(page, "screen-objects")
+        page.evaluate("document.querySelector('.objects__row').click()")
+        page.wait_for_timeout(1500)
+        camera.shot(page, "screen-selected")
 
 
 def play(camera: Camera) -> None:
@@ -195,7 +198,7 @@ def phone(camera: Camera) -> None:
 # In this order the slow ones, which open play mode, spread over the parts.
 SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     **{name: ((f"{name}-edit", f"{name}-play"), lambda camera, name=name: world(camera, name)) for name in WORLDS},
-    "studio": (("screen-studio", "screen-objects"), studio),
+    "studio": (("screen-studio", "screen-objects", "screen-selected"), studio),
     "play": (("screen-play",), play),
     "new-world": (("screen-new-world",), new_world),
     "phone": (("screen-phone",), phone),

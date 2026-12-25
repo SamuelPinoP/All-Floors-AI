@@ -259,6 +259,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 
 - `App.tsx`: project state, SSE consumption, model actions, rebuild, error toast.
 - `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colours, water, rivers, lake discs, roads, merged detailed assets, light points, rain, selection, camera and stats. For low-rise coastal towns the reset view frames the densest building cluster from the water side; focusing a low-rise building looks at its front (+Z local axis) from a near-street angle.
+- `handles.ts`, `poses.ts`, `mover.ts`: moving, turning and resizing what is selected. `handles.ts` draws three.js' `TransformControls` and the outline over the finished picture and reads the pointer. `poses.ts` is the math: following the ground, staying on the terrain, and the `move_object` or `update_object` commands a drag becomes. They go out as one request, so a drag is one undo step. `mover.ts` moves the object's vertices inside the merged meshes until the saved world comes back.
 - `viewport/assets.ts`: detailed builders for all 20 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.

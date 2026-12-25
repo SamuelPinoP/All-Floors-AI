@@ -129,6 +129,15 @@ export class Forest extends THREE.Object3D {
     return drawn;
   }
 
+  /** Shows one tree as this object describes it. Returns false when the object isn't a tree drawn here. */
+  show(object: SceneObject): boolean {
+    const index = this.trees.findIndex((tree) => tree.id === object.id), kind = treeKind(object);
+    if (index < 0 || !kind) return false;
+    this.trees[index] = treeOf(object, kind);
+    this.fill();
+    return true;
+  }
+
   /** Woods on the hills around the terrain, of the kinds that grow in it. They are scenery and can't be picked. */
   private beyond(preview: Preview, outside: (x: number, z: number) => number): Tree[] {
     const size = preview.terrain.size_m, inside = this.trees.slice(), dry = ["canyon", "plateau"].includes(preview.terrain.preset);

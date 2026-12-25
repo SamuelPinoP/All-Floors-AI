@@ -1,7 +1,26 @@
 # Roadmap
 
-**Current:** Milestone 4's v0.4.0 release contains the chat editor and evaluation.
-The epic's evaluation threshold awaits the owner's decision. The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan from here.
+The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the plan and the order of work. Each milestone is an epic whose sub-issues are its pieces, in order. This page lists the epics and records what the finished milestones delivered.
+
+## Milestones
+
+| Milestone | Epic | Status |
+|---|---|---|
+| M0 — Application foundation | — | Merged |
+| M1 — Local AI prompt interpreter | — | Merged |
+| M2 — Custom procedural terrain | — | Merged |
+| M2.5 — Professional foundation | [#1](https://github.com/SamuelPinoP/All-Floors-AI/issues/1) | Done |
+| M3 — Procedural assets and polish | [#8](https://github.com/SamuelPinoP/All-Floors-AI/issues/8) | Released as [v0.3.0](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.3.0) |
+| M4 — Build by chatting | [#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20) | [v0.4.0 release](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.4.0), evaluation target met |
+| M5 — One-click install | [#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29) | In progress |
+| M6 — Characters and animation | [#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30) | Planned |
+| M7 — Voice and talking characters | [#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31) | Planned |
+| M8 — Play mode | [#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32) | Done |
+| M9 — Images to 3D | [#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33) | Planned |
+| M10 — Own engine core | [#34](https://github.com/SamuelPinoP/All-Floors-AI/issues/34) | Planned |
+| M11 — Editable environments, animation and audio | [#91](https://github.com/SamuelPinoP/All-Floors-AI/issues/91) | In progress |
+
+M11 includes materials, foliage, water and weather, which work today, and levels of detail and terrain streaming, which don't yet. No delivery date is promised.
 
 Each milestone must produce a working vertical slice with tests, documentation, screenshots, a sample and a demo script. No milestone is "done" because files exist.
 
@@ -66,9 +85,7 @@ Acceptance criteria and delivered evidence:
 
 ## Milestone 4 onward
 
-The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) holds the plan from here: each milestone is an epic whose sub-issues are its pieces, in order, and each epic states its own acceptance criteria. The [README roadmap](../README.md#roadmap) lists the epics. This file doesn't keep a copy, so the two can't drift (#43).
-
-Unreal and Unity adapters and image and video generation remain unassigned pending the decision in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57).
+Each epic states its own acceptance criteria, so this file doesn't copy them and the two can't drift (#43). Unreal and Unity adapters and image and video generation remain unassigned pending the decision in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57).
 
 ## Risks and mitigations
 

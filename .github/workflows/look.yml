@@ -18,9 +18,11 @@ on:
     paths: *look
   workflow_dispatch:
 
+# On main only the newest merge waits its turn: when several land close together,
+# the ones in between are skipped instead of holding nine runners.
 concurrency:
-  group: look-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: look-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

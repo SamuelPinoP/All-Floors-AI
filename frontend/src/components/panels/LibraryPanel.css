@@ -67,3 +67,8 @@
   gap: var(--space-3);
   padding-top: var(--space-3);
 }
+
+.library__hint {
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
