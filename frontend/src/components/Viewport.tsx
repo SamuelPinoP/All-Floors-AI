@@ -1,3 +1,4 @@
+import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
@@ -33,6 +34,10 @@ export interface ViewportHandle {
   lookedAt: () => [number, number];
   /** A picture of something, as it would look in the world. Null while it can't be drawn. */
   portrait: (object: SceneObject) => string | null;
+  /** Puts something on a stand to turn it around. Null when the 3D view is gone. */
+  inspect: (object: SceneObject) => Promise<Turntable | null>;
+  /** The files a game engine wants of something that needn't be in the world. */
+  packThing: (object: SceneObject) => Promise<Blob>;
   /** Looks at what is selected, or at the world, from one side. */
   look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
@@ -284,6 +289,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
+    inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
+    packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot) => viewRef.current?.goTo(spot),
     pointedAt: () => {

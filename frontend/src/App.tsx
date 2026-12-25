@@ -37,6 +37,7 @@ import { Home } from "./components/home/Home";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
+import { AssetWindow } from "./components/AssetWindow";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
@@ -101,6 +102,8 @@ export default function App() {
   /** Whether the last change is kept, and what to send again when it isn't. */
   const [kept, setKept] = useState<{ state: Saving; again?: () => void }>({ state: "saved" });
   const [exporting, setExporting] = useState(false);
+  /** One model that is looked at by itself, and what puts it in the world if it isn't there. */
+  const [closely, setClosely] = useState<{ thing: SceneObject; add?: string } | null>(null);
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
   const [newWorld, setNewWorld] = useState<Preview | null>(null);
@@ -205,6 +208,7 @@ export default function App() {
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
+  const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
@@ -410,6 +414,11 @@ export default function App() {
       const file = forGames ? await view?.exportPack(object.label, object.id) : await view?.exportObject(object.id);
       if (file) saveFile(file, `${fileName(object.label, "object")}${forGames ? "-models.zip" : ".glb"}`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The file could not be made."); }
+  }
+
+  async function saveThing(thing: SceneObject) {
+    const file = await viewportRef.current?.packThing(thing);
+    if (file) saveFile(file, `${fileName(thing.label, "object")}-models.zip`);
   }
 
   const savePicture = useCallback((id: string, picture: Blob) => {
@@ -781,6 +790,7 @@ export default function App() {
     return [[
       { label: "Look at it", keys: KEYS.lookAt, run: () => viewportRef.current?.focus(selected[0]) },
       ...(one ? [{ label: "Rename", keys: KEYS.rename, disabled: busy, run: () => rename(one.id) }] : []),
+      ...(one && one.kind !== "person" ? [{ label: "Open the model", run: () => setClosely({ thing: one }) }] : []),
     ], [
       { label: "Copy", keys: KEYS.copy, run: copySelected },
       { label: "Duplicate", keys: KEYS.duplicate, disabled: busy, run: duplicateSelected },
@@ -906,7 +916,7 @@ export default function App() {
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy}
-              onAdd={addThing} draw={drawPortrait} />
+              onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
@@ -986,6 +996,8 @@ export default function App() {
       {settingsWindow}
       {finder}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
+      {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
+        onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}

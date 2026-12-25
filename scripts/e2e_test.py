@@ -691,6 +691,26 @@ def handles(studio: Studio) -> str:
     card = page.get_by_role("button", name="Add Cottage", exact=True)
     expect(card.locator("img")).to_have_js_property("complete", True, timeout=60_000)
     assert card.locator("img").evaluate("img => img.naturalWidth") == 320, "the cottage has no picture"
+    # The same cottage by itself: it shows, turns by keyboard, and comes as a pack for game engines.
+    card.hover()
+    page.get_by_role("button", name="Look closer at Cottage").click()
+    alone = page.get_by_role("dialog", name="Cottage")
+    expect(alone.get_by_role("radio")).to_have_count(3, timeout=60_000)
+    stand = alone.get_by_role("img", name="Cottage. Turn it")
+    painted = "c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 200; return n / (d.length / 4); }"
+    page.wait_for_function(f"c => ({painted})(c) > 0.08", arg=stand.element_handle(), timeout=60_000)
+    stand.press("ArrowLeft")
+    page.wait_for_timeout(300)
+    studio.shot("asset-alone")
+    still = stand.evaluate("c => c.toDataURL()")
+    stand.press("ArrowRight")
+    page.wait_for_timeout(600)
+    assert stand.evaluate("c => c.toDataURL()") != still, "the cottage did not turn"
+    with page.expect_download(timeout=60_000) as saved:
+        alone.get_by_role("button", name="Save for a game").click()
+    with zipfile.ZipFile(saved.value.path()) as pack:
+        assert "Models/SM_Cottage.glb" in pack.namelist(), f"no cottage in the pack: {pack.namelist()}"
+    alone.get_by_role("button", name="Close cottage").click()
     with page.expect_response(lambda response: response.url.endswith("/edits")) as dropped:
         card.drag_to(page.locator(".viewport"), target_position={"x": box["width"] / 2, "y": box["height"] * 0.6})
     assert dropped.value.ok, f"the dropped thing was not added (HTTP {dropped.value.status})"
@@ -1417,7 +1437,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
+SECONDS = {"scene": 110, "home": 45, "handles": 150, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
            "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "first-steps": 40, "exports": 55,
            "game": 90, "local-ai": 110}
 

@@ -39,10 +39,25 @@ function treeParts(object: SceneObject, looks: TreeLooks, detail: 0 | 1 | 2): TH
 /** What a model looks like up close, by itself. */
 const finest = (model: THREE.Group) => model.children[0].clone();
 
+/** Makes what a game engine gets of one object: its parts at each level of detail, from the finest to the lightest. */
+export class PackMaker {
+  private makers: ObjectModels[];
+
+  constructor(private buildings: Buildings, side: number, private bark: TreeLooks) {
+    const { props, old } = buildings, walls = new PlainWalls(buildings.pictures(side));
+    this.makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
+  }
+
+  levels(object: SceneObject, own?: Own): THREE.Mesh[][] {
+    const alone = { ...object, position: [0, 0, 0] as SceneObject["position"], rotation_y: 0 };
+    if (treeKind(object)) return ([0, 1, 2] as const).map((detail) => treeParts(alone, this.bark, detail));
+    return (this.buildings.draws(object) ? this.makers : this.makers.slice(0, 1)).map((maker) => maker.parts(alone, own, true));
+  }
+}
+
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
 export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
-  const { props, old } = buildings, walls = new PlainWalls(buildings.pictures(side)), names = new PackNames();
-  const makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
+  const { props, old } = buildings, maker = new PackMaker(buildings, side, bark), names = new PackNames();
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
   const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][]) => {
     const model = { name: names.take(label), size }, group = packScene({ name: model.name, levels });
@@ -70,9 +85,7 @@ export async function worldPack(world: string, { objects, buildings, side, bark,
     const tree = treeKind(object), stands = buildings.draws(object), key = tree ? treeModel(object, tree) : props.lookOf(object, old) ?? sameModel(object);
     let model = known.get(key);
     if (!model) {
-      const alone = { ...object, position: [0, 0, 0] as SceneObject["position"], rotation_y: 0 }, own = surfaces.get(object.id);
-      model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size,
-        tree ? ([0, 1, 2] as const).map((detail) => treeParts(alone, bark, detail)) : (stands ? makers : makers.slice(0, 1)).map((maker) => maker.parts(alone, own, true)));
+      model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size, maker.levels(object, surfaces.get(object.id)));
     }
     const [x, y, z] = object.position, wide = tree ? Math.max(object.size[0], object.size[2]) / Math.max(model.size[0], model.size[2]) : 1;
     placements.push(placementOf(model.name, object.label, new THREE.Matrix4().compose(

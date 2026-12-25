@@ -48,7 +48,8 @@ import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
-import { worldPack } from "./worldPack";
+import { PackMaker, worldPack } from "./worldPack";
+import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
@@ -1207,9 +1208,27 @@ export class SceneView {
     this.settle();
     await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
-    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object), { buildings } = this;
+    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
+    return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
+  }
+
+  /** The same for one thing that needn't be in the world. */
+  async packThing(object: SceneObject): Promise<Blob> {
+    await this.buildings.props.ready;
+    return this.pack(object.label, [object], true, PICTURE_SIDE);
+  }
+
+  /** One thing on a stand, to turn around. Dispose of it afterwards. */
+  async inspect(object: SceneObject): Promise<Turntable | null> {
+    await this.buildings.props.ready;
+    if (this.disposed) return null;
+    return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size);
+  }
+
+  private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
+    const { buildings } = this;
     return worldPack(title, {
-      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
+      objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>

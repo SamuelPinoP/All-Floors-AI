@@ -86,6 +86,7 @@ Things can open, move, fall, light up, speak, be picked up or end the game when 
 
 - Drag the edge of a side panel to make it wider. A double click brings the usual width back.
 - **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel and a ball. They work as soon as they are in the world.
+- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Open the model**.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
 - **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
