@@ -1,0 +1,46 @@
+{
+  "chat": [
+    {"id": "ask-01", "message": "my village feels empty, put three benches near the Cedar House", "assertions": [{"op": "added", "kind": "bench", "count": 3}]},
+    {"id": "ask-02", "message": "Add a modern building 10 feet tall with white walls", "assertions": [{"op": "added", "kind": "building", "height_m": 3.05, "color": "#ffffff"}]},
+    {"id": "ask-03", "message": "it is too bright, I want it to feel like a storm at night", "assertions": [{"op": "lighting", "values": {"time_of_day": "night", "weather": "storm"}}]},
+    {"id": "ask-04", "message": "make it twice as tall and paint it red", "selected": "Cedar House", "assertions": [{"op": "updated", "label": "Cedar House", "height_m": 20, "color": "#ff0000"}]},
+    {"id": "ask-05", "message": "get rid of the bench but leave the tree alone", "assertions": [{"op": "removed", "kind": "bench"}, {"op": "kept", "label": "Cedar Tree"}, {"op": "kept", "label": "Cedar House"}]},
+    {"id": "ask-06", "message": "I need a platform that goes up and down so the player can ride it", "assertions": [{"op": "added", "kind": "platform", "behaviour": "lift"}]},
+    {"id": "ask-07", "message": "agrega dos pinos de 6 metros y un banco blanco", "assertions": [{"op": "added", "kind": "tree", "count": 2, "height_m": 6}, {"op": "added", "kind": "bench"}]},
+    {"id": "ask-08", "message": "haz que sea de noche y que llueva", "assertions": [{"op": "lighting", "values": {"time_of_day": "night", "weather": "rain"}}]},
+    {"id": "ask-09", "message": "I want five gold coins the player can collect and a flag where the game ends", "assertions": [{"op": "added", "kind": "coin", "count": 5}, {"op": "added", "kind": "flag"}]},
+    {"id": "ask-10", "message": "swap the Cedar House for a glass building 30 metres tall", "assertions": [{"op": "gone", "label": "Cedar House"}, {"op": "added", "kind": "building", "height_m": 30, "wall_material": "glass"}]},
+    {"id": "ask-11", "message": "a guard should walk between the Cedar House and the Cedar Bench all day", "assertions": [{"op": "person", "added": 1, "role": "Guard", "doing": "walk"}]},
+    {"id": "ask-12", "message": "make the house nicer", "assertions": [{"op": "kept", "label": "Cedar Tree"}, {"op": "kept", "label": "Cedar Bench"}, {"op": "present", "label": "Cedar House"}]},
+    {"id": "ask-13", "message": "give me a spell on R that drops ten fireballs from the sky, 5 seconds between casts", "assertions": [{"op": "spell", "values": {"element": "fire", "key": "r", "count": 10, "way": "fall", "cooldown": 5}}]},
+    {"id": "ask-14", "message": "Create an ice spell that with Q lands 20 ice chards on the target enemy", "assertions": [{"op": "spell", "values": {"element": "ice", "key": "q", "count": 20, "aim": "enemy"}}]}
+  ],
+  "spells": [
+    {"id": "spell-ice", "message": "Create an ice spell that with Q lands 20 ice chards on the target enemy",
+     "assertions": [{"op": "key", "is": "q"}, {"op": "aim", "is": "enemy"}, {"op": "part", "looks": "ice|shard|icicle", "count": 20, "material": ["ice"], "path": ["fly_to_target", "fall"]}, {"op": "effect", "who": "enemies", "effect": "damage"}]},
+    {"id": "spell-ship", "message": "Create a spell that creates a Ghost ship and it hits the enemy, the ship is 20 feet tall",
+     "assertions": [{"op": "part", "looks": "ship", "count": 1, "tall_m": 6.1, "material": ["ghost", "smoke", "energy"], "path": ["fly_to_target"]}, {"op": "effect", "who": "enemies", "effect": "damage"}]},
+    {"id": "spell-ship-change", "message": "Now make the ship 40 feet tall and send three of them", "before": "spell-ship",
+     "assertions": [{"op": "part", "looks": "ship", "count": 3, "tall_m": 12.2}, {"op": "effect", "who": "enemies", "effect": "damage"}]},
+    {"id": "spell-glass", "message": "The AI creates a field that is a dark glass and covers 200 meters in straight line and inside the light does not get in as much so it is darkish",
+     "assertions": [{"op": "part", "looks": "glass|field", "long_m": 200, "material": ["glass"], "path": ["stay"], "dark": true, "dim": true}]},
+    {"id": "spell-glass-as-typed", "message": "create a fields that is a dark glass and cover 200 letters in straight line and inside the light does not get in as much so it is darkish",
+     "assertions": [{"op": "part", "looks": "glass|field", "long_m": 200, "material": ["glass"], "path": ["stay"], "dark": true, "dim": true}]},
+    {"id": "spell-blind", "message": "A dark glass field 200 meters long in a straight line. The enemies have darkened eyes and cannot see but allies have normal sight in the area of the spell",
+     "assertions": [{"op": "part", "looks": "glass|field", "long_m": 200, "material": ["glass"], "dim": true}, {"op": "effect", "who": "enemies", "effect": "blind"}, {"op": "spared", "effect": "blind"}]},
+    {"id": "spell-control", "message": "A dark glass field 200 meters long that blinds enemies. Give me a parameter called darkness intensity that I can change, and let me choose the size",
+     "assertions": [{"op": "part", "looks": "glass|field", "long_m": 200, "dim": true}, {"op": "effect", "who": "enemies", "effect": "blind"}, {"op": "control", "name": "darkness", "changes": ["light_inside", "opacity"]}, {"op": "control", "name": "", "changes": ["size_m"]}]},
+    {"id": "spell-heal", "message": "On F a green dome 8 meters wide around me that heals my allies 10 health every second for 6 seconds and slows enemies that come in",
+     "assertions": [{"op": "key", "is": "f"}, {"op": "aim", "is": "self"}, {"op": "part", "looks": "dome|shield|bubble", "wide_m": 8, "path": ["stay", "follow"], "seconds": 6}, {"op": "effect", "who": "allies", "effect": "heal", "amount": 10}, {"op": "effect", "who": "enemies", "effect": "slow"}]},
+    {"id": "spell-spanish", "message": "Crea un hechizo con la tecla T: un muro de fuego de 15 metros de largo y 4 de alto que quema a los enemigos durante 8 segundos",
+     "assertions": [{"op": "key", "is": "t"}, {"op": "part", "looks": "wall|muro|fire|fuego", "long_m": 15, "tall_m": 4, "material": ["fire"], "path": ["stay"], "seconds": 8}, {"op": "effect", "who": "enemies", "effect": "burn"}]},
+    {"id": "spell-two-steps", "message": "First a stone wall 5 meters tall rises around the enemy, then a meteor 3 meters wide falls on it and stuns everyone near for 2 seconds",
+     "assertions": [{"op": "part", "looks": "wall|stone|rock", "tall_m": 5, "material": ["stone"], "path": ["rise", "stay"]}, {"op": "part", "looks": "meteor", "wide_m": 3, "path": ["fall"]}, {"op": "effect", "who": "everyone|enemies", "effect": "stun", "seconds": 2}]}
+  ],
+  "worlds": [
+    {"id": "world-01", "message": "a quiet fishing village on a snowy coast at dusk, about ten houses, no cars", "assertions": [{"op": "is", "path": "water.sea", "is": true}, {"op": "is", "path": "lighting.time_of_day", "is": "dusk"}, {"op": "between", "path": "buildings.count", "low": 8, "high": 12}, {"op": "is", "path": "terrain.snow", "in": ["covered", "peaks", "auto"]}, {"op": "no_prop", "kind": "vehicle"}]},
+    {"id": "world-02", "message": "Una ciudad moderna de noche con lluvia, veinte edificios altos y un río en el centro", "assertions": [{"op": "is", "path": "water.river", "is": true}, {"op": "is", "path": "lighting.time_of_day", "is": "night"}, {"op": "is", "path": "lighting.weather", "is": "rain"}, {"op": "between", "path": "buildings.count", "low": 18, "high": 22}]},
+    {"id": "world-03", "message": "empty desert canyon at noon, nobody lives here, only dry bushes", "assertions": [{"op": "is", "path": "terrain.preset", "is": "canyon"}, {"op": "is", "path": "buildings.count", "is": 0}, {"op": "is", "path": "lighting.time_of_day", "is": "day"}, {"op": "is", "path": "vegetation.species", "in": ["dry", "dead"]}]},
+    {"id": "world-04", "message": "a castle town, but make it fantasy, on a hill, misty dawn, forest all around", "assertions": [{"op": "is", "path": "theme", "is": "fantasy"}, {"op": "is", "path": "lighting.time_of_day", "is": "dawn"}, {"op": "is", "path": "lighting.weather", "is": "foggy"}, {"op": "between", "path": "vegetation.count", "low": 150, "high": 1200}]}
+  ]
+}
