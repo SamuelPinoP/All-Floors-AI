@@ -1,10 +1,35 @@
 .home {
+  position: relative;
   height: 100%;
   overflow-y: auto;
   background: var(--surface-0);
 }
 
+/* A world this studio made, behind the question. It fades into the page and scrolls away with it. */
+.home__scene {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.home__scene::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 40%, var(--surface-0) 97%), var(--veil);
+  content: "";
+}
+
+.home__picture {
+  display: block;
+  width: 100%;
+  height: 27rem;
+  object-fit: cover;
+  object-position: 50% 35%;
+}
+
 .home__page {
+  position: relative;
   display: grid;
   gap: var(--space-7);
   width: min(76rem, 100%);
@@ -17,11 +42,14 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-5);
+  padding: 5.5rem 0 4rem;
 }
 
 .home__title {
+  color: var(--text-1);
   font-size: var(--type-2xl);
   text-align: center;
+  text-shadow: var(--shadow-text);
 }
 
 .home__head {
@@ -42,6 +70,7 @@
 }
 
 .home__note {
+  white-space: nowrap;
   color: var(--text-3);
   font-size: var(--type-s);
 }
