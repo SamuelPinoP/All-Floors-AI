@@ -7,15 +7,19 @@ export interface MenuItem {
   note?: string;
   href?: string;
   onSelect?: () => void;
+  /** For a list with one choice: whether this is it. */
+  checked?: boolean;
 }
 
 /** A button that opens a short list. Arrow keys move, Escape closes. */
-export function Menu({ label, items, disabled, up, children }: {
-  label: string; items: MenuItem[]; disabled?: boolean; up?: boolean; children: ReactNode;
+export function Menu({ label, items, disabled, up, icon, children }: {
+  label: string; items: MenuItem[]; disabled?: boolean; up?: boolean;
+  /** The button is only a picture, so the label is its name. */
+  icon?: boolean; children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const rows = () => [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  const rows = () => [...(root.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
 
   useEffect(() => {
     if (!open) return;
@@ -43,7 +47,7 @@ export function Menu({ label, items, disabled, up, children }: {
 
   return (
     <div className="menu" ref={root} onKeyDown={onKeyDown}>
-      <Button kind="quiet" aria-haspopup="menu" aria-expanded={open} aria-label={up ? label : undefined} disabled={disabled} onClick={() => setOpen(!open)}>
+      <Button kind="quiet" aria-haspopup="menu" aria-expanded={open} aria-label={up || icon ? label : undefined} title={icon ? label : undefined} className={icon ? "button--icon" : undefined} disabled={disabled} onClick={() => setOpen(!open)}>
         {children}
       </Button>
       {open && (
@@ -53,7 +57,8 @@ export function Menu({ label, items, disabled, up, children }: {
             const pick = () => { setOpen(false); item.onSelect?.(); };
             return item.href
               ? <a key={item.label} role="menuitem" className="menu__item" href={item.href} onClick={pick}>{body}</a>
-              : <button key={item.label} type="button" role="menuitem" className="menu__item" onClick={pick}>{body}</button>;
+              : <button key={item.label} type="button" className="menu__item" onClick={pick}
+                {...(item.checked === undefined ? { role: "menuitem" } : { role: "menuitemradio", "aria-checked": item.checked })}>{body}</button>;
           })}
         </div>
       )}

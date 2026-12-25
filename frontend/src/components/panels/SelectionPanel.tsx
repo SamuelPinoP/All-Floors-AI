@@ -4,10 +4,11 @@ import type { EditScene } from "../../lib/edits";
 import { KEYS } from "../../lib/shortcuts";
 import { Button, IconButton, Spinner } from "../../ui/Button";
 import { ColorField, FieldGroup, NumberField, Select, Slider, TextField, VectorField } from "../../ui/Field";
+import { Tabs } from "../../ui/Panel";
 import { Copy, Download, Focus, Trash } from "../Icons";
 import { BehaviourEditor } from "../BehaviourEditor";
 import { MaterialEditor } from "../MaterialEditor";
-import { WALLS } from "../../lib/surfaces";
+import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
@@ -57,6 +58,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   const trying = useRef(false), stopTrying = useRef(onTry);
   useEffect(() => { stopTrying.current = onTry; });
   useEffect(() => () => { if (trying.current) stopTrying.current(null); }, []);
+  const [covered, setCovered] = useState<"walls" | "roof">("walls"), span = Math.max(object.size[0], object.size[2]);
   const [saving, setSaving] = useState<"GLB" | "game" | null>(null);
   const [name, setName] = useState(object.label);
   // Undo, a chat message or the list can change the name too.
@@ -158,10 +160,17 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
         <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
       </FieldGroup>
       <FieldGroup folded title="Surface">
-        <MaterialEditor saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
-          covers={[Math.max(object.size[0], object.size[2]), object.size[1]]}
-          onTry={(material) => onTry(material && { ...object, material })}
-          onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />
+        {object.kind === "building" && <Tabs label="Which part" value={covered} onChange={setCovered}
+          tabs={[{ id: "walls", label: "Walls" }, { id: "roof", label: "Roof" }]} />}
+        {covered === "roof" && object.kind === "building"
+          ? <MaterialEditor key="roof" saved={object.roof_material ?? null} surfaces={ROOFS} busy={busy} ownLook="Back to how it was made"
+            covers={[span, span]}
+            onTry={(material) => onTry(material && { ...object, roof_material: material })}
+            onSave={(material) => edit({ type: "update_object", object_id: object.id, material_on: "roof", ...(material ? { material } : { clear_material: true }) })} />
+          : <MaterialEditor key="walls" saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
+            covers={[span, object.size[1]]}
+            onTry={(material) => onTry(material && { ...object, material })}
+            onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />}
       </FieldGroup></>}
       {object.kind === "tree" && (
         <FieldGroup title="Plant">

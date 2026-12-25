@@ -29,8 +29,8 @@ function standsNow({ object, home, fallen }: Live, into: THREE.Matrix4): THREE.M
 
 /** Things that look the same share their shape, so a hundred coins cost as much as one. Pieces for games and crates look the same whatever their seed. */
 const plain = (asset: SceneObject["asset"]) => (asset && (asset.archetype === "crate" || asset.archetype in GAME_PIECES) ? { ...asset, variant: 0, params: { ...asset.params, seed: 0 } } : asset);
-const looksOf = ({ asset, size, color, accent, emissive, material, prop_kind, kind, neon, label }: SceneObject) =>
-  JSON.stringify([kind, prop_kind, size, color, accent, emissive, neon, material, plain(asset), asset?.archetype === "signpost" && label]);
+const looksOf = ({ asset, size, color, accent, emissive, material, roof_material, prop_kind, kind, neon, label }: SceneObject) =>
+  JSON.stringify([kind, prop_kind, size, color, accent, emissive, neon, material, roof_material, plain(asset), asset?.archetype === "signpost" && label]);
 
 /** The objects that move, shine or go away in Play, drawn apart from the world that stands still. */
 export class LiveObjects extends THREE.Group {

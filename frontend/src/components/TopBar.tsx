@@ -5,6 +5,7 @@ import { Button, IconButton } from "../ui/Button";
 import { EditHistoryControls } from "./EditHistory";
 import { Download, Gear, Play, Search, Tower } from "./Icons";
 import { KEYS } from "../lib/shortcuts";
+import { SavedState, type Saving } from "./SavedState";
 import { UpdateButton } from "./UpdateButton";
 import { RenameDialog } from "./home/RenameDialog";
 import "./TopBar.css";
@@ -22,6 +23,8 @@ interface Props {
   onExport: () => void;
   onSettings: () => void;
   onFind: () => void;
+  saving: Saving;
+  onSaveAgain: () => void;
 }
 
 /** The local model, shown only when there is one. A world made without AI says so beside its name. */
@@ -34,7 +37,7 @@ function localAi(system: SystemInfo | null): { tone: string; label: string } | n
   return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings, onFind }: Props) {
+export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings, onFind, saving, onSaveAgain }: Props) {
   const ai = localAi(system);
   const engine = project?.preview ? project.engine : null;
   const [renaming, setRenaming] = useState(false);
@@ -49,6 +52,7 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
             </Button>
           </h1>
         </> : <span className="topbar__brand"><Tower />All Floors AI</span>}
+        {project?.preview && <SavedState state={saving} onRetry={onSaveAgain} />}
         {project?.preview && <EditHistoryControls history={project.edit_history} busy={busy} onRestore={onRestore} />}
         {engine && (
           <Button kind="quiet" className="topbar__maker" onClick={() => onDetails("checks")}>

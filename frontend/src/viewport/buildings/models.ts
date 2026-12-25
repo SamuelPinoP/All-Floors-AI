@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
-import { projectGeometry } from "../pbr";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
-import { raise, splitWalls } from "./buildings";
+import { dress, raise, type Own } from "./buildings";
 import { wheelsOf } from "../streets/furniture";
 import { Shape } from "./shape";
 import { createWallTextures, WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
@@ -85,8 +84,8 @@ export class BuildingModels {
   /** `body` gives the finished model of a street thing that has one. */
   constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh[] | null) {}
 
-  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls. `apart` keeps wheels as parts of their own, around their hubs. */
-  parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
+  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls and roof. `apart` keeps wheels as parts of their own, around their hubs. */
+  parts(object: SceneObject, own: Own = {}, apart = false): THREE.Mesh[] {
     const shape = new Shape(), body = this.body?.(object), wheels = apart && !body ? wheelsOf(object, this.fine) : [];
     raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, body ? true : wheels.length ? "wheels" : false);
     const turning = wheels.flatMap(({ name, hub, build }) => {
@@ -97,7 +96,7 @@ export class BuildingModels {
     return [...(body ?? []), ...this.meshes(shape, object, own), ...turning];
   }
 
-  private meshes(shape: Shape, object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
+  private meshes(shape: Shape, object: SceneObject, own: Own = {}): THREE.Mesh[] {
     const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = [];
     const add = (name: string, geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
       if (!geometry?.index?.count) return;
@@ -107,12 +106,13 @@ export class BuildingModels {
     };
     if (walls) {
       let rest = walls;
-      if (own && object.material) {
-        const [skin, others] = splitWalls(walls);
-        projectGeometry(skin, object.size, object.material);
-        skin.deleteAttribute("paint");
-        add("Walls", skin, own);
-        rest = others;
+      if (own.walls || own.roof) {
+        const parted = dress(walls, object, own);
+        for (const { side, geometry, material } of parted.dressed) {
+          geometry.deleteAttribute("paint");
+          add(side === "roof" ? "Roof" : "Walls", geometry, material);
+        }
+        rest = parted.rest;
       }
       for (const [wall, geometry] of byWall(rest)) add(NAMES[wall], geometry, this.surfaces.get(wall));
     }

@@ -28,6 +28,9 @@ async function reach(path: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+/** The server understood and said no, so sending the same again would not help. */
+export class Refused extends Error {}
+
 async function errorMessage(response: Response): Promise<string> {
   try {
     const body = await response.json();
@@ -44,7 +47,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  if (!response.ok) throw new Error(await errorMessage(response));
+  if (!response.ok) throw response.status < 500 ? new Refused(await errorMessage(response)) : new Error(await errorMessage(response));
   return (await response.json()) as T;
 }
 

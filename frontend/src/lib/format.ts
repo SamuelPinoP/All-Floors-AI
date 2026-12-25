@@ -41,6 +41,20 @@ export function clock(hour: number): string {
   return `${h % 12 || 12}:${String(minutes % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
+/** The same hour the way a time field writes it: 13.5 is "13:30". */
+export function timeOf(hour: number): string {
+  const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** And back. Null for a time that isn't finished. */
+export function hourOf(time: string): number | null {
+  const [, hours, minutes] = /^(\d\d):(\d\d)/.exec(time) ?? [];
+  return hours ? Number((Number(hours) + Number(minutes) / 60).toFixed(3)) : null;
+}
+
+export const percent = (share: number): string => `${Math.round(share * 100)}%`;
+
 export function titleCase(value: string): string {
   return value
     .replace(/_/g, " ")
