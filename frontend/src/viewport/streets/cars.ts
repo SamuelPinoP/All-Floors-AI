@@ -117,12 +117,25 @@ function wheel(shape: Shape, x: number, z: number, radius: number, side: number,
   hub.forEach((a, i) => { if (i % 2 === 0) shape.face([at(a, rim * 0.2, wide * 0.43), at(a + Math.PI / 4, rim * 0.2, wide * 0.43), at(a + Math.PI / 2, rim * 0.2, wide * 0.43), at(0, 0.001, wide * 0.45)].reverse() as [Point, Point, Point, Point], CHROME); });
 }
 
-/** A car with its nose towards +z. `size` is width with mirrors, height and length in metres. */
-export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Color, seed: number, van: boolean, fine: number) {
-  const roll = dice(seed), pick = roll.roll(), style: Style = van ? "van" : pick < 0.36 ? "sedan" : pick < 0.68 ? "hatch" : "suv", body = BODIES[style];
+/** What kind of car a size and a seed make, and its measures in metres. */
+function frameOf(size: readonly number[], seed: number, van: boolean) {
+  const pick = dice(seed).roll(), style: Style = van ? "van" : pick < 0.36 ? "sedan" : pick < 0.68 ? "hatch" : "suv", body = BODIES[style];
   const wide = size[0] * 0.425, high = size[1] * body.tall, long = size[2] * (style === "hatch" ? 0.88 : 0.97), scale = Math.min(1.25, size[2] / 4.8);
-  const radius = body.wheel * scale, ground = body.ground * scale, skin: Paint = { wall: "enamel", colour: carPaint(colour) };
-  const nose = long / 2, zOf = (t: number) => nose - t * long;
+  const radius = body.wheel * scale, zOf = (t: number) => long / 2 - t * long;
+  /** Its wheels by the names riggers use: front and rear, left and right as the driver sees them. */
+  const wheels = body.axles.flatMap((axle, i) => ([1, -1] as const).map((side) => ({ name: `Wheel_${"FR"[i]}${side > 0 ? "L" : "R"}`, side, hub: [side * (wide * 0.985 - radius * 0.31), radius, zOf(axle)] as Point })));
+  return { style, body, wide, high, long, scale, radius, ground: body.ground * scale, spokes: 5 + (seed % 3) * 2, zOf, wheels };
+}
+
+/** The wheels of a car, one by one, each to be built around its own hub. */
+export function wheelsApart(size: readonly number[], seed: number, van: boolean, fine: number) {
+  const { wheels, radius, spokes } = frameOf(size, seed, van);
+  return wheels.map(({ name, side, hub }) => ({ name, hub, build: (shape: Shape) => { shape.place([0, -radius, 0], 0); wheel(shape, 0, 0, radius, side, fine, spokes); } }));
+}
+
+/** A car with its nose towards +z. `size` is width with mirrors, height and length in metres. */
+export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Color, seed: number, van: boolean, fine: number, bare = false) {
+  const { style, body, wide, high, long, radius, ground, spokes, zOf, wheels } = frameOf(size, seed, van), skin: Paint = { wall: "enamel", colour: carPaint(colour) };
 
   // Cross-sections from nose to tail, closer together where the outline bends.
   const stations = new Set<number>([0, 0.012, 0.04, 0.1, ...body.screen, ...body.rear, ...body.glass, 0.9, 0.975, 0.992, 1]);
@@ -198,7 +211,7 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
   }
   shape.curved(faces, 0.62);
 
-  for (const axle of body.axles) for (const side of [-1, 1]) wheel(shape, side * (wide * 0.985 - radius * 0.31), zOf(axle), radius, side, fine, 5 + (seed % 3) * 2);
+  if (!bare) for (const { side, hub } of wheels) wheel(shape, hub[0], hub[2], radius, side, fine, spokes);
 
   const both = (points: Point[], draw: (corners: [Point, Point, Point, Point]) => void) => {
     const [a, b, c, d] = points;
