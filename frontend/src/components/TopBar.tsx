@@ -55,7 +55,9 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
         )}
       </div>
       {project ? (
-        <Button kind="main" large onClick={onPlay} disabled={!project.preview || busy}><Play size={16} /> Play world</Button>
+        <Button kind="main" large aria-label="Play world" onClick={onPlay} disabled={!project.preview || busy}>
+          <Play size={16} /><span>Play<span className="topbar__wide"> world</span></span>
+        </Button>
       ) : <span />}
       <div className="topbar__side topbar__side--end">
         {newRelease && <UpdateButton release={newRelease} />}
@@ -64,8 +66,8 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
           </Button>
         )}
-        {project && <Button kind="quiet" disabled={!project.preview || busy} onClick={onExport}>
-          <Download size={16} /> Export
+        {project && <Button kind="quiet" aria-label="Export" disabled={!project.preview || busy} onClick={onExport}>
+          <Download size={16} /><span className="topbar__wide">Export</span>
         </Button>}
         <IconButton label="Settings" keys="Ctrl ," large tip="left" onClick={onSettings}><Gear size={18} /></IconButton>
       </div>
