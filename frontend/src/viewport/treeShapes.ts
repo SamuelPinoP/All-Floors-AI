@@ -3,6 +3,8 @@ import { dice } from "./dice";
 import { branchesOf, depthIn, growCrown, type Mass } from "./foliage/crown";
 import { BOUGH, cellAt, SPRIG } from "./foliage/photograph";
 
+export { dice };
+
 export type TreeKind = "pine" | "broadleaf" | "palm" | "dead" | "bush" | "scrub";
 /** Kinds with leaves and bark of their own. Bushes borrow them. */
 export type LeafKind = "pine" | "broadleaf" | "palm";

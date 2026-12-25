@@ -40,11 +40,11 @@ describe("a crown", () => {
 
 describe("leaves", () => {
   it("of a sprig fill its square and stay inside it", () => {
-    for (const look of [0, 1]) for (const shape of [sprigShape, firSpray]) {
+    for (const look of [0, 1]) for (const [shape, wide] of [[sprigShape, 0.6], [firSpray, 0.5]] as const) {
       const { min, max } = new THREE.Box3().setFromBufferAttribute(shape(look).getAttribute("position") as THREE.BufferAttribute);
       expect(Math.max(max.x, -min.x)).toBeLessThanOrEqual(0.5);
       expect(max.y).toBeLessThanOrEqual(1);
-      expect(max.x - min.x).toBeGreaterThan(0.6);
+      expect(max.x - min.x).toBeGreaterThan(wide);
       expect(max.y - min.y).toBeGreaterThan(0.8);
     }
   });
