@@ -56,7 +56,7 @@ export interface Inside {
 }
 
 /** The least a body needs: how wide and high a door is, and how high and wide a room. */
-const DOOR = [0.74, 1.76], ROOM = [1.85, 1.7];
+const DOOR = [0.74, 1.76], ROOM = [1.85, 1.5];
 const ACROSS: Record<number, "x" | "z"> = { 0: "x", 1: "z", 2: "x", 3: "z" };
 
 export function frameOf(plan: Plan): Frame {

@@ -45,10 +45,10 @@ export function houseKind(plan: Plan): number | null {
 const STEEP = [1.05, 1.1, 0.9, 0.85, 0.75];
 
 export function houseFrame(plan: Plan) {
-  const kind = houseKind(plan), steep = kind === null ? 0.95 : STEEP[kind], over = Math.min(0.45, plan.width * 0.05), porch = plan.door ? 0.75 : 0;
+  const kind = houseKind(plan), steep = kind === null ? 0.95 : STEEP[kind], over = Math.min(0.45, Math.min(plan.width, plan.depth * 1.5) * 0.05), porch = plan.door ? Math.min(0.75, plan.depth * 0.12) : 0;
   const w = plan.width - over * 2, d = plan.depth - over * 2 - porch * 0.6, z = -porch * 0.3;
   const alongX = plan.roof === "hip" || w >= d * 0.92, span = plan.roof === "hip" ? Math.min(w, d) : alongX ? d : w;
-  const rise = plan.roof === "flat" ? 0 : Math.max(0.8, Math.min(span / 2 * (plan.roof === "hip" ? 0.72 : steep), plan.height * 0.5, plan.height - 2.7));
+  const rise = plan.roof === "flat" ? 0 : Math.max(Math.min(0.8, plan.height * 0.16), Math.min(span / 2 * (plan.roof === "hip" ? 0.72 : steep), plan.height * 0.5, plan.height - 2.7));
   const eave = plan.height - rise, step = Math.min(0.32, eave * 0.08);
   const storeys = Math.max(1, Math.min(plan.floors, Math.round((eave - step) / 2.85))), tall = (eave - step) / storeys;
   const high = Math.min(1.35, tall * 0.46), wide = Math.min(1.25, w / plan.columns * 0.5), doorBay = Math.floor(plan.columns / 2), low = step + Math.min(0.92, tall * 0.33);
@@ -63,7 +63,7 @@ export function houseFrame(plan: Plan) {
 }
 
 export function villaFrame(plan: Plan) {
-  const floors = plan.floors, parapet = Math.min(0.45, plan.height * 0.09), tall = (plan.height - parapet) / floors, porch = plan.door ? 1.1 : 0.3;
+  const floors = plan.floors, parapet = Math.min(0.45, plan.height * 0.09), tall = (plan.height - parapet) / floors, porch = plan.door ? Math.min(1.1, plan.depth * 0.16) : 0.3;
   const w = plan.width - 0.3, d = plan.depth - porch, z = -porch / 2 + 0.1, windows = none(), doors: Doorway[] = [], top = floors === 1;
   const bays = (face: number, width: number) => face % 2 === 0 ? plan.columns : Math.max(1, Math.round(width / 5)), entrance = plan.door ? Math.floor(plan.columns / 2) : -1;
   for (let face = 0; face < 4; face++) {
@@ -90,7 +90,7 @@ export interface Shop { from: number; to: number; door: number; name: string }
 export function flatsFrame(plan: Plan) {
   const classic = plan.roof !== "flat", over = classic ? 0.5 : 0, reach = 1.25, w = plan.width - over * 2, d = plan.depth - over * 2 - reach, z = -reach / 2 + 0.1;
   const rise = classic ? Math.min(3.4, Math.min(w, d) * 0.26, plan.height * 0.2) : 0, parapet = classic ? 0 : 0.95;
-  const eave = plan.height - rise - parapet, street = plan.floors > 3 ? Math.min(3.9, eave / plan.floors * 1.25) : eave / plan.floors, tall = plan.floors > 1 ? (eave - street) / (plan.floors - 1) : eave;
+  const eave = plan.height - rise - parapet, street = plan.floors > 3 ? Math.max(Math.min(2.95, eave / 2), Math.min(3.9, eave / plan.floors * 1.25)) : eave / plan.floors, tall = plan.floors > 1 ? (eave - street) / (plan.floors - 1) : eave;
   const bays = plan.columns, bay = w / bays, lobby = plan.door ? Math.floor(bays / 2) : -1, shops = plan.floors >= 5 || dice(plan.seed * 19 + 11).chance(0.5);
   const windows = none(), doors: Doorway[] = [], trade: Shop[] = [], half = Math.max(0.6, Math.min(1.1, bay * 0.36));
   // Every shop has a door of its own, and takes the bay beside it when that has none.
@@ -117,7 +117,7 @@ export function lobbyFrame(plan: Plan) {
   const crown = plan.look === "tower" ? Math.min(10, plan.height * 0.12) : plan.height > 24 ? Math.min(9, plan.height * 0.1) : 1.2, top = plan.height - crown, step = top / plan.floors;
   const tall = plan.look === "tower" ? Math.min(step * 1.8, 6) : Math.min(step * 2, 6.2), w = plan.width - 0.2, d = plan.depth - 0.2, windows = none(), doors: Doorway[] = [];
   const holes = [0, 1, 2, 3].map((face) => {
-    const width = face % 2 ? d : w, count = Math.max(2, Math.round(width / 5)), bay = width / count;
+    const width = face % 2 ? d : w, count = Math.max(width < 5 ? 1 : 2, Math.round(width / 5)), bay = width / count;
     return Array.from({ length: count }, (_, i): Hole => ({ u0: bay * i + 0.45, v0: 0.05, u1: bay * (i + 1) - 0.45, v1: tall - 0.7 }));
   });
   holes.forEach((list, face) => list.forEach((hole, i) => {
@@ -131,18 +131,19 @@ export function lobbyFrame(plan: Plan) {
 }
 
 export function hallFrame(plan: Plan) {
-  const w = plan.width - 0.8, d = plan.depth - 1.4, z = -0.3, alongX = w >= d, span = alongX ? d : w, flat = plan.roof === "flat";
-  const rise = flat ? 0 : Math.min(span / 2 * 0.36, plan.height * 0.3), eave = plan.height - rise - (flat ? 0.8 : 0), foot = Math.min(1.3, eave * 0.25);
+  // A small one stands closer to the edge of its plot.
+  const inset = Math.min(1, plan.depth * 0.1), w = plan.width - 0.8 * inset, d = plan.depth - 1.4 * inset, z = -0.3 * inset, alongX = w >= d, span = alongX ? d : w, flat = plan.roof === "flat";
+  const rise = flat ? 0 : Math.min(span / 2 * 0.36, plan.height * 0.3, Math.max(0.2, plan.height - 2.4)), eave = plan.height - rise - (flat ? Math.min(0.8, plan.height * 0.2) : 0), foot = Math.min(1.3, eave * 0.25);
   // One band of high windows, or as many rows as someone asked for.
   const row = (eave - 0.5) / Math.max(plan.rows, 1), high = plan.rows > 1 ? Math.min(2.2, row * 0.62) : Math.min(1.5, eave * 0.18), light = eave - high - 0.5;
-  const windows = none(), doors: Doorway[] = [], baysOn = (face: number) => (plan.rows > 1 && face % 2 === 0 ? plan.columns : Math.max(2, Math.round((face % 2 ? d : w) / 5)));
+  const windows = none(), doors: Doorway[] = [], baysOn = (face: number) => (plan.rows > 1 && face % 2 === 0 ? plan.columns : Math.max((face % 2 ? d : w) < 5 ? 1 : 2, Math.round((face % 2 ? d : w) / 5)));
   for (let face = 0; face < 4; face++) {
     const width = face % 2 ? d : w, bays = baysOn(face), bay = width / bays, edge = Math.min(0.5, bay * 0.18);
     for (let i = 0; i < bays; i++) {
-      const u = bay * i, gated = face === 0 && plan.door && (bays < 3 || i % 2 === 0), gate = Math.min(plan.rows > 1 ? row - 0.4 : light - 0.35, 4.4);
+      const u = bay * i, gated = face === 0 && plan.door && (bays < 3 || i % 2 === 0), gate = Math.min(4.4, Math.max(plan.rows > 1 ? row - 0.4 : light - 0.35, Math.min(2.3, eave - 0.3)));
       if (gated) doors.push({ u0: u + bay / 2 - Math.min(1.9, bay * 0.38), v0: 0.02, u1: u + bay / 2 + Math.min(1.9, bay * 0.38), v1: gate, kind: "gate" });
       for (let r = 0; r < plan.rows; r++) {
-        const v = light - r * row, blocked = r === plan.rows - 1 && plan.rows > 1 && face === 0 && (gated || i === 1);
+        const v = light - r * row, blocked = face === 0 && (gated || i === 1) && (r === plan.rows - 1 && plan.rows > 1 || v < gate + 0.2);
         if (v > foot + 0.2 && !blocked) windows[face].push({ u0: u + edge, v0: v, u1: u + bay - edge, v1: v + high });
       }
     }
