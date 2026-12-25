@@ -185,6 +185,13 @@ export class Bounce {
     } else if (this.rounds > 0) this.draw(() => this.step());
   }
 
+  /** Do what a frame does while the sun moves, to find out what that costs. */
+  again() {
+    if (!this.box) return;
+    this.rounds = Math.max(1, this.rounds);
+    this.draw(() => this.step());
+  }
+
   /** Draw everything that is still to come at once. For pictures of a world, not for a running view. */
   finish() {
     if (this.box) this.draw(() => { this.part = 0; this.round(ROUNDS); });

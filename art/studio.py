@@ -274,7 +274,7 @@ def parts(item: bpy.types.Object, scale: float = 1.0, more: tuple[str, ...] = ()
             values = np.empty(len(mesh.vertices), np.float32)
             mesh.attributes[name].data.foreach_get("value", values)
             extra[:, i] = values[points]
-    turn = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)  # noqa: E731
+    turn = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)
     table = np.concatenate([turn(position) * scale, turn(normal), uv[:, :1], 1 - uv[:, 1:], extra], 1)
     _, first, index = np.unique(np.round(table, 5), axis=0, return_index=True, return_inverse=True)
     kept = table[first].astype(np.float32)

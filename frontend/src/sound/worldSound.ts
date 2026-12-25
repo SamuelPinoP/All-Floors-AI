@@ -1,7 +1,8 @@
 import type { Preview, SceneObject } from "../types";
 import { stride } from "../viewport/character/gait";
-import { Hearing, madeOf, sideOf, type Ambience, type Ear } from "./hearing";
-import { LOOP_RATE, LOOPS, make, variants, type Ground, type Loop, type Sample, type Shot } from "./recipes";
+import { readSound } from "./files";
+import { Hearing, sideOf, stuffOf, type Ambience, type Ear } from "./hearing";
+import { cutsOf, fileOf, LOOPS, roundOf, SHOTS, type Ground, type Loop, type Shot } from "./recordings";
 
 /** What the player's body does. */
 export interface Feet {
@@ -16,13 +17,13 @@ export interface Feet {
 }
 
 /** How loud each sound is next to the others. */
-const MIX: Record<Loop, number> = { wind: 0.5, stream: 0.75, shore: 0.6, rain: 0.6, crickets: 0.4 };
+const MIX: Record<Loop, number> = { wind: 1.2, leaves: 0.55, stream: 0.75, shore: 0.7, rain: 0.75, crickets: 0.55 };
 /** With the volume all the way up, a river and a landing together are about as loud as speakers go. */
 const LOUDEST = 1.8;
 /** Seconds between two looks at what can be heard. */
 const LISTEN = 0.2;
 /** Milliseconds a chime gets to ring out in a pause. */
-const RING_OUT = 2500;
+const RING_OUT = 5000;
 const CHIMES: Shot[] = ["coin", "win", "use"];
 
 interface Playing { source: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode }
@@ -36,7 +37,10 @@ export class WorldSound {
   private master: GainNode | null = null;
   /** The world itself. A pause silences this, while a chime may still ring out. */
   private around: GainNode | null = null;
-  private samples = new Map<string, AudioBuffer>();
+  /** What was read from each file, or null until it is there. */
+  private files = new Map<string, AudioBuffer | null>();
+  /** Which of its ways each sound came in last. */
+  private last = new Map<Shot, number>();
   private loops = new Map<Loop, Playing>();
   private hearing: Hearing | null = null;
   private heard: Ambience | null = null;
@@ -53,7 +57,10 @@ export class WorldSound {
   private foot = 0;
   private fell = 0;
 
-  constructor(private readonly open: () => AudioContext = () => new AudioContext(), private readonly roll: () => number = Math.random) {}
+  constructor(
+    private readonly open: () => AudioContext = () => new AudioContext(), private readonly roll: () => number = Math.random,
+    private readonly read: (file: string) => Promise<ArrayBuffer> = readSound,
+  ) {}
 
   /** From 0, which is off, to 1. */
   setVolume(volume: number) {
@@ -100,7 +107,7 @@ export class WorldSound {
     this.stop();
     void this.context?.close().catch(() => {});
     this.context = null;
-    this.samples.clear();
+    this.files.clear();
   }
 
   /** Opens the way to the speakers the first time something is to be heard. */
@@ -120,6 +127,8 @@ export class WorldSound {
       this.context = context;
       this.master = master;
       this.around = around;
+      // A step must be there when the first foot comes down. What goes on and on may come in a moment later.
+      for (const name of SHOTS) this.file(name);
     } catch {
       this.context = null;
     }
@@ -132,14 +141,14 @@ export class WorldSound {
     void (on ? context.resume() : context.suspend()).catch(() => {});
   };
 
-  private sample(name: Sample, variant = 0): AudioBuffer {
-    const key = `${name} ${variant}`, known = this.samples.get(key);
-    if (known) return known;
-    const context = this.context!, rate = LOOP_RATE[name as Loop] ?? context.sampleRate, values = make(name, rate, variant);
-    const buffer = context.createBuffer(1, values.length, rate);
-    buffer.getChannelData(0).set(values);
-    this.samples.set(key, buffer);
-    return buffer;
+  /** The sounds in a file, once they were read. Without them the world only stays quiet. */
+  private file(name: Shot | Loop): AudioBuffer | null {
+    const file = fileOf(name), known = this.files.get(file), context = this.context!;
+    if (known !== undefined) return known;
+    this.files.set(file, null);
+    this.read(file).then((bytes) => context.decodeAudioData(bytes))
+      .then((buffer) => { if (this.context === context) this.files.set(file, buffer); }).catch(() => {});
+    return null;
   }
 
   private send(buffer: AudioBuffer, volume: number, side: number, to: GainNode): Playing {
@@ -154,16 +163,22 @@ export class WorldSound {
   /** Something that is heard once. `side` goes from -1, left, to 1, right. */
   play(name: Shot, volume = 1, side = 0, pitch = 1, later = 0) {
     if (!this.context || !this.world || this.paused || !this.volume) return;
-    const { source } = this.send(this.sample(name, Math.floor(this.roll() * variants(name))), volume, side, CHIMES.includes(name) ? this.master! : this.around!);
-    // No two steps and no two birds are quite the same.
-    source.playbackRate.value = pitch * (variants(name) > 1 ? 0.92 + this.roll() * 0.16 : 1);
-    source.start(later ? this.context.currentTime + later : 0);
+    const buffer = this.file(name), cuts = cutsOf(name);
+    if (!buffer) return;
+    let way = Math.floor(this.roll() * cuts.length);
+    if (way === this.last.get(name)) way = (way + 1) % cuts.length;
+    this.last.set(name, way);
+    // No two steps are quite as loud or as high.
+    const vary = cuts.length > 1 ? this.roll() - 0.5 : 0, [start, length] = cuts[way];
+    const { source } = this.send(buffer, volume * (1 + vary * 0.3), side, CHIMES.includes(name) ? this.master! : this.around!);
+    source.playbackRate.value = pitch * (1 + vary * 0.09);
+    source.start(later ? this.context.currentTime + later : 0, start, length);
   }
 
   /** Lightning struck. Its thunder comes a little later, and softer the longer it takes. `storm` goes from 0 to 1. */
   thunder(storm: number) {
     const later = 0.4 + this.roll() * 3.2;
-    this.play("thunder", Math.min(1, 0.35 + storm * 0.65) * (1 - later / 6), this.roll() * 1.2 - 0.6, 1, later);
+    this.play("thunder", (0.5 + storm * 1.1) * (1 - later / 6), this.roll() * 1.2 - 0.6, 1, later);
   }
 
   /** Something falls onto something. Large things sound deeper, and far ones softer. */
@@ -171,7 +186,7 @@ export class WorldSound {
     if (!this.ear) return;
     const away = Math.hypot(object.position[0] - this.ear.x, object.position[2] - this.ear.z), size = Math.cbrt(object.size[0] * object.size[1] * object.size[2]);
     const loud = Math.min(1, force / 6) / (1 + (away / 9) ** 2);
-    if (loud > 0.02) this.play(`land-${madeOf(object)}`, loud, sideOf(object.position[0], object.position[2], this.ear), Math.min(1.7, Math.max(0.55, 1 / Math.max(0.1, size) ** 0.5)));
+    if (loud > 0.02) this.play(`knock-${stuffOf(object)}`, loud, sideOf(object.position[0], object.position[2], this.ear), Math.min(1.7, Math.max(0.55, 1 / Math.max(0.1, size) ** 0.5)));
   }
 
   /** One frame of Play. */
@@ -186,7 +201,7 @@ export class WorldSound {
     }
     if (this.heard?.birds && (this.nextBird -= delta) <= 0) {
       this.nextBird = 60 / this.heard.birds * (0.3 + this.roll() * 1.4);
-      this.play("bird", 0.12 + this.roll() * 0.3, this.roll() * 1.6 - 0.8);
+      this.play("bird", 0.12 + this.roll() * 0.24, this.roll() * 1.6 - 0.8);
     }
   }
 
@@ -201,22 +216,22 @@ export class WorldSound {
     const foot = this.phase < 0.5 ? 0 : 1;
     if (foot === this.foot) return;
     this.foot = foot;
-    if (pace > 0.6) this.play(`step-${ground()}`, Math.min(1, 0.45 + pace * 0.07), foot ? 0.12 : -0.12);
+    if (pace > 0.6) this.play(`step-${ground()}`, Math.min(1, 0.28 + pace * 0.07), foot ? 0.12 : -0.12);
   }
 
   private surround(heard: Ambience) {
     const now = this.context!.currentTime;
-    let made = false;
     for (const name of LOOPS) {
       const { volume, side } = heard[name], loud = volume * MIX[name];
       let playing = this.loops.get(name);
       if (!playing) {
-        // Working a sound out takes a moment, so one at a time.
-        if (loud < 0.01 || made) continue;
-        made = true;
-        playing = this.send(this.sample(name), 0, side, this.around!);
-        playing.source.loop = true;
-        playing.source.start();
+        const buffer = loud < 0.01 ? null : this.file(name);
+        if (!buffer) continue;
+        const [start, end] = roundOf(name);
+        playing = this.send(buffer, 0, side, this.around!);
+        Object.assign(playing.source, { loop: true, loopStart: start, loopEnd: end });
+        // Two rivers, or two games, don't start with the same wave.
+        playing.source.start(0, start + this.roll() * (end - start));
         this.loops.set(name, playing);
       }
       playing.gain.gain.setTargetAtTime(loud, now, 0.4);

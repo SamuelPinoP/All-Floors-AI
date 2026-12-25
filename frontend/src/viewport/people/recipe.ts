@@ -41,8 +41,8 @@ const HAIRCUTS: Record<Look["body"], Record<Look["hairstyle"], readonly (string 
   woman: { short: ["blunt", "blunt-fringe", "cropped"], tousled: ["blunt-fringe", "curled"], curly: ["afro"], long: ["long", "swept", "curled"], ponytail: ["ponytail", "braid", "double-braid"], bun: ["bun", "braided-bun"], bald: [null] },
 };
 const OUTFITS: Record<Look["body"], Record<Look["top"], readonly string[]>> = {
-  man: { shirt: ["shirt"], tee: ["tee", "loose-tee", "long-tee", "overalls"], jacket: ["jacket", "jumper"], coat: ["suit"], dress: ["tunic"] },
-  woman: { shirt: ["skirt", "shirt"], tee: ["fitted-tee", "shorts"], jacket: ["jumper", "blazer", "jacket"], coat: ["blazer"], dress: ["tiered-dress", "halter-dress", "flapper-dress", "tunic"] },
+  man: { shirt: ["plain-shirt", "shirt"], tee: ["tee", "loose-tee", "long-tee", "overalls"], jacket: ["jacket", "jumper"], coat: ["suit"], dress: ["tunic"] },
+  woman: { shirt: ["skirt", "plain-shirt", "shirt"], tee: ["fitted-tee", "shorts"], jacket: ["jumper", "blazer", "jacket"], coat: ["blazer"], dress: ["tiered-dress", "halter-dress", "flapper-dress", "tunic"] },
 };
 /** Ways one face differs from the next, and how far each may go. */
 const FACE: readonly [less: string, more: string, most: number][] = [

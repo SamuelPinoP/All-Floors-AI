@@ -4,6 +4,7 @@ import { EXPLORER } from "../character/look";
 import { build, type Built } from "./build";
 import { make } from "./make";
 import { library } from "./people.testing";
+import { picturesOf } from "./pictures";
 import { recipeOf } from "./recipe";
 
 const LOOK: PersonLook = { ...EXPLORER, age: "adult", carries: "nothing", top: "tee" }, files = library();
@@ -52,6 +53,20 @@ describe("making people", () => {
     expect(await face("Ada")).toEqual(await face("Ada"));
     const [ada, ben] = [await face("Ada"), await face("Ben")];
     expect(ada.some((value, i) => Math.abs(value - ben[i]) > 0.004)).toBe(true);
+  });
+
+  it("draws hats and scarves with woven cloth, and has every picture that somebody is drawn with", async () => {
+    const there = new Set(Object.keys(import.meta.glob("../../../public/people/*.webp")).map((file) => file.split("/").pop()!.replace(".webp", "")));
+    const cloth: [Partial<PersonLook>, string[]][] = [[{ hat: "straw" }, ["hat-straw", "hat-cloth"]], [{ hat: "cap" }, ["hat-cloth"]], [{ hat: "beanie", carries: "scarf" }, ["hat-knit"]], [{ beard: "full", hairstyle: "short" }, []]];
+    for (const [change, pictures] of cloth) for (const detail of ["near", "middle"] as const) {
+      const { portions } = await make(files, { look: { ...LOOK, ...change }, height: 1.7, face: "a", detail });
+      expect(portions.map(({ picture }) => picture).filter((picture) => picture.startsWith("hat-"))).toEqual(pictures);
+      for (const portion of portions) {
+        expect(picturesOf(portion).filter((picture) => !there.has(picture))).toEqual([]);
+        if (portion.picture) expect(portion.uv).toHaveLength((portion.position.length / 3) * 2);
+        for (let v = 0; v < portion.normals.length; v += 3) expect(Math.hypot(portion.normals[v], portion.normals[v + 1], portion.normals[v + 2])).toBeCloseTo(1, 3);
+      }
+    }
   });
 
   it("flattens hair under a hat", async () => {

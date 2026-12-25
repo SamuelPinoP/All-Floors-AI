@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { pathOf } from "./files";
 import type { Portion } from "./build";
+import { ENDS, HANGING, SOLID, strands, thinEnds } from "./hair";
 
 /** Skin lets light in: its shadows are warm, and it glows a little where light grazes it. */
 function softenSkin(material: THREE.MeshStandardMaterial) {
@@ -12,6 +13,10 @@ function softenSkin(material: THREE.MeshStandardMaterial) {
   };
   material.customProgramCacheKey = () => "skin";
 }
+
+/** The pictures that a portion is drawn with, without the ends of their names. */
+export const picturesOf = ({ picture, normal }: Pick<Portion, "picture" | "normal">) =>
+  [picture, ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : []].filter(Boolean);
 
 /** The pictures and materials people share. Each is read the first time somebody needs it. */
 export class Pictures {
@@ -47,7 +52,7 @@ export class Pictures {
     const kind = picture.split("-")[0];
     material = new THREE.MeshStandardMaterial({
       vertexColors: true, metalness: 0, side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
-      roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9 }[kind] ?? 0.88,
+      roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9, hat: 0.82 }[kind] ?? 0.88,
     });
     material.name = picture || "people";
     if (picture) material.map = this.read(picture, true);
@@ -55,14 +60,24 @@ export class Pictures {
       material.normalMap = this.read(`${picture}-normal`, false);
       material.normalScale.setScalar(1.2);
     }
-    if (cut) material.alphaTest = { hair: 0.35, beard: 0.5 }[kind] ?? 0.2;
     if (kind === "skin") softenSkin(material);
+    if (kind === "hair") strands(material, this.read(`${picture}-flow`, false));
+    if (kind === "beard") strands(material, HANGING);
+    if (cut) {
+      material.alphaTest = kind === "beard" ? 0.5 : SOLID;
+      material.alphaToCoverage = true;
+      // A beard is short hairs in many layers: as soft as long hair, they would run together.
+      ENDS.set(material, thinEnds(material, kind === "beard" ? 0.3 : 1));
+    }
     this.materials.set(key, material);
     return material;
   }
 
   dispose() {
-    for (const material of this.materials.values()) material.dispose();
+    for (const material of this.materials.values()) {
+      material.dispose();
+      ENDS.get(material)?.dispose();
+    }
     for (const texture of this.textures) texture.dispose();
   }
 }
