@@ -33,7 +33,9 @@ import { Reflections } from "./reflections";
 import { farCity, Skyline } from "./skyline";
 import { Waters } from "./waters/waters";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
+import { Bounce } from "./bounce/bounce";
 import { LightRig } from "./lightRig";
+import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, floorAt, groundHeight } from "./playWorld";
@@ -235,6 +237,8 @@ export class SceneView {
     direction: { value: new THREE.Vector2(0.82, 0.57) },
   };
   private weather: Weather;
+  /** Light that bounces around the viewer, from high quality up. */
+  private bounce: Bounce | null = null;
   private clock = new THREE.Clock();
 
   private frames = 0;
@@ -316,6 +320,7 @@ export class SceneView {
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
+    if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
@@ -336,6 +341,7 @@ export class SceneView {
       this.roadGroup,
       this.lampLight.light,
       this.weather.group,
+      ...(this.bounce ? [this.bounce.light] : []),
       this.objectGroup,
     );
 
@@ -1540,6 +1546,7 @@ export class SceneView {
     this.reflections.dispose();
     this.lampLight.dispose();
     this.weather.dispose();
+    this.bounce?.dispose();
     this.roadMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
@@ -1644,6 +1651,7 @@ export class SceneView {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
       this.air?.apply(this.rig.state, settings);
+      this.bounce?.apply(this.rig.state, groundColour(this.rig.state), gradual);
       this.skyline?.light(this.rig.state);
       if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;
     }
@@ -1759,6 +1767,7 @@ export class SceneView {
     this.buildBuildingSites(objects, preview);
     this.buildContactShadows(objects, preview);
     this.objectsById.clear();
+    if (this.terrainSurface) this.bounce?.setWorld(preview, this.terrainSurface, (x, z) => groundHeight(preview.terrain, x, z));
     // Ground with a material of its own is bare.
     if (this.terrainSurface && !preview.terrain_material) this.wild.fill(preview, this.terrainSurface);
     else this.wild.empty();
@@ -2146,6 +2155,7 @@ export class SceneView {
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    this.bounce?.update(focus, near, this.weather.lying.snow, this.weather.lightning);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     const { position } = this.camera, player = this.walker?.position ?? null;
     const moved = [

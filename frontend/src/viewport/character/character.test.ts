@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bendLeg, step, stride } from "./gait";
 import { EXPLORER, GUIDE } from "./look";
 import { Person, type Doing } from "./person";
@@ -85,9 +85,12 @@ describe("standing", () => {
   });
 
   it("lets the arms hang beside the body, whatever pose it was modelled in", async () => {
+    // Everybody starts at a moment of their own, and now and then that is one in which they lift a hand.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
     const person = new Person(await make(library(), { look: GUIDE, height: 1.7, face: "guide", detail: "far" }));
     person.animate(1 / 30, { speed: 0, height: 0 }, () => 0);
     person.group.updateMatrixWorld(true);
+    random.mockRestore();
     for (const side of ["L", "R"]) {
       const [shoulder, hand] = [`arm${side}`, `hand${side}`].map((name) => person.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()));
       expect(shoulder.y - hand.y).toBeGreaterThan(0.42);

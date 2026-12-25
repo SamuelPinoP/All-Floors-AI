@@ -113,6 +113,8 @@ class AddObject(EditModel):
     behaviour: Behaviour | None = None
     text: str | None = Field(default=None, min_length=1, max_length=240)
     person: people.Person | None = None
+    # What somebody is known by, like Guard.
+    role: str | None = Field(default=None, max_length=40)
 
     @field_validator("label")
     @classmethod
@@ -137,6 +139,8 @@ class AddObject(EditModel):
             raise ValueError("building parameters are only valid when kind is building.")
         if self.person is not None and self.kind != "person":
             raise ValueError("person is only valid when kind is person.")
+        if self.role is not None and self.kind != "person":
+            raise ValueError("role is only valid when kind is person.")
         if self.size is not None and (self.height is not None or self.footprint is not None):
             raise ValueError("Use size or height with footprint, not both formats.")
         if self.kind != "person" and self.size is None and (
@@ -378,13 +382,47 @@ class SetTerrain(EditModel):
         return self
 
 
-SceneEditCommand = Annotated[
+_Edit = (
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
     | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
-    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset,
-    Field(discriminator="type"),
-]
+    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
+)
+SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
+
+
+Ends = Literal["back", "round", "stop"]
+
+
+class AddPerson(EditModel):
+    """Somebody new, in words. `services/people_chat.py` turns it into add_object commands."""
+
+    type: Literal["add_person"]
+    who: str = Field("person", max_length=60)
+    name: str | None = Field(None, max_length=60)
+    count: int = Field(1, ge=1, le=20)
+    wearing: str | None = Field(None, max_length=160)
+    near: str | None = Field(None, max_length=80)
+    doing: people.Doing | None = None
+    visit: list[str] = Field(default_factory=list, max_length=8)
+    ends: Ends = "stop"
+
+
+class DirectPerson(EditModel):
+    """What somebody who is there already does next, in words."""
+
+    type: Literal["direct_person"]
+    who: str = Field(max_length=80)
+    name: str | None = Field(None, max_length=60)
+    wearing: str | None = Field(None, max_length=160)
+    near: str | None = Field(None, max_length=80)
+    doing: people.Doing | None = None
+    visit: list[str] = Field(default_factory=list, max_length=8)
+    ends: Ends = "stop"
+
+
+# What the local AI may answer: every edit, and people in words.
+ChatCommand = Annotated[_Edit | AddPerson | DirectPerson, Field(discriminator="type")]
 
 
 class SceneEditBatch(EditModel):
@@ -396,7 +434,7 @@ class SceneEditBatch(EditModel):
 class ChatEditProposal(EditModel):
     """Model output envelope; an empty list means the request needs clarification."""
 
-    commands: list[SceneEditCommand] = Field(max_length=MAX_COMMANDS_PER_BATCH)
+    commands: list[ChatCommand] = Field(max_length=MAX_COMMANDS_PER_BATCH)
 
 
 class SceneEditError(ValueError):
@@ -608,6 +646,8 @@ def _new_person(blueprint: EnvironmentBlueprint, command: AddObject, taken: set[
     unnamed = command.label.casefold() in {"person", "someone", "somebody", "man", "woman", "child", "boy", "girl"}
     name = people.new_name(rng, look.body, taken) if unnamed else command.label
     obj = people.person_object(look, height, name, object_id, list(command.position), command.rotation_y)
+    if command.role:
+        obj["detail"] = command.role
     if command.person is None and command.color != PLAIN_COLOR:
         _set_object_color(obj, command.color)
     _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))

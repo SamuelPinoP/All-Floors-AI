@@ -639,7 +639,7 @@ def handles(studio: Studio) -> str:
 
 
 def object_list(studio: Studio) -> str:
-    """Give a house a name, hide the trees while working, and copy the house with a right-click."""
+    """Give a house a name, hide the trees while working, find a bench by typing, and copy the house with a right-click."""
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so nothing moves under the pointer.
     world = studio.open_world()
@@ -663,6 +663,19 @@ def object_list(studio: Studio) -> str:
     expect(page.get_by_text(f"{len(trees)} hidden.")).to_have_count(0)
     page.get_by_role("searchbox").fill("grandma")
     expect(tree.get_by_role("treeitem")).to_have_count(2)
+
+    # Ctrl K finds a look and a thing by name.
+    find = page.get_by_role("combobox", name="Find anything")
+    page.keyboard.press("Control+k")
+    find.fill("sunset")
+    expect(page.get_by_role("listbox", name="Found").get_by_role("option").first).to_contain_text("Sunset")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as sky:
+        find.press("Enter")
+    assert sky.value.ok, f"the sky was not saved (HTTP {sky.value.status}): {sky.value.text()}"
+    page.keyboard.press("Control+k")
+    find.fill("bench 02")
+    find.press("Enter")
+    page.get_by_role("complementary", name="Bench 02").wait_for(timeout=10_000)
 
     # A right-click says what can be done with a thing, and with the ground.
     menu = page.get_by_role("menu", name="What you can do here")

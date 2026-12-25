@@ -1,0 +1,297 @@
+[
+  {
+    "id": "people-01",
+    "message": "Add a guard by the door who walks to the plaza.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "role": "Guard",
+        "added": 1,
+        "doing": "walk",
+        "stops": 1,
+        "ends": "stop",
+        "near": "Cedar House"
+      }
+    ]
+  },
+  {
+    "id": "people-02",
+    "message": "Add a guard named Tom by the house who patrols between the tree and the bench.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Tom",
+        "added": 1,
+        "doing": "walk",
+        "stops": 2,
+        "ends": "back",
+        "near": "Cedar House"
+      }
+    ]
+  },
+  {
+    "id": "people-03",
+    "message": "Put a farmer next to the tree who walks to the bench and back.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "role": "Farmer",
+        "added": 1,
+        "doing": "walk",
+        "stops": 1,
+        "ends": "back",
+        "near": "Cedar Tree",
+        "look": {
+          "hat": "straw",
+          "shoes": "boots"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-04",
+    "message": "Add a woman in a red coat and a straw hat.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "added": 1,
+        "look": {
+          "body": "woman",
+          "top": "coat",
+          "hat": "straw",
+          "jacket": "#ba3f3f"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-05",
+    "message": "Add an old man sitting on the bench.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "added": 1,
+        "doing": "sit",
+        "near": "Cedar Bench",
+        "look": {
+          "body": "man",
+          "age": "elder"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-06",
+    "message": "Add three children playing.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "added": 3,
+        "doing": "stroll",
+        "look": {
+          "age": "child"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-07",
+    "message": "Add two people talking by the tree.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "added": 2,
+        "doing": "talk",
+        "near": "Cedar Tree"
+      }
+    ]
+  },
+  {
+    "id": "people-08",
+    "message": "Add a man called Diego with a blue shirt and black trousers who is waving.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Diego",
+        "added": 1,
+        "doing": "wave",
+        "look": {
+          "top": "shirt",
+          "jacket": "#3978bd",
+          "trousers": "#24262b"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-09",
+    "message": "Create a hiker by the house. He walks to the tree and then the bench.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "role": "Hiker",
+        "added": 1,
+        "doing": "walk",
+        "stops": 2,
+        "ends": "stop",
+        "look": {
+          "carries": "pack"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-10",
+    "message": "Send Mara to the bench.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "doing": "walk",
+        "stops": 1,
+        "ends": "stop",
+        "toward": "Cedar Bench"
+      }
+    ]
+  },
+  {
+    "id": "people-11",
+    "message": "Mara, walk to the tree, then the house and back.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "doing": "walk",
+        "stops": 2,
+        "ends": "back"
+      }
+    ]
+  },
+  {
+    "id": "people-12",
+    "message": "Make Mara sit on the bench.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "doing": "sit",
+        "near": "Cedar Bench"
+      }
+    ]
+  },
+  {
+    "id": "people-13",
+    "message": "Tell Mara to wave.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "doing": "wave"
+      }
+    ]
+  },
+  {
+    "id": "people-14",
+    "message": "Let Mara walk around.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "doing": "stroll"
+      }
+    ]
+  },
+  {
+    "id": "people-15",
+    "message": "Move Mara next to the tree.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "near": "Cedar Tree"
+      }
+    ]
+  },
+  {
+    "id": "people-16",
+    "message": "Make Mara talk to Omar.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Omar",
+        "doing": "talk"
+      }
+    ]
+  },
+  {
+    "id": "people-17",
+    "message": "Give Mara a green dress and a scarf.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "look": {
+          "top": "dress",
+          "jacket": "#4d7a4f",
+          "carries": "scarf"
+        }
+      }
+    ]
+  },
+  {
+    "id": "people-18",
+    "message": "Rename Mara to Luna.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Luna"
+      }
+    ]
+  },
+  {
+    "id": "people-19",
+    "message": "Make everyone wave.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Omar",
+        "doing": "wave"
+      }
+    ]
+  },
+  {
+    "id": "people-20",
+    "message": "Mara should walk from the house to the tree again and again.",
+    "simple": true,
+    "assertions": [
+      {
+        "op": "person",
+        "who": "Mara",
+        "doing": "walk",
+        "stops": 1,
+        "ends": "round",
+        "near": "Cedar House",
+        "toward": "Cedar Tree"
+      }
+    ]
+  }
+]

@@ -120,6 +120,12 @@ const CROWNS: Record<TreeKind, [number, number, number]> = {
   pine: [0.52, 0.40, 0.45], broadleaf: [0.66, 0.50, 0.35], palm: [0.84, 0.62, 0.14], dead: [0.62, 0.40, 0.36], bush: [0.5, 0.5, 0.5], scrub: [0.5, 0.5, 0.5],
 };
 
+/** A tree's crown in shares of its width and height (see CROWNS), or null when it has no leaves to speak of. */
+export function crownOf(object: SceneObject): [number, number, number] | null {
+  const kind = treeKind(object);
+  return kind && kind !== "dead" ? CROWNS[kind] : null;
+}
+
 /**
  * Every tree of the world: branches, bark and leaves that move in the wind.
  *

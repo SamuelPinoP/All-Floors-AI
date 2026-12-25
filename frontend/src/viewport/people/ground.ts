@@ -125,7 +125,8 @@ export class Ground {
     const [x, , z] = object.position, [w, , d] = object.size;
     if (object.kind === "tree") {
       if (object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)) return;
-      const trunk = Math.min(1.1, Math.max(0.25, w * 0.1)) + ROOM;
+      // The branches of a pine reach down to people, and other crowns are overhead.
+      const pine = object.species === "pine" || object.foliage?.species === "pine", trunk = (pine ? w * 0.35 : Math.min(1.1, Math.max(0.25, w * 0.1))) + ROOM;
       return this.each(x - trunk, z - trunk, x + trunk, z + trunk, (index, cx, cz) => { if (Math.hypot(cx - x, cz - z) < trunk) this.cost[index] = BLOCKED; });
     }
     const cos = Math.cos(object.rotation_y), sin = Math.sin(object.rotation_y), reach = Math.hypot(w, d) / 2 + ROOM;
