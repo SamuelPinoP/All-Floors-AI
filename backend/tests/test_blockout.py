@@ -1,12 +1,12 @@
 import json
 
 from app.engines.blockout import MAX_OBJECTS, build_preview
-from app.sample import SAMPLE_BLUEPRINT
 from app.schemas import EnvironmentBlueprint
+from neon_harbor import NEON_HARBOR
 
 
 def _sample() -> EnvironmentBlueprint:
-    return EnvironmentBlueprint.model_validate(SAMPLE_BLUEPRINT)
+    return EnvironmentBlueprint.model_validate(NEON_HARBOR)
 
 
 def test_preview_shape_and_budget():
@@ -57,7 +57,7 @@ def test_preview_is_deterministic():
 
 
 def test_different_seed_changes_layout():
-    payload = json.loads(json.dumps(SAMPLE_BLUEPRINT))
+    payload = json.loads(json.dumps(NEON_HARBOR))
     payload["terrain"]["seed"] = 999
     other = EnvironmentBlueprint.model_validate(payload)
     first = build_preview(_sample())

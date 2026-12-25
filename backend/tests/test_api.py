@@ -30,7 +30,7 @@ def test_sample_project_is_seeded_with_a_preview(client):
     assert projects[0]["object_count"] > 20
 
     project = client.get(f"/api/projects/{projects[0]['id']}").json()
-    assert project["blueprint"]["name"] == "Neon Harbor"
+    assert project["blueprint"]["name"] == "First Light Valley"
     assert project["preview"]["stats"]["object_count"] > 20
     assert project["engine"]["ai"] is False
     assert project["engine"]["provider"] == "bundled"

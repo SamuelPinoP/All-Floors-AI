@@ -12,8 +12,8 @@ from app.engines.erosion import hydraulic_erosion, thermal_erosion
 from app.engines.noise import fbm_perlin, perlin
 from app.engines.terrain import MASK_NAMES, build_terrain
 from app.engines.terrain_export import _normal_map_png, export_terrain_zip
-from app.sample import SAMPLE_BLUEPRINT
 from app.schemas import EnvironmentBlueprint, TerrainSpec, WaterSpec
+from neon_harbor import NEON_HARBOR
 
 
 def _mountains() -> tuple[TerrainSpec, WaterSpec]:
@@ -209,7 +209,7 @@ def test_all_masks_are_valid_u8_arrays():
 
 
 def test_export_zip_contains_heightmap_normal_map_masks_mesh_and_metadata():
-    blueprint = EnvironmentBlueprint.model_validate(SAMPLE_BLUEPRINT)
+    blueprint = EnvironmentBlueprint.model_validate(NEON_HARBOR)
     preview = build_preview(blueprint)
     project = {
         "id": "p_terrain",
@@ -273,7 +273,7 @@ def test_flat_normal_map_is_tangent_space():
 
 
 def test_export_rejects_missing_or_short_masks():
-    blueprint = EnvironmentBlueprint.model_validate(SAMPLE_BLUEPRINT)
+    blueprint = EnvironmentBlueprint.model_validate(NEON_HARBOR)
     preview = build_preview(blueprint)
     project = {"id": "p_masks", "name": "Mask Check", "prompt": "mask check", "preview": preview}
 
@@ -301,7 +301,7 @@ def test_terrain_export_endpoint_serves_the_seeded_sample(client):
 
 
 def test_masks_are_base64_encoded_in_the_preview():
-    blueprint = EnvironmentBlueprint.model_validate(SAMPLE_BLUEPRINT)
+    blueprint = EnvironmentBlueprint.model_validate(NEON_HARBOR)
     preview = build_preview(blueprint)
     terrain = preview["terrain"]
     assert terrain["mask_encoding"] == "u8-base64"

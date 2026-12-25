@@ -32,7 +32,7 @@ def test_chat_stream_saves_edit_errors_without_changing_scene(client):
     assert stream[-1]["event"] == "error"
     saved = client.get(f"/api/projects/{project_id}").json()
     assert saved["chat_messages"][-1]["error"] is True
-    assert "not in this project" in saved["chat_messages"][-1]["reply"]
+    assert "isn't in this world any more" in saved["chat_messages"][-1]["reply"]
 
 
 def test_first_chat_message_generates_and_saves_a_world(client):

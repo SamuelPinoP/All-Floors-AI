@@ -205,6 +205,13 @@ def studio(camera: Camera) -> None:
         page.evaluate("document.querySelector('.objects__row').click()")
         page.wait_for_timeout(1500)
         camera.shot(page, "screen-selected")
+        camera.press(page, "Objects")
+        camera.press(page, "Clear selected object")
+        page.get_by_label("Change this world").fill("Add three streetlights.")
+        page.keyboard.press("Enter")
+        camera.until(page, "document.querySelector('.prompt__link') !== null", "the answer is there")
+        page.wait_for_timeout(1500)
+        camera.shot(page, "screen-answer")
 
 
 def play(camera: Camera) -> None:
@@ -226,7 +233,7 @@ def phone(camera: Camera) -> None:
 # In this order the slow ones, which open play mode, spread over the parts.
 SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     **{name: ((f"{name}-edit", f"{name}-play"), lambda camera, name=name: world(camera, name)) for name in WORLDS},
-    "studio": (("screen-studio", "screen-objects", "screen-selected"), studio),
+    "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-answer"), studio),
     "play": (("screen-play",), play),
     "new-world": (("screen-new-world",), new_world),
     "phone": (("screen-phone",), phone),

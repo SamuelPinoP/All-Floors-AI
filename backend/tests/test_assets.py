@@ -22,13 +22,13 @@ from app.engines.assets import (
 from app.engines.blockout import build_preview
 from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
-from app.sample import SAMPLE_BLUEPRINT
 from app.schemas import ArtDirectionSpec, EnvironmentBlueprint, ValidationReport
 from app.services.generation import add_placement_checks
+from neon_harbor import NEON_HARBOR
 
 
 def _blueprint(**overrides) -> EnvironmentBlueprint:
-    payload = json.loads(json.dumps(SAMPLE_BLUEPRINT))
+    payload = json.loads(json.dumps(NEON_HARBOR))
     payload.update(overrides)
     return EnvironmentBlueprint.model_validate(payload)
 
@@ -163,7 +163,7 @@ def test_building_heights_choose_multiple_archetypes():
 
 
 def test_vegetation_species_map_to_their_archetypes():
-    payload = json.loads(json.dumps(SAMPLE_BLUEPRINT))
+    payload = json.loads(json.dumps(NEON_HARBOR))
     payload["vegetation"] = {"species": "palm", "count": 12}
     preview = build_preview(EnvironmentBlueprint.model_validate(payload))
     palms = [obj for obj in preview["objects"] if obj["kind"] == "tree"]

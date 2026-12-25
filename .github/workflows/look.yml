@@ -33,6 +33,9 @@ jobs:
     name: Take the pictures (part ${{ matrix.part }} of 3)
     strategy:
       fail-fast: false
+      # One part after the other: the pictures can come later, but the tests of
+      # every open pull request need the free machines.
+      max-parallel: 1
       matrix:
         part: [1, 2, 3]
     runs-on: ubuntu-latest

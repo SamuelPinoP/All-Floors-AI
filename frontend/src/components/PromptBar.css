@@ -32,10 +32,43 @@
 
 .prompt__reply {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--control);
   overflow-wrap: anywhere;
+}
+
+.prompt__answer {
+  flex: 1;
+  min-width: 0;
+}
+
+.prompt__answer--undone {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.prompt__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.prompt__link:hover {
+  text-decoration-color: currentcolor;
+}
+
+.prompt__by {
+  color: var(--text-3);
+  font-size: var(--type-xs);
+  white-space: nowrap;
 }
 
 .prompt__reply--error {

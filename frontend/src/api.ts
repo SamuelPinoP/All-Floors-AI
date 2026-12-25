@@ -2,6 +2,16 @@ import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEven
 import type { LocalAi } from "./lib/localAi";
 import type { PlayQuest } from "./viewport/playSession";
 
+/** `fetch`, with words a person can use when the local server isn't there. */
+async function reach(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch (cause) {
+    if (init?.signal?.aborted) throw cause;
+    throw new Error("The studio can't reach its own server. Start All Floors AI again, then try once more.", { cause });
+  }
+}
+
 async function errorMessage(response: Response): Promise<string> {
   try {
     const body = await response.json();
@@ -10,11 +20,11 @@ async function errorMessage(response: Response): Promise<string> {
   } catch {
     /* ignore */
   }
-  return `Request failed (HTTP ${response.status}).`;
+  return `That didn't work (error ${response.status}). Try again, and restart All Floors AI if it keeps happening.`;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await reach(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
@@ -103,7 +113,7 @@ async function postStream<T>(
   onEvent: (event: T) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(path, {
+  const response = await reach(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify(body),

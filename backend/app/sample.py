@@ -22,49 +22,40 @@ from app.store import Store
 PREBUILT = Path(__file__).with_name("prebuilt_sample.json")
 
 SAMPLE_PROMPT = (
-    "Create an 800m × 800m cyberpunk city at night. Generate an interconnected road network, "
-    "a central plaza, 12 futuristic buildings, a river, neon signs, vehicles, streetlights, "
-    "vending machines and vegetation. Use a cinematic neon look and keep every object independently editable."
+    "Create an 800m alpine valley on a clear morning with steep snow-capped peaks, a winding river, "
+    "a lake, a dense pine forest, a few wooden cabins and a gravel road."
 )
 
 SAMPLE_BLUEPRINT: dict[str, Any] = {
-    "name": "Neon Harbor",
-    "summary": "A cyberpunk river district at night, cut by neon-lit streets and a dark harbor.",
-    "theme": "cyberpunk",
+    "name": "First Light Valley",
+    "summary": "A quiet valley at dawn, with snowy peaks, a pine forest, a lake and a few cabins.",
+    "theme": "natural",
     "terrain": {
-        "preset": "coastal",
+        "preset": "valley",
         "size_m": 800,
-        "relief_m": 64,
+        "relief_m": 260,
         "water_coverage": 0.45,
-        "roughness": 0.5,
-        "seed": 20261,
+        "roughness": 0.55,
+        "seed": 1828908433,
+        "snow": "peaks",
     },
     "buildings": {
-        "count": 14,
-        "style": "cyberpunk",
-        "min_height_m": 42,
-        "max_height_m": 118,
-        "footprint_m": 24,
+        "count": 4,
+        "style": "residential",
+        "min_height_m": 5,
+        "max_height_m": 9,
+        "footprint_m": 10,
         "district": "core",
     },
-    "roads": {"network": "grid", "width_m": 14, "main_roads": 4, "sidewalks": True},
-    "props": [
-        {"kind": "streetlight", "count": 40},
-        {"kind": "vehicle", "count": 12},
-        {"kind": "neon_sign", "count": 12},
-        {"kind": "vending_machine", "count": 6},
-        {"kind": "bench", "count": 6},
-    ],
-    "vegetation": {"species": "mixed", "count": 60},
-    "water": {"sea": True, "river": True, "lake": False},
-    "lighting": {"time_of_day": "night", "weather": "clear", "fog": 0.45, "neon": True},
-    "art_direction": {"palette": "neon", "accent_color": "#ff4fd8", "secondary_color": "#4ff0ff"},
-    "district_focus": "waterfront",
-    "key_landmarks": ["Central plaza", "Neon skyline", "River promenade"],
-    "assumptions": [
-        "Bundled sample blueprint, not AI-generated.",
-        "M2 terrain engine with erosion and hydrology; M3 detailed procedural assets; PBR materials are planned.",
-    ],
+    "roads": {"network": "organic", "width_m": 6, "main_roads": 1, "sidewalks": False},
+    "props": [{"kind": "bench", "count": 4}],
+    "vegetation": {"species": "pine", "count": 280},
+    "water": {"sea": False, "river": True, "river_count": 1, "lake": True},
+    "lighting": {"time_of_day": "dawn", "weather": "clear", "fog": 0.2, "neon": False},
+    "art_direction": {"palette": "cinematic", "accent_color": "#e9b76b", "secondary_color": "#6f9fb8"},
+    "district_focus": "valley",
+    "key_landmarks": ["Snowy peaks", "Pine forest", "Valley lake"],
+    "assumptions": ["Bundled sample blueprint, not AI-generated."],
 }
 
 

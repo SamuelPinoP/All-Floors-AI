@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import generationSource from "../../../backend/app/services/generation.py?raw";
 import type { StageEvent } from "../types";
-import { STAGE_DEFS, initialStages, mergeStage } from "./stages";
+import { STAGE_DEFS, initialStages, mergeStage, saying } from "./stages";
 
 const event = (stage: string, status: StageEvent["status"], message: string, duration_ms?: number): StageEvent => ({
   event: "stage",
@@ -44,6 +44,16 @@ describe("mergeStage", () => {
     expect(merged).toEqual(snapshot);
     mergeStage(rows, event("parse", "done", "ok", 0));
     expect(rows).toEqual(snapshot);
+  });
+});
+
+describe("saying", () => {
+  it("has plain words for every stage", () => {
+    for (const { key, label } of STAGE_DEFS) {
+      expect(saying(key)).toMatch(/…$/);
+      expect(saying(key)).not.toContain(label);
+      expect(saying(key)).not.toMatch(/schema|semantic|blueprint|SQLite|deterministic/i);
+    }
   });
 });
 
