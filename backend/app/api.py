@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
 from app.config import Settings
-from app.engines.game_export import GameOptions, PlayerMissing, export_game
+from app.engines.game_export import GameOptions, PlayerMissing, export_game, makes_windows_apps
 from app.engines.play_export import export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
@@ -124,6 +124,7 @@ class GameRequest(BaseModel):
     about: str = Field(default="", max_length=240)
     goal: str | None = Field(default=None, min_length=1, max_length=80)
     collect: bool = False
+    windows: bool = False
     # The sculpted models that stand in it, such as rocks. The same goes for them.
     models: list[Annotated[str, Field(pattern=r"^[a-z0-9_]{1,40}/[a-z0-9_]{1,60}\.glb$")]] | None = Field(
         default=None, max_length=200)
@@ -386,6 +387,13 @@ async def export_godot_project(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return Response(content=content, media_type="application/zip",
                     headers={"Content-Disposition": 'attachment; filename="godot-world.zip"'})
+
+
+@router.get("/games")
+async def kinds_of_games(request: Request) -> dict[str, bool]:
+    """What a world can become here. The program for a Windows app comes with the installed studio."""
+    return {"browser": True, "windows": await asyncio.to_thread(
+        makes_windows_apps, _settings(request).frontend_dist / "game")}
 
 
 @router.post("/projects/{project_id}/export/game")

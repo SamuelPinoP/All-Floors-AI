@@ -29,6 +29,8 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
   const chosen = useRef(false);
   /** What is known about the way to each goal. */
   const [ways, setWays] = useState<Record<string, boolean>>({});
+  const [windows, setWindows] = useState(false);
+  const [kind, setKind] = useState<"browser" | "windows">("browser");
   const [making, setMaking] = useState(false);
   const [done, setDone] = useState(false);
   const [problem, setProblem] = useState("");
@@ -46,6 +48,13 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
     return () => window.clearTimeout(timer);
   }, [goals, items, canReach]);
 
+  // The program for a Windows app comes with the installed studio.
+  useEffect(() => {
+    let here = true;
+    api.gameKinds().then((kinds) => { if (here) setWindows(kinds.windows); }).catch(() => {});
+    return () => { here = false; };
+  }, []);
+
   function choose(id: string) {
     chosen.current = true;
     setGoal(id);
@@ -58,7 +67,7 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
     localStorage.setItem(AUTHOR_KEY, author.trim());
     try {
       const people = await peopleFiles(project.preview!);
-      const file = await api.game(project.id, { people, models: modelFiles(project.preview!), title: title.trim(), author: author.trim(), about: about.trim(), goal: goal === ALL ? null : goal || null, collect: goal === ALL });
+      const file = await api.game(project.id, { people, models: modelFiles(project.preview!), title: title.trim(), author: author.trim(), about: about.trim(), goal: goal === ALL ? null : goal || null, collect: goal === ALL, windows: kind === "windows" });
       saveFile(file, `${fileName(title, "game")}-game.zip`);
       setDone(true);
     } catch (error) {
@@ -81,11 +90,15 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
         <TextField label="Opening words" value={about} maxLength={240} placeholder="What the player reads first" onChange={setAbout} />
         <Select label="What to find" value={goal} onChange={choose}
           options={[{ value: "", label: "Nothing, just explore" }, ...(items ? [{ value: ALL, label: `Everything to pick up (${items})` }] : []), ...goals.map(({ id, label }) => ({ value: id, label }))]} />
+        {windows && (
+          <Select label="Play it" value={kind} onChange={(next) => { setKind(next); setDone(false); }}
+            options={[{ value: "browser", label: "In a web browser" }, { value: "windows", label: "As a Windows app" }]} />
+        )}
         {goal && ways[goal] === false && (
           <p className="gamemaker__warn">A player can't walk there from the start. Move it, or pick something else.</p>
         )}
         <p role="status" className={problem ? "gamemaker__bad" : undefined}>
-          {problem || (done ? "Your game is in your downloads. Unzip it, then double-click index.html." : "It gets a title screen, a menu, settings and saves. An arrow shows the way to what players look for.")}
+          {problem || (done ? `Your game is in your downloads. Unzip it, then double-click ${kind === "windows" ? "the program with its name. Windows may warn that it isn't signed" : "index.html"}.` : "It gets a title screen, a menu, settings and saves. An arrow shows the way to what players look for.")}
         </p>
       </div>
     </Dialog>

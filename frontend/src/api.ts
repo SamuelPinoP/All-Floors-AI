@@ -10,6 +10,8 @@ export interface GameOptions {
   goal: string | null;
   /** Won when everything is picked up. */
   collect?: boolean;
+  /** A program with a window of its own, in place of a page for a browser. */
+  windows?: boolean;
   /** The files that its people are made from. */
   people: string[];
   /** The finished models that it shows. */
@@ -98,6 +100,8 @@ export const api = {
   openWorld: (file: Blob) => request<Project>("/api/worlds", {
     method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
   }),
+  /** What a world can become in this studio. */
+  gameKinds: () => request<{ browser: boolean; windows: boolean }>("/api/games"),
   /** The world as a game that plays without the studio, zipped. */
   game: async (id: string, options: GameOptions) => {
     const response = await reach(`/api/projects/${id}/export/game`, {
