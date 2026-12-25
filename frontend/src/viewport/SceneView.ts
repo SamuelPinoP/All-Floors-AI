@@ -1,26 +1,22 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import type { Preview, Road, SceneObject, WaterFeature } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { sameEnvironment } from "./environment";
-import { createSkyMaterial } from "./sky";
-import { createReflectionSky } from "./skyEnvironment";
 import { pavingTexture } from "./textures";
 import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { hasSeaSurface } from "./water";
 import { waterGeometry } from "./waterFeatures";
-import { resolvedLighting, sampleAtmosphere } from "./atmosphere";
+import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
+import { LightRig } from "./lightRig";
+import { Finish } from "./postprocess";
 import type { AtmosphereSettings } from "../types";
 import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
 import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
-import { daylight, initialTime, nearbyObject, type PlayPosition } from "./playSession";
+import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 
 export interface ViewportStats {
@@ -49,6 +45,9 @@ interface MergedBuffers {
   ranges: PickRange[];
   windWeights?: number[];
 }
+
+/** Real seconds one day lasts in Play. */
+const PLAY_DAY_SECONDS = 900;
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -84,10 +83,9 @@ export class SceneView {
   private quality: Quality;
   private groundTextures: GroundTextures | null = null;
   private terrainSurface: TerrainSurface | null = null;
-  private environmentGenerator: THREE.PMREMGenerator | null = null;
-  private composer: EffectComposer | null = null;
-  private bloom: UnrealBloomPass | null = null;
-  private output: OutputPass | null = null;
+  private rig: LightRig;
+  private lampGlow: THREE.MeshBasicMaterial | null = null;
+  private finish: Finish | null = null;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
@@ -104,8 +102,6 @@ export class SceneView {
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
   private waterGroup = new THREE.Group();
-  private skyGroup = new THREE.Group();
-  private lightGroup = new THREE.Group();
   private disposables: Array<{ dispose: () => void }> = [];
   private objectDisposables: Array<{ dispose: () => void }> = [];
   private objectsById = new Map<string, SceneObject>();
@@ -143,13 +139,7 @@ export class SceneView {
   private playTime = 0.5;
   private firstPerson = false;
   private cycleTime = true;
-  private playLighting: {
-    lights: Array<{ light: THREE.Light; intensity: number; position: THREE.Vector3 }>;
-    sky: THREE.ShaderMaterial | null;
-    uniforms: Record<string, THREE.Color | THREE.Vector3 | number>;
-    exposure: number;
-  } | null = null;
-  private lastPlayShadow = 0;
+  private lastPlayLight = 0;
   private walkObstacles: THREE.Box3[] = [];
   private walkGroundRay = new THREE.Raycaster();
   private walkDown = new THREE.Vector3(0, -1, 0);
@@ -177,6 +167,10 @@ export class SceneView {
 
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
+    this.rig = new LightRig(this.scene, this.renderer, this.quality);
+    if (this.quality.contactSamples) {
+      this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
+    }
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -188,12 +182,10 @@ export class SceneView {
     this.controls.target.set(0, 40, 0);
 
     this.scene.add(
-      this.skyGroup,
       this.terrainGroup,
       this.waterGroup,
       this.roadGroup,
       this.objectGroup,
-      this.lightGroup,
     );
 
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
@@ -220,8 +212,8 @@ export class SceneView {
       this.clearObjects();
       this.buildObjects(preview.objects, preview);
       this.buildWeather(display);
-      if (atmosphere) this.applyLiveAtmosphere(atmosphere);
-      this.renderer.shadowMap.needsUpdate = true;
+      this.applyAtmosphere();
+      this.rig.invalidate();
       if (this.selectedId) this.setSelection(this.selectedId);
       return;
     }
@@ -236,8 +228,11 @@ export class SceneView {
       relief: Math.max(1, preview.terrain.relief_m),
       water: preview.terrain.water_level_m,
     };
-    this.applyAtmosphere(display);
-    this.buildSky(display);
+    const terrain = preview.terrain;
+    const highest = preview.objects.reduce((best, object) => Math.max(best, object.position[1] + object.size[1]),
+      terrain.max_height_m ?? terrain.relief_m);
+    this.rig.setWorld(terrain.size_m, highest - Math.min(0, terrain.min_height_m ?? 0));
+    this.applyAtmosphere();
     this.buildTerrain(preview);
     this.buildWater(preview);
     this.buildRoads(preview.roads, preview);
@@ -245,8 +240,6 @@ export class SceneView {
     this.buildWaterFeatures(preview);
     this.buildObjects(preview.objects, preview);
     this.buildWeather(display);
-    if (atmosphere) this.applyLiveAtmosphere(atmosphere);
-    this.renderer.shadowMap.needsUpdate = true;
     this.resetView();
     if (view) {
       this.camera.position.copy(view.position);
@@ -261,7 +254,7 @@ export class SceneView {
     this.preview = null;
     this.selectedId = null;
     this.clearScene();
-    this.scene.fog = null;
+    this.rig.hide();
     this.scene.background = new THREE.Color("#070a0f");
     this.controls.target.set(0, 0, 0);
     this.camera.position.set(420, 380, 520);
@@ -516,7 +509,7 @@ export class SceneView {
     this.firstPerson = position.firstPerson;
     this.cycleTime = position.cycle;
     this.updateWalker(0);
-    this.updatePlayLighting();
+    this.applyAtmosphere();
     return true;
   }
 
@@ -528,73 +521,6 @@ export class SceneView {
 
   getPlayTarget(): SceneObject | null {
     return this.preview && this.walker ? nearbyObject(this.preview.objects, this.walkPosition.x, this.walkPosition.z) : null;
-  }
-
-  private capturePlayLighting() {
-    const skyMesh = this.skyGroup.children[0];
-    const sky = skyMesh instanceof THREE.Mesh && skyMesh.material instanceof THREE.ShaderMaterial
-      ? skyMesh.material : null;
-    const uniforms: Record<string, THREE.Color | THREE.Vector3 | number> = {};
-    if (sky) for (const key of ["top", "horizon", "sunColor", "sunDirection", "night"]) {
-      const value = sky.uniforms[key]?.value;
-      if (value !== undefined) uniforms[key] = typeof value === "number" ? value : value.clone();
-    }
-    this.playLighting = {
-      lights: this.lightGroup.children.filter((item): item is THREE.Light => item instanceof THREE.Light)
-        .map((light) => ({ light, intensity: light.intensity, position: light.position.clone() })),
-      sky, uniforms, exposure: this.renderer.toneMappingExposure,
-    };
-  }
-
-  private updatePlayLighting() {
-    if (this.preview?.atmosphere) {
-      const track = this.preview.atmosphere;
-      const cursor = track.playing ? (track.cursor + this.atmosphereElapsed / track.duration) % 1 : track.cursor;
-      const settings = sampleAtmosphere(track, cursor);
-      this.applyLiveAtmosphere(this.cycleTime ? { ...settings, hour: this.playTime * 24 } : settings);
-      return;
-    }
-    const state = this.playLighting;
-    if (!state) return;
-    const day = daylight(this.playTime);
-    const initialDay = daylight(initialTime(this.preview?.lighting.time_of_day ?? "day"));
-    const angle = (this.playTime - 0.25) * Math.PI * 2;
-    for (const { light, intensity } of state.lights) {
-      light.intensity = intensity * (0.22 + day * 0.78) / (0.22 + initialDay * 0.78);
-      if (light instanceof THREE.DirectionalLight && light.castShadow) {
-        light.position.set(Math.cos(angle), Math.max(0.12, Math.sin(angle)), 0.45)
-          .normalize().multiplyScalar((this.preview?.terrain.size_m ?? 800) * 1.6);
-      }
-    }
-    this.renderer.toneMappingExposure = state.exposure * (0.85 + (1 - day) * 0.22);
-    if (state.sky) {
-      const u = state.sky.uniforms;
-      for (const [key, night, noon] of [["top", "#14223d", "#508cc2"], ["horizon", "#394465", "#e3bb91"]]) {
-        const original = state.uniforms[key] as THREE.Color;
-        const value = u[key].value as THREE.Color;
-        if (day >= initialDay) value.copy(original).lerp(new THREE.Color(noon),
-          initialDay >= 1 ? 0 : (day - initialDay) / (1 - initialDay));
-        else value.copy(new THREE.Color(night)).lerp(original, initialDay ? day / initialDay : 1);
-      }
-      (u.sunDirection.value as THREE.Vector3).set(Math.cos(angle), Math.sin(angle), 0.45).normalize();
-      u.night.value = 1 - day;
-    }
-  }
-
-  private restorePlayLighting() {
-    const state = this.playLighting;
-    if (!state) return;
-    for (const { light, intensity, position } of state.lights) {
-      light.intensity = intensity;
-      light.position.copy(position);
-    }
-    if (state.sky) for (const [key, value] of Object.entries(state.uniforms)) {
-      if (typeof value === "number") state.sky.uniforms[key].value = value;
-      else state.sky.uniforms[key].value.copy(value);
-    }
-    this.renderer.toneMappingExposure = state.exposure;
-    this.playLighting = null;
-    this.renderer.shadowMap.needsUpdate = true;
   }
 
   startPlay(): boolean {
@@ -622,9 +548,7 @@ export class SceneView {
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     this.firstPerson = false;
     this.cycleTime = true;
-    this.capturePlayLighting();
-    this.updatePlayLighting();
-    this.lastPlayShadow = performance.now();
+    this.applyAtmosphere();
     this.walker = this.makeWalker();
     this.scene.add(this.walker);
     for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
@@ -666,7 +590,6 @@ export class SceneView {
     canvas.removeEventListener("pointercancel", this.onPlayPointerUp);
     this.playKeys.clear();
     this.jumpMotion = GROUNDED;
-    this.restorePlayLighting();
     this.dragPointer = null;
     this.scene.remove(this.walker);
     const disposeCharacter = (character: THREE.Group) => character.traverse((part) => {
@@ -681,6 +604,8 @@ export class SceneView {
     this.guide = null;
     this.guidePosition = null;
     this.walker = null;
+    this.applyAtmosphere();
+    this.rig.invalidate();
     this.limbs = [];
     this.walkObstacles = [];
     if (this.editorCamera) {
@@ -838,10 +763,8 @@ export class SceneView {
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.clearScene();
-    this.composer?.dispose();
-    this.bloom?.dispose();
-    this.output?.dispose();
-    this.environmentGenerator?.dispose();
+    this.finish?.dispose();
+    this.rig.dispose();
     this.groundTextures?.dispose();
     this.controls.dispose();
     this.renderer.dispose();
@@ -877,8 +800,7 @@ export class SceneView {
   }
 
   private clearScene() {
-    this.scene.environment = null;
-    for (const group of [this.terrainGroup, this.objectGroup, this.roadGroup, this.waterGroup, this.skyGroup, this.lightGroup]) {
+    for (const group of [this.terrainGroup, this.objectGroup, this.roadGroup, this.waterGroup]) {
       group.clear();
     }
     if (this.selectionHelper) {
@@ -891,6 +813,7 @@ export class SceneView {
     this.pickRanges.clear();
     this.waterNormal = null;
     this.terrainSurface = null;
+    this.lampGlow = null;
     this.waterEffects = [];
     this.rain = null;
     this.rainSpan = 0;
@@ -915,156 +838,25 @@ export class SceneView {
     return created;
   }
 
-  private applyAtmosphere(preview: Preview) {
-    const lighting = preview.lighting;
-    const size = preview.terrain.size_m;
-    const night = lighting.time_of_day === "night" || lighting.time_of_day === "dusk";
-    const fog = Math.min(1, Math.max(0, lighting.fog_density));
-    this.scene.background = color(lighting.sky_horizon);
-    this.scene.fog = new THREE.Fog(
-      color(lighting.sky_horizon).lerp(color(lighting.fog_color), night ? 0.45 : 0.18),
-      Math.max(120, size * 0.5),
-      Math.max(700, size * (2.8 - fog * 1.2)),
-    );
-    this.renderer.toneMappingExposure = lighting.exposure * (night ? 1.16 : 1.05);
-    this.environmentGenerator ??= new THREE.PMREMGenerator(this.renderer);
-    const reflectionSky = createReflectionSky(lighting);
-    try {
-      const environment = this.track(this.environmentGenerator.fromEquirectangular(reflectionSky));
-      this.scene.environment = environment.texture;
-      this.scene.environmentIntensity = 0.32;
-    } finally {
-      reflectionSky.dispose();
+  /** Light the scene for its saved atmosphere, or for the hour of the day in Play. */
+  private applyAtmosphere(gradual = false) {
+    const preview = this.preview;
+    if (!preview) return;
+    const track = preview.atmosphere;
+    const cursor = !track ? 0 : track.playing ? (track.cursor + this.atmosphereElapsed / track.duration) % 1 : track.cursor;
+    let settings = track ? sampleAtmosphere(track, cursor) : atmosphereFromLighting(preview.lighting, preview.wind);
+    if (track) {
+      if (this.liveAtmosphere) this.foliageWind.time.value += settings.wind.time - this.liveAtmosphere.wind.time;
+      else this.foliageWind.time.value = settings.wind.time;
+      this.liveAtmosphere = settings;
     }
-
-    const ground = night ? color("#59657a") : color(lighting.fog_color).multiplyScalar(0.55);
-    const hemisphere = new THREE.HemisphereLight(
-      night ? color("#a1bce3") : color(lighting.sky_horizon),
-      ground,
-      lighting.ambient_intensity * (night ? 1.25 : 1.15),
-    );
-    this.lightGroup.add(hemisphere);
-
-    const sun = new THREE.DirectionalLight(color(lighting.sun), lighting.sun_intensity * (night ? 0.7 : 1));
-    const direction = new THREE.Vector3(...(lighting.direction as [number, number, number])).normalize();
-    sun.position.copy(direction.clone().multiplyScalar(size * 1.6));
-    sun.target.position.set(0, 0, 0);
-    // A cool fill keeps whitewashed walls white at dusk instead of turning them orange.
-    const fillColor = lighting.time_of_day === "dusk" ? lighting.ambient : lighting.sky_horizon;
-    const fill = new THREE.DirectionalLight(color(fillColor), night ? 1.0 : 0.75);
-    fill.position.set(-direction.x * size * 0.8, size * 0.65, -direction.z * size * 0.8);
-    this.lightGroup.add(fill);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(this.quality.shadowSize, this.quality.shadowSize);
-    const extent = size * 0.52;
-    sun.shadow.camera.left = -extent;
-    sun.shadow.camera.right = extent;
-    sun.shadow.camera.top = extent;
-    sun.shadow.camera.bottom = -extent;
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = size * 4.5;
-    sun.shadow.bias = -0.00008;
-    sun.shadow.normalBias = Math.max(0.035, size * 0.00015);
-    this.lightGroup.add(sun, sun.target);
-  }
-
-  private applyLiveAtmosphere(settings: AtmosphereSettings) {
-    if (!this.preview) return;
-    if (this.liveAtmosphere) this.foliageWind.time.value += settings.wind.time - this.liveAtmosphere.wind.time;
-    else this.foliageWind.time.value = settings.wind.time;
-    this.liveAtmosphere = settings;
-    const lighting = resolvedLighting(this.preview.lighting, settings);
-    const direction = new THREE.Vector3(...lighting.direction).normalize();
-    this.scene.background = color(lighting.sky_horizon);
-    const fogColor = color(lighting.sky_horizon).lerp(color(lighting.fog_color), 0.25);
-    const density = (0.12 + settings.fog * 0.9) / this.preview.terrain.size_m;
-    if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(fogColor);
-      this.scene.fog.density = density;
-    } else this.scene.fog = new THREE.FogExp2(fogColor, density);
-    this.renderer.toneMappingExposure = settings.exposure;
-    for (const light of this.lightGroup.children) {
-      if (light instanceof THREE.HemisphereLight) {
-        light.intensity = lighting.ambient_intensity;
-        light.color.set(lighting.sky_horizon);
-        light.groundColor.set(lighting.fog_color).multiplyScalar(0.55);
-      } else if (light instanceof THREE.DirectionalLight && light.castShadow) {
-        light.intensity = lighting.sun_intensity;
-        light.color.set(lighting.sun);
-        light.position.copy(direction).multiplyScalar(this.preview.terrain.size_m * 1.6);
-      }
-    }
-    const sky = this.skyGroup.children[0];
-    if (sky instanceof THREE.Mesh && sky.material instanceof THREE.ShaderMaterial) {
-      const u = sky.material.uniforms;
-      (u.top.value as THREE.Color).set(lighting.sky_top);
-      (u.horizon.value as THREE.Color).set(lighting.sky_horizon);
-      (u.sunColor.value as THREE.Color).set(lighting.sun);
-      (u.sunDirection.value as THREE.Vector3).copy(direction);
-      u.cloudAmount.value = settings.cloud;
-      u.night.value = lighting.time_of_day === "night" ? 1 : 0;
-    }
+    if (this.walker && (this.cycleTime || !track)) settings = { ...settings, hour: this.playTime * 24 };
+    this.rig.apply(settings, gradual);
+    this.lampGlow?.color.setScalar(THREE.MathUtils.lerp(0.75, preview.lighting.neon ? 2.5 : 2.2, this.rig.state?.lamps ?? 0));
     if (this.rain) {
       this.rain.visible = settings.rain > 0.01;
       (this.rain.material as THREE.PointsMaterial).opacity = settings.rain * 0.65;
       this.rain.geometry.setDrawRange(0, Math.round(1800 * settings.rain));
-    }
-  }
-
-  private buildSky(preview: Preview) {
-    const radius = preview.terrain.size_m * 5;
-    const geometry = this.track(new THREE.SphereGeometry(radius, 32, 20));
-    const material = this.track(createSkyMaterial(preview.lighting));
-    const sky = new THREE.Mesh(geometry, material);
-    sky.frustumCulled = false;
-    sky.renderOrder = -10;
-    this.skyGroup.add(sky);
-
-    const sunDirection = new THREE.Vector3(...preview.lighting.direction).normalize();
-    const night = preview.lighting.time_of_day === "night" || preview.lighting.time_of_day === "dusk";
-    if (night) {
-      const moonMaterial = this.track(
-        new THREE.SpriteMaterial({
-          map: this.glowTexture(),
-          color: 0xcfe0ff,
-          transparent: true,
-          opacity: 0.72,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          fog: false,
-          toneMapped: false,
-        }),
-      );
-      const moon = new THREE.Sprite(moonMaterial);
-      moon.scale.setScalar(preview.terrain.size_m * 0.16);
-      moon.position.copy(sunDirection.clone().multiplyScalar(-radius * 0.78));
-      this.skyGroup.add(moon);
-    }
-    if (night && preview.lighting.weather === "clear") {
-      const rand = mulberry32(preview.terrain.seed);
-      const count = 700;
-      const positions = new Float32Array(count * 3);
-      for (let i = 0; i < count; i++) {
-        const theta = rand() * Math.PI * 2;
-        const phi = Math.acos(0.12 + rand() * 0.88);
-        positions[i * 3] = Math.cos(theta) * Math.sin(phi) * radius * 0.92;
-        positions[i * 3 + 1] = Math.cos(phi) * radius * 0.92;
-        positions[i * 3 + 2] = Math.sin(theta) * Math.sin(phi) * radius * 0.92;
-      }
-      const starGeometry = this.track(new THREE.BufferGeometry());
-      starGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const starMaterial = this.track(
-        new THREE.PointsMaterial({
-          color: 0xbed6ff,
-          size: Math.max(2.4, preview.terrain.size_m * 0.006),
-          sizeAttenuation: true,
-          transparent: true,
-          opacity: 0.9,
-          fog: false,
-          depthWrite: false,
-        }),
-      );
-      this.skyGroup.add(new THREE.Points(starGeometry, starMaterial));
     }
   }
 
@@ -1086,7 +878,7 @@ export class SceneView {
     const mesh = new THREE.Mesh(geometry, preview.terrain_material
       ? pbrMaterial(preview.terrain_material, (item) => this.track(item)) : surface.material);
     mesh.receiveShadow = true;
-    mesh.castShadow = false;
+    mesh.castShadow = true;
     this.terrainGroup.add(mesh);
     if (hasSeaSurface(preview.water)) return;
 
@@ -1188,13 +980,10 @@ export class SceneView {
         normalMap: this.waterNormalTexture(),
         normalScale: new THREE.Vector2(0.55, 0.55),
       });
-      const horizon = color(preview.lighting.sky_horizon);
-      const sun = color(preview.lighting.sun);
-      const direction = new THREE.Vector3(...preview.lighting.direction).normalize();
       material.onBeforeCompile = (shader) => {
-        shader.uniforms.waterHorizon = { value: horizon };
-        shader.uniforms.waterSun = { value: sun };
-        shader.uniforms.waterSunDirection = { value: direction };
+        shader.uniforms.waterHorizon = this.rig.uniforms.horizon;
+        shader.uniforms.waterSun = this.rig.uniforms.light;
+        shader.uniforms.waterSunDirection = this.rig.uniforms.lightDirection;
         shader.uniforms.waterTime = this.waterTime;
         shader.uniforms.waterSpeed = { value: feature?.speed ?? 1 };
         shader.fragmentShader = `uniform vec3 waterHorizon, waterSun, waterSunDirection; uniform float waterTime, waterSpeed;\n` +
@@ -1578,13 +1367,11 @@ export class SceneView {
       const material = this.material("asset-glow", () =>
         new THREE.MeshBasicMaterial({
           vertexColors: true,
-            color: preview.lighting.neon ? new THREE.Color(1.65, 1.65, 1.65) : new THREE.Color(1, 1, 1),
-            toneMapped: !!preview.lighting.neon,
           side: THREE.DoubleSide,
-          transparent: true,
-          opacity: preview.lighting.time_of_day === "day" ? 0.82 : 1.0,
         }),
       );
+      this.lampGlow = material as THREE.MeshBasicMaterial;
+      this.applyAtmosphere();
       const mesh = new THREE.Mesh(geometry, material);
       mesh.userData.kind = "glow";
       this.pickRanges.set(mesh, glow.ranges);
@@ -1909,7 +1696,7 @@ export class SceneView {
     const width = this.container.clientWidth || 1;
     const height = this.container.clientHeight || 1;
     this.renderer.setSize(width, height, false);
-    this.composer?.setSize(width, height);
+    this.finish?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   };
@@ -1924,11 +1711,8 @@ export class SceneView {
       this.atmosphereElapsed += delta;
       this.atmosphereUpdate += delta;
       if (this.atmosphereUpdate >= 0.1) {
-        const cursor = (track.cursor + this.atmosphereElapsed / track.duration) % 1;
-        const settings = sampleAtmosphere(track, cursor);
-        this.applyLiveAtmosphere(this.walker && this.cycleTime ? { ...settings, hour: this.playTime * 24 } : settings);
+        this.applyAtmosphere(true);
         this.atmosphereUpdate = 0;
-        if (Math.floor(this.atmosphereElapsed * 10) % 10 === 0) this.renderer.shadowMap.needsUpdate = true;
       }
     }
     this.waterTime.value += delta;
@@ -1950,12 +1734,6 @@ export class SceneView {
     this.foliageWind.strength.value = wind?.strength ?? 0.35;
     const windAngle = (wind?.direction ?? 35) * Math.PI / 180;
     this.foliageWind.direction.value.set(Math.cos(windAngle), Math.sin(windAngle));
-    const sky = this.skyGroup.children[0];
-    if (sky instanceof THREE.Mesh && sky.material instanceof THREE.ShaderMaterial && sky.material.uniforms.cloudTime) {
-      sky.material.uniforms.cloudTime.value += delta * (wind?.speed ?? 1);
-      (sky.material.uniforms.cloudWind.value as THREE.Vector2).set(
-        Math.cos(windAngle) * (wind?.strength ?? 0.35), Math.sin(windAngle) * (wind?.strength ?? 0.35));
-    }
     if (this.waterNormal) {
       this.waterNormal.offset.x += delta * 0.015;
       this.waterNormal.offset.y += delta * 0.008;
@@ -1975,31 +1753,20 @@ export class SceneView {
       attribute.needsUpdate = true;
     }
     if (this.walker) {
-      if (this.cycleTime) this.playTime = (this.playTime + delta / 240) % 1;
+      if (this.cycleTime) this.playTime = (this.playTime + delta / PLAY_DAY_SECONDS) % 1;
       this.updateWalker(delta);
-      if (performance.now() - this.lastPlayShadow > 1000) {
-        this.updatePlayLighting();
-        this.renderer.shadowMap.needsUpdate = true;
-        this.lastPlayShadow = performance.now();
+      if (performance.now() - this.lastPlayLight > 200) {
+        this.applyAtmosphere(true);
+        this.lastPlayLight = performance.now();
       }
     }
     else this.controls.update();
+    const focus = this.walker ? this.walker.position : this.controls.target;
+    const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
+    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     this.renderer.info.reset();
-    if (this.preview?.lighting.neon && this.preview.lighting.time_of_day === "night") {
-      if (!this.composer) {
-        this.composer = new EffectComposer(this.renderer);
-        this.composer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1));
-        this.composer.addPass(new RenderPass(this.scene, this.camera));
-        this.bloom = new UnrealBloomPass(new THREE.Vector2(this.container.clientWidth, this.container.clientHeight), 0.42, 0.45, 0.48);
-        this.composer.addPass(this.bloom);
-        this.output = new OutputPass();
-        this.composer.addPass(this.output);
-        this.composer.setSize(this.container.clientWidth, this.container.clientHeight);
-      }
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
+    else this.renderer.render(this.scene, this.camera);
     this.frames += 1;
     const now = performance.now();
     if (now - this.lastStats > 700) {

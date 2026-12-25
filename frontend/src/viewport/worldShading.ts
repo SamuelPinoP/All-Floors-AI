@@ -1,0 +1,92 @@
+import * as THREE from "three";
+
+/** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
+export const HAZE_SUN = 0.045;
+/** Metres of height over which the haze thins to about a third. */
+const HAZE_HEIGHT = 260;
+
+let installed = false;
+
+/**
+ * Teach every built-in material the world's haze and its layered sun shadows.
+ *
+ * Haze is thickest near the ground and glows towards the sun, and it ends in the same colour
+ * as the sky's horizon. The sun is several directional lights that share one direction: the
+ * first gives the light, and each brings a shadow map for a wider area. The sharpest map that
+ * covers a point wins, so shadows are crisp near the camera and still reach the far hills.
+ */
+export function installWorldShading() {
+  if (installed) return;
+  installed = true;
+  const chunks = THREE.ShaderChunk as Record<string, string>;
+  chunks.fog_pars_vertex = `
+#ifdef USE_FOG
+  varying vec3 vFogRay;
+#endif`;
+  chunks.fog_vertex = `
+#ifdef USE_FOG
+  vFogRay = transpose(mat3(viewMatrix)) * mvPosition.xyz;
+#endif`;
+  chunks.fog_pars_fragment = `
+#ifdef USE_FOG
+  uniform vec3 fogColor;
+  varying vec3 vFogRay;
+  #ifdef FOG_EXP2
+    uniform float fogDensity;
+  #else
+    uniform float fogNear;
+    uniform float fogFar;
+  #endif
+  vec3 worldHaze(vec3 colour, vec3 sunDirection, vec3 sunLight) {
+    float run = max(length(vFogRay), 0.001);
+    vec3 look = vFogRay / run;
+    #ifdef FOG_EXP2
+      float rise = look.y * run / ${HAZE_HEIGHT.toFixed(1)};
+      float share = abs(rise) < 0.001 ? 1.0 : (1.0 - exp(-rise)) / rise;
+      float amount = 1.0 - exp(-fogDensity * exp(-max(cameraPosition.y, -40.0) / ${HAZE_HEIGHT.toFixed(1)}) * run * share);
+    #else
+      float amount = smoothstep(fogNear, fogFar, run);
+    #endif
+    vec3 haze = fogColor + sunLight * pow(max(dot(look, sunDirection), 0.0), 6.0) * ${HAZE_SUN.toFixed(3)};
+    return mix(colour, haze, amount);
+  }
+#endif`;
+  chunks.fog_fragment = `
+#ifdef USE_FOG
+  #if defined( STANDARD ) && ( NUM_DIR_LIGHTS > 0 )
+    gl_FragColor.rgb = worldHaze(gl_FragColor.rgb, transpose(mat3(viewMatrix)) * directionalLights[ 0 ].direction, directionalLights[ 0 ].color);
+  #else
+    gl_FragColor.rgb = worldHaze(gl_FragColor.rgb, vec3(0.0, 1.0, 0.0), vec3(0.0));
+  #endif
+#endif`;
+  const lights = chunks.lights_fragment_begin;
+  const start = lights.indexOf("#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )");
+  const end = lights.indexOf("#if ( NUM_RECT_AREA_LIGHTS > 0 )");
+  if (start < 0 || end < start) throw new Error("three.js changed its directional light shader; update worldShading.ts.");
+  chunks.lights_fragment_begin = `${lights.slice(0, start)}
+#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+  float sunShade = 1.0;
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  float sunLeft = 1.0;
+  #pragma unroll_loop_start
+  for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+    {
+      vec3 place = abs( vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w - 0.5 ) * 2.0;
+      float inside = ( 1.0 - smoothstep( 0.84, 0.98, max( place.x, place.y ) ) ) * step( place.z, 1.0 );
+      if ( receiveShadow && sunLeft > 0.001 && inside > 0.0 ) {
+        sunShade -= sunLeft * inside * ( 1.0 - getShadow( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize,
+          directionalLightShadows[ i ].shadowIntensity, directionalLightShadows[ i ].shadowBias,
+          directionalLightShadows[ i ].shadowRadius, vDirectionalShadowCoord[ i ] ) );
+        sunLeft *= 1.0 - inside;
+      }
+    }
+  }
+  #pragma unroll_loop_end
+  #endif
+  getDirectionalLightInfo( directionalLights[ 0 ], directLight );
+  directLight.color *= sunShade;
+  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+#endif
+
+${lights.slice(end)}`;
+}

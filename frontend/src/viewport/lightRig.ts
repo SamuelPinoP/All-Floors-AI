@@ -1,0 +1,158 @@
+import * as THREE from "three";
+import type { AtmosphereSettings } from "../types";
+import type { Quality } from "./quality";
+import { applySky, createSkyDomeMaterial, createSkyUniforms } from "./skyDome";
+import { createReflectionSky } from "./skyEnvironment";
+import { skyState, type SkyState } from "./skyModel";
+import { installWorldShading } from "./worldShading";
+
+interface Layer {
+  light: THREE.DirectionalLight;
+  centre: THREE.Vector3;
+  radius: number;
+  direction: THREE.Vector3;
+}
+
+/** The sun or moon, the sky around the world, its haze and the light it sends from all sides. */
+export class LightRig {
+  readonly group = new THREE.Group();
+  readonly uniforms = createSkyUniforms();
+  state: SkyState | null = null;
+  private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private layers: Layer[] = [];
+  private generator: THREE.PMREMGenerator;
+  private environment: THREE.WebGLRenderTarget | null = null;
+  private environmentKey = "";
+  private environmentAt = -Infinity;
+  private size = 800;
+  private tall = 100;
+
+  constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, private quality: Quality) {
+    installWorldShading();
+    this.generator = new THREE.PMREMGenerator(renderer);
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), createSkyDomeMaterial(this.uniforms, quality.detailedGround));
+    this.dome.frustumCulled = false;
+    this.dome.renderOrder = -10;
+    this.group.add(this.dome);
+    for (let i = 0; i < quality.shadowLayers; i++) {
+      // Only the first light shines. The others lend it their shadow maps (worldShading.ts).
+      const light = new THREE.DirectionalLight(0xffffff, 0);
+      light.castShadow = true;
+      light.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
+      light.shadow.autoUpdate = false;
+      light.shadow.radius = i === 0 ? 1.6 : 1.2;
+      this.group.add(light, light.target);
+      this.layers.push({ light, centre: new THREE.Vector3(Infinity, 0, 0), radius: 0, direction: new THREE.Vector3() });
+    }
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+
+  get active(): boolean { return this.group.visible; }
+
+  /** Set the size of the world the light has to cover. */
+  setWorld(size: number, tallest: number) {
+    this.size = size;
+    this.tall = Math.max(40, tallest);
+    this.invalidate();
+  }
+
+  /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */
+  apply(settings: AtmosphereSettings, gradual = false) {
+    const state = skyState(settings, this.size);
+    this.state = state;
+    this.group.visible = true;
+    this.scene.background = null;
+    applySky(this.uniforms, state);
+    this.layers.forEach(({ light }, index) => {
+      light.color.setRGB(...state.light);
+      light.intensity = index === 0 ? state.lightIntensity : 0;
+    });
+    if (!(this.scene.fog instanceof THREE.FogExp2)) this.scene.fog = new THREE.FogExp2(0xffffff, 0);
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.color.setRGB(...state.haze);
+    fog.density = state.hazeDensity;
+    this.renderer.toneMappingExposure = state.exposure;
+    this.scene.environmentIntensity = state.skyIntensity;
+    const key = [state.zenith, state.horizon, state.glow, state.sunDirection].flat().map((v) => v.toFixed(2)).join();
+    const now = performance.now();
+    if (key !== this.environmentKey && (!gradual || now - this.environmentAt > 500)) {
+      this.environmentKey = key;
+      this.environmentAt = now;
+      const picture = createReflectionSky(state);
+      const next = this.generator.fromEquirectangular(picture);
+      picture.dispose();
+      this.scene.environment = next.texture;
+      this.environment?.dispose();
+      this.environment = next;
+    }
+  }
+
+  /** Redraw every shadow, after something in the world changed. */
+  invalidate() {
+    for (const layer of this.layers) layer.radius = 0;
+  }
+
+  /** Call once per frame. `near` is the radius in metres that gets the sharpest shadows. */
+  update(delta: number, camera: THREE.Camera, focus: THREE.Vector3, near: number, moving: boolean, wind: THREE.Vector2) {
+    this.dome.position.copy(camera.position);
+    this.uniforms.cloudTime.value += delta;
+    this.uniforms.cloudWind.value.copy(wind);
+    if (!this.state) return;
+    const wanted = new THREE.Vector3(...this.state.lightDirection).normalize();
+    const whole = this.size * 0.72, count = this.layers.length;
+    this.layers.forEach((layer, index) => {
+      const last = index === count - 1;
+      const radius = last ? whole : Math.min(whole, near * 4.5 ** index);
+      const centre = last ? new THREE.Vector3() : focus;
+      const turned = layer.direction.angleTo(wanted) > (index === 0 ? 0.0015 : 0.006);
+      const moved = layer.centre.distanceTo(centre) > radius * (index === 0 && moving ? 0.002 : 0.16);
+      const resized = Math.abs(layer.radius - radius) > radius * 0.12;
+      if (turned || moved || resized || (moving && index === 0)) this.place(layer, centre, layer.radius && !resized ? layer.radius : radius, wanted);
+    });
+  }
+
+  private place(layer: Layer, centre: THREE.Vector3, radius: number, direction: THREE.Vector3) {
+    const { light } = layer, texel = radius * 2 / this.quality.shadowSize;
+    // Move in whole shadow pixels, so edges don't crawl while the camera moves.
+    const view = new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
+    const across = new THREE.Vector3().setFromMatrixColumn(view, 0), up = new THREE.Vector3().setFromMatrixColumn(view, 1);
+    const snap = (axis: THREE.Vector3) => Math.round(centre.dot(axis) / texel) * texel - centre.dot(axis);
+    const at = centre.clone().addScaledVector(across, snap(across)).addScaledVector(up, snap(up));
+    const reach = Math.min(this.size * 2.5, radius * 1.5 + this.tall / Math.max(0.12, direction.y));
+    light.target.position.copy(at);
+    light.position.copy(at).addScaledVector(direction, reach);
+    light.target.updateMatrixWorld();
+    light.updateMatrixWorld();
+    const camera = light.shadow.camera;
+    camera.left = camera.bottom = -radius;
+    camera.right = camera.top = radius;
+    camera.near = 0.1;
+    camera.far = reach * 2 + this.tall;
+    camera.updateProjectionMatrix();
+    light.shadow.normalBias = texel * 1.8 + 0.01;
+    light.shadow.bias = -0.00012;
+    light.shadow.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true;
+    layer.centre.copy(centre);
+    layer.radius = radius;
+    layer.direction.copy(direction);
+  }
+
+  hide() {
+    this.group.visible = false;
+    this.scene.fog = null;
+    this.scene.environment = null;
+    this.environmentKey = "";
+  }
+
+  dispose() {
+    this.hide();
+    this.scene.remove(this.group);
+    this.dome.geometry.dispose();
+    this.dome.material.dispose();
+    for (const { light } of this.layers) light.dispose();
+    this.environment?.dispose();
+    this.generator.dispose();
+  }
+}

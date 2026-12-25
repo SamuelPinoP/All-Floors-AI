@@ -176,7 +176,7 @@ const FRAGMENT = /* glsl */ `
     if (!shape) { result = vec4(here.rgb, here.a); return; }
     float right = surface(layer, at + vec2(texel, 0.0)).a, up = surface(layer, at + vec2(0.0, texel)).a;
     vec3 n = normalize(vec3((here.a - right) * relief, (here.a - up) * relief, 1.0));
-    float shade = mix(0.55, 1.0, smoothstep(0.0, 0.55, here.a));
+    float shade = mix(0.68, 1.0, smoothstep(0.0, 0.55, here.a));
     result = vec4(n.xy * 0.5 + 0.5, clamp(gloss - here.a * 0.12, 0.05, 1.0), shade);
   }
 `;

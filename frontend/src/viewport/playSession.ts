@@ -1,4 +1,5 @@
 import type { Preview, SceneObject } from "../types";
+import { OPENING_HOUR } from "./atmosphere";
 
 export interface PlayPosition {
   x: number;
@@ -26,13 +27,7 @@ export interface PlaySave {
 }
 
 export function initialTime(timeOfDay: string): number {
-  return timeOfDay === "night" ? 0 : timeOfDay === "dusk" ? 0.75 : 0.5;
-}
-
-export function daylight(time: number): number {
-  const sun = Math.sin((time - 0.25) * Math.PI * 2);
-  const t = Math.max(0, Math.min(1, (sun + 0.18) / 0.6));
-  return t * t * (3 - 2 * t);
+  return (OPENING_HOUR[timeOfDay] ?? OPENING_HOUR.day) / 24;
 }
 
 export function nearbyObject(objects: SceneObject[], x: number, z: number): SceneObject | null {

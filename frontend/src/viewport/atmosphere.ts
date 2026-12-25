@@ -3,6 +3,14 @@ import type { AtmosphereSettings, AtmosphereTrack, Preview } from "../types";
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const angle = (a: number, b: number, t: number) => a + ((((b - a) % 360) + 540) % 360 - 180) * t;
 export const solarElevation = (hour: number) => Math.sin((hour - 6) * Math.PI / 12) * 65;
+// The colours the studio fills in by itself. They mean "follow the sun"; any other colour is a choice.
+const STOCK = new Set([
+  "#5d8fca", "#c7dcef", "#b9cfe6", "#fff2d8", "#2e2c4f", "#e09a6a", "#7a6474", "#ffd3ad", "#0a1830", "#24405c", "#14283c",
+  "#9cc0ff", "#3b466c", "#e7a79e", "#b79aa2", "#ffd0ae", "#6f7c8c", "#2a3446", "#1a2433", "#aab6c4", "#c9a9a8", "#2b3a4d",
+  "#9aa3b0", "#536779", "#9aabb6", "#8397a1", "#d5e5f2",
+]);
+export const isStockColour = (hex: string) => STOCK.has(hex.toLowerCase());
+
 function mixColor(a: string, b: string, t: number) {
   const channel = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
   return "#" + [1, 3, 5].map((i) => Math.round(mix(channel(a, i), channel(b, i), t)).toString(16).padStart(2, "0")).join("");
@@ -15,7 +23,10 @@ export function interpolateAtmosphere(a: AtmosphereSettings, b: AtmosphereSettin
       speed: mix(a.wind.speed, b.wind.speed, t), time: mix(a.wind.time, b.wind.time, t) } };
   for (const key of ["sun_intensity", "sky_intensity", "exposure", "fog", "rain", "cloud"] as const)
     result[key] = mix(a[key], b[key], t);
-  for (const key of ["sky_top", "horizon", "fog_color", "sun_color"] as const) result[key] = mixColor(a[key], b[key], t);
+  for (const key of ["sky_top", "horizon", "fog_color", "sun_color"] as const) {
+    // Two stock colours both mean "follow the sun", so the blend does too.
+    result[key] = isStockColour(a[key]) && isStockColour(b[key]) ? a[key] : mixColor(a[key], b[key], t);
+  }
   return result;
 }
 export function sampleAtmosphere(track: AtmosphereTrack, cursor: number): AtmosphereSettings {
@@ -28,12 +39,17 @@ export function sampleAtmosphere(track: AtmosphereTrack, cursor: number): Atmosp
   }
   return frames[frames.length - 1].settings;
 }
+/** The hour each time of day opens on, chosen for its light. */
+export const OPENING_HOUR: Record<string, number> = { night: 0, dawn: 6.9, day: 10.2, dusk: 17.2 };
+
+/** Settings that show a generated scene as it is, ready to edit. Stock colours follow the sun. */
 export function atmosphereFromLighting(l: Preview["lighting"], wind?: AtmosphereSettings["wind"]): AtmosphereSettings {
-  return { hour: l.time_of_day === "night" ? 0 : l.time_of_day === "dusk" ? 18 : l.time_of_day === "dawn" ? 6 : 12,
-    azimuth: Math.atan2(l.direction[2], l.direction[0]) * 180 / Math.PI, elevation: null,
-    sun_intensity: l.sun_intensity, sky_intensity: l.ambient_intensity, exposure: l.exposure, fog: l.fog_density,
-    rain: l.rain ? 0.8 : 0, cloud: l.weather === "clear" ? 0.38 : 0.9, sky_top: l.sky_top,
-    horizon: l.sky_horizon, fog_color: l.fog_color, sun_color: l.sun,
+  const hour = OPENING_HOUR[l.time_of_day] ?? OPENING_HOUR.day;
+  const overcast = l.weather !== "clear";
+  return { hour, azimuth: Math.atan2(l.direction[2], l.direction[0]) * 180 / Math.PI - (hour - 12) * 15, elevation: null,
+    sun_intensity: 2.8, sky_intensity: 0.85, exposure: 1, fog: l.fog_density,
+    rain: l.rain ? 0.8 : 0, cloud: overcast ? 0.9 : 0.38, sky_top: "#5d8fca",
+    horizon: "#c7dcef", fog_color: "#b9cfe6", sun_color: "#fff2d8",
     wind: wind ?? { direction: 35, strength: 0.35, speed: 1, time: 0 } };
 }
 export function resolvedLighting(base: Preview["lighting"], s: AtmosphereSettings): Preview["lighting"] {
