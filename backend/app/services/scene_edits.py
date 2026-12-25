@@ -155,6 +155,8 @@ class UpdateObject(EditModel):
     window_grid: WindowGrid | None = None
     roof: RoofType | None = None
     door: bool | None = None
+    # Which of its many versions the studio builds, with the same style, floors and roof.
+    seed: int | None = Field(default=None, ge=0, le=999_999)
     rotation_y: Angle | None = None
     color: str | None = None
     material: MaterialSettings | None = None
@@ -187,7 +189,8 @@ class UpdateObject(EditModel):
             for value in (
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
-                self.door, self.rotation_y, self.color, self.material, self.clear_material, self.foliage, self.person,
+                self.door, self.seed, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
+                self.person,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -692,7 +695,7 @@ def _apply_update(
 ) -> None:
     obj = objects[_object_index(objects, object_id)]
     _ensure_assets(blueprint, [obj])
-    custom_keys = ("floors", "style", "wall_material", "window_grid", "roof", "door")
+    custom_keys = ("floors", "style", "wall_material", "window_grid", "roof", "door", "seed")
     custom_change = any(key in changes for key in custom_keys)
     if custom_change and obj.get("kind") != "building":
         raise SceneEditError("Building parameters can only be applied to a building.")
@@ -753,7 +756,11 @@ def _apply_update(
         if "color" in changes:
             obj["color"] = color
         obj["_building_request"] = request
+        materials = obj.get("asset", {}).get("materials") or {}
         decorate_assets(blueprint, [obj])
+        if "style" not in changes or changes["style"] == previous_params.get("style"):
+            # Another floor or roof doesn't repaint the doors, frames and tiles.
+            obj["asset"]["materials"] = {**materials, "body": obj["asset"]["materials"]["body"]}
     elif obj.get("foliage") or "foliage" in changes:
         if "foliage" in changes:
             obj["foliage"] = copy.deepcopy(changes["foliage"])

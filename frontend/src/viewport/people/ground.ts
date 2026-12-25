@@ -30,7 +30,8 @@ export class Ground {
   /** Which stretch of land each cell is part of. Nobody can walk from one to another. */
   private stretch: Int32Array;
 
-  constructor(private world: World) {
+  /** `posts` are trunks, stumps and the like that aren't objects of their own. */
+  constructor(private world: World, posts: Iterable<{ x: number; z: number; reach: number }> = []) {
     const { size_m: size } = world.terrain;
     this.half = size / 2;
     this.cell = Math.max(0.6, size / 1100);
@@ -45,11 +46,15 @@ export class Ground {
     for (const road of world.roads) this.lay(road.points, road.width_m / 2 + 1.9, PAVED, road.width_m / 2, ROAD);
     for (const path of world.paths ?? []) this.lay(path.points, path.width_m / 2, PAVED);
     for (const object of world.objects) if (object.kind !== "person") this.block(object);
-    // A small rock can fall between the middles of two cells, so rocks get a little more room.
+    // Something small can fall between the middles of two cells, so it gets a little more room.
     const berth = ROOM + this.cell / 2;
     for (const { x, z, model, size: scale } of rocksOf(world as Preview)) {
       const reach = scale * ROCK_REACH[model] + berth;
       this.each(x - reach, z - reach, x + reach, z + reach, (index, cx, cz) => { if (this.cost[index] && hitsRock({ x: cx, z: cz }, world as Preview, berth)) this.cost[index] = BLOCKED; });
+    }
+    for (const { x, z, reach } of posts) {
+      const around = reach + berth;
+      this.each(x - around, z - around, x + around, z + around, (index, cx, cz) => { if (Math.hypot(cx - x, cz - z) < around) this.cost[index] = BLOCKED; });
     }
     this.stretch = this.stretches();
   }
