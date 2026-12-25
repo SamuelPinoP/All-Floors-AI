@@ -35,10 +35,15 @@ CREATE TABLE IF NOT EXISTS projects (
     picture BLOB,
     picture_at TEXT,
     deleted_at TEXT,
+    base TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 """
+
+
+# Counts up when a release changes how worlds are saved, so that they are copied first.
+DATA_VERSION = 1
 
 
 def _now() -> str:
@@ -75,7 +80,30 @@ class Store:
         finally:
             con.close()
 
+    def _back_up(self) -> None:
+        """Copy the saved worlds before a new version of the app first opens them."""
+        if not self.db_path.is_file():
+            return
+        with self._connect() as con:
+            if con.execute("PRAGMA user_version").fetchone()[0] >= DATA_VERSION:
+                return
+            if con.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='projects'").fetchone()[0] == 0:
+                return
+            folder = self.db_path.parent / "backups"
+            folder.mkdir(exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M%S")
+            copy = folder / f"worlds-{stamp}.db"
+            part = copy.with_suffix(".part")
+            part.unlink(missing_ok=True)
+            target = sqlite3.connect(part)
+            try:
+                con.backup(target)
+            finally:
+                target.close()
+            part.replace(copy)
+
     def init(self) -> None:
+        self._back_up()
         with self._connect() as con:
             con.executescript(SCHEMA)
             columns = {row[1] for row in con.execute("PRAGMA table_info(projects)")}
@@ -89,11 +117,13 @@ class Store:
                 con.execute("ALTER TABLE projects ADD COLUMN edit_history TEXT")
             if "asset_library" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN asset_library TEXT")
-            for column, kind in (("picture", "BLOB"), ("picture_at", "TEXT"), ("deleted_at", "TEXT")):
+            for column, kind in (("picture", "BLOB"), ("picture_at", "TEXT"), ("deleted_at", "TEXT"),
+                                 ("base", "TEXT")):
                 if column not in columns:
                     con.execute(f"ALTER TABLE projects ADD COLUMN {column} {kind}")
             # A deleted project can be brought back until the app starts again.
             con.execute("DELETE FROM projects WHERE deleted_at IS NOT NULL")
+            con.execute(f"PRAGMA user_version = {DATA_VERSION}")
 
     def count(self) -> int:
         with self._connect() as con:
@@ -296,6 +326,28 @@ class Store:
             saved = con.execute("UPDATE projects SET picture=?, picture_at=? WHERE id=? AND deleted_at IS NULL",
                                 (picture, stamp, project_id)).rowcount
         return stamp if saved else None
+
+    def add(self, project: dict[str, Any], picture: bytes | None = None) -> dict[str, Any]:
+        """Keep a world that came from a file, as a new project."""
+        project_id, stamp = "p_" + uuid.uuid4().hex[:10], _now()
+        columns = ("blueprint", "plan", "preview", "validation", "engine", "history", "scene_edits",
+                   "chat_messages", "edit_history", "asset_library", "base")
+        with self._connect() as con:
+            con.execute(
+                f"""INSERT INTO projects (id, name, prompt, created_at, updated_at, picture, picture_at,
+                    {', '.join(columns)}) VALUES ({', '.join('?' * (7 + len(columns)))})""",
+                (project_id, project["name"][:60], project.get("prompt", ""), stamp, stamp, picture,
+                 stamp if picture else None, *(json.dumps(project.get(column)) for column in columns)),
+            )
+        added = self.get(project_id)
+        assert added is not None
+        return added
+
+    def base(self, project_id: str) -> dict[str, Any] | None:
+        """The scene a world from a file began with, when there is no plan to make it from again."""
+        with self._connect() as con:
+            row = con.execute("SELECT base FROM projects WHERE id=?", (project_id,)).fetchone()
+        return _loads(row["base"]) if row else None
 
     def picture(self, project_id: str) -> bytes | None:
         with self._connect() as con:

@@ -39,6 +39,8 @@ export class Steering {
   private pointer: number | null = null;
   private speed = 20;
   private strayed = 0;
+  /** How fast the mouse turns the view, next to 1. */
+  mouse = 1;
   private velocity = new THREE.Vector3();
   private glide: { from: View; to: View; start: number } | null = null;
 
@@ -155,8 +157,8 @@ export class Steering {
     if (this.strayed < 5) return;
     this.element.style.cursor = "none";
     const way = this.controls.target.clone().sub(this.camera.position), far = way.length();
-    const turn = Math.atan2(way.x, way.z) - event.movementX * TURN;
-    const rise = Math.min(STEEPEST, Math.max(-STEEPEST, Math.asin(way.y / far) - event.movementY * TURN));
+    const turn = Math.atan2(way.x, way.z) - event.movementX * TURN * this.mouse;
+    const rise = Math.min(STEEPEST, Math.max(-STEEPEST, Math.asin(way.y / far) - event.movementY * TURN * this.mouse));
     this.controls.target.copy(this.camera.position)
       .add(way.set(Math.sin(turn) * Math.cos(rise), Math.sin(rise), Math.cos(turn) * Math.cos(rise)).multiplyScalar(far));
     this.camera.lookAt(this.controls.target);

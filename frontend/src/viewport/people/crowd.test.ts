@@ -78,6 +78,20 @@ describe("crowd", () => {
     expect(people.get("a")!.every(({ geometry }) => !geometry.attributes.skinIndex)).toBe(true);
   });
 
+  it("lets two who talk look at each other, one on a bench sit on it, and others greet the player", async () => {
+    const doing = (what: PersonLook["doing"]) => ({ person: { ...LOOK, doing: what } });
+    crowd.show([somebody("a", { position: [0, 0, 0], rotation_y: 0, ...doing("talk") }), somebody("b", { position: [1.2, 0, 0.4], ...doing("talk") }), somebody("c", { position: [20, 0, 0], ...doing("sit") }), somebody("d", { position: [40, 0, 0], rotation_y: 0 }),
+      { ...somebody("bench"), kind: "prop", person: undefined, asset: { archetype: "bench" } as SceneObject["asset"], position: [20.4, 0, 0], size: [2.2, 0.9, 0.7] }], () => 0);
+    await crowd.ready();
+    const bone = (id: string, name: string) => crowd.targets.find((target) => target.userData.objectId === id)!.parent!.getObjectByName(name)!, far = new THREE.Vector3(20, 60, 0);
+    for (let i = 0; i < 60; i++) crowd.update(1 / 30, far, new THREE.Vector3(40, 0, 3));
+    crowd.group.updateMatrixWorld(true);
+    // To the left, where b stands.
+    expect(new THREE.Euler().setFromQuaternion(bone("a", "head").quaternion, "YXZ").y).toBeGreaterThan(0.3);
+    expect(bone("c", "hips").getWorldPosition(new THREE.Vector3()).y).toBeLessThan(0.62);
+    expect(bone("d", "handR").getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(1.4);
+  });
+
   it("leaves the world standing when the files of people are missing", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {}), empty = new Tailor({ body: () => Promise.reject(new Error("gone")) } as never), alone = new Crowd(empty, "middle", 10);
     alone.show([somebody("a")], () => 0);

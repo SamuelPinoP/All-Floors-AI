@@ -15,8 +15,8 @@
 }
 
 .dialog--large {
-  width: min(62rem, calc(100vw - var(--space-6)));
-  height: min(46rem, calc(100vh - var(--space-6)));
+  width: min(44rem, calc(100vw - var(--space-6)));
+  height: min(38rem, calc(100vh - var(--space-6)));
 }
 
 .dialog[open] {

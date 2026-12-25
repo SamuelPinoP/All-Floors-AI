@@ -60,6 +60,7 @@ from app.services.scene_edits import (
     restore_object_deltas,
 )
 from app.store import Store
+from app.world_file import OPENED
 
 log = logging.getLogger("prompt2world.generation")
 
@@ -561,6 +562,18 @@ class GenerationService:
 
             return project
 
+    @staticmethod
+    def _from_a_file(project: dict[str, Any]) -> bool:
+        return (project.get("engine") or {}).get("provider") == OPENED
+
+    async def _first_scene(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> dict[str, Any]:
+        """The world before anyone changed it: made from its plan, or the one that was in its file."""
+        if self._from_a_file(project):
+            base = await asyncio.to_thread(self.store.base, project["id"])
+            if base:
+                return base
+        return await asyncio.to_thread(build_preview, blueprint)
+
     async def rebuild(self, project_id: str) -> dict[str, Any]:
         async with self.lock:
             project = self.store.get(project_id)
@@ -571,7 +584,7 @@ class GenerationService:
                 raise GenerationError("This project has no blueprint yet. Generate an environment first.")
             blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
             plan = build_plan(blueprint)
-            preview = await asyncio.to_thread(build_preview, blueprint)
+            preview = await self._first_scene(project, blueprint)
             preview = await asyncio.to_thread(
                 apply_scene_edit_log, blueprint, preview, project.get("scene_edits") or []
             )
@@ -616,6 +629,9 @@ class GenerationService:
         scene_edits = project.get("scene_edits") or []
         blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
         if setting_changes:
+            if self._from_a_file(project):
+                raise SceneEditError("This world came from a file, so its land and time of day can't be made again. "
+                                     "The Sky, Water and Ground tools can change it.")
             preview = await asyncio.to_thread(build_preview, blueprint)
             preview = await asyncio.to_thread(
                 apply_scene_edit_log, blueprint, preview, scene_edits
@@ -723,7 +739,7 @@ class GenerationService:
                     restore_object_deltas, project["preview"], crossed, forward=target > cursor
                 )
             else:
-                preview = await asyncio.to_thread(build_preview, blueprint)
+                preview = await self._first_scene(project, blueprint)
                 preview = await asyncio.to_thread(apply_scene_edit_log, blueprint, preview, edits)
             plan = execute_plan(build_plan(blueprint), preview)
             report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))

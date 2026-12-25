@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
+import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
@@ -42,6 +43,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
@@ -155,6 +157,7 @@ export class SceneView {
   private rig: LightRig;
   private lampGlow: THREE.MeshBasicMaterial | null = null;
   private finish: Finish | null = null;
+  private air: Air | null = null;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
@@ -225,7 +228,7 @@ export class SceneView {
   private playKeys = new Set<string>();
   /** What a gamepad or a touch screen asks for, beside the keys. */
   private steer = { forward: 0, right: 0, run: false };
-  private look = { speed: 1, inverted: false };
+  private mouse = { speed: 1, inverted: false };
   private walk: Walker = standing(0, 0);
   private follow = new FollowCamera();
   private jumpAsked = false;
@@ -286,7 +289,8 @@ export class SceneView {
     this.lampLight = new LampLight(this.quality.level === "low");
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
-      this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
+      if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
+      this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
     }
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -508,6 +512,7 @@ export class SceneView {
     this.buildTerrain(preview);
     this.buildRoads(preview.roads, preview);
     this.waters.fill(preview, this.outsideHeight);
+    this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
     this.buildWeather(display);
     this.resetView();
@@ -553,6 +558,17 @@ export class SceneView {
     this.selectionHelper.material = material;
     this.selectionHelper.renderOrder = 3;
     this.scene.add(this.selectionHelper);
+  }
+
+  /** How the editor works on this PC. */
+  setWays({ field, mouse, moveStep, turnStep }: Settings) {
+    this.steering.mouse = mouse;
+    this.setLook(mouse, false);
+    this.controls.rotateSpeed = mouse;
+    this.handles.setSteps(moveStep, THREE.MathUtils.degToRad(turnStep));
+    const camera = this.walker ? this.editorCamera : this.camera;
+    if (camera) camera.fov = field;
+    if (!this.walker) this.camera.updateProjectionMatrix();
   }
 
   setHandleMode(mode: HandleMode) {
@@ -1214,14 +1230,14 @@ export class SceneView {
   /** Turn the view by a distance on screen, in pixels. */
   lookBy(across: number, down: number) {
     if (!this.walker || this.paused) return;
-    const { speed, inverted } = this.look;
+    const { speed, inverted } = this.mouse;
     this.walkYaw -= across * 0.005 * speed;
     this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004 * speed * (inverted ? -1 : 1), this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
   }
 
   /** How fast the view turns, next to 1, and whether up and down are swapped. */
   setLook(speed: number, inverted: boolean) {
-    this.look = { speed, inverted };
+    this.mouse = { speed, inverted };
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
@@ -1448,6 +1464,7 @@ export class SceneView {
     if (this.rig.state) {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
+      this.air?.apply(this.rig.state, settings);
       this.skyline?.light(this.rig.state);
       if (this.lampHalos) this.lampHalos.opacity = this.rig.state.lamps * 0.4;
       // A city of neon has always just had rain.
@@ -1960,7 +1977,7 @@ export class SceneView {
     if (this.disposed) return;
     const delta = Math.min(0.05, this.clock.getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open]:not([data-live])")) return;
     const track = this.preview?.atmosphere;
     if (track?.playing) {
       this.atmosphereElapsed += delta;
@@ -2006,10 +2023,11 @@ export class SceneView {
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     if (this.forest.update(this.camera.position)) this.rig.invalidate();
     if (this.rocks?.update(this.camera.position)) this.rig.invalidate();
+    if (this.crowd.update(delta, this.camera.position, this.walker?.position ?? null)) this.rig.invalidate();
     if (this.buildings.props.update(this.camera.position)) this.rig.invalidate();
-    if (this.crowd.update(delta, this.camera.position)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

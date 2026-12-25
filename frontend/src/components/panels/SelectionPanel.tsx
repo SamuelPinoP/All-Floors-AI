@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FoliageSettings, SceneObject } from "../../types";
 import type { EditScene } from "../../lib/edits";
+import { KEYS } from "../../lib/shortcuts";
 import { Button, IconButton, Spinner } from "../../ui/Button";
 import { ColorField, FieldGroup, NumberField, Select, Slider, TextField, VectorField } from "../../ui/Field";
 import { Copy, Download, Focus, Trash } from "../Icons";
@@ -76,9 +77,9 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
   return (
     <div className="selection" ref={panel}>
       <div className="selection__actions">
-        <IconButton label="Look at it" keys="F" onClick={onFocus}><Focus size={16} /></IconButton>
-        <IconButton label="Duplicate" keys="Ctrl D" disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
-        <IconButton label="Delete" keys="Del" disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
+        <IconButton label="Look at it" keys={KEYS.lookAt} onClick={onFocus}><Focus size={16} /></IconButton>
+        <IconButton label="Duplicate" keys={KEYS.duplicate} disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
+        <IconButton label="Delete" keys={KEYS.remove} disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
         {(object.asset || object.person) && (
           <Button kind="quiet" disabled={saving} title="Download this object as a GLB file" onClick={() => void download()}>
             {saving ? <Spinner /> : <Download size={16} />} GLB

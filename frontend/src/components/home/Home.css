@@ -35,6 +35,12 @@
   font-size: var(--type-l);
 }
 
+.home__side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .home__note {
   color: var(--text-3);
   font-size: var(--type-s);

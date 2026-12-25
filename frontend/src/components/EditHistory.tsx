@@ -1,4 +1,5 @@
 import type { EditHistory as History } from "../types";
+import { KEYS } from "../lib/shortcuts";
 import { timeAgo } from "../lib/format";
 import { IconButton, pressable } from "../ui/Button";
 import { Section } from "../ui/Panel";
@@ -16,10 +17,10 @@ export function EditHistoryControls({ history, busy, onRestore }: Props) {
   const length = history?.entries.length ?? 0;
   return (
     <div className="edit-history">
-      <IconButton label="Undo" keys="Ctrl Z" disabled={busy || cursor === 0} onClick={() => onRestore(cursor - 1)}>
+      <IconButton label="Undo" keys={KEYS.undo} disabled={busy || cursor === 0} onClick={() => onRestore(cursor - 1)}>
         <Undo size={16} />
       </IconButton>
-      <IconButton label="Redo" keys="Ctrl Y" disabled={busy || cursor >= length} onClick={() => onRestore(cursor + 1)}>
+      <IconButton label="Redo" keys={KEYS.redo} disabled={busy || cursor >= length} onClick={() => onRestore(cursor + 1)}>
         <Redo size={16} />
       </IconButton>
     </div>

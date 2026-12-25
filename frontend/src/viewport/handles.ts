@@ -8,8 +8,6 @@ import { moved, resized, turned, type Pose } from "./poses";
 
 export type HandleMode = "move" | "turn" | "resize";
 
-/** Steps used while snapping: metres, radians, and parts of the size. */
-const STEPS = { move: 1, turn: Math.PI / 12, resize: 0.1 };
 const MODES = { move: "translate", turn: "rotate", resize: "scale" } as const;
 const ACCENT = 0xe9b76b;
 /** How far the pointer travels, in pixels, before a press on an object becomes a drag. */
@@ -63,6 +61,8 @@ export class Handles {
   private middle: [number, number] = [0, 0];
   private enabled = true;
   private snapping = true;
+  /** Steps used while snapping: metres, radians, and parts of the size. */
+  private steps = { move: 1, turn: Math.PI / 12, resize: 0.1 };
   private held = false;
   private dragging = false;
   /** Where on the ring a turn started. */
@@ -120,6 +120,11 @@ export class Handles {
   setMode(mode: HandleMode) {
     if (this.dragging) this.cancel();
     this.mode = mode;
+    this.applyMode();
+  }
+
+  setSteps(move: number, turn: number) {
+    this.steps = { ...this.steps, move, turn };
     this.applyMode();
   }
 
@@ -197,9 +202,9 @@ export class Handles {
     this.control.setMode(MODES[this.mode]);
     this.control.setSpace(this.mode === "resize" ? "local" : "world");
     this.control.showX = this.control.showZ = !turn;
-    this.control.setTranslationSnap(snap ? STEPS.move : null);
-    this.control.setRotationSnap(snap ? STEPS.turn : null);
-    this.control.setScaleSnap(snap ? STEPS.resize : null);
+    this.control.setTranslationSnap(snap ? this.steps.move : null);
+    this.control.setRotationSnap(snap ? this.steps.turn : null);
+    this.control.setScaleSnap(snap ? this.steps.resize : null);
   }
 
   /** Puts the handles at the middle of the selection. */
@@ -241,7 +246,7 @@ export class Handles {
       const now = this.pointerAngle();
       if (now === null || this.turnedFrom === null) return;
       const by = Math.atan2(Math.sin(now - this.turnedFrom), Math.cos(now - this.turnedFrom));
-      const angle = this.snapping ? Math.round(by / STEPS.turn) * STEPS.turn : by;
+      const angle = this.snapping ? Math.round(by / this.steps.turn) * this.steps.turn : by;
       this.show(turned(this.saved, this.middle, angle, ground, half), `${Math.round((angle * 180) / Math.PI)}°`);
     } else {
       const scale = this.pivot.scale.toArray().map((value) => Math.max(0.05, value)) as Pose["size"];
@@ -301,7 +306,7 @@ export class Handles {
     const at = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -grabbed.point.y), new THREE.Vector3());
     if (!at) return;
     const by = at.sub(grabbed.point), step = (value: number, from: number) =>
-      this.snapping ? Math.round((from + value) / STEPS.move) * STEPS.move - from : value;
+      this.snapping ? Math.round((from + value) / this.steps.move) * this.steps.move - from : value;
     this.slide(step(by.x, this.middle[0]), 0, step(by.z, this.middle[1]));
   };
 
