@@ -21,7 +21,7 @@ import { Cast } from "./character/cast";
 import { Crowd } from "./people/crowd";
 import { Tailor } from "./people/tailor";
 import type { Person } from "./character/person";
-import { exportTrees, Forest, treeKind } from "./forest";
+import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { PICTURE_SIDE } from "../lib/exportPictures";
@@ -168,7 +168,7 @@ export class SceneView {
   private controls: OrbitControls;
   private steering: Steering;
   /** Makes things for their pictures in the Add panel. */
-  private pictured: ObjectModels | null = null;
+  private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -978,7 +978,7 @@ export class SceneView {
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
       terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects, people,
-      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), sky: this.rig.state,
+      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
     })).finally(() => { if (natural) terrain.geometry.dispose(); });
@@ -993,6 +993,8 @@ export class SceneView {
     return surfaces;
   }
 
+  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side)); }
+
   /** One object as a binary glTF file, standing at the origin. */
   async exportObject(id: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
@@ -1001,7 +1003,7 @@ export class SceneView {
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
-    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+    return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side))[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** The models of this world, or of one object in it, as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
@@ -1011,7 +1013,7 @@ export class SceneView {
     if (!this.preview) throw new Error("Open a world before you export it.");
     const { objects } = this.preview, { buildings } = this;
     return worldPack(title, {
-      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, surfaces: this.ownSurfaces(),
+      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
@@ -1025,8 +1027,10 @@ export class SceneView {
     const { props, old } = this.buildings;
     // Whoever asks comes back for it later.
     if (!props.has(object, old)) return null;
-    this.pictured ??= new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old));
-    const thing = treeKind(object) ? exportTrees([object])[0] : this.pictured.model(object);
+    this.pictured ??= {
+      models: new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old)), trees: this.treeLooks(256),
+    };
+    const thing = treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
     return portrait(this.renderer, thing).toDataURL("image/png");
   }
 

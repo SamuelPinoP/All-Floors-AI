@@ -4,9 +4,10 @@ import type { SceneObject } from "../types";
 import type { Worn } from "./character/person";
 import { buildAssetGeometry, resolveAsset } from "./assets";
 import { standOn, type Surface } from "./buildings/buildings";
-import { BuildingModels, PlainWalls, type WallPictures } from "./buildings/models";
+import { BuildingModels, PlainWalls } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
-import { exportTrees, treeKind } from "./forest";
+import { exportTrees, treeKind, type TreeLooks } from "./forest";
+import type { SurfacePictures } from "./surfacePictures";
 import { pbrMaterial, projectGeometry } from "./pbr";
 import type { SkyState } from "./skyModel";
 import { isStreetThing } from "./streets/furniture";
@@ -32,7 +33,9 @@ export interface WorldParts {
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, THREE.Material>;
   /** Pictures of what walls and roofs are made of. */
-  walls: ((wall: Wall) => WallPictures) | null;
+  walls: ((wall: Wall) => SurfacePictures) | null;
+  /** Pictures of what trees wear. */
+  bark: TreeLooks;
   /** Iron street lamps instead of modern ones. */
   old?: boolean;
   /** The finished model of a street thing that has one. */
@@ -264,7 +267,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
     if (body) scene.add(personModel(object, body));
   }
   for (const object of parts.objects) if (!treeKind(object) && object.kind !== "person") scene.add(models.model(object, parts.surfaces.get(object.id)));
-  if (trees.length) scene.add(...exportTrees(trees));
+  if (trees.length) scene.add(...exportTrees(trees, parts.bark));
 
   if (parts.sky) {
     const sun = new THREE.DirectionalLight(new THREE.Color(...parts.sky.light), parts.sky.lightIntensity);

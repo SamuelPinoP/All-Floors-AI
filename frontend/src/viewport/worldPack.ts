@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { SceneObject } from "../types";
 import type { Buildings } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
-import { exportTrees, treeKind, treeModel } from "./forest";
+import { exportTrees, treeKind, treeModel, type TreeLooks } from "./forest";
 import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, type PackFile, type Placement } from "./gamePack";
 import catalog from "./models/catalog.json";
 import { readModel } from "./models/files";
@@ -13,6 +13,8 @@ export interface PackSource {
   buildings: Buildings;
   /** Pixels along one side of the pictures on walls. */
   side: number;
+  /** Pictures of what trees wear. */
+  bark: TreeLooks;
   /** Surfaces that people made for single objects, by object id. */
   surfaces: Map<string, THREE.Material>;
   /** Bins, barrels and the like around its streets, from the finest level to the lightest. */
@@ -28,8 +30,8 @@ export interface PackSource {
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** A tree's parts at their real size: its shape is made one metre tall and wide. */
-function treeParts(object: SceneObject, detail: 0 | 1 | 2): THREE.Mesh[] {
-  const [tree] = exportTrees([object], detail);
+function treeParts(object: SceneObject, looks: TreeLooks, detail: 0 | 1 | 2): THREE.Mesh[] {
+  const [tree] = exportTrees([object], looks, detail);
   return (tree.children as THREE.Mesh[]).map((part) => { part.scale.copy(tree.scale); return part; });
 }
 
@@ -40,7 +42,7 @@ const finest = (model: THREE.Group) => {
 };
 
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
-export async function worldPack(world: string, { objects, buildings, side, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
+export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
   const { props, old } = buildings, walls = new PlainWalls(buildings.pictures(side)), names = new PackNames();
   const makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
@@ -58,7 +60,7 @@ export async function worldPack(world: string, { objects, buildings, side, surfa
     if (!model) {
       const alone = { ...object, position: [0, 0, 0] as SceneObject["position"], rotation_y: 0 }, own = surfaces.get(object.id);
       model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size,
-        tree ? ([0, 1, 2] as const).map((detail) => treeParts(alone, detail)) : (stands ? makers : makers.slice(0, 1)).map((maker) => maker.parts(alone, own)));
+        tree ? ([0, 1, 2] as const).map((detail) => treeParts(alone, bark, detail)) : (stands ? makers : makers.slice(0, 1)).map((maker) => maker.parts(alone, own)));
     }
     const [x, y, z] = object.position, wide = tree ? Math.max(object.size[0], object.size[2]) / Math.max(model.size[0], model.size[2]) : 1;
     placements.push(placementOf(model.name, object.label, new THREE.Matrix4().compose(

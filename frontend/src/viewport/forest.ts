@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
 import type { Wind } from "./groundCover";
 import type { Quality } from "./quality";
+import { drawPictures, pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
 import { leafTexture } from "./treeTextures";
 
@@ -388,6 +389,7 @@ const BARK_TONE = 1.35;
 /** A leaf picture as bright as the studio draws it. Its shader makes the picture 2.1 times lighter. */
 function leafPicture(kind: LeafKind): THREE.Texture {
   const texture = leafTexture(kind, 512, 1), data = texture.image.data as Uint8Array;
+  texture.name = `T_leaves_${kind}_BaseColor`;
   const lighter = Uint8Array.from({ length: 256 }, (_, value) => 255 * Math.min(1, (value / 255) * 2.1 ** (1 / 2.2)));
   for (let i = 0; i < data.length; i += 4) {
     for (let c = 0; c < 3; c++) data[i + c] = lighter[data[i + c]];
@@ -397,40 +399,84 @@ function leafPicture(kind: LeafKind): THREE.Texture {
   return texture;
 }
 
-/**
- * Trees for a model file: one node each, all copies of the studio's own shapes.
- *
- * Trees of nearly the same colour share a surface, so a forest stays a small file.
- */
-export function exportTrees(objects: SceneObject[], detail: TreeDetail = 1): THREE.Object3D[] {
-  const pictures = new Map<LeafKind, THREE.Texture>(), surfaces = new Map<string, THREE.Material>();
+/** Metres of a limb that one picture of bark covers, how bright a kind's brightest bark is, and how far its bumps stand out. */
+const BARK_LONG = 2, BARK_PEAK: Record<BarkKind, number> = { pine: 1.4, broadleaf: 1.58, palm: 2.15, dead: 2.6 }, BARK_DEEP = 0.03;
+
+/** A kind's bark in pictures that fit round any limb and on top of each other. */
+export const barkPictures = (renderer: THREE.WebGLRenderer, kind: BarkKind, side: number) => drawPictures(renderer, side, `
+  ${barkGrain(kind)}
+  float bark(vec2 at, out vec3 tone) {
+    vec3 next; at.y = fract(at.y);
+    vec2 p = vec2(abs(fract(at.x) - 0.5) * 2.0, at.y * ${BARK_LONG.toFixed(1)});
+    // The end of the picture turns into what comes before its start.
+    float join = smoothstep(0.7, 1.0, at.y), ridge = barkAt(p, tone), before = barkAt(p - vec2(0.0, ${BARK_LONG.toFixed(1)}), next);
+    tone = mix(tone, next, join);
+    return mix(ridge, before, join);
+  }
+  vec3 toneAt(vec2 at) { vec3 tone; bark(at, tone); return tone; }
+  float high(vec2 at) { vec3 tone; return bark(at, tone); }
+  vec3 bumps(vec2 at) {
+    vec2 e = vec2(${(1 / side).toFixed(6)}, 0.0);
+    vec2 slope = vec2(high(at + e.xy) - high(at - e.xy), (high(at + e.yx) - high(at - e.yx)) / ${BARK_LONG.toFixed(1)}) / (2.0 * e.x) * ${BARK_DEEP};
+    return normalize(vec3(-slope, 1.0)) * 0.5 + 0.5;
+  }`, {
+  BaseColor: `pow(clamp(toneAt(at) / ${BARK_PEAK[kind].toFixed(2)}, 0.0, 1.0), vec3(1.0 / 2.2))`,
+  Normal: "bumps(at)",
+  ORM: "vec3(mix(0.55, 1.0, high(at)), 0.92, 0.0)",
+});
+
+/** What exported trees wear. Trees that share one share its pictures, and trees of nearly the same colour a whole surface. */
+export class TreeLooks {
+  private made = new Map<string, THREE.MeshStandardMaterial>();
+  private leaves = new Map<LeafKind, THREE.Texture>();
+  private barks = new Map<BarkKind, ReturnType<typeof pictureMaps>>();
+
+  /** `draw` makes the pictures of a kind's bark. Without it, bark is one colour. */
+  constructor(private draw: ((kind: BarkKind) => SurfacePictures) | null = null) {}
+
+  private surface(key: string, tint: THREE.Color, make: (shade: THREE.Color) => THREE.MeshStandardMaterial) {
+    const step = (value: number) => Math.round(value * 24) / 24, shade = new THREE.Color(step(tint.r), step(tint.g), step(tint.b)), name = `${key}-${shade.getHexString()}`;
+    if (!this.made.has(name)) this.made.set(name, make(shade));
+    return this.made.get(name)!;
+  }
+
+  bark(kind: BarkKind, tint: THREE.Color) {
+    return this.surface(`bark-${kind}`, tint, (shade) => {
+      if (this.draw && !this.barks.has(kind)) this.barks.set(kind, pictureMaps(`bark_${kind}`, this.draw(kind)));
+      return new THREE.MeshStandardMaterial({ name: "Bark", color: shade.multiplyScalar(this.draw ? BARK_PEAK[kind] : BARK_TONE), roughness: 0.92, ...this.barks.get(kind) });
+    });
+  }
+
+  leaf(kind: LeafKind, tint: THREE.Color) {
+    return this.surface(`leaf-${kind}`, tint, (shade) => {
+      if (!this.leaves.has(kind)) this.leaves.set(kind, leafPicture(kind));
+      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade, map: this.leaves.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88 });
+    });
+  }
+}
+
+/** Trees for a model file: one node each, all copies of the studio's own shapes, so a forest stays a small file. */
+export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), detail: TreeDetail = 1): THREE.Object3D[] {
   const shapes = new Map<string, ReturnType<typeof treeShape>>();
-  const step = (value: number) => Math.round(value * 24) / 24;
-  const surface = (key: string, tint: THREE.Color, make: (shade: THREE.Color) => THREE.Material) => {
-    const shade = new THREE.Color(step(tint.r), step(tint.g), step(tint.b)), name = `${key}-${shade.getHexString()}`;
-    if (!surfaces.has(name)) surfaces.set(name, make(shade));
-    return surfaces.get(name)!;
-  };
   return objects.flatMap((object) => {
     const kind = treeKind(object);
     if (!kind) return [];
     const tree = treeOf(object, kind), shape = tree.shape % SHAPES[detail], key = `${kind}-${shape}`;
-    if (!shapes.has(key)) shapes.set(key, treeShape(kind, shape, detail));
-    const parts = shapes.get(key)!, group = new THREE.Group();
+    if (!shapes.has(key)) {
+      const made = treeShape(kind, shape, detail), { uv } = made.wood.attributes;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / BARK_LONG);
+      shapes.set(key, made);
+    }
+    const parts = shapes.get(key)!, group = new THREE.Group(), leafy = LEAF_OF[kind];
     group.name = object.label;
     group.position.copy(tree.at);
     group.rotation.y = tree.turn;
     group.scale.set(tree.width, tree.height, tree.width);
-    const wood = new THREE.Mesh(parts.wood, surface(`bark-${kind}`, tree.bark, (shade) =>
-      new THREE.MeshStandardMaterial({ name: "Bark", color: shade.multiplyScalar(BARK_TONE), roughness: 0.92 })));
+    const wood = new THREE.Mesh(parts.wood, looks.bark(BARK_OF[kind], tree.bark));
     wood.name = "Trunk";
     group.add(wood);
-    const leafy = LEAF_OF[kind];
     if (parts.leaves && leafy) {
-      if (!pictures.has(leafy)) pictures.set(leafy, leafPicture(leafy));
-      const leaves = new THREE.Mesh(parts.leaves, surface(`leaf-${kind}`, tree.leaf, (shade) => new THREE.MeshStandardMaterial({
-        name: "Leaves", color: shade, map: pictures.get(leafy), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88,
-      })));
+      const leaves = new THREE.Mesh(parts.leaves, looks.leaf(leafy, tree.leaf));
       leaves.name = "Leaves";
       group.add(leaves);
     }

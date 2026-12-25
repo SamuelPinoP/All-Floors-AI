@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SceneObject } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { lanesOf } from "./streets/roads";
+import { TreeLooks } from "./forest";
 import { worldScene, type WorldParts } from "./worldExport";
 
 function thing(id: string, x: number, archetype = "crate", more: Partial<SceneObject> = {}): SceneObject {
@@ -14,7 +15,7 @@ function thing(id: string, x: number, archetype = "crate", more: Partial<SceneOb
 }
 
 const nothing = (): WorldParts => ({
-  terrain: null, ground: null, around: null, aroundGround: null, roads: [], water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, sky: null,
+  terrain: null, ground: null, around: null, aroundGround: null, roads: [], water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, bark: new TreeLooks(), sky: null,
 });
 const meshes = (root: THREE.Object3D) => root.children.flatMap((child) => child instanceof THREE.Mesh ? [child] : []);
 
