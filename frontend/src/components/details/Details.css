@@ -180,6 +180,12 @@
   text-align: right;
 }
 
+.details__hint {
+  margin-top: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
+
 .details__actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,6 +1,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
-import { SceneView, type Side, type ViewportStats } from "../viewport/SceneView";
+import { SceneView, type Look, type Side, type ViewportStats } from "../viewport/SceneView";
+import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
+import type { SpeedResult } from "../viewport/speedTest";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
@@ -29,6 +31,8 @@ export interface ViewportHandle {
   tryOut: (change: Partial<Preview> | null) => void;
   /** The same for the look of one object. */
   tryObject: (object: SceneObject | null) => void;
+  /** Flies through the world once and says how fast it draws, or null when it was interrupted. */
+  measure: () => Promise<SpeedResult | null>;
   /** Takes a brush out over the ground, or puts it away with null. */
   setBrush: (brush: WorldBrush | null) => void;
   /** The whole world, or one object, as a binary glTF file. */
@@ -57,6 +61,11 @@ interface Props {
   newWorld: Preview | null;
   /** The new world is all there. */
   onArrived: () => void;
+  quality: QualityChoice;
+  /** Automatic found the world too slow and settled on this level. Comes after Play, never in the middle of it. */
+  onLowered: (level: QualityLevel) => void;
+  /** Goes up when the world has to be drawn again at another quality. */
+  drawing: number;
   /** A fresh picture of the world, a moment after it opens or changes. */
   onPicture: (projectId: string, picture: Blob) => void;
 }
@@ -77,6 +86,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     onPicture,
     newWorld,
     onArrived,
+    quality,
+    onLowered,
+    drawing,
   },
   ref,
 ) {
@@ -91,6 +103,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   // Hidden things are left out of what is drawn, with their shadows and light.
   const shown = useMemo(() => (preview && hidden.size && preview.objects.some((object) => hidden.has(object.id))
     ? { ...preview, objects: preview.objects.filter((object) => !hidden.has(object.id)) } : preview), [preview, hidden]);
+  const lowerRef = useRef<(stats: ViewportStats) => void>(() => {});
+  const paceRef = useRef(new Pace());
+  const loweredRef = useRef<QualityLevel | null>(null);
+  const lookRef = useRef<Look | null>(null);
   const [arriving, setArriving] = useState<ArrivalPart | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
@@ -110,6 +126,17 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   newWorldRef.current = newWorld;
   arrivedRef.current = onArrived;
 
+  lowerRef.current = ({ fps, level, settled }) => {
+    if (quality === "auto") {
+      const change = paceRef.current.watch(fps, level, settled);
+      if (change === "softer") viewRef.current?.setSharpness(paceRef.current.sharpness);
+      else if (change) loweredRef.current = change;
+    }
+    if (!loweredRef.current || viewRef.current?.isPlaying()) return;
+    onLowered(loweredRef.current);
+    loweredRef.current = null;
+  };
+
   posedRef.current = async (from, to) => {
     const changes = poseEdits(from, to);
     if (!changes.length || !await edit(...changes)) viewRef.current?.resetPoses();
@@ -125,6 +152,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       onStroke: (path) => brushRef.current?.onStroke(path),
       onStats: (value) => {
         statsRef.current(value);
+        lowerRef.current(value);
         setDrawn(value.triangles > 0 && !view.isArriving());
       },
       onArriving: (part) => {
@@ -134,10 +162,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     });
     viewRef.current = view;
     return () => {
+      lookRef.current = view.look();
       view.dispose();
       viewRef.current = null;
     };
-  }, []);
+  }, [drawing]);
 
   useEffect(() => {
     if (!viewRef.current) return;
@@ -147,15 +176,20 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       viewRef.current.arrive(preview);
     } else if (shown) viewRef.current.load(shown);
     else viewRef.current.clear();
-  }, [preview, shown]);
+    // Another quality shows the same world from the same place.
+    if (preview && lookRef.current) viewRef.current.lookFrom(lookRef.current);
+    lookRef.current = null;
+  }, [preview, shown, drawing]);
 
   useEffect(() => {
     viewRef.current?.setSelection(selected);
-  }, [selected]);
+  }, [selected, drawing]);
 
-  useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode]);
-  useEffect(() => { viewRef.current?.setSnap(snap); }, [snap]);
-  useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy]);
+  useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode, drawing]);
+  useEffect(() => { viewRef.current?.setSnap(snap); }, [snap, drawing]);
+  useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy, drawing]);
+  useEffect(() => { viewRef.current?.setWireframe(wireframe); }, [wireframe, drawing]);
+  useEffect(() => { setOrbiting(false); }, [drawing]);
 
   // Escape gives up a drag before it means anything else.
   useEffect(() => {
@@ -200,14 +234,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     tryOut: (change) => viewRef.current?.tryOut(change),
     tryObject: (object) => viewRef.current?.tryObject(object),
+    measure: () => viewRef.current?.measure() ?? Promise.resolve(null),
     setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },
   }));
-
-  const toggleWireframe = () => {
-    const next = !wireframe;
-    setWireframe(next);
-    viewRef.current?.setWireframe(next);
-  };
 
   return (
     <div className="viewport" data-drawn={Boolean(preview) && drawn}
@@ -243,7 +272,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
           ))}
           <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
             onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
-          <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={toggleWireframe}><Wireframe size={16} /></IconButton>
+          <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}><Wireframe size={16} /></IconButton>
         </div>
       )}
 

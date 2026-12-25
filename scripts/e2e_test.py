@@ -241,6 +241,20 @@ class Studio:
         return response.request.post_data_json["commands"][0]
 
 
+def speed_test(page: Page, timeout_ms: int = 90_000) -> dict:
+    """Press the open Speed tab's test button, let the world fly by, and return what it measured."""
+    # From the page, so it also works while a picture of the world alone hides the studio.
+    page.evaluate("""() => {
+      const button = [...document.querySelectorAll("button")].find((b) => /^Test (this world|again)$/.test(b.textContent.trim()));
+      if (!button) throw new Error("the studio has no speed test");
+      button.click();
+    }""")
+    page.wait_for_function("[...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Flying through'))")
+    result = page.locator("[data-speed]")
+    result.wait_for(state="attached", timeout=timeout_ms)
+    return json.loads(result.get_attribute("data-speed") or "null")
+
+
 def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
@@ -273,6 +287,9 @@ def prompt_to_scene(studio: Studio) -> str:
     draw_calls = re.search(r"([\d,]+)\s*draw calls", perf)
     assert triangles and number(triangles.group(1)) > 0, f"no triangles drawn: {perf!r}"
     assert draw_calls and number(draw_calls.group(1)) > 0, f"no draw calls: {perf!r}"
+    # A processor draws here, so the numbers only prove that the test runs to its end.
+    speed = speed_test(page)
+    assert speed["frames"] > 0 and speed["fps"] > 0 and speed["level"] == "low", f"the speed test measured nothing: {speed}"
 
     canvas = page.locator(".viewport canvas").first
     place, world = page.locator(".viewport").first.bounding_box(), canvas.bounding_box()

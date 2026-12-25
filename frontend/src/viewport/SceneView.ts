@@ -11,7 +11,8 @@ import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } fro
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
-import { chooseQuality, type Quality } from "./quality";
+import { chooseQuality, type Quality, type QualityLevel } from "./quality";
+import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
@@ -55,7 +56,13 @@ export interface ViewportStats {
   triangles: number;
   calls: number;
   objects: number;
+  /** The level the world is drawn at. */
+  level: QualityLevel;
+  /** The world has stood still long enough for its speed to mean something. */
+  settled: boolean;
 }
+
+export interface Look { position: THREE.Vector3; target: THREE.Vector3 }
 
 interface Callbacks {
   /** `add` keeps what was selected and adds this, or takes it out. */
@@ -172,6 +179,10 @@ export class SceneView {
   private waters: Waters;
   private reflections: Reflections;
   private skyline: Skyline | null = null;
+  private test: SpeedTest | null = null;
+  private route: { from: THREE.Vector3; target: THREE.Vector3; spot: { x: number; y: number; z: number; yaw: number } } | null = null;
+  private changedAt = 0;
+  private sharpness = 1;
   private disposables: Array<{ dispose: () => void }> = [];
   private objectDisposables: Array<{ dispose: () => void }> = [];
   private objectsById = new Map<string, SceneObject>();
@@ -235,7 +246,6 @@ export class SceneView {
 
     this.quality = chooseQuality();
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -359,6 +369,7 @@ export class SceneView {
 
   private open(preview: Preview) {
     this.stopPlay();
+    this.test?.cancel();
     this.atmosphereElapsed = 0;
     this.atmosphereUpdate = 0;
     this.liveAtmosphere = null;
@@ -432,6 +443,7 @@ export class SceneView {
 
   private show(preview: Preview, display = preview) {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
+    if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
     if (changed.has("world")) {
       this.build(preview, display, before);
@@ -484,6 +496,7 @@ export class SceneView {
   clear() {
     this.arrival.stop();
     this.stopPlay();
+    this.test?.cancel();
     this.preview = this.saved = null;
     this.setSelection([]);
     this.clearScene();
@@ -924,6 +937,49 @@ export class SceneView {
     return pictureOf(this.renderer.domElement);
   }
 
+  /** Where the camera is and what it looks at, for a view that takes over from this one. */
+  look(): Look { return { position: this.camera.position.clone(), target: this.controls.target.clone() }; }
+
+  lookFrom({ position, target }: Look) {
+    this.camera.position.copy(position);
+    this.controls.target.copy(target);
+    this.controls.update();
+  }
+
+  /** Draws fewer pixels, from 1 for all of them down. */
+  setSharpness(share: number) {
+    this.sharpness = share;
+    this.resize();
+  }
+
+  /** Fly once through the world and say how fast it draws. Null when something gets in the way. */
+  measure(): Promise<SpeedResult | null> {
+    if (!this.preview || this.walker || this.test || this.arrival.active) return Promise.resolve(null);
+    this.setSelection([]);
+    const back = this.look();
+    this.resetView();
+    const from = this.camera.position.clone(), target = this.controls.target.clone();
+    const spot = openingView(this.preview, this.outsideHeight, this.rig.lightAt(12)) ?? { x: target.x, z: target.z, yaw: 0 };
+    this.route = { from, target, spot: { ...spot, y: this.walkSurface(spot.x, spot.z) } };
+    this.controls.enabled = false;
+    return new Promise((resolve) => {
+      this.test = new SpeedTest(this.renderer.getContext() as WebGL2RenderingContext, (result) => {
+        const { triangles, calls } = this.renderer.info.render, { width, height } = this.renderer.domElement;
+        this.test = this.route = null;
+        this.controls.enabled = true;
+        this.lookFrom(back);
+        resolve(result && { ...result, level: this.quality.level, width, height, triangles, calls });
+      });
+    });
+  }
+
+  private fly(share: number) {
+    if (!this.route) return;
+    const { position, target } = flight(share, this.route.from, this.route.target, this.route.spot);
+    this.camera.position.copy(position);
+    this.camera.lookAt(target);
+  }
+
   /** The ground point at the middle of the view, as x and z. */
   lookedAt(): [number, number] {
     const half = (this.preview?.terrain.size_m ?? 0) / 2;
@@ -967,6 +1023,7 @@ export class SceneView {
 
   startPlay(): boolean {
     this.settle();
+    this.test?.cancel();
     if (!this.preview || this.walker) return false;
     this.steering.settle();
     this.playTime = initialTime(this.preview.lighting.time_of_day);
@@ -1183,6 +1240,7 @@ export class SceneView {
 
   dispose() {
     this.stopPlay();
+    this.test?.cancel();
     this.cast.dispose();
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
@@ -1797,6 +1855,7 @@ export class SceneView {
   private resize = () => {
     const width = this.container.clientWidth || 1;
     const height = this.container.clientHeight || 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio) * this.sharpness);
     this.renderer.setSize(width, height, false);
     this.finish?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;
@@ -1859,6 +1918,8 @@ export class SceneView {
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     this.renderer.info.reset();
+    const { test } = this, share = test?.begin(performance.now());
+    if (share !== undefined) this.fly(share);
     this.drawReflections();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
@@ -1866,6 +1927,7 @@ export class SceneView {
       this.handles.render(this.renderer);
       this.brush.render(this.renderer, this.camera);
     }
+    test?.end();
     this.frames += 1;
     const now = performance.now();
     if (now - this.lastStats > 700) {
@@ -1877,6 +1939,8 @@ export class SceneView {
         triangles: this.renderer.info.render.triangles,
         calls: this.renderer.info.render.calls,
         objects: this.preview?.stats.object_count ?? 0,
+        level: this.quality.level,
+        settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test,
       });
     }
   };
