@@ -316,7 +316,7 @@ export class SceneView {
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
-    this.wild = new Wild(this.quality);
+    this.wild = new Wild(this.quality, () => this.rig.invalidate());
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
@@ -411,7 +411,7 @@ export class SceneView {
   }
 
   isArriving(): boolean {
-    return this.arrival.active || Boolean(this.rocks?.waiting || this.buildings.props.waiting);
+    return this.arrival.active || Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting);
   }
 
   /** The world with the light of its own sky, where it has one. */
@@ -1118,7 +1118,7 @@ export class SceneView {
 
   /** A small JPEG of the world as it looks now. */
   async picture(): Promise<Blob | null> {
-    await Promise.all([this.arrival.settled(), this.rocks?.ready, this.buildings.props.ready]);
+    await Promise.all([this.arrival.settled(), this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
     if (!this.preview || this.disposed) return null;
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
