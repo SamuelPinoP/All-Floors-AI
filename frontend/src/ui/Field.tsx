@@ -11,7 +11,7 @@ export function TextField({ label, value, onChange, ...rest }: InputProps & {
   return (
     <label className="field">
       {label}
-      <input className="field__input" value={value} onChange={(event) => onChange(event.target.value)} {...rest} />
+      <input type="text" className="field__input" value={value} onChange={(event) => onChange(event.target.value)} {...rest} />
     </label>
   );
 }

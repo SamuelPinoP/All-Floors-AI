@@ -10,6 +10,11 @@
   color: var(--text-1);
 }
 
+/* The window takes the focus when it opens. It is a place to start from, not a control. */
+.dialog:focus {
+  outline: none;
+}
+
 .dialog::backdrop {
   background: var(--scrim);
 }

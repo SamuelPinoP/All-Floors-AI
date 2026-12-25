@@ -327,7 +327,9 @@ def home_screen(studio: Studio) -> str:
     expect(cards).to_have_count(before + 1, timeout=15_000)
     studio.button(f"{world['name']} copy options").click()
     page.get_by_role("menuitem", name="Rename").click()
-    page.get_by_label("Name", exact=True).fill("Second meadow")
+    name = page.get_by_label("Name", exact=True)
+    expect(name).to_be_focused()  # ready to type over
+    name.fill("Second meadow")
     studio.button("Rename").click()
     worlds.get_by_text("Second meadow", exact=True).wait_for(timeout=15_000)
     studio.button("Second meadow options").click()
@@ -342,7 +344,9 @@ def home_screen(studio: Studio) -> str:
     page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=15_000)
 
     page.keyboard.press("?")
-    page.get_by_role("dialog", name="Settings").get_by_text("Paste at the pointer").wait_for(timeout=10_000)
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.get_by_text("Paste at the pointer").wait_for(timeout=10_000)
+    expect(settings).to_be_focused()  # not its close button, which would show a ring and a hint
     studio.shot("settings-shortcuts")
     studio.tab("View").click()
     page.get_by_label("Field of view value").fill("70")
@@ -844,9 +848,17 @@ def a_game(studio: Studio) -> str:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda line: warnings.append(line.text) if "People could not" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
-        # Keeps hold of the game's way to the speakers.
+        # Keeps hold of the game's way to the speakers, and of what is read for it and sent to it.
         page.add_init_script("""const Sound = window.AudioContext;
-          window.AudioContext = class extends Sound { constructor(...how) { super(...how); window.testSound = this; } };""")
+          window.AudioContext = class extends Sound {
+            constructor(...how) { super(...how); window.testSound = this; this.read = []; this.played = 0; }
+            async decodeAudioData(file) { const sound = await super.decodeAudioData(file); this.read.push(sound.duration); return sound; }
+            createBufferSource() {
+              const source = super.createBufferSource(), start = source.start;
+              source.start = (...how) => { this.played += 1; start.apply(source, how); };
+              return source;
+            }
+          };""")
         address = (folder / "index.html").as_uri()
 
         def stage(name: str) -> None:
@@ -871,6 +883,12 @@ def a_game(studio: Studio) -> str:
         page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
         page.keyboard.up("w")
         page.wait_for_function("window.testSound?.state === 'running' && window.testSound.currentTime > 0.5", timeout=20_000)
+        # The browser could read every sound that is heard once, and the walk was heard. Lasting ones come when they're near.
+        lasting = len(re.findall(r'"loop":', (ROOT / "frontend/src/sound/files.json").read_text(encoding="utf-8")))
+        sounds = (folder / "sounds.js").read_text(encoding="ascii").count(".mp3") - lasting
+        assert sounds > 10, f"the game took only {sounds} sounds along"
+        page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)"
+                               " && window.testSound.played > 1", arg=sounds, timeout=30_000)
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
