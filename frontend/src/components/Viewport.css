@@ -19,6 +19,11 @@
   outline-offset: -2px;
 }
 
+/* While playing, the whole screen is the game and all keys go to it. */
+.viewport__canvas[data-playing="true"]:focus-visible {
+  outline: none;
+}
+
 .viewport__tools {
   position: absolute;
   z-index: 4;

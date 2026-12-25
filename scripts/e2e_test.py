@@ -1090,7 +1090,10 @@ def without_a_mouse(studio: Studio) -> str:
     studio.hold_view(False)
     keys.press("Enter")
     page.get_by_role("list", name="Controls").wait_for(timeout=60_000)
-    assert focused() == "World exploration", f"the keyboard is on {focused()!r} while playing"
+    # All of the screen is the game now, so nothing needs to show where the keys go, and nothing lies over the world.
+    game = page.evaluate(FOCUS)
+    assert game["name"] == "World exploration", f"the keyboard is on {game['name']!r} while playing"
+    assert not game["ring"], "a frame lies over the world while playing"
     keys.press("Escape")
     page.get_by_role("dialog", name="Paused").wait_for(timeout=30_000)
     go_to("Leave the world")

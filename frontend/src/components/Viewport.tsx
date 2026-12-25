@@ -284,7 +284,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         event.preventDefault();
         void edit(addCommand(asset, position));
       }}>
-      <div ref={hostRef} className="viewport__canvas viewport-host" role="application" tabIndex={preview ? 0 : -1}
+      <div ref={hostRef} className="viewport__canvas viewport-host" data-playing={playing} role="application" tabIndex={preview ? 0 : -1}
         aria-label={playing ? "World exploration" : "World view"} aria-describedby="viewport-keys"
         onPointerMove={(event) => { pointer.current = [event.clientX, event.clientY]; }} onPointerLeave={() => { pointer.current = null; }}
         onContextMenu={(event) => {
