@@ -53,6 +53,7 @@ These never run inside the app and aren't needed to use it. They test it and cap
 | Models | Where from | License |
 |---|---|---|
 | `frontend/public/models/rocks` | Made for this project with `art/rocks.py` | **CC0-1.0**: anyone may use them in any game, sold or free |
+| `frontend/public/models/props` | Made for this project with `art/props.py` | **CC0-1.0**, the same |
 
 The Qwen3-VL model card and repository both state `License: apache-2.0`. The llama.cpp repository and LICENSE file state MIT. These were checked against the official sources above, not assumed from "free to download".
 

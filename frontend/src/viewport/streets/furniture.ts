@@ -20,6 +20,8 @@ interface Piece {
   /** Old iron lamps and warm light, or slim modern ones. */
   old: boolean;
   params: Record<string, unknown>;
+  /** A finished model draws its body, so only its lights and cloth are made here. */
+  modelled: boolean;
 }
 
 /** A round tube through points, such as a lamp's arm. */
@@ -42,44 +44,50 @@ function tube(shape: Shape, path: Point[], radius: number, look: Paint, sides: n
 
 const WARM = new THREE.Color(1.0, 0.66, 0.34), COOL = new THREE.Color(0.80, 0.90, 1.0);
 
-function streetlight(shape: Shape, { h, body, trim, fine, old, params }: Piece) {
+function streetlight(shape: Shape, { h, body, trim, fine, old, params, modelled }: Piece) {
   const iron: Paint = { wall: "enamel", colour: body.clone().multiplyScalar(0.8) }, sides = [6, 10, 14][fine];
+  // A finished model grows as a whole, with its lantern.
+  const k = modelled ? h / 8 : 1;
   if (old) {
-    // A cast column with a swan neck, and a lantern hanging from it.
-    shape.post(0, 0, 0.12, 0, 0.24, iron, sides);
-    shape.post(0, 0.12, 0.95, 0, 0.15, iron, sides, 0.105);
-    shape.post(0, 0.95, 1.03, 0, 0.135, iron, sides);
-    const top = h * 0.86, reach = Math.min(1.35, h * 0.17);
-    shape.post(0, 1.03, top, 0, 0.075, iron, sides, 0.05);
-    if (fine) for (const y of [h * 0.45, top - 0.05]) shape.post(0, y, y + 0.06, 0, 0.09, iron, sides);
-    const bends = [5, 8, 12][fine], neck = Array.from({ length: bends + 1 }, (_, i): Point => {
-      const a = i / bends * Math.PI;
-      return [0, top + Math.sin(a) * reach * 0.62, reach / 2 - Math.cos(a) * reach / 2];
-    });
-    tube(shape, neck, 0.036, iron, Math.max(5, sides - 4));
-    const z = reach, y = top - 0.02;
-    shape.post(0, y - 0.10, y + 0.02, z, 0.07, iron, sides, 0.05);
-    shape.post(0, y - 0.22, y - 0.10, z, 0.27, iron, sides, 0.07);
-    shape.post(0, y - 0.25, y - 0.22, z, 0.275, iron, sides);
-    glass(shape, 0, y - 0.55, y - 0.25, z, 0.13, 0.19, sides, WARM);
-    shape.post(0, y - 0.60, y - 0.55, z, 0.05, iron, sides, 0.14);
-    shape.glow([0, y - 0.40, z], WARM, 170, 18, true);
+    const top = h * 0.86, reach = modelled ? 1.35 * k : Math.min(1.35, h * 0.17), z = reach, y = top - 0.02 * k;
+    if (!modelled) {
+      // A cast column with a swan neck, and a lantern hanging from it.
+      shape.post(0, 0, 0.12, 0, 0.24, iron, sides);
+      shape.post(0, 0.12, 0.95, 0, 0.15, iron, sides, 0.105);
+      shape.post(0, 0.95, 1.03, 0, 0.135, iron, sides);
+      shape.post(0, 1.03, top, 0, 0.075, iron, sides, 0.05);
+      if (fine) for (const at of [h * 0.45, top - 0.05]) shape.post(0, at, at + 0.06, 0, 0.09, iron, sides);
+      const bends = [5, 8, 12][fine], neck = Array.from({ length: bends + 1 }, (_, i): Point => {
+        const a = i / bends * Math.PI;
+        return [0, top + Math.sin(a) * reach * 0.62, reach / 2 - Math.cos(a) * reach / 2];
+      });
+      tube(shape, neck, 0.036, iron, Math.max(5, sides - 4));
+      shape.post(0, y - 0.10, y + 0.02, z, 0.07, iron, sides, 0.05);
+      shape.post(0, y - 0.22, y - 0.10, z, 0.27, iron, sides, 0.07);
+      shape.post(0, y - 0.25, y - 0.22, z, 0.275, iron, sides);
+      shape.post(0, y - 0.60, y - 0.55, z, 0.05, iron, sides, 0.14);
+    }
+    glass(shape, 0, y - 0.55 * k, y - 0.25 * k, z, 0.13 * k, 0.19 * k, sides, WARM);
+    shape.glow([0, y - 0.40 * k, z], WARM, 170, 18, true);
   } else {
-    const top = h * 0.97, reach = Math.min(1.9, h * 0.24);
-    shape.box(-0.17, 0, -0.17, 0.17, 0.05, 0.17, iron);
-    shape.post(0, 0.05, 1.3, 0, 0.095, iron, sides);
-    shape.post(0, 1.3, h * 0.80, 0, 0.085, iron, sides, 0.05);
-    const bends = [3, 6, 9][fine], arm = Array.from({ length: bends + 1 }, (_, i): Point => {
-      const a = i / bends * Math.PI / 2;
-      return [0, h * 0.80 + Math.sin(a) * (top - h * 0.80), reach * 0.62 * (1 - Math.cos(a))];
-    });
-    tube(shape, [...arm, [0, top + 0.03, reach * 0.8]], 0.045, iron, Math.max(5, sides - 4));
-    // A flat lamp head, brightest underneath.
-    shape.box(-0.16, top - 0.02, reach * 0.70, 0.16, top + 0.07, reach * 0.70 + 0.62, iron, { bottom: true });
-    shape.light([[-0.13, top - 0.03, reach * 0.72], [0.13, top - 0.03, reach * 0.72], [0.13, top - 0.03, reach * 0.70 + 0.58], [-0.13, top - 0.03, reach * 0.70 + 0.58]], COOL);
+    const top = h * 0.97, reach = modelled ? 1.9 * k : Math.min(1.9, h * 0.24);
+    if (!modelled) {
+      shape.box(-0.17, 0, -0.17, 0.17, 0.05, 0.17, iron);
+      shape.post(0, 0.05, 1.3, 0, 0.095, iron, sides);
+      shape.post(0, 1.3, h * 0.80, 0, 0.085, iron, sides, 0.05);
+      const bends = [3, 6, 9][fine], arm = Array.from({ length: bends + 1 }, (_, i): Point => {
+        const a = i / bends * Math.PI / 2;
+        return [0, h * 0.80 + Math.sin(a) * (top - h * 0.80), reach * 0.62 * (1 - Math.cos(a))];
+      });
+      tube(shape, [...arm, [0, top + 0.03, reach * 0.8]], 0.045, iron, Math.max(5, sides - 4));
+      // A flat lamp head, brightest underneath.
+      shape.box(-0.16, top - 0.02, reach * 0.70, 0.16, top + 0.07, reach * 0.70 + 0.62, iron, { bottom: true });
+    }
+    const low = top - 0.03 * k, from = reach * 0.70 + 0.04 * k, to = reach * 0.70 + 0.58 * k, half = 0.13 * k;
+    shape.light([[-half, low, from], [half, low, from], [half, low, to], [-half, low, to]], COOL);
     shape.glow([0, top - 0.05, reach * 0.70 + 0.3], COOL, 230, 21, true);
   }
-  if (fine) shape.box(-0.045, 0.55, 0.088, 0.045, 0.85, 0.10, paint("enamel", "#30363c"));
+  if (fine && !modelled) shape.box(-0.045, 0.55, 0.088, 0.045, 0.85, 0.10, paint("enamel", "#30363c"));
   if (params.banner === true) {
     const cloth: Paint = { wall: "plain", colour: trim }, y0 = h * 0.46, y1 = h * 0.66;
     for (const y of [y0, y1]) shape.box(0.05, y - 0.015, -0.015, 0.72, y + 0.015, 0.015, iron, { bottom: true });
@@ -99,7 +107,8 @@ function glass(shape: Shape, x: number, y0: number, y1: number, z: number, r0: n
   }
 }
 
-function bench(shape: Shape, { w, h, d, body, trim, fine, params }: Piece) {
+function bench(shape: Shape, { w, h, d, body, trim, fine, params, modelled }: Piece) {
+  if (modelled) return;
   const wood: Paint = { wall: "planks", colour: trim.clone().lerp(new THREE.Color("#8a5a34"), 0.75) }, iron: Paint = { wall: "enamel", colour: body.clone().multiplyScalar(0.6) };
   const seat = Math.min(0.46, h * 0.5), deep = Math.min(d, 0.62), count = fine ? Math.max(4, Number(params.slats) || 4) : 1;
   const front = deep / 2, slat = (deep * 0.72) / count;
@@ -178,7 +187,15 @@ function billboard(shape: Shape, { w, h, body, trim, glow, seed, fine }: Piece) 
   shape.box(-w * 0.46, low - 0.09, 0.1, w * 0.46, low - 0.05, 0.6, STEEL, { bottom: true });
 }
 
-function vending(shape: Shape, { w, h, d, body, glow, seed, fine }: Piece) {
+function vending(shape: Shape, { w, h, d, body, glow, seed, fine, modelled }: Piece) {
+  if (modelled) {
+    // Lamps behind the front of each shelf, and the light that falls out of the window.
+    const white = new THREE.Color("#eaf6ff"), [front] = sidesOf(shape, 0, 0, 0, w, d);
+    for (let row = 1; row <= 4; row++) front.light(w * 0.058, h * (0.31 + row * 0.1325), w * 0.742, h * (0.3155 + row * 0.1325), -d * 0.115, white);
+    front.light(w * 0.82, h * 0.777, w * 0.934, h * 0.818, 0.012, glow.clone().multiplyScalar(0.7));
+    shape.glow([0, h * 0.6, d / 2 + 0.45], new THREE.Color("#dff0ff"), 4.5, 6);
+    return;
+  }
   const skin: Paint = { wall: "enamel", colour: body }, roll = dice(seed);
   shape.box(-w / 2, 0.06, -d / 2, w / 2, h, d / 2, skin);
   shape.box(-w / 2 + 0.03, 0, -d / 2 + 0.03, w / 2 - 0.03, 0.06, d / 2 - 0.04, DARK, { top: false });
@@ -202,7 +219,8 @@ function vending(shape: Shape, { w, h, d, body, glow, seed, fine }: Piece) {
   shape.glow([0, h * 0.6, d / 2 + 0.45], new THREE.Color("#dff0ff"), 4.5, 6);
 }
 
-function planter(shape: Shape, { w, h, d, trim, seed, fine }: Piece) {
+function planter(shape: Shape, { w, h, d, trim, seed, fine, modelled }: Piece) {
+  if (modelled) return;
   const tub = paint("concrete", "#a7a49b"), roll = dice(seed), high = h * 0.46, x = w / 2, z = d / 2, rim = 0.07;
   shape.box(-x + 0.04, 0, -z + 0.04, x - 0.04, high - 0.09, z - 0.04, tub, { top: false });
   for (const [a, b, c, e] of [[-x, z - rim, x, z], [-x, -z, x, -z + rim], [-x, -z + rim, -x + rim, z - rim], [x - rim, -z + rim, x, z - rim]]) shape.box(a, high - 0.09, b, c, high, e, tub, { bottom: true });
@@ -216,7 +234,8 @@ function planter(shape: Shape, { w, h, d, trim, seed, fine }: Piece) {
   leaves(shape, [8, 26, 44][fine], dome(0.45, 0.98), 0.085, blooms, roll);
 }
 
-function crate(shape: Shape, { w, h, d, body, params }: Piece) {
+function crate(shape: Shape, { w, h, d, body, params, modelled }: Piece) {
+  if (modelled) return;
   const wood: Paint = { wall: "planks", colour: body.clone().lerp(new THREE.Color("#a97c4c"), 0.8) }, frame: Paint = { wall: "planks", colour: wood.colour.clone().multiplyScalar(0.8) };
   shape.box(-w / 2 + 0.03, 0.03, -d / 2 + 0.03, w / 2 - 0.03, h - 0.03, d / 2 - 0.03, wood);
   const sides = sidesOf(shape, 0, 0, 0, w - 0.06, d - 0.06);
@@ -228,7 +247,8 @@ function crate(shape: Shape, { w, h, d, body, params }: Piece) {
   }
 }
 
-function dumpster(shape: Shape, { w, h, d, body, fine }: Piece) {
+function dumpster(shape: Shape, { w, h, d, body, fine, modelled }: Piece) {
+  if (modelled) return;
   const steel: Paint = { wall: "enamel", colour: body.clone().lerp(new THREE.Color("#2f5d46"), 0.55) }, high = h * 0.8;
   shape.box(-w / 2, 0.14, -d / 2, w / 2, high, d / 2, steel, { bottom: true });
   for (const side of sidesOf(shape, 0, 0.14, 0, w, d)) {
@@ -256,11 +276,11 @@ export const isStreetThing = (object: SceneObject) => {
   return archetype === "vehicle" || archetype in BUILD;
 };
 
-export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number, old: boolean) {
+export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number, old: boolean, modelled = false) {
   const { archetype, params, materials } = resolveAsset(object), [w, h, d] = object.size, seed = Math.trunc(Number(params.seed) || 1) + 1;
   const body = new THREE.Color(materials.body || object.color);
   if (archetype === "vehicle") { buildCar(shape, object.size, body, seed, params.type === "van", fine); return; }
   BUILD[archetype](shape, {
-    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params,
+    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, modelled,
   });
 }

@@ -10,6 +10,8 @@ export interface GameOptions {
   goal: string | null;
   /** The files that its people are made from. */
   people: string[];
+  /** The finished models that it shows. */
+  models: string[];
 }
 
 /** `fetch`, with words a person can use when the local server isn't there. */
