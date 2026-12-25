@@ -30,6 +30,11 @@ describe("a model that is edited", () => {
     expect(pivotOf(door).toArray()).toEqual(door.position);
   });
 
+  it("leaves the lighter copies and the shapes to collide with out of a brought file", async () => {
+    const { draft } = await openDraft(toWorkOn(await file("rocks/granite_boulder_a.glb")).buffer);
+    expect(draft.map(({ name }) => name)).toEqual(["granite boulder a"]);
+  });
+
   it("changes one part and keeps the older version to go back to", async () => {
     const { draft } = await car(), door = named(draft, "Door FL"), red = painted(draft, door.id, 0, { color: "#c01818" }, false);
     expect(named(red, "Door FL").skins[0].surface.look?.color).toBe("#c01818");

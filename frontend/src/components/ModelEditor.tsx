@@ -108,8 +108,9 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
       const dots = Math.min(2, window.devicePixelRatio || 1), wide = Math.max(1, Math.round(canvas.clientWidth * dots)), tall = Math.max(1, Math.round(canvas.clientHeight * dots));
       if (stale.current || canvas.width !== wide || canvas.height !== tall) {
         stale.current = false;
-        const picture = table.draw(look.current, wide, tall), context = canvas.getContext("2d");
+        const picture = table.draw(look.current, wide, tall);
         if (canvas.width !== wide || canvas.height !== tall) { canvas.width = wide; canvas.height = tall; }
+        const context = canvas.getContext("2d");
         context?.clearRect(0, 0, wide, tall);
         if (picture) context?.drawImage(picture, 0, 0);
       }
