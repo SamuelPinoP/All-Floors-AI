@@ -21,6 +21,7 @@ OPERATIONS: dict[str, tuple[str, str, str, bool]] = {
     "assets.buildings": ("Generate building massing", "Asset Engine", "M0 preview · M3 engine", True),
     "props.scatter": ("Place street props and vehicles", "Assembly Engine", "M0 preview · M3 engine", True),
     "vegetation.scatter": ("Scatter vegetation", "Assembly Engine", "M0 preview · M3 engine", True),
+    "people.settle": ("Place people", "Assembly Engine", "M6", True),
     "lighting.setup": ("Configure lighting and atmosphere", "Export & Preview", "M0/M1", True),
     "preview.assemble": ("Assemble preview scene graph", "Export & Preview", "M2", True),
     "terrain.erosion": ("Hydraulic + thermal erosion pass", "Terrain Engine", "M2", True),
@@ -36,6 +37,7 @@ STAGE_BY_OP = {
     "assets.buildings": "buildings",
     "props.scatter": "props",
     "vegetation.scatter": "vegetation",
+    "people.settle": "people",
     "lighting.setup": "lighting",
     "assets.detailed_mesh": "assets",
     "preview.assemble": "assemble",
@@ -83,10 +85,12 @@ def _params(op: str, bp: EnvironmentBlueprint) -> str:
         )
     if op == "vegetation.scatter":
         return f"{bp.vegetation.count} × {bp.vegetation.species}"
+    if op == "people.settle":
+        return f"{bp.people.count} people" if bp.people.count else "nobody lives here"
     if op == "lighting.setup":
         return f"{bp.lighting.time_of_day} · {bp.lighting.weather} · fog {bp.lighting.fog:.2f}"
     if op == "preview.assemble":
-        total = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
+        total = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count + bp.people.count
         return f"scene graph · {min(total, MAX_OBJECTS)} of {total} objects in preview budget"
     if op == "assets.detailed_mesh":
         total = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
@@ -114,6 +118,7 @@ def build_plan(bp: EnvironmentBlueprint) -> dict[str, Any]:
         ("t04", "assets.buildings", ["t01", "t03"], "Buildings placed on buildable land, kept off roads."),
         ("t05", "props.scatter", ["t03", "t04"], "Streetlights follow roads; signs and props anchor to buildings."),
         ("t06", "vegetation.scatter", ["t01", "t04"], "Trees avoid water, roads and building footprints."),
+        ("t12", "people.settle", ["t03", "t04", "t06"], "People stand by doors, streets and greens."),
         (
             "t10",
             "assets.detailed_mesh",
@@ -124,7 +129,7 @@ def build_plan(bp: EnvironmentBlueprint) -> dict[str, Any]:
         (
             "t08",
             "preview.assemble",
-            ["t02", "t05", "t06", "t07", "t10"],
+            ["t02", "t05", "t06", "t07", "t10", "t12"],
             "Detailed procedural assets assembled into the scene graph.",
         ),
         ("t11", "materials.pbr", ["t10"], "Reserved interface; PBR materials are planned."),
@@ -156,7 +161,7 @@ def build_plan(bp: EnvironmentBlueprint) -> dict[str, Any]:
             "implemented": implemented,
             "deferred": len(tasks) - implemented,
             "requested_objects": (
-                bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
+                bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count + bp.people.count
             ),
             "preview_budget": MAX_OBJECTS,
         },

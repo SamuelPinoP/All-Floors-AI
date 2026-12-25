@@ -15,7 +15,7 @@ def validate_blueprint(bp: EnvironmentBlueprint, repairs: list[str]) -> Validati
     checks: list[ValidationCheck] = []
     errors: list[str] = []
 
-    requested = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count
+    requested = bp.buildings.count + sum(p.count for p in bp.props) + bp.vegetation.count + bp.people.count
     checks.append(
         ValidationCheck(
             id="schema",

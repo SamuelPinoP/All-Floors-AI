@@ -26,8 +26,9 @@ export interface Quality {
   sceneryTrees: number;
   /** Pixels per side of the leaf pictures. */
   leafSize: number;
-  /** How coarsely people are modelled; 1 is the finest. */
-  figureCoarse: number;
+  /** How finely people nearby are made, and how many metres away that ends. */
+  figureDetail: "near" | "middle";
+  figureReach: number;
   /** 0 leaves out small parts of buildings, 2 draws them all. */
   buildingDetail: 0 | 1 | 2;
   /** Spots along each side of the map of the street lamps' light. */
@@ -37,15 +38,39 @@ export interface Quality {
 }
 
 const LEVELS: Record<QualityLevel, Omit<Quality, "level">> = {
-  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.08, coverReach: 0.6, treeReach: [0, 30], sceneryTrees: 150, leafSize: 256, figureCoarse: 2.3, buildingDetail: 0, lampCells: 256, mirror: 0 },
-  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], sceneryTrees: 1100, leafSize: 512, figureCoarse: 1.5, buildingDetail: 1, lampCells: 384, mirror: 0.35 },
-  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], sceneryTrees: 2400, leafSize: 1024, figureCoarse: 1.15, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
-  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], sceneryTrees: 4000, leafSize: 1024, figureCoarse: 1, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
+  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.08, coverReach: 0.6, treeReach: [0, 30], sceneryTrees: 150, leafSize: 256, figureDetail: "middle", figureReach: 7, buildingDetail: 0, lampCells: 256, mirror: 0 },
+  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], sceneryTrees: 1100, leafSize: 512, figureDetail: "middle", figureReach: 12, buildingDetail: 1, lampCells: 384, mirror: 0.35 },
+  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], sceneryTrees: 2400, leafSize: 1024, figureDetail: "near", figureReach: 16, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
+  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], sceneryTrees: 4000, leafSize: 1024, figureDetail: "near", figureReach: 24, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
 };
 
 export const QUALITY_KEY = "p2w-quality";
+/** What Automatic settled on after a level turned out too heavy for this PC. */
+const SETTLED_KEY = "p2w-quality-auto";
 
+const ORDER: QualityLevel[] = ["low", "medium", "high", "ultra"];
 const isLevel = (value: unknown): value is QualityLevel => typeof value === "string" && value in LEVELS;
+/** What someone picked: a level, or Automatic. */
+export type QualityChoice = QualityLevel | "auto";
+
+export const QUALITY_NAMES: Record<QualityLevel, string> = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" };
+
+// Storage can be turned off; everything then works as on the first day.
+const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key: string, value: string | null) => {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* The choice lasts until the page closes. */ }
+};
+
+export function savedChoice(): QualityChoice {
+  const saved = read(QUALITY_KEY);
+  return isLevel(saved) ? saved : "auto";
+}
+
+export function saveChoice(choice: QualityChoice) {
+  write(QUALITY_KEY, choice === "auto" ? null : choice);
+  // Picking Automatic again asks for a fresh start.
+  write(SETTLED_KEY, null);
+}
 
 /** Pick a level from the graphics card's name, as the browser reports it. */
 export function levelForRenderer(renderer: string): QualityLevel {
@@ -59,13 +84,11 @@ export function quality(level: QualityLevel): Quality {
   return { level, ...LEVELS[level] };
 }
 
-/** The level this PC gets: the one saved on it, or the one that suits its graphics card. */
+/** The level this PC gets: the one picked, the one Automatic settled on, or the one that suits its graphics card. */
 export function chooseQuality(): Quality {
-  try {
-    const saved = localStorage.getItem(QUALITY_KEY);
+  for (const key of [QUALITY_KEY, SETTLED_KEY]) {
+    const saved = read(key);
     if (isLevel(saved)) return quality(saved);
-  } catch {
-    // Storage can be turned off; the graphics card decides then.
   }
   // Asked on a canvas of its own, because edges are smoothed or not from the first frame on.
   const gl = document.createElement("canvas").getContext("webgl2");
@@ -74,4 +97,35 @@ export function chooseQuality(): Quality {
   const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   gl.getExtension("WEBGL_lose_context")?.loseContext();
   return quality(levelForRenderer(name));
+}
+
+/** Frames per second under which moving around stops feeling smooth. */
+const TOO_SLOW = 24;
+/** Slow readings in a row before Automatic does something. One is taken every 0.7 seconds. */
+const PATIENCE = 4;
+/** The picture may lose this much of its sharpness before the whole level goes down. */
+const SOFTEST = 0.6;
+
+/** Watches how fast the world draws, for Automatic: a PC that can't keep up first gets a softer picture, then the level below. */
+export class Pace {
+  /** Share of the level's sharpness that is left. */
+  sharpness = 1;
+  private slow = 0;
+
+  /** What to do about a reading: draw softer, go down to a level, or nothing. */
+  watch(fps: number, level: QualityLevel, settled: boolean): QualityLevel | "softer" | null {
+    // A world that is still opening, or a tab in the background, says nothing about this PC.
+    if (!settled || fps < 2) { this.slow = 0; return null; }
+    this.slow = fps < TOO_SLOW ? this.slow + 1 : 0;
+    if (this.slow < PATIENCE || level === "low") return null;
+    this.slow = 0;
+    if (this.sharpness > SOFTEST + 0.01) {
+      this.sharpness = Math.max(SOFTEST, this.sharpness - 0.2);
+      return "softer";
+    }
+    const below = ORDER[ORDER.indexOf(level) - 1];
+    write(SETTLED_KEY, below);
+    this.sharpness = 1;
+    return below;
+  }
 }

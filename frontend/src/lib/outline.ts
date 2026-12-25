@@ -1,7 +1,7 @@
 import type { SceneObject } from "../types";
 import { filterSceneObjects } from "./sceneObjects";
 
-const ORDER = ["Buildings", "Props", "Vehicles", "Vegetation", "Gardens"];
+const ORDER = ["People", "Buildings", "Props", "Vehicles", "Vegetation", "Gardens"];
 /** A kind with more things than this puts the same ones in one row. */
 const MANY = 12, SAME = 3;
 

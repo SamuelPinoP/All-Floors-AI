@@ -13,7 +13,7 @@ _WEATHER = {
     "clear": "The sky is clear now", "rain": "It's raining now", "overcast": "The sky is overcast now",
     "foggy": "It's foggy now",
 }
-_PLURALS = {"tree": "trees", "building": "buildings", "vehicle": "vehicles", "prop": "things"}
+_PLURALS = {"tree": "trees", "building": "buildings", "vehicle": "vehicles", "person": "people", "prop": "things"}
 
 
 def _listed(items: list[str]) -> str:

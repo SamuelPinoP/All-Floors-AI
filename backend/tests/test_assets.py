@@ -227,7 +227,7 @@ def test_all_archetypes_build_valid_mesh_geometry():
 
 def test_detailed_mesh_operation_is_executable():
     plan = build_plan(_blueprint())
-    assert plan["summary"]["implemented"] == 10
+    assert plan["summary"]["implemented"] == 11
     assert plan["summary"]["deferred"] == 1
     task = next(task for task in plan["tasks"] if task["op"] == "assets.detailed_mesh")
     assert task["implemented"] is True
@@ -236,7 +236,7 @@ def test_detailed_mesh_operation_is_executable():
 
     preview = _preview()
     executed = execute_plan(plan, preview)
-    assert executed["summary"]["executed"] == 10
+    assert executed["summary"]["executed"] == 11
     assert executed["summary"]["deferred"] == 1
     detailed = next(task for task in executed["tasks"] if task["op"] == "assets.detailed_mesh")
     assert detailed["status"] == "done"

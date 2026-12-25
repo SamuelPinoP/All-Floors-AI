@@ -250,6 +250,8 @@ const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetligh
 
 /** Cars and everything else that stands in a street and is drawn here, by its recipe's name. */
 export const isStreetThing = (object: SceneObject) => {
+  // People have no recipe, and anything without one would be taken for a crate.
+  if (object.kind === "person") return false;
   const { archetype } = resolveAsset(object);
   return archetype === "vehicle" || archetype in BUILD;
 };

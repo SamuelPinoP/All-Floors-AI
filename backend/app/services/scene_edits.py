@@ -5,12 +5,14 @@ from __future__ import annotations
 import copy
 import json
 import math
+import random
 import uuid
 from collections import Counter
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
+from app.engines import people
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
@@ -27,6 +29,8 @@ MAX_SELECTED_OBJECTS = 100
 # A generated world stops at 320 objects. People can plant and place more than that by hand.
 MAX_SCENE_OBJECTS = 1500
 MAX_BRUSH_TOUCHES = 40
+MAX_PEOPLE = 120
+PLAIN_COLOR = "#d8d6d1"
 
 def _unit_input(value: Any) -> Any:
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
@@ -47,11 +51,11 @@ WindowCount = Annotated[int, Field(strict=True, ge=1, le=16)]
 WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
-    "planter", "crate", "vending_machine", "dumpster", "antenna", "prop",
+    "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
-    "planter", "crate", "vending_machine", "dumpster", "antenna",
+    "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
 ]
 
 
@@ -96,9 +100,10 @@ class AddObject(EditModel):
     window_grid: WindowGrid | None = None
     roof: RoofType | None = None
     door: bool | None = None
-    color: str = "#d8d6d1"
+    color: str = PLAIN_COLOR
     rotation_y: Angle = 0
     species: Literal["pine", "broadleaf", "palm", "dead"] | None = None
+    person: people.Person | None = None
 
     @field_validator("label")
     @classmethod
@@ -121,9 +126,11 @@ class AddObject(EditModel):
         )
         if self.kind != "building" and any(value is not None for value in building_fields):
             raise ValueError("building parameters are only valid when kind is building.")
+        if self.person is not None and self.kind != "person":
+            raise ValueError("person is only valid when kind is person.")
         if self.size is not None and (self.height is not None or self.footprint is not None):
             raise ValueError("Use size or height with footprint, not both formats.")
-        if self.size is None and (
+        if self.kind != "person" and self.size is None and (
             (self.height is None and self.floors is None) or self.footprint is None
         ):
             raise ValueError("add_object needs size, or height/floors with a footprint.")
@@ -149,6 +156,7 @@ class UpdateObject(EditModel):
     material: MaterialSettings | None = None
     clear_material: bool | None = None
     foliage: SpeciesSettings | None = None
+    person: people.Person | None = None
 
     @field_validator("object_id")
     @classmethod
@@ -175,7 +183,7 @@ class UpdateObject(EditModel):
             for value in (
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
-                self.door, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
+                self.door, self.rotation_y, self.color, self.material, self.clear_material, self.foliage, self.person,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -404,6 +412,10 @@ def normalize_edit_units(batch: SceneEditBatch, story_height_m: float) -> SceneE
                 command["size"] = _convert_vector(
                     command["size"], "size", 0, 260, story_height_m, minimum_exclusive=True
                 )
+            elif command["kind"] == "person":
+                if command.get("height") is not None:
+                    height = _convert_length(command["height"], "height", story_height_m)
+                    command["size"] = [height * 0.32, height, height * 0.22]
             else:
                 height = (
                     _convert_length(command["height"], "height", story_height_m)
@@ -505,6 +517,9 @@ def _validate_bounds(
 
 def _set_object_color(obj: dict[str, Any], color: str) -> None:
     obj["color"] = color
+    if obj.get("kind") == "person":
+        obj["person"]["jacket"] = color
+        return
     materials = obj.setdefault("asset", {}).setdefault("materials", {})
     if obj.get("asset", {}).get("group") == "vegetation":
         for surface in ("trim", "glass", "glow"):
@@ -514,12 +529,39 @@ def _set_object_color(obj: dict[str, Any], color: str) -> None:
 
 
 def _ensure_assets(blueprint: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> None:
-    missing = [obj for obj in objects if not obj.get("asset")]
+    missing = [obj for obj in objects if not obj.get("asset") and obj.get("kind") != "person"]
     if missing:
         decorate_assets(blueprint, missing)
 
 
-def _new_object(blueprint: EnvironmentBlueprint, command: AddObject) -> dict[str, Any]:
+def _person_height(size: Any) -> float:
+    if not 0.5 <= size[1] <= 3.0:
+        raise SceneEditError("A person can be from 0.5 to 3 metres tall.")
+    return float(size[1])
+
+
+def _new_person(blueprint: EnvironmentBlueprint, command: AddObject, taken: set[str]) -> dict[str, Any]:
+    object_id = f"edit_{uuid.uuid4().hex[:12]}"
+    rng = random.Random(object_id)
+    look, height = people.new_person(rng, people.wardrobe(blueprint))
+    look = command.person or look
+    if command.size is not None:
+        height = _person_height(command.size)
+    # Somebody without a name gets one, so that later messages can use it.
+    unnamed = command.label.casefold() in {"person", "someone", "somebody", "man", "woman", "child", "boy", "girl"}
+    name = people.new_name(rng, look.body, taken) if unnamed else command.label
+    obj = people.person_object(look, height, name, object_id, list(command.position), command.rotation_y)
+    if command.person is None and command.color != PLAIN_COLOR:
+        _set_object_color(obj, command.color)
+    _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))
+    return obj
+
+
+def _new_object(blueprint: EnvironmentBlueprint, command: AddObject, objects: list[dict[str, Any]]) -> dict[str, Any]:
+    if command.kind == "person":
+        if sum(obj.get("kind") == "person" for obj in objects) >= MAX_PEOPLE:
+            raise SceneEditError(f"A world can hold {MAX_PEOPLE} people.")
+        return _new_person(blueprint, command, {str(obj.get("label")) for obj in objects})
     position = tuple(command.position)
     size = tuple(command.size)
     _validate_bounds(blueprint, position, size)
@@ -613,6 +655,16 @@ def _apply_update(
         size[1] = changes["height"]
     if "footprint" in changes:
         size[0], size[2] = changes["footprint"]
+    if obj.get("kind") == "person":
+        if changes.get("material"):
+            raise SceneEditError("People wear clothes instead of a surface. Change their colors.")
+        # People grow as a whole, by their height.
+        size = people.size_of(_person_height(size))
+        if changes.get("person"):
+            obj["person"] = copy.deepcopy(changes["person"])
+            obj["color"], obj["accent"] = obj["person"]["jacket"], obj["person"]["trim"]
+    elif "person" in changes:
+        raise SceneEditError("Only people have clothes to change.")
     size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
@@ -657,7 +709,7 @@ def _apply_update(
             obj["foliage"] = copy.deepcopy(changes["foliage"])
         if size_change or "foliage" in changes:
             obj["asset"] = foliage_asset(obj["foliage"], obj["size"], color)
-    elif size_change and not obj.get("library_asset_id"):
+    elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):
         _set_object_color(obj, color)
@@ -848,6 +900,11 @@ def apply_object_commands(
                 obj.update(id=object_id, position=list(command.position), label=label[:80])
                 obj.pop("group_id", None)
                 obj.pop("group_name", None)
+                if obj["kind"] == "person":
+                    taken = {str(other.get("label")) for other in objects}
+                    rng = random.Random(object_id)
+                    obj["label"] = people.new_name(rng, obj["person"]["body"], taken)
+                    obj["person"]["face"] = rng.randrange(1, 1_000_000)
             _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
@@ -863,7 +920,7 @@ def apply_object_commands(
         elif isinstance(command, AddObject):
             if len(objects) >= MAX_SCENE_OBJECTS:
                 raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
-            obj = _new_object(blueprint, command)
+            obj = _new_object(blueprint, command, objects)
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": obj["id"], "label": obj["label"]})
@@ -918,6 +975,8 @@ def _refresh_preview_stats(preview: dict[str, Any]) -> None:
     unique_meshes: set[str] = set()
     triangles = 0
     for obj in objects:
+        if obj.get("kind") == "person":
+            continue
         asset = obj.get("asset") or {}
         archetype = str(asset.get("archetype") or "unknown")
         used[archetype] += 1

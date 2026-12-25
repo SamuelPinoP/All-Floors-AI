@@ -2,6 +2,14 @@ import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEven
 import type { LocalAi } from "./lib/localAi";
 import type { PlayQuest } from "./viewport/playSession";
 
+export interface GameOptions {
+  title: string;
+  author: string;
+  about: string;
+  /** The id of the thing a player has to find. */
+  goal: string | null;
+}
+
 /** `fetch`, with words a person can use when the local server isn't there. */
 async function reach(path: string, init?: RequestInit): Promise<Response> {
   try {
@@ -64,6 +72,14 @@ export const api = {
   godotProject: async (id: string, world: Blob) => {
     const response = await fetch(`/api/projects/${id}/export/godot`, {
       method: "POST", body: world, headers: { "Content-Type": "model/gltf-binary" },
+    });
+    if (!response.ok) throw new Error(await errorMessage(response));
+    return response.blob();
+  },
+  /** The world as a game that plays without the studio, zipped. */
+  game: async (id: string, options: GameOptions) => {
+    const response = await reach(`/api/projects/${id}/export/game`, {
+      method: "POST", body: JSON.stringify(options), headers: { "Content-Type": "application/json" },
     });
     if (!response.ok) throw new Error(await errorMessage(response));
     return response.blob();

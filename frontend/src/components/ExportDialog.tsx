@@ -4,14 +4,16 @@ import { fileName, saveFile } from "../lib/saveFile";
 import { api } from "../api";
 import { Button, ButtonLink, Spinner } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { GameDialog } from "./GameDialog";
 import "./ExportDialog.css";
 
 const SCENERY = "grass and flowers, which grow around you as you walk, and movement: water, wind and weather";
 
 /** Every way to take a world out of the studio, and what each file can't hold. */
-export function ExportDialog({ project, model, onClose }: {
-  project: Project; model: () => Promise<Blob>; onClose: () => void;
+export function ExportDialog({ project, model, canReach, onClose }: {
+  project: Project; model: () => Promise<Blob>; canReach: (id: string) => boolean; onClose: () => void;
 }) {
+  const [game, setGame] = useState(false);
   const [making, setMaking] = useState("");
   const [problem, setProblem] = useState("");
   const files = `/api/projects/${project.id}`;
@@ -27,6 +29,8 @@ export function ExportDialog({ project, model, onClose }: {
     finally { setMaking(""); }
   }
 
+  if (game) return <GameDialog project={project} canReach={canReach} onBack={() => setGame(false)} onClose={onClose} />;
+
   const formats = [
     { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place.",
       without: `${SCENERY}, and the sky`, run: () => make("3D model", ".glb", model) },
@@ -40,6 +44,14 @@ export function ExportDialog({ project, model, onClose }: {
   return (
     <Dialog title="Export this world" onClose={onClose}>
       <ul className="export">
+        <li className="export__format">
+          <div>
+            <h3 className="export__title">Game</h3>
+            <p>A finished game that plays in any web browser. Send it to a friend, or put it on a site like itch.io.</p>
+            <p className="export__without">Nobody needs the studio, an installation or the internet to play it.</p>
+          </div>
+          <Button kind="main" disabled={Boolean(making)} onClick={() => setGame(true)}>Make a game</Button>
+        </li>
         {formats.map(({ title, about, without, run, href }) => (
           <li key={title} className="export__format">
             <div>

@@ -1,52 +1,41 @@
-import type * as THREE from "three";
-import { EXPLORER, GUIDE, sculptFigure, type Figure, type Look } from "./figure";
-import { figureGeometry, figureMaterial, Person } from "./person";
+import type { Outfit, Tailor } from "../people/tailor";
+import { EXPLORER, GUIDE } from "./look";
+import { Person } from "./person";
 
-const LOOKS = { explorer: EXPLORER, guide: GUIDE };
-export type Role = keyof typeof LOOKS;
+const ROLES = { explorer: { look: EXPLORER, height: 1.80, face: "explorer" }, guide: { look: GUIDE, height: 1.70, face: "guide" } };
+export type Role = keyof typeof ROLES;
 
-/** Model a person away from the page, so the studio never stops while it happens. */
-function sculpt(look: Look, coarse: number): Promise<Figure> {
-  if (typeof Worker === "undefined") return Promise.resolve(sculptFigure(look, coarse));
-  return new Promise((resolve) => {
-    const worker = new Worker(new URL("./figure.worker.ts", import.meta.url), { type: "module" });
-    const finish = (figure: Figure) => { worker.terminate(); resolve(figure); };
-    worker.onmessage = (event: MessageEvent<Figure>) => finish(event.data);
-    // A browser that blocks workers still gets its people, after a short stop.
-    worker.onerror = () => finish(sculptFigure(look, coarse));
-    worker.postMessage({ look, coarse });
-  });
-}
-
-/** The people of Play. Each is modelled once and kept until the studio closes. */
+/** The people of Play. Each is made once and kept until the studio closes. */
 export class Cast {
-  private shapes = new Map<Role, Promise<THREE.BufferGeometry>>();
-  private material: THREE.MeshStandardMaterial | null = null;
+  private outfits = new Map<Role, Promise<Outfit>>();
   private closed = false;
 
-  constructor(private coarse: number) {}
+  constructor(private tailor: Tailor, private detail: "near" | "middle") {}
 
-  /** Start modelling early, so they are ready when someone presses Play. */
+  /** Start early, so they are ready when someone presses Play. */
   prepare() {
-    for (const role of Object.keys(LOOKS) as Role[]) void this.shape(role);
+    for (const role of Object.keys(ROLES) as Role[]) this.outfit(role).catch(() => {});
   }
 
-  private shape(role: Role) {
-    let shape = this.shapes.get(role);
-    if (!shape) this.shapes.set(role, shape = sculpt(LOOKS[role], this.coarse).then(figureGeometry));
-    return shape;
+  private outfit(role: Role): Promise<Outfit> {
+    let outfit = this.outfits.get(role);
+    if (!outfit) {
+      this.outfits.set(role, outfit = this.tailor.dress({ ...ROLES[role], detail: this.detail }));
+      outfit.catch(() => this.outfits.delete(role));
+    }
+    return outfit;
   }
 
   async invite(role: Role): Promise<Person | null> {
-    const geometry = await this.shape(role);
-    if (this.closed) return null;
-    this.material ??= figureMaterial();
-    return new Person(geometry, this.material);
+    const outfit = await this.outfit(role).catch(() => null);
+    if (this.closed || !outfit) return null;
+    const person = new Person(outfit);
+    person.wear(outfit.worn);
+    return person;
   }
 
   dispose() {
     this.closed = true;
-    for (const shape of this.shapes.values()) void shape.then((geometry) => geometry.dispose());
-    this.material?.dispose();
+    for (const outfit of this.outfits.values()) void outfit.then(({ worn }) => { for (const { geometry } of worn) geometry.dispose(); }, () => {});
   }
 }

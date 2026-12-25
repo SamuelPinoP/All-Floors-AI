@@ -80,7 +80,7 @@ def test_snow_capped_peaks_have_snow_on_them_and_none_on_the_valley_floor() -> N
         ("a city with no trees and no cars", {"trees", "vehicle"}, "city"),
         ("a city with no street lights and a river", {"streetlight"}, "river"),
         ("a green valley. No water, please.", {"water", "sea", "river", "lake"}, "valley"),
-        ("an uninhabited island", {"buildings", "roads", "vehicle", "streetlight"}, "island"),
+        ("an uninhabited island", {"buildings", "roads", "vehicle", "streetlight", "people"}, "island"),
         ("a treeless plain", {"trees"}, "plain"),
         ("don't add any roads. Add a lake.", {"roads"}, "lake"),
         ("a neon city by a river", set(), "river"),

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import type { SceneObject } from "../types";
+import type { Worn } from "./character/person";
 import { buildAssetGeometry, resolveAsset } from "./assets";
 import { standOn, type Surface } from "./buildings/buildings";
 import { BuildingModels, PlainWalls } from "./buildings/models";
@@ -26,6 +27,8 @@ export interface WorldParts {
   /** Rocks that nature left there, one mesh each. */
   rocks?: THREE.Mesh[];
   objects: SceneObject[];
+  /** Somebody's body in the pose they have now. */
+  people?: Map<string, Worn[]>;
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, THREE.Material>;
   /** Pictures of what walls and roofs are made of. */
@@ -164,6 +167,16 @@ export class ObjectModels {
   }
 }
 
+/** One person, standing still where they are. */
+export function personModel(object: SceneObject, worn: Worn[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = object.label;
+  for (const { geometry, material } of worn) group.add(named(material.name, geometry, material));
+  group.position.set(...object.position);
+  group.rotation.y = object.rotation_y;
+  return group;
+}
+
 /** The whole world as plain meshes and surfaces that any 3D program reads. */
 export function worldScene(parts: WorldParts): THREE.Scene {
   const scene = new THREE.Scene();
@@ -202,7 +215,11 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   // Many buildings are looked at from further away, so they need fewer small parts each.
   const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old);
   const trees = parts.objects.filter((object) => treeKind(object));
-  for (const object of parts.objects) if (!treeKind(object)) scene.add(models.model(object, parts.surfaces.get(object.id)));
+  for (const object of parts.objects) {
+    const body = object.kind === "person" && parts.people?.get(object.id);
+    if (body) scene.add(personModel(object, body));
+  }
+  for (const object of parts.objects) if (!treeKind(object) && object.kind !== "person") scene.add(models.model(object, parts.surfaces.get(object.id)));
   if (trees.length) scene.add(...exportTrees(trees));
 
   if (parts.sky) {

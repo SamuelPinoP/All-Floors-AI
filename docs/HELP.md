@@ -54,6 +54,12 @@ It works like Unreal, Unity and other game engines.
 
 The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
 
+## Make a game
+
+**Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
+
+To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
+
 ## Keyboard
 
 Everything works without a mouse. **Tab** and **Shift Tab** move between controls, and a gold ring shows where you are.
@@ -95,7 +101,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 - Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
 - A world is one piece of land without caves or overhangs, not an endless one.
-- No pictures as input, and no talking or animated characters.
+- No pictures as input, and no talking characters. People stand where they are for now.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 

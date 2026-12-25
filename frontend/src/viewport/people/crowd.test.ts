@@ -1,0 +1,103 @@
+import * as THREE from "three";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PersonLook, SceneObject } from "../../types";
+import { EXPLORER } from "../character/look";
+import { surprise } from "../../lib/people";
+import { Crowd } from "./crowd";
+import { library } from "./people.testing";
+import { Tailor } from "./tailor";
+
+const LOOK: PersonLook = { ...EXPLORER, age: "adult", carries: "nothing", top: "tee" };
+const somebody = (id: string, change: Partial<SceneObject> = {}): SceneObject => ({
+  id, label: id, kind: "person", category: "People", position: [2, 0, 3], size: [0.56, 1.75, 0.38], rotation_y: 0.5,
+  color: LOOK.jacket, accent: LOOK.trim, emissive: 0, person: LOOK, ...change,
+});
+
+let crowd: Crowd, tailor: Tailor;
+beforeEach(() => {
+  // There are no pictures to read outside a browser.
+  vi.spyOn(THREE.TextureLoader.prototype, "load").mockImplementation((_url, done) => { const texture = new THREE.Texture(); done?.(texture as never); return texture as never; });
+  tailor = new Tailor(library());
+  crowd = new Crowd(tailor, "middle", 10);
+});
+afterEach(() => { crowd.dispose(); tailor.dispose(); vi.restoreAllMocks(); });
+const bodies = () => {
+  const found: THREE.SkinnedMesh[] = [];
+  crowd.group.traverse((item) => { if (item instanceof THREE.SkinnedMesh) found.push(item); });
+  return found;
+};
+
+describe("crowd", () => {
+  it("shows people on the surface under them, and only those who are in the world", async () => {
+    crowd.show([somebody("a"), somebody("b", { position: [80, 0, 0] }), { ...somebody("c"), kind: "prop" }], () => 0.25);
+    await crowd.ready();
+    expect(bodies()).toHaveLength(2);
+    expect(crowd.targets.map((target) => target.parent!.position.y)).toEqual([0.25, 0.25]);
+    expect(crowd.update(0.016, new THREE.Vector3(200, 0, 0))).toBe(true);
+    expect(crowd.update(0.016, new THREE.Vector3(200, 0, 0))).toBe(false);
+    crowd.show([somebody("b", { position: [1, 0, 0] })], () => 0);
+    expect(bodies()).toHaveLength(1);
+    expect(crowd.targets[0].parent!.position.x).toBe(1);
+  });
+
+  it("dresses someone in full only while they are close", async () => {
+    crowd.show([somebody("a")], () => 0);
+    await crowd.ready();
+    const [simple] = bodies(), freed = vi.fn();
+    crowd.update(0.016, new THREE.Vector3(2, 1, 5));
+    await crowd.ready();
+    expect(bodies().length).toBeGreaterThan(5);
+    expect(bodies().some(({ material }) => (material as THREE.MeshStandardMaterial).map)).toBe(true);
+    bodies()[0].geometry.addEventListener("dispose", freed);
+    crowd.update(0.016, new THREE.Vector3(60, 1, 5));
+    expect(bodies().map(({ geometry }) => geometry)).toEqual([simple.geometry]);
+    expect(freed).toHaveBeenCalled();
+  });
+
+  it("keeps someone dressed while a new look is made, and ends with the newest one", async () => {
+    crowd.show([somebody("a")], () => 0);
+    await crowd.ready();
+    const before = bodies()[0].geometry, red = (hex: string) => somebody("a", { person: { ...LOOK, jacket: hex } });
+    for (const jacket of ["#00ff00", "#ff0000"]) crowd.preview(red(jacket));
+    expect(bodies()[0].geometry).toBe(before);
+    await crowd.ready();
+    await crowd.ready();
+    const colours = bodies()[0].geometry.attributes.color, has = (test: (r: number, g: number, b: number) => boolean) => Array.from({ length: colours.count }, (_, i) => test(colours.getX(i), colours.getY(i), colours.getZ(i))).some(Boolean);
+    expect(has((r, g, b) => r > 0.4 && g < 0.01 && b < 0.01)).toBe(true);
+    expect(has((r, g, b) => g > 0.4 && r < 0.01 && b < 0.01)).toBe(false);
+  });
+
+  it("stands someone still for an export, life-sized, with their feet on the ground and their pictures", async () => {
+    crowd.show([somebody("a", { size: [0.38, 1.2, 0.26], person: { ...LOOK, age: "child" } }), somebody("b")], () => 0);
+    const people = await crowd.still("middle", "a"), box = new THREE.Box3();
+    expect([...people.keys()]).toEqual(["a"]);
+    for (const { geometry } of people.get("a")!) box.union(new THREE.Box3().setFromBufferAttribute(geometry.attributes.position as THREE.BufferAttribute));
+    expect(box.min.y).toBeCloseTo(0, 1);
+    expect(box.max.y).toBeGreaterThan(1.15);
+    expect(box.max.y).toBeLessThan(1.3);
+    expect(people.get("a")!.every(({ geometry }) => !geometry.attributes.skinIndex)).toBe(true);
+  });
+
+  it("leaves the world standing when the files of people are missing", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {}), empty = new Tailor({ body: () => Promise.reject(new Error("gone")) } as never), alone = new Crowd(empty, "middle", 10);
+    alone.show([somebody("a")], () => 0);
+    await alone.ready();
+    expect(alone.targets).toHaveLength(1);
+    expect(warned).toHaveBeenCalledOnce();
+    alone.dispose();
+  });
+});
+
+describe("clothes", () => {
+  it("surprises with clothes that fit the person", () => {
+    let at = 0;
+    const random = () => (at = (at * 9301 + 49297) % 233280) / 233280;
+    for (let i = 0; i < 60; i++) {
+      const child = surprise({ ...LOOK, age: "child" }, random), woman = surprise({ ...LOOK, body: "woman" }, random);
+      expect(child.beard).toBe("none");
+      expect(child.hairstyle).not.toBe("bald");
+      expect(child.top).not.toBe("dress");
+      expect(woman.beard).toBe("none");
+    }
+  });
+});

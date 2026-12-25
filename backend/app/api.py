@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
 from app.config import Settings
+from app.engines.game_export import GameOptions, PlayerMissing, export_game
 from app.engines.play_export import export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
@@ -57,6 +58,15 @@ class RenameProjectRequest(BaseModel):
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
+
+
+class GameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=60)
+    author: str = Field(default="", max_length=60)
+    about: str = Field(default="", max_length=240)
+    goal: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class ImportAssetRequest(BaseModel):
@@ -275,6 +285,25 @@ async def export_godot_project(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return Response(content=content, media_type="application/zip",
                     headers={"Content-Disposition": 'attachment; filename="godot-world.zip"'})
+
+
+@router.post("/projects/{project_id}/export/game")
+async def export_playable_game(project_id: str, body: GameRequest, request: Request) -> Response:
+    """The world as a game of its own that plays in a browser, without the studio."""
+    store = request.app.state.store
+    project = await asyncio.to_thread(store.get, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    picture = await asyncio.to_thread(store.picture, project_id)
+    options, player = GameOptions(**body.model_dump()), _settings(request).frontend_dist / "game"
+    try:
+        content = await asyncio.to_thread(export_game, project, options, player, picture)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except PlayerMissing as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(content=content, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="game.zip"'})
 
 
 @router.get("/projects/{project_id}/terrain/export")

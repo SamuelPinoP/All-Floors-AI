@@ -44,6 +44,8 @@
   --type-l: 1rem;
   --type-xl: 1.25rem;
   --type-2xl: 1.75rem;
+  /* Only for the name of a game on its own title screen. */
+  --type-title: clamp(2.5rem, 7vw, 4.75rem);
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 600;

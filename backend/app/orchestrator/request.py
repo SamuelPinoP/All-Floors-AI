@@ -37,9 +37,13 @@ PROPS = {
     "antenna": r"antennas?|antennae|radio masts?",
     "dumpster": r"dumpsters?|trash bins?|garbage bins?",
 }
+PEOPLE = (
+    r"people|persons?|humans?|villagers?|townspeople|townsfolk|locals|residents|inhabitants|pedestrians?|crowds?|npcs?"
+    r"|soldiers?|guards?|farmers?|fishermen|merchants?|workers|children|kids|m[ae]n|wom[ae]n|tourists?|hikers?"
+    r"|shoppers|characters?|families"
+)
 # Things people ask for that no engine here builds yet, by the name they're reported under.
 NOT_BUILT = {
-    "people": r"people|humans?|villagers?|pedestrians?|crowds?|npcs?|soldiers?|farmers?|children",
     "animals": r"animals?|horses?|cows?|sheep|deer|birds?|seagulls?|dogs?|cats?|wol(?:f|ves)|fish|dragons?|wildlife",
     "boats": r"boats?|ships?|yachts?|sailboats?|canoes?|ferr(?:y|ies)",
     "piers and docks": r"piers?|docks?|jett(?:y|ies)|wharf|marina",
@@ -75,8 +79,8 @@ LEFT_OUT = {
     "fog": r"fog|mist|haze",
     "neon": r"neon lights?|neon",
     "props": r"props|street furniture|clutter|objects",
-    "people": r"people|humans?|characters?|animals?|crowds?|pedestrians?|inhabitants",
-    "unbuilt": "|".join(words for name, words in NOT_BUILT.items() if name != "people"),
+    "people": PEOPLE,
+    "unbuilt": "|".join(NOT_BUILT.values()),
     **PROPS,
 }
 MADE_BY_PEOPLE = {"buildings", "roads", "props", "people", "neon", "unbuilt", "gardens", *PROPS}
@@ -135,7 +139,10 @@ def read_request(prompt: str) -> Request:
         if mentions(positive, pattern):
             left_out.add(name)
     if mentions(positive, _EMPTY_OF_PEOPLE):
-        left_out |= {"buildings", "roads", "vehicle", "streetlight"}
+        left_out |= {"buildings", "roads", "vehicle", "streetlight", "people"}
+    settled = r"(?:towns?|city|cities|villages?|streets?)"
+    if mentions(positive, rf"abandoned|deserted|lifeless|(?:ghost|empty) {settled}"):
+        left_out.add("people")
     left_out.discard("unbuilt")  # leaving it out needs no work
     if "water" in left_out:
         left_out |= {"sea", "river", "lake"}
@@ -309,6 +316,28 @@ def river_count(wish: Request) -> int | None:
     return min(5, asked) if asked else None
 
 
+def _people_named(wish: Request, plain: int) -> int | None:
+    """How many people a prompt names. In "8 cabins and a guard" the number counts the cabins."""
+    text = re.sub(r"\b(?:and|with|plus)\b", ";", wish.text)
+    asked = how_many(text, PEOPLE, few=5, many=40, plain=plain)
+    return max(40, asked or 0) if mentions(text, r"crowds?|crowded|bustling") else asked
+
+
+def people_count(wish: Request, theme: str, buildings: int, homely: bool) -> int:
+    """How many people live there. A village or a town has some, unless the prompt rules them out."""
+    if wish.leaves_out("people"):
+        return 0
+    home = 0
+    if buildings and theme != "post_apocalyptic":
+        home = max(6, min(18, buildings + 4)) if homely else max(6, min(24, round(buildings * 1.2)))
+    asked = _people_named(wish, max(10, home))
+    if asked is None:
+        return home
+    # "A village with a guard" has its other people too. "20 people" is exactly twenty.
+    return max(home, asked) if asked == 1 else min(MOST_PEOPLE, asked)
+
+
+MOST_PEOPLE = 60
 A_FEW_TREES = 8
 SPARSE_TREES = 45
 DENSE_TREES = 900
@@ -404,6 +433,14 @@ def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
         named = [species for species, words in _SPECIES if mentions(wish.text, words)]
         if len(named) == 1:
             change(trees, "species", named[0], f"vegetation: {named[0]}")
+
+    people = plan["people"]
+    if wish.leaves_out("people"):
+        change(people, "count", 0, "people: left out")
+    else:
+        asked = _people_named(wish, 0)
+        if asked and asked > 1:
+            change(people, "count", min(MOST_PEOPLE, asked), f"people: set to {min(MOST_PEOPLE, asked)}")
 
     counts = {prop["kind"]: prop["count"] for prop in plan["props"]}
     for kind, words in PROPS.items():

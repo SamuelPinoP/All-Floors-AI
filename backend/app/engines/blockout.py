@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any
 
-from app.engines import layout
+from app.engines import layout, people
 from app.engines.assets import ASSET_ENGINE, decorate_assets
 from app.engines.noise import clamp, smoothstep
 from app.engines.terrain import RIVER_REACH_M, Heightfield, build_terrain
@@ -983,7 +983,7 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
     fences, paths = _gardens(hf, town)
     stage_ms["buildings"] = tick()
 
-    budget = MAX_OBJECTS - len(buildings) - len(fences)
+    budget = MAX_OBJECTS - len(buildings) - len(fences) - bp.people.count
     tick = _timer()
     props = _props(bp, hf, roads, lanes, town, budget)
     stage_ms["props"] = tick()
@@ -997,15 +997,23 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
     lighting = _lighting(bp)
     stage_ms["lighting"] = tick()
 
-    objects = buildings + trees + props + fences
+    things = buildings + trees + props + fences
     tick = _timer()
-    assets = decorate_assets(bp, objects)
+    middle = town.green[:2] if town.green else (town.site.x, town.site.z)
+    homes = [plot.house for plot in town.plots]
+    streets = _road_samples(roads, lanes, 9.0, middle)
+    objects = things + people.settle(bp, hf, lanes, homes, town.green, streets, town.site, things)
+    stage_ms["people"] = tick()
+
+    tick = _timer()
+    assets = decorate_assets(bp, things)
     stage_ms["assets"] = tick()
 
     requested = (
         bp.buildings.count
         + sum(p.count for p in bp.props)
         + bp.vegetation.count
+        + bp.people.count
     )
     truncated = max(0, requested - (len(objects) - len(fences)))
     counts = Counter(o["category"] for o in objects)

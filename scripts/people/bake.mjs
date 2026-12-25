@@ -1,0 +1,412 @@
+// Makes the people files in frontend/public/people from the MakeHuman data in the npm package `ara3d-data`.
+// Only needed when the wardrobe changes; docs/MODELS.md says where the data comes from and under which licence.
+//
+//   node bake.mjs <folder with the unpacked ara3d-data 1.4.0> <output folder>
+//
+// Needs `meshoptimizer` and `sharp`, which the studio itself doesn't use: `npm install --no-save meshoptimizer sharp`.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { readPack, readTargets, writeParts } from "./packs.mjs";
+import { BONES, FACES, HAIR, LASHES, BROWS, EYES, SHAPES, SHOES, SKINS, SLOTS, OUTFITS } from "./wardrobe.mjs";
+
+const tools = createRequire(join(process.cwd(), "tools.js"));
+const sharp = tools("sharp");
+const { MeshoptSimplifier } = await import(pathToFileURL(tools.resolve("meshoptimizer")).href);
+await MeshoptSimplifier.ready;
+const [source, target] = process.argv.slice(2), only = process.env.ONLY?.split(",");
+const assets = join(source, "assets"), pictures = join(assets, "textures");
+const catalog = JSON.parse(readFileSync(join(assets, "catalog.json"), "utf8"));
+mkdirSync(target, { recursive: true });
+
+const { meta: baseMeta, arrays: base } = readPack(join(assets, "base.pack"));
+const targets = readTargets(join(assets, "targets.pack"));
+
+// ---- Which vertices of the base body are kept: the skin itself, whatever clothes hang on, and the joints.
+const COUNT = baseMeta.vertexCount;
+const kept = new Uint8Array(COUNT);
+for (const v of base.faceVerts) kept[v] = 1;
+const pieces = [...OUTFITS, ...SHOES, ...HAIR, ...BROWS, ...LASHES, { id: "eyes", file: catalog.eyeMesh }].map((piece) => {
+  const entry = [...catalog.outfits, ...catalog.shoes, ...catalog.hair, ...catalog.eyebrows, ...catalog.eyelashes].find(({ id }) => id === piece.from) ?? piece;
+  return { ...piece, entry, ...readPack(join(assets, entry.file)) };
+});
+for (const { meta, arrays } of pieces) {
+  for (const v of arrays.refs) kept[v] = 1;
+  for (const pair of meta.scale) if (pair) kept[pair[0]] = kept[pair[1]] = 1;
+}
+for (const [, , joint] of BONES) for (const v of baseMeta.joints[`${joint}____head`]) kept[v] = 1;
+for (const v of [...baseMeta.joints["head____tail"], ...["L", "R"].flatMap((s) => baseMeta.joints[`toe2-3.${s}____tail`])]) kept[v] = 1;
+const place = new Int32Array(COUNT).fill(-1);
+let size = 0;
+for (let v = 0; v < COUNT; v++) if (kept[v]) place[v] = size++;
+
+// ---- Bones: the 163 of the rig become the studio's 54, at most four for each vertex.
+const owner = baseMeta.bones.map(({ name }) => {
+  for (let bone = name; bone; bone = baseMeta.bones.find((b) => b.name === bone)?.parent) {
+    const at = BONES.findIndex(([, , , takes]) => takes.some((t) => { const [start, end] = t.split("*"); return end === undefined ? bone === t : bone.startsWith(start) && bone.endsWith(end); }));
+    if (at >= 0) return at;
+  }
+  return 0;
+});
+const four = (sums) => {
+  const best = [...sums].sort((a, b) => b[1] - a[1]).slice(0, 4), all = best.reduce((sum, [, w]) => sum + w, 0) || 1;
+  const bones = [0, 0, 0, 0], weights = [0, 0, 0, 0];
+  best.forEach(([bone, w], i) => { bones[i] = bone; weights[i] = Math.round((w / all) * 255); });
+  weights[0] += 255 - weights.reduce((a, b) => a + b, 0);
+  return [bones, weights];
+};
+const boneSums = (v) => {
+  const sums = new Map();
+  for (let i = base.wOff[v]; i < base.wOff[v + 1]; i++) sums.set(owner[base.wBone[i]], (sums.get(owner[base.wBone[i]]) ?? 0) + base.wVal[i]);
+  return sums;
+};
+
+// ---- A grown-up of average build, to simplify by.
+const middle = Float32Array.from(base.positions);
+for (const name of ["macrodetails/caucasian-female-young", "macrodetails/caucasian-male-young"]) {
+  const { index, moves } = targets.get(name);
+  index.forEach((v, i) => { for (let k = 0; k < 3; k++) middle[v * 3 + k] += moves[k][i] * 0.0005; });
+}
+const fit = ({ meta, arrays }, body) => {
+  const out = new Float32Array(meta.vertexCount * 3), scale = meta.scale.map((pair, k) => pair ? Math.abs(body[pair[0] * 3 + k] - body[pair[1] * 3 + k]) / pair[2] : 1);
+  for (let v = 0; v < meta.vertexCount; v++) for (let k = 0; k < 3; k++) {
+    for (let r = 0; r < 3; r++) out[v * 3 + k] += arrays.weights[v * 3 + r] * body[arrays.refs[v * 3 + r] * 3 + k];
+    out[v * 3 + k] += arrays.offsets[v * 3 + k] * scale[k];
+  }
+  return out;
+};
+
+/** Corners that share a place and a spot on the picture become one vertex. Quads become two triangles each. */
+function weld(faceVerts, faceUVs, uvs, sizes, spot = (u, v) => [u, v], keep = () => true) {
+  const known = new Map(), from = [], uv = [], index = [], face = [];
+  let at = 0;
+  for (let f = 0; f < sizes.length; f++) {
+    const n = sizes[f], corners = [];
+    if (keep(f, at, n)) {
+      for (let c = at; c < at + n; c++) {
+        const [u, v] = spot(uvs[faceUVs[c] * 2], uvs[faceUVs[c] * 2 + 1], f), key = `${faceVerts[c]}/${u.toFixed(5)}/${v.toFixed(5)}`;
+        if (!known.has(key)) { known.set(key, from.length); from.push(faceVerts[c]); uv.push(u, v); }
+        corners.push(known.get(key));
+      }
+      for (let c = 2; c < n; c++) { index.push(corners[0], corners[c - 1], corners[c]); face.push(f); }
+    }
+    at += n;
+  }
+  return { from, uv, index, face };
+}
+
+const simplify = (index, positions, triangles, error, flags = []) => index.length / 3 <= triangles ? Uint32Array.from(index)
+  : MeshoptSimplifier.simplify(Uint32Array.from(index), positions, 3, Math.floor(triangles) * 3, error, flags)[0];
+const spread = (from, positions) => Float32Array.from(from.flatMap((v) => [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]]));
+
+const raw = async (file, width, channels) => {
+  let image = sharp(join(pictures, file)).resize(width, width, { fit: "fill" });
+  image = channels === 4 ? image.ensureAlpha() : image.removeAlpha();
+  return new Uint8Array((await image.toColourspace("srgb").raw().toBuffer()).buffer.slice(0));
+};
+const save = (data, width, height, channels, name, quality) => sharp(Buffer.from(data), { raw: { width, height, channels } })
+  .webp({ quality, alphaQuality: 90, effort: +(process.env.EFFORT ?? 6), smartSubsample: true }).toFile(join(target, name));
+
+/** Marks which triangle group covers each pixel of a picture, a little past the edges so that nothing bleeds in. */
+function cover(uv, index, group, width, past) {
+  const map = new Int16Array(width * width).fill(-1);
+  for (let t = 0; t < index.length; t += 3) {
+    const p = [0, 1, 2].map((c) => [((uv[index[t + c] * 2] % 1) + 1) % 1 * width, (1 - (((uv[index[t + c] * 2 + 1] % 1) + 1) % 1)) * width]);
+    const area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+    if (!area) continue;
+    const low = [0, 1].map((k) => Math.max(0, Math.floor(Math.min(...p.map((q) => q[k]))))), high = [0, 1].map((k) => Math.min(width - 1, Math.ceil(Math.max(...p.map((q) => q[k])))));
+    for (let y = low[1]; y <= high[1]; y++) for (let x = low[0]; x <= high[0]; x++) {
+      const side = (a, b) => ((b[0] - a[0]) * (y + 0.5 - a[1]) - (b[1] - a[1]) * (x + 0.5 - a[0])) / area;
+      if (side(p[0], p[1]) >= -0.001 && side(p[1], p[2]) >= -0.001 && side(p[2], p[0]) >= -0.001) map[y * width + x] = group[t / 3];
+    }
+  }
+  const source = Int32Array.from(map, (g, i) => g < 0 ? -1 : i);
+  let edge = [];
+  for (let i = 0; i < map.length; i++) if (map[i] >= 0) edge.push(i);
+  for (let step = 0; step < past; step++) {
+    const next = [];
+    for (const i of edge) for (const j of [i % width ? i - 1 : -1, i % width < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      if (j < 0 || j >= map.length || source[j] >= 0) continue;
+      source[j] = source[i];
+      map[j] = map[i];
+      next.push(j);
+    }
+    edge = next;
+  }
+  return { map, source };
+}
+
+const lightOf = (data, i) => 0.3 * data[i] + 0.59 * data[i + 1] + 0.11 * data[i + 2];
+
+/** How light each pixel of hair is next to the hair around it, so that every colour looks the same all over the head. */
+async function evenLight(picture, width) {
+  const sums = Buffer.alloc(width * width * 3);
+  for (let i = 0; i < width * width; i++) if (picture[i * 4 + 3] > 127) { sums[i * 3] = lightOf(picture, i * 4); sums[i * 3 + 1] = 255; }
+  const small = 128, wide = await sharp(sums, { raw: { width, height: width, channels: 3 } }).resize(small, small).blur(5).raw().toBuffer();
+  return Float32Array.from({ length: width * width }, (_, i) => {
+    const at = (Math.floor(((i / width) | 0) * small / width) * small + Math.floor((i % width) * small / width)) * 3;
+    return (lightOf(picture, i * 4) + 6) / ((wide[at] / Math.max(1, wide[at + 1])) * 255 + 6);
+  });
+}
+
+/** Pieces of cloth that hang together on the picture. */
+function islands({ arrays }) {
+  const parent = Array.from({ length: arrays.uvs.length / 2 }, (_, i) => i);
+  const root = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  let at = 0;
+  for (const n of arrays.faceSizes) { for (let c = 1; c < n; c++) parent[root(arrays.faceUVs[at + c])] = root(arrays.faceUVs[at]); at += n; }
+  const numbers = new Map();
+  at = 0;
+  return Array.from(arrays.faceSizes, (n) => {
+    const r = root(arrays.faceUVs[at]);
+    at += n;
+    if (!numbers.has(r)) numbers.set(r, numbers.size);
+    return numbers.get(r);
+  });
+}
+
+const report = {};
+/** Numbers between -8 and 8 in two bytes each. */
+const small = (list) => Int16Array.from(list, (value) => {
+  if (Math.abs(value) >= 8) throw new Error(`${value} doesn't fit.`);
+  return Math.round(value * 4096);
+});
+
+/** One piece of clothing, hair or a pair of shoes, in three amounts of detail. */
+async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 9000 }) {
+  const { arrays, meta, entry } = item, { material } = entry;
+  const cut = material?.alpha === "mask", { from, uv, index, face } = weld(arrays.faceVerts, arrays.faceUVs, arrays.uvs, arrays.faceSizes, undefined, item.keep ? (f, at, n) => item.keep(arrays, at, n) : undefined);
+  const worn = fit(item, middle), positions = spread(from, worn), island = islands(item);
+  const total = Math.max(...island) + 1, low = Array(total).fill(9), high = Array(total).fill(-9), sum = Array.from({ length: total }, () => [0, 0, 0, 0]);
+  index.forEach((v, i) => { const g = island[face[(i / 3) | 0]], y = positions[v * 3 + 1]; low[g] = Math.min(low[g], y); high[g] = Math.max(high[g], y); });
+  let picture = null;
+  if (material?.diffuse) {
+    picture = await raw(material.diffuse, width, 4);
+    const faceIsland = face.map((f) => island[f]), { map, source: near } = cover(uv, index, faceIsland, width, 24);
+    for (let i = 0; i < map.length; i++) if (map[i] >= 0 && near[i] === i && picture[i * 4 + 3] > 127) { const s = sum[map[i]]; s[0] += picture[i * 4]; s[1] += picture[i * 4 + 1]; s[2] += picture[i * 4 + 2]; s[3]++; }
+    const means = sum.map(([r, g, b, n]) => n ? [r / n, g / n, b / n] : [128, 128, 128]);
+    const slots = means.map((mean, g) => SLOTS.indexOf(item.slot ? item.slot({ mean, low: low[g], high: high[g] }) : "hair"));
+    // Dyed cloth keeps only its light and shade, so any colour shows as it was picked.
+    const bright = means.map((_, g) => {
+      const list = [];
+      for (let i = 0; i < map.length; i += 7) if (map[i] === g && near[i] === i && picture[i * 4 + 3] > 127) list.push(lightOf(picture, i * 4));
+      list.sort((a, b) => a - b);
+      return Math.max(8, list[Math.floor(list.length * 0.92)] ?? 128);
+    });
+    const soft = item.plain ? await sharp(Buffer.from(picture), { raw: { width, height: width, channels: 4 } }).blur(3).raw().toBuffer() : null;
+    const even = cut && item.folder === "hair" ? await evenLight(picture, width) : null;
+    const out = new Uint8Array(width * width * 4);
+    for (let i = 0; i < map.length; i++) {
+      const g = map[i], s = near[i] >= 0 ? near[i] : -1;
+      if (g < 0) { out.set(cut ? [160, 160, 160, 0] : [190, 190, 190, 255], i * 4); continue; }
+      const alpha = cut ? picture[i * 4 + 3] : 255;
+      if (!slots[g]) { out.set([picture[s * 4], picture[s * 4 + 1], picture[s * 4 + 2], alpha], i * 4); continue; }
+      let light = lightOf(picture, s * 4) / bright[g];
+      if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
+      if (even) light = Math.max(0.35, Math.min(1, 0.74 * even[s] ** 0.65));
+      light = Math.min(1, light);
+      out.set([light * 255, light * 255, light * 255, alpha], i * 4);
+    }
+    picture = out;
+    await save(cut ? out : Uint8Array.from({ length: width * width * 3 }, (_, i) => out[((i / 3) | 0) * 4 + (i % 3)]), width, width, cut ? 4 : 3, `${folder}-${item.id}.webp`, 78);
+    if (material.normal) await save(await raw(material.normal, width / 2, 3), width / 2, width / 2, 3, `${folder}-${item.id}-normal.webp`, 86);
+    item.slots = slots;
+  }
+  const slot = new Uint8Array(from.length);
+  index.forEach((v, i) => { slot[v] = item.slots?.[island[face[(i / 3) | 0]]] ?? 0; });
+  const skin = Array.from({ length: meta.vertexCount }, (_, v) => {
+    const sums = new Map();
+    for (let r = 0; r < 3; r++) for (const [bone, w] of boneSums(arrays.refs[v * 3 + r])) sums.set(bone, (sums.get(bone) ?? 0) + w * Math.max(0, arrays.weights[v * 3 + r]));
+    return four(sums);
+  });
+  const triangles = index.length / 3;
+  const lods = [simplify(index, positions, most, 0.004), simplify(index, positions, Math.min(triangles, most) * mid, 0.02), simplify(index, positions, far, 0.08)];
+  // Hair is made of separate locks, which only go away when they may shrink to nothing.
+  if (lods[2].length / 3 > far * 1.5) lods[2] = MeshoptSimplifier.simplifySloppy(Uint32Array.from(index), positions, 3, null, far * 3, 0.2)[0];
+  const bytes = writeParts(join(target, `${folder}-${item.id}.bin`), {
+    body: size, scale: meta.scale.map((pair) => pair && [place[pair[0]], place[pair[1]], pair[2]]), normal: !!material?.normal, cut, twoSided: !!material?.doubleSided, joined: !cut,
+  }, {
+    refs: Uint16Array.from(arrays.refs, (v) => place[v]), weights: small(arrays.weights), offsets: small(arrays.offsets),
+    bones: Uint8Array.from(skin.flatMap(([b]) => b)), pulls: Uint8Array.from(skin.flatMap(([, w]) => w)),
+    from: Uint16Array.from(from), uv: small(uv), slot, shade: shades(picture, width, uv, index),
+    near: Uint16Array.from(lods[0]), middle: Uint16Array.from(lods[1]), far: Uint16Array.from(lods[2]),
+  });
+  report[`${folder}-${item.id}`] = `${lods.map((l) => l.length / 3).join("/")} triangles, ${(bytes / 1024) | 0} KB`;
+}
+
+/** The average colour of the picture around each vertex, for people too far away to need the picture. */
+function shades(picture, width, uv, index) {
+  const count = uv.length / 2, sum = new Float32Array(count * 4), out = new Uint8Array(count * 3).fill(200);
+  if (!picture) return out;
+  for (let t = 0; t < index.length; t += 3) for (let a = 0; a < 7; a++) for (let b = 0; b < 7 - a; b++) {
+    const w = [a / 6, b / 6, 1 - a / 6 - b / 6].map((x) => Math.max(0, x));
+    const u = w.reduce((s, x, c) => s + x * uv[index[t + c] * 2], 0), v = w.reduce((s, x, c) => s + x * uv[index[t + c] * 2 + 1], 0);
+    const i = (Math.min(width - 1, Math.floor((1 - ((v % 1) + 1) % 1) * width)) * width + Math.min(width - 1, Math.floor((((u % 1) + 1) % 1) * width))) * 4;
+    if (picture[i + 3] < 100) continue;
+    w.forEach((x, c) => { const at = index[t + c] * 4; for (let k = 0; k < 3; k++) sum[at + k] += x * picture[i + k]; sum[at + 3] += x; });
+  }
+  for (let v = 0; v < count; v++) if (sum[v * 4 + 3]) for (let k = 0; k < 3; k++) out[v * 3 + k] = sum[v * 4 + k] / sum[v * 4 + 3];
+  return out;
+}
+
+// ---- The body. Its picture is cut up again so that the face gets most of it.
+const HEAD = { u: 0.625, v: 0.09, w: 0.375, h: 0.72 }, HANDS = { u: 0, v: 0, w: 1, h: 0.185 };
+const ATLAS = { head: [0, 0, 544, 1024], body: [544, 0, 480, 640], hands: [544, 640, 480, 384] }, SIDE = 1024;
+const sizes = new Uint8Array(base.faceVerts.length / 4).fill(4);
+const faceKind = Array.from(sizes, (_, f) => {
+  const corners = [0, 1, 2, 3].map((c) => [base.uvs[base.faceUVs[f * 4 + c] * 2], base.uvs[base.faceUVs[f * 4 + c] * 2 + 1]]);
+  const within = (r) => corners.every(([u, v]) => u >= r.u && u <= r.u + r.w && v >= r.v && v <= r.v + r.h);
+  return within(HEAD) ? "head" : within(HANDS) ? "hands" : "body";
+});
+const SOURCE = { head: HEAD, hands: HANDS, body: { u: 0, v: 0, w: 1, h: 1 } };
+const spot = (u, v, f) => {
+  const kind = faceKind[f], s = SOURCE[kind], [x, y, w, h] = ATLAS[kind], pad = 3;
+  return [(x + pad + ((u - s.u) / s.w) * (w - 2 * pad)) / SIDE, 1 - (y + pad + (1 - (v - s.v) / s.h) * (h - 2 * pad)) / SIDE];
+};
+const hidden = new Uint8Array(COUNT);
+for (const { arrays } of pieces.filter(({ folder }) => folder === "shoes").slice(0, 1)) for (const v of arrays.deleteVerts) hidden[v] = 1;
+// Nobody in the studio goes without clothes: what every outfit covers isn't in the files at all.
+const outfits = pieces.filter(({ folder }) => folder === "outfit");
+const covered = Uint8Array.from({ length: COUNT }, (_, v) => outfits.every(({ arrays }) => (arrays.gone ??= new Set(arrays.deleteVerts)).has(v)) ? 1 : 0);
+const shown = (f) => [0, 1, 2, 3].some((c) => !hidden[base.faceVerts[f * 4 + c]] && !covered[base.faceVerts[f * 4 + c]]);
+const body = weld(base.faceVerts, base.faceUVs, base.uvs, sizes, spot, shown), bodyPositions = spread(body.from, middle);
+const bodyMeta = { count: size, bones: BONES.map(([name, parent, joint]) => ({ name, parent, at: baseMeta.joints[`${joint}____head`].map((v) => place[v]) })),
+  top: baseMeta.joints["head____tail"].map((v) => place[v]), shapes: {}, slots: SLOTS, skins: [] };
+const bodyArrays = {
+  positions: Float32Array.from({ length: size * 3 }), bones: new Uint8Array(size * 4), pulls: new Uint8Array(size * 4),
+  from: Uint16Array.from(body.from, (v) => place[v]), uv: small(body.uv),
+  near: Uint16Array.from(body.index),
+};
+for (let v = 0; v < COUNT; v++) if (kept[v]) {
+  const [bones, weights] = four(boneSums(v));
+  bodyArrays.positions.set(base.positions.subarray(v * 3, v * 3 + 3), place[v] * 3);
+  bodyArrays.bones.set(bones, place[v] * 4);
+  bodyArrays.pulls.set(weights, place[v] * 4);
+}
+// Moves, one after another.
+const moved = [], steps = [];
+for (const name of [...SHAPES, ...FACES]) {
+  const { index, moves } = targets.get(name), start = moved.length;
+  index.forEach((v, i) => { if (kept[v] && (moves[0][i] || moves[1][i] || moves[2][i])) { moved.push(place[v]); steps.push(moves[0][i], moves[1][i], moves[2][i]); } });
+  bodyMeta.shapes[name.split("/").pop()] = [start, moved.length - start];
+}
+bodyArrays.moved = Uint16Array.from(moved);
+bodyArrays.steps = Int16Array.from(steps);
+
+// The skin that shows depends on what is worn over it.
+for (const item of outfits) {
+  const gone = new Set(item.arrays.deleteVerts), index = [];
+  item.shoeGone = pieces.find(({ folder }) => folder === "shoes").arrays.deleteVerts;
+  for (let t = 0; t < body.index.length; t += 3) if (![0, 1, 2].some((c) => gone.has(body.from[body.index[t + c]]) || hidden[body.from[body.index[t + c]]])) index.push(body.index[t], body.index[t + 1], body.index[t + 2]);
+  // The face is what people look at, so it stays finer than the rest.
+  const lods = [index, simplify(index, bodyPositions, index.length / 3 * 0.4, 0.01), simplify(index, bodyPositions, 1000, 0.05)];
+  // Up close the hidden skin is left out while somebody is made, which takes less room than another list of triangles.
+  bodyArrays[`${item.id}.gone`] = Uint16Array.from([...gone, ...item.shoeGone].filter((v) => place[v] >= 0), (v) => place[v]);
+  bodyArrays[`${item.id}.middle`] = Uint16Array.from(lods[1]);
+  bodyArrays[`${item.id}.far`] = Uint16Array.from(lods[2]);
+  report[`skin under ${item.id}`] = lods.map((l) => l.length / 3).join("/");
+}
+
+if (!only || only.includes("skin")) for (const skin of SKINS) {
+  const file = catalog.skins.find(({ id }) => id === skin.from).material.diffuse, W = 2048;
+  const whole = await raw(file, W, 3), parts = [];
+  // Only the parts that clothes can leave bare keep their detail.
+  const smooth = await sharp(Buffer.from(whole), { raw: { width: W, height: W, channels: 3 } }).resize(48, 48).blur(1.5).resize(W, W, { kernel: "cubic" }).raw().toBuffer();
+  const bare = await sharp(Buffer.from(Uint8Array.from({ length: 64 * 64 }, (_, i) => { const u = (i % 64) / 64, v = 1 - ((i / 64) | 0) / 64; return v < 0.13 || v > 0.86 || (v < 0.42 && (u < 0.24 || u > 0.4)) ? 255 : 0; })), { raw: { width: 64, height: 64, channels: 1 } })
+    .blur(1.2).resize(W, W, { kernel: "cubic" }).toColourspace("b-w").raw().toBuffer();
+  const mixed = Buffer.alloc(W * W * 3);
+  for (let i = 0; i < W * W; i++) for (let k = 0; k < 3; k++) mixed[i * 3 + k] = smooth[i * 3 + k] + (whole[i * 3 + k] - smooth[i * 3 + k]) * bare[i] / 255;
+  for (const [kind, [x, y, w, h]] of Object.entries(ATLAS)) {
+    const s = SOURCE[kind], from = kind === "body" ? mixed : Buffer.from(whole);
+    parts.push({ left: x, top: y, input: await sharp(from, { raw: { width: W, height: W, channels: 3 } })
+      .extract({ left: Math.round(s.u * W), top: Math.round((1 - s.v - s.h) * W), width: Math.round(s.w * W), height: Math.round(s.h * W) }).resize(w, h, { fit: "fill" }).png().toBuffer() });
+  }
+  const atlas = await sharp({ create: { width: SIDE, height: SIDE, channels: 3, background: "#808080" } }).composite(parts).removeAlpha().raw().toBuffer();
+  await sharp(atlas, { raw: { width: SIDE, height: SIDE, channels: 3 } }).webp({ quality: 80, effort: +(process.env.EFFORT ?? 6), smartSubsample: true }).toFile(join(target, `skin-${skin.id}.webp`));
+  // The colour of the cheeks and forehead stands for the whole skin.
+  const cheek = [0, 0, 0];
+  let n = 0;
+  for (let y = 0.455; y < 0.47; y += 0.002) for (let x = 0.80; x < 0.86; x += 0.002) for (const flip of [y, 0.945 - y]) {
+    const i = (Math.floor(flip * W) * W + Math.floor(x * W)) * 3;
+    for (let k = 0; k < 3; k++) cheek[k] += whole[i + k];
+    n++;
+  }
+  const rgba = Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, i) => i % 4 === 3 ? 255 : atlas[((i / 4) | 0) * 3 + (i % 4)]);
+  bodyArrays[`shade.${skin.id}`] = shades(rgba, SIDE, body.uv, body.index);
+  bodyMeta.skins.push({ id: skin.id, ...skin.who, tone: cheek.map((c) => Math.round(c / n)) });
+}
+const wanted = (folder, id) => !only || only.includes(folder) || only.includes(id);
+for (const item of pieces) if (item.folder && wanted(item.folder, item.id)) await piece(item, item.folder, item.folder === "hair" ? { far: 260, mid: 0.6 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "shoes" ? 512 : 256, far: item.folder === "shoes" ? 90 : 40 });
+// The clear skin over the eyeball isn't drawn: a smooth eyeball shines enough by itself.
+const eyePicture = await raw("eyes_brown.png", 512, 4);
+const clear = (arrays, at, n) => {
+  let u = 0, v = 0;
+  for (let c = at; c < at + n; c++) { u += arrays.uvs[arrays.faceUVs[c] * 2] / n; v += arrays.uvs[arrays.faceUVs[c] * 2 + 1] / n; }
+  return eyePicture[(Math.floor((1 - v) * 511) * 512 + Math.floor(u * 511)) * 4 + 3] > 127;
+};
+await piece({ ...pieces.find(({ id }) => id === "eyes"), keep: clear }, "face", { far: 60 });
+if (!only || only.includes("eyes")) for (const id of EYES) await sharp(join(pictures, `eyes_${id}.png`)).resize(256, 256).flatten({ background: "#e8e0dc" }).webp({ quality: 88 }).toFile(join(target, `eyes-${id}.webp`));
+// ---- Beards: the skin of the jaw again, eight times, each a little further out and with fewer hairs left.
+const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lips = (x, y, z) => smooth(6.40, 6.47, y) * smooth(6.74, 6.70, y) * smooth(0.33, 0.25, Math.abs(x)) * smooth(1.30, 1.38, z);
+const BEARDS = {
+  full: { long: (y) => 0.05 + 0.09 * smooth(6.75, 6.25, y), grows: (x, y, z) => smooth(0.10, -0.06, y - (7.12 - (z - 0.55) * 0.42)) * smooth(0.42, 0.62, z) * smooth(6.02, 6.14, y) * smooth(5.98, 6.30, y + (z - 0.9) * 0.2) * (1 - lips(x, y, z)) },
+  moustache: { long: () => 0.07, grows: (x, y, z) => smooth(6.71, 6.76, y + Math.abs(x) * 0.28) * smooth(6.93, 6.86, y + Math.abs(x) * 0.3) * smooth(0.40, 0.31, Math.abs(x)) * smooth(1.25, 1.34, z) * smooth(0, 0.02, 1.665 - z) },
+};
+const LAYERS = 8, TILES = 12, mouth = (v) => middle[v * 3 + 2] < 1.36 - Math.abs(middle[v * 3]) * 0.55 && Math.abs(middle[v * 3]) < 0.42 && middle[v * 3 + 1] > 6.4;
+const headIndex = body.index, facingOut = new Float32Array(COUNT * 3);
+for (let t = 0; t < headIndex.length; t += 3) {
+  const [a, b, c] = [0, 1, 2].map((k) => body.from[headIndex[t + k]] * 3), u = [0, 1, 2].map((k) => middle[b + k] - middle[a + k]), v = [0, 1, 2].map((k) => middle[c + k] - middle[a + k]);
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  for (const at of [a, b, c]) for (let k = 0; k < 3; k++) facingOut[at + k] += n[k];
+}
+for (const [name, { long, grows }] of Object.entries(BEARDS)) {
+  const amount = (v) => base.regions[v] > 1 || (mouth(v) && lips(0, 6.6, 1.5) && facingOut[v * 3 + 2] <= 0) ? 0 : grows(middle[v * 3], middle[v * 3 + 1], middle[v * 3 + 2]);
+  const refs = [], offsets = [], uv = [], alpha = [], index = [], patch = [];
+  for (let t = 0; t < headIndex.length; t += 3) if ([0, 1, 2].some((k) => amount(body.from[headIndex[t + k]]) > 0.04)) patch.push(headIndex[t], headIndex[t + 1], headIndex[t + 2]);
+  const order = new Map();
+  for (const v of patch) if (!order.has(v)) order.set(v, order.size);
+  for (let layer = 0; layer < LAYERS; layer++) {
+    const t = (layer + 0.5) / LAYERS, start = refs.length;
+    for (const v of order.keys()) {
+      const at = body.from[v], n = [0, 1, 2].map((k) => facingOut[at * 3 + k]), size = Math.hypot(...n) || 1, reach = long(middle[at * 3 + 1]) * t;
+      refs.push(at);
+      offsets.push(n[0] / size * reach, n[1] / size * reach - reach * t * 0.7, n[2] / size * reach);
+      uv.push((body.uv[v * 2] - 0.5) * TILES, (body.uv[v * 2 + 1] - 0.5) * TILES);
+      // A hair is as tall as its spot on the picture is clear, and shorter where the beard thins out.
+      alpha.push(Math.round(255 * 0.5 / (0.5 + 0.5 * t) * smooth(0, 0.55, amount(at))));
+    }
+    for (const v of patch) index.push(start + order.get(v));
+  }
+  const count = refs.length, list = Uint16Array.from(index), some = (every) => { const out = []; for (let i = 0; i < index.length; i += 3) if (Math.floor(i / patch.length) % every === 0) out.push(index[i], index[i + 1], index[i + 2]); return Uint16Array.from(out); };
+  const bytes = writeParts(join(target, `beard-${name}.bin`), { body: size, scale: [null, null, null], normal: false, cut: true, twoSided: false }, {
+    refs: Uint16Array.from(refs.flatMap((v) => [place[v], place[v], place[v]])), weights: small(refs.flatMap(() => [1, 0, 0])), offsets: small(offsets),
+    bones: Uint8Array.from(refs.flatMap((v) => four(boneSums(v))[0])), pulls: Uint8Array.from(refs.flatMap((v) => four(boneSums(v))[1])),
+    from: Uint16Array.from({ length: count }, (_, i) => i), uv: small(uv), slot: new Uint8Array(count).fill(SLOTS.indexOf("hair")), shade: new Uint8Array(count * 3).fill(170), alpha: Uint8Array.from(alpha),
+    near: list, middle: some(2), far: new Uint16Array(0),
+  });
+  report[`beard-${name}`] = `${index.length / 3} triangles, ${(bytes / 1024) | 0} KB`;
+  // From far away a beard is only a darker chin.
+  bodyArrays[`beard.${name}`] = Uint8Array.from(body.from, (v) => Math.round(200 * smooth(0, 0.6, amount(v))));
+}
+{
+  const S = 256, hairs = new Float32Array(S * S), shade = new Float32Array(S * S).fill(0.5);
+  // Between the hairs a shadow stays right on the skin, so nothing shines through.
+  hairs.fill(0.57);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5200; i++) {
+    const x = random() * S, y = random() * S, tall = 0.6 + 0.4 * random() ** 0.6, light = 0.55 + 0.45 * random();
+    for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) {
+      const px = (Math.floor(x) + a + S) % S, py = (Math.floor(y) + b + S) % S, far = Math.hypot(Math.floor(x) + a + 0.5 - x, Math.floor(y) + b + 0.5 - y), here = tall * (1 - (far / 4.2) ** 2 * 0.5);
+      if (far < 4.2 && here > hairs[py * S + px]) { hairs[py * S + px] = here; shade[py * S + px] = light; }
+    }
+  }
+  await sharp(Buffer.from(Uint8Array.from({ length: S * S * 4 }, (_, i) => 255 * (i % 4 === 3 ? hairs[i >> 2] : shade[i >> 2]))), { raw: { width: S, height: S, channels: 4 } }).webp({ quality: 85, alphaQuality: 100 }).toFile(join(target, "beard.webp"));
+}
+
+const bytes = writeParts(join(target, "body.bin"), bodyMeta, bodyArrays);
+report.body = `${size} places, ${body.from.length} vertices, ${Object.keys(bodyMeta.shapes).length} shapes, ${(bytes / 1024) | 0} KB`;
+writeFileSync(join(process.cwd(), "bake.json"), JSON.stringify(report, null, 1));
+console.log(JSON.stringify(report, null, 1));

@@ -1,0 +1,50 @@
+import type { PersonLook } from "../types";
+
+type Choice<T extends string> = { value: T; label: string };
+
+export const HAIR: Record<PersonLook["body"], readonly Choice<PersonLook["hairstyle"]>[]> = {
+  man: [
+    { value: "short", label: "Short" }, { value: "tousled", label: "Tousled" }, { value: "curly", label: "Curly" },
+    { value: "long", label: "Long" }, { value: "ponytail", label: "Ponytail" }, { value: "bald", label: "Bald" },
+  ],
+  woman: [
+    { value: "long", label: "Long" }, { value: "ponytail", label: "Ponytail" }, { value: "bun", label: "Bun" },
+    { value: "curly", label: "Curly" }, { value: "short", label: "Short" }, { value: "bald", label: "Bald" },
+  ],
+};
+export const TOPS: readonly Choice<PersonLook["top"]>[] = [
+  { value: "shirt", label: "Shirt" }, { value: "tee", label: "T-shirt" }, { value: "jacket", label: "Jacket" }, { value: "coat", label: "Long coat" },
+  { value: "dress", label: "Dress" },
+];
+export const HATS: readonly Choice<PersonLook["hat"]>[] = [
+  { value: "none", label: "None" }, { value: "cap", label: "Cap" }, { value: "straw", label: "Straw hat" }, { value: "beanie", label: "Beanie" },
+];
+export const BEARDS: readonly Choice<PersonLook["beard"]>[] = [
+  { value: "none", label: "None" }, { value: "moustache", label: "Moustache" }, { value: "full", label: "Full beard" },
+];
+export const SHOES: readonly Choice<PersonLook["shoes"]>[] = [{ value: "shoes", label: "Shoes" }, { value: "boots", label: "Boots" }];
+export const CARRIES: readonly Choice<PersonLook["carries"]>[] = [
+  { value: "nothing", label: "Nothing" }, { value: "scarf", label: "A scarf" }, { value: "pack", label: "A backpack" },
+];
+/** Skin from light to dark, each with lips that suit it. */
+export const SKINS: readonly { skin: string; lips: string }[] = [
+  { skin: "#f0c8a8", lips: "#c4705f" }, { skin: "#e6b68f", lips: "#ba6a5a" }, { skin: "#d9a37a", lips: "#ab6250" }, { skin: "#c98d68", lips: "#a65f4d" },
+  { skin: "#a86d48", lips: "#8f4c3f" }, { skin: "#8d5a3c", lips: "#7a3f37" }, { skin: "#6e432c", lips: "#5e342b" }, { skin: "#543222", lips: "#4a2a25" },
+];
+const HAIRS = ["#d6b06c", "#a8512c", "#8a5a33", "#6e4022", "#3a2418", "#1d1512", "#b8b2aa"];
+const CLOTH = ["#a3543f", "#6f8a5b", "#c99a4b", "#5d7690", "#2f6f78", "#d9d2c1", "#b5482f", "#7c5b86", "#e07a5f", "#4f7d62"];
+const TROUSERS = ["#4a4338", "#5d6b78", "#39424e", "#2d3a52", "#c9b48a", "#51392d"];
+
+/** The same person's age and body in other clothes, hair and colours. */
+export function surprise(person: PersonLook, random = Math.random): PersonLook {
+  const one = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+  const grown = person.age !== "child", man = person.body === "man", jacket = one(CLOTH);
+  const tops = man ? TOPS.filter(({ value }) => value !== "dress") : TOPS;
+  return {
+    ...person, ...one(SKINS), jacket,
+    hairstyle: one(HAIR[person.body].slice(0, grown && man ? 6 : 5)).value, hair: person.age === "elder" ? "#b8b2aa" : one(HAIRS),
+    beard: man && grown && random() < 0.4 ? one(BEARDS).value : "none", hat: random() < 0.35 ? one(HATS).value : "none", hatColor: one(CLOTH),
+    top: one(tops).value, shirt: random() < 0.6 ? jacket : "#ece4d4", trousers: one(TROUSERS), shoes: one(SHOES).value,
+    carries: random() < 0.2 ? one(CARRIES).value : "nothing",
+  };
+}

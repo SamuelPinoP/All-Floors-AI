@@ -82,9 +82,11 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/erosion.py` | Hydraulic droplet erosion and thermal talus erosion with measured statistics |
 | `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river tracing |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
+| `app/engines/game_export.py` | A finished game: the player from the studio's build, one world and a page, as a ZIP |
 | `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts and the pictures in the library |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
+| `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. What it adds goes on the nearest open, dry ground |
 | `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
@@ -100,7 +102,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 5. **Extract and normalize.** Strip code fences, find the JSON object, repair enums, counts and prop names.
 6. **Validate.** `EnvironmentBlueprint.model_validate`. On failure, send the validation messages back once for a repair.
 7. **Semantic checks.** Object budget, road access, street props, placement, reproducibility, terrain output and generation scope.
-8. **Plan.** Build 11 registered tasks with dependencies. 10 are executable; 1 is reserved for PBR materials, which are planned.
+8. **Plan.** Build 12 registered tasks with dependencies. 11 are executable; 1 is reserved for PBR materials, which are planned.
 9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, placement, detailed asset recipes, lighting and assembly. Measure each stage.
 10. **Execute plan.** Attach measured durations; only implemented tasks become `done`. Preview version 3 stores object recipes and asset statistics.
 11. **Save.** Write blueprint, plan, preview, validation, engine and a history entry to SQLite.
@@ -125,6 +127,7 @@ Built for the keyboard and screen readers: a control that waits for a save is `a
 - `roads`: network, width, main roads, sidewalks.
 - `props`: up to 10 entries from a fixed prop enum, count 0–120 each.
 - `vegetation`: species, count 0–400.
+- `people`: count 0–60. Villages, towns and cities have some unless the prompt rules them out.
 - `water`: sea, river, lake.
 - `lighting`: time of day, weather, fog, neon.
 - `art_direction`: palette, accent colour and secondary colour. Supported palettes are cinematic, vivid, muted, noir, neon and pastel. Colours are normalized to hex.
@@ -143,12 +146,13 @@ Unknown fields are ignored. Out-of-range values are clamped by the normalizer or
 | `assets.buildings` | Asset Engine | Implemented (massing) |
 | `props.scatter` | Assembly Engine | Implemented (preview) |
 | `vegetation.scatter` | Assembly Engine | Implemented (preview) |
+| `people.settle` | Assembly Engine | Implemented |
 | `lighting.setup` | Export & Preview | Implemented |
 | `preview.assemble` | Export & Preview | Implemented |
 | `assets.detailed_mesh` | Asset Engine | Implemented (M3) |
 | `materials.pbr` | Asset Engine | Deferred (planned) |
 
-Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **10 implemented, 1 deferred**.
+Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **11 implemented, 1 deferred**.
 
 ## 8. Engines
 
@@ -162,12 +166,21 @@ Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The P
 - **Analysis:** slope, elevation, curvature, vertex normals and five 8-bit masks: water, sand, grass, rock and snow. When the prompt asks for snowy peaks, snow lies on the top of any land, but not on cliffs. The Terrain tab and export metadata report slope mean, curvature mean and mean absolute curvature. Snow requires high absolute elevation and is disabled for warm presets; canyon and plateau presets reduce grass.
 - **Mesh:** the viewport builds a terrain mesh from the heightfield and renders rivers and lake discs separately. River-only scenes do not show a sea plane.
 - **Ground surface:** `viewport/groundTextures.ts` draws seven tiling surfaces once on the graphics card (grass, soil, rock, sand, snow, fallen leaves and paving) with colour, height, normals, roughness and shade. `viewport/terrainSurface.ts` blends them per pixel from the biome masks, slope and height, projects rock from the side on cliffs, and wears soil beside roads and buildings (`viewport/groundUse.ts`). This is preview rendering: the terrain ZIP still exports the masks, not these surfaces.
-- **Quality level:** `viewport/quality.ts` picks low, medium or high from the graphics card's name. Software renderers get low.
+- **Quality level:** `viewport/quality.ts` picks low, medium or high from the graphics card's name; see [Speed](#speed).
 - **Placement contract:** `height_at(x, z)`, `slope(x, z)`, `is_land(x, z)` answer for the sea, every lake and every river. A bridge passes `over_rivers=True`.
 - **Export:** `GET /api/projects/{id}/terrain/export` creates a ZIP with `heightmap.png` (16-bit grayscale), `normal_map.png` (8-bit OpenGL-style tangent-space RGB), `masks/*.png` (8-bit grayscale), `terrain.obj` (vertices, UVs, vertex normals and triangles) and `metadata.json` (settings, water, erosion, hydrology, rivers and counts, including normal-map space). The handler runs the export in a worker thread.
 - **Performance:** pure Python. On one Linux machine, `scripts/benchmark_terrain.py` took 1.6–2.8 s for 129×129 points before the landform rework (#163), and 0.7–1.2 s after it. 193×193 takes 1.1–1.4 s and 257×257 takes 1.5–1.7 s. `portfolio/benchmarks/m2-terrain.md` has the older numbers from the owner's PC.
 
 The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, erosion and hydrology; water bodies and rivers are top-level preview data. It also stores per-object asset recipes and asset statistics. Normals and curvature stay in the `Heightfield` for placement and display. The export regenerates normals and the normal map from the saved heights. Rebuilds use the saved blueprint and seed.
+
+### Speed
+
+**Budget:** 60 frames per second on average at 1920 × 1080, on High, on the owner's RTX 4070 Laptop, in each of the six worlds of the quality audit (`portfolio/audit`). A change that breaks it is not done.
+
+- **Levels:** Low, Medium, High and Ultra in `viewport/quality.ts` say how much a frame may cost: pixels, shadow maps, grass, trees, reflections and detail. *Automatic* picks one from the graphics card's name. Someone can pick another in the studio under Details, Speed, and the PC remembers it.
+- **When it's too slow:** on Automatic, `Pace` watches the frame rate. Below 24 frames per second for about three seconds, the picture gets a little softer, twice at most. If that isn't enough, the world goes one level down. That redraws everything, so it waits until Play ends, and the studio says it did.
+- **Speed test:** *Test this world* under Details, Speed flies once around the world and looks around at eye height (`viewport/speedTest.ts`). It's the same flight every time. It tells the average, the slowest hundredth of the frames, and how long the graphics card worked on each, where the browser tells.
+- **Benchmark:** `scripts/benchmark_viewport.py` runs that test in the six worlds in a 1920 × 1080 window and writes `portfolio/benchmarks/viewport.md`. It needs a PC with a graphics card. CI draws on a processor, so its tests prove that the speed test runs and nothing about speed.
 
 ### Asset engine (M3)
 
@@ -196,6 +209,14 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 
 Every object has a stable ID, label, category, position, size, rotation, colour and asset recipe. The viewport uses these IDs for selection and focus.
 
+### People
+
+- **Data:** a person is a scene object of kind `person` with a `person` block (`Person` in `app/engines/people.py`): age, body, build, hair, hat, top, shoes and colours. `wardrobe` picks clothes that suit the theme and the climate. The same seed gives the same people.
+- **Files:** bodies, faces, hair and clothes come from MakeHuman, which is in the public domain ([MODELS.md](MODELS.md#free-art)). `scripts/people/bake.mjs` turns its data into `frontend/public/people`: one body with about a hundred ways to change it, clothes and hair that hang on that body, three amounts of detail, and pictures without a colour of their own. What clothes always cover isn't in the files.
+- **Making someone:** `people/recipe.ts` turns a `person` block into a recipe: how much of each change, which outfit, shoes, hair and skin, and the colours. The face follows from the object's id, so it is always the same for one person and different for the next. `people/build.ts` applies the recipe, fits the clothes, leaves out the skin under them and works out the 58 joints. That takes about 20 ms, in a worker (`tailor.ts`). Hats, scarves and backpacks are modelled in code (`people/extras.ts`) and fitted to the head and back.
+- **Crowd:** `people/crowd.ts` shows everyone in the world. Someone within `figureReach` metres is drawn with every picture (`people/pictures.ts` shares them). Someone further away is one simple mesh with the pictures' average colours.
+- **Exports:** a person is exported in the pose they stand in, with their pictures and without the skeleton. Animated exports are planned (#188).
+
 ## 9. Model manager
 
 - Starts its own `llama-server` process with a fixed command line.
@@ -222,6 +243,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | GET | `/api/projects/{id}/export` | Download project JSON |
 | GET | `/api/projects/{id}/terrain/export` | Download terrain ZIP (heightmap, normal map, masks, OBJ, metadata) |
 | POST | `/api/projects/{id}/export/godot` | Send the world as GLB, get a Godot 4 project ZIP around it |
+| POST | `/api/projects/{id}/export/game` | Title, author, opening words and goal in, a game that plays without the studio out |
 | GET | `/api/projects/{id}/assets` | List reusable project assets with source and license metadata |
 | POST | `/api/projects/{id}/assets/import` | Import a local geometry-only OBJ with a name and license |
 | GET | `/api/projects/{id}/assets/{asset_id}/thumbnail` | Render an isometric thumbnail from the asset mesh |
@@ -312,11 +334,13 @@ Trees are drawn by `viewport/forest.ts`: copies of a few shapes per kind (`treeS
 
 Grass, flowers, ferns and stones grow around the camera and the player (`viewport/groundCover.ts`). Nothing is stored for them: the graphics card works out what stands at each spot from the terrain's height, its masks and what people built there (`viewport/groundUse.ts`), with the same rules the ground itself is drawn with. They follow the wind settings, bend away from the player, and are left out of exports. How thick and how far they grow is part of the quality level (`viewport/quality.ts`).
 
-The people of Play are modelled in code too, in `viewport/character/`. `sculpt.ts` blends simple shapes and turns them into a mesh, `figure.ts` uses it for the explorer and the guide (face, hair, clothes, boots, what they carry) with bone weights, and `figure.worker.ts` does that away from the page, so the studio doesn't stop. `gait.ts` says where feet, hips and arms go at any speed: a foot that is down moves back exactly as fast as the body moves on. `person.ts` bends the bones to match, puts each foot on the ground under it, and blends standing, walking, running, jumping and landing.
+The explorer and the guide of Play are made from the same files as everyone else ([People](#people)); `viewport/character/cast.ts` has their looks. `gait.ts` says where feet, hips and arms go at any speed: a foot that is down moves back exactly as fast as the body moves on. `person.ts` bends the bones to match, puts each foot on the ground under it, and blends standing, walking, running, jumping and landing.
 
 The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
 
 Light comes from one place. `viewport/skyModel.ts` turns the atmosphere settings (hour, cloud, haze and any colours someone picked) into the colours and strengths of the sun or moon, sky and haze. The stock colours mean "follow the sun". `viewport/lightRig.ts` applies them: the sky dome (`skyDome.ts`), reflections, and up to three shadow maps, each covering a wider area around the camera or player. `viewport/worldShading.ts` teaches every built-in material to use the sharpest map that covers it, and to fade into haze that meets the sky's horizon. From medium quality up, `viewport/postprocess.ts` adds contact shading, bloom and film-like colour. Building façades and roof details are part of the objects' geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
+
+**Games.** `game/` is the player inside every exported game: `Game.tsx` is its title screen, menus, goal and ending around the same `SceneView` the studio uses, `session.ts` its saves and settings, `gamepad.ts` and `TouchPad.tsx` the other ways to steer. `vite.game.config.js` builds it as one classic script with its workers inside, because a browser lets a page opened from the disk load neither modules nor data files. For the same reason the world travels as a script, `world.js`. The backend writes that file from the saved preview, without what only the studio needs. `viewport/walkable.ts` checks that a player can walk to the goal before the studio offers it.
 
 The viewport clears when a project has no preview, so an empty project never shows the previous scene. A viewport that draws nothing reports **Idle** in Details instead of a misleading frame rate.
 

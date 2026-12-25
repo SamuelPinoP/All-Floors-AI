@@ -33,6 +33,7 @@ import argparse
 import base64
 import io
 import json
+import math
 import os
 import re
 import socket
@@ -241,6 +242,20 @@ class Studio:
         return response.request.post_data_json["commands"][0]
 
 
+def speed_test(page: Page, timeout_ms: int = 90_000) -> dict:
+    """Press the open Speed tab's test button, let the world fly by, and return what it measured."""
+    # From the page, so it also works while a picture of the world alone hides the studio.
+    page.evaluate("""() => {
+      const button = [...document.querySelectorAll("button")].find((b) => /^Test (this world|again)$/.test(b.textContent.trim()));
+      if (!button) throw new Error("the studio has no speed test");
+      button.click();
+    }""")
+    page.wait_for_function("[...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Flying through'))")
+    result = page.locator("[data-speed]")
+    result.wait_for(state="attached", timeout=timeout_ms)
+    return json.loads(result.get_attribute("data-speed") or "null")
+
+
 def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
@@ -273,6 +288,9 @@ def prompt_to_scene(studio: Studio) -> str:
     draw_calls = re.search(r"([\d,]+)\s*draw calls", perf)
     assert triangles and number(triangles.group(1)) > 0, f"no triangles drawn: {perf!r}"
     assert draw_calls and number(draw_calls.group(1)) > 0, f"no draw calls: {perf!r}"
+    # A processor draws here, so the numbers only prove that the test runs to its end.
+    speed = speed_test(page)
+    assert speed["frames"] > 0 and speed["fps"] > 0 and speed["level"] == "low", f"the speed test measured nothing: {speed}"
 
     canvas = page.locator(".viewport canvas").first
     place, world = page.locator(".viewport").first.bounding_box(), canvas.bounding_box()
@@ -411,9 +429,10 @@ def chat_and_undo(studio: Studio) -> str:
 
 def surface_materials(studio: Studio) -> str:
     page = studio.page
-    studio.open_world()
+    # People have no surface to pick, so this needs something that was built.
+    building = next(item for item in studio.open_world()["preview"]["objects"] if item["kind"] == "building")
     studio.button("Objects").click()
-    page.locator(".objects__row").first.click()
+    page.locator(".objects__row", has_text=building["label"]).first.click()
     page.get_by_text("Surface", exact=True).click()
     command = studio.saves_edit("Brick", "Object material")
     assert set(command["material"]["maps"]) == {"base_color", "roughness", "normal"}, "the brick pictures weren't sent"
@@ -640,6 +659,82 @@ def exports(studio: Studio) -> str:
     _, single = download(studio.button("GLB").click)
     assert building["label"] in nodes(single)
     return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, and one building"
+
+
+def a_game(studio: Studio) -> str:
+    """Make a game, open it from the disk with no network, play it, leave, go on and finish it."""
+    world = studio.open_world()
+    studio.button("Export").click()
+    studio.button("Make a game").click()
+    maker = studio.page.get_by_role("dialog", name="Make a game")
+    maker.get_by_label("Title").fill("The Lost Cottage")
+    maker.get_by_label("Made by").fill("Browser test")
+    maker.get_by_label("Opening words").fill("Someone left a light on.")
+    goal = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
+    maker.get_by_label("What to find").select_option(goal["id"])
+    studio.page.wait_for_timeout(500)
+    expect(maker.get_by_label("What to find")).to_have_value(goal["id"])
+    studio.shot("game-maker")
+    with studio.page.expect_download(timeout=60_000) as saved:
+        maker.get_by_role("button", name="Download game").click()
+    assert saved.value.suggested_filename == "the-lost-cottage-game.zip", saved.value.suggested_filename
+    folder = Path(tempfile.mkdtemp(prefix="p2w-game-"))
+    with zipfile.ZipFile(saved.value.path()) as archive:
+        archive.extractall(folder)
+    studio.page.goto("about:blank")
+
+    context = studio.page.context.browser.new_context(
+        viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
+    try:
+        page = context.new_page()
+        errors: list[str] = []
+        asked: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("request", lambda request: asked.append(request.url))
+        address = (folder / "index.html").as_uri()
+
+        def stage(name: str) -> None:
+            page.locator(f".game[data-stage={name}]").wait_for(timeout=60_000)
+
+        page.goto(address)
+        stage("title")
+        expect(page.get_by_role("heading", name="The Lost Cottage")).to_be_visible()
+        save_screenshot(page, studio.out / "game-title.png")
+        page.get_by_role("button", name="Play", exact=True).click()
+        stage("playing")
+        expect(page.get_by_text("Someone left a light on.")).to_be_visible(timeout=20_000)
+        page.keyboard.down("w")
+        page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
+        page.keyboard.up("w")
+        save_screenshot(page, studio.out / "game-play.png")
+        colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
+        assert colours > 100, f"the game drew only {colours} colours"
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Save and go to the title").click()
+        stage("title")
+        page.get_by_role("button", name="Continue").wait_for()
+
+        # Put the saved place next to the cottage and go on from there: the game ends.
+        x, _, z = goal["position"]
+        away, turn = goal["size"][2] / 2 + 1.5, goal["rotation_y"]
+        page.evaluate("""([x, z]) => {
+          const key = Object.keys(localStorage).find((name) => name.endsWith("-save"));
+          const save = JSON.parse(localStorage.getItem(key));
+          Object.assign(save.position, { x, z });
+          localStorage.setItem(key, JSON.stringify(save));
+        }""", [x + math.sin(turn) * away, z + math.cos(turn) * away])
+        page.reload()
+        stage("title")
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("dialog", name="You found").wait_for(timeout=60_000)
+        save_screenshot(page, studio.out / "game-ending.png")
+        page.get_by_role("button", name="Keep exploring").click()
+        assert not errors, f"uncaught errors in the game: {errors}"
+        outside = [url for url in asked if not url.startswith(("file:", "blob:", "data:"))]
+        assert not outside, f"the game asked for {outside}"
+    finally:
+        context.close()
+    return f"a {Path(saved.value.path()).stat().st_size / 1e6:.1f} MB game played from the disk, offline, to its ending"
 
 
 def local_ai(studio: Studio) -> str:
@@ -911,6 +1006,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "atmosphere": ("Atmosphere", atmosphere),
     "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
+    "game": ("A game without the studio", a_game),
     "local-ai": ("Local AI offer", local_ai),
 }
 

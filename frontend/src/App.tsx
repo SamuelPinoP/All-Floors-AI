@@ -14,6 +14,7 @@ import { sceneHas } from "./lib/sceneObjects";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
+import { QUALITY_NAMES, savedChoice, saveChoice, type QualityChoice, type QualityLevel } from "./viewport/quality";
 import { fileName, saveFile } from "./lib/saveFile";
 import type { MenuSpot, ViewportStats } from "./viewport/SceneView";
 import type { ViewportHandle, WorldBrush } from "./components/Viewport";
@@ -48,7 +49,7 @@ const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ 
 const MOST_SELECTED = 50;
 const NOTHING: ReadonlySet<string> = new Set();
 
-const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 };
+const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, level: "high", settled: false };
 
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
@@ -88,6 +89,9 @@ export default function App() {
   const [newWorld, setNewWorld] = useState<Preview | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<ViewportHandle>(null);
+  const [quality, setQuality] = useState<QualityChoice>(savedChoice);
+  /** Goes up when the world has to be drawn again at another quality. */
+  const [drawing, setDrawing] = useState(0);
   const editQueue = useRef<Promise<unknown>>(Promise.resolve());
   const saving = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -170,7 +174,19 @@ export default function App() {
     return list.projects;
   };
 
+  const pickQuality = useCallback((choice: QualityChoice) => {
+    saveChoice(choice);
+    setQuality(choice);
+    setDrawing((times) => times + 1);
+  }, []);
+  const lowered = useCallback((level: QualityLevel) => {
+    setDrawing((times) => times + 1);
+    setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it under Details, Speed.`);
+  }, []);
+  const measure = useCallback(() => viewportRef.current?.measure() ?? Promise.resolve(null), []);
+
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
+  const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
@@ -787,6 +803,9 @@ export default function App() {
               onPlayEnded={() => setPlaying(false)}
               onExitPlay={togglePlay}
               onPicture={savePicture}
+              quality={quality}
+              onLowered={lowered}
+              drawing={drawing}
               newWorld={newWorld}
               onArrived={() => {
                 setNewWorld(null);
@@ -806,7 +825,8 @@ export default function App() {
         {!playing && (panels.details ? (
           <Dock side="right" title="Details" onClose={() => show({ details: false })}>
             <DetailsPanel tab={panels.detailsTab} onTab={(detailsTab) => show({ detailsTab })} project={project} system={system}
-              stats={stats} connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
+              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure}
+              connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
               onRestore={restoreEditHistory} onLoadModel={handleLoadModel} onUnloadModel={handleUnloadModel} />
           </Dock>
         ) : selectedObjects.length > 1 ? (
@@ -825,7 +845,8 @@ export default function App() {
 
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
-        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))} />}
+        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        canReach={canReach} />}
       {alert}
     </div>
   );

@@ -10,7 +10,7 @@ from typing import Any
 from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
 from app.services.foliage import ground
-from app.services.scene_edits import SceneEditBatch
+from app.services.scene_edits import PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
 
 COLORS = {
@@ -66,10 +66,12 @@ _THINGS: dict[str, tuple[str, tuple[float, float, float], str]] = {
     "vending machine": ("vending_machine", PROP_DIMS["vending_machine"], "#ba4545"),
     "neon sign": ("neon_sign", PROP_DIMS["neon_sign"], "#4fd8ff"),
     "billboard": ("billboard", PROP_DIMS["billboard"], "#d8d6d1"),
+    "person": ("person", (0.55, 1.72, 0.4), PLAIN_COLOR),
     **{name: ("tree", (TREES[name][0], TREES[name][1], TREES[name][0]), TREES[name][2]) for name in ("pine", "palm")},
 }
 _OTHER_NAMES = {"street light": "streetlight", "lamp": "streetlight", "lamp post": "streetlight", "vehicle": "car",
-                "pine tree": "pine", "palm tree": "palm"}
+                "pine tree": "pine", "palm tree": "palm",
+                "people": "person", "villager": "person", "townspeople": "person"}
 _COLOR_PHRASE = re.compile(
     r"\b(?:make|paint|change)\s+(?P<target>.+?)\s+"
     r"(?:(?:walls?|color|colour)\s+)?(?:to\s+)?(?P<color>[a-z]+)\s*$",
@@ -136,10 +138,11 @@ def _add_things(
     if found is None or not 1 <= count <= 20:
         return None
     kind, size, color = _THINGS[found]
-    gap = max(size[0], size[2]) + 3
+    gap = max(size[0], size[2]) + (1 if kind == "person" else 3)
     x, z = _open_spot(project, gap * (count - 1) + size[0], size[2], selected_object_id)
     return SceneEditBatch.model_validate({"commands": [{
-        "type": "add_object", "kind": kind, "label": found.capitalize(), "size": size, "color": color,
+        "type": "add_object", "kind": kind, "label": found.capitalize(), "color": color,
+        **({"size": size} if kind != "person" else {}),
         "position": _on_ground(project, x + (index - (count - 1) / 2) * gap, z),
         **({"species": found} if kind == "tree" else {}),
     } for index in range(count)]})
