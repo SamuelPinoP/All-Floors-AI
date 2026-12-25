@@ -451,6 +451,7 @@ export interface SystemInfo {
     name: string;
     version: string;
     milestone: string;
+    data_folder?: string;
     license: string;
     local_only: boolean;
   };

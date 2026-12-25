@@ -1,18 +1,19 @@
 import { useEffect } from "react";
 import type { HandleMode } from "../viewport/handles";
+import { KEYS } from "../lib/shortcuts";
 import { IconButton } from "../ui/Button";
 import { Magnet, Move, Resize, Turn } from "./Icons";
 import "./TransformBar.css";
 
 const MODES = [
-  { mode: "move", label: "Move", keys: "W", icon: Move },
-  { mode: "turn", label: "Turn", keys: "E", icon: Turn },
-  { mode: "resize", label: "Resize", keys: "R", icon: Resize },
+  { mode: "move", label: "Move", keys: KEYS.move, icon: Move },
+  { mode: "turn", label: "Turn", keys: KEYS.turn, icon: Turn },
+  { mode: "resize", label: "Resize", keys: KEYS.resize, icon: Resize },
 ] as const;
 
 /** Chooses what the handles in the scene do. W, E and R switch between them. */
-export function TransformBar({ mode, snap, note, onMode, onSnap }: {
-  mode: HandleMode; snap: boolean;
+export function TransformBar({ mode, snap, steps, note, onMode, onSnap }: {
+  mode: HandleMode; snap: boolean; steps: { moveStep: number; turnStep: number };
   /** What the drag going on has done so far. */
   note: string | null;
   onMode: (mode: HandleMode) => void; onSnap: (on: boolean) => void;
@@ -35,7 +36,7 @@ export function TransformBar({ mode, snap, note, onMode, onSnap }: {
           <IconButton key={item} label={label} keys={keys} aria-pressed={mode === item} onClick={() => onMode(item)}><Icon size={16} /></IconButton>
         ))}
         <span className="transform__gap" />
-        <IconButton label={snap ? "Snapping to 1 m and 15°" : "Moving freely"} aria-pressed={snap} onClick={() => onSnap(!snap)}><Magnet size={16} /></IconButton>
+        <IconButton label={snap ? `Snapping to ${steps.moveStep} m and ${steps.turnStep}°` : "Moving freely"} aria-pressed={snap} onClick={() => onSnap(!snap)}><Magnet size={16} /></IconButton>
       </div>
       {note && <span className="transform__note" role="status">{note}</span>}
     </div>

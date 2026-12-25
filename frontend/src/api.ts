@@ -78,6 +78,10 @@ export const api = {
     if (!response.ok) throw new Error(await errorMessage(response));
     return response.blob();
   },
+  /** A new project from a world file. */
+  openWorld: (file: Blob) => request<Project>("/api/worlds", {
+    method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
+  }),
   /** The world as a game that plays without the studio, zipped. */
   game: async (id: string, options: GameOptions) => {
     const response = await reach(`/api/projects/${id}/export/game`, {

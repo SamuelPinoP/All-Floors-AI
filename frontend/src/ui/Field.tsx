@@ -153,6 +153,17 @@ export function FileField({ label, accept, fileName, onFile }: {
   );
 }
 
+/** A button that asks for a file, without a label beside it. */
+export function FileButton({ label, accept, onFile }: { label: string; accept: string; onFile: (file: File) => void }) {
+  return (
+    <label className="field__box">
+      <input type="file" className="field__file" accept={accept} aria-label={label}
+        onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) onFile(file); }} />
+      <span className="field__filebutton"><Upload size={13} />{label}</span>
+    </label>
+  );
+}
+
 export function FieldGroup({ title, hint, folded, children }: {
   title: string; hint?: string;
   /** Closed until someone opens it: for what few people need. */

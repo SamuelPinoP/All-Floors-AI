@@ -131,3 +131,23 @@ def test_the_packaged_sample_is_the_one_the_app_builds(tmp_path, monkeypatch):
     assert seeded["name"] == built["name"] and seeded["blueprint"] == built["blueprint"]
     assert seeded["preview"]["objects"] == built["preview"]["objects"]
     assert sample.ensure_sample(store) is None
+
+
+def test_worlds_are_copied_once_before_a_new_version_opens_them(tmp_path: Path, opened: list[sqlite3.Connection]):
+    path = tmp_path / "projects.db"
+    store = Store(path)
+    store.init()
+    assert not (tmp_path / "backups").exists(), "a new installation has nothing to copy"
+    project = store.create("Valley")
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA user_version = 0")  # as the versions before 0.6 left it
+    con.close()
+
+    Store(path).init()
+    copies = list((tmp_path / "backups").iterdir())
+    assert len(copies) == 1 and copies[0].suffix == ".db"
+    assert [item["id"] for item in Store(copies[0]).list_projects()] == [project["id"]]
+    Store(path).init()
+    assert len(list((tmp_path / "backups").glob("worlds-*.db"))) == 1
+    assert all(_is_closed(item) for item in opened)
+

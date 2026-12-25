@@ -38,8 +38,8 @@ export function ExportDialog({ project, model, canReach, peopleFiles, onClose }:
       without: SCENERY, run: () => make("Godot project", "-godot.zip", async () => api.godotProject(project.id, await model())) },
     { title: "Terrain", about: "The bare land as a heightmap, surface masks and a mesh, for a terrain tool.",
       without: "objects, plants, roads and water", href: `${files}/terrain/export` },
-    { title: "Project file", about: "Everything the studio knows about this world, as JSON.",
-      without: "shapes and pictures: only the studio can draw it", href: `${files}/export` },
+    { title: "World file", about: "The whole world in one file, to keep, to move to another PC or to send to someone with All Floors AI. Your undo steps and chat go along.",
+      without: "nothing", href: `${files}/world` },
   ];
   return (
     <Dialog title="Export this world" onClose={onClose}>
@@ -57,7 +57,7 @@ export function ExportDialog({ project, model, canReach, peopleFiles, onClose }:
             <div>
               <h3 className="export__title">{title}</h3>
               <p>{about}</p>
-              <p className="export__without">Leaves out {without}.</p>
+              {without !== "nothing" && <p className="export__without">Leaves out {without}.</p>}
             </div>
             {run ? <Button kind="main" disabled={Boolean(making)} onClick={() => void run()} aria-label={`Download ${title}`}>
               {making === title ? <><Spinner /> Making…</> : "Download"}
