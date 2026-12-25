@@ -1,8 +1,7 @@
 import type { Project } from "../../types";
 import { clockTime, duration, number, titleCase } from "../../lib/format";
-import { ButtonLink } from "../../ui/Button";
 import { Empty, Facts, Notice, Section } from "../../ui/Panel";
-import { Alert, Check, Download } from "../Icons";
+import { Alert, Check } from "../Icons";
 
 /** Who made the world (local AI, the built-in planner or a sample) and what was checked. */
 export function Checks({ project }: { project: Project | null }) {
@@ -57,15 +56,6 @@ export function Checks({ project }: { project: Project | null }) {
           )}
         </Section>
       )}
-      <Section title="Export">
-        <div className="details__actions">
-          {preview && <>
-            <ButtonLink href={`/api/projects/${project.id}/play/export/glb`}><Download size={14} /> GLB</ButtonLink>
-            <ButtonLink href={`/api/projects/${project.id}/play/export/godot`}><Download size={14} /> Godot project</ButtonLink>
-          </>}
-          <ButtonLink href={`/api/projects/${project.id}/export`}><Download size={14} /> Project file</ButtonLink>
-        </div>
-      </Section>
     </div>
   );
 }

@@ -355,3 +355,58 @@ export class Forest extends THREE.Object3D {
     for (const item of this.disposables) item.dispose();
   }
 }
+
+/** How bright a kind's bark is on average, for programs that can't draw its grain. */
+const BARK_TONE = 1.35;
+
+/** A leaf picture as bright as the studio draws it. Its shader makes the picture 2.1 times lighter. */
+function leafPicture(kind: Exclude<TreeKind, "dead">): THREE.Texture {
+  const texture = leafTexture(kind, 512, 1), data = texture.image.data as Uint8Array;
+  const lighter = Uint8Array.from({ length: 256 }, (_, value) => 255 * Math.min(1, (value / 255) * 2.1 ** (1 / 2.2)));
+  for (let i = 0; i < data.length; i += 4) {
+    for (let c = 0; c < 3; c++) data[i + c] = lighter[data[i + c]];
+    // A picture file forgets the colour of what is fully clear, which would draw dark edges round the leaves.
+    data[i + 3] = Math.max(48, data[i + 3]);
+  }
+  return texture;
+}
+
+/**
+ * Trees for a model file: one node each, all copies of the studio's own shapes.
+ *
+ * Trees of nearly the same colour share a surface, so a forest stays a small file.
+ */
+export function exportTrees(objects: SceneObject[]): THREE.Object3D[] {
+  const pictures = new Map<TreeKind, THREE.Texture>(), surfaces = new Map<string, THREE.Material>();
+  const shapes = new Map<string, ReturnType<typeof treeShape>>();
+  const step = (value: number) => Math.round(value * 24) / 24;
+  const surface = (key: string, tint: THREE.Color, make: (shade: THREE.Color) => THREE.Material) => {
+    const shade = new THREE.Color(step(tint.r), step(tint.g), step(tint.b)), name = `${key}-${shade.getHexString()}`;
+    if (!surfaces.has(name)) surfaces.set(name, make(shade));
+    return surfaces.get(name)!;
+  };
+  return objects.flatMap((object) => {
+    const kind = treeKind(object);
+    if (!kind) return [];
+    const tree = treeOf(object, kind), shape = tree.shape % SHAPES[1], key = `${kind}-${shape}`;
+    if (!shapes.has(key)) shapes.set(key, treeShape(kind, shape, 1));
+    const parts = shapes.get(key)!, group = new THREE.Group();
+    group.name = object.label;
+    group.position.copy(tree.at);
+    group.rotation.y = tree.turn;
+    group.scale.set(tree.width, tree.height, tree.width);
+    const wood = new THREE.Mesh(parts.wood, surface(`bark-${kind}`, tree.bark, (shade) =>
+      new THREE.MeshStandardMaterial({ name: "Bark", color: shade.multiplyScalar(BARK_TONE), roughness: 0.92 })));
+    wood.name = "Trunk";
+    group.add(wood);
+    if (parts.leaves && kind !== "dead") {
+      if (!pictures.has(kind)) pictures.set(kind, leafPicture(kind));
+      const leaves = new THREE.Mesh(parts.leaves, surface(`leaf-${kind}`, tree.leaf, (shade) => new THREE.MeshStandardMaterial({
+        name: "Leaves", color: shade, map: pictures.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88,
+      })));
+      leaves.name = "Leaves";
+      group.add(leaves);
+    }
+    return [group];
+  });
+}

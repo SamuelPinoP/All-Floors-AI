@@ -13,7 +13,7 @@ The recording shows the real application and local model. It is one continuous b
 - The project list contains **Neon Vertigo**, **Glacier Research Valley**, **Whitewashed Harbor**, the three M2 samples and the Neon Harbor sample.
 - The three M3 projects have preview version 3 and a working **Blueprint** asset section.
 - Browser at 1600×900, 100% zoom, dark room, no notifications.
-- A ZIP tool ready to show a per-object OBJ/MTL archive and a terrain archive.
+- A ZIP tool ready to show a terrain archive, and Blender or Godot to open a GLB.
 - OBS or another recorder at 1080p/60 or 1440p/60; record the browser window, not a mockup.
 
 ## Recorded shot list
@@ -25,10 +25,10 @@ The recording shows the real application and local model. It is one continuous b
 | 0:21–0:28 | Scroll **Blueprint** to the asset engine | Palette swatches, archetype and mesh statistics | “Art direction changes real windows, neon and trim.” |
 | 0:28–0:34 | Open **Glacier Research Valley** and focus a pine | Green valley, snow peaks, river and layered pine | “The same engine builds a different environment and asset mix.” |
 | 0:34–0:39 | Open **Whitewashed Harbor** and focus a residence | White walls, balconies, palms and turquoise bay | “This saved sample uses a light coastal palette.” |
-| 0:39–0:43 | Click **Download OBJ** | Per-object asset ZIP download | “Each object exports as OBJ, MTL and metadata.” |
+| 0:39–0:43 | Click **GLB** | The object downloads as a 3D model | “Each object exports as a model with its surfaces.” |
 | 0:43–0:55 | Create a project, type the prompt and generate | The local model loads on demand; progress and inference remain visible | “The backend starts its own llama.cpp server and runs Qwen3-VL 8B locally.” |
 | 0:55–1:02 | Show the new scene and **Checks** | 151 objects; local-AI evidence, measured tokens and timings | “The validated blueprint becomes terrain and detailed assets.” |
-| 1:02–1:14 | Select a building; export OBJ and terrain ZIP | Selected mesh and both export actions | “The terrain and individual object exports stay on this machine.” |
+| 1:02–1:14 | Select a building; export GLB and terrain ZIP | Selected mesh and both export actions | “The terrain and individual object exports stay on this machine.” |
 | 1:14–1:18 | Open **Model** and unload | Model stopped and VRAM returns to 0.0 GB | “Unloading the model frees its GPU memory.” |
 
 The recorded live prompt passed validation on its first attempt. The three saved M3 samples also passed validation on their first attempts.
@@ -49,7 +49,7 @@ The recorded live prompt passed validation on its first attempt. The three saved
 
 - Do not say "photoreal", "production-ready meshes" or "final game assets". The meshes are stylized and low-poly.
 - Do not say "PBR materials". Materials are simple colors; PBR materials are planned.
-- Export a world as GLB or a Godot project from the project inspector. Individual objects export as OBJ + MTL.
+- Export a world as GLB or a Godot project with **Export** at the top. A selected object exports as GLB from its panel.
 - Do not say "instant" or "real-time" for generation. Inference alone was 7.02–11.77 s in the samples.
 - Do not quote FPS from a hidden or captured tab. The field shows `—` when frames are paused.
 - Do not say the viewport draws every object separately. It merges geometry by material; the data stays independent.

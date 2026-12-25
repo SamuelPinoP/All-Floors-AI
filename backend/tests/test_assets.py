@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 import math
 import random
@@ -18,8 +17,6 @@ from app.engines.assets import (
     ASSET_ENGINE,
     build_asset_mesh,
     decorate_assets,
-    export_object_zip,
-    mesh_to_obj,
     _building_recipe,
 )
 from app.engines.blockout import build_preview
@@ -228,79 +225,6 @@ def test_all_archetypes_build_valid_mesh_geometry():
                 assert all(math.isfinite(value) for value in point)
 
 
-def test_object_export_zip_contains_obj_mtl_and_metadata():
-    preview = _preview()
-    building = next(obj for obj in preview["objects"] if obj["kind"] == "building")
-    project = {"name": "Export Test", "preview": preview}
-    content = export_object_zip(project, building["id"])
-    with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        names = set(archive.namelist())
-        assert names == {"asset.obj", "asset.mtl", "metadata.json"}
-        obj_text = archive.read("asset.obj").decode("utf-8")
-        mtl_text = archive.read("asset.mtl").decode("utf-8")
-        metadata = json.loads(archive.read("metadata.json").decode("utf-8"))
-    assert "mtllib asset.mtl" in obj_text
-    assert "usemtl" in obj_text
-    assert "vn " in obj_text
-    faces = [line for line in obj_text.splitlines() if line.startswith("f ")]
-    assert len(faces) == metadata["triangles"] > 20
-    assert "newmtl body" in mtl_text
-    assert metadata["object_id"] == building["id"]
-    assert metadata["archetype"] == building["asset"]["archetype"]
-    assert metadata["engine"] == ASSET_ENGINE
-    assert metadata["space"].startswith("local")
-
-
-def test_export_material_groups_match_the_recipe_palette():
-    preview = _preview()
-    project = {"name": "Material Test", "preview": preview}
-    targets = []
-    for obj in preview["objects"]:
-        if obj["asset"]["archetype"] in {"tower_setback", "streetlight", "broadleaf_tree"}:
-            targets.append(obj)
-        if len(targets) == 3:
-            break
-    assert len(targets) == 3
-
-    def kd(mtl_text: str, material: str) -> tuple[float, float, float]:
-        lines = mtl_text.splitlines()
-        start = lines.index(f"newmtl {material}")
-        value = next(line for line in lines[start + 1 :] if line.startswith("Kd "))
-        parts = value.split()[1:]
-        return float(parts[0]), float(parts[1]), float(parts[2])
-
-    def rgb(hex_colour: str) -> tuple[float, float, float]:
-        return tuple(int(hex_colour[index : index + 2], 16) / 255.0 for index in (1, 3, 5))  # type: ignore[return-value]
-
-    for obj in targets:
-        content = export_object_zip(project, obj["id"])
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            obj_text = archive.read("asset.obj").decode("utf-8")
-            mtl_text = archive.read("asset.mtl").decode("utf-8")
-            metadata = json.loads(archive.read("metadata.json").decode("utf-8"))
-        used = {line.split()[1] for line in obj_text.splitlines() if line.startswith("usemtl ")}
-        defined = {line.split()[1] for line in mtl_text.splitlines() if line.startswith("newmtl ")}
-        assert used <= defined, (obj["id"], used, defined)
-        assert set(metadata["materials"]) == defined
-        body = metadata["materials"]["body"]
-        for actual, expected in zip(kd(mtl_text, "body"), rgb(body), strict=True):
-            assert abs(actual - expected) < 0.002, (obj["id"], actual, expected)
-        assert len(defined) >= 2, (obj["id"], defined)
-        assert metadata["groups"] == sorted(defined)
-
-
-def test_export_rejects_unknown_object_and_blockout_objects():
-    preview = _preview()
-    project = {"name": "Export Test", "preview": preview}
-    with pytest.raises(ValueError, match="not found"):
-        export_object_zip(project, "missing")
-    stripped = json.loads(json.dumps(preview))
-    for obj in stripped["objects"]:
-        obj.pop("asset", None)
-    with pytest.raises(ValueError, match="no M3 asset data"):
-        export_object_zip({"name": "Old", "preview": stripped}, stripped["objects"][0]["id"])
-
-
 def test_detailed_mesh_operation_is_executable():
     plan = build_plan(_blueprint())
     assert plan["summary"]["implemented"] == 10
@@ -483,42 +407,6 @@ def test_gable_roof_ridge_reaches_both_x_ends():
     assert ridge_x == [round(centre - half, 4), round(centre + half, 4)]
 
 
-def test_every_archetype_obj_has_valid_indices_and_matching_materials():
-    params = {
-        "floors": 8, "tiers": 2, "segments": 10, "bays": 4, "crown": "spire", "layers": 4,
-        "canopy": 5, "branches": 5, "fronds": 8, "lean": 0.1, "type": "car", "rows": 3,
-        "bars": 3, "slats": 4, "flowers": 5, "crossbars": 3, "wheels": 4, "vents": 2,
-        "chimney": True, "roof": "gable", "wing": True, "banner": True, "catwalk": True,
-        "braces": True, "seed": 42,
-    }
-    materials = {"body": "#445566", "trim": "#88ccff", "glass": "#101722", "glow": "#88ccff"}
-    for archetype in ASSET_ARCHETYPES:
-        recipe = {"archetype": archetype, "params": dict(params), "materials": materials}
-        mesh = build_asset_mesh(recipe, (12.0, 26.0, 12.0))
-        obj_text, mtl_text = mesh_to_obj(mesh, "test", "asset.mtl")
-        vertices = [line for line in obj_text.splitlines() if line.startswith("v ")]
-        normals = [line for line in obj_text.splitlines() if line.startswith("vn ")]
-        faces = [line for line in obj_text.splitlines() if line.startswith("f ")]
-        assert len(vertices) == len(mesh.triangles) * 3, archetype
-        assert len(normals) == len(mesh.triangles), archetype
-        assert len(faces) == len(mesh.triangles), archetype
-        assert all(len(line.split()) == 7 for line in vertices), archetype
-        seen_positions: list[int] = []
-        for face in faces:
-            refs = face.split()[1:]
-            assert len(refs) == 3, archetype
-            for ref in refs:
-                position_ref, normal_ref = ref.split("//")
-                assert 1 <= int(position_ref) <= len(vertices), (archetype, face)
-                assert 1 <= int(normal_ref) <= len(normals), (archetype, face)
-                seen_positions.append(int(position_ref))
-        assert sorted(seen_positions) == list(range(1, len(vertices) + 1)), archetype
-        used = {line.split()[1] for line in obj_text.splitlines() if line.startswith("usemtl ")}
-        defined = {line.split()[1] for line in mtl_text.splitlines() if line.startswith("newmtl ")}
-        assert used == defined == mesh.used, archetype
-        assert used and used <= set(mesh.materials), archetype
-
-
 def test_steep_site_flag_survives_asset_recipes_and_is_reported():
     blueprint = _blueprint()
     obj = {
@@ -548,7 +436,7 @@ def test_steep_site_flag_survives_asset_recipes_and_is_reported():
     assert "1 building sits" in steep.detail
 
 
-def test_asset_check_reports_exact_export_triangles():
+def test_asset_check_reports_triangles():
     blueprint = _blueprint()
     preview = _preview()
     report = add_placement_checks(
@@ -556,7 +444,7 @@ def test_asset_check_reports_exact_export_triangles():
     )
     asset_check = next(check for check in report.checks if check.id == "assets_detailed")
     assert asset_check.status == "pass"
-    assert f"{preview['assets']['triangles']:,} exact export triangles" in asset_check.detail
+    assert f"{preview['assets']['triangles']:,} triangles" in asset_check.detail
     assert f"{preview['assets']['used_archetypes']} archetypes" in asset_check.detail
 
 
@@ -600,16 +488,3 @@ def test_saved_m3_samples_match_the_current_asset_builder():
             used = {line.split()[1] for line in obj_text.splitlines() if line.startswith("usemtl ")}
             defined = {line.split()[1] for line in mtl_text.splitlines() if line.startswith("newmtl ")}
             assert used == defined == set(metadata["groups"]), zip_path.name
-
-
-def test_sample_project_exports_a_detailed_asset(client):
-    projects = client.get("/api/projects").json()["projects"]
-    project = client.get(f"/api/projects/{projects[0]['id']}").json()
-    building = next(obj for obj in project["preview"]["objects"] if obj["kind"] == "building")
-    response = client.get(f"/api/projects/{project['id']}/objects/{building['id']}/asset")
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "application/zip"
-    assert "attachment" in response.headers["content-disposition"]
-    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-        assert "asset.obj" in archive.namelist()
-    assert client.get(f"/api/projects/{project['id']}/objects/missing/asset").status_code == 404

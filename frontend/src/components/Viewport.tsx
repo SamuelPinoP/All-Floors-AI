@@ -25,6 +25,9 @@ export interface ViewportHandle {
   tryObject: (object: SceneObject | null) => void;
   /** Takes a brush out over the ground, or puts it away with null. */
   setBrush: (brush: WorldBrush | null) => void;
+  /** The whole world, or one object, as a binary glTF file. */
+  exportModel: () => Promise<Blob>;
+  exportObject: (id: string) => Promise<Blob>;
 }
 
 export interface WorldBrush extends BrushTool {
@@ -150,6 +153,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     startPlay: () => viewRef.current?.startPlay() ?? false,
     stopPlay: () => viewRef.current?.stopPlay(),
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
+    exportModel: () => viewRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     tryOut: (change) => viewRef.current?.tryOut(change),
     tryObject: (object) => viewRef.current?.tryObject(object),
     setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },

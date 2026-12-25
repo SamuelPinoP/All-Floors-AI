@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import io
+import json
 import os
 import re
 import socket
@@ -38,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -504,6 +507,44 @@ def handles(studio: Studio) -> str:
     return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
 
 
+def exports(studio: Studio) -> str:
+    """Download the world and one object as 3D models, and the world as a Godot project."""
+    page = studio.page
+    world = studio.open_world()
+
+    def download(click: Callable[[], None]) -> tuple[str, bytes]:
+        with page.expect_download(timeout=180_000) as saved:
+            click()
+        return saved.value.suggested_filename, Path(saved.value.path()).read_bytes()
+
+    def nodes(model: bytes) -> list[str]:
+        assert model[:4] == b"glTF", "the 3D model is not a binary glTF file"
+        length = int.from_bytes(model[12:16], "little")
+        return [node.get("name", "") for node in json.loads(model[20:20 + length])["nodes"]]
+
+    studio.button("Export").click()
+    expect(page.get_by_role("dialog")).to_contain_text("Leaves out")
+    studio.shot("export")
+    name, model = download(studio.button("Download 3D model").click)
+    assert name.endswith(".glb"), name
+    names = nodes(model)
+    assert {"Terrain", "Land around", "Sun"} <= set(names), names[:20]
+    for item in world["preview"]["objects"]:
+        assert item["label"] in names, f"{item['label']} is missing from the 3D model"
+
+    name, project = download(studio.button("Download Godot project").click)
+    with zipfile.ZipFile(io.BytesIO(project)) as archive:
+        assert set(nodes(archive.read("world.glb"))) == set(names), "the Godot project holds another world"
+    studio.button("Close export this world").click()
+
+    building = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
+    studio.button("Objects").click()
+    page.locator(".objects__row", has_text=building["label"]).first.click()
+    _, single = download(studio.button("GLB").click)
+    assert building["label"] in nodes(single)
+    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, and one building"
+
+
 def local_ai(studio: Studio) -> str:
     """The offer after the first world. The download itself is answered by the test."""
     page = studio.page
@@ -561,6 +602,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "exports": ("Exports", exports),
     "local-ai": ("Local AI offer", local_ai),
 }
 

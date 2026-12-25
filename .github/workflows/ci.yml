@@ -213,10 +213,6 @@ jobs:
       - name: Run setup.ps1 again (it must be safe to repeat)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -SkipModel
-      # The browser builds detailed assets in TypeScript and the backend builds
-      # the same meshes in Python for OBJ export. Fail if the two ever drift.
-      - name: Check that export and viewport asset builders match
-        run: .venv/Scripts/python.exe scripts/check_asset_parity.py
       # start.ps1 must bring the app up, and a second start must find it.
       - name: Start the app with start.ps1
         shell: powershell

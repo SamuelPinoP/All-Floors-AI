@@ -50,6 +50,14 @@ export const api = {
     request<{ picture_at: string }>(`/api/projects/${id}/picture`, {
       method: "PUT", body: picture, headers: { "Content-Type": "image/jpeg" },
     }),
+  /** A Godot project around the world the viewport made. */
+  godotProject: async (id: string, world: Blob) => {
+    const response = await fetch(`/api/projects/${id}/export/godot`, {
+      method: "POST", body: world, headers: { "Content-Type": "model/gltf-binary" },
+    });
+    if (!response.ok) throw new Error(await errorMessage(response));
+    return response.blob();
+  },
   rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
   restoreEditHistory: (id: string, cursor: number) =>
     request<Project>(`/api/projects/${id}/edits/history/${cursor}`, { method: "POST" }),

@@ -4,7 +4,7 @@ import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage } from "./lib/stages";
-import type { Preview, Project, ProjectSummary, StageRow, SystemInfo } from "./types";
+import type { Preview, Project, ProjectSummary, SceneObject, StageRow, SystemInfo } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -12,8 +12,10 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
+import { fileName, saveFile } from "./lib/saveFile";
 import type { ViewportStats } from "./viewport/SceneView";
 import type { ViewportHandle, WorldBrush } from "./components/Viewport";
+import { ExportDialog } from "./components/ExportDialog";
 import { Dock } from "./components/Dock";
 import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
@@ -67,6 +69,7 @@ export default function App() {
   const [stages, setStages] = useState<StageRow[]>(initialStages);
   const [headline, setHeadline] = useState("Reading the request…");
   const [notice, setNotice] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   const viewportRef = useRef<ViewportHandle>(null);
   const editQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -316,6 +319,13 @@ export default function App() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not copy the world.");
     }
+  }
+
+  async function downloadObject(object: SceneObject) {
+    try {
+      const file = await viewportRef.current?.exportObject(object.id);
+      if (file) saveFile(file, `${fileName(object.label, "object")}.glb`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "The file could not be made."); }
   }
 
   const savePicture = useCallback((id: string, picture: Blob) => {
@@ -586,7 +596,7 @@ export default function App() {
   const topBar = (
     <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} />
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} />
   );
 
   // Offered over a world the person made. The window's menu opens it on the home screen too.
@@ -690,13 +700,16 @@ export default function App() {
           </Dock>
         ) : project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
-            <SelectionPanel key={selectedObject.id} project={project} object={selectedObject} busy={busy}
+            <SelectionPanel key={selectedObject.id} object={selectedObject} busy={busy}
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
-              onDuplicate={duplicateSelected} onDelete={deleteSelected} onTry={(object) => viewportRef.current?.tryObject(object)} />
+              onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={() => downloadObject(selectedObject)}
+              onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
       </main>
 
+      {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
+        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))} />}
       {alert}
     </div>
   );
