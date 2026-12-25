@@ -24,7 +24,7 @@ The product vision defines five subsystems. Their current state:
 | Subsystem | Current implementation | Future |
 |---|---|---|
 | **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, saved scene chat and deterministic fallback | Reference images (M9) |
-| **B. Terrain engine** | M2 engine: 129×129 default grid, gradient-noise fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
+| **B. Terrain engine** | A grid of about 4 m (129 to 257 points a side), ten landforms cut by rain (stream-power, droplet and thermal erosion), priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
 | **C. 3D asset engine** | M3 engine: 19 base archetypes plus the M4 parametric building recipe; art-directed materials; per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
 | **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; stable object IDs; typed add, update, move and delete commands | Selective regeneration (M4), collision (M8); road splines as first-class data are planned |
 | **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export and a Godot project (M8); PBR materials and Unreal/Unity adapters are planned |
@@ -77,8 +77,10 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/orchestrator/planner.py` | Registered operations, dependencies, execution status |
 | `app/engines/noise.py` | Perlin-style gradient noise, fBm, ridged multifractal, smoothing |
 | `app/engines/terrain.py` | M2 heightfield pipeline, presets, water bodies, analysis, masks, normals and stage timings |
+| `app/engines/landforms.py` | Base form of each preset, stream-power valleys, rock layers, beaches and fine detail |
+| `app/engines/rivers.py` | River courses from source to mouth, water levels, widths, beds and banks |
 | `app/engines/erosion.py` | Hydraulic droplet erosion and thermal talus erosion with measured statistics |
-| `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river extraction |
+| `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river tracing |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
 | `app/engines/asset_mesh.py` | Python twin of the browser asset builders: 19 archetype mesh builders, shared shading rule, solid and glow meshes |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use, OBJ/MTL/metadata ZIP |
@@ -147,17 +149,18 @@ Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The P
 
 ### Terrain engine (M2)
 
-- **Grid:** 129×129 by default; 33–257 configurable. 32,768 triangles at the default resolution.
+- **Grid:** points about 4 m apart: 129 a side up to 550 m, 193 up to about 825 m and 257 above. Rain works on at most 129 points a side, and the finer ground is drawn over it.
 - **Shape:** deterministic gradient noise with domain warp, fBm and ridged multifractal. Ten presets: mountains, hills, valley, canyon, plateau, island, mountainous island, coastal, lake and flat.
-- **Erosion:** hydraulic droplets carry sediment downhill and deposit it; thermal talus moves material off steep slopes. Two thermal iterations. Statistics report moved material in approximate cubic metres, not a net volume.
-- **Hydrology:** priority-flood fills closed basins; D8 flow directions route water downhill; flow accumulation extracts up to three river polylines with downstream points, width, length and flow direction. Lake depressions and a sea level are derived from the requested coverage. A lake is a finite disc at its own level; the sea is a global plane.
-- **Analysis:** slope, elevation, curvature, vertex normals and five 8-bit masks: water, sand, grass, rock and snow. The Terrain tab and export metadata report slope mean, curvature mean and mean absolute curvature. Snow requires high absolute elevation and is disabled for warm presets; canyon and plateau presets reduce grass.
+- **Landforms:** each preset draws a base form from gradient noise (`landforms.base_form`). Then rain cuts it (`carve_by_rain`): the more ground drains through a cell, the deeper it cuts, which leaves ridgelines, faces and side valleys. A mountain range is pushed up a little before each of seven passes. Canyons and plateaus get rock layers, coasts get beaches and low cliffs.
+- **Erosion:** hydraulic droplets carry sediment downhill and deposit it; thermal talus moves material off steep slopes. Statistics report moved material in approximate cubic metres, not a net volume.
+- **Hydrology:** priority-flood fills closed basins, D8 flow directions route water downhill and flow accumulation finds the largest rivers. `rivers.lay_river` gives each one a level that only falls and a width that grows, and shapes its bed and banks. In a valley or canyon the main river follows the floor. A lake is a disc fitted to its hollow, below the lowest pass out of it; the sea is a global plane.
+- **Analysis:** slope, elevation, curvature, vertex normals and five 8-bit masks: water, sand, grass, rock and snow. When the prompt asks for snowy peaks, snow lies on the top of any land, but not on cliffs. The Terrain tab and export metadata report slope mean, curvature mean and mean absolute curvature. Snow requires high absolute elevation and is disabled for warm presets; canyon and plateau presets reduce grass.
 - **Mesh:** the viewport builds a terrain mesh from the heightfield and renders rivers and lake discs separately. River-only scenes do not show a sea plane.
 - **Ground surface:** `viewport/groundTextures.ts` draws seven tiling surfaces once on the graphics card (grass, soil, rock, sand, snow, fallen leaves and paving) with colour, height, normals, roughness and shade. `viewport/terrainSurface.ts` blends them per pixel from the biome masks, slope and height, projects rock from the side on cliffs, and wears soil beside roads and buildings (`viewport/groundUse.ts`). This is preview rendering: the terrain ZIP still exports the masks, not these surfaces.
 - **Quality level:** `viewport/quality.ts` picks low, medium or high from the graphics card's name. Software renderers get low.
-- **Placement contract:** `height_at(x, z)`, `slope(x, z)`, `is_land(x, z)` and water queries are unchanged, so blockout placement uses the M2 terrain directly.
+- **Placement contract:** `height_at(x, z)`, `slope(x, z)`, `is_land(x, z)` answer for the sea, every lake and every river. A bridge passes `over_rivers=True`.
 - **Export:** `GET /api/projects/{id}/terrain/export` creates a ZIP with `heightmap.png` (16-bit grayscale), `normal_map.png` (8-bit OpenGL-style tangent-space RGB), `masks/*.png` (8-bit grayscale), `terrain.obj` (vertices, UVs, vertex normals and triangles) and `metadata.json` (settings, water, erosion, hydrology, rivers and counts, including normal-map space). The handler runs the export in a worker thread.
-- **Performance:** pure Python on the test machine. A 129×129 build takes 1.16–1.32 s; a 193×193 build takes 2.59–2.77 s. Full stage timings are in `portfolio/benchmarks/m2-terrain.md`.
+- **Performance:** pure Python. On one Linux machine, `scripts/benchmark_terrain.py` took 1.6–2.8 s for 129×129 points before the landform rework (#163), and 0.7–1.2 s after it. 193×193 takes 1.1–1.4 s and 257×257 takes 1.5–1.7 s. `portfolio/benchmarks/m2-terrain.md` has the older numbers from the owner's PC.
 
 The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, erosion and hydrology; water bodies and rivers are top-level preview data. It also stores per-object asset recipes and asset statistics. Normals and curvature stay in the `Heightfield` for placement and display. The export regenerates normals and the normal map from the saved heights. Rebuilds use the saved blueprint and seed.
 

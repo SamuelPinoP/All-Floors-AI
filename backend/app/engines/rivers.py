@@ -64,10 +64,12 @@ def natural_courses(
 ) -> list[Course]:
     """The ``count`` largest rivers that rain would make on this ground."""
     sea, pond = flooded_cells(heights, n, size_m, sea_level, lake)
-    flow = hydrology.route(heights, n, sea)
+    # A river runs through a lake on its way to the sea. With no sea, it ends in the lake.
+    sinks = sea or pond
+    flow = hydrology.route(heights, n, sinks)
     courses = []
     used: dict[int, float | None] = {}
-    for path in hydrology.trace_rivers(flow, n, sea, count):
+    for path in hydrology.trace_rivers(flow, n, sinks, count):
         for reach in _split_at_lake(path, pond):
             end = reach[-1]
             end_level = None
@@ -77,8 +79,9 @@ def natural_courses(
                 end_level = lake["level_m"]
             elif end in used:
                 end_level = heights[end]
+            line = _smooth([_world(i, n, size_m) for i in reach])
             courses.append(Course(
-                line=_smooth([_world(i, n, size_m) for i in reach]),
+                line=_wander(line, min(9.0, size_m * 0.011), reach[0]),
                 flow=[flow.accumulation[i] / flow.max_flow for i in reach],
                 start_level=lake["level_m"] if lake is not None and reach[0] in pond else None,
                 end_level=end_level,
@@ -112,6 +115,23 @@ def _smooth(line: list[tuple[float, float]], passes: int = 6) -> list[tuple[floa
     return line
 
 
+def _wander(line: list[tuple[float, float]], swing: float, seed: int) -> list[tuple[float, float]]:
+    """Swing a course from side to side a little, since no river runs straight for long. The ends stay."""
+    out = [line[0]]
+    travelled = 0.0
+    phase = seed % 628 / 100
+    for k in range(1, len(line) - 1):
+        before, here, after = line[k - 1], line[k], line[k + 1]
+        travelled += math.dist(before, here)
+        dx, dz = after[0] - before[0], after[1] - before[1]
+        length = math.hypot(dx, dz) or 1.0
+        aside = swing * min(1.0, k / 5, (len(line) - 1 - k) / 5) * (
+            0.7 * math.sin(travelled / 19 + phase) + 0.45 * math.sin(travelled / 43 + 2 * phase)
+        )
+        out.append((here[0] - dz / length * aside, here[1] + dx / length * aside))
+    return [*out, line[-1]]
+
+
 def lay_river(
     heights: list[float], n: int, size_m: float, course: Course, wet: dict[int, float], flooded: Collection[int] = ()
 ) -> tuple[list[list[float]], list[float]]:
@@ -141,7 +161,7 @@ def lay_river(
     for k, (a, b) in enumerate(pairwise(line)):
         _claim_cells(nearest, n, size_m, a, b, (levels[k], levels[k + 1]), (widths[k], widths[k + 1]))
     bed: dict[int, float] = {}
-    for index, (distance, level, width, fall) in nearest.items():
+    for index, (distance, level, width, held) in nearest.items():
         half = width / 2
         ground = heights[index]
         if distance < half:
@@ -154,10 +174,8 @@ def lay_river(
         if index in wet or index in flooded:
             continue
         reach = distance - half
-        # On a steep stretch the bank also has to hold the water three cells upstream.
-        level += fall * cell * 3.0
         highest = level + BANK_M + reach * BANK_SLOPE + (reach / 14) ** 2
-        lowest = level + BANK_M if reach < cell * 3.5 else -math.inf
+        lowest = held + BANK_M if reach < cell * 3.5 else -math.inf
         bed[index] = max(lowest, min(ground, highest))
     for index, height in bed.items():
         heights[index] = round(height, 2)
@@ -218,12 +236,15 @@ def _claim_cells(
     levels: tuple[float, float],
     widths: tuple[float, float],
 ) -> None:
-    """Give every cell near a stretch of river its distance to it, and its level, width and fall there."""
+    """Give every cell near a stretch of river its distance to it, and its level and width there.
+
+    The last value is the highest water the cell has to hold back, which on a steep
+    stretch or in a bend belongs to a spot upstream of the nearest one.
+    """
     cell, half = size_m / (n - 1), size_m / 2
     reach = max(widths) / 2 + max(24.0, 4 * cell)
     dx, dz = b[0] - a[0], b[1] - a[1]
     length_sq = max(1e-9, dx * dx + dz * dz)
-    fall = (levels[0] - levels[1]) / math.sqrt(length_sq)
     left = max(0, math.ceil((min(a[0], b[0]) - reach + half) / cell))
     right = min(n - 1, math.floor((max(a[0], b[0]) + reach + half) / cell))
     top = max(0, math.ceil((min(a[1], b[1]) - reach + half) / cell))
@@ -237,14 +258,14 @@ def _claim_cells(
             if distance > reach:
                 continue
             index = iz * n + ix
-            known = nearest.get(index)
-            if known is None or distance < known[0]:
-                nearest[index] = (
-                    distance,
-                    levels[0] + (levels[1] - levels[0]) * t,
-                    widths[0] + (widths[1] - widths[0]) * t,
-                    fall,
-                )
+            width = widths[0] + (widths[1] - widths[0]) * t
+            level = levels[0] + (levels[1] - levels[0]) * t
+            distance_, level_, width_, held = nearest.get(index, (math.inf, level, width, -math.inf))
+            if distance < width / 2 + cell * 3.5:
+                held = max(held, level)
+            if distance < distance_:
+                distance_, level_, width_ = distance, level, width
+            nearest[index] = distance_, level_, width_, held
 
 
 def clear_the_line(heights: list[float], n: int, size_m: float, points: list[list[float]]) -> None:

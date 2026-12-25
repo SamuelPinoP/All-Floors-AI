@@ -118,7 +118,7 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 - **Detailed procedural assets:** **20 archetypes** replace the old blockout massing. They include four parametric building styles with configurable floors, footprint, wall colour and material, window grid, roof and door. The browser and backend build matching meshes, and the backend exports OBJ + MTL.
 - **Builder parity:** an automated check builds 43 direct cases plus every object in the saved samples (588 objects, 1,176 meshes) with both the TypeScript viewport builders and the Python export builders. It compares triangle counts, bounds, 1 mm-quantised positions and sRGB vertex colours. CI runs it on every pull request.
 - **Art direction:** palette, accent colour and secondary colour now drive real materials, windows, lamps, neon and trim. Six palettes are supported.
-- **Terrain engine v2:** a real procedural heightfield at 129×129 by default (33–257 configurable), pure Python. Gradient noise, fBm, ridged multifractal, ten presets, hydraulic and thermal erosion, priority-flood hydrology, D8 flow, rivers, lakes, normals, curvature and five biome masks. Rebuilt from the saved blueprint and seed.
+- **Terrain engine v2:** a real procedural heightfield with a point about every 4 m, pure Python. Ten landforms cut by rain: mountain ridges, layered canyons, coves and beaches, rolling hills. Rivers in their own beds, lakes, normals, curvature and five biome masks. Rebuilt from the saved blueprint and seed.
 - **Terrain export:** a ZIP with a 16-bit heightmap, an OpenGL-style tangent-space normal map, five masks, an OBJ mesh with UVs and vertex normals, and metadata.
 - **Per-object export:** select any object and download its detailed mesh as a ZIP with `asset.obj`, `asset.mtl` and `metadata.json`.
 - **Deterministic placement:** roads, buildings, street props, vehicles and vegetation placed on the terrain with slope, water, road and spacing checks. Water, rivers, lighting and fog are included. Every object keeps an ID, transform and material recipe.
@@ -305,7 +305,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 - Per-object export is **OBJ + MTL**. The project inspector also exports the world as GLB or a Godot 4 project.
 - Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms; chat edits update the saved scene and rebuild its preview.
 - Play mode supports terrain and object collisions, camera modes, a day/night cycle, interactions and local play saves. LODs and full character animation remain planned.
-- The terrain is a 129×129 heightfield by default. It has no streaming or collision mesh.
+- The terrain is a heightfield of 129 to 257 points a side, so it has no overhangs or caves. It has no streaming or collision mesh.
 - The local model can return JSON that fails validation. The app retries once with the validation messages; unparseable JSON or runtime errors fall back immediately with a visible reason.
 - The model can still choose an unsuitable asset archetype. The deterministic chooser reduces this, but it does not understand every noun.
 - No image input yet. The vision projector is installed for Milestone 9, images to 3D, but image workflows are not enabled.

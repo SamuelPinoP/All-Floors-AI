@@ -48,6 +48,8 @@ def test_a_river_lies_below_its_banks(preset: str) -> None:
             for k in range(3, len(points) - 3):
                 (ax, _, az), (x, level, z), (bx, _, bz) = points[k - 1], points[k], points[k + 1]
                 length = math.hypot(bx - ax, bz - az)
+                if points[k - 1][1] - points[k + 1][1] > 0.7 * length:
+                    continue  # a waterfall
                 nx, nz = -(bz - az) / length, (bx - ax) / length
                 for side in (-1, 1):
                     aside = side * (river["widths_m"][k] / 2 + cell * 1.5)

@@ -10,7 +10,7 @@ import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { SEA_REACH, surroundings } from "./surroundings";
 import { Forest } from "./forest";
 import { GroundCover, planting } from "./groundCover";
-import { hasSeaSurface } from "./water";
+import { hasSeaSurface, waterLevelAt } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
 import { LightRig } from "./lightRig";
@@ -477,10 +477,10 @@ export class SceneView {
     let count = 0;
     for (let iz = 0; iz < n; iz += step) {
       for (let ix = 0; ix < n; ix += step) {
-        const height = heights[iz * n + ix];
-        if (Number.isFinite(height) && height <= terrain.water_level_m + 0.01) {
-          sx += (ix / (n - 1) - 0.5) * terrain.size_m;
-          sz += (iz / (n - 1) - 0.5) * terrain.size_m;
+        const x = (ix / (n - 1) - 0.5) * terrain.size_m, z = (iz / (n - 1) - 0.5) * terrain.size_m;
+        if (heights[iz * n + ix] <= (waterLevelAt(preview, x, z) ?? -Infinity) + 0.01) {
+          sx += x;
+          sz += z;
           count += 1;
         }
       }

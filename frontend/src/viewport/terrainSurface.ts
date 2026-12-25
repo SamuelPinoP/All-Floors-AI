@@ -3,6 +3,7 @@ import type { Preview } from "../types";
 import { groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import type { Quality } from "./quality";
+import { hasSeaSurface } from "./water";
 
 interface Look {
   /** What covers level ground: 0 grass, 3 sand, 6 paving. */
@@ -40,6 +41,7 @@ varying vec3 vGroundUp;
 /** What grows or lies where. The terrain draws it, and plants and stones follow it. */
 export const GROUND_RULES = /* glsl */ `
   uniform sampler2D groundMasks, groundWear;
+  uniform vec4 groundLake; // centre x and z, radius, level
   uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods;
   uniform vec4 groundEdge;
   uniform int groundBase;
@@ -56,6 +58,10 @@ export const GROUND_RULES = /* glsl */ `
                mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
   }
   // How much of the ground is grass, soil, rock, sand, snow, litter and paving.
+  // How high the water stands at this spot. A lake's level counts only at the lake.
+  float groundWaterAt(vec2 at) {
+    return distance(at, groundLake.xy) < groundLake.z ? max(groundWater, groundLake.w) : groundWater;
+  }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
     broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
     local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
@@ -70,7 +76,7 @@ export const GROUND_RULES = /* glsl */ `
     float range = groundNoise(at.xz * 0.0031 + 11.0) * 0.5 + broad * 0.5, crag = groundNoise(at.xz * 0.019) * 0.55 + groundNoise(at.xz * 0.067 + 4.0) * 0.45;
     float climb = at.y / groundSnowLine + (range - 0.5) * 0.5 + (crag - 0.5) * 0.35;
     vec4 wild = vec4(groundEdge.r, 0.0, smoothstep(0.62, 1.0, climb) * 1.2, smoothstep(1.2, 1.85, climb));
-    wild.g = smoothstep(4.5, 1.0, at.y - groundWater) * step(-1e4, groundWater);
+    wild.g = smoothstep(4.5, 1.0, at.y - groundWaterAt(at.xz));
     mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
     wear *= 1.0 - smoothstep(0.0, 0.012, beyond);
     woods = groundWoods * smoothstep(0.02, 0.35, beyond) * smoothstep(0.40, 0.56, groundNoise(at.xz * 0.0052 + 31.0) * 0.6 + broad * 0.4);
@@ -189,7 +195,7 @@ const HEAD = /* glsl */ `
     }
     sum /= total; bumps /= total; finishes /= total;
     sum *= 0.88 + broad * 0.24;
-    float wet = 1.0 - smoothstep(groundWater + 0.05, groundWater + 0.7 + local * 0.5, at.y);
+    float water = groundWaterAt(at.xz), wet = 1.0 - smoothstep(water + 0.05, water + 0.7 + local * 0.5, at.y);
     sum *= mix(1.0, 0.46, wet);
     groundRough = mix(finishes.x, 0.32, wet * 0.85);
     groundShade = mix(finishes.y, 1.0, far * 0.6);
@@ -233,6 +239,7 @@ export function createTerrainSurface(
     texture.needsUpdate = true;
     return texture;
   };
+  const lake = preview.water.bodies?.find((body) => body.kind === "lake");
   const maskMap = image(cover, n), wearMap = image(groundUse(preview), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
@@ -247,7 +254,8 @@ export function createTerrainSurface(
     groundSnowLine: { value: cold ? Math.max(180, preview.terrain.relief_m * 0.62) : 1e5 },
     groundWoods: { value: look.base === 0 && preview.theme !== "post_apocalyptic" ? 0.85 : 0 },
     groundEdge: { value: new THREE.Vector4(...rim) },
-    groundWater: { value: preview.water.visible ? preview.water.level_m : -1e5 },
+    groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
+    groundLake: { value: lake ? new THREE.Vector4(...lake.center, lake.radius_m, lake.level_m) : new THREE.Vector4() },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   material.onBeforeCompile = (shader) => {

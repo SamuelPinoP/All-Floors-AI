@@ -72,7 +72,7 @@ const PLACE = /* glsl */ `
     float beyond;
     groundWeights(coverRoot, coverUp, coverWeight, coverBroad, coverLocal, beyond, coverWoods);
     float taken = texture2D(groundWear, at / groundSize + 0.5).b * step(beyond, 0.0);
-    coverRoom = (1.0 - smoothstep(0.08, 0.5, taken)) * smoothstep(0.1, 0.5, coverRoot.y - groundWater);
+    coverRoom = (1.0 - smoothstep(0.08, 0.5, taken)) * smoothstep(0.1, 0.5, coverRoot.y - groundWaterAt(coverRoot.xz));
   }
   // From 0 to 1: whether it grows here, and how far it has shrunk towards the end of its reach.
   float coverGrow(float share) { return smoothstep(0.0, 0.18, share * coverAmount * coverThin - coverDice.z); }

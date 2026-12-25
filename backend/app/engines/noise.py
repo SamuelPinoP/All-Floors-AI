@@ -113,6 +113,45 @@ def perlin(x: float, y: float, seed: int = 0) -> float:
     return (top + (bottom - top) * v) * math.sqrt(2.0)
 
 
+def noise_grid(n: int, frequency: float, seed: int) -> list[float]:
+    """Gradient noise over an n by n map that is ``frequency`` lattice cells wide.
+
+    The same values as ``perlin`` at each point, several times faster: a row shares its
+    gradients, and a column its place between them.
+    """
+    step = frequency / (n - 1)
+    columns = []
+    for x in range(n):
+        at = x * step
+        cell = int(at)
+        columns.append((cell, at - cell, at - cell - 1.0, _smoothstep(at - cell)))
+    cells = int(frequency) + 3
+    root = math.sqrt(2.0)
+    out: list[float] = []
+    known = -1
+    for y in range(n):
+        at = y * step
+        cell = int(at)
+        fy = at - cell
+        gy = fy - 1.0
+        v = _smoothstep(fy)
+        if cell != known:
+            top = [_gradient(i, cell, seed) for i in range(cells)]
+            bottom = [_gradient(i, cell + 1, seed) for i in range(cells)]
+            known = cell
+        # What the row adds to each corner, once per lattice cell instead of once per point.
+        t = [(gx * root, gz * fy * root) for gx, gz in top]
+        b = [(gx * root, gz * gy * root) for gx, gz in bottom]
+        for i, fx, fx1, u in columns:
+            (ax, ay), (bx, by), (cx, cy), (dx, dy) = t[i], t[i + 1], b[i], b[i + 1]
+            left = ax * fx + ay
+            upper = left + (bx * fx1 + by - left) * u
+            left = cx * fx + cy
+            lower = left + (dx * fx1 + dy - left) * u
+            out.append(upper + (lower - upper) * v)
+    return out
+
+
 def fbm_perlin(
     x: float,
     y: float,

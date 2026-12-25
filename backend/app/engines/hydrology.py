@@ -25,6 +25,8 @@ class FlowResult:
     directions: list[int]
     accumulation: list[float]
     max_flow: float
+    uphill: list[int]
+    """Every cell, the outlets first: each comes after the cell it drains to."""
 
 
 def neighbors(index: int, n: int) -> list[int]:
@@ -99,11 +101,10 @@ def flow_directions(filled: list[float], n: int, sinks: Collection[int] = ()) ->
     return directions
 
 
-def flow_accumulation(filled: list[float], directions: list[int], n: int) -> list[float]:
+def flow_accumulation(directions: list[int], uphill: list[int]) -> list[float]:
     """Route one unit of rain from every cell to its downstream cell."""
-    accumulation = [1.0] * (n * n)
-    order = sorted(range(n * n), key=filled.__getitem__, reverse=True)
-    for index in order:
+    accumulation = [1.0] * len(directions)
+    for index in reversed(uphill):
         downstream = directions[index]
         if downstream >= 0:
             accumulation[downstream] += accumulation[index]
@@ -114,9 +115,11 @@ def route(heights: list[float], n: int, sinks: Collection[int] = ()) -> FlowResu
     """Where the rain on every cell runs to, and how much of it passes each cell."""
     filled = fill_depressions(heights, n, sinks=sinks)
     directions = flow_directions(filled, n, sinks)
-    accumulation = flow_accumulation(filled, directions, n)
+    uphill = sorted(range(n * n), key=filled.__getitem__)
+    accumulation = flow_accumulation(directions, uphill)
     dry = [value for index, value in enumerate(accumulation) if index not in sinks]
-    return FlowResult(directions=directions, accumulation=accumulation, max_flow=max(dry, default=1.0))
+    return FlowResult(directions=directions, accumulation=accumulation, max_flow=max(dry, default=1.0),
+                      uphill=uphill)
 
 
 def trace_rivers(flow: FlowResult, n: int, sinks: Collection[int], count: int) -> list[list[int]]:
