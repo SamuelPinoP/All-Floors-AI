@@ -70,7 +70,14 @@ function along(line: Line, t: number): number {
 }
 
 const RUBBER = paint("plain", "#17181a"), TRIM = paint("plain", "#101214"), GLASS = paint("enamel", "#0b1014"), CHROME = paint("enamel", "#b9c0c6");
-const HEADLAMP = new THREE.Color(0.62, 0.66, 0.70), TAILLAMP = new THREE.Color(0.50, 0.012, 0.010);
+const LENS = paint("enamel", "#4a0607"), LINER = paint("enamel", "#565d64");
+const HEADLAMP = new THREE.Color(0.86, 0.90, 0.96), TAILLAMP = new THREE.Color(0.62, 0.016, 0.012);
+
+/** How high a lamp reaches along its way from the nose around the corner, as shares of the flank it sits on. */
+interface Lamp { low: Line; up: Line }
+const HEAD: Lamp = { low: [[0, 0.62], [0.12, 0.40], [0.45, 0.36], [1, 0.80]], up: [[0, 0.84], [0.5, 0.93], [1, 0.97]] };
+const REAR: Lamp = { low: [[0, 0.60], [0.15, 0.50], [0.6, 0.48], [1, 0.70]], up: [[0, 0.90], [0.5, 0.94], [1, 0.90]] };
+const TALL: Lamp = { low: [[0, 0.12], [1, 0.16]], up: [[0, 0.88], [1, 0.84]] };
 
 /** Paint as car makers mix it: deep, with the hue someone chose. */
 export function carPaint(colour: THREE.Color): THREE.Color {
@@ -127,9 +134,9 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
     for (const axle of body.axles) { const away = Math.abs(t - axle) * long; if (away < arch - 1e-6) up = Math.max(up, clear + Math.sqrt(arch * arch - away * away) * 0.98); }
     return up;
   };
-  const headlights: [number, number][] = [[0, 0.012], [0.012, 0.04], [0.04, 0.07], [0.07, style === "van" ? 0.085 : 0.11]];
-  const tails: [number, number][] = style === "van" ? [[0.984, 0.992], [0.992, 1]] : [[0.93, 0.955], [0.955, 0.975], [0.975, 0.992], [0.992, 1]];
-  for (const band of [...headlights, ...tails]) for (const t of band) stations.add(t);
+  // Where lamps bend with the skin, from the corner along the side.
+  const headlights = [0, 0.012, 0.025, 0.04, 0.055, 0.07, ...(style === "van" ? [0.085] : [0.09, 0.11])], tails = style === "van" ? [1, 0.992, 0.984] : [1, 0.992, 0.975, 0.955, 0.93, 0.905];
+  for (const t of [...headlights, ...tails]) stations.add(t);
   const steps = [2, 4, 6][fine];
   for (const axle of body.axles) for (let i = -steps; i <= steps; i++) stations.add(axle + Math.sin(i / steps * Math.PI / 2) * (arch / long) * 0.9999);
   const sorted = [...stations].sort((a, b) => a - b).filter((t, i, all) => t >= 0 && t <= 1 && (i === 0 || t - all[i - 1] > 0.0012));
@@ -156,7 +163,7 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
   };
   const within = (t: number, [from, to]: [number, number]) => t > from && t < to;
   const look = (part: number, t: number): Paint => {
-    if (part === 0) return TRIM;
+    if (part === 0 || (part === 3 && within(t, body.glass))) return TRIM;
     if (part === 4 && within(t, body.glass)) return body.posts.some((post) => Math.abs(t - post) < 0.011) ? TRIM : GLASS;
     if (part >= 6 && (within(t, body.screen) || within(t, body.rear))) return GLASS;
     if (part >= 6 && style === "van" && t > body.rear[0]) return skin;
@@ -193,33 +200,46 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
 
   for (const axle of body.axles) for (const side of [-1, 1]) wheel(shape, side * (wide * 0.985 - radius * 0.31), zOf(axle), radius, side, fine, 5 + (seed % 3) * 2);
 
-  // Lamps, set just proud of the skin where the nose and the tail turn the corner.
-  const patch = (t0: number, t1: number, low: number, up: number, lift: number): Point[] => {
-    const spot = (t: number, share: number): Point => {
-      const cut = section(t), from = cut[2], to = cut[3], x = THREE.MathUtils.lerp(from[0], to[0], share), y = THREE.MathUtils.lerp(from[1], to[1], share);
-      return [x + lift * 0.8, y, THREE.MathUtils.lerp(from[2], to[2], share) + (t < 0.5 ? lift : -lift) * 0.8];
-    };
-    return [spot(t0, low), spot(t1, low), spot(t1, up), spot(t0, up)];
-  };
   const both = (points: Point[], draw: (corners: [Point, Point, Point, Point]) => void) => {
     const [a, b, c, d] = points;
     draw([a, b, c, d]);
     draw([mirror(b), mirror(a), mirror(d), mirror(c)]);
   };
-  for (const [t0, t1] of headlights) {
-    if (fine) both(patch(t0, t1, 0.28, 1.0, 0.003), (corners) => shape.face(corners, GLASS));
-    both(patch(t0, t1, 0.40, 0.88, 0.006), (corners) => shape.light(corners, HEADLAMP));
-  }
-  for (const [t0, t1] of tails) both(patch(t0, t1, style === "van" ? 0.1 : 0.50, 0.90, 0.005), (corners) => shape.light(corners, TAILLAMP));
-
-  // The same lamps carry on around the corner, over the nose and the tail.
-  for (const [edge, s, colour, reach, low, up] of [[front, 1, HEADLAMP, 0.56, 2.40, 2.88], [tail, -1, TAILLAMP, style === "van" ? 0.82 : 0.56, style === "van" ? 2.1 : 2.50, 2.90]] as const) {
-    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-      const a = side * (reach + (1 - reach) * i / 3), b = side * (reach + (1 - reach) * (i + 1) / 3), [x0, x1] = side > 0 ? [a, b] : [b, a];
-      if (fine) shape.face(patchOn(edge, s, x0, x1, low - 0.14, 3, 0.004), GLASS);
-      shape.light(patchOn(edge, s, x0, x1, low, up, 0.007), colour);
+  // Lamps run over the nose or the tail and around the corner in one piece, just proud of the skin. `way` goes from 0 to 1 along one.
+  const lamp = (edge: Point[], s: 1 | -1, reach: number, around: number[], { low, up }: Lamp, back: Paint, colour: THREE.Color, blocks: [number, number][]) => {
+    const over = [0, 0.25, 0.5, 0.75].map((share) => reach + (1 - reach) * share), turn = Math.abs(around[around.length - 1] - around[0]) * long, across = (1 - reach) * wide * 0.8, all = turn + across;
+    const columns = [...over.map((x, i) => ({ way: across * i / 4 / all, spot: (share: number, lift: number) => face(edge, s, x, 2 + share, lift) })),
+      ...around.map((t) => ({ way: (across + Math.abs(t - around[0]) * long) / all, spot: (share: number, lift: number): Point => {
+        const [, , from, to] = section(t), mix = (i: 0 | 1 | 2) => THREE.MathUtils.lerp(from[i], to[i], share);
+        return [mix(0) + lift * 0.8, mix(1), mix(2) + s * lift * 0.8];
+      } }))];
+    /** A band of the lamp: `from` and `to` are shares of its height there. */
+    const band = (from: number, to: number, start: number, end: number, lift: number, draw: (corners: [Point, Point, Point, Point]) => void) => {
+      const at = (way: number, share: number) => THREE.MathUtils.lerp(along(low, way), along(up, way), share);
+      for (let i = 1; i < columns.length; i++) {
+        const [a, b] = [columns[i - 1], columns[i]];
+        if (a.way < start - 1e-6 || b.way > end + 1e-6) continue;
+        const corners = [a.spot(at(a.way, from), lift), b.spot(at(b.way, from), lift), b.spot(at(b.way, to), lift), a.spot(at(a.way, to), lift)];
+        both(s > 0 ? corners : [corners[1], corners[0], corners[3], corners[2]], draw);
+      }
+    };
+    // A dark or red glass with a bright line in it, and the lamps themselves behind.
+    band(0, 1, 0, 1, 0.004, (corners) => shape.face(corners, back));
+    band(0.08, fine ? 0.24 : 0.5, 0, 1, 0.007, (corners) => shape.light(corners, colour));
+    if (fine) for (const [start, end] of blocks) {
+      const [first, last] = [columns[start], columns[end]], at = (way: number, share: number) => THREE.MathUtils.lerp(along(low, way), along(up, way), share);
+      const place = (x: number, y: number): Point => {
+        const a = first.spot(at(first.way, y), 0.008), b = last.spot(at(last.way, y), 0.008);
+        return [a[0] + (b[0] - a[0]) * x, a[1] + (b[1] - a[1]) * x, a[2] + (b[2] - a[2]) * x];
+      };
+      const rim = [place(0.14, 0.38), place(0.86, 0.38), place(0.86, 0.88), place(0.14, 0.88)], eye = [place(0.3, 0.49), place(0.7, 0.49), place(0.7, 0.77), place(0.3, 0.77)].map(([x, y, z]) => [x, y, z + s * 0.002] as Point);
+      const turned = (points: Point[]) => s > 0 ? points : [points[1], points[0], points[3], points[2]];
+      both(turned(rim), (corners) => shape.face(corners, s > 0 ? LINER : back));
+      both(turned(eye), (corners) => shape.light(corners, colour));
     }
-  }
+  };
+  lamp(front, 1, 0.52, headlights, HEAD, GLASS, HEADLAMP, [[0, 2], [2, 4]]);
+  lamp(tail, -1, style === "van" ? 0.82 : 0.52, tails, style === "van" ? TALL : REAR, LENS, TAILLAMP, []);
 
   // Grille, number plates and the strip along the bottom, bent like the nose and the tail.
   const strip = (edge: Point[], s: 1 | -1, reach: number, low: number, up: number, lift: number, what: Paint) => {
@@ -240,9 +260,21 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
   // Door mirrors.
   const at = body.glass[0] + 0.012, door = section(at), beltAt = door[4][1], arm = door[4][0];
   for (const s of [-1, 1]) {
-    const x = (value: number) => s * value, lo = Math.min(x(arm - 0.02), x(arm + 0.15)), hi = Math.max(x(arm - 0.02), x(arm + 0.15));
-    box(lo, beltAt + 0.045, zOf(at) - 0.06, hi, beltAt + 0.15, zOf(at) + 0.06, skin);
-    shape.face([[hi - 0.015, beltAt + 0.055, zOf(at) - 0.062], [lo + 0.015, beltAt + 0.055, zOf(at) - 0.062], [lo + 0.015, beltAt + 0.14, zOf(at) - 0.062], [hi - 0.015, beltAt + 0.14, zOf(at) - 0.062]], CHROME);
+    const lo = Math.min(s * (arm - 0.03), s * (arm + 0.05)), hi = Math.max(s * (arm - 0.03), s * (arm + 0.05)), middle = s * (arm + 0.085), y = beltAt + 0.10, z = zOf(at);
+    box(lo, beltAt + 0.02, z - 0.025, hi, beltAt + 0.055, z + 0.03, TRIM);
+    // A shell that is round in front and cut flat behind, where the mirror is.
+    const rounds = [6, 10, 14][fine], rings = [[0, 1], [0.45, 0.94], [0.8, 0.70], [1, 0.02]], shell = (ring: number[], i: number): Point => {
+      const a = i / rounds * Math.PI * 2, soft = (value: number) => Math.sign(value) * Math.abs(value) ** 0.62;
+      return [middle + soft(Math.cos(a)) * 0.082 * ring[1], y + soft(Math.sin(a)) * 0.055 * ring[1], z - 0.045 + ring[0] * 0.105];
+    };
+    shape.curved(rings.slice(1).flatMap((ring, k) => Array.from({ length: rounds }, (_, i) => ({
+      corners: [shell(rings[k], i), shell(rings[k], i + 1), shell(ring, i + 1), shell(ring, i)].reverse() as [Point, Point, Point, Point], look: skin,
+    }))), 0.9);
+    const glass = (i: number, share: number): Point => { const [x, h] = shell(rings[0], i); return [middle + (x - middle) * share, y + (h - y) * share, z - 0.045 - (1 - share) * 0.002]; };
+    for (let i = 0; i < rounds; i++) {
+      shape.face([glass(i + 1, 1), glass(i, 1), glass(i, 0.86), glass(i + 1, 0.86)], TRIM);
+      shape.face([glass(i + 1, 0.86), glass(i, 0.86), glass(i, 0), glass(i, 0)], CHROME);
+    }
   }
   if (!fine) return;
 
