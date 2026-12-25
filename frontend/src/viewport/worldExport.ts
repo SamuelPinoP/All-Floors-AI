@@ -4,7 +4,7 @@ import type { SceneObject } from "../types";
 import type { Worn } from "./character/person";
 import { buildAssetGeometry, resolveAsset } from "./assets";
 import { standOn, type Surface } from "./buildings/buildings";
-import { BuildingModels, PlainWalls } from "./buildings/models";
+import { BuildingModels, PlainWalls, type WallPictures } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
 import { exportTrees, treeKind } from "./forest";
 import { pbrMaterial, projectGeometry } from "./pbr";
@@ -32,7 +32,7 @@ export interface WorldParts {
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, THREE.Material>;
   /** Pictures of what walls and roofs are made of. */
-  walls: ((wall: Wall) => HTMLCanvasElement) | null;
+  walls: ((wall: Wall) => WallPictures) | null;
   /** Iron street lamps instead of modern ones. */
   old?: boolean;
   /** The finished model of a street thing that has one. */
@@ -77,6 +77,47 @@ function withClearness(material: THREE.MeshStandardMaterial): THREE.MeshStandard
   copy.map.wrapS = from.wrapS; copy.map.wrapT = from.wrapT;
   copy.alphaMap = null;
   return copy;
+}
+
+const turned = new WeakMap<THREE.Texture, THREE.Texture>();
+
+/** The same bumps for a file whose pictures start at the top: up is the other way there, and green says up. */
+function turnedBumps(bumps: THREE.Texture): THREE.Texture {
+  const known = turned.get(bumps);
+  if (known) return known;
+  const { width, height } = bumps.image as HTMLCanvasElement, canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bumps.image as CanvasImageSource, 0, 0);
+  // The difference with pure green turns only green around.
+  context.globalCompositeOperation = "difference";
+  context.fillStyle = "#0f0";
+  context.fillRect(0, 0, width, height);
+  const copy = bumps.clone();
+  copy.source = new THREE.Source(canvas);
+  turned.set(bumps, copy);
+  return copy;
+}
+
+/** Turns the bumps of a model around for its file. The exporter turns the pictures over but not what they say. */
+function turnBumps(root: THREE.Object3D): () => void {
+  const before = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>(), copies = new Map<THREE.Material, THREE.Material>();
+  const copyOf = (material: THREE.Material) => {
+    const { normalMap } = material as THREE.MeshStandardMaterial;
+    if (!normalMap?.flipY || !normalMap.image) return material;
+    if (!copies.has(material)) {
+      const copy = material.clone() as THREE.MeshStandardMaterial;
+      copy.normalMap = turnedBumps(normalMap);
+      copies.set(material, copy);
+    }
+    return copies.get(material)!;
+  };
+  root.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    before.set(part, part.material);
+    part.material = Array.isArray(part.material) ? part.material.map(copyOf) : copyOf(part.material);
+  });
+  return () => { for (const [mesh, material] of before) mesh.material = material; };
 }
 
 /** The same surface without what only the studio's own shaders can draw. */
@@ -242,6 +283,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
 
 /** A binary glTF file of anything three.js can hold. */
 export async function toGlb(root: THREE.Object3D): Promise<Blob> {
-  const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false });
+  const restore = turnBumps(root);
+  const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false }).finally(restore);
   return new Blob([data as ArrayBuffer], { type: "model/gltf-binary" });
 }

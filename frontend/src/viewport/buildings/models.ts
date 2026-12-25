@@ -2,38 +2,53 @@ import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { canvasOf } from "../picture";
 import { projectGeometry } from "../pbr";
-import type { SurfaceTextures } from "../surfaceTextures";
 import { raise, splitWalls } from "./buildings";
 import { Shape } from "./shape";
-import { WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
+import { createWallTextures, WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
 
-/** One tile of a wall in colour, shaded in its joints as the studio shows it. */
-export function wallPicture(renderer: THREE.WebGLRenderer, { colour, shape }: SurfaceTextures, layer: number, side = 512): HTMLCanvasElement {
-  const material = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { colour: { value: colour }, shape: { value: shape }, layer: { value: layer } },
-    vertexShader: "out vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-    fragmentShader: `
-      precision highp sampler2DArray;
-      uniform sampler2DArray colour, shape;
-      uniform float layer;
-      in vec2 at;
-      out vec4 result;
-      void main() {
-        vec3 tone = texture(colour, vec3(at, layer)).rgb * mix(1.0, texture(shape, vec3(at, layer)).a, 0.7);
-        result = vec4(pow(clamp(tone, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
-      }`,
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), scene = new THREE.Scene();
+/** What game engines read of a surface: its colour, its bumps, and its shade, roughness and metal in red, green and blue. */
+export type WallPictures = Record<"BaseColor" | "Normal" | "ORM", HTMLCanvasElement>;
+
+const LOOKS: Record<keyof WallPictures, string> = {
+  // Shaded in its joints as the studio shows it.
+  BaseColor: "pow(clamp(texture(colour, vec3(at, 0.0)).rgb * mix(1.0, seen.a, 0.7), 0.0, 1.0), vec3(1.0 / 2.2))",
+  Normal: "vec3(seen.xy, 0.5 + 0.5 * sqrt(max(0.05, 1.0 - dot(seen.xy * 2.0 - 1.0, seen.xy * 2.0 - 1.0))))",
+  ORM: "vec3(mix(1.0, seen.a, 0.5), seen.b, metal)",
+};
+
+/** One tile of a wall in pictures of `side` pixels, drawn for it with all the detail that many pixels can hold. */
+export function wallPictures(renderer: THREE.WebGLRenderer, wall: Wall, side: number): WallPictures {
+  const { colour, shape, dispose } = createWallTextures(renderer, side, wall);
+  const target = new THREE.WebGLRenderTarget(side, side, { depthBuffer: false }), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), scene = new THREE.Scene();
   quad.frustumCulled = false;
   scene.add(quad);
-  const target = new THREE.WebGLRenderTarget(side, side, { depthBuffer: false }), before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
-  renderer.setRenderTarget(target);
-  renderer.render(scene, new THREE.Camera());
-  const canvas = canvasOf(renderer, target);
+  const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
+  const picture = (look: string) => {
+    const material = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { colour: { value: colour }, shape: { value: shape }, metal: { value: WALL_METAL[wall] ?? 0 } },
+      vertexShader: "out vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `
+        precision highp sampler2DArray;
+        uniform sampler2DArray colour, shape;
+        uniform float metal;
+        in vec2 at;
+        out vec4 result;
+        void main() {
+          vec4 seen = texture(shape, vec3(at, 0.0));
+          result = vec4(${look}, 1.0);
+        }`,
+    });
+    quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, new THREE.Camera());
+    material.dispose();
+    return canvasOf(renderer, target);
+  };
+  const pictures = { BaseColor: picture(LOOKS.BaseColor), Normal: picture(LOOKS.Normal), ORM: picture(LOOKS.ORM) };
   renderer.setRenderTarget(before);
   renderer.shadowMap.needsUpdate = shadows;
-  for (const used of [target, material, quad.geometry]) used.dispose();
-  return canvas;
+  for (const used of [target, quad.geometry, { dispose }]) used.dispose();
+  return pictures;
 }
 
 const NAMES: Record<Wall, string> = {
@@ -73,23 +88,32 @@ function byWall(walls: THREE.BufferGeometry): [Wall, THREE.BufferGeometry][] {
 export class PlainWalls {
   private made = new Map<Wall, THREE.MeshStandardMaterial>();
 
-  constructor(private picture: ((wall: Wall) => HTMLCanvasElement) | null) {}
+  constructor(private pictures: ((wall: Wall) => WallPictures) | null) {}
 
   get(wall: Wall): THREE.MeshStandardMaterial {
     let material = this.made.get(wall);
     if (!material) {
-      let map: THREE.Texture | null = null;
-      if (this.picture) {
-        map = new THREE.CanvasTexture(this.picture(wall));
+      const pictures = this.pictures?.(wall), look = (kind: keyof WallPictures) => {
+        if (!pictures) return null;
+        const map = new THREE.CanvasTexture(pictures[kind]);
+        map.name = `T_${wall}_${kind}`;
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
-        map.colorSpace = THREE.SRGBColorSpace;
+        if (kind === "BaseColor") map.colorSpace = THREE.SRGBColorSpace;
         map.userData.mimeType = "image/jpeg";
-      }
+        return map;
+      };
+      const finish = look("ORM");
       this.made.set(wall, material = new THREE.MeshStandardMaterial({
-        name: NAMES[wall], map, vertexColors: true, roughness: ROUGH[wall] ?? 0.9, metalness: wall === "seam" ? 0.45 : 0,
+        name: NAMES[wall], map: look("BaseColor"), normalMap: look("Normal"), aoMap: finish, roughnessMap: finish, metalnessMap: finish, vertexColors: true,
+        roughness: finish ? 1 : ROUGH[wall] ?? 0.9, metalness: finish ? 1 : WALL_METAL[wall] ?? 0,
       }));
     }
     return material;
+  }
+
+  dispose() {
+    for (const { map, normalMap, aoMap } of this.made.values()) for (const picture of [map, normalMap, aoMap]) picture?.dispose();
+    for (const material of this.made.values()) material.dispose();
   }
 }
 

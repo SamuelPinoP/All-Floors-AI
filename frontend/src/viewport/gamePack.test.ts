@@ -6,6 +6,9 @@ import { hullOf, packScene, packZip, PackNames, placementOf, trianglesOf } from 
 const red = new THREE.MeshStandardMaterial({ name: "Red" }), blue = new THREE.MeshStandardMaterial({ name: "Blue" });
 const ball = (detail: number, material: THREE.Material = red) => new THREE.Mesh(new THREE.SphereGeometry(1, detail, detail), material);
 
+/** The smallest model file there is: a header and no parts. */
+const emptyModel = new Uint8Array(new Uint32Array([0x46546c67, 2, 24, 4, 0x4e4f534a, 0x20207d7b]).buffer);
+
 describe("a game-ready pack", () => {
   it("gives every model a name that game engines take, and never the same one twice", () => {
     const names = new PackNames();
@@ -35,7 +38,7 @@ describe("a game-ready pack", () => {
   it("says where each copy stands, in a file next to the models", async () => {
     const place = placementOf("SM_Crate", "Crate 1", new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(3, 1, -2));
     expect(place).toEqual({ model: "SM_Crate", name: "Crate 1", position: [3, 1, -2], rotation: [0, 0.7071, 0, 0.7071], scale: [1, 1, 1] });
-    const zip = packZip("My town", [{ name: "SM_Crate", bytes: new Uint8Array([1, 2, 3]) }], ["  SM_Crate: 12 triangles"], [place]);
+    const zip = packZip("My town", [{ name: "SM_Crate", bytes: emptyModel }], ["  SM_Crate: 12 triangles"], [place]);
     const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
     expect(Object.keys(files).sort()).toEqual(["Models/SM_Crate.glb", "README.txt", "placements.json"]);
     expect(JSON.parse(new TextDecoder().decode(files["placements.json"])).placements).toEqual([place]);

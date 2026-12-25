@@ -645,17 +645,23 @@ def exports(studio: Studio) -> str:
             click()
         return saved.value.suggested_filename, Path(saved.value.path()).read_bytes()
 
-    def nodes(model: bytes) -> list[str]:
+    def contents(model: bytes) -> dict:
         assert model[:4] == b"glTF", "the 3D model is not a binary glTF file"
         length = int.from_bytes(model[12:16], "little")
-        return [node.get("name", "") for node in json.loads(model[20:20 + length])["nodes"]]
+        return json.loads(model[20:20 + length])
+
+    def nodes(model: bytes) -> list[str]:
+        return [node.get("name", "") for node in contents(model)["nodes"]]
 
     studio.button("Export").click()
     expect(page.get_by_role("dialog")).to_contain_text("Leaves out")
     studio.shot("export")
+    page.get_by_label("Pictures on walls and objects").select_option("512")
     name, model = download(studio.button("Download 3D model").click)
     assert name.endswith(".glb"), name
     names = nodes(model)
+    pictured = [material["name"] for material in contents(model)["materials"] if {"normalTexture", "occlusionTexture"} <= set(material)]
+    assert pictured, "no wall has bumps, shade, roughness and metal"
     assert {"Terrain", "Land around", "Sun"} <= set(names), names[:20]
     for item in world["preview"]["objects"]:
         assert item["label"] in names, f"{item['label']} is missing from the 3D model"
@@ -668,7 +674,7 @@ def exports(studio: Studio) -> str:
             models = {Path(file).stem: nodes(archive.read(file)) for file in archive.namelist() if file.endswith(".glb")}
             placed = json.loads(archive.read("placements.json"))["placements"]
             for model in models:
-                assert archive.read(f"Pictures/{model}.png")[:4] == b"\x89PNG", f"{model} has no picture"
+                assert archive.read(f"Previews/{model}.png")[:4] == b"\x89PNG", f"{model} has no picture"
         assert {place["model"] for place in placed} == set(models), "a model has no place, or a place has no model"
         for model, inside in models.items():
             assert f"{model}_LOD0" in inside and f"UCX_{model}_01" in inside, f"{model} holds {inside}"

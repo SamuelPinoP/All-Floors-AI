@@ -899,8 +899,8 @@ export default function App() {
       {settingsWindow}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
-        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
-        pack={() => viewportRef.current?.exportPack(project.name) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         canReach={canReach} />}
       {alert}
     </div>

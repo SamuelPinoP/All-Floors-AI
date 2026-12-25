@@ -3,6 +3,7 @@ import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js"
 import { strToU8, zipSync } from "three/examples/jsm/libs/fflate.module.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { SceneObject } from "../types";
+import { sharePictures } from "./sharedPictures";
 
 /** One model of a pack, from the finest level to the lightest. Each level is a list of parts with a surface each. */
 export interface PackModel { name: string; levels: THREE.Mesh[][] }
@@ -91,19 +92,21 @@ export function packScene({ name, levels }: PackModel): THREE.Group {
 
 export const trianglesOf = (group: THREE.Group) => group.children.filter((child) => /_LOD\d$/.test(child.name)).map((child) => (child as THREE.Mesh).geometry.index!.count / 3);
 
-const README = (world: string, lines: string[]) => `${world}: models for games
+const README = (world: string, lines: string[], textures: number) => `${world}: models for games
 Made with All Floors AI. The models are yours to use in any game, sold or free.
 
 What is in this ZIP
-  Models/          one GLB file for each model
-  Pictures/        what each one looks like
+  Models/          one GLB file for each model${textures ? `
+  Models/Textures/ pictures that several models share. Keep this folder next to the models` : ""}
+  Previews/        what each one looks like
   placements.json  where every copy stands in the world
 
 Every model
   - 1 unit is 1 metre, y is up, and the origin is on the ground in the middle.
   - <name>_LOD0 is the finest. _LOD1 and _LOD2 are lighter ones for further away.
   - UCX_<name>_01 is a simple shape to collide with.
-  - Pictures inside: BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness, metalness), where a model has them.
+  - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
+  - Colours at the corners (vertex colours) paint walls: multiply BaseColor by them if your engine doesn't by itself.
 
 Unreal Engine 5
   Import a GLB with Interchange. It reads UCX_ shapes as collision by itself.
@@ -122,11 +125,13 @@ ${lines.join("\n")}
 
 /** Everything in one ZIP file. */
 export function packZip(world: string, files: PackFile[], lines: string[], placements: Placement[]): Blob {
-  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = { "README.txt": [strToU8(README(world, lines)), { level: 6 }], "placements.json": [strToU8(JSON.stringify({ units: "metres", up: "y", rotation: "quaternion x y z w", placements }, null, 1)), { level: 6 }] };
+  const shared = sharePictures(files);
+  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = { "README.txt": [strToU8(README(world, lines, shared.textures.size)), { level: 6 }], "placements.json": [strToU8(JSON.stringify({ units: "metres", up: "y", rotation: "quaternion x y z w", placements }, null, 1)), { level: 6 }] };
   // These hold packed pictures already, so packing them again only takes time.
-  for (const { name, bytes, picture } of files) {
+  for (const [name, bytes] of shared.textures) entries[`Models/Textures/${name}`] = [bytes, { level: 0 }];
+  for (const { name, bytes, picture } of shared.files) {
     entries[`Models/${name}.glb`] = [bytes, { level: 0 }];
-    if (picture) entries[`Pictures/${name}.png`] = [picture, { level: 0 }];
+    if (picture) entries[`Previews/${name}.png`] = [picture, { level: 0 }];
   }
   return new Blob([zipSync(entries) as BlobPart], { type: "application/zip" });
 }

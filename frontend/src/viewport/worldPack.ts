@@ -11,6 +11,8 @@ import { ObjectModels, toGlb } from "./worldExport";
 export interface PackSource {
   objects: SceneObject[];
   buildings: Buildings;
+  /** Pixels along one side of the pictures on walls. */
+  side: number;
   /** Surfaces that people made for single objects, by object id. */
   surfaces: Map<string, THREE.Material>;
   /** Bins, barrels and the like around its streets, from the finest level to the lightest. */
@@ -38,8 +40,8 @@ const finest = (model: THREE.Group) => {
 };
 
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
-export async function worldPack(world: string, { objects, buildings, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
-  const { props, old } = buildings, walls = new PlainWalls(buildings.pictures), names = new PackNames();
+export async function worldPack(world: string, { objects, buildings, side, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
+  const { props, old } = buildings, walls = new PlainWalls(buildings.pictures(side)), names = new PackNames();
   const makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
   const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][]) => {
