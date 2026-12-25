@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Preview } from "../../types";
 import { barkGrain, type Growing } from "../forest";
 import type { Quality } from "../quality";
+import { landsOf } from "../lands";
 import { GROUND_SURFACES, type TerrainSurface } from "../terrainSurface";
 import type { BarkKind, TreeDetail, TreeKind } from "../treeShapes";
 import type { Copy } from "../models/copies";
@@ -125,7 +126,11 @@ export class Wild extends THREE.Object3D {
     const things = wildThings(preview, surface), dry = ["canyon", "plateau"].includes(preview.terrain.preset), ruin = preview.theme === "post_apocalyptic";
     if (surface !== this.surface) this.empty();
     this.blocks = new WildBlocks(things);
-    this.growing = things.filter((thing) => thing.kind === "bush").map((thing) => growingOf(thing, dry || ruin, preview.theme));
+    const lands = landsOf(preview);
+    this.growing = things.filter((thing) => thing.kind === "bush").map((thing) => {
+      const { theme, preset } = lands.find((land) => land.holds(thing.x, thing.z)) ?? lands[0];
+      return growingOf(thing, ["canyon", "plateau"].includes(preset) || theme === "post_apocalyptic", theme);
+    });
     this.items = things.filter((thing) => thing.kind !== "bush").map(itemOf);
     this.surface = surface;
     this.moss.value = dry ? 0 : ruin ? 0.35 : 0.9;

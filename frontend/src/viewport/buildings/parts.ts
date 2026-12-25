@@ -1,14 +1,17 @@
 import * as THREE from "three";
 import { HOME_MARGIN, ROOM } from "./materials";
+import type { Hole } from "./frames";
 import { dice, type Dice } from "./plan";
 import { paint, Shape, type Paint, type Point, type Room, type Side } from "./shape";
 
-export interface Hole { u0: number; v0: number; u1: number; v1: number }
+export type { Hole } from "./frames";
 
 export const WHITE = paint("plain", "#f1eee6");
 export const DARK = paint("plain", "#2b2d30");
 export const STEEL = paint("plain", "#767b80");
 const LAMP = new THREE.Color("#ffd9a0");
+/** How wide the frame of a door is. */
+export const JAMB = 0.07;
 const NO_COAT = new THREE.Color("#ffffff");
 
 /** A wall with holes in it, and the sides of those holes. */
@@ -54,10 +57,14 @@ export function homeRoom(hole: Hole, floor: number, tall: number, roll: Dice, ki
 /** Frame, glass, sill and what hangs beside a window. `fine` 0 leaves the frame flat. */
 export function windowIn(side: Side, hole: Hole, look: WindowLook, room: Room, fine: number, coat = NO_COAT, strength = 0) {
   const { u0, v0, u1, v1 } = hole, deep = look.deep ?? 0.18, bar = look.bar ?? 0.06, glass = -deep + 0.015, front = -deep + 0.065;
-  side.pane(u0, v0, u1, v1, glass, room, coat, strength);
+  // With a real room behind it the glass is clear, and the frame has a side that belongs to the room.
+  const middle = glass + 0.02;
+  if (hole.real) side.screen(u0, v0, u1, v1, middle, true);
+  else side.pane(u0, v0, u1, v1, glass, room, coat, strength);
   const piece = (a: number, b: number, c: number, d: number) => {
-    if (fine > 0) side.box(a, b, glass, c, d, front, look.frame);
-    else side.quad(a, b, c, d, look.frame, glass + 0.02);
+    if (fine > 0) side.box(a, b, hole.real ? middle : glass, c, d, front, look.frame);
+    else side.quad(a, b, c, d, look.frame, middle);
+    if (hole.real) side.shape.into("inside", () => side.box(a, b, glass - 0.02, c, d, middle, look.frame, { back: true, sides: fine > 0, top: fine > 0, bottom: fine > 0 }));
   };
   piece(u0, v0, u1, v0 + bar);
   piece(u0, v1 - bar, u1, v1);
@@ -80,12 +87,16 @@ export function windowIn(side: Side, hole: Hole, look: WindowLook, room: Room, f
   }
 }
 
-/** A door in a hole, with its step, handle and lamp. */
+/** A door in a hole, with its frame and handle. One that leads into a real room gets leaves that open (doors.ts). */
 export function doorIn(side: Side, hole: Hole, leaf: Paint, frame: Paint, fine: number, { deep = 0.18, glazed = false, room }: { deep?: number; glazed?: boolean; room?: Room } = {}) {
-  const { u0, v0, u1, v1 } = hole, bar = 0.07, back = -deep + 0.01;
-  side.box(u0, v0, back, u0 + bar, v1, back + 0.09, frame);
-  side.box(u1 - bar, v0, back, u1, v1, back + 0.09, frame);
-  side.box(u0 + bar, v1 - bar, back, u1 - bar, v1, back + 0.09, frame);
+  const { u0, v0, u1, v1 } = hole, bar = JAMB, back = -deep + 0.01;
+  const jambs = (from: number, to: number, faces?: { back: boolean }) => {
+    side.box(u0, v0, from, u0 + bar, v1, to, frame, faces);
+    side.box(u1 - bar, v0, from, u1, v1, to, frame, faces);
+    side.box(u0 + bar, v1 - bar, from, u1 - bar, v1, to, frame, faces);
+  };
+  jambs(hole.real ? back + 0.05 : back, back + 0.09);
+  if (hole.real) { side.shape.into("inside", () => jambs(back - 0.02, back + 0.05, { back: true })); side.shape.hang({ leaf, metal: STEEL, fine }); return; }
   const wide = u1 - u0 - bar * 2, leaves = wide > 1.35 ? 2 : 1;
   for (let i = 0; i < leaves; i++) {
     const a = u0 + bar + wide * i / leaves + 0.006, b = u0 + bar + wide * (i + 1) / leaves - 0.006, top = v1 - bar - 0.006;
@@ -227,7 +238,8 @@ export function roofGear(shape: Shape, x: number, z: number, w: number, d: numbe
     if (tall > 1.2) {
       shape.box(px - 1.4, y, pz - 1.7, px + 1.4, y + tall, pz + 1.7, paint("plaster", "#cfcac0"));
       shape.box(px - 1.55, y + tall, pz - 1.85, px + 1.55, y + tall + 0.1, pz + 1.85, grey, { bottom: true });
-      shape.box(px - 0.45, y, pz + 1.7, px + 0.45, y + Math.min(2, tall - 0.2), pz + 1.74, DARK);
+      // Slats that let the lift's warm air out. A door here would only make you want to open it.
+      for (let i = 0; i < 6; i++) shape.box(px - 0.6, y + 0.5 + i * 0.15, pz + 1.7, px + 0.6, y + 0.58 + i * 0.15, pz + 1.75, DARK);
     }
   }
   const units = Math.min(6, Math.max(1, Math.round(w * d / 90)));

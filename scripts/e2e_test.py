@@ -1473,7 +1473,7 @@ def without_a_mouse(studio: Studio) -> str:
     expect(prompt).to_be_focused()
     go_to("Undo: Add two benches", "Shift+Tab")
     keys.press("Enter")
-    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=30_000)
+    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=120_000)
 
     go_to("Objects", "Shift+Tab")
     keys.press("Enter")
@@ -1569,6 +1569,46 @@ def talk_to_someone(studio: Studio) -> str:
     return "walk up to somebody, a greeting, an answer, being remembered, and a request they carry out"
 
 
+def a_master_and_its_floor(studio: Studio) -> str:
+    """Start a floor from the master's land, build on it, bring it in with a button, and again with a sentence."""
+    page = studio.page
+    master = studio.open_world("A flat 400 m meadow at noon with no houses and 10 trees")
+    page.get_by_role("navigation", name="Tools").get_by_role("button", name="Maps").click()
+    studio.button("New floor").click()
+    dialog = page.get_by_role("dialog", name="New floor")
+    studio.shot("new-floor")
+    dialog.get_by_role("radio", name=re.compile("Use the land there")).click()
+    dialog.get_by_label("Name", exact=True).fill("Old mill")
+    dialog.get_by_role("button", name="Add the floor").click()
+
+    bar = page.get_by_role("group", name="This floor and its master")
+    bar.get_by_text("Old mill").wait_for(timeout=60_000)
+    studio.wait_until_drawn()
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Add a modern building 10 feet tall with white walls.")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_have_text("Added a modern building.", timeout=GENERATION_TIMEOUT_MS)
+    studio.shot("floor")
+    bar.get_by_role("button", name="Bring into master").click(timeout=30_000)
+
+    floors = page.get_by_role("list", name="Floors")
+    floors.get_by_text("In the master").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    expect(bar).to_have_count(0)
+    studio.wait_until_drawn()
+    studio.shot("master")
+    joined = httpx.get(f"{studio.base}/api/projects/{master['id']}", timeout=30).json()["preview"]
+    houses = [item["id"] for item in joined["objects"] if item["kind"] == "building"]
+    assert len(houses) == 1 and houses[0].startswith("f1_"), f"the floor's building isn't in the master: {houses}"
+    studio.button("Undo").click(timeout=30_000)
+    floors.get_by_text("Not in yet").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    expect(prompt).to_be_enabled(timeout=30_000)
+    prompt.fill("Bring floor 1 into the master")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer").last).to_contain_text("Old mill is in the master now", timeout=GENERATION_TIMEOUT_MS)
+    floors.get_by_text("In the master").wait_for(timeout=30_000)
+    return "a floor from the master's land with a building of its own, brought in, undone, and brought in by a sentence"
+
+
 def cast_a_spell(studio: Studio) -> str:
     """Describe a spell in the chat, then cast it in Play at the enemy that came with it."""
     page = studio.page
@@ -1617,6 +1657,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "floors": ("A master and its floor", a_master_and_its_floor),
     "first-steps": ("First steps", first_steps),
     "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),

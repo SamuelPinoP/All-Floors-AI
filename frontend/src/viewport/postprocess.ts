@@ -34,9 +34,9 @@ class ContactShadePass extends Pass {
       depthMap: { value: null }, unproject: { value: new THREE.Matrix4() }, pixel: { value: new THREE.Vector2() },
     });
     this.shade = new THREE.ShaderMaterial({
-      uniforms: { ...uniforms(), scale: { value: 1 } }, defines: { SAMPLES: samples }, vertexShader: VERTEX,
+      uniforms: { ...uniforms(), scale: { value: 1 }, strength: { value: 1 } }, defines: { SAMPLES: samples }, vertexShader: VERTEX,
       fragmentShader: `${DEPTH}
-        uniform float scale;
+        uniform float scale, strength;
         void main() {
           // This runs at half size, so aim at the middle of a full-size pixel.
           vec2 spot = (floor(at / pixel) + 0.5) * pixel;
@@ -54,7 +54,7 @@ class ContactShadePass extends Pass {
             float far = dot(v, v);
             hidden += max(0.0, dot(v, n) - 0.015 * -p.z * 0.12 - 0.01) / (far + 0.06 * reach) * step(far, reach * reach * 2.0);
           }
-          float open = max(0.0, 1.0 - hidden * 2.1 * sqrt(reach) / float(SAMPLES));
+          float open = max(0.0, 1.0 - hidden * 2.1 * strength * sqrt(reach) / float(SAMPLES));
           gl_FragColor = vec4(mix(open, 1.0, smoothstep(180.0, 520.0, -p.z)));
         }`,
     });
@@ -78,6 +78,9 @@ class ContactShadePass extends Pass {
         }`,
     });
   }
+
+  /** How dark corners get, next to 1. */
+  set strength(value: number) { this.shade.uniforms.strength.value = value; }
 
   setSize(width: number, height: number) {
     this.target.setSize(Math.max(1, width >> 1), Math.max(1, height >> 1));
@@ -206,6 +209,9 @@ export class Finish {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
   }
+
+  /** Rooms have the shade of their corners in their own light, so little is added to it there. */
+  indoors(inside: boolean) { this.shade.strength = inside ? 0.35 : 1; }
 
   /** Leaves out the shading in corners and the glow, or brings them back. */
   plain(on: boolean) {

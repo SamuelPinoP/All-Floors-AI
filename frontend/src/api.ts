@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo, Together } from "./types";
 import type { LocalAi } from "./lib/localAi";
 import type { Maker, MakerJob } from "./lib/maker";
 import type { PictureLook } from "./lib/pictures";
@@ -78,9 +78,16 @@ export const api = {
     }),
   /** With `near`, the backend finds a good place close to it for what the commands add. */
   edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
-    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
+    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }>; said?: string }>(`/api/projects/${id}/edits`, {
       method: "POST", body: JSON.stringify({ commands, near }),
     }),
+  /** A master and the floors under it, asked from any of them. */
+  maps: (id: string) => request<Maps>(`/api/projects/${id}/maps`),
+  startFloor: (master: string, floor: { how: "words" | "land" | "world"; place: Place; name?: string; world_id?: string }) =>
+    request<Project>(`/api/projects/${master}/maps`, { method: "POST", body: JSON.stringify(floor) }),
+  moveFloor: (id: string, { x, z, size_m, turn }: Place) =>
+    request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
+  leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
   /** A changed version of an object's model, in its place. `every` changes all copies of a model that somebody brought. `exact`: the file was saved by the studio, at its real size. `said` is the chat message that asked for it, and its answer. */
   bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string }) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/objects/${encodeURIComponent(object)}/model?${new URLSearchParams({ every: String(every), exact: String(exact), ...said })}`, {
@@ -164,6 +171,10 @@ export async function generateStream(
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/blueprint/stream`, { prompt }, onEvent, signal);
 }
+
+/** Makes a new master from words and joins saved worlds in it, with the same steps as a new world. */
+export const togetherStream = (wish: Together, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<void> =>
+  postStream("/api/worlds/together/stream", wish, onEvent, signal);
 
 export async function chatStream(
   projectId: string,

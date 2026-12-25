@@ -2,7 +2,7 @@ The sounds in this folder are free for any use: they are in the public domain
 under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Nobody has
 to be named when a game or a film uses them.
 
-Steps, landings, knocks, splashes, the creek, waves, leaves, thunder, ice, fire,
+Steps, landings, knocks, doors, splashes, the creek, waves, leaves, thunder, ice, fire,
 golems, coins and latches are built from recordings that their authors gave away under CC0:
 
 - Kenney (https://kenney.nl): "Impact Sounds" and "RPG Audio".

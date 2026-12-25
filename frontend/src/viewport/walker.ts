@@ -1,6 +1,6 @@
 import type { Preview } from "../types";
 import { advanceJump, beginJump, GROUNDED, type JumpMotion } from "./jumpMotion";
-import { canWalk, floorAt, groundHeight, hitsObject, STEP, type Blocked } from "./playWorld";
+import { canWalk, floorAt, groundHeight, hitsObject, landAt, letGo, lidOver, STEP, TALL, type Blocked } from "./playWorld";
 
 export const JOG = 4.2;
 export const SPRINT = 7.5;
@@ -25,8 +25,9 @@ export const standing = (x: number, z: number): Walker => ({ x, z, vx: 0, vz: 0,
 /** Whether a step from one place to the next is allowed: free, dry and not up a cliff. */
 function open(preview: Preview, x: number, z: number, toX: number, toZ: number, feet: number, blocked?: Blocked): boolean {
   if (!canWalk({ x: toX, z: toZ }, preview, blocked, feet)) return false;
-  const run = Math.hypot(toX - x, toZ - z), rise = groundHeight(preview.terrain, toX, toZ) - feet;
-  return rise <= Math.max(run * STEEPEST, 0.0005);
+  const run = Math.hypot(toX - x, toZ - z), land = landAt(preview, toX, toZ), rise = land - feet;
+  // The edge of a street is a kerb, which a foot steps up on.
+  return rise <= Math.max(run * STEEPEST, 0.0005) || rise <= STEP && land > groundHeight(preview.terrain, toX, toZ) + 0.01;
 }
 
 /**
@@ -42,17 +43,26 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   vx += (wishX - vx) * follow;
   vz += (wishZ - vz) * follow;
   if (!wishing && Math.hypot(vx, vz) < 0.05) vx = vz = 0;
-  const before = walker.floor ?? groundHeight(preview.terrain, x, z), feet = before + motion.height, startX = x, startZ = z;
+  const before = walker.floor ?? landAt(preview, x, z), feet = before + motion.height, startX = x, startZ = z;
   // Something that moved into the body, such as a closing door, never holds it there.
   if (preview.objects.some((object) => hitsObject({ x, z }, object, undefined, feet))) {
-    preview = { ...preview, drawn: preview.drawn ?? preview, objects: preview.objects.filter((object) => !hitsObject({ x, z }, object, undefined, feet)) };
+    preview = { ...preview, drawn: preview.drawn ?? preview, objects: letGo(preview.objects, { x, z }, feet) };
   }
   const steps = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.2));
+  const move = (dx: number, dz: number) => {
+    if (!open(preview, x, z, x + dx, z + dz, Math.max(feet, landAt(preview, x, z)), blocked) || !passes(x, z, x + dx, z + dz)) return false;
+    x += dx;
+    z += dz;
+    return true;
+  };
   for (let i = 0; i < steps; i++) {
-    const nextX = x + vx * dt / steps;
-    if (open(preview, x, z, nextX, z, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked) && passes(x, z, nextX, z)) x = nextX;
-    const nextZ = z + vz * dt / steps;
-    if (open(preview, x, z, x, nextZ, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked) && passes(x, z, x, nextZ)) z = nextZ;
+    const dx = vx * dt / steps, dz = vz * dt / steps, acrossX = move(dx, 0), acrossZ = move(0, dz);
+    if (acrossX && acrossZ || !dx && !dz) continue;
+    // A wall that stands at an angle: go along it, on the side that is nearer to where the body wants to go.
+    if (!acrossX && !acrossZ) for (const turn of [0.5, -0.5, 1, -1]) {
+      const cos = Math.cos(turn), sin = Math.sin(turn);
+      if (move((dx * cos - dz * sin) * cos, (dx * sin + dz * cos) * cos)) break;
+    }
   }
   if (dt > 0) {
     // What a wall took away is gone; the body doesn't push on when it ends.
@@ -65,5 +75,11 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   const stepsDown = drop <= STEP && Boolean(on || walker.on);
   if (motion.height > 0 || motion.velocity > 0) motion = { ...motion, height: Math.max(0, motion.height + drop) };
   else if (drop > run * 1.5 && drop > 0.02 && !stepsDown) motion = { height: drop, velocity: 0 };
-  return { x, z, vx, vz, jump: advanceJump(motion, dt), floor, on };
+  let next = advanceJump(motion, dt);
+  if (next.height > 0) {
+    // A head stops at the ceiling.
+    const room = lidOver(preview, x, z, floor + motion.height) - TALL - floor;
+    if (next.height > room) next = { ...next, height: Math.max(0.001, room), velocity: Math.min(0, next.velocity) };
+  }
+  return { x, z, vx, vz, jump: next, floor, on };
 }

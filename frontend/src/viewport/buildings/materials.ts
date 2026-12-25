@@ -95,14 +95,38 @@ export interface BuildingMaterials {
   panes: THREE.MeshStandardMaterial;
   lights: THREE.MeshBasicMaterial;
   clear: THREE.MeshStandardMaterial;
+  /** Windows with a room behind them: clear from the front, and a mirror from the side. */
+  glass: THREE.MeshStandardMaterial;
+  /** The rooms behind the doors, and what stands in them. */
+  inside: THREE.MeshStandardMaterial;
   /** Follow the sun, the sky and the lamps. */
   light: (state: SkyState, neon: boolean) => void;
   dispose: () => void;
 }
 
-export function createBuildingMaterials(textures: SurfaceTextures): BuildingMaterials {
+/**
+ * What walls are made of. `room` is for rooms: their light comes in through the windows and from their
+ * lamps, worked out for each corner when they are built, and only the sun is added to it.
+ */
+function wallMaterial(textures: SurfaceTextures, room: Record<string, THREE.IUniform> | null): THREE.MeshStandardMaterial {
   const walls = new THREE.MeshStandardMaterial({ metalness: 0 });
+  if (room) Object.assign(walls, { defines: { STANDARD: "", INDOORS: "", OWN_WEATHER: "" } });
   walls.onBeforeCompile = (shader) => {
+    if (room) {
+      Object.assign(shader.uniforms, room);
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+        attribute vec2 shine;
+        varying vec2 vShine;`).replace("#include <begin_vertex>", `#include <begin_vertex>
+        vShine = shine;`);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+        uniform vec3 daylight;
+        uniform float lamps;
+        varying vec2 vShine;`).replace("#include <lights_fragment_maps>", `
+        // What faces up gets a little more, so bumps still show in shade.
+        float roomBump = 1.0 + dot( normal - nonPerturbedNormal, ( viewMatrix * vec4( 0.35, 0.8, 0.45, 0.0 ) ).xyz ) * 0.8;
+        irradiance = PI * roomBump * ( daylight * vec3( 1.05, 1.0, 0.93 ) * vShine.x + vec3( 1.0, 0.72, 0.43 ) * ( 0.26 + 0.62 * lamps ) * vShine.y );
+        radiance += irradiance * RECIPROCAL_PI * 0.55;`);
+    }
     shader.uniforms.wallColour = { value: textures.colour };
     shader.uniforms.wallShape = { value: textures.shape };
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
@@ -127,7 +151,7 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
       // Joints keep the colour of mortar, whatever the bricks and stones are painted.
       if (wall == 2 || wall == 4) tint = mix(mix(vec3(0.50, 0.47, 0.42), vPaint, 0.25), vPaint, smoothstep(0.08, 0.28, wallTone.a));
       diffuseColor.rgb = tint * wallTone.rgb;
-      if (wall >= 1 && wall <= 5) {
+      if (wall >= 1 && wall <= 5${room ? " && false" : ""}) {
         // Weather: uneven patches, and splashes of soil along the foot of the wall.
         float patches = texture(wallColour, vec3(vWallAt * 0.043, 1.0)).r + texture(wallColour, vec3(vWallAt * vec2(0.17, 0.05) + 0.3, 1.0)).r - 1.92;
         diffuseColor.rgb *= 1.0 + patches * 1.1;
@@ -148,9 +172,13 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
         normal = normalize(normal * sqrt(max(0.05, 1.0 - dot(bump, bump))) + along * even * bump.x + upward * even * bump.y);
       }`);
   };
-  walls.customProgramCacheKey = () => "building-walls";
+  walls.customProgramCacheKey = () => (room ? "building-rooms" : "building-walls");
+  return walls;
+}
 
+export function createBuildingMaterials(textures: SurfaceTextures): BuildingMaterials {
   const uniforms = { daylight: { value: new THREE.Color(0.3, 0.3, 0.3) }, lamps: { value: 0 } };
+  const walls = wallMaterial(textures, null), inside = wallMaterial(textures, uniforms);
   const panes = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0 });
   panes.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -187,14 +215,18 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
   const clear = new THREE.MeshStandardMaterial({
     color: "#cfe0dd", roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide,
   });
+  // What the glass mirrors is added to what is behind it, of which it takes only a little.
+  const glass = new THREE.MeshStandardMaterial({ color: "#0b0e0d", roughness: 0.04, transparent: true, opacity: 0.07, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide });
+  glass.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <premultiplied_alpha_fragment>", ""); };
+  glass.customProgramCacheKey = () => "building-glass";
   return {
-    walls, panes, lights, clear,
+    walls, panes, lights, clear, glass, inside,
     light(state, neon) {
       const average = (i: number) => (state.zenith[i] * 0.45 + state.horizon[i] * 0.55) * state.skyIntensity * 0.30 + state.light[i] * state.lightIntensity * 0.045 * (1 - state.night);
       uniforms.daylight.value.setRGB(average(0), average(1), average(2));
       uniforms.lamps.value = state.lamps;
       lights.color.setScalar(THREE.MathUtils.lerp(0.55, neon ? 2.6 : 2.2, state.lamps));
     },
-    dispose() { for (const material of [walls, panes, lights, clear]) material.dispose(); },
+    dispose() { for (const material of [walls, panes, lights, clear, glass, inside]) material.dispose(); },
   };
 }

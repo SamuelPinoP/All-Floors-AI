@@ -1,11 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { api, chatStream, generateStream, Refused } from "./api";
+import { api, chatStream, generateStream, Refused, togetherStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage, saying } from "./lib/stages";
-import type { Preview, Project, ProjectSummary, SceneObject, StageRow, SystemInfo } from "./types";
+import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -17,6 +17,7 @@ import { addables, addCommand, type Addable, copiesOf } from "./lib/starters";
 import { readPartTalk, type PartAsk } from "./lib/partTalk";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
+import { onSolidGround } from "./viewport/ground/pads";
 import { copyEdits } from "./viewport/poses";
 import { QUALITY_NAMES, savedChoice, saveChoice, type QualityChoice, type QualityLevel } from "./viewport/quality";
 import { fileName, saveFile } from "./lib/saveFile";
@@ -35,6 +36,7 @@ import { findables } from "./lib/studioActions";
 import { skyOf } from "./lib/skies";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Home } from "./components/home/Home";
+import { useFloors } from "./components/maps/useFloors";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
@@ -46,6 +48,7 @@ import { PlantsPanel } from "./components/panels/PlantsPanel";
 import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
+import type { FieldShape } from "./engine/fields";
 import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
@@ -64,11 +67,15 @@ const NOTHING: ReadonlySet<string> = new Set();
 
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, level: "high", settled: false };
 
+const fromWords = (project: Project, words: string) => (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => generateStream(project.id, words, onEvent, signal);
+
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [newRelease, setNewRelease] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [project, setProject] = useState<Project | null>(null);
+  const [saved, setProject] = useState<Project | null>(null);
+  // Buildings and what stands around them, on the level ground that is drawn for them.
+  const project = useMemo(() => saved?.preview ? { ...saved, preview: onSolidGround(saved.preview) } : saved, [saved]);
   const [selected, setSelected] = useState<string[]>([]);
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;
@@ -219,6 +226,8 @@ export default function App() {
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
+  const showField = useCallback((shape: FieldShape | null) => viewportRef.current?.showField(shape), []);
+  const fieldViews = useCallback((enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => viewportRef.current?.fieldViews(enemy, friend), []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
@@ -435,7 +444,8 @@ export default function App() {
       current.map((item) => (item.id === id ? { ...item, picture_at } : item)))).catch(() => undefined);
   }, []);
 
-  async function runGeneration(active: Project, text: string): Promise<boolean> {
+  /** Makes a world, step by step. `make` starts the work and passes on what it says. */
+  async function runGeneration(make: (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => Promise<void>): Promise<boolean> {
     setBusy(true);
     setError(null);
     setStages(initialStages());
@@ -446,9 +456,7 @@ export default function App() {
     const outcome: { project: Project | null; failed: boolean } = { project: null, failed: false };
 
     try {
-      await generateStream(
-        active.id,
-        text,
+      await make(
         (event) => {
           if (event.event === "stage") {
             setStages((current) => mergeStage(current, event));
@@ -502,7 +510,7 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Could not create a project.");
       return;
     }
-    if (!await runGeneration(made, text)) {
+    if (!await runGeneration(fromWords(made, text))) {
       // Leave no empty world behind, and keep the words so they can try again.
       setPrompt(text);
       await api.deleteProject(made.id).catch(() => undefined);
@@ -526,6 +534,11 @@ export default function App() {
     }
   }
 
+  /** Turns the view to a floor, once the world it is in now is drawn. */
+  function lookAt({ x, z, size_m }: Pick<Place, "x" | "z" | "size_m">) {
+    window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50);
+  }
+
   async function handleChat(message: string) {
     if (busy) return;
     if (!project?.preview) return;
@@ -544,10 +557,12 @@ export default function App() {
         } else if (event.event === "result") {
           finished = true;
           const made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
+          const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
           // Something new is worth seeing, wherever the person was looking.
-          if (made.length) viewportRef.current?.focus(made);
+          if (joined) lookAt(joined);
+          else if (made.length) viewportRef.current?.focus(made);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -555,7 +570,8 @@ export default function App() {
         }
       });
       if (!finished) throw new Error("It stopped before the change was made. Try again.");
-      await refreshProjects();
+      // The change is made, so nobody waits for the home screen's list, and an Undo pressed right away counts.
+      refreshProjects().catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
     } finally {
@@ -616,6 +632,23 @@ export default function App() {
     }
   }
 
+  const floors = useFloors({
+    project: route.view === "world" && project?.id === route.id ? project : null, projects, open: panels.tool === "maps", busy, refresh: refreshProjects,
+    run: async (work) => {
+      setBusy(true);
+      setError(null);
+      try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "That didn't work. Try again."); } finally { setBusy(false); }
+    },
+    show: (next) => { setProject(next); setSelected((ids) => ids.filter((id) => sceneHas(next, id))); },
+    say: setNotice, goTo: (id) => go({ view: "world", id }), rename: renameProject, remove: (id) => void deleteProject(id),
+    make: (floor, words) => {
+      setProject(floor);
+      go({ view: "world", id: floor.id });
+      void runGeneration(fromWords(floor, words)).then((done) => { if (!done) setPrompt(words); });
+    },
+    lookAt,
+  });
+
   const queue = (commands: EditCommand[], near?: [number, number]) => {
     if (!project || (busy && !saving.current)) return Promise.resolve(null);
     // One after the other, so letting go of a slider while the last change is being saved loses nothing.
@@ -666,6 +699,8 @@ export default function App() {
 
   function change() {
     const message = prompt.trim();
+    // A floor that is still empty gets its world from the first words.
+    if (project && !project.preview) return void (message && runGeneration(fromWords(project, message)));
     setPrompt("");
     void handleChat(message);
   }
@@ -922,6 +957,8 @@ export default function App() {
         {topBar}
         <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
           onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onOpenFile={(file) => void openFile(file)}
+          onTogether={(wish: Together) => { show({ tool: "maps" }); void runGeneration((onEvent, signal) => togetherStream(wish, onEvent, signal)); }}
+          onNewFloor={(master) => { show({ tool: "maps" }); floors.startIn(master); go({ view: "world", id: master }); }}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
@@ -954,7 +991,8 @@ export default function App() {
         )}
         {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
-            {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
+            {panels.tool === "maps" ? floors.panel
+            : panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={`${project.id}-${libraryAt}`} project={project} busy={busy}
@@ -962,7 +1000,7 @@ export default function App() {
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
-            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} />
+            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
@@ -1003,10 +1041,12 @@ export default function App() {
               }}
             />
           </Suspense>
+          {!playing && floors.bar}
+          {!preview && project && busy && <div className="stage__making"><GenerationProgress stages={stages} headline={headline} /></div>}
           {!playing && (
             <div className="stage__dock">
-              <PromptBar key={project?.id} project={project} value={prompt} selected={selectedObject} pending={pendingChat}
-                busy={busy || !preview} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
+              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} pending={pendingChat}
+                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}
@@ -1040,6 +1080,7 @@ export default function App() {
 
       {settingsWindow}
       {finder}
+      {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
         onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)}

@@ -4,9 +4,10 @@ import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
+import { doorOf } from "./buildings/doors";
 import { PlainWalls } from "./buildings/models";
-import { bush } from "./buildings/parts";
-import { planOf } from "./buildings/plan";
+import { insideOf } from "./buildings/rooms";
+import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { buildAssetGeometry } from "./assets";
@@ -16,7 +17,7 @@ import { chooseQuality, quality, type Quality, type QualityLevel } from "./quali
 import { CostProbe, heaviest, withTips, type Costs, type DrawCost, type Part, type Weight } from "./costs";
 import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
-import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
+import { createTerrainSurface, groundKinds, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import { Crowd } from "./people/crowd";
@@ -44,13 +45,15 @@ import { LightRig } from "./lightRig";
 import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, floorAt, groundHeight } from "./playWorld";
+import { canWalk, floorAt, groundHeight, lidOver } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
 import type { Foe } from "../engine/foes";
 import { Foes } from "./foes/foes";
+import { FieldPreview } from "./magic/fieldPreview";
 import { Magic } from "./magic/magic";
+import type { FieldShape } from "../engine/fields";
 import { TIMING } from "../engine/spells";
 import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
@@ -59,7 +62,7 @@ import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
-import { PackMaker, worldPack } from "./worldPack";
+import { PackMaker, solidsOf, worldPack } from "./worldPack";
 import { Workbench } from "./editor/workbench";
 import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
@@ -71,6 +74,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { seated, shapeGround } from "./ground/shape";
+import { onSolidGround } from "./ground/pads";
 import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
@@ -164,21 +168,6 @@ const PLAY_DAY_SECONDS = 900;
 /** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
 const VIEW_REACH = 26;
 
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function color(value: string): THREE.Color {
-  return new THREE.Color(value);
-}
-
 /** Places on a picture that covers `reach` metres from straight above. */
 function planarUV(geometry: THREE.BufferGeometry, reach: number) {
   const { position } = geometry.attributes, uv = new Float32Array(position.count * 2);
@@ -246,7 +235,7 @@ export class SceneView {
 
   /** The land around the ground you can edit. */
   private aroundMesh: THREE.Mesh | null = null;
-  private dressing: THREE.Object3D[] = [];
+  private dressing: THREE.Mesh[] = [];
   private terrainGroup = new THREE.Group();
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
@@ -302,6 +291,8 @@ export class SceneView {
   private magic: Magic | null = null;
   private sound = new WorldSound();
   private fightSound = new FightSound(this.sound);
+  /** A field spell that is being set up, shown in the world. */
+  private field: FieldPreview | null = null;
   /** What covers the ground, for the sound of steps. */
   private cover: Cover = {};
   private follow = new FollowCamera();
@@ -400,6 +391,7 @@ export class SceneView {
     );
 
     this.mover = new Mover(this.pickRanges, this.objectsById);
+    this.buildings.furnished = (mesh, ranges) => this.pickRanges.set(mesh, ranges);
     this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
       ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
       lowest: (x, z) => this.lowest(x, z),
@@ -433,6 +425,7 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    preview = onSolidGround(preview);
     if (this.walker && this.redirect(preview)) return;
     this.arrival.stop();
     this.open(preview);
@@ -450,6 +443,7 @@ export class SceneView {
 
   /** Shows a new world one part at a time: its land, then its water, its plants and its buildings. */
   arrive(preview: Preview) {
+    preview = onSolidGround(preview);
     const [land, ...parts] = arrivalParts(preview);
     this.arrival.stop();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -505,6 +499,7 @@ export class SceneView {
   }
 
   private open(preview: Preview) {
+    preview = onSolidGround(preview);
     this.stopPlay();
     this.test?.cancel();
     this.probe?.cancel();
@@ -521,7 +516,7 @@ export class SceneView {
   tryOut(change: Partial<Preview> | null) {
     if (!this.saved || this.walker) return;
     this.settle();
-    this.show(change ? { ...this.saved, ...change } : this.saved);
+    this.show(onSolidGround(change ? { ...this.saved, ...change } : this.saved));
   }
 
   /** Shows one object with another look before it is saved. Null goes back. */
@@ -617,13 +612,18 @@ export class SceneView {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
     if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
-    shapeGround(preview, changed.has("world") ? null : before);
+    const moved = shapeGround(preview).moved.splice(0);
     if (changed.has("world")) {
       this.build(preview, display, before);
       return;
     }
+    if (moved.length) {
+      this.land?.refresh(moved);
+      this.groundCover?.refresh();
+      this.waters.refresh();
+    }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
-    if (changed.has("water")) this.waters.fill(preview, this.outsideHeight);
+    if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight);
     if (changed.has("objects")) {
       this.terrainSurface?.update(preview);
       this.clearObjects();
@@ -852,9 +852,9 @@ export class SceneView {
   }
 
   /** Goes over to a spot on the ground, looking the way it does now. */
-  goTo(spot: [number, number, number]) {
-    const way = this.camera.position.clone().sub(this.controls.target).setLength(40);
-    way.y = Math.max(way.y, 14);
+  goTo(spot: [number, number, number], far = 40) {
+    const way = this.camera.position.clone().sub(this.controls.target).setLength(far);
+    way.y = Math.max(way.y, far * 0.35);
     const camera = way.add(new THREE.Vector3(...spot));
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), spot]);
@@ -1249,7 +1249,7 @@ export class SceneView {
   async inspect(object: SceneObject): Promise<Turntable | null> {
     await this.buildings.props.ready;
     if (this.disposed) return null;
-    return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size);
+    return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size, solidsOf(object));
   }
 
   /** A table to change a model on. Dispose of it afterwards. */
@@ -1279,6 +1279,46 @@ export class SceneView {
     };
     const thing = treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
     return portrait(this.renderer, thing).toDataURL("image/png");
+  }
+
+  /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. */
+  showField(shape: FieldShape | null) {
+    if (this.disposed) return;
+    if (!shape || this.walker || !this.preview) {
+      if (this.field) { if (this.field.pass) this.finish?.show(null); this.field.dispose(); this.field = null; }
+      return;
+    }
+    if (this.field) { this.field.shape = shape; return; }
+    const start = this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }, x = (start?.x ?? target.x) + ahead.x * 1.2, z = (start?.z ?? target.z) + ahead.z * 1.2;
+    const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
+    if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
+    // From above and beside it, so that its whole length can be seen.
+    const long = Math.min(shape.long, 120), middle = new THREE.Vector3(x + ahead.x * long * 0.42, 0, z + ahead.z * long * 0.42), away = long * 0.55 + 9;
+    middle.y = this.walkSurface(middle.x, middle.z) + shape.high * 0.4;
+    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.8 - ahead.x * away * 0.75, middle.y + away * 0.42 + 3, middle.z + ahead.x * away * 0.8 - ahead.z * away * 0.75);
+    from.y = Math.max(from.y, this.lowest(from.x, from.z));
+    this.steering.go([from.toArray(), middle.toArray()]);
+  }
+
+  /** Draws what an enemy and what a friend sees who stands in the field that is shown. */
+  fieldViews(enemy: HTMLCanvasElement, friend: HTMLCanvasElement) {
+    const { field, camera, rig } = this, sky = rig.state;
+    if (!field || !sky || this.walker) return;
+    const at = camera.position.clone(), turn = camera.quaternion.clone(), picture = this.renderer.domElement;
+    for (const [canvas, whose, tall] of [[enemy, "enemy", 2.6], [friend, "friend", 1.65]] as const) {
+      const { from, to } = field.inside(tall), wide = canvas.width / canvas.height, width = Math.min(picture.width, picture.height * wide), height = width / wide;
+      camera.position.copy(from);
+      camera.lookAt(to);
+      camera.updateMatrixWorld();
+      field.update(9, sky, this.scene.environment, whose);
+      this.draw();
+      canvas.getContext("2d")?.drawImage(picture, (picture.width - width) / 2, (picture.height - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
+    }
+    camera.position.copy(at);
+    camera.quaternion.copy(turn);
+    camera.updateMatrixWorld();
+    field.update(9, sky, this.scene.environment);
+    this.draw();
   }
 
   /** A small JPEG of the world as it looks now. */
@@ -1617,6 +1657,7 @@ export class SceneView {
     this.test?.cancel();
     this.probe?.cancel();
     if (!this.preview || this.walker) return false;
+    this.showField(null);
     this.steering.settle();
     const spawn = this.opening(this.preview);
     if (!spawn) return false;
@@ -1638,6 +1679,7 @@ export class SceneView {
     this.cover = { grass: decodeMask(grass), sand: decodeMask(sand), rock: decodeMask(rock), snow: decodeMask(snow) };
     this.sound.start(this.preview);
     this.follow.setWalls(this.preview.objects.filter(({ id }) => !this.stage?.apart.has(id)));
+    this.follow.setDoors(this.stage?.closed ?? []);
     this.paused = this.jumpAsked = false;
     this.nearby = null;
     this.firstPerson = false;
@@ -1671,14 +1713,18 @@ export class SceneView {
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
     const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
-      (object) => this.drawAlone(object), () => this.glowTexture(), () => {
+      (object) => this.drawAlone(object), () => this.glowTexture(), {
+        draw: (id) => { const { building, leaf } = doorOf(id)!, object = this.objectsById.get(building); return object ? this.buildings.leaf(object, leaf) : []; },
+        hide: (id, hidden) => { if (hidden) this.mover.hide(id); else this.mover.bring(id); },
+      }, () => {
         const land = this.streets();
         return { height: (x, z) => this.walkSurface(x, z), open: (x, z) => land.open(x, z), way: (from, to) => land.way(from, to) };
       });
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
     stage.knock = (object, force) => this.sound.knock(object, force);
-    this.scene.add(stage.objects);
+    stage.swung = (door, open) => { this.sound.door(door, open); this.follow.setDoors(stage.closed); };
+    this.scene.add(stage.objects, stage.doors);
     if (stage.fight) this.beginFight(stage.fight);
   }
 
@@ -1980,7 +2026,7 @@ export class SceneView {
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     if (this.magic) this.camera.position.add(this.magic.jolt);
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
-    const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : this.usable(x, z));
+    const nearby = this.stage?.offer ?? (guide ? "Talk to the guide" : this.usable(x, z));
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
   }
 
@@ -2002,7 +2048,8 @@ export class SceneView {
   private hear(delta: number, pace: number) {
     const { x, z, jump, on } = this.walk, { preview, rig } = this;
     if (!preview || delta <= 0) return;
-    this.sound.update(delta, { x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
+    const under = on ? this.objectsById.get(on) : undefined, indoors = Boolean(under && insideOf(under)) && lidOver(this.around, x, z, this.walk.floor ?? 0) < Infinity;
+    this.sound.update(delta, { indoors, x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
       pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null,
       ground: () => underfoot(preview, this.cover, { x, z }, on ? this.objectsById.get(on) ?? null : null, Boolean(this.roadHeights?.at(x, z)), this.weather.lying.snow > 0.4),
     });
@@ -2027,6 +2074,8 @@ export class SceneView {
   }
 
   dispose() {
+    this.field?.dispose();
+    this.field = null;
     this.stopPlay();
     this.test?.cancel();
     this.probe?.cancel();
@@ -2179,8 +2228,8 @@ export class SceneView {
     const around = this.buildSurroundings(preview, land, surface.material);
     const outside = around.heightAt;
     this.aroundMesh = around.mesh;
-    const plants = planting(preview.theme, preview.terrain.preset);
-    if (plants) {
+    const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
+    if (plants.some(Boolean)) {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
       this.terrainGroup.add(this.groundCover.group);
     }
@@ -2413,117 +2462,21 @@ export class SceneView {
     this.objectGroup.add(new THREE.Mesh(geometry, material));
   }
 
+  /** The paving, kerbs and beds around buildings that have no garden. */
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
-    this.dressing = [];
-    // Houses stand in their gardens; the others get a paved strip and planted beds.
-    const buildings = objects.filter((object) => object.kind === "building" && planOf(object).look !== "house");
-    if (!buildings.length) return;
-    const heightAt = (x: number, z: number) => groundHeight(preview.terrain, x, z);
-    const paving = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const curbs = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const beds = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const shrubs: { x: number; y: number; z: number; scale: number; tint: THREE.Color }[] = [];
-    const random = mulberry32(4817);
-    const patch = (corners: [number, number][], surface = paving, elevation = 0.16) => {
-      const { positions, uvs, indices } = surface;
-      const start = positions.length / 3;
-      for (let row = 0; row <= 4; row++) for (let col = 0; col <= 4; col++) {
-        const u = col / 4, v = row / 4;
-        const x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][0], corners[1][0], u),
-          THREE.MathUtils.lerp(corners[3][0], corners[2][0], u), v);
-        const z = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][1], corners[1][1], u),
-          THREE.MathUtils.lerp(corners[3][1], corners[2][1], u), v);
-        positions.push(x, heightAt(x, z) + elevation, z);
-        uvs.push(x / 5, z / 5);
-      }
-      for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
-        const a = start + row * 5 + col;
-        indices.push(a, a+5, a+1, a+1, a+5, a+6);
-      }
-    };
-    for (const object of buildings) {
-      const [x, , z] = object.position, [w, , d] = object.size;
-      const c = Math.cos(object.rotation_y), s = Math.sin(object.rotation_y);
-      const margin = Math.max(1.8, Math.min(4, Math.min(w, d) * 0.18));
-      const hw = w / 2 + margin, hd = d / 2 + margin, edge = 0.28;
-      const localPatch = (x0: number, z0: number, x1: number, z1: number, surface = paving, elevation = 0.16) =>
-        patch([[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([u,v]) => [x+u*c+v*s, z-u*s+v*c]), surface, elevation);
-      localPatch(-hw, -hd, hw, hd);
-      // Leave a pedestrian opening in the front curb.
-      localPatch(-hw, -hd, hw, -hd+edge, curbs, 0.27);
-      localPatch(-hw, -hd+edge, -hw+edge, hd-edge, curbs, 0.27);
-      localPatch(hw-edge, -hd+edge, hw, hd-edge, curbs, 0.27);
-      const opening = Math.min(2.2, w * 0.2);
-      localPatch(-hw, hd-edge, -opening, hd, curbs, 0.27);
-      localPatch(opening, hd-edge, hw, hd, curbs, 0.27);
-      const frontX = x + s * hd, frontZ = z + c * hd;
-      if (margin >= 2.2) for (const side of [-1, 1]) {
-        const centre = side * w * 0.32, bedHalf = Math.min(w * 0.12, 2.1);
-        const near = d / 2 + 0.32, far = hd - 0.46;
-        localPatch(centre-bedHalf, near, centre+bedHalf, far, curbs, 0.24);
-        localPatch(centre-bedHalf+0.14, near+0.14, centre+bedHalf-0.14, far-0.14, beds, 0.26);
-        for (let i = 0; i < 3; i++) {
-          const u = centre + (i-1) * bedHalf * 0.52, v = (near+far) / 2;
-          const sx = x + u*c + v*s, sz = z - u*s + v*c;
-          shrubs.push({ x: sx, y: heightAt(sx, sz) + 0.28, z: sz, scale: Math.min(0.8, margin * 0.23) * (0.85 + random()*0.2),
-            tint: color(["#d8e6cf", "#ffffff", "#c9d8bd"][Math.floor(random()*3)]) });
-        }
-      }
-      let nearest: [number, number, number] = [Infinity, 0, 0];
-      for (const road of preview.roads) for (let i = 1; i < road.points.length; i++) {
-        const p = road.points[i-1], q = road.points[i];
-        const dx = q[0]-p[0], dz = q[2]-p[2];
-        const t = THREE.MathUtils.clamp(((frontX-p[0])*dx + (frontZ-p[2])*dz) / (dx*dx+dz*dz || 1), 0, 1);
-        const rx = p[0]+t*dx, rz = p[2]+t*dz, distance = Math.hypot(rx-frontX, rz-frontZ);
-        if (distance < nearest[0]) nearest = [distance, rx, rz];
-      }
-      if (nearest[0] < 65 && nearest[0] > 2) {
-        const dx = (nearest[1]-frontX)/nearest[0], dz = (nearest[2]-frontZ)/nearest[0];
-        patch([[frontX-dz,frontZ+dx],[frontX+dz,frontZ-dx],
-          [nearest[1]+dz,nearest[2]-dx],[nearest[1]-dz,nearest[2]+dx]]);
-      }
-    }
-    const surfaceMesh = (surface: typeof paving, material: THREE.Material) => {
-      if (!surface.positions.length) return;
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(surface.positions, 3));
-      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uvs, 2));
-      geometry.setIndex(surface.indices);
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = true;
+    this.dressing = buildingSites(objects, preview, {
+      paving: () => this.material("building-paving", () => new THREE.MeshStandardMaterial({
+        color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
+        roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
+      })),
+      curbs: () => this.material("building-curbs", () => new THREE.MeshStandardMaterial({ color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide })),
+      beds: () => this.material("building-beds", () => new THREE.MeshStandardMaterial({ color: "#50483a", roughness: 1, side: THREE.DoubleSide })),
+    }, this.quality.buildingDetail > 0 ? 420 : 120);
+    for (const mesh of this.dressing) {
+      this.track(mesh.geometry);
+      if (mesh instanceof THREE.InstancedMesh) { this.track(mesh); this.track(mesh.material as THREE.Material); }
       this.objectGroup.add(mesh);
-      this.dressing.push(mesh);
-    };
-    const material = this.material("building-paving", () => new THREE.MeshStandardMaterial({
-      color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
-      roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
-    }));
-    surfaceMesh(paving, material);
-    surfaceMesh(curbs, this.material("building-curbs", () => new THREE.MeshStandardMaterial({
-      color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide,
-    })));
-    surfaceMesh(beds, this.material("building-beds", () => new THREE.MeshStandardMaterial({
-      color: "#50483a", roughness: 1, side: THREE.DoubleSide,
-    })));
-    if (!shrubs.length) return;
-    const shrubGeometry = this.track(bush(this.quality.buildingDetail > 0 ? 420 : 120));
-    const shrubMaterial = this.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
-    const planting = this.track(new THREE.InstancedMesh(shrubGeometry, shrubMaterial, shrubs.length));
-    const transform = new THREE.Object3D();
-    shrubs.forEach((shrub, index) => {
-      transform.position.set(shrub.x, shrub.y, shrub.z);
-      transform.rotation.y = random() * Math.PI * 2;
-      transform.scale.set(shrub.scale, shrub.scale * 0.75, shrub.scale * 0.85);
-      transform.updateMatrix();
-      planting.setMatrixAt(index, transform.matrix);
-      planting.setColorAt(index, shrub.tint);
-    });
-    planting.castShadow = true;
-    planting.receiveShadow = true;
-    planting.name = "Shrubs";
-    this.objectGroup.add(planting);
-    this.dressing.push(planting);
+    }
   }
 
   /** A soft shine around each lamp, which grows as the lamps come on. */
@@ -2685,14 +2638,17 @@ export class SceneView {
       this.wild.update(position),
       this.rocks?.update(position),
       this.buildings.props.update(position),
+      this.buildings.update(position),
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.invalidate();
+    this.finish?.indoors(this.buildings.holds(position));
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
       if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw });
     }
+    if (this.field && this.rig.state) this.field.update(delta, this.rig.state, this.scene.environment);
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

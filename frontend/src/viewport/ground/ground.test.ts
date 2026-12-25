@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import type { Preview } from "../../types";
 import { groundHeight } from "../playWorld";
-import { gridHeight, seated, shapeGround } from "./shape";
+import { finer, gridHeight, seated, shapeGround } from "./shape";
 import { groundPiece, GroundTiles } from "./tiles";
 
 const SIZE = 192, N = 49;
@@ -65,7 +65,7 @@ describe("the finer ground", () => {
 
   it("keeps its shape while the land stays the same", () => {
     const before = world(hills), shape = shapeGround(before), after = { ...before, terrain: { ...before.terrain, heights: [...before.terrain.heights] } };
-    expect(shapeGround(after, before)).toBe(shape);
+    expect(shapeGround(after)).toBe(shape);
     expect(shapeGround({ ...after, terrain: { ...after.terrain, heights: after.terrain.heights.map((h) => h + 1) } })).not.toBe(shape);
   });
 });
@@ -96,5 +96,20 @@ describe("the drawn ground", () => {
       expect(ray.intersectObject(ground, true).length).toBeGreaterThan(0);
     }
     ground.dispose();
+  });
+});
+
+describe("a big world", () => {
+  it("has ground as fine as a small one near the viewer, without many more triangles in all", () => {
+    expect([finer(193, 600), finer(257, 800), finer(513, 2000), finer(257, 2000), finer(257, 1200)]).toEqual([3, 3, 4, 8, 4]);
+    const n = 257, size = 2000, heights = Array.from({ length: n * n }, (_, i) => Math.sin(i % n / 9) * 8);
+    const preview = { terrain: { size_m: size, resolution: n, heights, water_level_m: 0 }, water: { visible: false, kind: "none", level_m: 0 }, objects: [], roads: [], rivers: [] } as unknown as Preview;
+    const shape = shapeGround(preview), tiles = new GroundTiles(shape, new THREE.MeshBasicMaterial(), "medium");
+    expect(shape.side).toBeGreaterThan(1025);
+    tiles.update(new THREE.Vector3(0, 10, 0));
+    const drawn = tiles.children.map((tile) => (tile as THREE.Mesh).geometry), triangles = drawn.reduce((sum, geometry) => sum + geometry.index!.count / 3, 0);
+    expect(tiles.children.length).toBeLessThanOrEqual(256);
+    expect(triangles).toBeLessThan(800_000);
+    tiles.dispose();
   });
 });

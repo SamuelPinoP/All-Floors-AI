@@ -27,16 +27,29 @@ from app.orchestrator import signals
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
+from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import people_chat, spell_chat
+from app.services import floors_chat, people_chat, spell_chat
 from app.services.chat_edit_fallback import deterministic_edit
+from app.services.floors import (
+    CUT,
+    SMALLEST_M,
+    Floors,
+    PlaceRequest,
+    TogetherRequest,
+    brought,
+    place_of,
+    replay,
+    with_ground,
+)
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, settle
 from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     ApplyAtmospherePreset,
+    BringFloor,
     ChatEditProposal,
     DuplicateObject,
     RemoveSpell,
@@ -50,10 +63,10 @@ from app.services.scene_edits import (
     SetLighting,
     SetSpell,
     SetWind,
+    TakeOutFloor,
     UpsertWater,
     apply_blueprint_settings,
     apply_object_commands,
-    apply_scene_edit_log,
     normalize_edit_units,
     object_delta,
     restore_object_deltas,
@@ -302,6 +315,7 @@ class GenerationService:
         self.store = store
         self.manager = manager
         self.lock = asyncio.Lock()
+        self.floors = Floors(store)
 
     async def _model_call(
         self,
@@ -380,8 +394,9 @@ class GenerationService:
             return {**seen.model_dump(), "engine": engine.model_dump()}
 
     async def generate(
-        self, project_id: str, prompt: str, emit: EventEmitter | None = None
+        self, project_id: str, prompt: str, emit: EventEmitter | None = None, size_m: float | None = None
     ) -> dict[str, Any]:
+        """Make a world from words. `size_m` is the size it has to be, whatever the words say."""
         project = self.store.get(project_id)
         if project is None:
             raise ProjectNotFound("Project not found.")
@@ -537,6 +552,11 @@ class GenerationService:
             if engine.kind == "heuristic" and engine.fallback_reason is None:
                 engine.fallback_reason = fallback_reason
 
+            # A map under another world is as large as its place there.
+            forced = project["place"]["size_m"] if project.get("place") else size_m
+            if forced:
+                trees = trees_after(blueprint.vegetation.count, prompt, blueprint.terrain.size_m, forced)
+                blueprint.terrain.size_m, blueprint.vegetation.count = forced, trees
             await stage("validation", "running", "Running semantic checks…")
             report = validate_blueprint(blueprint, repairs)
             await stage(
@@ -588,7 +608,8 @@ class GenerationService:
 
     @staticmethod
     def _from_a_file(project: dict[str, Any]) -> bool:
-        return (project.get("engine") or {}).get("provider") == OPENED
+        """Whether the world's land was not made from its plan, so it can't be made from it again either."""
+        return (project.get("engine") or {}).get("provider") in (OPENED, CUT)
 
     async def _first_scene(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> dict[str, Any]:
         """The world before anyone changed it: made from its plan, or the one that was in its file."""
@@ -597,6 +618,13 @@ class GenerationService:
             if base:
                 return base
         return await asyncio.to_thread(build_preview, blueprint)
+
+    async def _made_again(
+        self, project: dict[str, Any], blueprint: EnvironmentBlueprint, edits: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """The world from its beginning, with every change that was made to it since."""
+        first = await self._first_scene(project, blueprint)
+        return await asyncio.to_thread(replay, blueprint, first, edits, self.store.kept_floor)
 
     async def rebuild(self, project_id: str) -> dict[str, Any]:
         async with self.lock:
@@ -608,10 +636,7 @@ class GenerationService:
                 raise GenerationError("This project has no blueprint yet. Generate an environment first.")
             blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
             plan = build_plan(blueprint)
-            preview = await self._first_scene(project, blueprint)
-            preview = await asyncio.to_thread(
-                apply_scene_edit_log, blueprint, preview, project.get("scene_edits") or []
-            )
+            preview = await self._made_again(project, blueprint, project.get("scene_edits") or [])
             plan = execute_plan(plan, preview)
             report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
             report = add_placement_checks(report, blueprint, preview)
@@ -639,6 +664,9 @@ class GenerationService:
             asked = Asked("", looking_at=batch.near) if batch.near else None
             before = self.store.get(project_id) if said else None
             applied = await self._apply_edits_unlocked(project_id, batch, said and said[0], asked=asked)
+            if any(change["type"] in ("bring_floor", "take_out_floor") for change in applied["changes"]):
+                # Much changes at once, so the person hears what did.
+                applied["said"] = describe(applied["changes"], [], applied["project"]["preview"]["objects"])[0]
             if not said or before is None:
                 return applied
             engine = self._chat_fallback_engine(
@@ -668,19 +696,20 @@ class GenerationService:
         blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
         if setting_changes:
             if self._from_a_file(project):
-                raise SceneEditError("This world came from a file, so its land and time of day can't be made again. "
+                where = "a file" if project["engine"]["provider"] == OPENED else "the land of its master"
+                raise SceneEditError(f"This world came from {where}, so its land and time of day can't be made again. "
                                      "The Sky, Water and Ground tools can change it.")
-            preview = await asyncio.to_thread(build_preview, blueprint)
-            preview = await asyncio.to_thread(
-                apply_scene_edit_log, blueprint, preview, scene_edits
-            )
+            self._check_size(project, blueprint)
+            preview = await self._made_again(project, blueprint, scene_edits)
         else:
             preview = project.get("preview")
             if not preview:
                 raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
 
+        preview, floor_edits, floor_changes = await self._with_floors(project, blueprint, preview, batch.commands)
         # The land is made from the blueprint. Everything else changes what is on it.
-        object_commands = [command for command in batch.commands if not isinstance(command, SetTerrain)]
+        object_commands = [command for command in batch.commands
+                           if not isinstance(command, (SetTerrain, BringFloor, TakeOutFloor))]
         library = {**starters(), **(project.get("asset_library") or {})}
         if asked:
             object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)
@@ -688,6 +717,8 @@ class GenerationService:
             apply_object_commands, blueprint, preview, object_commands, library,
             await asyncio.to_thread(self._copied_from, project_id, object_commands),
         )
+        if floor_edits or brought(scene_edits):
+            new_edits = floor_edits + with_ground(new_edits, preview)
         if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
             raise SceneEditError(
                 f"This project can save at most {MAX_PERSISTED_OBJECT_EDITS} object edit operations."
@@ -701,14 +732,17 @@ class GenerationService:
         history = project.get("edit_history") or {"entries": [], "cursor": 0}
         cursor = history["cursor"]
         entries = history["entries"][:cursor]
-        changes = setting_changes + object_changes
-        rebuild_history = setting_changes or any(
+        changes = setting_changes + floor_changes + object_changes
+        rebuild_history = setting_changes or floor_changes or any(
             isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
                              SetSpell, RemoveSpell)) for cmd in object_commands
         )
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
-        label = description or ", ".join(change["type"].replace("_", " ") for change in changes)
+        steps = [f"Brought {change['name']} in" if change["type"] == "bring_floor" else f"Took {change['name']} out"
+                 for change in floor_changes]
+        steps += [change["type"].replace("_", " ") for change in setting_changes + object_changes]
+        label = description or ", ".join(steps)
         entries.append({
             "label": (label or "Scene edit")[:160],
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -732,6 +766,89 @@ class GenerationService:
             edit_history={"entries": entries, "cursor": cursor + 1},
         )
         return {"project": saved, "changes": changes}
+
+    async def together(self, wish: TogetherRequest, emit: EventEmitter | None = None) -> dict[str, Any]:
+        """A new master, made from words, with worlds that were made apart joined in it."""
+        await asyncio.to_thread(self.floors.can_go_together, wish)
+        master = self.store.create(wish.name)["id"]
+        placed: list[str] = []
+        try:
+            await self.generate(master, wish.words, emit, size_m=wish.size_m)
+            if emit:
+                await emit({"event": "stage", "stage": "join", "status": "running", "ts": time.time(),
+                            "message": "Joining the worlds…"})
+            async with self.lock:
+                for world in wish.worlds:
+                    place = PlaceRequest(x=world.x, z=world.z, size_m=SMALLEST_M, turn=world.turn)
+                    await asyncio.to_thread(self.floors.start, master, "world", place, None, world.id)
+                    placed.append(world.id)
+                self.store.rename(master, wish.name)
+                batch = SceneEditBatch.model_validate({"commands": [
+                    {"type": "bring_floor", "floor": number} for number in range(1, len(placed) + 1)]})
+                return (await self._apply_edits_unlocked(master, batch))["project"]
+        except BaseException:
+            # Nothing half done stays behind: the worlds are on their own again.
+            for world_id in placed:
+                self.store.set_place(world_id, None, None)
+            self.store.delete(master)
+            raise
+
+    async def _floors_in_chat(
+        self, project: dict[str, Any], message: str, progress: Callable[[str], Awaitable[None]]
+    ) -> tuple[dict[str, Any], str | None] | None:
+        """Bring floors in or take them out, as a sentence says. On a floor, it is the master that changes."""
+        maps = await asyncio.to_thread(self.floors.maps, project["id"])
+        applied: dict[str, Any] = {"project": project, "changes": []}
+        try:
+            commands = floors_chat.read(message, maps, project["id"])
+            if commands is None:
+                return None
+            await progress("Bringing it into the master…" if commands[0]["type"] == "bring_floor"
+                           else "Taking it out of the master…")
+            batch = SceneEditBatch.model_validate({"commands": commands})
+            applied = await self._apply_edits_unlocked(maps["master"]["id"], batch, message)
+        except SceneEditError as exc:
+            return applied, str(exc)
+        if maps["master"]["id"] == project["id"]:
+            return applied, None
+        said = describe(applied["changes"], [], applied["project"]["preview"]["objects"])[0]
+        # The person is on the floor, and stays there.
+        return {"project": project, "changes": []}, said
+
+    async def _with_floors(
+        self, project: dict[str, Any], blueprint: EnvironmentBlueprint, preview: dict[str, Any], commands: list[Any]
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Bring floors in or take them out, before anything else in the same batch."""
+        edits: list[dict[str, Any]] = []
+        changes: list[dict[str, Any]] = []
+        stale = False
+        for command in commands:
+            if not isinstance(command, (BringFloor, TakeOutFloor)):
+                continue
+            so_far = project | {"scene_edits": (project.get("scene_edits") or []) + edits}
+            at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            edit, change, scene = await asyncio.to_thread(self.floors.step, so_far, preview, command, at)
+            edits.append(edit)
+            changes.append(change)
+            if scene is None:
+                stale = True
+            else:
+                preview = scene
+        if stale:
+            # A floor that was in already, or goes: the master is made again around it.
+            preview = await self._made_again(project, blueprint, (project.get("scene_edits") or []) + edits)
+        return preview, edits, changes
+
+    def _check_size(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> None:
+        """A map keeps the size of its place, and a master stays large enough for its maps."""
+        size = blueprint.terrain.size_m
+        if project.get("place") and project.get("master_id") and size != project["place"]["size_m"]:
+            raise SceneEditError("This map lies on a bigger world, so it keeps its size of "
+                                 f"{project['place']['size_m']:g} m.")
+        for floor in self.floors.maps(project["id"])["floors"] if not project.get("master_id") else []:
+            if not place_of(floor["place"]).fits(size):
+                raise SceneEditError(
+                    f"{floor['name']} wouldn't fit on a world of {size:g} m. Move it further in first.")
 
     def _copied_from(self, project_id: str, commands: list[Any]) -> dict[str, list[dict[str, Any]]]:
         """The objects of the other worlds that these commands copy from."""
@@ -775,8 +892,7 @@ class GenerationService:
                     restore_object_deltas, project["preview"], crossed, forward=target > cursor
                 )
             else:
-                preview = await self._first_scene(project, blueprint)
-                preview = await asyncio.to_thread(apply_scene_edit_log, blueprint, preview, edits)
+                preview = await self._made_again(project, blueprint, edits)
             plan = execute_plan(build_plan(blueprint), preview)
             report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
             report = add_placement_checks(report, blueprint, preview)
@@ -846,10 +962,21 @@ class GenerationService:
             model_error: str | None = None
             await progress("Reading your words…")
 
+            # What goes in and out of the master is read exactly too, on the master and on a floor.
+            joined = await self._floors_in_chat(project, message, progress)
+            if joined is not None:
+                applied, reply = joined
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A step with a floor, which needs no local AI.",
+                )
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply)
+                )
             # So are sentences about spells: twenty shards on Q are twenty shards on Q.
             spell = await asyncio.to_thread(spell_chat.read, message, project)
             if spell is not None:
-                applied: dict[str, Any] = {"project": project, "changes": []}
+                applied = {"project": project, "changes": []}
                 try:
                     batch, reply = await asyncio.to_thread(
                         spell_chat.carry_out, spell, project, play_from, looking_at)
@@ -888,7 +1015,8 @@ class GenerationService:
             if self.settings.model_configured:
                 try:
                     model_status = await self.manager.ensure_ready(progress if emit else None)
-                    summary = compact_scene_summary(project, message, selected_object_id)
+                    summary = compact_scene_summary(
+                        project, message, selected_object_id, await asyncio.to_thread(self.floors.maps, project_id))
                     previous_output: str | None = None
                     validation_errors: list[str] = []
                     for attempt in range(2):

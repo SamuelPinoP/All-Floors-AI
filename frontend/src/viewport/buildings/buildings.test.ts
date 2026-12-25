@@ -40,7 +40,8 @@ describe("buildings", () => {
   it.each(EVERY)("%s stays in its plot and faces outwards", (_name, object) => {
     for (const fine of [0, 2]) {
       const parts = drawn(object, fine), [w, h, d] = object.size;
-      for (const geometry of [parts.walls!, parts.panes!]) {
+      for (const geometry of [parts.walls, parts.panes, parts.inside, parts.stuff, parts.leaves, parts.backs]) {
+        if (!geometry) continue;
         const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal"), index = geometry.index!;
         const box = new THREE.Box3().setFromBufferAttribute(position as THREE.BufferAttribute);
         expect(Number.isFinite(box.min.x + box.max.y + box.max.z)).toBe(true);

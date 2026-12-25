@@ -29,13 +29,15 @@ export class FightSound {
         const { bolt, cast: { bolts, spell } } = event, [x, , z] = bolt.at;
         // Many small ones share the room that a single large one would take, and each has a voice of its own.
         const share = 1 / Math.max(1, bolts.length / 4) ** 0.62, own = 0.9 + bolt.seed * 0.22, { element } = spell;
+        if (element === "dark") continue;
         if (element === "lightning") { if (event.what === "lands") at("bolt-hit", x, z, 1.15 * share, own); }
         else if (event.what === "forms") at(`${element}-form`, x, z, 0.85 * share, element === "ice" ? own * 1.35 : own);
         else if (event.what === "leaves") at(`${element}-fly`, x, z, 0.95 * share, own * 1.25);
         else at(`${element}-hit`, x, z, 1.1 * share, own);
       } else if ("cast" in event) {
         const { cast: { bolts, goal, spell: { element } } } = event, much = Math.min(1.1, 0.5 + bolts.length / 34);
-        if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55, 0, 1.2); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
+        if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6, 0, 0.55); }
+        else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55, 0, 1.2); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
       } else if ("foe" in event) {
@@ -44,7 +46,13 @@ export class FightSound {
         else if (event.what === "thaws") at("ice-break", x, z, 0.9);
         else if (event.what === "burns") at("fire-burn", x, z, 0.9);
         else if (event.what === "stuns") at("bolt-charge", x, z, 0.7, 1.15);
+        else if (event.what === "blinds") at("ice-frost", x, z, 0.7, 0.5);
+        else if (event.what === "sees") at("golem-roar", x, z, 0.6, size * 1.1);
         else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
+      } else if ("field" in event) {
+        // Panes ring as they rise, one after the other along the line, and all break at the end.
+        const { field: { x, z, ahead, shape } } = event;
+        for (const far of [2, shape.long * 0.4]) at(event.what === "opens" ? "ice-form" : "ice-burst", x + ahead.x * far, z + ahead.z * far, 0.9, event.what === "opens" ? 0.5 : 0.62);
       } else if (event.what === "hurt") this.sound.play("hurt", 0.9);
     }
     for (const { at: spot, hard } of thuds) at("golem-step", spot.x, spot.z, Math.min(1, 0.3 + hard * 1.2));
