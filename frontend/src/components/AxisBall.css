@@ -63,8 +63,11 @@ button.axes__end:hover {
 
 /* The far ends are small rings, as in other 3D programs. */
 .axes__end--far {
+  top: 34px;
+  left: 34px;
+  width: 16px;
+  height: 16px;
   background: var(--surface-1);
-  scale: 0.68;
 }
 
 .axes__end--far.axes__end--x { border-color: var(--axis-x); }
