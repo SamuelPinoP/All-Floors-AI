@@ -1,9 +1,10 @@
 import type { Look } from "../character/look";
-import { ball, block, join, limb, mesh, mirrored as both, ring, type Shape, type V3 } from "../character/sculpt";
+import { block, join, limb, mesh, mirrored as both, type Shape, type V3 } from "../character/sculpt";
 import type { Portion } from "./build";
+import { hat, wrap } from "./woven";
 import { toneOf, type Tone } from "./recipe";
 
-/** Hats, scarves and backpacks, which are modelled here. Everything is made for one head, neck and back, and then fitted. */
+/** Backpacks, which are modelled here. Everything is made for one head, neck and back, and then fitted. */
 interface Part {
   shape: Shape; low: V3; high: V3; cell: number;
   paint: (x: number, y: number, z: number) => Tone;
@@ -14,46 +15,6 @@ interface Part {
 const ease = (from: number, to: number, value: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 const lit = ([r, g, b]: Tone, light: number): Tone => [r * light, g * light, b * light];
 const blend = (a: Tone, b: Tone, t: number): Tone => a.map((value, i) => value + (b[i] - value) * t) as Tone;
-const onHead = (): [string, number][] => [["head", 1]];
-
-function hatPart(look: Wearing): Part {
-  const color = toneOf(look.hatColor), band = toneOf(look.trim), dark = lit(color, 0.6);
-  if (look.hat === "straw") {
-    // A brim that dips in front and behind, a soft crown and a ribbon.
-    const crown = join(0.012, ball([0, 1.738, -0.012], [0.094, 0.088, 0.102]), limb([0, 1.722, -0.012], [0, 1.738, -0.012], 0.094, 0.090));
-    const brim: Shape = (x, y, z) => {
-      const out = Math.hypot(x, (z + 0.012) * 0.96), dip = 1.722 - ease(0.10, 0.21, out) * 0.016 + Math.sin(Math.atan2(x, z) * 2 + 1.57) * out * 0.06;
-      return Math.max(Math.abs(y - dip) - 0.0045, out - 0.196) * 0.8;
-    };
-    return {
-      shape: (x, y, z) => Math.max(join(0.01, crown, brim)(x, y, z), 1.700 - y), low: [-0.21, 1.685, -0.23], high: [0.21, 1.84, 0.21], cell: 0.0075, pull: onHead,
-      paint: (x, y, z) => {
-        const out = Math.hypot(x, z + 0.012), weave = Math.sin(out * 700) * Math.sin(Math.atan2(x, z) * 60) * 0.08 + 1;
-        return y > 1.727 && y < 1.752 && out < 0.112 ? band : lit(color, weave);
-      },
-    };
-  }
-  if (look.hat === "beanie") {
-    const knit = (x: number, y: number, z: number) => Math.sin(Math.atan2(x, z) * 34) * 0.0014 * ease(1.84, 1.78, y);
-    const wool = join(0.006, ball([0, 1.712, -0.016], [0.097, 0.112, 0.111]), ring([0, 1.704, -0.012], 0.089, 0.099, 0.014, 0.0095));
-    return {
-      shape: (x, y, z) => Math.max(wool(x, y, z) + knit(x, y, z), 1.686 + z * 0.10 - y), low: [-0.115, 1.665, -0.14], high: [0.115, 1.84, 0.115], cell: 0.0065, pull: onHead,
-      paint: (_x, y) => y < 1.722 ? band : lit(color, 0.9 + Math.sin(y * 260) * 0.08),
-    };
-  }
-  const crown = join(0.010, ball([0, 1.716, -0.014], [0.094, 0.094, 0.107]), limb([0, 1.706, -0.014], [0, 1.722, -0.014], 0.092, 0.092));
-  const peak: Shape = (x, y, z) => {
-    const bend = 1.716 - x * x * 2.6 - (z - 0.08) * 0.20;
-    return Math.max(Math.abs(y - bend) - 0.0048, Math.hypot(x / 0.072, (z - 0.062) / 0.106) * 0.08 - 0.08, 0.05 - z) * 0.85;
-  };
-  return {
-    shape: (x, y, z) => Math.max(join(0.006, crown, peak, ball([0, 1.810, -0.014], [0.009, 0.006, 0.009]))(x, y, z), 1.692 - y), low: [-0.11, 1.68, -0.14], high: [0.11, 1.825, 0.185], cell: 0.0065, pull: onHead,
-    paint: (x, y, z) => {
-      const badge = ease(1.25, 0.75, Math.hypot(x / 0.022, (y - 1.754) / 0.018)) * ease(0.03, 0.06, z);
-      return badge > 0.05 ? blend(color, band, badge) : z > 0.092 && y < 1.722 ? dark : lit(color, 1 - ease(0.05, 0.0, Math.abs(Math.sin(Math.atan2(x, z + 0.014) * 3)) * 0.4) * 0.25);
-    },
-  };
-}
 
 function packParts(look: Wearing): Part[] {
   const trim = toneOf(look.trim), shirt = toneOf(look.shirt), pack = toneOf(look.pack), packDark = lit(pack, 0.55);
@@ -65,16 +26,6 @@ function packParts(look: Wearing): Part[] {
     paint: (x, y, z) => buckles(x, y, z) < 0.003 ? packDark : roll(x, y, z) < 0.004 ? blend(trim, shirt, 0.35) : y > 1.385 ? lit(pack, 0.82) : pack,
     pull: () => [["chest", 1]],
   }];
-}
-
-function scarfPart(look: Wearing): Part {
-  const folds = (x: number, y: number, z: number) => Math.sin(Math.atan2(x, z) * 7 + y * 90) * 0.0045;
-  const shape = join(0.02, ring([0, 1.505, -0.008], 0.082, 0.082, 0.016, 0.030), ring([0, 1.472, 0.004], 0.098, 0.092, 0.006, 0.026), limb([0.045, 1.455, 0.095], [0.062, 1.255, 0.142], 0.030, 0.034));
-  const trim = toneOf(look.trim), jacket = toneOf(look.jacket);
-  return {
-    shape: (x, y, z) => shape(x, y, z) + folds(x, y, z), low: [-0.16, 1.20, -0.14], high: [0.16, 1.57, 0.19], cell: 0.0095,
-    paint: (_x, y) => blend(trim, lit(jacket, 0.8), ease(0.45, 0.85, Math.sin(y * 150))), pull: (y) => { const t = ease(1.45, 1.53, y) * 0.7; return [["chest", 1 - t], ["neck", t]]; },
-  };
 }
 
 export type Wearing = Pick<Look, "hat" | "hatColor" | "trim" | "carries" | "pack" | "shirt" | "jacket">;
@@ -118,16 +69,22 @@ function outline({ position, index }: Fitting["chest"], x: number, middle: V3, t
 function straps(look: Wearing, fitting: Fitting): Portion {
   const turns = 72, middle: V3 = [0, fitting.spine[1], fitting.spine[2]], colour = lit(toneOf(look.pack), 0.55), size = fitting.girth, position: number[] = [], index: number[] = [];
   for (const side of [1, -1]) {
-    const x = side * 0.092 * size, reach = outline(fitting.chest, x, middle, turns), wide = 0.019 * size;
-    const smooth = Array.from(reach, (_, i) => { let best = 0; for (let k = -1; k <= 1; k++) best = Math.max(best, reach[(i + k + turns) % turns]); return best; });
+    // The chest falls back towards the arms, so the way over it is measured in a few places.
+    const x = side * 0.092 * size, wide = 0.019 * size, reaches = [0, 0.03, 0.06, 0.09].map((more) => {
+      const reach = outline(fitting.chest, x + side * more * size, middle, turns);
+      return Array.from(reach, (_, i) => { let best = 0; for (let k = -1; k <= 1; k++) best = Math.max(best, reach[(i + k + turns) % turns]); return best; });
+    });
+    const over = (i: number, more: number) => { const at = Math.min(2.999, Math.max(0, more / 0.03)), low = Math.floor(at), a = reaches[low][(i + turns) % turns], b = reaches[low + 1][(i + turns) % turns]; return a && b ? a + (b - a) * (at - low) : a || b; };
     const start = position.length / 3;
     let rows = 0;
     // From the small of the back up over the shoulder and down to the ribs. Turning counts from straight up towards the front.
     for (let i = -22; i <= 21; i++) {
-      const at = (i + turns) % turns, turn = (i / turns) * Math.PI * 2, far = (smooth[(at + turns - 1) % turns] + 2 * smooth[at] + smooth[(at + 1) % turns]) / 4;
+      const turn = (i / turns) * Math.PI * 2, more = ease(i < 0 ? 7 : 9, 21, Math.abs(i)) * (i < 0 ? 0.045 : 0.086), far = (over(i - 1, more) + 2 * over(i, more) + over(i + 1, more)) / 4;
       if (far < 0.05) continue;
-      const lean = x + side * ease(7, 21, Math.abs(i)) * 0.055 * size;
-      for (const [across, off] of [[-1, 0.001], [-0.8, 0.011], [0.8, 0.011], [1, 0.001]]) {
+      const lean = x + side * more * size;
+      // Its lower end goes in under the arm.
+      const sunk = ease(18, 21, i) * 0.016;
+      for (const [across, off] of [[-1, 0.001 - sunk], [-0.8, 0.011 - sunk], [0.8, 0.011 - sunk], [1, 0.001 - sunk]]) {
         position.push(lean + across * wide, middle[1] + Math.cos(turn) * (far + off), middle[2] + Math.sin(turn) * (far + off));
       }
       if (rows++) for (let k = 0; k < 3; k++) { const a = start + (rows - 2) * 4 + k; index.push(a, a + 4, a + 1, a + 1, a + 4, a + 5); }
@@ -180,11 +137,31 @@ function model(parts: Part[], coarse: number, bones: string[], put: (x: number, 
 
 const moved = (from: V3, to: V3, size: number) => (x: number, y: number, z: number): V3 => [(x - from[0]) * size + to[0], (y - from[1]) * size + to[1], (z - from[2]) * size + to[2]];
 
-/** Whatever somebody wears or carries besides clothes. `coarse` above 1 saves triangles. */
-export function extras(look: Wearing, fitting: Fitting, coarse: number): Portion[] {
-  const { bones, crown, skull, neck, girth, spine } = fitting, out: Portion[] = [];
-  if (look.hat !== "none") out.push(model([hatPart(look)], coarse, bones, moved(CROWN, crown, skull)));
-  if (look.carries === "scarf") out.push(model([scarfPart(look)], coarse, bones, moved(NECK, neck, girth)));
+/** Where a place on a scarf goes: around the neck, and with its end on whatever is worn on the chest. */
+function lying({ neck, girth, chest: { position } }: Fitting) {
+  const put = moved(NECK, neck, girth), STEP = 0.01, front = new Map<number, number>(), [, high, deep] = put(0, 1.48, 0.098), [, low] = put(0, 1.225, 0);
+  for (let v = 0; v < position.length; v += 3) {
+    if (position[v] < 0 || position[v] > 0.105 * girth) continue;
+    const row = Math.round(position[v + 1] / STEP);
+    front.set(row, Math.max(front.get(row) ?? -1, position[v + 2]));
+  }
+  // The end hangs down from the furthest place above it, as cloth does.
+  const hang = new Map<number, number>();
+  let far = -1;
+  for (let row = Math.round(high / STEP); row >= Math.round(low / STEP) - 3; row--) { far = Math.max(far - 0.0012, front.get(row) ?? -1); hang.set(row, far); }
+  return (x: number, y: number, z: number): V3 => {
+    const place = put(x, y, z), down = ease(1.475, 1.44, y);
+    if (!down) return place;
+    const t = (1.48 - y) / 0.255, own = deep + (ease(0, 0.5, t) * 0.036 + ease(0.5, 1, t) * 0.012) * girth, rows = place[1] / STEP, a = hang.get(Math.floor(rows)) ?? -1, b = hang.get(Math.ceil(rows)) ?? a;
+    return [place[0], place[1], place[2] + down * Math.max(0, a + (b - a) * (rows - Math.floor(rows)) + 0.011 - own)];
+  };
+}
+
+/** Whatever somebody wears or carries besides clothes. `coarse` above 1 saves triangles, and `plain` leaves the pictures out. */
+export function extras(look: Wearing, fitting: Fitting, coarse: number, plain: boolean): Portion[] {
+  const { bones, crown, skull, girth, spine } = fitting, out: Portion[] = [];
+  if (look.hat !== "none") out.push(...hat(look.hat, look, coarse, plain, bones.indexOf("head"), moved(CROWN, crown, skull)));
+  if (look.carries === "scarf") out.push(...wrap(look, coarse, plain, bones.indexOf("chest"), bones.indexOf("neck"), lying(fitting)));
   if (look.carries === "pack") {
     const back = outline(fitting.chest, 0.004, [0, spine[1], spine[2]], 72), behind = Math.max(...back.slice(52, 57));
     out.push(model(packParts(look), coarse, bones, moved([0, 1.265, -0.116], [0, spine[1] + 0.02, spine[2] - behind], girth)), straps(look, fitting));

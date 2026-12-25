@@ -150,6 +150,39 @@ async function evenLight(picture, width) {
   });
 }
 
+/** Gives see-through pixels the colour of the hair beside them, so that no dark line shows where hair ends. */
+async function fillClear(picture, width) {
+  const solid = Buffer.alloc(width * width * 4), out = Uint8Array.from(picture), open = new Set();
+  for (let i = 0; i < width * width; i++) if (picture[i * 4 + 3] > 150) { solid.set(picture.subarray(i * 4, i * 4 + 3), i * 4); solid[i * 4 + 3] = 255; } else open.add(i);
+  for (const reach of [1.2, 3, 8, 24]) {
+    // Blurred together with how much of it is hair, which divides the empty places out again.
+    const near = await sharp(solid, { raw: { width, height: width, channels: 4 } }).blur(reach).raw().toBuffer();
+    for (const i of open) if (near[i * 4 + 3] > 12) { out.set(near.subarray(i * 4, i * 4 + 3), i * 4); open.delete(i); }
+  }
+  return out;
+}
+
+/** Which way the strands run on a picture of hair: twice the angle, as a cosine and a sine, with less of both where they run every way. */
+async function flow(picture, width, name) {
+  const SIDE = 128, cell = width / SIDE, sums = new Float32Array(SIDE * SIDE * 3), out = Buffer.alloc(SIDE * SIDE * 3, 127);
+  for (let y = 1; y < width - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = (y * width + x) * 4, [a, b, c, d] = [i - 4, i + 4, i - width * 4, i + width * 4];
+    if ([a, b, c, d].some((at) => picture[at + 3] < 100)) continue;
+    const across = picture[b] - picture[a], down = picture[d] - picture[c], at = (((y / cell) | 0) * SIDE + ((x / cell) | 0)) * 3;
+    sums[at] += across * across - down * down;
+    sums[at + 1] += 2 * across * down;
+    sums[at + 2] += across * across + down * down;
+  }
+  const from = (v) => Math.min(SIDE - 1, Math.max(0, v));
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
+    const total = [0, 0, 1e-6];
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) for (let k = 0; k < 3; k++) total[k] += sums[(from(y + j) * SIDE + from(x + i)) * 3 + k] * Math.exp(-(i * i + j * j) / 6);
+    // Strands run across the steepest change of light. Rows of the picture count down, places on it count up.
+    out.set([0, 1].map((k) => Math.round(127.5 + (k ? 1 : -1) * (total[k] / total[2]) * 127.5)), (y * SIDE + x) * 3);
+  }
+  await sharp(out, { raw: { width: SIDE, height: SIDE, channels: 3 } }).webp({ quality: 90 }).toFile(join(target, name));
+}
+
 /** Pieces of cloth that hang together on the picture. */
 function islands({ arrays }) {
   const parent = Array.from({ length: arrays.uvs.length / 2 }, (_, i) => i);
@@ -204,11 +237,13 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       if (!slots[g]) { out.set([picture[s * 4], picture[s * 4 + 1], picture[s * 4 + 2], alpha], i * 4); continue; }
       let light = lightOf(picture, s * 4) / bright[g];
       if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
-      if (even) light = Math.max(0.35, Math.min(1, 0.74 * even[s] ** 0.65));
+      if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** (item.id === "swept" ? 0.3 : 0.55)));
       light = Math.min(1, light);
       out.set([light * 255, light * 255, light * 255, alpha], i * 4);
     }
     picture = out;
+    if (cut) out.set(await fillClear(out, width));
+    if (item.folder === "hair") await flow(out, width, `${folder}-${item.id}-flow.webp`);
     await save(cut ? out : Uint8Array.from({ length: width * width * 3 }, (_, i) => out[((i / 3) | 0) * 4 + (i % 3)]), width, width, cut ? 4 : 3, `${folder}-${item.id}.webp`, 78);
     if (material.normal) await save(await raw(material.normal, width / 2, 3), width / 2, width / 2, 3, `${folder}-${item.id}-normal.webp`, 86);
     item.slots = slots;
@@ -337,7 +372,7 @@ if (!only || only.includes("skin")) for (const skin of SKINS) {
   bodyMeta.skins.push({ id: skin.id, ...skin.who, tone: cheek.map((c) => Math.round(c / n)) });
 }
 const wanted = (folder, id) => !only || only.includes(folder) || only.includes(id);
-for (const item of pieces) if (item.folder && wanted(item.folder, item.id)) await piece(item, item.folder, item.folder === "hair" ? { far: 260, mid: 0.6 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "shoes" ? 512 : 256, far: item.folder === "shoes" ? 90 : 40 });
+for (const item of pieces) if (item.folder && wanted(item.folder, item.id)) await piece(item, item.folder, item.folder === "hair" ? { far: 260, mid: 0.6, width: item.wide ?? 1024 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "lashes" ? 256 : 512, far: item.folder === "shoes" ? 90 : 40 });
 // The clear skin over the eyeball isn't drawn: a smooth eyeball shines enough by itself.
 const eyePicture = await raw("eyes_brown.png", 512, 4);
 const clear = (arrays, at, n) => {
@@ -349,10 +384,11 @@ await piece({ ...pieces.find(({ id }) => id === "eyes"), keep: clear }, "face", 
 if (!only || only.includes("eyes")) for (const id of EYES) await sharp(join(pictures, `eyes_${id}.png`)).resize(256, 256).flatten({ background: "#e8e0dc" }).webp({ quality: 88 }).toFile(join(target, `eyes-${id}.webp`));
 // ---- Beards: the skin of the jaw again, eight times, each a little further out and with fewer hairs left.
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-const lips = (x, y, z) => smooth(6.40, 6.47, y) * smooth(6.74, 6.70, y) * smooth(0.33, 0.25, Math.abs(x)) * smooth(1.30, 1.38, z);
+const lips = (x, y, z) => smooth(6.46, 6.51, y) * smooth(6.74, 6.70, y) * smooth(0.33, 0.25, Math.abs(x)) * smooth(1.30, 1.38, z);
+const overLip = (x, y, z) => smooth(6.71, 6.76, y + Math.abs(x) * 0.28) * smooth(6.93, 6.86, y + Math.abs(x) * 0.3) * smooth(0.40, 0.31, Math.abs(x)) * smooth(1.25, 1.34, z) * smooth(0, 0.02, 1.665 - z);
 const BEARDS = {
-  full: { long: (y) => 0.05 + 0.09 * smooth(6.75, 6.25, y), grows: (x, y, z) => smooth(0.10, -0.06, y - (7.12 - (z - 0.55) * 0.42)) * smooth(0.42, 0.62, z) * smooth(6.02, 6.14, y) * smooth(5.98, 6.30, y + (z - 0.9) * 0.2) * (1 - lips(x, y, z)) },
-  moustache: { long: () => 0.07, grows: (x, y, z) => smooth(6.71, 6.76, y + Math.abs(x) * 0.28) * smooth(6.93, 6.86, y + Math.abs(x) * 0.3) * smooth(0.40, 0.31, Math.abs(x)) * smooth(1.25, 1.34, z) * smooth(0, 0.02, 1.665 - z) },
+  full: { long: (y) => 0.045 + 0.085 * smooth(6.70, 6.25, y), grows: (x, y, z) => Math.max(overLip(x, y, z), smooth(0.10, -0.14, y - (7.13 - (z - 0.55) * 0.36)) * smooth(0.42, 0.62, z) * smooth(6.06, 6.36, y + (z - 0.9) * 0.2) * (1 - lips(x, y, z))) },
+  moustache: { long: () => 0.05, grows: overLip },
 };
 const LAYERS = 8, TILES = 12, mouth = (v) => middle[v * 3 + 2] < 1.36 - Math.abs(middle[v * 3]) * 0.55 && Math.abs(middle[v * 3]) < 0.42 && middle[v * 3 + 1] > 6.4;
 const headIndex = body.index, facingOut = new Float32Array(COUNT * 3);
@@ -375,7 +411,7 @@ for (const [name, { long, grows }] of Object.entries(BEARDS)) {
       offsets.push(n[0] / size * reach, n[1] / size * reach - reach * t * 0.7, n[2] / size * reach);
       uv.push((body.uv[v * 2] - 0.5) * TILES, (body.uv[v * 2 + 1] - 0.5) * TILES);
       // A hair is as tall as its spot on the picture is clear, and shorter where the beard thins out.
-      alpha.push(Math.round(255 * 0.5 / (0.5 + 0.5 * t) * smooth(0, 0.55, amount(at))));
+      alpha.push(Math.round(255 * 0.5 / (0.5 + 0.5 * t) * smooth(0, 0.8, amount(at))));
     }
     for (const v of patch) index.push(start + order.get(v));
   }
@@ -391,16 +427,19 @@ for (const [name, { long, grows }] of Object.entries(BEARDS)) {
   bodyArrays[`beard.${name}`] = Uint8Array.from(body.from, (v) => Math.round(200 * smooth(0, 0.6, amount(v))));
 }
 {
-  const S = 256, hairs = new Float32Array(S * S), shade = new Float32Array(S * S).fill(0.5);
-  // Between the hairs a shadow stays right on the skin, so nothing shines through.
-  hairs.fill(0.57);
+  // Short hairs that hang down, each its own height and shade.
+  const S = 512, hairs = new Float32Array(S * S), shade = new Float32Array(S * S).fill(0.5);
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 5200; i++) {
-    const x = random() * S, y = random() * S, tall = 0.6 + 0.4 * random() ** 0.6, light = 0.55 + 0.45 * random();
-    for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) {
-      const px = (Math.floor(x) + a + S) % S, py = (Math.floor(y) + b + S) % S, far = Math.hypot(Math.floor(x) + a + 0.5 - x, Math.floor(y) + b + 0.5 - y), here = tall * (1 - (far / 4.2) ** 2 * 0.5);
-      if (far < 4.2 && here > hairs[py * S + px]) { hairs[py * S + px] = here; shade[py * S + px] = light; }
+  for (let i = 0; i < 9000; i++) {
+    const x = random() * S, y = random() * S, tall = 0.6 + 0.4 * random() ** 0.7, light = 0.6 + 0.4 * random(), long = 16 + 26 * random(), lean = (random() - 0.5) * 0.7, bend = (random() - 0.5) * 0.5;
+    for (let along = 0; along <= long; along += 0.5) {
+      const t = along / long, wide = 1.5 * (1 - t * 0.75), cx = x + (lean + bend * t) * along, cy = y + along;
+      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
+        const px = Math.floor(cx) + a, py = Math.floor(cy) + b, far = Math.hypot(px + 0.5 - cx, py + 0.5 - cy), here = tall * Math.min(1, Math.max(0, wide - far + 0.5));
+        const at = ((py + S * 2) % S) * S + ((px + S * 2) % S);
+        if (here > hairs[at]) { hairs[at] = here; shade[at] = light * (0.75 + 0.25 * t); }
+      }
     }
   }
   await sharp(Buffer.from(Uint8Array.from({ length: S * S * 4 }, (_, i) => 255 * (i % 4 === 3 ? hairs[i >> 2] : shade[i >> 2]))), { raw: { width: S, height: S, channels: 4 } }).webp({ quality: 85, alphaQuality: 100 }).toFile(join(target, "beard.webp"));

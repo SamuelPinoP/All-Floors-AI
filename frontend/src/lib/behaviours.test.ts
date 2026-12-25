@@ -28,6 +28,9 @@ describe("what an object does in Play", () => {
     const tree = { kind: "tree" } as SceneObject;
     expect(behavioursOf(tree).map(({ value }) => value)).toEqual(["none", "speaks", "button", "finish", "danger"]);
     expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(12);
+    // Only what can walk and strike can be an enemy.
+    expect(behavioursOf({ kind: "prop", prop_kind: "golem" } as SceneObject).map(({ value }) => value)).toContain("enemy");
+    expect(behaviourOf({ foe: {} })).toBe("enemy");
   });
 
   it("finds what an act can be about", () => {

@@ -81,6 +81,18 @@ class Body(PartModel):
     shape: Literal["box", "ball", "barrel"] = "box"
 
 
+class Foe(PartModel):
+    """An enemy: it walks up to the player and strikes, and falls when its health is gone (#330)."""
+
+    health: float = Field(default=300, ge=1, le=100_000, allow_inf_nan=False)
+    # Metres per second.
+    speed: float = Field(default=1.7, ge=0, le=8, allow_inf_nan=False)
+    # What a blow takes from the player, who has 100.
+    strength: float = Field(default=18, ge=0, le=1000, allow_inf_nan=False)
+    # Metres from which it notices the player.
+    notice: float = Field(default=22, ge=0, le=200, allow_inf_nan=False)
+
+
 Act = Literal[
     "open", "close", "toggle", "light_on", "light_off", "light_toggle",
     "take", "show", "hide", "say", "signal", "send_player", "win",
@@ -131,12 +143,15 @@ class Parts(PartModel):
     light: Light | None = None
     item: Item | None = None
     body: Body | None = None
+    foe: Foe | None = None
     rules: list[Rule] = Field(default_factory=list, max_length=MAX_RULES)
 
     @model_validator(mode="after")
     def _one_way_to_move(self) -> Parts:
         if self.motion and self.body:
             raise ValueError("an object either moves by itself or falls and is pushed, not both.")
+        if self.foe and (self.motion or self.body or self.item):
+            raise ValueError("an enemy walks by itself, so it can't also slide, fall or be picked up.")
         return self
 
     def saved(self) -> dict | None:
@@ -152,7 +167,7 @@ def read_parts(saved: dict[str, Any]) -> Parts:
     def known(model: type[PartModel], value: Any) -> Any:
         if not isinstance(value, dict):
             return value
-        inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "rules": Rule,
+        inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "foe": Foe, "rules": Rule,
                  "do": Action}
         return {name: [known(inner[name], item) for item in part] if isinstance(part, list) and name in inner
                 else known(inner[name], part) if name in inner else part
@@ -162,7 +177,7 @@ def read_parts(saved: dict[str, Any]) -> Parts:
 
 Behaviour = Literal[
     "none", "door", "lift", "moving", "spins", "pick_up", "lamp", "speaks", "button", "finish", "danger",
-    "loose",
+    "loose", "enemy",
 ]
 # What rolls. Everything else falls like a box.
 ROUND = {"ball": "ball", "barrel": "barrel"}
@@ -211,6 +226,7 @@ def behaviour(
         "loose": {"body": {"weight": _weight(size, kind), "bounce": 0.7 if kind == "ball" else 0.05,
                            "shape": ROUND.get(kind or "", "box")}},
         "finish": {"rules": [{"when": "touch", "do": [{"act": "win", "text": text or "You made it!"}]}]},
+        "enemy": {"foe": {}},
         "danger": {"rules": [{"when": "touch", "do": [
             {"act": "say", "text": text or "Ouch! Back to the start."}, {"act": "send_player"}]}]},
     }

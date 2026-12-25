@@ -33,7 +33,7 @@ const MADE_FOR: Partial<Record<PropModel, [number, number, number]>> = {
   // Every car is made for the same place in a street, and keeps its own size in it.
   ...Object.fromEntries(Object.keys(catalog.cars).map((name) => [name, [2.2, 1.7, 4.8]])),
 };
-const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter" };
+const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter", golem: "stone_golem" };
 
 /** The finished model that draws a thing, or null for one that is drawn from simple shapes. */
 export function propModel(object: SceneObject, old: boolean): PropModel | null {

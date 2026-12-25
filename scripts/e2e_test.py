@@ -258,6 +258,23 @@ def speed_test(page: Page, timeout_ms: int = 90_000) -> dict:
     return json.loads(result.get_attribute("data-speed") or "null")
 
 
+def what_is_slow(page: Page, timeout_ms: int = 90_000) -> dict:
+    """Let the open Speed tab find what the picture is made of, and check that every line says what to do."""
+    page.get_by_role("button", name="Find what's slow").click()
+    found = page.locator("[data-costs]")
+    found.wait_for(timeout=timeout_ms)
+    costs = json.loads(found.get_attribute("data-costs") or "null")
+    # A processor draws here, so the times themselves mean nothing. The triangles don't depend on it.
+    triangles = {part["name"]: part["triangles"] for part in costs["parts"]}
+    assert costs["frame"] > 0 and triangles.get("ground", 0) > 0, f"the ground costs nothing: {costs}"
+    assert 0 < len(costs["things"]) <= 10, f"the list of heavy things is off: {costs['things']}"
+    assert all(line["tip"] for line in [*costs["parts"], *costs["things"]]), f"a line without a suggestion: {costs}"
+    first = page.get_by_role("list", name="The heaviest things").get_by_role("button").first
+    first.click()
+    page.get_by_role("button", name="Look again").wait_for()
+    return costs
+
+
 def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
@@ -303,6 +320,8 @@ def prompt_to_scene(studio: Studio) -> str:
     assert stats["dominant"] < 0.85, f"one colour fills the canvas: {stats}"
     assert stats["lumaStd"] >= 8, f"the canvas has almost no contrast: {stats}"
     studio.shot("studio")
+    what_is_slow(page)
+    studio.shot("what-is-slow")
     return (
         f"{reported:,} objects in the studio and the API, {triangles.group(1)} triangles, "
         f"{draw_calls.group(1)} draw calls, {stats['colours']} colours on the canvas"
@@ -1167,7 +1186,7 @@ def accessibility(studio: Studio) -> str:
     world = studio.open_world()
     studio.hold_view(True)
     check("World", "main, header")
-    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground")
+    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground", "Spells")
     for tool in tools:
         studio.button(tool).click()
         expect(studio.button(tool)).to_have_attribute("aria-pressed", "true")
@@ -1329,12 +1348,45 @@ def talk_to_someone(studio: Studio) -> str:
     return "walk up to somebody, a greeting, an answer, being remembered, and a request they carry out"
 
 
+def cast_a_spell(studio: Studio) -> str:
+    """Describe a spell in the chat, then cast it in Play at the enemy that came with it."""
+    page = studio.page
+    project = studio.open_world()
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Create an ice spell that with Q lands 20 ice shards on the target enemy")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("20 ice shards", timeout=GENERATION_TIMEOUT_MS)
+    preview = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
+    assert [(spell["key"], spell["count"]) for spell in preview["spells"]] == [("q", 20)], preview["spells"]
+    assert [item["prop_kind"] for item in preview["objects"] if (item.get("parts") or {}).get("foe")] == ["golem"]
+
+    # The new enemy is looked at and a picture of the world is taken, which keeps software WebGL busy for a while.
+    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    slot = page.get_by_role("list", name="Spells").get_by_role("listitem")
+    slot.wait_for(timeout=60_000)
+    # The mark is on the golem before anything is cast.
+    page.wait_for_function("document.querySelector('[data-enemy]').style.opacity === '1'", timeout=60_000)
+    studio.shot("spell-aim")
+    page.keyboard.press("q")
+    page.wait_for_function("!document.querySelector('[data-slot]').classList.contains('fight__slot--ready')", timeout=30_000)
+    # The shards land one after the other, and each takes some of its health.
+    health = "Number(document.querySelector('[data-health]').style.transform.match(/scaleX\\((.*)\\)/)?.[1] ?? 1)"
+    page.wait_for_function(f"{health} < 0.95", timeout=120_000)
+    studio.shot("spell-lands")
+    page.wait_for_function(f"{health} < 0.65", timeout=120_000)
+    left = page.evaluate(health)
+    assert left > 0.2, f"one cast left the golem {left:.0%} of its health"
+    studio.shot("spell-after")
+    return f"a sentence made the spell and an enemy, and one press of Q left it {left:.0%} of its health"
+
+
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
     "handles": ("Move things by hand", handles),
     "play": ("Play the world", play_the_world),
     "talk": ("Talk to somebody", talk_to_someone),
+    "spell": ("A spell from a sentence", cast_a_spell),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
@@ -1381,7 +1433,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
            "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
-           "game": 90, "local-ai": 110, "own-models": 110}
+            "game": 90, "local-ai": 110, "spell": 130, "own-models": 110}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:

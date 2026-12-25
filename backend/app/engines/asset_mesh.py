@@ -1198,7 +1198,7 @@ def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: 
         _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
 
 
-GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel")
+GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem")
 
 
 def _build_game_piece(
@@ -1271,6 +1271,16 @@ def _build_game_piece(
                       shade_color(body, 0.94 + index % 2 * 0.1), 14, "body")
         for level in (0.06, 0.28, 0.66, 0.88):
             _cylinder(solid, 0, h * level, 0, radius * 1.02, radius * 1.02, h * 0.05, c["trim"], 14, "trim")
+    elif archetype == "golem":
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.13, 0, 0, w * 0.17, h * 0.1, d * 0.6, dark, "body")
+            _box(solid, sign * w * 0.13, h * 0.1, 0, w * 0.14, h * 0.27, d * 0.36, body, "body")
+            _box(solid, sign * w * 0.38, h * 0.18, d * 0.06, w * 0.2, h * 0.36, d * 0.5, shade_color(body, 0.9), "body")
+            _box(solid, sign * w * 0.34, h * 0.54, 0, w * 0.18, h * 0.28, d * 0.46, body, "body")
+        _box(solid, 0, h * 0.34, 0, w * 0.32, h * 0.18, d * 0.5, dark, "body")
+        _box(solid, 0, h * 0.5, 0, w * 0.52, h * 0.36, d * 0.72, body, "body")
+        _box(solid, 0, h * 0.72, d * 0.3, w * 0.2, h * 0.16, d * 0.4, shade_color(body, 0.85), "body")
+        _box(glow, 0, h * 0.58, d * 0.36, w * 0.09, h * 0.09, d * 0.06, c["glow"], "glow")
     else:
         _box(solid, 0, 0, 0, w, h * 0.94, d, body, "body")
         _box(solid, 0, h * 0.94, 0, w * 0.94, h * 0.06, d * 0.94, shade_color(body, 1.1), "body")

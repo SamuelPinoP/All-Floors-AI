@@ -159,10 +159,12 @@ export async function chatStream(
   selectedObjectId: string | null,
   /** The ground in the middle of the view, as x and z. New things go near it. */
   lookingAt: [number, number] | undefined,
+  /** Where Play begins, as x and z, and the way the player looks then. An enemy to fight stands ahead of it. */
+  playFrom: [number, number, number] | undefined,
   onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/chat/stream`, {
-    message, selected_object_id: selectedObjectId, looking_at: lookingAt,
+    message, selected_object_id: selectedObjectId, looking_at: lookingAt, play_from: playFrom,
   }, onEvent);
 }
 
