@@ -2605,7 +2605,7 @@ export class SceneView {
     }
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
-      this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
+      this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     if (this.probe) this.tryPart(performance.now() - began);
     this.renderer.info.reset();
