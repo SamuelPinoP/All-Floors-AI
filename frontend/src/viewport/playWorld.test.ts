@@ -24,6 +24,11 @@ describe("play terrain and movement", () => {
     expect(hitsObject({ x: 1.8, z: 0 }, { ...building, rotation_y: Math.PI / 2 })).toBe(false);
     expect(hitsObject({ x: 0, z: 0 }, { ...building, kind: "tree" })).toBe(true);
   });
+  it("lets the player through where somebody who walks about was put, and not through who stays", () => {
+    const person = (doing: string) => ({ ...building, id: "ana", kind: "person", size: [0.5, 1.7, 0.4], person: { doing } }) as unknown as SceneObject;
+    expect(hitsObject({ x: 0, z: 0 }, person("stand"))).toBe(true);
+    expect(hitsObject({ x: 0, z: 0 }, person("stroll"))).toBe(false);
+  });
   it("stays inside the terrain and out of the sea", () => {
     expect(canWalk({ x: 10, z: 0 }, world())).toBe(false);
     expect(canWalk({ x: -9, z: -9 }, {

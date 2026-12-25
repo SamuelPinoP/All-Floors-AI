@@ -1,4 +1,4 @@
-import type { PersonLook } from "../types";
+import type { PersonLook, SceneObject } from "../types";
 
 type Choice<T extends string> = { value: T; label: string };
 
@@ -57,3 +57,6 @@ export function surprise(person: PersonLook, random = Math.random): PersonLook {
     carries: random() < 0.2 ? one(CARRIES).value : "nothing",
   };
 }
+
+/** Whether somebody leaves the place they were put in Play. */
+export const walksAbout = ({ person }: Pick<SceneObject, "person">) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));

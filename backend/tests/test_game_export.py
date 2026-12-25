@@ -15,7 +15,7 @@ def player(settings):
     folder = settings.frontend_dist / "game"
     folder.mkdir(parents=True)
     (folder / "page.html").write_text("<title>{{title}}</title><meta content=\"{{description}}\">", encoding="utf-8")
-    for name in ("game.js", "game.css", "LICENSES.txt"):
+    for name in ("game.js", "game.css", "LICENSES.txt", "physics.js", "PHYSICS LICENSE.txt"):
         (folder / name).write_text(name, encoding="utf-8")
     people = settings.frontend_dist / "people"
     people.mkdir()
@@ -81,6 +81,15 @@ def test_a_game_tells_nobody_how_its_world_was_made(client):
     assert world["prompt"] not in text
     for word in ("stage_ms", "erosion", "generator", "chat"):
         assert f'"{word}"' not in text
+
+
+def test_physics_only_goes_into_games_where_something_falls(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    client.post(f"/api/projects/{project}/edits", json={"commands": [
+        {"type": "add_asset_instance", "asset_id": "piece_ball", "position": [0, 0, 0]}]})
+    files = unpacked(client.post(f"/api/projects/{project}/export/game", json={"title": "Valley"}).content)
+    assert {"physics.js", "PHYSICS LICENSE.txt"} <= set(files)
+    assert world_in(files)["preview"]["objects"][-1]["parts"]["body"]["shape"] == "ball"
 
 
 def test_a_game_takes_only_the_people_it_shows(client, player):
