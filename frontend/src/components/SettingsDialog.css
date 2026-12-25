@@ -57,6 +57,7 @@
   color: var(--text-1);
   font-family: inherit;
   font-size: var(--type-xs);
+  white-space: nowrap;
 }
 
 .settings__version {

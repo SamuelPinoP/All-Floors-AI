@@ -30,6 +30,21 @@ export function projectGeometry(geometry: THREE.BufferGeometry, size: [number, n
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
 }
 
+/** Places a material on a roof: rows run along the eaves and go up the slope, at their real size. */
+export function projectRoof(geometry: THREE.BufferGeometry, span: number, material: MaterialSettings) {
+  const position = geometry.getAttribute("position"), normals = geometry.getAttribute("normal"), uv: number[] = [];
+  const point = new THREE.Vector3(), normal = new THREE.Vector3(), along = new THREE.Vector3(), slope = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i);
+    normal.fromBufferAttribute(normals, i);
+    along.set(normal.z, 0, -normal.x);
+    if (along.lengthSq() < 1e-4) along.set(1, 0, 0);
+    slope.crossVectors(normal, along.normalize());
+    uv.push(...transformUV(point.dot(along) / span, point.dot(slope) / span, material));
+  }
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+}
+
 /** Places a material on the terrain. `plain` is the terrain's own mapping, before any material. */
 export function projectTerrainUV(geometry: THREE.BufferGeometry, material: MaterialSettings,
   plain = geometry.getAttribute("uv").clone() as THREE.BufferAttribute) {

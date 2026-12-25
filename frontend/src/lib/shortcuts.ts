@@ -29,7 +29,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; rows: Shortcut[] }> = [
     { keys: "Shift F10", does: "Open its menu" }, { keys: "Esc", does: "Let go of it" },
   ] },
   { group: "The studio", rows: [
-    { keys: KEYS.find, does: "Find any action, thing or world" }, { keys: "/", does: "Go to the prompt" }, { keys: KEYS.undo, does: "Undo" }, { keys: KEYS.redo, does: "Redo" },
+    { keys: KEYS.find, does: "Find any action, thing or world" }, { keys: "/", does: "Go to the prompt" }, { keys: "Ctrl S", does: "Check that everything is saved" }, { keys: KEYS.undo, does: "Undo" }, { keys: KEYS.redo, does: "Redo" },
     { keys: "?", does: "Show this list" }, { keys: "Ctrl ,", does: "Open Settings" },
   ] },
   { group: "In Play", rows: [

@@ -4,10 +4,10 @@ import type { LibraryAsset, Project, SceneObject } from "../../types";
 import { ASSET_DRAG } from "../../lib/edits";
 import { addables, type Addable } from "../../lib/starters";
 import { usePortraits } from "../../lib/usePortraits";
-import { Button, pressable, Spinner } from "../../ui/Button";
+import { Button, IconButton, pressable, Spinner } from "../../ui/Button";
 import { FieldGroup, FileField, TextField } from "../../ui/Field";
 import { Empty, Notice } from "../../ui/Panel";
-import { Person } from "../Icons";
+import { Person, Search } from "../Icons";
 import { MakeObject } from "../MakeObject";
 import "./LibraryPanel.css";
 
@@ -15,10 +15,12 @@ import "./LibraryPanel.css";
 const MOST = 12;
 
 /** Things to put in the world: what every world can use, what this one is made of, and models the person brings. */
-export function LibraryPanel({ project, busy, onAdd, draw }: {
+export function LibraryPanel({ project, busy, onAdd, onOpen, draw }: {
   project: Project; busy: boolean;
   /** Puts one in the world, where it makes sense near the view. */
   onAdd: (id: string) => void;
+  /** Opens a thing by itself, to turn it around and save it. */
+  onOpen: (thing: Addable) => void;
   /** Draws something the way the world would show it. */
   draw: (thing: SceneObject) => string | null;
 }) {
@@ -89,7 +91,8 @@ export function LibraryPanel({ project, busy, onAdd, draw }: {
           <h3 className="library__group">{group}</h3>
           <div className="library__grid">
             {shown.map((item) => (
-              <button type="button" className="library__card" key={item.id} aria-label={`Add ${item.label}`} title={item.label}
+              <div className="library__item" key={item.id}>
+              <button type="button" className="library__card" aria-label={`Add ${item.label}`} title={item.label}
                 draggable={!busy} onDragStart={(event) => {
                   event.dataTransfer.setData(ASSET_DRAG, item.id);
                   event.dataTransfer.effectAllowed = "copy";
@@ -100,6 +103,8 @@ export function LibraryPanel({ project, busy, onAdd, draw }: {
                 <span className="library__name">{item.label}</span>
                 {item.ai && <span className="library__ai" title={item.ai}>AI</span>}
               </button>
+              {item.thing && <IconButton label={`Look closer at ${item.label}`} tip="left" className="library__closer" onClick={() => onOpen(item)}><Search size={14} /></IconButton>}
+              </div>
             ))}
           </div>
           {items.length > shown.length && <Button kind="quiet" onClick={() => setAll([...all, group])}>Show all {items.length}</Button>}

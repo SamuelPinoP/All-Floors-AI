@@ -3,10 +3,20 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-1);
-  width: 3.25rem;
-  padding: var(--space-2) 6px;
+  width: 3.75rem;
+  padding: var(--space-2) 5px;
   border-right: 1px solid var(--line);
   background: var(--surface-1);
+}
+
+.tools__tool {
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  padding: 7px 0 6px;
+  border-radius: var(--radius-m);
+  font-size: var(--type-xs);
+  line-height: 1.2;
 }
 
 .tools__gap {
