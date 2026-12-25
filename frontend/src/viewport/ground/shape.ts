@@ -110,13 +110,20 @@ function layBeds(heights: Float32Array, side: number, cell: number, preview: Pre
   }
 }
 
+/** How many finer steps one step of a world's own grid makes, so that points are about a metre apart. A big world has more of them. */
+export function finer(n: number, size: number): number {
+  const wanted = size / (n - 1) / 1.05;
+  if (size <= 1100) return Math.max(1, Math.min(4, Math.round(wanted), Math.floor(1024 / (n - 1))));
+  return Math.max(1, Math.min(8, 2 ** Math.round(Math.log2(wanted)), Math.floor(2048 / (n - 1))));
+}
+
 /** Work out the finer ground of a world and keep it for `groundHeight`. A world whose land didn't change keeps its shape. */
 export function shapeGround(preview: Preview, same?: Preview | null): GroundShape {
   const { terrain } = preview, { resolution: n, size_m: size, heights: source } = terrain;
   const known = source && (shapes.get(source) ?? (same ? shapes.get(same.terrain.heights) : undefined));
   if (known) { shapes.set(source, known); return known; }
   if (source?.length !== n * n) return { side: n, times: 1, size, heights: new Float32Array(n * n) };
-  const apart = size / (n - 1), times = Math.max(1, Math.min(4, Math.round(apart / 1.05), Math.floor(1024 / (n - 1))));
+  const apart = size / (n - 1), times = finer(n, size);
   const side = (n - 1) * times + 1, heights = new Float32Array(side * side);
   for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) heights[(z * side + x) * times] = source[z * n + x];
   if (times > 1) {

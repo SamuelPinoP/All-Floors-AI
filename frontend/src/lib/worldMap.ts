@@ -1,4 +1,5 @@
 import type { Preview, SceneObject } from "../types";
+import { insideFloor, SEAM_M } from "../viewport/lands";
 import { inBody } from "../viewport/water";
 
 /** What a map of the world from above is drawn from. */
@@ -98,19 +99,21 @@ export function reliefOf(world: MapWorld, px: number): Uint8ClampedArray<ArrayBu
       out.set([color[0] * light, color[1] * light, color[2] * light, 255], at * 4);
       continue;
     }
-    // The ground of a floor has the colors of that floor.
-    let look = looks[0];
-    for (let k = 0; k < floors.length; k++) {
-      const { x: fx, z: fz, size_m: across } = floors[k];
-      if (Math.abs(x - fx) < across / 2 && Math.abs(z - fz) < across / 2) look = looks[k + 1];
-    }
     const u = Math.min(n - 2, Math.floor(p * step)), v = Math.min(n - 2, Math.floor(q * step)), fu = p * step - u, fv = q * step - v, cell = v * n + u;
     const [sand, grass, rock, snow] = masks.map((mask) => (mask
       ? ((mask[cell] * (1 - fu) + mask[cell + 1] * fu) * (1 - fv) + (mask[cell + n] * (1 - fu) + mask[cell + n + 1] * fu) * fv) / 255 : 0));
-    color = mix(look.soil, look.grass, clamp(grass * (1 - look.bare) + (1 - look.bare) * 0.35));
-    color = mix(color, look.rock, clamp(Math.max(rock, ease(slope, 0.55, 1.1)) * 0.95));
-    color = mix(color, look.sand, clamp(sand));
-    color = mix(color, look.snow, clamp(snow * 1.05));
+    const ground = (look: Land) => {
+      let made = mix(look.soil, look.grass, clamp(grass * (1 - look.bare) + (1 - look.bare) * 0.35));
+      made = mix(made, look.rock, clamp(Math.max(rock, ease(slope, 0.55, 1.1)) * 0.95));
+      made = mix(made, look.sand, clamp(sand));
+      return mix(made, look.snow, clamp(snow * 1.05));
+    };
+    color = ground(looks[0]);
+    // The ground of a floor has the colors of that floor, and they run into the master's across the seam.
+    for (let k = 0; k < floors.length; k++) {
+      const share = ease(insideFloor(floors[k], x, z), 4, SEAM_M * 2);
+      if (share > 0) color = mix(color, ground(looks[k + 1]), share);
+    }
     // Heights are a little paler, hollows a little deeper.
     const light = (0.4 + 0.62 * main + 0.24 * side) * (0.93 + 0.16 * ((height - low) / relief));
     out.set([color[0] * light, color[1] * light, color[2] * light * (0.985 + 0.03 * (1 - main)), 255], at * 4);

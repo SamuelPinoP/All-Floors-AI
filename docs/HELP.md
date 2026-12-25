@@ -66,6 +66,19 @@ It works like Unreal, Unity and other game engines.
 
 The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
 
+## Build a big world from floors
+
+A **master** is a world with other worlds under it. Each of those is a **floor**: a map with a place of its own on the master's land. You work on one floor at a time, as on any world, and bring it into the master when you like it.
+
+1. Make the land of the master, for example `Green hills with a river, 2 km across`.
+2. Open **Maps**, the first tool on the left, and pick **New floor**. Start it from words, from the master's own land at that place, or from a world you made before. Drag the square on the map to its place.
+3. Work on the floor. The bar over the picture says which floor of which master you are on, and leads back.
+4. Pick **Bring in**, or type `Bring floor 1 into the master`. The land, rivers and roads of the two are joined, and the floor keeps its own ground, rocks and plants.
+
+When you change the floor later, **Maps** says so, and **Update master** brings the new work in. What you changed on it in the master stays: if both changed the same thing, the master keeps its version, and **Use the floor's version** in the floor's menu does the opposite. Something you deleted on the floor goes from the master too. Every one of these steps can be undone. **Take out of the master** brings back the land that was there.
+
+You can also type `Bring all the floors in`, `Update Mill Village in the master` or `Take floor 2 out of the master`, on the master or on a floor. Floors can touch, but not lie on each other, and a floor has no floors of its own.
+
 ## Keep and share a world
 
 **Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.

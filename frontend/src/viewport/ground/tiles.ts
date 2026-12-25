@@ -4,12 +4,21 @@ import type { GroundShape } from "./shape";
 
 /** Cells of the finer ground along one side of a tile. A multiple of every step between points. */
 const TILE = 64;
+/** More points than this along one side is a big world, in bigger tiles, and with one more step far away. */
+const BIG = 1025;
 /** How far each step between points reaches, in metres: every point near the viewer, every second or fourth beyond. */
 const REACH: Record<QualityLevel, [step: number, metres: number][]> = {
   low: [[2, 90], [4, Infinity]],
   medium: [[1, 70], [2, Infinity]],
   high: [[1, 150], [2, Infinity]],
   ultra: [[1, 400], [2, Infinity]],
+};
+
+const FAR: Record<QualityLevel, [step: number, metres: number][]> = {
+  low: [[2, 90], [4, 320], [8, Infinity]],
+  medium: [[1, 60], [2, 200], [4, Infinity]],
+  high: [[1, 150], [2, 420], [4, Infinity]],
+  ultra: [[1, 400], [2, 1000], [4, Infinity]],
 };
 
 interface Tile { mesh: THREE.Mesh; x: number; z: number; wide: number; deep: number; top: number; step: number; steps: Map<number, THREE.BufferGeometry> }
@@ -79,9 +88,9 @@ export class GroundTiles extends THREE.Group {
   constructor(readonly shape: GroundShape, material: THREE.Material, private level: QualityLevel) {
     super();
     this.name = "ground";
-    const last = shape.side - 1;
-    for (let z = 0; z < last; z += TILE) for (let x = 0; x < last; x += TILE) {
-      const wide = Math.min(TILE, last - x), deep = Math.min(TILE, last - z), mesh = new THREE.Mesh(undefined, material);
+    const last = shape.side - 1, tile = shape.side > BIG ? TILE * 2 : TILE;
+    for (let z = 0; z < last; z += tile) for (let x = 0; x < last; x += tile) {
+      const wide = Math.min(tile, last - x), deep = Math.min(tile, last - z), mesh = new THREE.Mesh(undefined, material);
       mesh.receiveShadow = mesh.castShadow = true;
       this.add(mesh);
       let top = -Infinity;
@@ -126,12 +135,12 @@ export class GroundTiles extends THREE.Group {
     if (camera.distanceToSquared(this.seenFrom) < 16) return false;
     this.seenFrom.copy(camera);
     let changed = false;
-    const { size, side } = this.shape, cell = size / (side - 1);
+    const { size, side } = this.shape, cell = size / (side - 1), reach = (side > BIG ? FAR : REACH)[this.level];
     for (const tile of this.tiles) {
       const dx = Math.max(0, Math.abs((tile.x + tile.wide / 2) * cell - size / 2 - camera.x) - tile.wide * cell / 2), dz = Math.max(0, Math.abs((tile.z + tile.deep / 2) * cell - size / 2 - camera.z) - tile.deep * cell / 2);
       const away = Math.hypot(dx, dz, Math.max(0, camera.y - tile.top));
       // A tile that isn't a whole number of steps wide keeps the widest step that fits.
-      let step = REACH[this.level].find(([, metres]) => away <= metres * (1 + (tile.step ? 0.08 : 0)))![0];
+      let step = reach.find(([, metres]) => away <= metres * (1 + (tile.step ? 0.08 : 0)))![0];
       while (tile.wide % step || tile.deep % step) step /= 2;
       if (step === tile.step) continue;
       tile.step = step;
@@ -153,7 +162,7 @@ export class GroundTiles extends THREE.Group {
 
   /** The whole ground as one piece, for files. */
   whole(): THREE.BufferGeometry {
-    const last = this.shape.side - 1, step = this.shape.times > 1 && last % 2 === 0 ? 2 : 1;
+    const { side, times } = this.shape, last = side - 1, step = [4, 2].find((wide) => last % wide === 0 && (wide === 2 ? times > 1 : side > BIG && times > 2)) ?? 1;
     const geometry = groundPiece(this.shape, 0, 0, last, last, step, false, this.rim);
     this.dress?.(geometry);
     return geometry;

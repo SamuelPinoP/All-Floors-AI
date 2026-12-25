@@ -92,6 +92,8 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/services/people_chat.py` | People in the chat. Simple sentences ("Send Mara to the lake and back") are read here first, exactly and without the model. The model may answer with the same two directions, `add_person` and `direct_person`, in words. `carry_out` finds the places and people they mean and turns them into ordinary edits |
+| `app/engines/seam.py`, `join.py`, `cut.py` | Joining a floor's land to its master's: where one gives way to the other, the lift, rivers and roads that run on, and what stands where. `cut.py` makes a floor's first scene from the master's land |
+| `app/services/floors.py`, `floors_chat.py` | The maps under a master: their places, their versions, and replaying the master's edits over newer ones. The second reads sentences like "Bring floor 1 into the master" without the model |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. |
 | `app/services/placing.py` | Where the things that chat adds stand, whoever planned them: along the nearest road, on free, dry ground, near what is selected or looked at. It keeps a place that the message asks for, and moves it only as far as it takes to be free |
 | `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
@@ -213,6 +215,14 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - Lighting: time-of-day and weather presets, fog, neon accents, rain flag, moon fill, light points.
 - Object budget: 320 preview objects; truncation is reported.
 
+### A master and its floors
+
+A floor is a project of its own with a `master_id` and a `place` (number, middle, size and quarter turns). Bringing it in is a scene edit of the master, `bring_floor`, that names a **version**: the floor's scene, kept in `floor_versions` under the hash of what it holds. So undo, redo and rebuild work as for any edit, and work on the floor changes nothing in the master until it is brought in again.
+
+- **The join** (`engines/join.py`) starts from the two finished scenes, not from their blueprints. `seam.py` lifts the floor as one piece to the height that needs the least earth, and lets the lands meet along a line that wanders, with slopes that take the room they need. A river that reaches the edge is led on to the nearest water, or out of the world. A road is led to the nearest road over the easiest ground. What stood in the way on the master makes room, and everything goes up and down with its ground. The result has a finer grid, up to 513 points along a side. It is the same every time.
+- **Again and again.** Replay takes the newest version of each floor, joins once, and then applies the edits made by hand. They follow a floor that moved, keep their height over the ground, and are left out when their thing is gone. A thing changed by hand in the master keeps that change; `theirs: true` on `bring_floor` drops such changes. Things from floor 2 have ids that begin with `f2_`.
+- **Its own look.** `preview.floors` lists the floors with their place, theme, landform and seed. `viewport/lands.ts` says which land a spot is on, and the ground, plants, rocks and wild things ask it, so a red canyon stays red in a green country. A lake or a sea from a floor has an `area` it can't leave.
+
 Every object has a stable ID, label, category, position, size, rotation, colour and asset recipe. The viewport uses these IDs for selection and focus.
 
 ### People
@@ -263,6 +273,9 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
 | POST | `/api/projects/{id}/edits` | Apply a validated batch of scene edit commands |
 | POST | `/api/projects/{id}/chat/edits` | Interpret one chat message locally, validate its commands, and atomically apply them; reports model or fallback, latency, and token use |
+| GET | `/api/projects/{id}/maps` | The master and its floors with their state (`empty`, `new`, `in`, `changed`, `kept`), asked from any of them |
+| POST | `/api/projects/{id}/maps` | A new floor: from `words` (empty until it is generated), from the `land` that is there, or from a saved `world` |
+| PUT, DELETE | `/api/projects/{id}/place` | Move a floor, or let it leave its master and stand alone |
 | GET | `/api/projects/{id}/people/{person_id}` | Who somebody is, what they say when you walk up, and earlier talks |
 | POST | `/api/projects/{id}/people/{person_id}/talk` | Say something to them; returns the answer, its source and the changed project when they agreed to do something |
 | DELETE | `/api/projects/{id}/people/{person_id}/talks` | Make them forget |
@@ -296,10 +309,14 @@ projects(
   deleted_at TEXT,     -- set by a delete, which can be undone until the app starts again
   base TEXT,           -- the first scene of a world from another program, which has no plan to rebuild it from
   scene_edits TEXT,    -- JSON array of object edits replayed after rebuild
+  master_id TEXT,      -- the master this world is a floor of, with its place
+  place TEXT,          -- JSON: number, x, z, size_m, turn
   created_at TEXT,
   updated_at TEXT
 )
 ```
+
+`floor_versions(id, content)` keeps the scenes of floors as they were brought into a master, compressed. A version that no edit and no undo step names is dropped when the app starts.
 
 The schema is created on startup. A missing `history` column is added with `ALTER TABLE` for older databases. WAL mode is enabled. Older M1 previews remain readable but do not have masks; rebuilding them upgrades the preview.
 
@@ -317,6 +334,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
 - `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.
+- `components/maps/`: a master and its floors. `useFloors.tsx` holds what can be done with them, `MapsPanel.tsx` is the panel, `WorldMap.tsx` the map with the floors on it, and `lib/worldMap.ts` draws that map from the land itself, lit from the north west. `components/home/MasterCard.tsx` shows a master with its floors under it.
 - `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
 - `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
