@@ -35,6 +35,17 @@ describe("small things around streets", () => {
     expect(barriers.length).toBe(2);
     for (const { z } of barriers) expect(z).toBeGreaterThan(35);
   });
+  it("leaves room around a thing that does something in Play", () => {
+    const crates = Array.from({ length: 10 }, (_, i) => thing(`crate${i}`, "crate", -80 + i * 16, 30, [1, 1, 1]));
+    expect(clutterOf(world(crates)).length).toBeGreaterThan(3);
+    expect(clutterOf(world(crates.map((crate) => ({ ...crate, parts: { item: {} } }))))).toEqual([]);
+  });
+  it("stays where it was drawn while things move or go in Play", () => {
+    const preview = world(lamps), [hydrant] = clutterOf(preview);
+    expect(canWalk(hydrant, { ...preview, objects: [], drawn: preview })).toBe(false);
+    expect(canWalk(hydrant, { ...preview, objects: [] })).toBe(true);
+    expect(canWalk(hydrant, { ...preview, objects: [], drawn: preview }, undefined, 4)).toBe(true);
+  });
   it("stands in a player's way", () => {
     const preview = world(lamps), [hydrant] = clutterOf(preview);
     expect(hitsClutter(hydrant, preview)).toBe(true);

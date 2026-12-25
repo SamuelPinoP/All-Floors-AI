@@ -206,6 +206,7 @@ const kept = new WeakMap<Preview["terrain"], Found[]>();
 const NEAR = 12;
 
 function find(preview: Preview): Found {
+  if (preview.drawn) return find(preview.drawn);
   const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme], known = kept.get(preview.terrain) ?? [];
   const old = known.find((found) => found.parts.every((part, i) => part === parts[i]));
   if (old) return old;

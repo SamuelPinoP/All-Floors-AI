@@ -1,6 +1,6 @@
 import type { Preview } from "../types";
 import { advanceJump, beginJump, GROUNDED, type JumpMotion } from "./jumpMotion";
-import { canWalk, groundHeight, type Blocked } from "./playWorld";
+import { canWalk, floorAt, groundHeight, hitsObject, STEP, type Blocked } from "./playWorld";
 
 export const JOG = 4.2;
 export const SPRINT = 7.5;
@@ -13,16 +13,20 @@ export interface Walker {
   /** Speed over the ground in metres per second, along x and z. */
   vx: number;
   vz: number;
+  /** How far above the floor the feet are, and how fast they rise. */
   jump: JumpMotion;
+  /** The height of the floor under the feet, and the object it belongs to. Without one it's the ground. */
+  floor?: number;
+  on?: string | null;
 }
 
 export const standing = (x: number, z: number): Walker => ({ x, z, vx: 0, vz: 0, jump: GROUNDED });
 
 /** Whether a step from one place to the next is allowed: free, dry and not up a cliff. */
-function open(preview: Preview, x: number, z: number, toX: number, toZ: number, above: number, blocked?: Blocked): boolean {
-  if (!canWalk({ x: toX, z: toZ }, preview, blocked)) return false;
-  const run = Math.hypot(toX - x, toZ - z), rise = groundHeight(preview.terrain, toX, toZ) - groundHeight(preview.terrain, x, z);
-  return rise - above <= Math.max(run * STEEPEST, 0.0005);
+function open(preview: Preview, x: number, z: number, toX: number, toZ: number, feet: number, blocked?: Blocked): boolean {
+  if (!canWalk({ x: toX, z: toZ }, preview, blocked, feet)) return false;
+  const run = Math.hypot(toX - x, toZ - z), rise = groundHeight(preview.terrain, toX, toZ) - feet;
+  return rise <= Math.max(run * STEEPEST, 0.0005);
 }
 
 /**
@@ -38,21 +42,28 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   vx += (wishX - vx) * follow;
   vz += (wishZ - vz) * follow;
   if (!wishing && Math.hypot(vx, vz) < 0.05) vx = vz = 0;
-  const before = groundHeight(preview.terrain, x, z), startX = x, startZ = z;
+  const before = walker.floor ?? groundHeight(preview.terrain, x, z), feet = before + motion.height, startX = x, startZ = z;
+  // Something that moved into the body, such as a closing door, never holds it there.
+  if (preview.objects.some((object) => hitsObject({ x, z }, object, undefined, feet))) {
+    preview = { ...preview, drawn: preview.drawn ?? preview, objects: preview.objects.filter((object) => !hitsObject({ x, z }, object, undefined, feet)) };
+  }
   const steps = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.2));
   for (let i = 0; i < steps; i++) {
     const nextX = x + vx * dt / steps;
-    if (open(preview, x, z, nextX, z, motion.height, blocked) && passes(x, z, nextX, z)) x = nextX;
+    if (open(preview, x, z, nextX, z, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked) && passes(x, z, nextX, z)) x = nextX;
     const nextZ = z + vz * dt / steps;
-    if (open(preview, x, z, x, nextZ, motion.height, blocked) && passes(x, z, x, nextZ)) z = nextZ;
+    if (open(preview, x, z, x, nextZ, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked) && passes(x, z, x, nextZ)) z = nextZ;
   }
   if (dt > 0) {
     // What a wall took away is gone; the body doesn't push on when it ends.
     vx = (x - startX) / dt;
     vz = (z - startZ) / dt;
   }
-  const drop = before - groundHeight(preview.terrain, x, z), run = Math.hypot(x - startX, z - startZ);
+  const { height: floor, object } = floorAt(preview, x, z, feet), on = object?.id ?? null;
+  const drop = before - floor, run = Math.hypot(x - startX, z - startZ);
+  // Down a step or with a lift that sinks, the feet stay on the floor.
+  const stepsDown = drop <= STEP && Boolean(on || walker.on);
   if (motion.height > 0 || motion.velocity > 0) motion = { ...motion, height: Math.max(0, motion.height + drop) };
-  else if (drop > run * 1.5 && drop > 0.02) motion = { height: drop, velocity: 0 };
-  return { x, z, vx, vz, jump: advanceJump(motion, dt) };
+  else if (drop > run * 1.5 && drop > 0.02 && !stepsDown) motion = { height: drop, velocity: 0 };
+  return { x, z, vx, vz, jump: advanceJump(motion, dt), floor, on };
 }

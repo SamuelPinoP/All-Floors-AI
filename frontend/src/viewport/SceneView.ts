@@ -35,7 +35,10 @@ import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./at
 import { LightRig } from "./lightRig";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, groundHeight } from "./playWorld";
+import { canWalk, floorAt, groundHeight } from "./playWorld";
+import { changing, type GameState, type Host } from "../engine/gameWorld";
+import type { Drawn } from "./liveObjects";
+import { PlayStage } from "./playStage";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
 import { clutterOf } from "./streets/clutter";
@@ -100,6 +103,14 @@ export interface PlayListener {
   use: (object: SceneObject) => void;
   /** What E would use right now, or null. Called when it changes. */
   nearby: (label: string | null) => void;
+  /** An object says something. */
+  say?: (text: string, from: string | null) => void;
+  /** How much was picked up, out of everything there is. */
+  items?: (taken: number, total: number) => void;
+  /** A rule says the game is won. */
+  win?: (text: string | null) => void;
+  /** A rule was switched off because it can't work. */
+  trouble?: (text: string) => void;
 }
 
 interface MergedBuffers {
@@ -240,6 +251,9 @@ export class SceneView {
   private steer = { forward: 0, right: 0, run: false };
   private mouse = { speed: 1, inverted: false };
   private walk: Walker = standing(0, 0);
+  /** Where Play began, and what runs in the world while it's played. */
+  private spawn = { x: 0, z: 0, yaw: 0 };
+  private stage: PlayStage | null = null;
   private follow = new FollowCamera();
   private jumpAsked = false;
   private paused = false;
@@ -260,7 +274,7 @@ export class SceneView {
   private rocks: Rocks | null = null;
   private buildings: Buildings;
   private lampLight: LampLight;
-  private lampHalos: THREE.PointsMaterial | null = null;
+  private haloPoints: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null = null;
   private roadHeights: RoadHeights | null = null;
   private lanes: Lane[] = [];
   private roadMaterial: THREE.Material | null = null;
@@ -479,10 +493,28 @@ export class SceneView {
     if (!built.solid) return [];
     if (object.material) projectGeometry(built.solid, object.size, object.material);
     const mesh = new THREE.Mesh(built.solid, own ?? this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
-    mesh.position.set(...object.position);
-    mesh.rotation.y = object.rotation_y;
     mesh.castShadow = mesh.receiveShadow = true;
-    return [mesh];
+    const meshes = [mesh];
+    if (built.glow && this.lampGlow) {
+      meshes.push(new THREE.Mesh(built.glow, this.lampGlow));
+      meshes[1].userData.part = "lights";
+    }
+    for (const item of meshes) {
+      item.position.set(...object.position);
+      item.rotation.y = object.rotation_y;
+    }
+    return meshes;
+  }
+
+  /** One object by itself, as it looks in the world. */
+  private drawAlone(object: SceneObject): Drawn {
+    const own = object.material ? this.ownSurfaces().get(object.id) ?? null : null, { glows } = this.buildings, before = glows.length;
+    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own));
+    if (object.asset?.archetype !== "door") return { meshes: draw(object), glows: glows.splice(before) };
+    // A door's frame stays where it is.
+    const part = (only: string) => draw({ ...object, asset: { ...object.asset!, params: { ...object.asset!.params, only } } }), frame = part("frame");
+    for (const mesh of frame) mesh.userData.still = true;
+    return { meshes: [...part("leaf"), ...frame], glows: glows.splice(before) };
   }
 
   private dropTrial() {
@@ -968,13 +1000,17 @@ export class SceneView {
 
   getPlayPosition(): PlayPosition | null {
     if (!this.walker) return null;
-    return { x: this.walk.x, z: this.walk.z, yaw: this.walkYaw, pitch: this.walkPitch, time: this.playTime,
+    return { x: this.walk.x, z: this.walk.z, ...(this.walk.on ? { y: this.walk.floor } : {}), yaw: this.walkYaw, pitch: this.walkPitch, time: this.playTime,
       firstPerson: this.firstPerson, cycle: this.cycleTime };
   }
 
-  restorePlayPosition(position: PlayPosition): boolean {
-    if (!this.walker || !this.preview || !canWalk(position, this.preview, this.inTheWay)) return false;
-    this.walk = standing(position.x, position.z);
+  /** What happened in the world since Play began, for a saved game. Null when nothing can. */
+  getPlayState(): GameState | null { return this.stage?.save() ?? null; }
+
+  restorePlayPosition(position: PlayPosition, state?: GameState | null): boolean {
+    if (!this.walker || !this.preview) return false;
+    if (state) this.stage?.load(state);
+    if (!this.stand(position.x, position.z, position.y)) return false;
     this.walkYaw = position.yaw;
     this.walkPitch = position.pitch;
     this.playTime = position.time;
@@ -990,6 +1026,30 @@ export class SceneView {
     this.cycleTime = cycle;
     this.updateWalker(0);
   }
+
+  /** The world to walk through: everything where it is now. */
+  private get around(): Preview { return this.stage?.world ?? this.preview!; }
+
+  /** Put the player down at a place, on the ground or on what is under a height. */
+  private stand(x: number, z: number, y?: number): boolean {
+    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity);
+    if (!canWalk({ x, z }, this.around, this.inTheWay, object ? height : undefined)) return false;
+    this.walk = { ...standing(x, z), ...(object ? { floor: height, on: object.id } : {}) };
+    return true;
+  }
+
+  /** What the rules of a world ask for while it's played. */
+  private host: Host = {
+    say: (text, from) => this.listener?.say?.(text, from?.label ?? null),
+    items: (taken, total) => this.listener?.items?.(taken, total),
+    win: (text) => this.listener?.win?.(text),
+    trouble: (text) => this.listener?.trouble?.(text),
+    sendPlayer: (to) => {
+      if (to ? !this.stand(to[0], to[2], to[1] + 0.3) : !this.stand(this.spawn.x, this.spawn.z)) return;
+      if (!to) this.walkYaw = this.spawn.yaw;
+      this.follow.jump();
+    },
+  };
 
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(side = 2048): Promise<Blob> {
@@ -1098,13 +1158,14 @@ export class SceneView {
   }
 
   getPlayTarget(): SceneObject | null {
-    return this.preview && this.walker ? nearbyObject(this.crowd.now(this.preview.objects), this.walk.x, this.walk.z) : null;
+    return this.preview && this.walker ? nearbyObject(this.crowd.now(this.around.objects), this.walk.x, this.walk.z, this.walk.on) : null;
   }
 
   /** Hear what happens in Play. Returns how to stop listening. */
   listen(listener: PlayListener): () => void {
     this.listener = listener;
     listener.nearby(this.nearby);
+    if (this.stage) listener.items?.(this.stage.game.taken, this.stage.game.total);
     return () => { if (this.listener === listener) this.listener = null; };
   }
 
@@ -1155,7 +1216,9 @@ export class SceneView {
   canReach(id: string): boolean {
     this.settle();
     const goal = this.objectsById.get(id), spawn = this.preview && this.opening(this.preview);
-    return Boolean(this.preview && goal && spawn && canReach(this.preview, spawn, goal, FOUND_AT, this.inTheWay));
+    // A door opens and a coin is picked up, so neither closes the way.
+    const still = this.preview && { ...this.preview, drawn: this.preview, objects: this.preview.objects.filter(({ parts }) => !parts?.motion && !parts?.item) };
+    return Boolean(still && goal && spawn && canReach(still, spawn, goal, FOUND_AT, this.inTheWay));
   }
 
   startPlay(): boolean {
@@ -1175,9 +1238,11 @@ export class SceneView {
     if (this.selectionHelper) this.selectionHelper.visible = false;
     this.handles.select([], { ground: this.ground, half: 1 });
     this.walk = standing(spawn.x, spawn.z);
+    this.spawn = spawn;
     this.walkYaw = spawn.yaw;
     this.walkPitch = 0.13;
-    this.follow.setWalls(this.preview.objects);
+    this.beginStage(this.preview);
+    this.follow.setWalls(this.preview.objects.filter(({ id }) => !this.stage?.apart.has(id)));
     this.paused = this.jumpAsked = false;
     this.nearby = null;
     this.firstPerson = false;
@@ -1205,6 +1270,33 @@ export class SceneView {
     this.renderer.domElement.addEventListener("pointercancel", this.onPlayPointerUp);
     this.updateWalker(0);
     return true;
+  }
+
+  /** Take the objects that can move out of the world's own meshes, and set the rules going. */
+  private beginStage(preview: Preview) {
+    if (!PlayStage.needed(preview)) return;
+    const stage = this.stage = new PlayStage(preview, this.host, ({ kind }) => kind !== "tree" && kind !== "person",
+      (object) => this.drawAlone(object), () => this.glowTexture());
+    for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
+    this.lightLamps(({ parts }) => !parts?.light);
+    this.scene.add(stage.objects);
+  }
+
+  private endStage() {
+    if (!this.stage) return;
+    this.stage.dispose();
+    this.stage = null;
+    this.mover.reset();
+    this.buildings.props.reset();
+    this.lightLamps();
+  }
+
+  /** The light of the world's lamps on the ground, without those that a rule can switch. */
+  private lightLamps(which: (object: SceneObject) => boolean = () => true) {
+    if (!this.preview) return;
+    const glows = this.buildings.glows.filter(({ id }) => { const object = id && this.objectsById.get(id); return !object || which(object); });
+    this.lampLight.set(glows, this.preview.terrain.size_m, this.ground, this.quality.lampCells);
+    this.showHalos(which);
   }
 
   /** The guide waits a few steps ahead and to the side, turned to the player. */
@@ -1248,6 +1340,7 @@ export class SceneView {
     this.guide = null;
     this.guidePosition = null;
     this.walker = null;
+    this.endStage();
     this.crowd.play(null);
     this.applyAtmosphere();
     this.rig.invalidate();
@@ -1269,7 +1362,7 @@ export class SceneView {
 
   /** Use what is close enough: talk to the guide, or look at an object. */
   useNearby() {
-    if (!this.walker || this.paused || !this.preview) return;
+    if (!this.walker || this.paused || !this.preview || this.stage?.use()) return;
     if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walk.x,
       this.guidePosition.z - this.walk.z) < 3.5) {
       this.listener?.use({ id: "play-guide", label: "World guide", kind: "prop",
@@ -1277,7 +1370,7 @@ export class SceneView {
         rotation_y: 0, color: "#c08d50", accent: "#c08d50", emissive: 0 });
       return;
     }
-    const object = nearbyObject(this.crowd.now(this.preview.objects), this.walk.x, this.walk.z);
+    const object = nearbyObject(this.crowd.now(this.around.objects), this.walk.x, this.walk.z, this.walk.on);
     if (object) this.listener?.use(object);
   }
 
@@ -1372,7 +1465,11 @@ export class SceneView {
     // A stick that is only half pushed walks slowly.
     const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
-    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.preview, this.inTheWay,
+    if (this.stage && !this.paused) {
+      this.walk = this.stage.update(delta, this.walk, this.walker.position.y);
+      if (this.stage.objects.update(this.camera.position)) this.rig.invalidate();
+    }
+    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around, this.inTheWay,
       (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
     this.jumpAsked = false;
     if (forward || right) {
@@ -1388,7 +1485,7 @@ export class SceneView {
       this.walker.rotation.y += between(this.walker.rotation.y, toward) * ease;
     }
     const { x, z, vx, vz, jump } = this.walk, pace = Math.hypot(vx, vz);
-    this.walker.position.set(x, this.walkSurface(x, z) + jump.height + 0.005, z);
+    this.walker.position.set(x, (this.walk.on ? this.walk.floor! : this.walkSurface(x, z)) + jump.height + 0.005, z);
     const inside = this.firstPerson || Boolean(partner);
     this.walker.visible = !inside;
     this.moveBodies(delta, pace);
@@ -1396,12 +1493,12 @@ export class SceneView {
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, inside,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
-    const nearby = guide ? "Talk to the guide" : this.usable(x, z);
+    const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : this.usable(x, z));
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
   }
 
   private usable(x: number, z: number): string | null {
-    const object = this.preview && nearbyObject(this.crowd.now(this.preview.objects), x, z);
+    const object = this.preview && nearbyObject(this.crowd.now(this.around.objects), x, z, this.walk.on);
     return object ? (object.kind === "person" ? `Talk to ${object.label}` : object.label) : null;
   }
 
@@ -1413,7 +1510,8 @@ export class SceneView {
       const { x, z } = body.position, sin = Math.sin(body.rotation.y), cos = Math.cos(body.rotation.y), here = groundHeight(terrain, x, z);
       return (ahead: number, left: number) => groundHeight(terrain, x - sin * ahead - cos * left, z - cos * ahead + sin * left) - here;
     };
-    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height }, under(this.walker));
+    // On top of an object the ground below says nothing about where the feet go.
+    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height }, this.walk.on ? () => 0 : under(this.walker));
     if (this.guidePerson && this.guide) {
       const { x, z } = this.guide.position, turn = Math.atan2(x - this.walk.x, z - this.walk.z) - this.guide.rotation.y;
       const near = Math.hypot(x - this.walk.x, z - this.walk.z) < 14;
@@ -1481,6 +1579,7 @@ export class SceneView {
     this.objectsById.clear();
     this.pickRanges.clear();
     this.rain = null;
+    this.haloPoints = null;
     this.rainSpan = 0;
   }
 
@@ -1507,6 +1606,7 @@ export class SceneView {
     this.rocks = null;
     this.lampGlow = null;
     this.rain = null;
+    this.haloPoints = null;
     this.rainSpan = 0;
     this.aroundMesh = null;
     this.dressing = [];
@@ -1550,7 +1650,7 @@ export class SceneView {
       this.lampLight.shine(this.rig.state.lamps);
       this.air?.apply(this.rig.state, settings);
       this.skyline?.light(this.rig.state);
-      if (this.lampHalos) this.lampHalos.opacity = this.rig.state.lamps * 0.4;
+      if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;
       // A city of neon has always just had rain.
       this.wetness.value = Math.max(this.rig.state.rain, preview.lighting.neon ? 0.85 : 0);
     }
@@ -1691,7 +1791,6 @@ export class SceneView {
     const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
       ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
       clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
-    this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);
     if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
     for (const [mesh, ranges] of this.buildings.ranges) this.pickRanges.set(mesh, ranges);
@@ -1768,7 +1867,7 @@ export class SceneView {
       this.objectGroup.add(mesh);
     }
 
-    this.buildLightPoints(objects);
+    this.lightLamps();
     this.applyAtmosphere();
 
     if (glow.positions.length) {
@@ -1793,6 +1892,9 @@ export class SceneView {
   }
 
   private buildContactShadows(objects: SceneObject[], preview: Preview) {
+    // What moves or goes away in Play would leave its shadow behind.
+    const moving = changing(objects);
+    objects = objects.filter(({ id, parts }) => !moving.has(id) || (parts?.light && !parts.motion && !parts.item));
     if (!objects.length) return;
     const positions: number[] = [], colors: number[] = [], indices: number[] = [];
     for (const object of objects) {
@@ -1928,11 +2030,14 @@ export class SceneView {
   }
 
   /** A soft shine around each lamp, which grows as the lamps come on. */
-  private buildLightPoints(objects: SceneObject[]) {
-    this.lampHalos = null;
-    const shines = this.buildings.glows.filter(({ halo }) => halo).map(({ at, colour }) => ({ at, colour }));
-    for (const object of objects) {
-      if (object.asset?.archetype !== "antenna") continue;
+  /** A soft shine around every bulb in sight. */
+  private showHalos(which: (object: SceneObject) => boolean) {
+    this.haloPoints?.removeFromParent();
+    this.haloPoints = null;
+    const shines = this.buildings.glows.filter(({ halo, id }) => { const object = id && this.objectsById.get(id); return halo && (!object || which(object)); })
+      .map(({ at, colour }) => ({ at, colour }));
+    for (const object of this.objectsById.values()) {
+      if (object.asset?.archetype !== "antenna" || !which(object)) continue;
       const [x, y, z] = object.position;
       shines.push({ at: [x, y + object.size[1] * 0.97, z], colour: new THREE.Color(object.accent) });
     }
@@ -1940,11 +2045,10 @@ export class SceneView {
     const geometry = this.track(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(shines.flatMap(({ at }) => at), 3));
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(shines.flatMap(({ colour }) => colour.toArray()), 3));
-    this.lampHalos = this.track(new THREE.PointsMaterial({
+    const points = this.haloPoints = new THREE.Points(geometry, this.track(new THREE.PointsMaterial({
       map: this.glowTexture(), vertexColors: true, size: 5, sizeAttenuation: true, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    }));
-    const points = new THREE.Points(geometry, this.lampHalos);
+    })));
     points.frustumCulled = false;
     this.objectGroup.add(points);
   }

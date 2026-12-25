@@ -53,6 +53,8 @@ class GameOptions:
     about: str = ""
     # The object a player has to find, by its id.
     goal: str | None = None
+    # The game is won when everything is picked up.
+    collect: bool = False
     # The files its people are made from, or None for every file there is.
     people: list[str] | None = None
     # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
@@ -73,12 +75,15 @@ def game_file(project: dict[str, Any], options: GameOptions) -> dict[str, Any]:
     objects = preview.get("objects") or []
     if options.goal is not None and not any(item.get("id") == options.goal for item in objects):
         raise ValueError("The thing to find isn't in this world any more. Pick another one.")
+    if options.collect and not any((item.get("parts") or {}).get("item") for item in objects):
+        raise ValueError("Nothing in this world can be picked up. Choose something else to do.")
     world = _without(preview, STUDIO_ONLY)
     world["terrain"] = _without(terrain, STUDIO_ONLY_TERRAIN)
     world["objects"] = [_without(item, STUDIO_ONLY_OBJECT) for item in objects]
     world["stats"] = {"object_count": len(objects)}
     return {"format": FORMAT, "version": VERSION, "id": project["id"], "title": options.title,
-            "author": options.author, "about": options.about, "goal": options.goal, "preview": world}
+            "author": options.author, "about": options.about, "goal": options.goal, "collect": options.collect,
+            "preview": world}
 
 
 def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
@@ -96,8 +101,11 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
     try:
         page = (player / "page.html").read_text(encoding="utf-8")
         files = {name: (player / name).read_bytes() for name in PLAYER}
-        people = files_script("ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp"))
-        models = files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",))
+        scripts = {
+            "people.js": files_script(
+                "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),
+            "models.js": files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",)),
+        }
         files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:
         raise PlayerMissing("This studio was built without the game player. Run setup again, then try once more."
@@ -111,8 +119,8 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         for name, content in files.items():
             archive.writestr(name, content)
         archive.writestr("world.js", f"window.ALL_FLOORS_GAME = {world};\n")
-        archive.writestr("people.js", people)
-        archive.writestr("models.js", models)
+        for name, content in scripts.items():
+            archive.writestr(name, content)
         archive.writestr("picture.jpg", picture or NO_PICTURE, zipfile.ZIP_STORED)
         archive.writestr("READ ME.txt", READ_ME.format(title=options.title, line="=" * len(options.title)))
     return result.getvalue()

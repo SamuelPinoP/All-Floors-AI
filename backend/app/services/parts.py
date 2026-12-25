@@ -1,0 +1,183 @@
+"""What an object does in Play: the parts it is made of (#198).
+
+Parts are data, never code. The studio and the games made with it read them in
+`frontend/src/engine`; this module says which ones exist and checks them.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas import HEX_COLOR
+
+MAX_RULES = 24
+MAX_ACTIONS = 12
+
+Metres = Annotated[float, Field(ge=-500, le=500, allow_inf_nan=False)]
+Seconds = Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)]
+Distance = Annotated[float, Field(ge=0.2, le=200, allow_inf_nan=False)]
+Name = Annotated[str, Field(min_length=1, max_length=40)]
+
+
+class PartModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Motion(PartModel):
+    """How an object moves between where it stands and its other end."""
+
+    way: Literal["slide", "swing", "spin"]
+    # Slide: metres to its right, up, and to its front.
+    by: tuple[Metres, Metres, Metres] = (0.0, 0.0, 0.0)
+    # Swing: degrees around one of its upright edges.
+    angle: float = Field(default=100, ge=-180, le=180, allow_inf_nan=False)
+    hinge: Literal["left", "right"] = "left"
+    # From one end to the other. A spin takes this long to go round once.
+    seconds: float = Field(default=1, ge=0.1, le=600, allow_inf_nan=False)
+    # Goes back and forth, or round, by itself. Otherwise it waits to be opened.
+    always: bool = False
+    # Rests this long at each end.
+    wait: Seconds = 0
+
+    @model_validator(mode="after")
+    def _goes_somewhere(self) -> Motion:
+        if self.way == "slide" and not any(self.by):
+            raise ValueError("a sliding object needs a distance to slide.")
+        return self
+
+
+class Light(PartModel):
+    """A lamp that lights the ground, the walls and the people around it."""
+
+    color: str = "#ffd49a"
+    reach: float = Field(default=12, ge=1, le=60, allow_inf_nan=False)
+    power: float = Field(default=1, ge=0.05, le=10, allow_inf_nan=False)
+    on: bool = True
+
+    @field_validator("color")
+    @classmethod
+    def _color(cls, value: str) -> str:
+        if not HEX_COLOR.fullmatch(value):
+            raise ValueError("color must be a six-digit hex value such as #ffd49a.")
+        return value.lower()
+
+
+class Item(PartModel):
+    """Something the player can pick up."""
+
+    name: Name = "Coin"
+    worth: int = Field(default=1, ge=1, le=1000)
+
+
+Act = Literal[
+    "open", "close", "toggle", "light_on", "light_off", "light_toggle",
+    "take", "show", "hide", "say", "signal", "send_player", "win",
+]
+
+
+class Action(PartModel):
+    act: Act
+    # Which object does it. Without one, the object the rule belongs to.
+    object: str | None = Field(default=None, min_length=1, max_length=80)
+    # What it says, the name of a signal, or the words at the end of the game.
+    text: str | None = Field(default=None, min_length=1, max_length=240)
+    # Where the player is sent. Without a place, back to the start.
+    to: tuple[Metres, Metres, Metres] | None = None
+    after: Seconds = 0
+
+    @model_validator(mode="after")
+    def _says_enough(self) -> Action:
+        if self.act in ("say", "signal") and not (self.text or "").strip():
+            raise ValueError(f"{self.act} needs a text.")
+        return self
+
+
+class Rule(PartModel):
+    """When something happens, do these things."""
+
+    when: Literal["start", "near", "leave", "touch", "use", "signal", "every", "all_items"]
+    # Metres from its walls, for near, leave and use.
+    within: Distance = 3
+    # The signal to wait for, and the seconds between two times.
+    signal: Name | None = None
+    seconds: float = Field(default=5, ge=0.1, le=600, allow_inf_nan=False)
+    # Only the first time.
+    once: bool = False
+    # Only when the player has picked up at least this much.
+    needs: int = Field(default=0, ge=0, le=100_000)
+    do: list[Action] = Field(min_length=1, max_length=MAX_ACTIONS)
+
+    @model_validator(mode="after")
+    def _knows_its_signal(self) -> Rule:
+        if self.when == "signal" and not self.signal:
+            raise ValueError("a rule that waits for a signal needs its name.")
+        return self
+
+
+class Parts(PartModel):
+    motion: Motion | None = None
+    light: Light | None = None
+    item: Item | None = None
+    rules: list[Rule] = Field(default_factory=list, max_length=MAX_RULES)
+
+    def saved(self) -> dict | None:
+        """The parts as they are kept in a project, or None when there are none."""
+        kept = self.model_dump(mode="json", exclude_none=True)
+        if not kept["rules"]:
+            del kept["rules"]
+        return kept or None
+
+
+def read_parts(saved: dict[str, Any]) -> Parts:
+    """The parts in a world file. A newer studio may have written more about them, which is left out."""
+    def known(model: type[PartModel], value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        inner = {"motion": Motion, "light": Light, "item": Item, "rules": Rule, "do": Action}
+        return {name: [known(inner[name], item) for item in part] if isinstance(part, list) and name in inner
+                else known(inner[name], part) if name in inner else part
+                for name, part in value.items() if name in model.model_fields}
+    return Parts.model_validate(known(Parts, saved))
+
+
+Behaviour = Literal[
+    "none", "door", "lift", "moving", "spins", "pick_up", "lamp", "speaks", "button", "finish", "danger",
+]
+
+
+def behaviour(
+    name: str, size: list[float], *, text: str | None = None, target: str | None = None, shines: bool = False
+) -> Parts | None:
+    """A ready-made set of parts, fitted to the size of an object. A button's target opens, or `shines`."""
+    width, height, depth = size
+    across = max(width, depth)
+    ready: dict[str, dict] = {
+        "door": {
+            "motion": {"way": "swing", "angle": 100, "hinge": "left", "seconds": 0.8},
+            "rules": [{"when": "near", "within": 2.2, "do": [{"act": "open"}]},
+                      {"when": "leave", "within": 3.2, "do": [{"act": "close"}]}],
+        },
+        "lift": {
+            "motion": {"way": "slide", "by": (0, 5, 0), "seconds": 4},
+            "rules": [{"when": "touch", "do": [{"act": "open", "after": 0.6}]},
+                      {"when": "leave", "within": 2.5, "do": [{"act": "close", "after": 1.5}]}],
+        },
+        "moving": {"motion": {"way": "slide", "by": (round(max(4.0, across * 2), 2), 0, 0), "seconds": 4,
+                              "always": True, "wait": 1}},
+        "spins": {"motion": {"way": "spin", "seconds": 5, "always": True}},
+        "pick_up": {"motion": {"way": "spin", "seconds": 3, "always": True},
+                    "item": {"name": (text or "Coin")[:40], "worth": 1}},
+        "lamp": {"light": {"on": False, "reach": round(min(60, max(10, height * 3)), 1)},
+                 "rules": [{"when": "near", "within": 8, "do": [{"act": "light_on"}]},
+                           {"when": "leave", "within": 10, "do": [{"act": "light_off"}]}]},
+        "speaks": {"rules": [{"when": "near", "within": 3, "do": [{"act": "say", "text": text or "Hello there!"}]}]},
+        "button": {"rules": [{"when": "use", "within": 2, "do": [
+            {"act": "light_toggle" if shines else "toggle", "object": target} if target
+            else {"act": "say", "text": text or "Click!"}]}]},
+        "finish": {"rules": [{"when": "touch", "do": [{"act": "win", "text": text or "You made it!"}]}]},
+        "danger": {"rules": [{"when": "touch", "do": [
+            {"act": "say", "text": text or "Ouch! Back to the start."}, {"act": "send_player"}]}]},
+    }
+    return Parts.model_validate(ready[name]) if name in ready else None

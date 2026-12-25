@@ -6,6 +6,7 @@ import type { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { TalkPanel } from "./TalkPanel";
+import { ItemCount } from "./ItemCount";
 import "./PlayScreen.css";
 
 const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["Esc", "Menu"]];
@@ -23,6 +24,7 @@ export function PlayScreen({ view, preview, projectId, onProject, onLeave }: {
   const [quest, setQuest] = useState<PlayQuest | null>(null);
   const [questBusy, setQuestBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [items, setItems] = useState({ taken: 0, total: 0 });
   const greeted = useRef(false);
   const slot = `p2w-play-${projectId}`;
 
@@ -62,7 +64,12 @@ export function PlayScreen({ view, preview, projectId, onProject, onLeave }: {
     } else setNotice(`You found: ${object.label}.`);
   }, [quest, makeQuest]);
 
-  useEffect(() => view()?.listen({ use, nearby: setNearby }), [view, use]);
+  useEffect(() => view()?.listen({
+    use, nearby: setNearby, items: (taken, total) => setItems({ taken, total }),
+    say: (text, from) => setNotice(from ? `${from}: ${text}` : text),
+    win: (text) => setNotice(text || "You did it! This is where the game ends."),
+    trouble: setNotice,
+  }), [view, use]);
 
   useEffect(() => {
     if (!notice) return;
@@ -111,7 +118,7 @@ export function PlayScreen({ view, preview, projectId, onProject, onLeave }: {
   function save() {
     const position = view()?.getPlayPosition();
     if (!position) return;
-    const saved: PlaySave = { version: 1, seed: preview.terrain.seed, position, quest };
+    const saved: PlaySave = { version: 1, seed: preview.terrain.seed, position, quest, world: view()?.getPlayState() };
     try {
       localStorage.setItem(slot, JSON.stringify(saved));
       setNotice("Your place is saved.");
@@ -123,7 +130,7 @@ export function PlayScreen({ view, preview, projectId, onProject, onLeave }: {
   function load() {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(slot) ?? "null");
-      if (!validPlaySave(saved, preview) || !view()?.restorePlayPosition(saved.position)) {
+      if (!validPlaySave(saved, preview) || !view()?.restorePlayPosition(saved.position, saved.world)) {
         setNotice("No saved place fits this world.");
         return;
       }
@@ -138,6 +145,7 @@ export function PlayScreen({ view, preview, projectId, onProject, onLeave }: {
 
   return (<>
     <div className="play">
+      <ItemCount {...items} />
       {quest && (
         <aside className="play__quest" aria-label="Quest">
           <strong className="play__questname">{quest.completed ? "✓ " : ""}{quest.title}</strong>

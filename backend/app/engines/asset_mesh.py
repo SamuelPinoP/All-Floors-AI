@@ -1198,6 +1198,59 @@ def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: 
         _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
 
 
+GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block")
+
+
+def _build_game_piece(
+    solid: MeshData, glow: MeshData, archetype: str, c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    """Plain versions of the pieces in frontend/src/viewport/pieces, for the cards in the library."""
+    body, dark = c["body"], shade_color(c["body"], 0.6)
+    if archetype == "door":
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.45, 0, 0, w * 0.1, h, d, dark, "body")
+        _box(solid, 0, h * 0.95, 0, w, h * 0.05, d, dark, "body")
+        _box(solid, 0, h * 0.02, 0, w * 0.8, h * 0.93, d * 0.5, body, "body")
+        for level in (0.16, 0.78):
+            _box(solid, -w * 0.04, h * level, 0, w * 0.7, h * 0.03, d * 0.62, "#2b2e33", "trim")
+        _box(solid, w * 0.3, h * 0.45, d * 0.32, w * 0.08, h * 0.06, d * 0.2, "#c8a24e", "trim")
+    elif archetype == "platform":
+        _box(solid, 0, h * 0.1, 0, w, h * 0.8, d, "#4b525a", "trim")
+        for index in range(5):
+            _box(solid, 0, h * 0.9, (index / 5 - 0.4) * d * 0.96, w * 0.94, h * 0.1, d * 0.17, body, "body")
+    elif archetype == "coin":
+        radius = min(w / 2, h * 0.42)
+        for index in range(20):
+            a, b = TAU * index / 20, TAU * (index + 1) / 20
+            rim = [(math.cos(t) * radius, h - radius + math.sin(t) * radius) for t in (a, b)]
+            for side in (-1, 1):
+                solid.tri((0, h - radius, side * d / 2), (*rim[0], side * d / 2), (*rim[1], side * d / 2), body, "body")
+            solid.tri((*rim[0], -d / 2), (*rim[1], -d / 2), (*rim[1], d / 2), dark, "trim")
+            solid.tri((*rim[0], -d / 2), (*rim[1], d / 2), (*rim[0], d / 2), dark, "trim")
+    elif archetype == "button":
+        _box(solid, 0, 0, 0, w, h * 0.05, d, "#33383e", "trim")
+        _box(solid, 0, h * 0.05, 0, w * 0.62, h * 0.73, d * 0.62, "#5a6169", "trim")
+        _box(solid, 0, h * 0.78, 0, w * 0.92, h * 0.1, d * 0.92, "#33383e", "trim")
+        _cylinder(solid, 0, h * 0.88, 0, w * 0.3, w * 0.24, h * 0.1, body, 14, "body")
+    elif archetype == "flag":
+        x = -w / 2 + 0.09
+        _cylinder(solid, x, 0, 0, min(0.24, d / 2), min(0.24, d / 2), 0.1, "#a7a39a", 10, "trim")
+        _cylinder(solid, x, 0.1, 0, 0.035, 0.026, h - 0.14, "#d9dde1", 8, "trim")
+        for column in range(6):
+            for row in range(4):
+                color = "#1b1d21" if (column + row) % 2 else "#f3f1ea"
+                _box(solid, x + 0.03 + (column + 0.5) * w * 0.14, h * (0.93 - (row + 1) * 0.075), 0,
+                     w * 0.14, h * 0.075, 0.02, color, "body")
+    elif archetype == "signpost":
+        _box(solid, 0, 0, -d * 0.4, 0.11, h * 0.97, d * 0.3, dark, "body")
+        for index in range(3):
+            _box(solid, 0, h * (0.52 + index * 0.16), 0, w, h * 0.155, d * 0.4, body, "body")
+        _box(solid, 0, h * 0.75, d * 0.21, w * 0.7, h * 0.03, 0.01, "#2a1d12", "trim")
+    else:
+        _box(solid, 0, 0, 0, w, h * 0.94, d, body, "body")
+        _box(solid, 0, h * 0.94, 0, w * 0.94, h * 0.06, d * 0.94, shade_color(body, 1.1), "body")
+
+
 # ---------------------------------------------------------------------- entry
 def _add_street_details(
     solid: MeshData, glow: MeshData, archetype: str, w: float, h: float, d: float, c: dict[str, str]
@@ -1321,6 +1374,8 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_antenna(solid, glow, params, colors, w, h, d)
     elif archetype == "fence":
         _build_fence(solid, params, colors, w, h, d)
+    elif archetype in GAME_PIECES:
+        _build_game_piece(solid, glow, archetype, colors, w, h, d)
     else:
         _box(solid, 0, 0, 0, w, h, d, colors["body"], "body")
     if params.get("detail_version") == 3 and archetype in (

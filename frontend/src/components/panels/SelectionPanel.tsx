@@ -5,6 +5,7 @@ import { KEYS } from "../../lib/shortcuts";
 import { Button, IconButton, Spinner } from "../../ui/Button";
 import { ColorField, FieldGroup, NumberField, Select, Slider, TextField, VectorField } from "../../ui/Field";
 import { Copy, Download, Focus, Trash } from "../Icons";
+import { BehaviourEditor } from "../BehaviourEditor";
 import { MaterialEditor } from "../MaterialEditor";
 import { WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
@@ -26,8 +27,11 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming }: {
-  object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming }: {
+  object: SceneObject;
+  /** Everything in the world, for rules that are about something else. */
+  objects: SceneObject[];
+  busy: boolean; edit: EditScene; onFocus: () => void;
   /** Goes to the name, ready to type another, and says so. */
   naming: boolean; onNaming: () => void;
   onDuplicate: () => void; onDelete: () => void; onDownload: () => Promise<void>;
@@ -108,6 +112,9 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {!object.person && <><FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
+      </FieldGroup>
+      <FieldGroup folded={!object.parts} title="In Play">
+        <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
       </FieldGroup>
       <FieldGroup folded title="Surface">
         <MaterialEditor saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
