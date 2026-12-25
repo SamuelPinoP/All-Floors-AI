@@ -1,9 +1,12 @@
+import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { Costs } from "../viewport/costs";
 import type { SpeedResult } from "../viewport/speedTest";
+import type { WorldLook } from "../viewport/worldLook";
+import { Menu } from "../ui/Menu";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
@@ -16,18 +19,16 @@ import { groundHeight } from "../viewport/playWorld";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
-import { AboveView, FrontView, Orbit, Reset, SideView, Wireframe } from "./Icons";
+import { Orbit, Reset, Wireframe } from "./Icons";
+import type { Facing } from "../lib/axisBall";
+import { AxisBall } from "./AxisBall";
+import { FirstSteps } from "./FirstSteps";
 import { PlayScreen } from "./PlayScreen";
 import "./Viewport.css";
 
-const SIDES: Array<{ side: Side; label: string; icon: typeof FrontView }> = [
-  { side: "above", label: "Look from above", icon: AboveView },
-  { side: "front", label: "Look from the front", icon: FrontView },
-  { side: "side", label: "Look from the side", icon: SideView },
-];
-
 export interface ViewportHandle {
-  focus: (id: string) => void;
+  /** Goes to a thing, or to where all of several are in sight. */
+  focus: (ids: string | string[]) => void;
   startPlay: () => boolean;
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
@@ -36,6 +37,10 @@ export interface ViewportHandle {
   playStart: () => [number, number, number] | null;
   /** A picture of something, as it would look in the world. Null while it can't be drawn. */
   portrait: (object: SceneObject) => string | null;
+  /** Puts something on a stand to turn it around. Null when the 3D view is gone. */
+  inspect: (object: SceneObject) => Promise<Turntable | null>;
+  /** The files a game engine wants of something that needn't be in the world. */
+  packThing: (object: SceneObject) => Promise<Blob>;
   /** Looks at what is selected, or at the world, from one side. */
   look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
@@ -67,12 +72,21 @@ export interface WorldBrush extends BrushTool {
   onStroke: (path: GroundSpot[]) => void;
 }
 
+const LOOKS: Array<{ look: WorldLook; label: string; note: string }> = [
+  { look: "finished", label: "Finished", note: "As it looks in Play" },
+  { look: "clay", label: "Clay", note: "Shapes and light, without color" },
+  { look: "colors", label: "Colors only", note: "Colors, without light" },
+  { look: "wireframe", label: "Wireframe", note: "The edges of every shape" },
+];
+
 interface Props {
   preview: Preview | null;
   selected: string[];
   /** Objects that are out of sight in the editor. Play, exports and the world's picture still have them. */
   hidden: ReadonlySet<string>;
   settings: Settings;
+  /** Set while a new person is shown around. Called when they know the way. */
+  onWelcomed?: () => void;
   busy: boolean;
   edit: EditScene;
   projectId: string | null;
@@ -101,6 +115,7 @@ interface Props {
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   {
     preview,
+    onWelcomed,
     selected,
     hidden,
     settings,
@@ -143,7 +158,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const loweredRef = useRef<QualityLevel | null>(null);
   const lookRef = useRef<Look | null>(null);
   const [arriving, setArriving] = useState<ArrivalPart | null>(null);
-  const [wireframe, setWireframe] = useState(false);
+  const [look, setLook] = useState<WorldLook>("finished");
   const [orbiting, setOrbiting] = useState(false);
   const [drawn, setDrawn] = useState(false);
   const [mode, setMode] = useState<HandleMode>("move");
@@ -153,6 +168,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const posedRef = useRef<(from: Pose[], to: Pose[]) => void>(() => {});
 
   const getView = useCallback(() => viewRef.current, []);
+  const getFacing = useCallback(() => viewRef.current?.facing() ?? null, []);
+  const ballRef = useRef<((facing: Facing) => void) | null>(null);
 
   selectRef.current = onSelect;
   frameRef.current = onFrame;
@@ -185,6 +202,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     const view = new SceneView(host, {
       onSelect: (id, add, alone) => selectRef.current(id, add, alone),
       onFrame: (ids, add) => frameRef.current(ids, add),
+      onTurned: (facing) => ballRef.current?.(facing),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
       onMenu: (spot) => menuRef.current(spot),
@@ -230,7 +248,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode, drawing]);
   useEffect(() => { viewRef.current?.setSnap(snap); }, [snap, drawing]);
   useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy, drawing]);
-  useEffect(() => { viewRef.current?.setWireframe(wireframe); }, [wireframe, drawing]);
+  useEffect(() => { viewRef.current?.setWorldLook(playing ? "finished" : look); }, [look, playing, drawing]);
   useEffect(() => { setOrbiting(false); }, [drawing]);
 
   // Escape gives up a drag before it means anything else.
@@ -244,13 +262,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   // Not while something is selected or being played: the picture is of the world alone.
   useEffect(() => {
-    if (!preview || !projectId || !drawn || selected.length || playing || shown !== preview || hasChosenPicture(projectId)) return;
+    if (!preview || !projectId || !drawn || selected.length || playing || look !== "finished" || shown !== preview || hasChosenPicture(projectId)) return;
     const timer = window.setTimeout(async () => {
       const picture = await viewRef.current?.picture();
       if (picture) pictureRef.current(projectId, picture);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [preview, shown, projectId, drawn, selected, playing]);
+  }, [preview, shown, projectId, drawn, selected, playing, look]);
 
   /** Makes a file of the world as it was made, also while a part of it is hidden from view. */
   const whole = async (make: (view: SceneView) => Promise<Blob>): Promise<Blob> => {
@@ -262,7 +280,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   };
 
   useImperativeHandle(ref, () => ({
-    focus: (id: string) => viewRef.current?.focus(id),
+    focus: (ids: string | string[]) => viewRef.current?.focus(ids),
     startPlay: () => {
       if (preview && shown !== preview) viewRef.current?.load(preview);
       const started = viewRef.current?.startPlay() ?? false;
@@ -277,6 +295,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     playStart: () => viewRef.current?.playStart() ?? null,
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
+    inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
+    packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot, far) => viewRef.current?.goTo(spot, far),
     groundAt: (x, z) => (preview ? groundHeight(preview.terrain, x, z) : 0),
@@ -327,16 +347,17 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       {preview && arriving && !playing && <ArrivalSteps parts={arrivalParts(preview)} now={arriving} />}
 
       {preview && !arriving && !playing && <TransformBar steps={settings} mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
+      {preview && !arriving && !playing && onWelcomed && <FirstSteps picked={selected.length > 0} onClose={onWelcomed} />}
 
       {preview && !playing && (
-        <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
-          <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
-          {SIDES.map(({ side, label, icon: Icon }) => (
-            <IconButton key={side} label={label} tip="left" onClick={() => viewRef.current?.viewFrom(side)}><Icon size={16} /></IconButton>
-          ))}
-          <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
-            onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
-          <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}><Wireframe size={16} /></IconButton>
+        <div className="viewport__corner">
+          <AxisBall facing={getFacing} turned={ballRef} onLook={(side) => viewRef.current?.viewFrom(side)} onTurn={(across, down) => viewRef.current?.turnBy(across, down)} />
+          <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
+            <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
+            <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
+              onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
+            <Menu label="How the world is drawn" icon items={LOOKS.map(({ look: one, ...item }) => ({ ...item, checked: look === one, onSelect: () => setLook(one) }))}><Wireframe size={16} /></Menu>
+          </div>
         </div>
       )}
 

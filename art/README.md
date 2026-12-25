@@ -50,7 +50,7 @@ CI runs `python art/catalog.py --check`, which needs only Python. It fails when 
 
 ## Sounds
 
-`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, landings, knocks, splashes, the creek, waves, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Wind, rain, crickets, birds and the notes of chimes are made by the script itself.
+`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, landings, knocks, doors, splashes, the creek, waves, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Wind, rain, crickets, birds and the notes of chimes are made by the script itself.
 
 ```bash
 .venv-art/bin/pip install numpy scipy                         # and FFmpeg on the PATH

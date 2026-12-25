@@ -20,6 +20,7 @@ import sys
 import zipfile
 import zlib
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -30,6 +31,7 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
+from app.services.own_models import NAME, inspect, keep, models_in
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_MASTER_OBJECTS
@@ -251,13 +253,15 @@ def _write_object(item: dict[str, Any], writer: _Writer) -> dict[str, Any]:
     rest = dict(item)
     # What it does in Play is a few parts already.
     parts: dict[str, Any] = dict(rest.pop("parts", None) or {})
-    asset, material = rest.pop("asset", None), rest.pop("material", None)
+    asset, material, roof = rest.pop("asset", None), rest.pop("material", None), rest.pop("roof_material", None)
     if asset is not None:
         parts["shape"] = {key: value for key, value in asset.items() if key != "custom_mesh"}
         if asset.get("custom_mesh"):
             parts["shape"]["mesh"] = writer.shape(asset["custom_mesh"])
     if material is not None:
         parts["surface"] = {"surface": writer.surface(material)}
+    if roof is not None:
+        parts["roof"] = {"surface": writer.surface(roof)}
     for name, fields in (("look", LOOK), ("plant", PLANT), ("studio", STUDIO_OBJECT)):
         if part := _picked(rest, fields):
             parts[name] = part
@@ -286,10 +290,11 @@ def _heights(values: list[float]) -> tuple[bytes, int]:
 
 
 def write_world(
-    project: dict[str, Any], picture: bytes | None = None, beside: dict[str, bytes] | None = None,
-    family: dict[str, Any] | None = None,
+    project: dict[str, Any], picture: bytes | None = None, models: Path | None = None,
+    beside: dict[str, bytes] | None = None, family: dict[str, Any] | None = None,
 ) -> bytes:
-    """One world. ``beside`` are the world files of its floors, and ``family`` says what they are."""
+    """One world. ``models`` is where the models that people brought are kept, ``beside`` are the world files
+    of its floors, and ``family`` says what they are."""
     preview = project.get("preview") or {}
     terrain = dict(preview.get("terrain") or {})
     count = int(terrain.get("resolution") or 0)
@@ -328,6 +333,10 @@ def write_world(
         archive.writestr("world.json", json.dumps(world, indent=1, ensure_ascii=False))
         for name, content in writer.files.items():
             archive.writestr(name, content)
+        for name in sorted(models_in(project)) if models else ():
+            if (models / f"{name}.glb").is_file():
+                # Its pictures are packed already.
+                archive.write(models / f"{name}.glb", f"models/{name}.glb", zipfile.ZIP_STORED)
         if picture:
             archive.writestr("picture.jpg", picture, zipfile.ZIP_STORED)
         for name, content in (beside or {}).items():
@@ -442,6 +451,8 @@ def _read_object(item: dict[str, Any], surfaces: dict[str, Any], shapes: dict[st
         result["asset"] = asset
     if surface := parts.pop("surface", None):
         result["material"] = surfaces[surface["surface"]]
+    if roof := parts.pop("roof", None):
+        result["roof_material"] = surfaces[roof["surface"]]
     if play := {name: parts.pop(name) for name in PlayParts.model_fields if name in parts}:
         try:
             result |= {"parts": saved} if (saved := read_parts(play).saved()) else {}
@@ -543,6 +554,24 @@ def read_beside(raw: bytes) -> tuple[Any, Callable[[str], bytes]]:
     archive = _Archive(raw)
     studio = _loads(archive.read("studio.json"), "studio.json") if "studio.json" in archive.sizes else {}
     return (studio.get("family") if isinstance(studio, dict) else None), archive.read
+
+
+def take_models(raw: bytes, project: dict[str, Any], folder: Path) -> None:
+    """Keeps the models that a world file brought along, once each of them has been checked."""
+    if raw[:1] == b"{" or not (needed := models_in(project)):
+        return
+    archive = _Archive(raw)
+    for name in needed:
+        inside = f"models/{name}.glb"
+        if not NAME.match(name) or inside not in archive.sizes:
+            continue
+        model = archive.read(inside)
+        try:
+            inspect(model)
+        except ValueError as exc:
+            raise WorldFileError(f"This world file is damaged: {exc}") from exc
+        if keep(folder, model) != name:
+            raise WorldFileError("This world file is damaged: a model isn't the one it says.")
 
 
 def _read_project(data: Any) -> dict[str, Any]:

@@ -1,0 +1,55 @@
+name: Object maker trial
+
+# Makes real objects with the real models on a machine without a graphics card,
+# which takes hours. It runs when its script changes or when someone starts it,
+# never on an ordinary pull request. GitHub's runners are free for a public
+# repository.
+on:
+  push:
+    paths:
+      - "scripts/make_one_object.py"
+      - ".github/workflows/object-maker-trial.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: object-maker-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    name: Make ${{ matrix.thing }}
+    runs-on: windows-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - thing: a cup from a photo
+            ask: --picture cup.png --quick
+          - thing: a dragon from words
+            ask: --words "a weathered stone statue of a sitting dragon with folded wings" --quick
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install the backend
+        run: python -m pip install -r backend/requirements.txt
+      - name: Get a free photo of a cup (CC0, by Rachel Michetti)
+        run: |
+          python -m pip install --no-deps --target photos scikit-image==0.26.0
+          Copy-Item photos/skimage/data/coffee.png cup.png
+      - name: See how much room there is
+        run: Get-PSDrive C, D | Format-Table Name, Used, Free; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+      - name: Make it
+        run: python scripts/make_one_object.py "$env:RUNNER_TEMP/maker" ${{ matrix.ask }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: made-${{ strategy.job-index }}
+          path: made

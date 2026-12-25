@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
-import type { Wind } from "./groundCover";
 import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
 import { drawPictures, pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
 import { leafTexture } from "./treeTextures";
+import type { Wind } from "./wind";
 
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead" };
 const SPECIES: Record<string, TreeKind> = { palm: "palm", broadleaf: "broadleaf", dead: "dead" };

@@ -1,4 +1,5 @@
 .dock {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -30,6 +31,46 @@
   font-size: var(--type-m);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Wider than it looks, so it is easy to catch. */
+.dock__edge {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.dock--left .dock__edge {
+  right: -5px;
+}
+
+.dock--right .dock__edge {
+  left: -5px;
+}
+
+.dock__edge::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background var(--motion-fast);
+}
+
+.dock__edge:hover::after,
+.dock__edge:active::after,
+.dock__edge:focus-visible::after {
+  background: var(--accent);
+}
+
+.dock__edge:focus-visible {
+  box-shadow: none;
 }
 
 .dock__body {

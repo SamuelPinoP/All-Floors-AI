@@ -262,6 +262,8 @@ class Plot:
     ground: layout.Rect
     rank: float | None = None
     garden: bool = False
+    # How high its level ground lies, once the ground is fitted.
+    level: float | None = None
 
 
 @dataclass
@@ -471,6 +473,8 @@ def _fit_ground(hf: Heightfield, roads: list[dict[str, Any]], lanes: layout.Lane
                 levels[a] -= shift
                 levels[b] += shift
     pads = [(rect, level) for (rect, _), level in zip(pads, levels, strict=True)]
+    for plot, (_, level) in zip(town.plots, pads, strict=True):
+        plot.level = level
     if town.green:
         x, z, reach = town.green
         rim = [hf.height_at(*spot) for spot in ((x, z), *layout.ring(x, z, reach * 0.8))]
@@ -492,7 +496,10 @@ def _buildings(bp: EnvironmentBlueprint, hf: Heightfield, town: Town) -> list[di
     placed: list[dict[str, Any]] = []
     for index, plot in enumerate(town.plots):
         house = plot.house
-        ground = min(hf.height_at(x, z) for x, z in house.corners())
+        # The floor lies on the plot's level ground. Where a river or a road kept the ground from
+        # being levelled, it still lies between the lowest and the highest ground under it.
+        under = [hf.height_at(x, z) for x, z in (*house.corners(), (house.x, house.z))]
+        floor = clamp(plot.level if plot.level is not None else max(under), min(under), max(under))
         span = spec.max_height_m - spec.min_height_m
         if plot.rank is None:
             height = spec.min_height_m + span * (rng.random() ** 1.6)
@@ -508,7 +515,7 @@ def _buildings(bp: EnvironmentBlueprint, hf: Heightfield, town: Town) -> list[di
                 "label": f"{nouns.get(spec.style, 'Building')} {index + 1:02d}",
                 "kind": "building",
                 "category": "Buildings",
-                "position": [round(house.x, 2), round(ground - 0.3, 2), round(house.z, 2)],
+                "position": [round(house.x, 2), round(floor, 2), round(house.z, 2)],
                 "size": [round(w, 2), round(height, 2), round(d, 2)],
                 "rotation_y": round(math.remainder(house.yaw, math.tau), 3),
                 "color": bodies[index % len(bodies)],
@@ -614,6 +621,7 @@ def _props(
         spot for spot in _road_samples(roads, lanes, 26.0, middle)
         if hf.is_land(spot["x"], spot["z"], 0.8)
         and all(plot.house.distance(spot["x"], spot["z"]) > 1 for plot in town.plots)
+        and all(math.dist(_doorstep(plot.house), (spot["x"], spot["z"])) > 2 for plot in town.plots)
     ]
     objects: list[dict[str, Any]] = []
     palette = ["#d94f6a", "#4f8fd9", "#d9c14f", "#8f4fd9", "#4fd9b5", "#c7cdd6"]
@@ -626,6 +634,10 @@ def _props(
             return False
         standing.append((x, z, radius))
         return True
+
+    def clear_of_homes(x: float, z: float, room: float) -> bool:
+        """A sign is as wide as a shop front, so it stands clear of every house."""
+        return all(plot.house.distance(x, z) > room for plot in town.plots)
 
     for spec in bp.props:
         for i in range(spec.count):
@@ -682,10 +694,12 @@ def _props(
                 continue
 
             dims = PROP_DIMS.get(kind, (1.5, 1.5, 1.5))
-            for _ in range(24):
-                x, z, angle, plot = _prop_spot(kind, dims, i, hf, town, rng)
+            for attempt in range(24):
+                x, z, angle, plot = _prop_spot(kind, dims, i, hf, town, rng, beside=attempt < 16)
                 if hf.is_land(x, z, 0.8) and lanes.gap(x, z) > 1.0 and (
-                    kind == "antenna" or free(x, z, max(dims[0], dims[2]) / 2)
+                    kind == "antenna"
+                    or (dims[0] < WIDE or attempt >= 16 or clear_of_homes(x, z, dims[0] / 2 + 0.2))
+                    and free(x, z, max(dims[0], dims[2]) / 2)
                 ):
                     break
             else:
@@ -739,10 +753,23 @@ def _parking_spot(
     return None
 
 
+# Metres from which something hides a door, or a shop window, when it stands in front of a house.
+WIDE = 3.0
+
+
+def _doorstep(house: layout.Rect) -> layout.Point:
+    """Where somebody stands who is about to go in."""
+    return house.at(0, house.d / 2 + 1.6)
+
+
 def _prop_spot(
-    kind: str, dims: tuple[float, float, float], number: int, hf: Heightfield, town: Town, rng: random.Random
+    kind: str, dims: tuple[float, float, float], number: int, hf: Heightfield, town: Town, rng: random.Random,
+    beside: bool = True,
 ) -> tuple[float, float, float, dict[str, Any] | None]:
-    """Where a prop makes sense: benches round the green, the rest along the front of buildings."""
+    """Where a prop makes sense: benches round the green, the rest along the front of buildings.
+
+    `beside` puts something wide next to the building instead of in front of it.
+    """
     if kind in ("bench", "planter") and town.green and rng.random() < 0.75:
         x, z, reach = town.green
         angle = town.site.yaw + (number * 0.382 + rng.uniform(-0.03, 0.03)) * math.tau
@@ -764,6 +791,11 @@ def _prop_spot(
     side = rng.choice((-1, 1))
     along = side * rng.uniform(0.22, 0.46) * house.w
     back = kind in ("dumpster", "crate")
+    if dims[0] >= WIDE and beside:
+        x, z = house.at(side * (house.w / 2 + dims[0] / 2 + 0.6), house.d / 2 - dims[2] / 2 - rng.uniform(0, 2))
+        return x, z, house.yaw, None
+    # Whatever its size, the door stays free.
+    along = side * max(abs(along), dims[0] / 2 + 1.5)
     x, z = house.at(along, (house.d / 2 + dims[2] / 2 + 0.7) * (-1 if back else 1))
     return x, z, house.yaw + (math.pi if back else 0.0), None
 

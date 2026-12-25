@@ -7,6 +7,12 @@ const entry = (id: string, label: string, kind: string, size: number, group?: st
 const standing = (asset: LibraryAsset) => ({ asset: asset.recipe, size: asset.size, kind: asset.kind }) as SceneObject;
 
 describe("what the Add panel shows", () => {
+  it("says which things AI made, and by which model", () => {
+    const own = { ...entry("own", "Axe", "prop", 1), source: "Made by AI on this PC (Pixal3D)" };
+    own.recipe.archetype = "own_model";
+    const [shown] = addables([], [own], []);
+    expect([shown.label, shown.group, shown.ai]).toEqual(["Axe", "Your models", "Made by AI on this PC (Pixal3D)"]);
+  });
   const starters = [entry("car", "Red car", "vehicle", 4, "Cars"), entry("home", "Cottage", "building", 8, "Homes")];
   const trees = [entry("t1", "Broadleaf 001", "tree", 5), entry("t2", "Broadleaf 002", "tree", 6)];
   const houses = [entry("h1", "Residence 01", "building", 9), entry("h2", "Residence 02", "building", 10)];

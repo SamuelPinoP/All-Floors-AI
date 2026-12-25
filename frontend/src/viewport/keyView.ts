@@ -4,6 +4,13 @@ const TURN = Math.PI / 24, CLOSER = 0.88, STEP = 0.08;
 /** The camera stays between looking almost straight down and almost along the ground. */
 const LOWEST = Math.PI * 0.49, HIGHEST = 0.05;
 
+/** The camera after turning around the point it looks at, by angles: around it, and up. */
+export function orbited(camera: Point, target: Point, turn: number, rise: number): Point {
+  const [x, y, z] = camera.map((value, i) => value - target[i]), far = Math.hypot(x, y, z);
+  const around = Math.atan2(x, z) + turn, down = Math.min(LOWEST, Math.max(HIGHEST, Math.acos(y / far) - rise));
+  return [target[0] + far * Math.sin(down) * Math.sin(around), target[1] + far * Math.cos(down), target[2] + far * Math.sin(down) * Math.cos(around)];
+}
+
 /** Where the camera and the point it looks at go for a key. Null for a key that means nothing. */
 export function keyView(camera: Point, target: Point, key: string, move: boolean): [Point, Point] | null {
   const [x, y, z] = camera.map((value, i) => value - target[i]);

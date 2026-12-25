@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import type { SceneObject } from "../types";
+import type { MaterialSettings, SceneObject } from "../types";
 import type { Worn } from "./character/person";
 import { buildAssetGeometry, resolveAsset } from "./assets";
-import { standOn, type Surface } from "./buildings/buildings";
+import { chosen, standOn, type Clad, type Own, type Surface } from "./buildings/buildings";
 import { BuildingModels, PlainWalls } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
 import { exportTrees, treeKind, type TreeLooks } from "./forest";
@@ -31,7 +31,7 @@ export interface WorldParts {
   /** Somebody's body in the pose they have now. */
   people?: Map<string, Worn[]>;
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
-  surfaces: Map<string, THREE.Material>;
+  surfaces: Map<string, Own>;
   /** Pictures of what walls and roofs are made of. */
   walls: ((wall: Wall) => SurfacePictures) | null;
   /** Pictures of what trees wear. */
@@ -182,11 +182,11 @@ export class ObjectModels {
   };
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean, body?: WorldParts["body"]) { this.buildings = new BuildingModels(walls, fine, old, body); }
+  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean, body?: WorldParts["body"], shut?: boolean) { this.buildings = new BuildingModels(walls, fine, old, body, shut); }
 
-  model(object: SceneObject, own?: THREE.Material): THREE.Group {
+  model(object: SceneObject, own: Own = {}): THREE.Group {
     const asset = resolveAsset(object);
-    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, (object.kind === "building" || isStreetThing(object)) && [object.color, object.accent, object.emissive]]);
+    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, object.roof_material, (object.kind === "building" || isStreetThing(object)) && [object.color, object.accent, object.emissive]]);
     let shape = this.shapes.get(key);
     if (!shape) this.shapes.set(key, shape = this.parts(object, own));
     const group = new THREE.Group();
@@ -200,14 +200,17 @@ export class ObjectModels {
     return group;
   }
 
-  /** The parts of one object, standing at the middle of the world. `apart` keeps a car's wheels as parts of their own. */
-  parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
-    const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
+  /** The parts of one object, standing at the middle of the world. `apart` keeps a car's wheels and a building's doors as parts of their own. */
+  parts(object: SceneObject, own: Own = {}, apart = false): THREE.Mesh[] {
+    const custom: Own = {};
+    for (const [side, settings] of Object.entries(chosen(object)) as [Clad, MaterialSettings][]) {
+      custom[side] = withClearness((own[side] ?? pbrMaterial(settings, (item) => item)) as THREE.MeshStandardMaterial);
+    }
     if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom, apart);
     const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];
     if (built.solid) {
       if (object.material) projectGeometry(built.solid, object.size, object.material);
-      parts.push(named(object.label, built.solid, custom ?? this.surfaces[built.bucket] ?? this.surfaces.structure));
+      parts.push(named(object.label, built.solid, custom.walls ?? this.surfaces[built.bucket] ?? this.surfaces.structure));
     }
     if (built.glow) parts.push(named("Glow", built.glow, this.light));
     return parts;
@@ -260,7 +263,9 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   if (parts.rocks?.length) scene.add(...parts.rocks);
 
   // Many buildings are looked at from further away, so they need fewer small parts each.
-  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old, parts.body);
+  // Rooms and furniture for a whole city would make a file that few programs open.
+  const homes = parts.objects.filter(({ kind }) => kind === "building").length;
+  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), homes > 40 ? 1 : 2, parts.old, parts.body, homes > 16);
   const trees = parts.objects.filter((object) => treeKind(object));
   for (const object of parts.objects) {
     const body = object.kind === "person" && parts.people?.get(object.id);

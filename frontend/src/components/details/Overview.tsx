@@ -10,7 +10,7 @@ export function Overview({ project }: { project: Project | null }) {
   if (!blueprint) {
     return <Empty title="Nothing here yet">Describe a world and its plan appears here.</Empty>;
   }
-  const placed = preview?.stats.by_category ?? {};
+  const buildings = preview?.stats.by_category.Buildings ?? 0;
   const water = [blueprint.water.sea && "Sea", blueprint.water.river && "River", blueprint.water.lake && "Lake"]
     .filter((item): item is string => Boolean(item));
   const json = JSON.stringify(blueprint, null, 2);
@@ -21,7 +21,8 @@ export function Overview({ project }: { project: Project | null }) {
       <Tiles items={[
         [`${number(blueprint.terrain.size_m)} m`, "on each side"],
         [`${number(blueprint.terrain.relief_m)} m`, "from lowest to highest"],
-        [`${placed.Buildings ?? 0} of ${blueprint.buildings.count}`, "buildings placed"],
+        // Fewer than planned means there was no room. More means someone added some.
+        [buildings < blueprint.buildings.count ? `${buildings} of ${blueprint.buildings.count}` : number(buildings), "buildings placed"],
         [number(preview?.stats.object_count ?? 0), "objects in the world"],
       ]} />
       <Section title="Land and water">

@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Open the [releases](https://github.com/SamuelPinoP/All-Floors-AI/releases) and download `All-Floors-AI-Setup.exe` from the newest one.
-2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio. The 0.5.0 previews ask for a folder first.
+1. Download [All-Floors-AI-Setup.exe](https://github.com/SamuelPinoP/All-Floors-AI/releases/latest/download/All-Floors-AI-Setup.exe). This link always gives the newest version.
+2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio.
 
 The installer isn't signed yet, so Windows may say it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**.
 
@@ -11,7 +11,11 @@ You need Windows 11 and nothing else: Python and everything the studio needs are
 
 **Update:** press **Update** in the studio when it offers a newer version, or open a newer setup file. Your worlds and the local AI stay.
 
-**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds. (Both come after preview 6. Until then, open the newer setup file, or delete `%LOCALAPPDATA%\Programs\All Floors AI`; your worlds are in its `backend\data` folder.)
+**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
+
+### Objects from a picture
+
+**Add > Make something new with AI** turns a picture of one thing into a 3D object with its own colours and surfaces. It runs on your PC, free and offline, and needs an NVIDIA card with 8 GB of memory. The first time, it downloads 12 GB. To start from words instead of a picture, it needs 12 GB more. A clear picture of one whole thing, seen a little from above, works best. While it works, the local AI rests: both need the whole graphics card.
 
 ### Local AI
 
@@ -48,6 +52,12 @@ People do what you tell them, with or without the local AI:
 
 A place is a thing in the world (the house, the bench, the big tree, Residence 03), the plaza, the lake, the river, the road, or `here` for what you selected. Walking starts when you press Play. To draw a route yourself, select somebody and pick **Doing > Walking a route**.
 
+### From a photo or a sketch
+
+On the home screen, press the picture button beside the prompt, or drop or paste a picture there. The studio says what it sees and writes a request that you can change before you press **Generate**. Words you typed yourself stay in front.
+
+With the local AI, the model looks at the picture. It loads again with its picture part first, which takes as long as loading the model, and the picture part needs about 1.2 GB of the PC's own memory. Without the local AI, the studio reads only the colours: land or mountains, snow, water, trees, time of day and two accent colours. That can't tell a house from a rock, and it can't read a line drawing. The picture stays on this PC and isn't kept.
+
 ## Moving around a world
 
 It works like Unreal, Unity and other game engines.
@@ -64,7 +74,9 @@ It works like Unreal, Unity and other game engines.
 | Right-click | See what you can do with a thing, or with the ground there |
 | Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
 
-The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
+The first time a world opens, a small card shows how to get around. **Settings > Shortcuts** brings it back.
+
+The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
 ## Build a big world from floors
 
@@ -97,7 +109,9 @@ With the local AI they answer in their own words. Without it, simple rules answe
 
 Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
 
+- Drag the edge of a side panel to make it wider. A double click brings the usual width back.
 - **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel, a ball and a stone golem to fight. They work as soon as they are in the world.
+- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Open the model**.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
 - **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
@@ -123,6 +137,8 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 
 ## Hear a world
 
+Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. Upper floors can't be reached yet. A building without a door stays closed.
+
 In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
 ## Make a game
@@ -141,6 +157,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 |---|---|
 | **Ctrl K** | Find any action, sky, thing or world by typing its name |
 | **/** | Go to the prompt |
+| **Ctrl S** | Check that everything is saved. Every change is saved by itself, and the top bar says so |
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
 | **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |
 | **H** | Hide what is selected while you work. **Show all** is at the bottom of Objects; Play and exports still have it |
@@ -178,9 +195,10 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 ## What it can't do yet
 
-- Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
+- The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
-- No pictures as input. People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
+- A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
+- People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 
