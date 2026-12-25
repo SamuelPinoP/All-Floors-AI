@@ -48,6 +48,8 @@ On Windows x64, use 64-bit Python 3.14 and Node.js 20 or newer. From the reposit
 
 The build downloads the approved embedded Python distribution, builds the studio, and packages the backend and its dependencies. The folder and ZIP are written under `.runtime/portable`. Use `--output` to choose a fresh directory. `--skip-studio-build` uses an existing studio build and installed frontend packages. `--python-archive` accepts a local copy of the approved Python ZIP.
 
+The package installs the exact versions and checksums in `backend/requirements.lock.txt`, so two builds of one version hold the same packages. After changing `backend/requirements.txt`, run `.\.venv\Scripts\python.exe scripts\lock_requirements.py` and commit the new lock file.
+
 Extract the ZIP and double-click `start.bat`. The portable folder's `README.txt` explains how to create the per-user Start menu shortcut and remove the app. The package contains no model weights or existing projects.
 
 To build the single Windows installer from the extracted portable folder, run
@@ -117,13 +119,15 @@ Run these on the final commit before you open or update a PR, and copy their rea
 
 | Job | What it proves |
 |---|---|
-| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a non-ASCII character in a `.ps1` or `.bat` script, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
+| Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a non-ASCII character in a `.ps1` or `.bat` script, a workflow action that isn't pinned to a commit, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
 | Lint, unit-test and build the studio | The studio passes ESLint with no warning (typescript-eslint and the React hooks rules) and its Vitest unit tests, type-checks and builds. The browser test runs this build |
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
 | Build the studio and smoke-test the app | On Windows, `setup.ps1` installs and builds from nothing, `start.ps1` starts the app and closing it frees the port, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |
 | Browser end-to-end test (three parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
 | All checks passed | Every job above succeeded. A failed, skipped or cancelled job fails it |
+
+[`code-scanning.yml`](.github/workflows/code-scanning.yml) runs GitHub's free scanner, CodeQL, on the same events and once a week. [Dependabot](.github/dependabot.yml) opens grouped update pull requests every Monday for npm, pip and the actions; they go through the same checks.
 
 The smoke test and the browser test write tables to the run's summary page, and the browser test links its screenshot there. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.
 

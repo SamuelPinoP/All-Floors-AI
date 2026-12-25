@@ -1,0 +1,32 @@
+# Update pull requests, once a week and grouped, so there is at most one each
+# for the studio's packages, the backend's packages and the actions CI uses.
+# They go through the same checks as any other pull request, and nothing merges
+# by itself. A new major version comes on its own, because it can break things.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 2
+    labels: ["type: chore", "area: ci"]
+    groups:
+      studio-packages:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 2
+    labels: ["type: chore", "area: ci"]
+    groups:
+      backend-packages:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 2
+    labels: ["type: chore", "area: ci"]
+    groups:
+      actions:
+        patterns: ["*"]

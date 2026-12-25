@@ -82,7 +82,8 @@ def build(output: Path, python_archive: Path | None, skip_studio_build: bool) ->
         subprocess.run([
             sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
             "--only-binary=:all:", "--no-compile", "--target", str(packages),
-            "-r", str(ROOT / "backend" / "requirements.txt"),
+            # Exact versions with checksums, so two builds of one version are the same.
+            "--require-hashes", "-r", str(ROOT / "backend" / "requirements.lock.txt"),
         ], check=True)
         for name in ("Scripts", "bin"):
             scripts = packages / name
