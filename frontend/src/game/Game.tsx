@@ -19,6 +19,8 @@ type Window = "menu" | "settings" | "controls" | "ending" | null;
 
 const HINTS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["Esc", "Menu"]];
 const SAVE_EVERY = 5;
+/** Whether the game is a Windows app (packaging/windows/game). A web page can't close itself. */
+const IN_A_WINDOW = Boolean((window as { chrome?: { webview?: unknown } }).chrome?.webview);
 
 /** Moves between the buttons on screen, for people who hold a gamepad. */
 function step(by: number) {
@@ -307,6 +309,7 @@ export function Game({ game }: { game: GameFile }) {
             </Button>
             <Button large wide onClick={() => show("settings")}>Settings</Button>
             <Button large wide onClick={() => show("controls")}>Controls</Button>
+            {IN_A_WINDOW && <Button large wide onClick={() => window.close()}>Quit</Button>}
           </div>
           {problem && <p className="game__problem" role="alert">{problem}</p>}
           <p className="game__made">Made with All Floors AI</p>

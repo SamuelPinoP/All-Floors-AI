@@ -90,7 +90,9 @@ In Play, wind, water, rain, birds by day, crickets at night and your own steps c
 
 **Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, or everything there is to pick up, a menu, settings, sound, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
 
-To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
+In the installed studio, **Play it** also offers **As a Windows app**: the download then holds a program with the title of your game, which opens in a window of its own and fills the screen with **F11**. The program isn't signed, so Windows may ask your friend the first time whether to run it.
+
+To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project for a game in the browser. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
 
 ## Keyboard
 
