@@ -127,6 +127,41 @@ function frameOf(size: readonly number[], seed: number, van: boolean) {
   return { style, body, wide, high, long, scale, radius, ground: body.ground * scale, spokes: 5 + (seed % 3) * 2, zOf, wheels };
 }
 
+const SEAT = paint("plain", "#2b2d31"), DASH = paint("plain", "#17191c"), LINING = paint("plain", "#1f2124");
+
+/** A bar across the car: its outline from the side as [height, z], going round clockwise as seen from the left. */
+function across(shape: Shape, x0: number, x1: number, outline: [[number, number], [number, number], [number, number], [number, number]], look: Paint) {
+  const at = (x: number, [y, z]: [number, number]): Point => [x, y, z], [a, b, c, d] = outline;
+  for (const [from, to] of [[a, b], [b, c], [c, d], [d, a]] as const) shape.face([at(x0, from), at(x0, to), at(x1, to), at(x1, from)], look);
+  shape.face([at(x1, a), at(x1, b), at(x1, c), at(x1, d)], look);
+  shape.face([at(x0, d), at(x0, c), at(x0, b), at(x0, a)], look);
+}
+
+/** What is inside a car: a floor, a dashboard with its wheel, and seats with headrests. */
+function cabinOf(shape: Shape, { floor, belt, half, front, seat, back, rows }: { floor: number; belt: number; half: number; front: number; seat: number; back: number; rows: number }) {
+  shape.face([[-half, floor, front], [half, floor, front], [half, floor, back], [-half, floor, back]], DASH, undefined, [0, 1, 0]);
+  across(shape, -half, half, [[floor, front - 0.42], [belt - 0.13, front - 0.52], [belt - 0.02, front - 0.40], [belt - 0.02, front + 0.02]], DASH);
+  shape.face([[-half, floor, back], [half, floor, back], [half, belt, back], [-half, belt, back]], LINING);
+  for (let row = 0; row < rows; row++) {
+    const z = seat - row * Math.max(0.78, (seat - back - 0.75) / Math.max(1, rows - 1)), high = floor + 0.30, places: [number, number][] = row ? [[-half * 0.9, -0.03], [0.03, half * 0.9]] : [[-half * 0.86, -half * 0.18], [half * 0.18, half * 0.86]];
+    for (const [x0, x1] of places) {
+      across(shape, x0, x1, [[high - 0.14, z + 0.25], [high - 0.14, z - 0.28], [high - 0.02, z - 0.28], [high + 0.03, z + 0.25]], SEAT);
+      const top = Math.min(belt + 0.12, high + 0.56);
+      across(shape, x0 + 0.02, x1 - 0.02, [[high - 0.06, z - 0.18], [high - 0.06, z - 0.32], [top, z - 0.45], [top, z - 0.36]], SEAT);
+      const middle = (x0 + x1) / 2;
+      across(shape, middle - 0.12, middle + 0.12, [[top + 0.04, z - 0.37], [top + 0.04, z - 0.46], [top + 0.21, z - 0.48], [top + 0.21, z - 0.41]], SEAT);
+    }
+  }
+  // The steering wheel leans towards the driver, who sits on the left.
+  const middle: Point = [half * 0.52, belt - 0.06, front - 0.58], ring = (i: number, r: number): Point => { const a = i / 16 * Math.PI * 2; return [middle[0] + Math.cos(a) * r, middle[1] + Math.sin(a) * r * 0.9, middle[2] + Math.sin(a) * r * 0.42]; };
+  for (let i = 0; i < 16; i++) {
+    const rim: [Point, Point, Point, Point] = [ring(i, 0.155), ring(i, 0.185), ring(i + 1, 0.185), ring(i + 1, 0.155)];
+    shape.face(rim, TRIM);
+    shape.face([rim[3], rim[2], rim[1], rim[0]], TRIM);
+  }
+  for (const i of [0, 8, 12]) shape.face([ring(i + 0.35, 0.16), ring(i - 0.35, 0.16), ring(i - 2, 0.035), ring(i + 2, 0.035)], TRIM);
+}
+
 /** The wheels of a car, one by one, each to be built around its own hub. */
 export function wheelsApart(size: readonly number[], seed: number, van: boolean, fine: number) {
   const { wheels, radius, spokes } = frameOf(size, seed, van);
@@ -135,7 +170,7 @@ export function wheelsApart(size: readonly number[], seed: number, van: boolean,
 
 /** A car with its nose towards +z. `size` is width with mirrors, height and length in metres. */
 export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Color, seed: number, van: boolean, fine: number, bare = false) {
-  const { style, body, wide, high, long, radius, ground, spokes, zOf, wheels } = frameOf(size, seed, van), skin: Paint = { wall: "enamel", colour: carPaint(colour) };
+  const { style, body, wide, high, long, scale, radius, ground, spokes, zOf, wheels } = frameOf(size, seed, van), skin: Paint = { wall: "enamel", colour: carPaint(colour) };
 
   // Cross-sections from nose to tail, closer together where the outline bends.
   const stations = new Set<number>([0, 0.012, 0.04, 0.1, ...body.screen, ...body.rear, ...body.glass, 0.9, 0.975, 0.992, 1]);
@@ -209,7 +244,19 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
       faces.push({ corners: patchOn(edge, s, i / columns * 2 - 1, (i + 1) / columns * 2 - 1, k - 1, k, 0), look: k < 2 ? TRIM : skin });
     }
   }
-  shape.curved(faces, 0.62);
+  // Up close the windows are glass, with the inside of the body and the seats behind them.
+  const open = fine > 1, inside = (z: number) => z < zOf(body.screen[0] - 0.01) && z > zOf(style === "van" ? body.glass[1] + 0.03 : body.rear[1]);
+  const windows = open ? faces.filter(({ look: what }) => what === GLASS) : [], solid = open ? faces.filter(({ look: what }) => what !== GLASS) : faces;
+  shape.curved(solid, 0.62);
+  if (open) {
+    for (const { corners } of windows) {
+      const [a, b, c, d] = corners, normal = new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2]).cross(new THREE.Vector3(d[0] - b[0], d[1] - b[1], d[2] - b[2])).normalize();
+      shape.screen(corners, normal.toArray());
+    }
+    for (const { corners: [a, b, c, d] } of solid) if (inside((a[2] + b[2] + c[2] + d[2]) / 4) && (a[1] + b[1] + c[1] + d[1]) / 4 > ground + 0.12) shape.face([d, c, b, a], LINING);
+    const middle = section((body.screen[0] + body.screen[1]) / 2), start = zOf(body.screen[0]), seat = start - (style === "van" ? 1.0 : 1.12) * scale;
+    cabinOf(shape, { floor: ground + 0.10, belt: middle[4][1], half: wide * 0.93, front: start, seat, back: style === "van" ? zOf(body.glass[1]) : zOf(body.rear[0]) + 0.02, rows: style === "van" ? 1 : 2 });
+  }
 
   if (!bare) for (const { side, hub } of wheels) wheel(shape, hub[0], hub[2], radius, side, fine, spokes);
 
