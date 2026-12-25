@@ -6,7 +6,7 @@ import { DARK, STEEL, leaves } from "../buildings/parts";
 import { dice } from "../buildings/plan";
 import { paint, sidesOf, type Paint, type Point, type Shape } from "../buildings/shape";
 import { GAME_PIECES } from "../pieces/gamePieces";
-import { buildCar } from "./cars";
+import { buildCar, wheelsApart } from "./cars";
 
 /** What a street thing is built from. */
 export interface Piece {
@@ -317,10 +317,16 @@ export const isStreetThing = (object: SceneObject) => {
   return archetype === "vehicle" || archetype in BUILD;
 };
 
+/** The wheels of a car as parts of their own, or none for anything else. */
+export function wheelsOf(object: SceneObject, fine: number) {
+  const { archetype, params } = object.kind === "building" ? { archetype: "building", params: {} as Record<string, unknown> } : resolveAsset(object);
+  return archetype === "vehicle" ? wheelsApart(object.size, Math.trunc(Number(params.seed) || 1) + 1, params.type === "van", fine) : [];
+}
+
 export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number, old: boolean, modelled = false) {
   const { archetype, params, materials } = resolveAsset(object), [w, h, d] = object.size, seed = Math.trunc(Number(params.seed) || 1) + 1;
   const body = new THREE.Color(materials.body || object.color);
-  if (archetype === "vehicle") { buildCar(shape, object.size, body, seed, params.type === "van", fine); return; }
+  if (archetype === "vehicle") { buildCar(shape, object.size, body, seed, params.type === "van", fine, modelled); return; }
   BUILD[archetype](shape, {
     w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, label: object.label, modelled,
   });

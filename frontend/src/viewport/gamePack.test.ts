@@ -22,6 +22,18 @@ describe("a game-ready pack", () => {
     expect(middle).toBeGreaterThan(lightest);
     expect((group.children[0] as THREE.Mesh).material).toEqual([red, blue]);
   });
+  it("keeps a wheel as a part of its own that turns around its hub", () => {
+    const wheel = (detail: number) => { const mesh = ball(detail, blue); mesh.userData.apart = "Wheel_FL"; mesh.position.set(3, 1, 0); return mesh; };
+    const group = packScene({ name: "SM_Car", levels: [[ball(16), wheel(16)], [ball(8), wheel(8)]] }), [car, simple] = group.children, [part] = car.children as THREE.Mesh[];
+    expect([part.name, simple.children[0].name]).toEqual(["SM_Car_Wheel_FL_LOD0", "SM_Car_Wheel_FL_LOD1"]);
+    expect(part.position.toArray()).toEqual([3, 1, 0]);
+    part.geometry.computeBoundingSphere();
+    expect(part.geometry.boundingSphere!.center.length()).toBeLessThan(0.01);
+    expect(trianglesOf(group)[0]).toBe(2 * trianglesOf(packScene({ name: "SM_Ball", levels: [[ball(16)]] }))[0]);
+    const hull = (group.children[2] as THREE.Mesh).geometry;
+    hull.computeBoundingBox();
+    expect(hull.boundingBox!.max.x).toBeCloseTo(4, 1);
+  });
   it("leaves out a level that is no lighter than the one before", () => {
     const group = packScene({ name: "SM_Box", levels: [[ball(8)], [ball(8)], [ball(4)]] });
     expect(group.children.map(({ name }) => name)).toEqual(["SM_Box_LOD0", "SM_Box_LOD1", "UCX_SM_Box_01"]);
