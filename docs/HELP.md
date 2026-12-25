@@ -92,7 +92,7 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 
 ## Hear a world
 
-Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. Upper floors can't be reached yet. A building without a door stays closed: ask for `Add a house with no door` when you want that.
+Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. Upper floors can't be reached yet. A building without a door stays closed.
 
 In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
