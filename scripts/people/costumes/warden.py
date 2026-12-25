@@ -14,7 +14,7 @@ for q in np.linspace(W+0.075,neck-0.07,5):
     for s in (-1,1):
         h=onto(m,[(s*(0.035+0.030*(q-W)/(neck-W)),q)],0.021); 
         if len(h): m.box(h[0],(0.016,0.016,0.007),(0,0,1),GOLD,0.0045)
-drape(m,IN,GOLD,neck,0.32,2.75,lambda a:0.30+0.05*math.sin(a-0.6),folds=7,depth=0.02,gap=0.050,bend=5,stiff=60,frames=36)
+drape(m,IN,GOLD,neck,0.32,2.75,lambda a:0.19+0.13*float(smooth(1.1,2.3,a)),folds=7,depth=0.02,gap=0.050,bend=5,stiff=60,frames=36)
 S=onto(m,[(x,neck-0.03-0.0*abs(x)) for x in np.linspace(-0.075,0.075,24)],0.03); 
 if len(S)>5: m.tube(S+np.array([[0,-0.018*math.cos(i/23*math.pi-math.pi/2),0.01] for i in range(24)])[:len(S)],0.0055,GOLD)
 # Two plates on the sword arm.

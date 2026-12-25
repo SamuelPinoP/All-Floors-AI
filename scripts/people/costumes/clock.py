@@ -8,7 +8,7 @@ for q in np.linspace(W-0.06,neck-0.14,7):
     h=onto(m,[(0.0,q)],0.017)
     if len(h): m.box(h[0]+np.array([0,0,0.006]),(0.013,0.013,0.006),(0,0,1),GOLD,0.004)
 m.slim=0.5; bodice(m,WINE,None,W,neck+0.002,off=0.030,flare=0.008,front=lambda q:0.030+0.0*q)
-skirt(m,WINE,None,W,0.50,0.62,2*math.pi-0.62,flare=0.16,folds=9,depth=0.03,off=0.034,back=0.06,frames=44,seams=(4,45,75,105,145))
+skirt(m,WINE,None,W,0.50,0.62,2*math.pi-0.62,flare=0.10,folds=9,depth=0.03,off=0.034,back=0.06,frames=44,seams=(4,45,75,105,145))
 m.b.sleeves=True
 # Lapels and collar turned over.
 for s in (-1,1):
