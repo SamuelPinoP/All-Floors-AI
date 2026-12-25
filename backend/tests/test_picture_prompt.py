@@ -41,6 +41,11 @@ def ridge(column: int) -> int:
     (lambda c, r: BLUE if r < 14 else PINE, ["flat plain", "pine forest"]),
     (lambda c, r: BLUE if r < 14 else SEA if r < 24 else GREEN, ["coast", "sea"]),
     (lambda c, r: BLUE if r < ridge(c) else SNOW if r < 18 else GREY, ["snow-capped mountains"]),
+    # Three peaks further away, that take up a third of the picture's height.
+    (lambda c, r: BLUE if r / H < 0.2 + abs((c / 16) % 1 - 0.5) * 0.6 else SNOW if r < 20 else GREY,
+     ["snow-capped mountains"]),
+    (lambda c, r: BLUE if r / H < 0.3 + abs((c / 24) % 1 - 0.5) * 0.3 else SNOW if r < 18 else GREEN,
+     ["rolling hills covered in snow"]),
     (lambda c, r: SUNSET if r < ridge(c) else SAND, ["desert canyon", "dusk"]),
     (lambda c, r: (170, 172, 175) if r < 14 else GREEN, ["overcast"]),
     (lambda c, r: (8, 10, 24) if r < ridge(c) else (14, 14, 20), ["at night"]),

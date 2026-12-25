@@ -192,8 +192,9 @@ def seen_by_colours(grid: Grid) -> Seen:
     # Red and orange rock, not the brown and grey of other mountains.
     red = sum(_kind(cell) == "warm" and _hsv(cell)[1] > 0.38 for cell in land) / max(1, len(land))
     grey = _share(land_kinds, "grey", "dark")
-    # High land that is green all over is hills, however bold they are.
-    if rough > 0.1 and not (green > 0.45 and white + grey < 0.25):
+    # Bare rock and snow are mountains also from far away, where they stand lower in the picture. High land
+    # that is green all over is hills, however bold they are.
+    if rough > (0.06 if white + grey > 0.5 else 0.1) and not (green > 0.45 and white + grey < 0.25):
         shape = "canyon" if red > 0.4 and green < 0.2 else "mountains"
     elif rough > 0.035:
         shape = "hills"
