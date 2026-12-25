@@ -39,6 +39,12 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
 
+## Make a game
+
+**Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
+
+To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
+
 ## Keyboard
 
 Everything works without a mouse. **Tab** and **Shift Tab** move between controls, and a gold ring shows where you are.

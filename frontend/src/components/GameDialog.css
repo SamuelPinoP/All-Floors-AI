@@ -1,0 +1,13 @@
+.gamemaker {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
+.gamemaker__warn {
+  color: var(--warn);
+}
+
+.gamemaker__bad {
+  color: var(--bad);
+}

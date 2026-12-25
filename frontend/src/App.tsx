@@ -159,6 +159,7 @@ export default function App() {
   };
 
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
+  const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
@@ -733,7 +734,8 @@ export default function App() {
       </main>
 
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
-        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))} />}
+        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        canReach={canReach} />}
       {alert}
     </div>
   );

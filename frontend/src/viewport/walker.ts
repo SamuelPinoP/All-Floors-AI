@@ -5,7 +5,7 @@ import { canWalk, groundHeight } from "./playWorld";
 export const JOG = 4.2;
 export const SPRINT = 7.5;
 /** Rise over run that can still be walked up: about 47 degrees. */
-const STEEPEST = 1.08;
+export const STEEPEST = 1.08;
 
 export interface Walker {
   x: number;

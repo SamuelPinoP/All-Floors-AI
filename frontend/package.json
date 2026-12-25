@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --config vite.game.config.js",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run"

@@ -33,6 +33,7 @@ import argparse
 import base64
 import io
 import json
+import math
 import os
 import re
 import socket
@@ -577,6 +578,80 @@ def exports(studio: Studio) -> str:
     return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, and one building"
 
 
+def a_game(studio: Studio) -> str:
+    """Make a game, open it from the disk with no network, play it, leave, go on and finish it."""
+    world = studio.open_world()
+    studio.button("Export").click()
+    studio.button("Make a game").click()
+    maker = studio.page.get_by_role("dialog", name="Make a game")
+    maker.get_by_label("Title").fill("The Lost Cottage")
+    maker.get_by_label("Made by").fill("Browser test")
+    maker.get_by_label("Opening words").fill("Someone left a light on.")
+    goal = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
+    maker.get_by_label("What to find").select_option(goal["id"])
+    studio.shot("game-maker")
+    with studio.page.expect_download(timeout=60_000) as saved:
+        maker.get_by_role("button", name="Download game").click()
+    assert saved.value.suggested_filename == "the-lost-cottage-game.zip", saved.value.suggested_filename
+    folder = Path(tempfile.mkdtemp(prefix="p2w-game-"))
+    with zipfile.ZipFile(saved.value.path()) as archive:
+        archive.extractall(folder)
+    studio.page.goto("about:blank")
+
+    context = studio.page.context.browser.new_context(
+        viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
+    try:
+        page = context.new_page()
+        errors: list[str] = []
+        asked: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("request", lambda request: asked.append(request.url))
+        address = (folder / "index.html").as_uri()
+
+        def stage(name: str) -> None:
+            page.locator(f".game[data-stage={name}]").wait_for(timeout=60_000)
+
+        page.goto(address)
+        stage("title")
+        expect(page.get_by_role("heading", name="The Lost Cottage")).to_be_visible()
+        save_screenshot(page, studio.out / "game-title.png")
+        page.get_by_role("button", name="Play", exact=True).click()
+        stage("playing")
+        expect(page.get_by_text("Someone left a light on.")).to_be_visible(timeout=20_000)
+        page.keyboard.down("w")
+        page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
+        page.keyboard.up("w")
+        save_screenshot(page, studio.out / "game-play.png")
+        colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
+        assert colours > 100, f"the game drew only {colours} colours"
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Save and go to the title").click()
+        stage("title")
+        page.get_by_role("button", name="Continue").wait_for()
+
+        # Put the saved place next to the cottage and go on from there: the game ends.
+        x, _, z = goal["position"]
+        away, turn = goal["size"][2] / 2 + 1.5, goal["rotation_y"]
+        page.evaluate("""([x, z]) => {
+          const key = Object.keys(localStorage).find((name) => name.endsWith("-save"));
+          const save = JSON.parse(localStorage.getItem(key));
+          Object.assign(save.position, { x, z });
+          localStorage.setItem(key, JSON.stringify(save));
+        }""", [x + math.sin(turn) * away, z + math.cos(turn) * away])
+        page.reload()
+        stage("title")
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("dialog", name="You found").wait_for(timeout=60_000)
+        save_screenshot(page, studio.out / "game-ending.png")
+        page.get_by_role("button", name="Keep exploring").click()
+        assert not errors, f"uncaught errors in the game: {errors}"
+        outside = [url for url in asked if not url.startswith(("file:", "blob:", "data:"))]
+        assert not outside, f"the game asked for {outside}"
+    finally:
+        context.close()
+    return f"a {Path(saved.value.path()).stat().st_size / 1e6:.1f} MB game played from the disk, offline, to its ending"
+
+
 def local_ai(studio: Studio) -> str:
     """The offer after the first world. The download itself is answered by the test."""
     page = studio.page
@@ -845,6 +920,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
     "exports": ("Exports", exports),
+    "game": ("A game without the studio", a_game),
     "local-ai": ("Local AI offer", local_ai),
 }
 
