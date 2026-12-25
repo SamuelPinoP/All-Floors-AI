@@ -55,6 +55,16 @@ def copy_application(root: Path, destination: Path) -> None:
             shutil.copy2(notice, target / notice.name)
 
 
+def prepare_first_start(package: Path) -> None:
+    """Do the slow work of a first start here: build the sample world and compile the Python files."""
+    python = package / "python" / "python.exe"
+    subprocess.run([str(python), "-c", "from app.sample import write_prebuilt; write_prebuilt()"], check=True)
+    # Setup writes every file anew, so the compiled files must not depend on file dates.
+    folders = (package / "python" / "Lib" / "site-packages", package / "backend" / "app")
+    subprocess.run([str(python), "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash",
+                    *map(str, folders)], check=True)
+
+
 def build(output: Path, python_archive: Path | None, skip_studio_build: bool) -> None:
     if sys.platform != "win32" or sys.version_info[:2] != (3, 14) or struct.calcsize("P") != 8:
         raise RuntimeError("Build on Windows x64 with 64-bit Python 3.14.")
@@ -90,6 +100,7 @@ def build(output: Path, python_archive: Path | None, skip_studio_build: bool) ->
             if scripts.exists():
                 shutil.rmtree(scripts)
         copy_application(ROOT, package)
+        prepare_first_start(package)
         zipped = Path(shutil.make_archive(str(staging / "package"), "zip", staging, PACKAGE))
         shutil.move(str(package), folder)
         shutil.move(str(zipped), archive)

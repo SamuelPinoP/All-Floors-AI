@@ -17,6 +17,7 @@ import type { ViewportHandle, WorldBrush } from "./components/Viewport";
 import { Dock } from "./components/Dock";
 import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
+import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
 import { Home } from "./components/home/Home";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
@@ -30,6 +31,7 @@ import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
+import { supportsLocalAi } from "./lib/localAi";
 import { Button, IconButton } from "./ui/Button";
 import "./App.css";
 
@@ -560,6 +562,10 @@ export default function App() {
     else setError("There's nowhere to stand in this world. Try one with some dry, level ground.");
   }
 
+  const refreshSystem = useCallback(() => {
+    void api.system().then(setSystem).catch(() => undefined);
+  }, []);
+
   if (booting) {
     return (
       <div className="boot">
@@ -583,6 +589,17 @@ export default function App() {
       onDetails={(detailsTab) => show({ details: true, detailsTab })} />
   );
 
+  // Offered over a world the person made. The window's menu opens it on the home screen too.
+  const localAi = (
+    <LocalAiCard
+      madeWorld={Boolean(route.view === "world" && project?.preview && project.engine && project.engine.provider !== "bundled" && !busy)}
+      supported={supportsLocalAi(system?.hardware.vram_total_mb)}
+      hidden={playing}
+      home={route.view === "home"}
+      onInstalled={refreshSystem}
+    />
+  );
+
   if (route.view === "home") {
     return (
       <div className="app">
@@ -592,6 +609,7 @@ export default function App() {
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
+        {localAi}
         <div role="status">
           {notice && (
             <div className="toast toast--low">
@@ -634,6 +652,7 @@ export default function App() {
         )}
 
         <section className="stage" aria-label="World">
+          {localAi}
           <Suspense fallback={<div className="stage__loading" role="status">Opening the world…</div>}>
             <Viewport
               ref={viewportRef}

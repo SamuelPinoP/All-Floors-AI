@@ -255,6 +255,8 @@ def prompt_to_scene(studio: Studio) -> str:
     assert draw_calls and number(draw_calls.group(1)) > 0, f"no draw calls: {perf!r}"
 
     canvas = page.locator(".viewport canvas").first
+    place, world = page.locator(".viewport").first.bounding_box(), canvas.bounding_box()
+    assert all(abs(place[key] - world[key]) < 2 for key in place), f"the world doesn't fill its place: {world} in {place}"
     png = canvas.screenshot(path=str(studio.out / "viewport.png"))
     stats = page.evaluate(PIXEL_STATS, base64.b64encode(png).decode("ascii"))
     assert stats["colours"] >= 64, f"the canvas looks blank: {stats}"
@@ -502,6 +504,53 @@ def handles(studio: Studio) -> str:
     return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
 
 
+def local_ai(studio: Studio) -> str:
+    """The offer after the first world. The download itself is answered by the test."""
+    page = studio.page
+    state = {"state": "idle", "message": "", "done": 0, "total": None, "step": 0, "steps": 4, "space_gb": 10}
+
+    def answer(route) -> None:
+        if route.request.url.endswith("/start"):
+            state.update(state="downloading", message="Downloading local AI", step=3, done=2**30, total=2**32)
+        elif route.request.url.endswith("/pause"):
+            state.update(state="paused", message="")
+        route.fulfill(json=state)
+
+    def with_graphics_card(route) -> None:
+        system = route.fetch().json()
+        system["hardware"]["vram_total_mb"] = 8188
+        route.fulfill(json=system)
+
+    page.route("**/api/local-ai**", answer)
+    page.route("**/api/system", with_graphics_card)
+    studio.open_world()
+    card = page.get_by_role("complementary", name="Local AI")
+    expect(card.get_by_role("heading")).to_contain_text("Want worlds that follow your words")
+    place = card.bounding_box()
+    assert place["x"] < 100 and place["width"] < 400, f"the offer covers the world: {place}"
+    studio.shot("local-ai-offer")
+    studio.button("Download").click()
+    expect(card.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "25")
+    expect(card).to_contain_text("part 3 of 4 · 1.0 GB of 4.0 GB")
+    studio.shot("local-ai-download")
+    studio.button("Pause").click()
+    expect(studio.button("Resume download")).to_be_visible()
+    studio.button("Not now").click()
+    expect(card).to_have_count(0)
+    page.reload()
+    studio.wait_until_drawn()
+    expect(card).to_have_count(0)
+    # The Windows app's menu opens it again.
+    page.evaluate("window.dispatchEvent(new Event('open-local-ai'))")
+    expect(studio.button("Resume download")).to_be_visible()
+    studio.button("Home").click()
+    expect(page.get_by_role("heading", name="What do you want to build?")).to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('open-local-ai'))")
+    expect(studio.button("Resume download")).to_be_visible()
+    studio.shot("local-ai-home")
+    return "the offer came after a world, showed progress, paused, and stayed away after Not now"
+
+
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
@@ -512,6 +561,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "local-ai": ("Local AI offer", local_ai),
 }
 
 

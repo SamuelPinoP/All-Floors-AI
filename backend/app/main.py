@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.api import router
 from app.config import Settings, default_settings
+from app.first_run_model import LocalAiSetup
 from app.hardware import snapshot, start_gpu_refresh
 from app.llm.client import LocalModelManager
 from app.sample import ensure_sample
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store.init()
     manager = LocalModelManager(settings)
     service = GenerationService(settings, store, manager)
+    local_ai = LocalAiSetup(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -49,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.info("Seeded sample project '%s'", created["name"])
         log.info("All Floors AI %s ready · data=%s", __version__, settings.data_dir)
         yield
+        # A download that is under way stops between two pieces and keeps what it has.
+        await asyncio.to_thread(local_ai.pause, 5)
         await manager.shutdown()
 
     app = FastAPI(
@@ -61,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.store = store
     app.state.manager = manager
     app.state.generation = service
+    app.state.local_ai = local_ai
 
     app.add_middleware(
         CORSMiddleware,
