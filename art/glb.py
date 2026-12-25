@@ -37,9 +37,11 @@ class Glb:
         return len(self.json["bufferViews"]) - 1
 
     def _numbers(self, values: np.ndarray, kind: str, target: int, limits: bool = False) -> int:
-        component = {"float32": 5126, "uint16": 5123, "uint32": 5125}[values.dtype.name]
+        component = {"float32": 5126, "uint8": 5121, "uint16": 5123, "uint32": 5125}[values.dtype.name]
         accessor = {"bufferView": self._view(values.tobytes(), target), "componentType": component,
                     "count": len(values), "type": kind}
+        if component in (5121, 5123) and target == 34962:
+            accessor["normalized"] = True  # whole numbers that stand for 0 to 1
         if limits:
             accessor["min"], accessor["max"] = values.min(0).tolist(), values.max(0).tolist()
         self.json["accessors"].append(accessor)
@@ -65,6 +67,50 @@ class Glb:
             "occlusionTexture": dict(shared), **more,
         })
         return len(self.json["materials"]) - 1
+
+    def slots(self, base: np.ndarray, orm: np.ndarray, glow: np.ndarray) -> dict[str, int]:
+        """A car's three materials: paint in white for a game to colour, one picture of flat swatches for everything else, and glass."""
+        def flat(pixels: np.ndarray, name: str) -> dict:
+            out = io.BytesIO()
+            Image.fromarray(pixels).save(out, "PNG", optimize=True)
+            images, textures = self.json.setdefault("images", []), self.json.setdefault("textures", [])
+            self.json.setdefault("samplers", [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}])
+            images.append({"name": name, "mimeType": "image/png", "bufferView": self._view(out.getvalue())})
+            textures.append({"source": len(images) - 1, "sampler": 0})
+            return {"index": len(textures) - 1}
+
+        colour, finish, light = flat(base, "T_Car_BaseColor"), flat(orm, "T_Car_ORM"), flat(glow, "T_Car_Emissive")
+        self.json["extensionsUsed"] = ["KHR_materials_clearcoat"]
+        self.json["materials"] = [
+            {"name": "M_Car_Paint", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0.25, "roughnessFactor": 0.36},
+             "extensions": {"KHR_materials_clearcoat": {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 0.03}}},
+            {"name": "M_Car_Trim", "pbrMetallicRoughness": {"baseColorTexture": colour, "metallicRoughnessTexture": finish, "metallicFactor": 1, "roughnessFactor": 1},
+             "emissiveTexture": light, "emissiveFactor": [1, 1, 1]},
+            {"name": "M_Car_Glass", "alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": dict(colour), "metallicFactor": 0, "roughnessFactor": 0.03}},
+        ]
+        return {"Paint": 0, "Trim": 1, "Glass": 2}
+
+    def pieces(self, name: str, lists: dict[str, dict], slots: dict[str, int], parent: int, at, mesh: int | None = None, turned=None) -> int:
+        """A piece made of several materials, at a place of its own. Gives its mesh, so that another node can use it again."""
+        if mesh is None:
+            primitives = []
+            for slot, part in sorted(lists.items(), key=lambda item: slots[item[0]]):
+                normal = part["normal"].astype(np.float64)
+                normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+                shade = np.full((len(normal), 4), 255, np.uint8)
+                shade[:, :3] = np.round(np.clip(part["shade"], 0, 1) * 255)[:, None]
+                spot = np.round(np.clip(part["uv"], 0, 1) * 65535).astype(np.uint16)
+                primitives.append({"attributes": {
+                    "POSITION": self._numbers(part["position"].astype(np.float32), "VEC3", 34962, True), "NORMAL": self._numbers(normal.astype(np.float32), "VEC3", 34962),
+                    "TEXCOORD_0": self._numbers(spot, "VEC2", 34962), "COLOR_0": self._numbers(shade, "VEC4", 34962)},
+                    "indices": self._numbers(part["faces"].reshape(-1).astype(np.uint16 if len(part["position"]) < 65535 else np.uint32), "SCALAR", 34963), "material": slots[slot]})
+            self.json["meshes"].append({"name": name, "primitives": primitives})
+            mesh = len(self.json["meshes"]) - 1
+        more = {"translation": [round(float(v), 5) for v in at]} if any(at) else {}
+        if turned:
+            more["rotation"] = turned
+        self.node(name, parent, mesh=mesh, **more)
+        return mesh
 
     def mesh(self, name: str, position, faces, normal=None, uv=None, material: int | None = None, parent: int | None = None,
              more: dict[str, np.ndarray] | None = None) -> int:

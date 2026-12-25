@@ -83,18 +83,18 @@ export class BuildingModels {
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
   /** `body` gives the finished model of a street thing that has one. */
-  constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh | null) {}
+  constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh[] | null) {}
 
   /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls. `apart` keeps wheels as parts of their own, around their hubs. */
   parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
-    const shape = new Shape(), body = this.body?.(object), wheels = apart ? wheelsOf(object, this.fine) : [];
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, Boolean(body) || wheels.length > 0);
+    const shape = new Shape(), body = this.body?.(object), wheels = apart && !body ? wheelsOf(object, this.fine) : [];
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, body ? true : wheels.length ? "wheels" : false);
     const turning = wheels.flatMap(({ name, hub, build }) => {
       const wheel = new Shape();
       build(wheel);
       return this.meshes(wheel, object).map((mesh) => { mesh.userData.apart = name; mesh.position.set(...hub); return mesh; });
     });
-    return [...(body ? [body] : []), ...this.meshes(shape, object, own), ...turning];
+    return [...(body ?? []), ...this.meshes(shape, object, own), ...turning];
   }
 
   private meshes(shape: Shape, object: SceneObject, own?: THREE.Material): THREE.Mesh[] {

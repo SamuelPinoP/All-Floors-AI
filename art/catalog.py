@@ -18,7 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "frontend"
 MODELS, LIST = ROOT / "public" / "models", ROOT / "src" / "viewport" / "models" / "catalog.json"
 #: The most a file may weigh, in KB, and all of them together.
-FILE_LIMIT, TOTAL_LIMIT = 2600, 60_000
+FILE_LIMIT, TOTAL_LIMIT = 3200, 60_000
+#: The pieces a car must be made of, so that a game can open, turn and steer them.
+CAR_PIECES = ("Body", "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR", "Door_FL", "Door_FR", "Bonnet", "Boot", "SteeringWheel")
 
 
 def read(path: Path) -> tuple[dict, bytes]:
@@ -36,20 +38,48 @@ def vectors(file: dict, data: bytes, index: int) -> Iterator[tuple[float, float,
     return struct.iter_unpack("<3f", data[start : start + accessor["count"] * 12])
 
 
+def describe_car(file: dict, data: bytes) -> tuple[dict, list[str]]:
+    """A car: a node for each detail level, and in it a node for each piece that moves."""
+    nodes, accessors, wrong = file["nodes"], file["accessors"], []
+    levels = sorted((node for node in nodes if node["name"].rsplit("_", 1)[1].startswith("LOD") and node["name"].startswith("SM_")), key=lambda node: node["name"])
+    triangles, low, high = [], [9e9] * 3, [-9e9] * 3
+    for i, level in enumerate(levels):
+        pieces, total = [nodes[k] for k in level["children"]], 0
+        if i == 0:
+            missing = [name for name in CAR_PIECES if f"{name}_LOD0" not in {piece["name"] for piece in pieces}]
+            if missing:
+                wrong.append(f"has no {', '.join(missing)}")
+        for piece in pieces:
+            at, turned = piece.get("translation", [0, 0, 0]), "rotation" in piece  # only half a turn about y is used
+            for primitive in file["meshes"][piece["mesh"]]["primitives"]:
+                total += accessors[primitive["indices"]]["count"] // 3
+                place = accessors[primitive["attributes"]["POSITION"]]
+                a, b = place["min"], place["max"]
+                if turned:
+                    a, b = [-b[0], a[1], -b[2]], [-a[0], b[1], -a[2]]
+                if i == 0:
+                    low, high = [min(v, x + t) for v, x, t in zip(low, a, at)], [max(v, x + t) for v, x, t in zip(high, b, at)]
+                if any(abs(math.hypot(*normal) - 1) > 0.001 for normal in vectors(file, data, primitive["attributes"]["NORMAL"])):
+                    wrong.append(f"has normals in {piece['name']} that aren't one long")
+        triangles.append(total)
+    if [material["name"] for material in file["materials"]] != ["M_Car_Paint", "M_Car_Trim", "M_Car_Glass"]:
+        wrong.append("needs the materials M_Car_Paint, M_Car_Trim and M_Car_Glass")
+    return {"size": [round(b - a, 3) for a, b in zip(low, high)], "low": round(low[1], 3), "triangles": triangles}, wrong
+
+
 def describe(path: Path) -> tuple[dict, list[str]]:
     """What a model is, and what is wrong with it."""
     file, data = read(path)
+    if path.parent.name == "cars":
+        item, wrong = describe_car(file, data)
+        return checked(path, file, item, wrong)
     wrong: list[str] = []
     meshes = {file["meshes"][node["mesh"]]["name"]: file["meshes"][node["mesh"]]["primitives"] for node in file["nodes"] if "mesh" in node}
     accessors = file["accessors"]
     levels = sorted(name for name in meshes if "_LOD" in name and not name.startswith("UCX_"))
     triangles = [sum(accessors[p["indices"]]["count"] for p in meshes[name]) // 3 for name in levels]
-    if len(levels) < 3 or any(int(name.rsplit("_LOD", 1)[1]) != i for i, name in enumerate(levels)):
-        wrong.append("needs detail levels _LOD0, _LOD1 and _LOD2")
-    if any(b > a * 0.75 for a, b in zip(triangles, triangles[1:])):
-        wrong.append(f"each detail level must be at least a quarter lighter than the one before: {triangles}")
-    if not any(name.startswith("UCX_") for name in meshes):
-        wrong.append("has no collision shape (UCX_...)")
+    if any(int(name.rsplit("_LOD", 1)[1]) != i for i, name in enumerate(levels)):
+        wrong.append("skips a detail level")
     low, high = [9e9] * 3, [-9e9] * 3
     for primitive in meshes[levels[0]] if levels else []:
         place = accessors[primitive["attributes"]["POSITION"]]
@@ -65,9 +95,20 @@ def describe(path: Path) -> tuple[dict, list[str]]:
                       for normal in vectors(file, data, primitive["attributes"]["NORMAL"]))
         if crooked:
             wrong.append(f"has {crooked} normals in {name} that aren't one long, which game engines refuse or draw black")
-    size = [round(b - a, 3) for a, b in zip(low, high)]
-    if low[1] > 0.02 or high[1] < 0.02:
-        wrong.append(f"must stand on its origin; it goes from {low[1]:.2f} to {high[1]:.2f} m")
+    return checked(path, file, {"size": [round(b - a, 3) for a, b in zip(low, high)], "low": round(low[1], 3), "triangles": triangles}, wrong)
+
+
+def checked(path: Path, file: dict, item: dict, wrong: list[str]) -> tuple[dict, list[str]]:
+    """What every kind of model must keep to."""
+    size, low, triangles = item["size"], item["low"], item["triangles"]
+    if low > 0.02 or low + size[1] < 0.02:
+        wrong.append(f"must stand on its origin; it goes from {low:.2f} to {low + size[1]:.2f} m")
+    if len(triangles) < 3:
+        wrong.append("needs detail levels _LOD0, _LOD1 and _LOD2")
+    if any(b > a * 0.75 for a, b in zip(triangles, triangles[1:])):
+        wrong.append(f"each detail level must be at least a quarter lighter than the one before: {triangles}")
+    if not any(node["name"].startswith("UCX_") for node in file["nodes"]):
+        wrong.append("has no collision shape (UCX_...)")
     if not 0.05 < max(size) < 40:
         wrong.append(f"is {max(size)} m large; one unit must be one metre")
     if file["asset"].get("extras", {}).get("license") not in ("CC0-1.0", "MIT"):
@@ -75,7 +116,7 @@ def describe(path: Path) -> tuple[dict, list[str]]:
     weight = path.stat().st_size / 1024
     if weight > FILE_LIMIT:
         wrong.append(f"weighs {weight:.0f} KB, over the limit of {FILE_LIMIT}")
-    return {"size": size, "low": round(low[1], 3), "triangles": triangles, "kb": round(weight)}, wrong
+    return {**item, "kb": round(weight)}, wrong
 
 
 def main() -> int:

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { dice } from "../buildings/plan";
 import { paint, type Paint, type Point, type Shape } from "../buildings/shape";
+import { carPaint } from "./carPaint";
 
 type Style = "sedan" | "hatch" | "suv" | "van";
 
@@ -78,15 +79,6 @@ interface Lamp { low: Line; up: Line }
 const HEAD: Lamp = { low: [[0, 0.62], [0.12, 0.40], [0.45, 0.36], [1, 0.80]], up: [[0, 0.84], [0.5, 0.93], [1, 0.97]] };
 const REAR: Lamp = { low: [[0, 0.60], [0.15, 0.50], [0.6, 0.48], [1, 0.70]], up: [[0, 0.90], [0.5, 0.94], [1, 0.90]] };
 const TALL: Lamp = { low: [[0, 0.12], [1, 0.16]], up: [[0, 0.88], [1, 0.84]] };
-
-/** Paint as car makers mix it: deep, with the hue someone chose. */
-export function carPaint(colour: THREE.Color): THREE.Color {
-  const hsl = { h: 0, s: 0, l: 0 };
-  colour.getHSL(hsl);
-  // Greys may be as light as white; a strong hue looks right only when it is dark.
-  const strong = THREE.MathUtils.smoothstep(hsl.s, 0.12, 0.45);
-  return new THREE.Color().setHSL(hsl.h, hsl.s * (1 - strong * 0.22), hsl.l * (1 - strong) + Math.min(hsl.l * 0.72, 0.40) * strong);
-}
 
 function wheel(shape: Shape, x: number, z: number, radius: number, side: number, fine: number, spokes: number) {
   const parts = [9, 16, 24][fine], wide = radius * 0.62, turn = (i: number) => i / parts * Math.PI * 2;
