@@ -8,6 +8,8 @@ import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { SEA_REACH, surroundings } from "./surroundings";
+import { Cast } from "./character/cast";
+import type { Person } from "./character/person";
 import { Forest } from "./forest";
 import { GroundCover, planting } from "./groundCover";
 import { hasSeaSurface } from "./water";
@@ -134,12 +136,13 @@ export class SceneView {
   private walker: THREE.Group | null = null;
   private guide: THREE.Group | null = null;
   private guidePosition: { x: number; z: number } | null = null;
-  private limbs: THREE.Group[] = [];
+  private cast: Cast;
+  private player: Person | null = null;
+  private guidePerson: Person | null = null;
   private playKeys = new Set<string>();
   private walkPosition = { x: 0, z: 0 };
   private walkYaw = 0;
   private walkPitch = 0.22;
-  private walkPhase = 0;
   private jumpMotion = GROUNDED;
   private playTime = 0.5;
   private firstPerson = false;
@@ -176,6 +179,7 @@ export class SceneView {
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
+    this.cast = new Cast(this.quality.figureCoarse);
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
@@ -256,6 +260,7 @@ export class SceneView {
       this.controls.update();
     }
     if (this.selectedId) this.setSelection(this.selectedId);
+    this.cast.prepare();
   }
 
   clear() {
@@ -571,28 +576,20 @@ export class SceneView {
       : Math.atan2(this.camera.position.x - spawn.x, this.camera.position.z - spawn.z);
     this.walkObstacles = this.preview.objects.map((object) => this.objectBox(object));
     this.walkPitch = 0.22;
-    this.walkPhase = 0;
     this.jumpMotion = GROUNDED;
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     this.firstPerson = false;
     this.cycleTime = true;
     this.applyAtmosphere();
-    this.walker = this.makeWalker();
-    this.scene.add(this.walker);
-    for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
-      const position = { x: spawn.x + dx, z: spawn.z + dz };
-      if (!canWalk(position, this.preview)) continue;
-      this.guidePosition = position;
-      this.guide = this.makeWalker(false);
-      this.guide.traverse((part) => {
-        if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial
-          && part.material.color.getHex() === 0x427c83) part.material.color.setHex(0xc08d50);
-      });
-      this.guide.position.set(position.x, this.walkSurface(position.x, position.z), position.z);
-      this.guide.rotation.y = Math.PI;
-      this.scene.add(this.guide);
-      break;
-    }
+    const walker = this.walker = new THREE.Group();
+    walker.rotation.y = this.walkYaw;
+    this.scene.add(walker);
+    void this.cast.invite("explorer").then((person) => {
+      if (!person || this.walker !== walker) return person?.dispose();
+      this.player = person;
+      walker.add(person.group);
+    });
+    this.greet(spawn);
     this.camera.near = 0.1;
     this.camera.updateProjectionMatrix();
     window.addEventListener("keydown", this.onPlayKeyDown);
@@ -604,6 +601,26 @@ export class SceneView {
     this.renderer.domElement.addEventListener("pointercancel", this.onPlayPointerUp);
     this.updateWalker(0);
     return true;
+  }
+
+  /** The guide waits a few steps ahead and to the side, turned to the player. */
+  private greet(spawn: { x: number; z: number }) {
+    if (!this.preview) return;
+    for (const side of [0.95, -0.95, 1.5, -1.5, 2.2, -2.2, Math.PI]) {
+      const position = { x: spawn.x - Math.sin(this.walkYaw + side) * 3.2, z: spawn.z - Math.cos(this.walkYaw + side) * 3.2 };
+      if (!canWalk(position, this.preview)) continue;
+      const guide = this.guide = new THREE.Group();
+      this.guidePosition = position;
+      guide.position.set(position.x, this.walkSurface(position.x, position.z), position.z);
+      guide.rotation.y = Math.atan2(position.x - spawn.x, position.z - spawn.z);
+      this.scene.add(guide);
+      void this.cast.invite("guide").then((person) => {
+        if (!person || this.guide !== guide) return person?.dispose();
+        this.guidePerson = person;
+        guide.add(person.group);
+      });
+      return;
+    }
   }
 
   stopPlay() {
@@ -620,21 +637,15 @@ export class SceneView {
     this.jumpMotion = GROUNDED;
     this.dragPointer = null;
     this.scene.remove(this.walker);
-    const disposeCharacter = (character: THREE.Group) => character.traverse((part) => {
-      if (part instanceof THREE.Mesh) {
-        part.geometry.dispose();
-        const materials = Array.isArray(part.material) ? part.material : [part.material];
-        materials.forEach((material) => material.dispose());
-      }
-    });
-    disposeCharacter(this.walker);
-    if (this.guide) { this.scene.remove(this.guide); disposeCharacter(this.guide); }
+    if (this.guide) this.scene.remove(this.guide);
+    this.player?.dispose();
+    this.guidePerson?.dispose();
+    this.player = this.guidePerson = null;
     this.guide = null;
     this.guidePosition = null;
     this.walker = null;
     this.applyAtmosphere();
     this.rig.invalidate();
-    this.limbs = [];
     this.walkObstacles = [];
     if (this.editorCamera) {
       const saved = this.editorCamera;
@@ -649,39 +660,6 @@ export class SceneView {
     }
     this.editorCamera = null;
     if (this.selectionHelper) this.selectionHelper.visible = true;
-  }
-
-  private makeWalker(animated = true): THREE.Group {
-    const character = new THREE.Group();
-    const part = (parent: THREE.Group, geometry: THREE.BufferGeometry, shade: number, x: number, y: number, z: number) => {
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: shade, roughness: 0.78 }));
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      parent.add(mesh);
-    };
-    part(character, new THREE.CapsuleGeometry(0.24, 0.36, 5, 10), 0x427c83, 0, 1.18, 0);
-    part(character, new THREE.SphereGeometry(0.19, 14, 10), 0xd2a486, 0, 1.66, -0.01);
-    part(character, new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), 0x283643, 0, 1.72, 0);
-    part(character, new THREE.BoxGeometry(0.33, 0.42, 0.18), 0xb39a68, 0, 1.19, 0.23);
-    part(character, new THREE.BoxGeometry(0.25, 0.12, 0.08), 0x927953, 0, 1.04, 0.34);
-    part(character, new THREE.BoxGeometry(0.26, 0.075, 0.08), 0x3b5365, 0, 1.68, -0.17);
-    for (const side of [-1, 1]) {
-      part(character, new THREE.BoxGeometry(0.045, 0.42, 0.055), 0x9b835b, side * 0.15, 1.25, -0.205);
-    }
-    for (const side of [-1, 1]) {
-      const leg = new THREE.Group();
-      leg.position.set(side * 0.12, 0.94, 0);
-      part(leg, new THREE.CapsuleGeometry(0.095, 0.58, 4, 8), 0x303b4b, 0, -0.39, 0);
-      part(leg, new THREE.BoxGeometry(0.17, 0.13, 0.32), 0x252b32, 0, -0.88, -0.055);
-      character.add(leg);
-      const arm = new THREE.Group();
-      arm.position.set(side * 0.28, 1.43, 0);
-      part(arm, new THREE.CapsuleGeometry(0.085, 0.36, 4, 8), 0x427c83, 0, -0.25, 0);
-      part(arm, new THREE.SphereGeometry(0.085, 8, 6), 0xd2a486, 0, -0.49, 0);
-      character.add(arm);
-      if (animated) this.limbs.push(leg, arm);
-    }
-    return character;
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
@@ -742,24 +720,23 @@ export class SceneView {
     const forward = has("w", "arrowup") - has("s", "arrowdown");
     const right = has("d", "arrowright") - has("a", "arrowleft");
     const magnitude = Math.hypot(forward, right);
+    let pace = 0;
     if (magnitude) {
       const speed = (this.playKeys.has("shift") ? 8 : 4) * delta / magnitude;
       const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
+      const from = this.walkPosition;
       this.walkPosition = moveWalker(this.walkPosition, (-sin * forward + cos * right) * speed,
         (-cos * forward - sin * right) * speed, this.preview);
-      this.walkPhase += delta * (this.playKeys.has("shift") ? 13 : 8);
-      const direction = this.walkYaw + Math.atan2(-right, forward);
-      this.walker.rotation.y = direction;
+      if (delta > 0) pace = Math.hypot(this.walkPosition.x - from.x, this.walkPosition.z - from.z) / delta;
+      const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
+      this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 14));
     }
     const { x, z } = this.walkPosition;
     this.jumpMotion = advanceJump(this.jumpMotion, delta);
     const y = this.walkSurface(x, z) + this.jumpMotion.height;
     this.walker.position.set(x, y + 0.02, z);
     this.walker.visible = !this.firstPerson;
-    this.limbs.forEach((limb, index) => {
-      const sign = index === 0 || index === 3 ? 1 : -1;
-      limb.rotation.x = magnitude ? Math.sin(this.walkPhase) * 0.48 * sign : 0;
-    });
+    this.moveBodies(delta, pace);
     const target = new THREE.Vector3(x, y + 1.28, z);
     if (this.firstPerson) {
       this.camera.position.set(x, y + 1.65, z);
@@ -783,8 +760,26 @@ export class SceneView {
     this.camera.lookAt(target);
   }
 
+  /** Bodies follow what the walker did: steps match its speed, and feet find the ground. */
+  private moveBodies(delta: number, pace: number) {
+    const terrain = this.preview?.terrain;
+    if (!terrain || !this.walker) return;
+    const under = (body: THREE.Group) => {
+      const { x, z } = body.position, sin = Math.sin(body.rotation.y), cos = Math.cos(body.rotation.y), here = groundHeight(terrain, x, z);
+      return (ahead: number, left: number) => groundHeight(terrain, x - sin * ahead - cos * left, z - cos * ahead + sin * left) - here;
+    };
+    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.jumpMotion.height }, under(this.walker));
+    if (this.guidePerson && this.guide) {
+      const { x, z } = this.guide.position, turn = Math.atan2(x - this.walkPosition.x, z - this.walkPosition.z) - this.guide.rotation.y;
+      const near = Math.hypot(x - this.walkPosition.x, z - this.walkPosition.z) < 14;
+      const glance = near ? THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.1, 1.1) : 0;
+      this.guidePerson.animate(delta, { speed: 0, height: 0, glance }, under(this.guide));
+    }
+  }
+
   dispose() {
     this.stopPlay();
+    this.cast.dispose();
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
