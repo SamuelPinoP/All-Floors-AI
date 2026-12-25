@@ -1,4 +1,5 @@
 import type { Preview, SceneObject } from "../types";
+import type { GameState } from "../engine/gameWorld";
 import { gapTo, validPlaySave, type PlayPosition } from "../viewport/playSession";
 import { QUALITY_KEY, type QualityLevel } from "../viewport/quality";
 
@@ -8,7 +9,10 @@ export interface GameSave {
   position: PlayPosition;
   /** Seconds played. */
   seconds: number;
+  /** The game is won. */
   found: boolean;
+  /** What was picked up, opened and so on. */
+  world?: GameState | null;
 }
 
 export interface GameSettings {
@@ -33,7 +37,8 @@ const write = (shelf: Shelf, key: string, value: unknown) => {
 export function readSave(shelf: Shelf, id: string, preview: Preview): GameSave | null {
   const save = read(shelf, `${id}-save`) as Partial<GameSave> | null;
   if (!save || !validPlaySave({ version: 1, seed: save.seed, position: save.position, quest: null }, preview)) return null;
-  return { version: 1, seed: save.seed!, position: save.position!, seconds: Number(save.seconds) || 0, found: save.found === true };
+  return { version: 1, seed: save.seed!, position: save.position!, seconds: Number(save.seconds) || 0, found: save.found === true,
+    ...(save.world && typeof save.world === "object" ? { world: save.world } : {}) };
 }
 
 export const writeSave = (shelf: Shelf, id: string, save: GameSave) => write(shelf, `${id}-save`, save);
