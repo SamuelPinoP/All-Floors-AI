@@ -48,6 +48,12 @@ People do what you tell them, with or without the local AI:
 
 A place is a thing in the world (the house, the bench, the big tree, Residence 03), the plaza, the lake, the river, the road, or `here` for what you selected. Walking starts when you press Play. To draw a route yourself, select somebody and pick **Doing > Walking a route**.
 
+### From a photo or a sketch
+
+On the home screen, press the picture button beside the prompt, or drop or paste a picture there. The studio says what it sees and writes a request that you can change before you press **Generate**. Words you typed yourself stay in front.
+
+With the local AI, the model looks at the picture. It loads again with its picture part first, which takes as long as loading the model, and the picture part needs about 1.2 GB of the PC's own memory. Without the local AI, the studio reads only the colours: land or mountains, snow, water, trees, time of day and two accent colours. That can't tell a house from a rock, and it can't read a line drawing. The picture stays on this PC and isn't kept.
+
 ## Moving around a world
 
 It works like Unreal, Unity and other game engines.
@@ -165,7 +171,8 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 - Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
 - A world is one piece of land without caves or overhangs, not an endless one.
-- No pictures as input. People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
+- A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
+- People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 

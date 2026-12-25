@@ -246,6 +246,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | GET | `/api/system` | App, hardware, model and capability status |
 | POST | `/api/system/model/load` | Load the local model |
 | POST | `/api/system/model/unload` | Unload the local model |
+| POST | `/api/pictures/read` | Say what a photo or a sketch shows, in words that can make a world; the picture isn't kept |
 | GET | `/api/projects` | Project summaries |
 | POST | `/api/projects` | Create a project |
 | GET | `/api/projects/{id}` | Full project document |
@@ -433,7 +434,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.
-- **M9, images to 3D ([#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33)):** enable the installed vision projector; an image-to-3D adapter sits behind a model-manager slot, with the procedural asset engine as the fallback.
+- **M9, images to 3D ([#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33)):** the vision projector reads photos and sketches for a new world (`services/picture_prompt.py`); an image-to-3D adapter sits behind a model-manager slot, with the procedural asset engine as the fallback.
 - **M10, own engine core ([#34](https://github.com/SamuelPinoP/All-Floors-AI/issues/34)):** a versioned scene format separate from the studio, entities and components, scripting, physics and standalone export.
 - **M11, editable environments, animation and audio ([#91](https://github.com/SamuelPinoP/All-Floors-AI/issues/91)):** editable environment assets, PBR materials, vegetation, water, atmosphere, scene animation, music, spatial sound, levels of detail and terrain streaming.
 - **Planned without a milestone ([#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57)):** Unreal and Unity adapters and image or video generation. No delivery date is promised.
