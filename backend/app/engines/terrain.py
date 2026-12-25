@@ -75,9 +75,14 @@ class Heightfield:
 
         Bridges, and later piers, pass ``over_rivers`` to stand across a river.
         """
-        if self.nearest_river(x, z)[0] <= margin_m:
-            return over_rivers
         height = self.height_at(x, z)
+        clearance, river_level = self.nearest_river(x, z)
+        if clearance <= margin_m:
+            if not over_rivers:
+                return False
+            # A bridge stands over the river's water, but not over the sea or a lake at its mouth.
+            height = max(height, river_level - 0.1)
+            margin_m = 0.0
         if self.water_kind.startswith("sea") and height <= self.water_level_m + margin_m:
             return False
         for body in self.water_bodies:
