@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
-import { Person, type Doing, type Motion, type Worn } from "../character/person";
+import { Person, type Doing, type Motion } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
 import type { Ground, Spot } from "./ground";
@@ -18,7 +18,7 @@ const FAR = 90;
 
 const walks = ({ person }: SceneObject) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));
 export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
-const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
+export const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
 type Model = "near" | "far";
 
@@ -366,18 +366,13 @@ export class Crowd {
     await this.tailor.pictures.ready();
   }
 
-  /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */
-  async still(detail: Detail, only?: string): Promise<Map<string, Worn[]>> {
+  /** Bodies and clothes for a file, however far away people are. Whoever asks frees them. */
+  async outfits(detail: Detail, only?: string): Promise<Map<string, Outfit>> {
     await this.ready();
-    const found = new Map<string, Worn[]>();
-    await Promise.all([...this.members.values()].map(async ({ object, person }) => {
-      if (!person || (only && object.id !== only)) return;
-      const outfit = await this.tailor.dress(orderOf(object, detail));
-      found.set(object.id, person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material })));
-      free(outfit);
-    }));
+    const found = await Promise.all([...this.members.values()].filter(({ object, person }) => person && (!only || object.id === only))
+      .map(async ({ object }) => [object.id, await this.tailor.dress(orderOf(object, detail))] as const));
     await this.tailor.pictures.ready();
-    return found;
+    return new Map(found);
   }
 
   clear() {

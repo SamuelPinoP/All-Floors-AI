@@ -7,7 +7,7 @@ import { Dialog } from "../ui/Dialog";
 import { GameDialog } from "./GameDialog";
 import "./ExportDialog.css";
 
-const SCENERY = "grass and flowers, which grow around you as you walk, and movement: water, wind and weather";
+const SCENERY = "grass and flowers, which grow around you as you walk, and the movement of water, wind and weather";
 
 /** Every way to take a world out of the studio, and what each file can't hold. */
 export function ExportDialog({ project, model, canReach, onClose }: {
@@ -32,9 +32,9 @@ export function ExportDialog({ project, model, canReach, onClose }: {
   if (game) return <GameDialog project={project} canReach={canReach} onBack={() => setGame(false)} onClose={onClose} />;
 
   const formats = [
-    { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place.",
+    { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place, and people have a skeleton and clips.",
       without: `${SCENERY}, and the sky`, run: () => make("3D model", ".glb", model) },
-    { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world, a sky and a player.",
+    { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world with its people moving, a sky and a player.",
       without: SCENERY, run: () => make("Godot project", "-godot.zip", async () => api.godotProject(project.id, await model())) },
     { title: "Terrain", about: "The bare land as a heightmap, surface masks and a mesh, for a terrain tool.",
       without: "objects, plants, roads and water", href: `${files}/terrain/export` },
