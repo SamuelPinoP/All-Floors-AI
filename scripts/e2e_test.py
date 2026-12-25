@@ -1124,6 +1124,25 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     return failure, detail
 
 
+# About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
+SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
+           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
+           "game": 90, "local-ai": 110}
+
+
+def parts_of(names: list[str], count: int) -> list[list[str]]:
+    """The tests in parts that take about as long: the longest first, each to the part with the least to do."""
+    parts: list[list[str]] = [[] for _ in range(count)]
+    usual = sum(SECONDS.values()) / len(SECONDS)
+
+    def length(name: str) -> float:
+        return SECONDS.get(name, usual)
+
+    for name in sorted(names, key=length, reverse=True):
+        min(parts, key=lambda part: sum(map(length, part))).append(name)
+    return [sorted(part, key=names.index) for part in parts]
+
+
 def shard(text: str) -> tuple[int, int]:
     match = re.fullmatch(r"(\d+)/(\d+)", text)
     if not match or not 1 <= int(match[1]) <= int(match[2]) <= len(TESTS):
@@ -1155,7 +1174,7 @@ def main() -> int:
     names = list(args.only or TESTS)
     if args.shard:
         index, count = args.shard
-        names = names[index - 1::count]
+        names = parts_of(names, count)[index - 1]
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None
