@@ -975,7 +975,7 @@ export class SceneView {
   }
 
   /** Where the camera is and what it looks at, for a view that takes over from this one. */
-  look(): Look { return { position: this.camera.position.clone(), target: this.controls.target.clone() }; }
+  viewpoint(): Look { return { position: this.camera.position.clone(), target: this.controls.target.clone() }; }
 
   lookFrom({ position, target }: Look) {
     this.camera.position.copy(position);
@@ -993,7 +993,7 @@ export class SceneView {
   measure(): Promise<SpeedResult | null> {
     if (!this.preview || this.walker || this.test || this.arrival.active) return Promise.resolve(null);
     this.setSelection([]);
-    const back = this.look();
+    const back = this.viewpoint();
     this.resetView();
     const from = this.camera.position.clone(), target = this.controls.target.clone();
     const spot = openingView(this.preview, this.outsideHeight, this.rig.lightAt(12)) ?? { x: target.x, z: target.z, yaw: 0 };

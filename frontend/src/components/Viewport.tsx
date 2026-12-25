@@ -174,7 +174,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     });
     viewRef.current = view;
     return () => {
-      lookRef.current = view.look();
+      lookRef.current = view.viewpoint();
       view.dispose();
       viewRef.current = null;
     };
