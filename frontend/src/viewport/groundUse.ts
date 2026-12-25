@@ -48,11 +48,11 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
       paint((ax + bx) / 2, (az + bz) / 2, Math.sqrt(length) / 2 + half + soil + 0.5, (wx, wz) => {
         const t = Math.min(1, Math.max(0, ((wx - ax) * dx + (wz - az) * dz) / length));
         const distance = Math.hypot(wx - ax - dx * t, wz - az - dz * t);
-        return [0, fade(distance, half + 0.4, half + soil), fade(distance, half, half + 0.8)];
+        return [0, fade(distance, half + 0.2, half + soil), fade(distance, half, half + 0.8)];
       });
     }
   };
   for (const road of preview.roads) strip(road.points, road.width_m / 2 + 1.8, 3.5);
-  for (const river of preview.rivers ?? []) strip(river.points, river.width_m / 2 + 0.3, 1.6);
+  for (const river of preview.rivers ?? []) strip(river.points, river.width_m / 2 + 0.3, 1.1);
   return data;
 }

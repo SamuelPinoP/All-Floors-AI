@@ -8,6 +8,7 @@ import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { SEA_REACH, surroundings } from "./surroundings";
+import { Forest } from "./forest";
 import { GroundCover, planting } from "./groundCover";
 import { hasSeaSurface } from "./water";
 import { waterGeometry } from "./waterFeatures";
@@ -149,6 +150,7 @@ export class SceneView {
   private walkDown = new THREE.Vector3(0, -1, 0);
   private walkRayOrigin = new THREE.Vector3();
   private groundCover: GroundCover | null = null;
+  private forest: Forest;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
@@ -174,6 +176,7 @@ export class SceneView {
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
+    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
     }
@@ -788,6 +791,7 @@ export class SceneView {
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.clearScene();
+    this.forest.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
@@ -1293,10 +1297,13 @@ export class SceneView {
     this.buildBuildingSites(objects, preview);
     this.buildContactShadows(objects, preview);
     this.objectsById.clear();
+    const trees = this.forest.plant(objects, preview, this.outsideHeight);
+    if (trees.size) this.objectGroup.add(this.forest);
     const buckets = new Map<string, MergedBuffers>();
     const glow: MergedBuffers = { positions: [], normals: [], colors: [], ranges: [] };
     for (const object of objects) {
       this.objectsById.set(object.id, object);
+      if (trees.has(object.id)) continue;
       const built = buildAssetGeometry(object);
       const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y);
       matrix.setPosition(object.position[0], object.position[1], object.position[2]);
@@ -1676,10 +1683,14 @@ export class SceneView {
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const pickable = [...this.objectGroup.children, ...this.waterGroup.children].filter((child) =>
-      this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
+      child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
     let found: string | null = null;
     for (const hit of hits) {
+      if (hit.object === this.forest) {
+        found = this.forest.idOf(hit.instanceId);
+        break;
+      }
       const ranges = this.pickRanges.get(hit.object as THREE.Mesh);
       if (ranges && hit.faceIndex != null) {
         const range = ranges.find(
@@ -1779,6 +1790,7 @@ export class SceneView {
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    if (this.forest.update(this.camera.position)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
