@@ -89,7 +89,8 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
-| `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. What it adds goes on the nearest open, dry ground |
+| `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. |
+| `app/services/placing.py` | Where the things that chat adds stand, whoever planned them: along the nearest road, on free, dry ground, near what is selected or looked at. It keeps a place that the message asks for, and moves it only as far as it takes to be free |
 | `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
 | `app/hardware.py` | VRAM, RAM, CPU and platform telemetry |
 | `app/sample.py` | The curated world the studio starts with |
