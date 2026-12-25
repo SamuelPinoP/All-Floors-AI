@@ -5,6 +5,8 @@ import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
+import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
+import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
 import { Orbit, Reset, TopView, Wireframe } from "./Icons";
@@ -42,6 +44,10 @@ interface Props {
   playing: boolean;
   onPlayEnded: () => void;
   onExitPlay: () => void;
+  /** A world that was just made. It appears part by part instead of all at once. */
+  newWorld: Preview | null;
+  /** The new world is all there. */
+  onArrived: () => void;
   /** A fresh picture of the world, a moment after it opens or changes. */
   onPicture: (projectId: string, picture: Blob) => void;
 }
@@ -59,6 +65,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     onPlayEnded,
     onExitPlay,
     onPicture,
+    newWorld,
+    onArrived,
   },
   ref,
 ) {
@@ -68,6 +76,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const statsRef = useRef(onStats);
   const playEndedRef = useRef(onPlayEnded);
   const pictureRef = useRef(onPicture);
+  const newWorldRef = useRef(newWorld);
+  const arrivedRef = useRef(onArrived);
+  const [arriving, setArriving] = useState<ArrivalPart | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
   const [drawn, setDrawn] = useState(false);
@@ -83,6 +94,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   statsRef.current = onStats;
   playEndedRef.current = onPlayEnded;
   pictureRef.current = onPicture;
+  newWorldRef.current = newWorld;
+  arrivedRef.current = onArrived;
 
   posedRef.current = async (from, to) => {
     const changes = poseEdits(from, to);
@@ -99,7 +112,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       onStroke: (path) => brushRef.current?.onStroke(path),
       onStats: (value) => {
         statsRef.current(value);
-        setDrawn(value.triangles > 0);
+        setDrawn(value.triangles > 0 && !view.isArriving());
+      },
+      onArriving: (part) => {
+        setArriving(part);
+        if (!part) arrivedRef.current();
       },
     });
     viewRef.current = view;
@@ -112,7 +129,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   useEffect(() => {
     if (!viewRef.current) return;
     if (viewRef.current.isPlaying()) playEndedRef.current();
-    if (preview) viewRef.current.load(preview);
+    if (preview && preview === newWorldRef.current) {
+      setDrawn(false);
+      viewRef.current.arrive(preview);
+    } else if (preview) viewRef.current.load(preview);
     else viewRef.current.clear();
   }, [preview]);
 
@@ -177,7 +197,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       }}>
       <div ref={hostRef} className="viewport__canvas viewport-host" />
 
-      {preview && !playing && <TransformBar mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
+      {preview && arriving && !playing && <ArrivalSteps parts={arrivalParts(preview)} now={arriving} />}
+
+      {preview && !arriving && !playing && <TransformBar mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
 
       {preview && !playing && (
         <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
