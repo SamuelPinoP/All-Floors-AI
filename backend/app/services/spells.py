@@ -17,8 +17,8 @@ from app.services.parts import Name, PartModel
 MAX_SPELLS = 10
 MOST_AT_ONCE = 60
 
-Element = Literal["ice", "fire", "lightning"]
-ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning")
+Element = Literal["ice", "fire", "lightning", "dark"]
+ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark")
 
 
 class Usual(NamedTuple):
@@ -35,12 +35,29 @@ USUAL: dict[str, Usual] = {
     "ice": Usual(12, "throw", "Ice shards", "ice shard", "ice shards"),
     "fire": Usual(5, "throw", "Fireballs", "fireball", "fireballs"),
     "lightning": Usual(3, "fall", "Lightning", "lightning bolt", "lightning bolts"),
+    # Not thrown at anybody: it fills a space, which `FieldShape` describes.
+    "dark": Usual(1, "throw", "Dark glass", "field of dark glass", "fields of dark glass"),
 }
 # Keys that already do something in Play.
 TAKEN = {"w": "walks forward", "a": "walks to the left", "s": "walks back", "d": "walks to the right",
          "e": "uses what is near you", "v": "changes the view"}
 # What a spell gets when nobody names a key, in the order they are given out.
 FREE = "qrfcxzgt123456789"
+
+
+class FieldShape(PartModel):
+    """A space that a spell fills for a while (#431): walls of dark glass that run ahead in a straight line."""
+
+    # Metres ahead of the player, from side to side, and up.
+    long: float = Field(default=30, ge=3, le=300, allow_inf_nan=False)
+    wide: float = Field(default=8, ge=2, le=60, allow_inf_nan=False)
+    high: float = Field(default=5, ge=2, le=40, allow_inf_nan=False)
+    # How much light it takes away: 0 is clear glass, 1 is nearly black.
+    darkness: float = Field(default=0.7, ge=0, le=1, allow_inf_nan=False)
+    # Seconds until it falls.
+    stays: float = Field(default=12, ge=1, le=120, allow_inf_nan=False)
+    # Whether enemies inside can't see. The player and people always can.
+    blinds: bool = True
 
 
 class Spell(PartModel):
@@ -59,6 +76,8 @@ class Spell(PartModel):
     damage: float | None = Field(default=None, ge=0, le=10_000, allow_inf_nan=False)
     reach: float = Field(default=45, ge=3, le=150, allow_inf_nan=False)
     cooldown: float = Field(default=5, ge=0, le=120, allow_inf_nan=False)
+    # Only for a spell that fills a space.
+    field: FieldShape | None = None
 
     @field_validator("key")
     @classmethod
@@ -88,6 +107,13 @@ def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError("Every key that a spell can use is taken. Remove a spell first.")
     usual = USUAL[ask.element]
     count = ask.count or usual.count
+    if ask.element == "dark":
+        shape = ask.field.model_dump() if ask.field else (old or {}).get("field") or FieldShape().model_dump()
+        return {
+            "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name, "key": key,
+            "element": "dark", "way": "throw", "aim": ask.aim, "count": 1, "damage": 0.0,
+            "reach": ask.reach, "cooldown": ask.cooldown, "field": shape,
+        }
     return {
         "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name,
         "key": key, "element": ask.element, "way": ask.way or usual.way, "aim": ask.aim, "count": count,

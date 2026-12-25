@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ELEMENTS, type Element, type Spell } from "../../engine/spells";
+import type { FieldShape } from "../../engine/fields";
 import type { EditScene } from "../../lib/edits";
 import { castsFor, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
 import { useDraft } from "../../lib/useDraft";
@@ -8,22 +9,32 @@ import { Button } from "../../ui/Button";
 import { FieldGroup, Select, Slider, TextField } from "../../ui/Field";
 import { Play, Trash } from "../Icons";
 import { SpellPicture } from "../SpellPicture";
+import { FieldEditor, type DrawViews } from "./FieldEditor";
 import "../Editor.css";
 import "./SpellsPanel.css";
 
-const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning" };
-const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment" };
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", dark: "Dark glass" };
+const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", dark: "Blinds enemies" };
 const MOST = 10;
+/** What spells are called until somebody gives them a name. `backend/app/services/spells.py` has the same. */
+const USUAL = ["Ice shards", "Fireballs", "Lightning", "Dark glass"];
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */
-export function SpellsPanel({ preview, busy, edit, onPlay }: { preview: Preview; busy: boolean; edit: EditScene; onPlay: () => void }) {
+export function SpellsPanel({ preview, busy, edit, onPlay, onField, drawViews }: { preview: Preview; busy: boolean; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null) => void; drawViews: DrawViews }) {
   const spells = preview.spells ?? [], [chosen, setChosen] = useState<string | null>(null);
   const saved = spells.find(({ id }) => id === chosen) ?? null, foe = preview.objects.find(({ parts }) => parts?.foe);
   const draft = useDraft<Spell | null>(saved, () => {}, async (spell) => spell && edit({ type: "set_spell", spell })), spell = draft.value;
   const change = (part: Partial<Spell>) => { if (spell) draft.change({ ...spell, ...part }); };
   const choose = (part: Partial<Spell>) => { if (spell && !busy) void draft.choose({ ...spell, ...part }); };
   const commit = () => void draft.commit();
+
+  /** Another kind keeps its key and where it goes. What made it an ice or a fire spell goes. */
+  function turnInto(element: Element) {
+    if (!spell || busy) return;
+    const { id, key, aim, reach, cooldown, name } = spell;
+    void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(USUAL.includes(name) ? {} : { name }) } });
+  }
 
   async function add(element: Element) {
     const id = newId();
@@ -58,16 +69,17 @@ export function SpellsPanel({ preview, busy, edit, onPlay }: { preview: Preview;
       </FieldGroup>
       <FieldGroup title="What it does">
         <TextField label="Name" value={spell.name} maxLength={60} onChange={(name) => change({ name })} onBlur={() => { if (spell.name.trim()) commit(); else choose({ name: saved?.name ?? NAMES[spell.element] }); }} />
-        <Select label="Kind" value={spell.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => choose({ element })} />
-        <Select label="Comes" value={spell.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choose({ way })} />
-        <Select label="Goes for" value={spell.aim} options={[{ value: "enemy", label: "The enemy you aim at" }, { value: "look", label: "The spot you look at" }]} onChange={(aim) => choose({ aim })} />
+        <Select label="Kind" value={spell.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => turnInto(element)} />
+        {!spell.field && <Select label="Comes" value={spell.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choose({ way })} />}
+        <Select label={spell.field ? "Runs" : "Goes for"} value={spell.aim} options={spell.field ? [{ value: "look", label: "Where you look" }, { value: "enemy", label: "To the enemy you aim at" }] : [{ value: "enemy", label: "The enemy you aim at" }, { value: "look", label: "The spot you look at" }]} onChange={(aim) => choose({ aim })} />
       </FieldGroup>
-      <FieldGroup title="Power" hint={power(spell, foe?.parts?.foe?.health ?? null)}>
+      {spell.field ? <FieldEditor shape={spell.field} cooldown={spell.cooldown} onChange={(field) => change({ field })} onCommit={commit} onCooldown={(cooldown) => change({ cooldown })} onField={onField} drawViews={drawViews} onBlinds={(blinds) => spell.field && choose({ field: { ...spell.field, blinds } })} />
+      : <FieldGroup title="Power" hint={power(spell, foe?.parts?.foe?.health ?? null)}>
         <Slider label="How many" min={1} max={60} step={1} value={spell.count} onChange={(count) => change({ count })} onCommit={commit} />
         <Slider label="Health each one takes" min={0.5} max={300} step={0.5} value={Math.min(300, spell.damage)} onChange={(damage) => change({ damage })} onCommit={commit} />
         <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />
         <Slider label="Wait between casts" unit="s" min={0} max={60} step={0.5} value={Math.min(60, spell.cooldown)} onChange={(cooldown) => change({ cooldown })} onCommit={commit} />
-      </FieldGroup>
+      </FieldGroup>}
       <div className="editor__actions">
         <Button kind="main" disabled={busy} onClick={onPlay}><Play size={14} /> Try it in Play</Button>
         <Button kind="danger" disabled={busy} onClick={() => void edit({ type: "remove_spell", spell_id: spell.id }).then((ok) => { if (ok) setChosen(null); })}><Trash size={14} /> Remove</Button>
