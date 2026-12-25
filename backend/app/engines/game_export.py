@@ -55,6 +55,8 @@ class GameOptions:
     goal: str | None = None
     # The files its people are made from, or None for every file there is.
     people: list[str] | None = None
+    # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
+    models: list[str] | None = None
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -79,12 +81,13 @@ def game_file(project: dict[str, Any], options: GameOptions) -> dict[str, Any]:
             "author": options.author, "about": options.about, "goal": options.goal, "preview": world}
 
 
-def people_script(folder: Path, names: list[str] | None) -> str:
-    """The files of people as one script, because a page opened from the disk may not read files beside it."""
+def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
+    """Files as one script, because a page opened from the disk may not read files beside it."""
     paths = [folder / name for name in names] if names is not None else [
-        path for path in folder.glob("*.*") if path.suffix in (".bin", ".webp")]
-    files = {path.name: base64.b64encode(path.read_bytes()).decode("ascii") for path in sorted(set(paths))}
-    return f"window.ALL_FLOORS_PEOPLE = {json.dumps(files, separators=(',', ':'))};\n"
+        path for path in folder.rglob("*.*") if path.suffix in kinds]
+    files = {path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+             for path in sorted(set(paths))}
+    return f"window.{shelf} = {json.dumps(files, separators=(',', ':'))};\n"
 
 
 def export_game(project: dict[str, Any], options: GameOptions, player: Path, picture: bytes | None) -> bytes:
@@ -93,7 +96,8 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
     try:
         page = (player / "page.html").read_text(encoding="utf-8")
         files = {name: (player / name).read_bytes() for name in PLAYER}
-        people = people_script(player.parent / "people", options.people)
+        people = files_script("ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp"))
+        models = files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",))
         files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:
         raise PlayerMissing("This studio was built without the game player. Run setup again, then try once more."
@@ -108,6 +112,7 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
             archive.writestr(name, content)
         archive.writestr("world.js", f"window.ALL_FLOORS_GAME = {world};\n")
         archive.writestr("people.js", people)
+        archive.writestr("models.js", models)
         archive.writestr("picture.jpg", picture or NO_PICTURE, zipfile.ZIP_STORED)
         archive.writestr("READ ME.txt", READ_ME.format(title=options.title, line="=" * len(options.title)))
     return result.getvalue()
