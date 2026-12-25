@@ -98,8 +98,9 @@ export class Buildings extends THREE.Group {
         }
         continue;
       }
-      const before = shape.counts;
+      const before = shape.counts, lamps = shape.glows.length;
       raise(shape, object, detail, old, surface);
+      for (const glow of shape.glows.slice(lamps)) glow.id = object.id;
       const after = shape.counts;
       for (const [name, start] of Object.entries(before)) {
         const count = after[name as keyof typeof after] - start;
@@ -123,6 +124,7 @@ export class Buildings extends THREE.Group {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = part === "walls" || part === "panes";
     mesh.receiveShadow = part !== "lights";
+    mesh.userData.part = part;
     return mesh;
   }
 
@@ -135,7 +137,7 @@ export class Buildings extends THREE.Group {
     const { position: [x, y, z] } = object, shape = new Shape();
     const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(x, standOn(object, this.surface)?.y ?? y, z);
     raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old);
-    this.glows.push(...shape.glows.map((glow) => ({ ...glow, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
+    this.glows.push(...shape.glows.map((glow) => ({ ...glow, id: object.id, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
     const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material][] = [];
     if (walls && material && object.material) {
       const [skin, others] = splitWalls(walls);

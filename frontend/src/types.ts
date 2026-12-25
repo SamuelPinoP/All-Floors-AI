@@ -1,3 +1,4 @@
+import type { Parts } from "./engine/parts";
 import type { Look } from "./viewport/character/look";
 
 export type Theme =
@@ -82,6 +83,8 @@ export interface SceneObject {
   group_name?: string;
   material?: MaterialSettings;
   foliage?: FoliageSettings;
+  /** What it does in Play. */
+  parts?: Parts;
   person?: PersonLook;
 }
 

@@ -83,10 +83,12 @@ def import_obj(name: str, license_name: str, text: str) -> dict[str, Any]:
 
 def instance(entry: dict[str, Any], position: list[float], rotation: float, object_id: str) -> dict[str, Any]:
     recipe = copy.deepcopy(entry["recipe"])
-    return {"id": object_id, "label": entry["label"], "kind": entry["kind"], "category": entry["category"],
+    more = {name: copy.deepcopy(entry[name]) for name in ("prop_kind", "parts") if entry.get(name)}
+    return {"id": object_id, "label": entry["label"], "kind": entry["kind"],
+            "category": "Props" if more else entry["category"],
             "position": position, "size": list(entry["size"]), "rotation_y": rotation,
             "color": recipe["materials"]["body"], "accent": recipe["materials"]["trim"], "emissive": 0.1,
-            "asset": recipe, "library_asset_id": entry["id"], "detail": "Instance of a project library asset."}
+            "asset": recipe, "library_asset_id": entry["id"], "detail": "Instance of a project library asset."} | more
 
 
 def thumbnail(entry: dict[str, Any]) -> str:

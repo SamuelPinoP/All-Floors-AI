@@ -19,6 +19,8 @@ from app.services.asset_library import instance
 from app.services.atmosphere import AtmosphereSettings, AtmosphereTrack, BUILTIN_PRESETS
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
+from app.services.parts import Behaviour, Parts, behaviour
+from app.services.pieces import USUAL
 from app.services.water_features import WaterFeature
 from app.units import UnitParseError, parse_footprint, parse_length
 
@@ -52,10 +54,12 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
+    "door", "platform", "coin", "button", "flag", "signpost", "block",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
+    "door", "platform", "coin", "button", "flag", "signpost", "block",
 ]
 
 
@@ -103,6 +107,9 @@ class AddObject(EditModel):
     color: str = PLAIN_COLOR
     rotation_y: Angle = 0
     species: Literal["pine", "broadleaf", "palm", "dead"] | None = None
+    # What it does in Play. A door, coin, button, flag or sign has a behaviour of its own.
+    behaviour: Behaviour | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=240)
     person: people.Person | None = None
 
     @field_validator("label")
@@ -235,6 +242,29 @@ class SetTerrainMaterial(EditModel):
     material: MaterialSettings | None
 
 
+ObjectIds = Annotated[list[Annotated[str, Field(min_length=1, max_length=80)]],
+                      Field(min_length=1, max_length=MAX_SELECTED_OBJECTS)]
+
+
+class SetParts(EditModel):
+    """What objects do in Play. None takes it all away."""
+
+    type: Literal["set_parts"]
+    object_ids: ObjectIds
+    parts: Parts | None
+
+
+class GiveBehaviour(EditModel):
+    """The same, from a ready-made set that fits each object's size."""
+
+    type: Literal["give_behaviour"]
+    object_ids: ObjectIds
+    behaviour: Behaviour
+    text: str | None = Field(default=None, min_length=1, max_length=240)
+    # What a button opens or switches.
+    target: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 BrushPath = Annotated[list[tuple[Coordinate, Coordinate]], Field(max_length=MAX_BRUSH_TOUCHES)]
 
 
@@ -345,6 +375,7 @@ class SetTerrain(EditModel):
 
 SceneEditCommand = Annotated[
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
+    | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset,
     Field(discriminator="type"),
@@ -534,6 +565,25 @@ def _ensure_assets(blueprint: EnvironmentBlueprint, objects: list[dict[str, Any]
         decorate_assets(blueprint, missing)
 
 
+def _behave(
+    name: str, obj: dict[str, Any], others: list[dict[str, Any]], *, text: str | None = None, target: str | None = None
+) -> Parts | None:
+    """A ready-made behaviour. A button without a target works the nearest thing that opens or shines."""
+    if name != "button":
+        return behaviour(name, obj["size"], text=text)
+
+    def away(other: dict[str, Any]) -> float:
+        return math.dist(other["position"][::2], obj["position"][::2])
+
+    able = [other for other in others if other.get("id") != obj.get("id")
+            and any((other.get("parts") or {}).get(part) for part in ("motion", "light"))]
+    chosen = next((other for other in able if other["id"] == target), None)
+    if chosen is None and not text:
+        chosen = min((other for other in able if away(other) < 40), key=away, default=None)
+    return behaviour(name, obj["size"], text=text, target=chosen["id"] if chosen else target,
+                     shines=bool(chosen and not chosen["parts"].get("motion")))
+
+
 def _person_height(size: Any) -> float:
     if not 0.5 <= size[1] <= 3.0:
         raise SceneEditError("A person can be from 0.5 to 3 metres tall.")
@@ -715,6 +765,49 @@ def _apply_update(
         _set_object_color(obj, color)
 
 
+def _join_copies(copies: dict[str, str], objects: list[dict[str, Any]], replay: list[dict[str, Any]]) -> None:
+    """A button and a door that were copied together work together. What stayed in another world is let go."""
+    by_id = {obj.get("id"): obj for obj in objects}
+    made = {entry["object"]["id"]: entry for entry in replay if entry["type"] == "add_object"}
+    for object_id in copies.values():
+        obj = by_id.get(object_id)
+        parts = (obj or {}).get("parts")
+        if obj is None or not parts or not parts.get("rules"):
+            continue
+        rules = []
+        for rule in parts["rules"]:
+            acts = [action | ({"object": copies.get(action["object"], action["object"])} if "object" in action else {})
+                    for action in rule["do"]]
+            acts = [action for action in acts if "object" not in action or action["object"] in by_id]
+            if acts:
+                rules.append(rule | {"do": acts})
+        kept = {name: part for name, part in parts.items() if name != "rules"} | ({"rules": rules} if rules else {})
+        for item in (obj, made[object_id]["object"]):
+            _put_parts(item, kept)
+
+
+def _put_parts(obj: dict[str, Any], parts: dict[str, Any] | None) -> None:
+    if parts:
+        obj["parts"] = copy.deepcopy(parts)
+    else:
+        obj.pop("parts", None)
+
+
+def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Parts | None) -> dict[str, Any] | None:
+    """The parts as they are saved, once it's sure that this object can have them."""
+    if parts is None:
+        return None
+    label = obj.get("label") or "This"
+    if obj.get("kind") in ("tree", "person") and (parts.motion or parts.light or parts.item):
+        raise SceneEditError(f"{label} can speak and set other things off, but it can't move, shine or be picked up.")
+    present = {other.get("id") for other in objects}
+    for rule in parts.rules:
+        for action in rule.do:
+            if action.object is not None and action.object not in present:
+                raise SceneEditError(f"A rule of {label} asks for something that isn't in this world.")
+    return parts.saved()
+
+
 def apply_scene_edit_log(
     blueprint: EnvironmentBlueprint, preview: dict[str, Any], scene_edits: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -748,6 +841,9 @@ def apply_scene_edit_log(
             for object_id in edit["object_ids"]:
                 obj = objects[_object_index(objects, object_id)]
                 obj["group_id"], obj["group_name"] = edit.get("group_id"), edit.get("group_name")
+        elif edit_type == "set_parts":
+            for object_id in edit["object_ids"]:
+                _put_parts(objects[_object_index(objects, object_id)], edit.get("parts"))
         elif edit_type == "set_terrain_material":
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
         elif edit_type == "set_wind":
@@ -783,6 +879,8 @@ def apply_object_commands(
     objects = result.setdefault("objects", [])
     replay: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
+    # What was copied together, as old ID and new one.
+    copies: dict[str, str] = {}
 
     for command in commands:
         if isinstance(command, (SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting)):
@@ -893,6 +991,8 @@ def apply_object_commands(
                 if entry is None:
                     raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
                 obj = instance(entry, list(command.position), command.rotation_y, object_id)
+                if entry.get("prop_kind") == "button":
+                    _put_parts(obj, _fitting_parts(obj, objects, _behave("button", obj, objects)))
             else:
                 source = (others or {}).get(command.from_project, objects) if command.from_project else objects
                 obj = copy.deepcopy(source[_object_index(source, command.object_id)])
@@ -900,6 +1000,7 @@ def apply_object_commands(
                 obj.update(id=object_id, position=list(command.position), label=label[:80])
                 obj.pop("group_id", None)
                 obj.pop("group_name", None)
+                copies[command.object_id] = object_id
                 if obj["kind"] == "person":
                     taken = {str(other.get("label")) for other in objects}
                     rng = random.Random(object_id)
@@ -917,10 +1018,23 @@ def apply_object_commands(
                 obj["group_id"], obj["group_name"] = group_id, command.name
             replay.append({"type": "set_group", "object_ids": ids, "group_id": group_id, "group_name": command.name})
             changes.append({"type": command.type, "object_ids": ids, "label": command.name or "Ungrouped"})
+        elif isinstance(command, (SetParts, GiveBehaviour)):
+            ids = list(dict.fromkeys(command.object_ids))
+            for object_id in ids:
+                obj = objects[_object_index(objects, object_id)]
+                parts = command.parts if isinstance(command, SetParts) else _behave(
+                    command.behaviour, obj, objects, text=command.text, target=command.target)
+                saved = _fitting_parts(obj, objects, parts)
+                _put_parts(obj, saved)
+                replay.append({"type": "set_parts", "object_ids": [object_id], "parts": copy.deepcopy(saved)})
+            changes.append({"type": "set_parts", "object_ids": ids,
+                            "behaviour": command.behaviour if isinstance(command, GiveBehaviour) else None})
         elif isinstance(command, AddObject):
             if len(objects) >= MAX_SCENE_OBJECTS:
                 raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
             obj = _new_object(blueprint, command, objects)
+            if does := command.behaviour or USUAL.get(command.kind):
+                _put_parts(obj, _fitting_parts(obj, objects, _behave(does, obj, objects, text=command.text)))
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": obj["id"], "label": obj["label"]})
@@ -959,6 +1073,7 @@ def apply_object_commands(
             replay.append({"type": "delete_objects", "object_ids": sorted(str(value) for value in removed)})
             changes.append({"type": command.type, "object_ids": sorted(str(value) for value in removed)})
 
+    _join_copies(copies, objects, replay)
     _refresh_preview_stats(result)
     return result, replay, changes
 

@@ -4,6 +4,7 @@ import { orderOf } from "../viewport/people/crowd";
 import { download } from "../viewport/people/files";
 import { Library } from "../viewport/people/library";
 import { make } from "../viewport/people/make";
+import { rocksOf } from "../viewport/scenery/rockPlaces";
 
 /** The files that the player and the people of a world are made from, so that a game takes no others along. */
 export async function peopleFiles(preview: Preview, read: (file: string) => Promise<ArrayBuffer> = download): Promise<string[]> {
@@ -18,3 +19,6 @@ export async function peopleFiles(preview: Preview, read: (file: string) => Prom
   }
   return [...files].sort();
 }
+
+/** The sculpted models that stand in a world. */
+export const modelFiles = (preview: Preview): string[] => [...new Set(rocksOf(preview).map(({ model }) => `rocks/${model}.glb`))].sort();

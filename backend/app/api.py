@@ -22,6 +22,7 @@ from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj, thumbnail
 from app.services.foliage import Coordinate
+from app.services.pieces import PIECES
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
@@ -69,6 +70,10 @@ class GameRequest(BaseModel):
     author: str = Field(default="", max_length=60)
     about: str = Field(default="", max_length=240)
     goal: str | None = Field(default=None, min_length=1, max_length=80)
+    collect: bool = False
+    # The sculpted models that stand in it, such as rocks. The same goes for them.
+    models: list[Annotated[str, Field(pattern=r"^[a-z0-9_]{1,40}/[a-z0-9_]{1,60}\.glb$")]] | None = Field(
+        default=None, max_length=200)
     # The files its people are made from. The studio knows which; without them, all go along.
     people: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}\.(bin|webp)$")]] | None = Field(
         default=None, max_length=300)
@@ -378,7 +383,7 @@ async def list_assets(project_id: str, request: Request) -> dict[str, Any]:
     project = await asyncio.to_thread(request.app.state.store.get, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
-    return {"assets": [_asset_summary(entry) for entry in project["asset_library"].values()]}
+    return {"assets": [_asset_summary(entry) for entry in [*PIECES.values(), *project["asset_library"].values()]]}
 
 
 @router.post("/projects/{project_id}/assets/import")
@@ -398,7 +403,7 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
 @router.get("/projects/{project_id}/assets/{asset_id}/thumbnail")
 async def asset_thumbnail(project_id: str, asset_id: str, request: Request) -> Response:
     project = await asyncio.to_thread(request.app.state.store.get, project_id)
-    entry = (project or {}).get("asset_library", {}).get(asset_id)
+    entry = PIECES.get(asset_id) or (project or {}).get("asset_library", {}).get(asset_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
     svg = await asyncio.to_thread(thumbnail, entry)

@@ -32,6 +32,13 @@ export const Sparkles = (p: IconProps) => (
   </Svg>
 );
 
+export const Gem = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 4h10l4 5.5L12 21 3 9.5z" />
+    <path d="M3 9.5h18M9 9.5L12 21l3-11.5L12 4z" />
+  </Svg>
+);
+
 export const Move = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />

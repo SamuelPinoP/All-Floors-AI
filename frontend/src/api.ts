@@ -8,8 +8,12 @@ export interface GameOptions {
   about: string;
   /** The id of the thing a player has to find. */
   goal: string | null;
+  /** Won when everything is picked up. */
+  collect?: boolean;
   /** The files that its people are made from. */
   people: string[];
+  /** The sculpted models that stand in it, such as rocks. */
+  models: string[];
 }
 
 /** `fetch`, with words a person can use when the local server isn't there. */

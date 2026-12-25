@@ -23,7 +23,7 @@ def test_library_instances_group_and_restore_without_losing_source(client):
     project = client.get("/api/projects").json()["projects"][0]
     root = f"/api/projects/{project['id']}"
     assets = client.get(root + "/assets").json()["assets"]
-    assert assets and assets[0]["id"].startswith("gen_")
+    assert assets and assets[0]["id"] == "piece_door" and assets[-1]["id"].startswith("gen_")
     response = client.post(root + "/assets/import", json={"name": "Triangle", "license": "Owned", "text": TRIANGLE})
     assert response.status_code == 200
     asset = response.json()
