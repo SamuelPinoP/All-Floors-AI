@@ -1,0 +1,40 @@
+/** How the studio works on this PC. Not part of any world. */
+export interface Settings {
+  /** Degrees from the top to the bottom of the view in the editor. */
+  field: number;
+  /** How fast the mouse turns the view, next to 1. */
+  mouse: number;
+  /** Steps while snapping, in metres and degrees. */
+  moveStep: number;
+  turnStep: number;
+}
+
+export const MOVE_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10], TURN_STEPS = [1, 5, 10, 15, 30, 45, 90];
+export const LIMITS = { field: [30, 90], mouse: [0.2, 3] } as const;
+export const DEFAULTS: Settings = { field: 52, mouse: 1, moveStep: 1, turnStep: 15 };
+const KEY = "p2w-settings";
+
+export function readSettings(storage: Pick<Storage, "getItem">): Settings {
+  try {
+    const saved = JSON.parse(storage.getItem(KEY) ?? "null") as Partial<Settings> | null;
+    const within = (name: keyof typeof LIMITS) => {
+      const value = Number(saved?.[name] ?? DEFAULTS[name]);
+      return value >= LIMITS[name][0] && value <= LIMITS[name][1] ? value : DEFAULTS[name];
+    };
+    return {
+      field: within("field"), mouse: within("mouse"),
+      moveStep: MOVE_STEPS.find((step) => step === saved?.moveStep) ?? DEFAULTS.moveStep,
+      turnStep: TURN_STEPS.find((step) => step === saved?.turnStep) ?? DEFAULTS.turnStep,
+    };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+export function saveSettings(storage: Pick<Storage, "setItem">, settings: Settings): void {
+  try {
+    storage.setItem(KEY, JSON.stringify(settings));
+  } catch {
+    // A full or blocked storage only means the settings are gone next time.
+  }
+}

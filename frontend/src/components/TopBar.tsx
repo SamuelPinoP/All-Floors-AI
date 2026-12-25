@@ -3,7 +3,7 @@ import type { Project, SystemInfo } from "../types";
 import type { DetailsTab } from "../lib/panels";
 import { Button, IconButton } from "../ui/Button";
 import { EditHistoryControls } from "./EditHistory";
-import { Download, Play, Tower } from "./Icons";
+import { Download, Gear, Play, Tower } from "./Icons";
 import { UpdateButton } from "./UpdateButton";
 import { RenameDialog } from "./home/RenameDialog";
 import "./TopBar.css";
@@ -19,6 +19,7 @@ interface Props {
   onRestore: (cursor: number) => void;
   onDetails: (tab: DetailsTab) => void;
   onExport: () => void;
+  onSettings: () => void;
 }
 
 /** The local model, shown only when there is one. A world made without AI says so beside its name. */
@@ -31,7 +32,7 @@ function localAi(system: SystemInfo | null): { tone: string; label: string } | n
   return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport }: Props) {
+export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings }: Props) {
   const ai = localAi(system);
   const engine = project?.preview ? project.engine : null;
   const [renaming, setRenaming] = useState(false);
@@ -66,6 +67,7 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
         {project && <Button kind="quiet" disabled={!project.preview || busy} onClick={onExport}>
           <Download size={16} /> Export
         </Button>}
+        <IconButton label="Settings" keys="Ctrl ," large tip="left" onClick={onSettings}><Gear size={18} /></IconButton>
       </div>
       {renaming && project && <RenameDialog name={project.name} onClose={() => setRenaming(false)}
         onRename={(name) => onRename(project.id, name)} />}

@@ -41,6 +41,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
@@ -544,6 +545,17 @@ export class SceneView {
     this.selectionHelper.material = material;
     this.selectionHelper.renderOrder = 3;
     this.scene.add(this.selectionHelper);
+  }
+
+  /** How the editor works on this PC. */
+  setWays({ field, mouse, moveStep, turnStep }: Settings) {
+    this.steering.mouse = mouse;
+    this.setLook(mouse, false);
+    this.controls.rotateSpeed = mouse;
+    this.handles.setSteps(moveStep, THREE.MathUtils.degToRad(turnStep));
+    const camera = this.walker ? this.editorCamera : this.camera;
+    if (camera) camera.fov = field;
+    if (!this.walker) this.camera.updateProjectionMatrix();
   }
 
   setHandleMode(mode: HandleMode) {
@@ -1946,7 +1958,7 @@ export class SceneView {
     if (this.disposed) return;
     const delta = Math.min(0.05, this.clock.getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open]:not([data-live])")) return;
     const track = this.preview?.atmosphere;
     if (track?.playing) {
       this.atmosphereElapsed += delta;

@@ -128,6 +128,7 @@ async def system(request: Request) -> dict[str, Any]:
             "milestone": "Milestones 0-3",
             "license": "MIT",
             "local_only": True,
+            "data_folder": str(settings.data_dir.resolve()),
         },
         "hardware": hardware,
         "model": model.to_dict(),

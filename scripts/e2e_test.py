@@ -339,7 +339,17 @@ def home_screen(studio: Studio) -> str:
     studio.wait_until_drawn()
     page.go_back()
     page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=15_000)
-    return "a picture of the world, a copy, a new name, a delete undone, and Back"
+
+    page.keyboard.press("?")
+    page.get_by_role("dialog", name="Settings").get_by_text("Paste at the pointer").wait_for(timeout=10_000)
+    studio.shot("settings-shortcuts")
+    studio.tab("View").click()
+    page.get_by_label("Field of view value").fill("70")
+    studio.shot("settings")
+    page.reload()
+    studio.button("Settings").click()
+    expect(page.get_by_label("Field of view value")).to_have_value("70")
+    return "a picture of the world, a copy, a new name, a delete undone, Back, and settings that stay"
 
 
 def play_the_world(studio: Studio) -> str:
@@ -906,7 +916,7 @@ def accessibility(studio: Studio) -> str:
         expect(tab).to_have_attribute("aria-selected", "true")
         check(f"Details {tab.inner_text()}", ".dock")
     studio.button("Details").click()
-    for name in ("Export", world["name"]):
+    for name in ("Export", "Settings", world["name"]):
         studio.button(name).click()
         page.get_by_role("dialog").wait_for()
         check(f"Dialog {name}", "dialog[open]")
@@ -917,7 +927,7 @@ def accessibility(studio: Studio) -> str:
     page.get_by_role("menu").wait_for()
     check("World options", ".menu__list")
     assert not problems, f"{len(problems)} problems: " + "; ".join(problems[:20])
-    return f"home, the world, {len(tools)} tools, the details, a menu and two dialogs, by name and at twice the size"
+    return f"home, the world, {len(tools)} tools, the details, a menu and three dialogs, by name and at twice the size"
 
 
 def without_a_mouse(studio: Studio) -> str:

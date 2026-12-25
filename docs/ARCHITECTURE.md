@@ -178,7 +178,7 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 
 **Budget:** 60 frames per second on average at 1920 × 1080, on High, on the owner's RTX 4070 Laptop, in each of the six worlds of the quality audit (`portfolio/audit`). A change that breaks it is not done.
 
-- **Levels:** Low, Medium, High and Ultra in `viewport/quality.ts` say how much a frame may cost: pixels, shadow maps, grass, trees, reflections and detail. *Automatic* picks one from the graphics card's name. Someone can pick another in the studio under Details, Speed, and the PC remembers it.
+- **Levels:** Low, Medium, High and Ultra in `viewport/quality.ts` say how much a frame may cost: pixels, shadow maps, grass, trees, reflections and detail. *Automatic* picks one from the graphics card's name. Someone can pick another in Settings, and the PC remembers it.
 - **When it's too slow:** on Automatic, `Pace` watches the frame rate. Below 24 frames per second for about three seconds, the picture gets a little softer, twice at most. If that isn't enough, the world goes one level down. That redraws everything, so it waits until Play ends, and the studio says it did.
 - **Speed test:** *Test this world* under Details, Speed flies once around the world and looks around at eye height (`viewport/speedTest.ts`). It's the same flight every time. It tells the average, the slowest hundredth of the frames, and how long the graphics card worked on each, where the browser tells.
 - **Benchmark:** `scripts/benchmark_viewport.py` runs that test in the six worlds in a 1920 × 1080 window and writes `portfolio/benchmarks/viewport.md`. It needs a PC with a graphics card. CI draws on a processor, so its tests prove that the speed test runs and nothing about speed.
@@ -308,6 +308,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
 - `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
+- `components/SettingsDialog.tsx`: how the studio works on this PC (`lib/settings.ts`, kept in the browser's storage), every shortcut (`lib/shortcuts.ts`, which buttons and menus use too; a test keeps docs/HELP.md in step) and the version.
 - `components/panels/`: Objects, Add, Sky, Water, Plants and the selected object. The rows of Objects come from `lib/outline.ts`: kinds, named groups, stacks of the same thing and single objects. Hidden objects are the editor's own state: `Viewport.tsx` draws the world without them, and with them again for Play and exports. `MaterialEditor.tsx` is Ground and the object's surface.
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.

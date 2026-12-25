@@ -4,8 +4,10 @@ import { Button, IconButton } from "./Button";
 import "./Dialog.css";
 
 /** A modal window. The browser keeps the focus inside it and gives it back on close. */
-export function Dialog({ title, large, onClose, children, actions }: {
+export function Dialog({ title, large, live, onClose, children, actions }: {
   title: string; large?: boolean; onClose: () => void; children: ReactNode; actions?: ReactNode;
+  /** The world behind it keeps drawing, so a change shows. */
+  live?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -15,7 +17,7 @@ export function Dialog({ title, large, onClose, children, actions }: {
     return () => element?.close();
   }, []);
   return (
-    <dialog ref={dialog} className={`dialog ${large ? "dialog--large" : ""}`} aria-labelledby={heading}
+    <dialog ref={dialog} className={`dialog ${large ? "dialog--large" : ""}`} aria-labelledby={heading} data-live={live || undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => { if (event.target === dialog.current) onClose(); }}>
