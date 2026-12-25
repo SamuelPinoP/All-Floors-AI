@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
-import { strToU8, zip } from "three/examples/jsm/libs/fflate.module.js";
+import { strToU8, zipSync } from "three/examples/jsm/libs/fflate.module.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { SceneObject } from "../types";
 
@@ -120,12 +120,11 @@ ${lines.join("\n")}
 `;
 
 /** Everything in one ZIP file. */
-export async function packZip(world: string, files: PackFile[], lines: string[], placements: Placement[]): Promise<Blob> {
+export function packZip(world: string, files: PackFile[], lines: string[], placements: Placement[]): Blob {
   const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = { "README.txt": [strToU8(README(world, lines)), { level: 6 }], "placements.json": [strToU8(JSON.stringify({ units: "metres", up: "y", rotation: "quaternion x y z w", placements }, null, 1)), { level: 6 }] };
   // GLB files hold JPEGs already, so packing them again only takes time.
   for (const { name, bytes } of files) entries[`Models/${name}.glb`] = [bytes, { level: 0 }];
-  const data = await new Promise<Uint8Array>((resolve, reject) => zip(entries, (error, done) => (error ? reject(error) : resolve(done))));
-  return new Blob([data as BlobPart], { type: "application/zip" });
+  return new Blob([zipSync(entries) as BlobPart], { type: "application/zip" });
 }
 
 /** The parts of an object's pose that a placement needs. */
