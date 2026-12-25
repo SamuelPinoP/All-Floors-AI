@@ -318,7 +318,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/assets.ts`: builders for the props, on screen and in exports.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
-- `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.
+- `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/worlds.ts` searches and sorts them once there are more than eight. `lib/route.ts` keeps the open world in the address, so Back and reload work.
 - `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
 - `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.

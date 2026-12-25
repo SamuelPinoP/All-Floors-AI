@@ -356,6 +356,21 @@ def home_screen(studio: Studio) -> str:
     studio.button("Undo").click()
     expect(cards).to_have_count(before + 1, timeout=15_000)
     studio.shot("home-worlds")
+
+    # With many worlds, a box finds one by its name.
+    options.click()
+    for _ in range(max(0, 9 - cards.count())):
+        with page.expect_response(lambda response: response.url.endswith("/duplicate")):
+            page.get_by_role("menuitem", name="Duplicate").click()
+        options.click()
+    page.keyboard.press("Escape")
+    find = page.get_by_role("searchbox", name="Search your worlds")
+    find.fill("second MEADOW")
+    expect(cards).to_have_count(1)
+    find.fill("")
+    page.get_by_label("Sort by").select_option("Name")
+    studio.shot("home-many-worlds")
+    page.get_by_label("Sort by").select_option("Last change")
     first.get_by_role("button").first.click()
     studio.wait_until_drawn()
     page.go_back()
