@@ -1,4 +1,5 @@
 import type { Preview } from "../../types";
+import type { Lane } from "../streets/roads";
 import { waterLevelAt } from "../water";
 
 type Grid = Pick<Preview["terrain"], "resolution" | "size_m" | "heights">;
@@ -14,6 +15,9 @@ export interface GroundShape {
   natural?: Float32Array;
   levelled?: number[];
   laid?: string;
+  /** The land before roads were laid into it (roadbeds.ts), and the way each of them runs. */
+  bare?: Float32Array;
+  roads?: { of: string; lanes: Lane[] };
   /** Points that moved since whoever draws this ground last looked. */
   moved: number[];
 }

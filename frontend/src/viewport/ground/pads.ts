@@ -2,6 +2,7 @@ import type { Preview, SceneObject } from "../../types";
 import { planOf } from "../buildings/plan";
 import { KERB, lanesOf, WALK } from "../streets/roads";
 import { waterLevelAt } from "../water";
+import { layRoads } from "./roadbeds";
 import { gridHeight, seated, shapeGround, type GroundShape } from "./shape";
 
 /** The level ground that one building stands on. */
@@ -174,7 +175,9 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
  * stands around them moved along with the land. A world that already stands comes back as it is.
  */
 export function onSolidGround(preview: Preview): Preview {
-  const shape = shapeGround(preview), pads = padsOf(preview, shape);
+  const shape = shapeGround(preview);
+  layRoads(shape, preview);
+  const pads = padsOf(preview, shape);
   layPads(shape, preview, pads);
   const objects = seats(preview, pads);
   return objects.every((object, i) => object === preview.objects[i]) ? preview : { ...preview, objects };
