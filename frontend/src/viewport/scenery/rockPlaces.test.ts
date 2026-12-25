@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../../types";
 import { canWalk, groundHeight } from "../playWorld";
+import { Ground } from "../people/ground";
 import { hitsRock, rocksOf } from "./rockPlaces";
 
 const N = 65, SIZE = 400;
@@ -31,6 +32,11 @@ describe("where rocks lie", () => {
   it("uses layered desert rock in a canyon and leaves cities clear", () => {
     expect(rocksOf(world({}, "canyon")).every(({ model }) => model.startsWith("sandstone"))).toBe(true);
     expect(rocksOf(world({ theme: "cyberpunk" }))).toEqual([]);
+  });
+  it("keeps people who walk about out of every rock", () => {
+    const place = world(), ground = new Ground(place), blocked = rocksOf(place).filter((rock) => hitsRock(rock, place));
+    expect(blocked.length).toBeGreaterThan(10);
+    for (const { x, z } of blocked) expect(ground.open(x, z)).toBe(false);
   });
   it("sets every rock into the ground", () => {
     for (const rock of rocksOf(world())) expect(rock.y).toBeLessThan(groundHeight(world().terrain, rock.x, rock.z));
