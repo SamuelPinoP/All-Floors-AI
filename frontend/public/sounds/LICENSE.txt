@@ -1,0 +1,16 @@
+The sounds in this folder are free for any use: they are in the public domain
+under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Nobody has
+to be named when a game or a film uses them.
+
+Steps, landings, knocks, splashes, the creek, waves, leaves, thunder, coins and
+latches are built from recordings that their authors gave away under CC0:
+
+- Kenney (https://kenney.nl): "Impact Sounds" and "RPG Audio".
+- Ryding, worthahep88, lolamadeus and Yuval (https://freesound.org, sounds
+  94337, 319224, 179341 and 197023), as cut for Minetest Game.
+- Ali_6868 (https://freesound.org, pack 21608), as cut for C-Dogs SDL.
+- Wyzowl: "SFX Kit".
+- rubberduck (https://opengameart.org): "100 CC0 SFX".
+
+Wind, rain, crickets, birds and the notes of chimes were made for All Floors AI.
+docs/MODELS.md in the project says more, and art/sounds.py makes the files again.
