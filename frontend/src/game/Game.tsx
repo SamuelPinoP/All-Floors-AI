@@ -197,8 +197,10 @@ export function Game({ game }: { game: GameFile }) {
 
   useEffect(() => {
     if (!caption) return;
-    const timer = window.setTimeout(() => setCaption(""), 4000 + caption.length * 55);
-    return () => window.clearTimeout(timer);
+    // Counted in short steps, so a moment when the PC stands still doesn't use up the time to read.
+    let left = 4000 + caption.length * 55;
+    const timer = window.setInterval(() => { if ((left -= 250) <= 0) setCaption(""); }, 250);
+    return () => window.clearInterval(timer);
   }, [caption]);
 
   const turnView = useCallback(() => {
