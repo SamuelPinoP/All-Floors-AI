@@ -1,5 +1,6 @@
 import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
 import type { LocalAi } from "./lib/localAi";
+import type { Maker, MakerJob } from "./lib/maker";
 import type { PlayQuest } from "./viewport/playSession";
 
 export interface GameOptions {
@@ -125,6 +126,15 @@ export const api = {
   localAi: () => request<LocalAi>("/api/local-ai"),
   startLocalAi: () => request<LocalAi>("/api/local-ai/start", { method: "POST" }),
   pauseLocalAi: () => request<LocalAi>("/api/local-ai/pause", { method: "POST" }),
+  /** What makes objects from pictures and words on this PC. */
+  maker: () => request<Maker>("/api/maker"),
+  startMaker: (part: "objects" | "words") => request<Maker>(`/api/maker/${part}/start`, { method: "POST" }),
+  pauseMaker: (part: "objects" | "words") => request<Maker>(`/api/maker/${part}/pause`, { method: "POST" }),
+  stopMaking: () => request<Maker>("/api/maker/stop", { method: "POST" }),
+  make: (id: string, asked: { name: string; height_m: number; words: string }, picture: Blob | null) =>
+    request<MakerJob>(`/api/projects/${id}/make?${new URLSearchParams({ ...asked, height_m: String(asked.height_m) })}`, {
+      method: "POST", body: picture, headers: { "Content-Type": picture?.type || "application/octet-stream" },
+    }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };
 

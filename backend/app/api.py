@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import suppress
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -19,6 +20,7 @@ from app.engines.play_export import export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
+from app.maker.jobs import MAX_PICTURE, Job, ObjectMaker, kind_of
 from app.sample import SAMPLE_PROMPT
 from app.services import own_models
 from app.services.asset_library import import_obj
@@ -245,6 +247,80 @@ def start_local_ai(request: Request) -> dict[str, Any]:
 @router.post("/local-ai/pause")
 def pause_local_ai(request: Request) -> dict[str, Any]:
     return request.app.state.local_ai.pause()
+
+
+MakerPart = Literal["objects", "words"]
+
+
+def _maker_status(request: Request) -> dict[str, Any]:
+    maker: ObjectMaker = request.app.state.maker
+    return {"problem": maker.problem(snapshot(), os.name == "nt"),
+            "parts": {name: setup.status() for name, setup in maker.setups.items()},
+            "job": maker.job.said() if maker.job else None}
+
+
+@router.get("/maker")
+def object_maker(request: Request) -> dict[str, Any]:
+    """Whether this PC can make objects from pictures and words, its downloads, and the object being made."""
+    return _maker_status(request)
+
+
+@router.post("/maker/{part}/start")
+def start_maker_setup(part: MakerPart, request: Request) -> dict[str, Any]:
+    status = _maker_status(request)
+    if status["problem"]:
+        raise HTTPException(status_code=409, detail=status["problem"])
+    request.app.state.maker.setups[part].start()
+    return _maker_status(request)
+
+
+@router.post("/maker/{part}/pause")
+def pause_maker_setup(part: MakerPart, request: Request) -> dict[str, Any]:
+    request.app.state.maker.setups[part].pause()
+    return _maker_status(request)
+
+
+@router.post("/projects/{project_id}/make", status_code=202)
+async def make_object(
+    project_id: str,
+    request: Request,
+    name: Annotated[str, Query(min_length=1, max_length=80)],
+    height_m: Annotated[float, Query(gt=0.01, le=own_models.MAX_SIZE_M, allow_inf_nan=False)] = 1.0,
+    words: Annotated[str, Query(max_length=400)] = "",
+) -> dict[str, Any]:
+    """Starts an object: from the picture that is sent, or from words when none is."""
+    picture = bytearray()
+    async for chunk in request.stream():
+        picture += chunk
+        if len(picture) > MAX_PICTURE:
+            raise HTTPException(status_code=413, detail="Choose a picture up to 20 MB.")
+    if picture and kind_of(bytes(picture)) is None:
+        raise HTTPException(status_code=415, detail="Choose a PNG, JPEG or WebP picture.")
+    if not picture and not words.strip():
+        raise HTTPException(status_code=422, detail="Choose a picture, or say what to make.")
+    if await asyncio.to_thread(request.app.state.store.get, project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    job = Job(project_id, name.strip() or "Object", height_m, "" if picture else words.strip(), bytes(picture) or None)
+    try:
+        return request.app.state.maker.start(job).said()
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/maker/stop")
+async def stop_making(request: Request) -> dict[str, Any]:
+    await request.app.state.maker.stop()
+    return await asyncio.to_thread(_maker_status, request)
+
+
+@router.get("/maker/picture")
+async def maker_picture(request: Request) -> Response:
+    """The picture that the object is made from."""
+    job = request.app.state.maker.job
+    if job is None or job.picture is None:
+        raise HTTPException(status_code=404, detail="There is no picture yet.")
+    return Response(content=job.picture, media_type=f"image/{(kind_of(job.picture) or 'png').replace('jpg', 'jpeg')}",
+                    headers={"Cache-Control": "no-store"})
 
 
 @router.get("/projects")

@@ -18,6 +18,7 @@
 }
 
 .library__card {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid transparent;
@@ -30,6 +31,18 @@
 .library__card:hover:not([aria-disabled="true"]) {
   border-color: var(--line-strong);
   background: var(--surface-2);
+}
+
+.library__ai {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-s);
+  background: var(--accent);
+  color: var(--surface-1);
+  font-size: var(--type-xs);
+  font-weight: var(--weight-strong);
 }
 
 .library__picture {

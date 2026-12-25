@@ -8,6 +8,8 @@ export interface Addable {
   group: string;
   /** What its picture is drawn from. People have none: each one is somebody new. */
   thing: SceneObject | null;
+  /** Which model made it, when AI did. */
+  ai?: string;
 }
 
 export const PERSON = "person";
@@ -23,7 +25,9 @@ const thingOf = (entry: LibraryAsset): SceneObject => ({
   color: entry.recipe.materials.body, accent: entry.recipe.materials.trim, emissive: 0.1, asset: entry.recipe,
 }) as SceneObject;
 
-const addable = (entry: LibraryAsset, group: string): Addable => ({ id: entry.id, label: entry.label, group, thing: thingOf(entry) });
+const addable = (entry: LibraryAsset, group: string): Addable => ({
+  id: entry.id, label: entry.label, group, thing: thingOf(entry), ...(entry.source?.startsWith("Made by AI") ? { ai: entry.source } : {}),
+});
 
 /**
  * What the Add panel shows, in order: models someone brought, things for any world, and what this world

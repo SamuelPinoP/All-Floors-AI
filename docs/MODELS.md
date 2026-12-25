@@ -37,6 +37,24 @@ The owner approved the [CPython 3.14.11 Windows x64 embeddable package](https://
 | llama.cpp runtime | `b13171`, Windows CUDA 12.4 x64 | **MIT** | [Repository](https://github.com/ggml-org/llama.cpp) · [LICENSE](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE) | Permitted; keep copyright notice |
 | CUDA runtime DLLs | bundled `cudart` release asset | NVIDIA CUDA Toolkit license | [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) | Downloaded, not redistributed by this repository; review NVIDIA terms for redistribution |
 
+### Objects from pictures and words (optional)
+
+Nothing here comes with the app. Someone who wants it presses **Download** in the Add panel, and the studio fetches each file from its makers' own page, checks its checksum and keeps it in `.runtime/object-maker`. `backend/app/maker/setup.py` names every version and checksum. The owner's rule for the choice (#195): it must run on a PC with an 8 GB graphics card and Windows, and its license must allow games that are sold.
+
+| Component | Version / file | License | Download | Commercial use |
+|---|---|---|---|---|
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI), the program that runs the models | `v0.49.0`, Windows portable for NVIDIA | **GPL-3.0** | 2 GB | It runs as a program of its own and is not part of the app. What it makes is not covered by its license |
+| [Pixal3D](https://github.com/TencentARC/Pixal3D), which makes the object | [`pixal3d_int8_convrot`](https://huggingface.co/Comfy-Org/Pixal3D) | **MIT** | 5.6 GB | Permitted |
+| [TRELLIS.2](https://huggingface.co/microsoft/TRELLIS.2-4B)'s two decoders, which it uses | `trellis_2_shape_vae_bf16`, `trellis_2_texture_vae_bf16` | **MIT** | 2.1 GB | Permitted |
+| DINOv3 ViT-L/16, how it sees the picture, with the NAF upsampler | `dino_v3_L_naf_fp32` | [**DINOv3 License**](https://ai.meta.com/resources/models-and-libraries/dinov3-license/); NAF **Apache-2.0** | 1.2 GB | Permitted, but not for military purposes. Whoever passes the file on must pass on the license and say "Built with DINOv3" |
+| [MoGe-2](https://huggingface.co/Comfy-Org/MoGe), how the camera stood | `moge_2_vitl_normal_fp16` | **MIT** | 0.7 GB | Permitted |
+| [BiRefNet](https://huggingface.co/Comfy-Org/BiRefNet), what is thing and what is background | `birefnet` | **MIT** | 0.4 GB | Permitted |
+| [Z-Image-Turbo](https://huggingface.co/Comfy-Org/z_image_turbo), which draws the picture when someone starts from words | `z_image_turbo_int8_convrot`, `qwen_3_4b_fp8_mixed`, `ae` | **Apache-2.0** | 12.2 GB more | Permitted |
+
+ComfyUI makes the mesh, its UVs and its pictures with its own code, so NVIDIA's nvdiffrast and nvdiffrec, which are only free for research, are not needed.
+
+**What is not proven:** nobody has made an object with this on the owner's PC yet. CI starts ComfyUI on Windows and checks that it accepts every step, without a graphics card and without the models. Others report 8 GB cards working with [these](https://github.com/aigengame/BYORig/issues/48) or [closely related](https://acuanticopower.com/en/trellis-2-8gb-3d-models-locally-rtx-2080-super/) models at the detail the studio asks for, in a few minutes for each object.
+
 ### Development and test tools
 
 These never run inside the app and aren't needed to use it. They test it and capture its screenshots.
@@ -129,7 +147,6 @@ These are candidates for later milestones. They are **not** dependencies today, 
 |---|---|---|
 | SAM 2 (segmentation) | M9 | Candidate; verify code and weight licenses |
 | Depth Anything V2 Small | M9 | Candidate; verify code and weight licenses |
-| TripoSR or another image-to-3D model | M9 | Candidate; verify code and weight licenses, VRAM fit and output quality |
 | A smaller Qwen3-VL variant | Fallback | Candidate; the current manager supports one model at a time |
 
 No candidate is presented as integrated or verified.

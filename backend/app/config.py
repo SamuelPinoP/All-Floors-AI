@@ -48,6 +48,11 @@ class Settings:
         return self.data_dir / "models"
 
     @property
+    def maker_dir(self) -> Path:
+        """Where the optional program that makes objects is."""
+        return self.log_path.parent.parent / "object-maker"
+
+    @property
     def llama_url(self) -> str:
         return f"http://127.0.0.1:{self.llama_port}"
 

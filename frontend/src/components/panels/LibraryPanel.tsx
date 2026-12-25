@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import type { LibraryAsset, Project, SceneObject } from "../../types";
 import { ASSET_DRAG } from "../../lib/edits";
@@ -8,6 +8,7 @@ import { Button, pressable, Spinner } from "../../ui/Button";
 import { FieldGroup, FileField, TextField } from "../../ui/Field";
 import { Empty, Notice } from "../../ui/Panel";
 import { Person } from "../Icons";
+import { MakeObject } from "../MakeObject";
 import "./LibraryPanel.css";
 
 /** Cards in one group before the rest waits for a press. */
@@ -52,6 +53,8 @@ export function LibraryPanel({ project, busy, onAdd, draw }: {
   const visible = useMemo(() => groups.flatMap(({ shown }) => shown), [groups]);
   const picture = usePortraits(visible, draw);
 
+  const refresh = useCallback(() => void api.assets(project.id).then(({ assets }) => setLibrary(assets)).catch(() => undefined), [project.id]);
+
   async function importModel() {
     if (!file) return;
     const textured = file.name.toLowerCase().endsWith(".glb");
@@ -77,6 +80,7 @@ export function LibraryPanel({ project, busy, onAdd, draw }: {
     <div className="library">
       <input className="field__input" type="search" aria-label="Search things to add" placeholder="Search" value={query}
         onChange={(event) => setQuery(event.target.value)} />
+      <MakeObject project={project.id} onMade={refresh} onAdd={onAdd} />
       {error && <Notice tone="bad" role="alert">{error}</Notice>}
       {!starters && <Spinner />}
       {groups.length > 0 && <p className="library__hint">Drag one into the world, or click and it finds a place near the view.</p>}
@@ -94,6 +98,7 @@ export function LibraryPanel({ project, busy, onAdd, draw }: {
                   {picture(item.id) ? <img className="library__image" draggable={false} alt="" src={picture(item.id)} /> : !item.thing && <Person size={40} />}
                 </span>
                 <span className="library__name">{item.label}</span>
+                {item.ai && <span className="library__ai" title={item.ai}>AI</span>}
               </button>
             ))}
           </div>

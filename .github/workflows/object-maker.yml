@@ -1,0 +1,36 @@
+name: Object maker
+
+# Runs only when the object maker changes. It fetches the free program that runs
+# its models (2 GB, no model), starts it on Windows and asks whether it knows
+# every step the studio sends. GitHub's runners are free for a public repository.
+on:
+  pull_request:
+    paths:
+      - "backend/app/maker/**"
+      - "scripts/check_object_maker.py"
+      - ".github/workflows/object-maker.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: object-maker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the object maker against the real program
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install the backend
+        run: python -m pip install -r backend/requirements.txt
+      - name: Fetch the program, start it and ask about every step
+        run: python scripts/check_object_maker.py

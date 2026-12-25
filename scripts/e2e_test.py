@@ -30,7 +30,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import base64
 import io
 import json
 import math
@@ -77,6 +76,8 @@ PROMPT = (
     "magenta and cyan neon signs, 8 vehicles, 24 streetlights, vending machines and trees."
 )
 # A light world for the tests that aren't about generation: 11 objects, no roads.
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 SMALL_WORLD = "A 200 m meadow at noon with 3 cottages, 2 benches and 6 trees."
 GENERATION_TIMEOUT_MS = 120_000
 
@@ -988,6 +989,68 @@ def local_ai(studio: Studio) -> str:
     return "the offer came after a world, showed progress, paused, and stayed away after Not now"
 
 
+def own_models(studio: Studio) -> str:
+    """Bring in a GLB file, put it in the world, and make an object from a picture. The test plays the AI model."""
+    page = studio.page
+    download = {"state": "idle", "message": "", "done": 0, "total": None, "step": 0, "steps": 7, "space_gb": 20}
+    maker = {"problem": None, "parts": {"objects": dict(download), "words": download}, "job": None}
+    objects = maker["parts"]["objects"]
+
+    def answer(route) -> None:
+        if route.request.url.endswith("/objects/start"):
+            objects.update(state="downloading", message="Downloading the object maker", step=2, done=2**30, total=2**32)
+        route.fulfill(json=maker)
+
+    def begin(route) -> None:
+        assert route.request.post_data_buffer.startswith(b"\x89PNG"), "the picture was not sent"
+        maker["job"] = {"id": "made_1", "project": page.url.rsplit("/", 1)[-1], "label": "Old stone", "words": "",
+                        "state": "working", "message": "Adding detail", "stage": 3, "stages": 6, "seconds": 75,
+                        "picture": False, "asset": None}
+        route.fulfill(json=maker["job"], status=202)
+
+    page.route("**/api/maker**", answer)
+    page.route("**/api/maker/**", answer)
+    page.route("**/api/projects/*/make?**", begin)
+    world = studio.open_world()
+    studio.button("Add").click()
+
+    page.get_by_text("Bring in your own model", exact=True).click()
+    page.get_by_label("GLB file with its pictures, or an OBJ shape").set_input_files(
+        ROOT / "frontend" / "public" / "models" / "rocks" / "granite_boulder_a.glb")
+    expect(page.get_by_label("Name", exact=True)).to_have_value("granite boulder a")
+    page.get_by_label("License or usage rights").fill("CC0")
+    with page.expect_response(lambda response: "/assets/model?" in response.url) as kept:
+        studio.button("Add model").click()
+    assert kept.value.ok, f"the model was refused: {kept.value.text()}"
+    card = studio.button("Add granite boulder a")
+    expect(card.locator("img")).to_have_js_property("complete", True, timeout=60_000)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as added:
+        card.click()
+    objects_now = added.value.json()["project"]["preview"]["objects"]
+    boulder = next(item for item in objects_now if item["label"] == "granite boulder a")
+    assert boulder["asset"]["archetype"] == "own_model" and len(objects_now) == len(world["preview"]["objects"]) + 1
+    studio.shot("own-model")
+
+    page.get_by_text("Make something new with AI", exact=True).click()
+    studio.button("Download").click()
+    expect(page.get_by_role("progressbar", name="Download")).to_have_attribute("aria-valuenow", "25")
+    objects["state"] = "installed"
+    studio.shot("maker-download")
+    make = studio.button("Make it")
+    expect(make).to_be_disabled(timeout=10_000)
+    page.get_by_label("Picture of one thing").set_input_files(
+        {"name": "old_stone.png", "mimeType": "image/png", "buffer": TINY_PNG})
+    make.click()
+    expect(page.get_by_role("progressbar", name="Making Old stone")).to_have_attribute("aria-valuenow", "50")
+    expect(page.get_by_text("Adding detail · 1 min 15 s")).to_be_visible()
+    studio.shot("maker-working")
+    maker["job"].update(state="done", message="Old stone is ready.", asset=boulder["library_asset_id"])
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as placed:
+        studio.button("Put it in the world").click(timeout=10_000)
+    assert placed.value.request.post_data_json["commands"][0]["asset_id"] == boulder["library_asset_id"]
+    return "a GLB file stood in the world with its pictures, and an object from a picture went the same way"
+
+
 # Lets a test hold the 3D view still: it draws a new frame whenever it can, each
 # takes a processor up to seconds, and every key press and picture waits for one.
 HOLD_FRAMES = """
@@ -1266,6 +1329,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "game": ("A game without the studio", a_game),
     "falling": ("Things that fall", things_that_fall),
     "local-ai": ("Local AI offer", local_ai),
+    "own-models": ("Your own models", own_models),
 }
 
 
@@ -1298,7 +1362,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
            "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
-           "game": 90, "local-ai": 110}
+           "game": 90, "local-ai": 110, "own-models": 110}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:
