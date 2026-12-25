@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import type { Preview, SceneObject } from "../types";
+import { openingView } from "./playStart";
+import { canWalk, groundHeight } from "./playWorld";
+
+const SIDE = 41, SIZE = 400;
+function world(height: (x: number, z: number) => number, objects: SceneObject[] = [], sea: number | null = null): Preview {
+  const heights = Array.from({ length: SIDE * SIDE }, (_, i) => height((i % SIDE / (SIDE - 1) - 0.5) * SIZE, (Math.floor(i / SIDE) / (SIDE - 1) - 0.5) * SIZE));
+  return {
+    terrain: { size_m: SIZE, resolution: SIDE, heights, water_level_m: sea ?? -50, relief_m: 60, preset: "flat", seed: 1 },
+    water: { visible: sea !== null, kind: "sea", level_m: sea ?? -50 }, objects, roads: [], rivers: [],
+  } as unknown as Preview;
+}
+const thing = (id: string, kind: SceneObject["kind"], x: number, z: number, size: [number, number, number]): SceneObject => ({
+  id, label: id, kind, category: "", position: [x, 0, z], size, rotation_y: 0, color: "#ffffff", accent: "#ffffff", emissive: 0,
+});
+const ahead = (view: { yaw: number }) => ({ x: -Math.sin(view.yaw), z: -Math.cos(view.yaw) });
+
+describe("the first view of Play", () => {
+  it("starts on dry, level, open ground", () => {
+    const trees = Array.from({ length: 60 }, (_, i) => thing(`tree${i}`, "tree", Math.sin(i * 7.3) * 180, Math.cos(i * 3.1) * 180, [6, 12, 6]));
+    const preview = world((x, z) => 30 * Math.sin(x / 60) * Math.cos(z / 50), trees, -4);
+    const view = openingView(preview)!;
+    expect(canWalk(view, preview)).toBe(true);
+    const here = groundHeight(preview.terrain, view.x, view.z);
+    expect(here).toBeGreaterThan(-4);
+    for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) {
+      expect(Math.abs(groundHeight(preview.terrain, view.x + dx, view.z + dz) - here)).toBeLessThan(0.9);
+    }
+    for (const tree of trees) expect(Math.hypot(tree.position[0] - view.x, tree.position[2] - view.z)).toBeGreaterThan(3);
+  });
+
+  it("looks toward the mountain, not away from it", () => {
+    const view = openingView(world((x) => Math.max(0, x - 60) * 0.5))!;
+    expect(ahead(view).x).toBeGreaterThan(0.3);
+  });
+
+  it("looks at the town when there is one", () => {
+    const town = Array.from({ length: 12 }, (_, i) => thing(`house${i}`, "building", -60 + (i % 4) * 40, -40 + Math.floor(i / 4) * 40, [14, 12, 14]));
+    const view = openingView(world(() => 0, town))!, way = ahead(view);
+    const inView = town.filter(({ position: [x, , z] }) => ((x - view.x) * way.x + (z - view.z) * way.z) / Math.hypot(x - view.x, z - view.z) > 0.75);
+    expect(inView.length).toBeGreaterThan(2);
+  });
+
+  it("keeps the camera behind the player out of walls", () => {
+    const wall = Array.from({ length: 30 }, (_, i) => thing(`wall${i}`, "building", (i % 6) * 60 - 150, Math.floor(i / 6) * 60 - 120, [40, 9, 40]));
+    const view = openingView(world(() => 0, wall))!, way = ahead(view);
+    expect(canWalk({ x: view.x - way.x * 4.6, z: view.z - way.z * 4.6 }, world(() => 0, wall))).toBe(true);
+  });
+
+  it("has nowhere to start under water", () => {
+    expect(openingView(world(() => -10, [], 0))).toBeNull();
+  });
+});

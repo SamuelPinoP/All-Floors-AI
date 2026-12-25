@@ -41,13 +41,6 @@ export function canWalk(point: Point, preview: Preview): boolean {
   return !preview.objects.some((object) => hitsObject(point, object));
 }
 
-export function moveWalker(point: Point, dx: number, dz: number, preview: Preview): Point {
-  // Separate axes allow sliding along walls.
-  const x = canWalk({ x: point.x + dx, z: point.z }, preview) ? point.x + dx : point.x;
-  const z = canWalk({ x, z: point.z + dz }, preview) ? point.z + dz : point.z;
-  return { x, z };
-}
-
 export function findSpawn(preview: Preview): Point | null {
   const canStart = (point: Point) => canWalk(point, preview) && !inRiver(preview, point.x, point.z);
   const size = preview.terrain.size_m;

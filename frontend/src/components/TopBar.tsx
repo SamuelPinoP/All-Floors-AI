@@ -4,7 +4,7 @@ import type { DetailsTab } from "../lib/panels";
 import { Button, IconButton } from "../ui/Button";
 import { Menu } from "../ui/Menu";
 import { EditHistoryControls } from "./EditHistory";
-import { ChevronDown, Download, Play, Tower, X } from "./Icons";
+import { ChevronDown, Download, Play, Tower } from "./Icons";
 import { UpdateButton } from "./UpdateButton";
 import { RenameDialog } from "./home/RenameDialog";
 import "./TopBar.css";
@@ -13,7 +13,6 @@ interface Props {
   system: SystemInfo | null;
   project: Project | null;
   newRelease: string | null;
-  playing: boolean;
   busy: boolean;
   onPlay: () => void;
   onHome: () => void;
@@ -32,7 +31,7 @@ function localAi(system: SystemInfo | null): { tone: string; label: string } | n
   return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, playing, busy, onPlay, onHome, onRename, onRestore, onDetails }: Props) {
+export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails }: Props) {
   const ai = localAi(system);
   const engine = project?.preview ? project.engine : null;
   const files = `/api/projects/${project?.id}`;
@@ -41,32 +40,29 @@ export function TopBar({ system, project, newRelease, playing, busy, onPlay, onH
     <header className="topbar">
       <div className="topbar__side">
         {project ? <>
-          <IconButton label="Home" large disabled={busy || playing} className="topbar__home" onClick={onHome}><Tower /></IconButton>
-          <Button kind="quiet" className="topbar__name" title="Rename" disabled={busy || playing} onClick={() => setRenaming(true)}>
+          <IconButton label="Home" large disabled={busy} className="topbar__home" onClick={onHome}><Tower /></IconButton>
+          <Button kind="quiet" className="topbar__name" title="Rename" disabled={busy} onClick={() => setRenaming(true)}>
             {project.name}
           </Button>
         </> : <span className="topbar__brand"><Tower />All Floors AI</span>}
-        {project?.preview && <EditHistoryControls history={project.edit_history} busy={busy || playing} onRestore={onRestore} />}
+        {project?.preview && <EditHistoryControls history={project.edit_history} busy={busy} onRestore={onRestore} />}
         {engine && (
-          <Button kind="quiet" className="topbar__maker" disabled={playing} onClick={() => onDetails("checks")}>
+          <Button kind="quiet" className="topbar__maker" onClick={() => onDetails("checks")}>
             {engine.ai ? "Built with local AI" : engine.provider === "bundled" ? "Sample, not AI" : "Built without AI"}
           </Button>
         )}
       </div>
       {project ? (
-        <Button kind={playing ? "plain" : "main"} large onClick={onPlay} disabled={!playing && (!project.preview || busy)}>
-          {playing ? <X size={16} /> : <Play size={16} />}
-          {playing ? "Exit play" : "Play world"}
-        </Button>
+        <Button kind="main" large onClick={onPlay} disabled={!project.preview || busy}><Play size={16} /> Play world</Button>
       ) : <span />}
       <div className="topbar__side topbar__side--end">
         {newRelease && <UpdateButton release={newRelease} />}
         {ai && project && (
-          <Button kind="quiet" className="topbar__ai" disabled={playing} onClick={() => onDetails("ai")}>
+          <Button kind="quiet" className="topbar__ai" onClick={() => onDetails("ai")}>
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
           </Button>
         )}
-        {project && <Menu label="Export" disabled={!project.preview || playing} items={[
+        {project && <Menu label="Export" disabled={!project.preview} items={[
           { label: "3D model", note: "GLB, for Blender, Unreal and others", href: `${files}/play/export/glb` },
           { label: "Godot project", note: "Ready to open and play in Godot 4", href: `${files}/play/export/godot` },
           { label: "Terrain", note: "Heightmap, masks and mesh", href: `${files}/terrain/export` },

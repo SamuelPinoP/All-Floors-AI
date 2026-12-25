@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Preview, SceneObject } from "../types";
+import { api } from "../api";
+import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
+import type { SceneView } from "../viewport/SceneView";
+import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import "./PlayScreen.css";
+
+const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["Esc", "Menu"]];
+
+/** What lies over the world in Play: hints that fade, what's close enough to use, and a menu on Esc. */
+export function PlayScreen({ view, preview, projectId, onLeave }: {
+  view: () => SceneView | null; preview: Preview; projectId: string; onLeave: () => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const [holding, setHolding] = useState(() => view()?.holdsPointer() ?? false);
+  const [nearby, setNearby] = useState<string | null>(null);
+  const [firstPerson, setFirstPerson] = useState(false);
+  const [cycle, setCycle] = useState(true);
+  const [quest, setQuest] = useState<PlayQuest | null>(null);
+  const [questBusy, setQuestBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const greeted = useRef(false);
+  const slot = `p2w-play-${projectId}`;
+
+  const options = useCallback((first: boolean, runs: boolean) => {
+    setFirstPerson(first);
+    setCycle(runs);
+    view()?.setPlayOptions(first, runs);
+  }, [view]);
+
+  const makeQuest = useCallback(async () => {
+    const target = view()?.getPlayTarget() ?? preview.objects.find((item) => item.kind === "building");
+    if (!target) { setNotice("This world has nothing to look for yet."); return; }
+    setQuestBusy(true);
+    setNotice("Thinking of a quest…");
+    try {
+      setQuest(await api.playQuest(projectId, target.id));
+      setNotice("Quest added.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not create a quest.");
+    } finally {
+      setQuestBusy(false);
+    }
+  }, [view, preview, projectId]);
+
+  const use = useCallback((object: SceneObject) => {
+    if (object.id === "play-guide") {
+      if (quest) setNotice(quest.completed ? "Guide: Well done, explorer!" : `Guide: ${quest.description}`);
+      else if (greeted.current) void makeQuest();
+      else setNotice("Guide: Welcome! Talk to me again and I'll give you a quest.");
+      greeted.current = true;
+    } else if (quest && quest.targetId === object.id && !quest.completed) {
+      setQuest({ ...quest, completed: true });
+      setNotice("Quest completed.");
+    } else setNotice(`You found: ${object.label}.`);
+  }, [quest, makeQuest]);
+
+  useEffect(() => view()?.listen({ use, nearby: setNearby }), [view, use]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 7000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const openMenu = useCallback(() => {
+    view()?.setPaused(true);
+    setMenu(true);
+  }, [view]);
+
+  function resume() {
+    setMenu(false);
+    view()?.setPaused(false);
+    view()?.capturePointer();
+  }
+
+  useEffect(() => {
+    // With the mouse captured, the browser keeps Esc for itself and only lets the mouse go.
+    const onCapture = () => {
+      const holds = view()?.holdsPointer() ?? false;
+      setHolding(holds);
+      if (!holds) openMenu();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || menu) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        openMenu();
+      } else if (event.code === "KeyV") options(!firstPerson, cycle);
+    };
+    document.addEventListener("pointerlockchange", onCapture);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerlockchange", onCapture);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [view, menu, firstPerson, cycle, options, openMenu]);
+
+  function save() {
+    const position = view()?.getPlayPosition();
+    if (!position) return;
+    const saved: PlaySave = { version: 1, seed: preview.terrain.seed, position, quest };
+    try {
+      localStorage.setItem(slot, JSON.stringify(saved));
+      setNotice("Your place is saved.");
+    } catch {
+      setNotice("Could not save your place on this PC.");
+    }
+  }
+
+  function load() {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(slot) ?? "null");
+      if (!validPlaySave(saved, preview) || !view()?.restorePlayPosition(saved.position)) {
+        setNotice("No saved place fits this world.");
+        return;
+      }
+      setFirstPerson(saved.position.firstPerson);
+      setCycle(saved.position.cycle);
+      setQuest(saved.quest);
+      setNotice("You're back at your saved place.");
+    } catch {
+      setNotice("Could not read your saved place.");
+    }
+  }
+
+  return (<>
+    <div className="play">
+      {quest && (
+        <aside className="play__quest" aria-label="Quest">
+          <strong className="play__questname">{quest.completed ? "✓ " : ""}{quest.title}</strong>
+          <span>{quest.completed ? "Completed" : quest.description}</span>
+          <small className="play__source">Written by {quest.source === "local AI" ? "your local AI" : "the built-in quest writer"}</small>
+        </aside>
+      )}
+
+      <div className="play__low">
+        <div role="status">{notice && !menu && <p className="play__caption">{notice}</p>}</div>
+        {!menu && nearby && <p className="play__prompt"><kbd className="play__key">E</kbd>{nearby}</p>}
+        {!menu && !holding && <p className="play__prompt play__fades">Click to look around with the mouse</p>}
+        <ul className="play__hints play__fades" aria-label="Controls">
+          {KEYS.map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
+        </ul>
+      </div>
+    </div>
+
+    {menu && (
+      <Dialog title="Paused" onClose={resume}>
+        <div className="play__menu">
+          <Button kind="main" large wide autoFocus onClick={resume}>Keep playing</Button>
+          <Button large wide onClick={() => options(!firstPerson, cycle)}>{firstPerson ? "Third person" : "First person"}</Button>
+          <Button large wide onClick={() => options(firstPerson, !cycle)}>{cycle ? "Pause daylight" : "Run daylight"}</Button>
+          <Button large wide onClick={save}>Save my place</Button>
+          <Button large wide onClick={load}>Go to my saved place</Button>
+          <Button large wide disabled={questBusy} onClick={() => void makeQuest()}>{questBusy ? "Creating…" : "Create quest"}</Button>
+          <Button large wide onClick={onLeave}>Leave the world</Button>
+        </div>
+        <p className="play__menunote" role="status">{notice}</p>
+        <ul className="play__keys" aria-label="Controls">
+          {[...KEYS, ["E", "Talk or look closer"]].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
+        </ul>
+      </Dialog>
+    )}
+  </>);
+}

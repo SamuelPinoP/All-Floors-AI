@@ -18,6 +18,7 @@ export class LightRig {
   readonly group = new THREE.Group();
   readonly uniforms = createSkyUniforms();
   state: SkyState | null = null;
+  private settings: AtmosphereSettings | null = null;
   private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private layers: Layer[] = [];
   private generator: THREE.PMREMGenerator;
@@ -58,8 +59,14 @@ export class LightRig {
     this.invalidate();
   }
 
+  /** Where the light will come from at an hour, in the current weather. */
+  lightAt(hour: number): readonly number[] {
+    return this.settings ? skyState({ ...this.settings, hour }, this.size).lightDirection : [0.6, 0.5, 0.6];
+  }
+
   /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */
   apply(settings: AtmosphereSettings, gradual = false) {
+    this.settings = settings;
     const state = skyState(settings, this.size);
     this.state = state;
     this.group.visible = true;
