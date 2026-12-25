@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
-import { Hearing, underfoot, type Ear } from "./hearing";
+import { Hearing, stuffOf, underfoot, type Ear } from "./hearing";
 
 const N = 21, SIZE = 400;
 /** Flat land with a hill in the east, a river along x = 0 and a lake in the south-west. */
@@ -61,6 +61,15 @@ describe("what is heard in a world", () => {
   });
 });
 
+describe("leaves", () => {
+  it("rustle beside trees, more in a stronger wind, and not in the open", () => {
+    const here = new Hearing(world()), rustle = (change: Partial<Ear>) => here.at(ear(change)).leaves.volume;
+    expect(rustle({ wind: 0.1 })).toBeGreaterThan(0.1);
+    expect(rustle({ wind: 0.8 })).toBeGreaterThan(rustle({ wind: 0.1 }) * 2);
+    expect(rustle({ x: -190, z: 0 })).toBe(0);
+  });
+});
+
 describe("what a foot comes down on", () => {
   const land = world(), cover = { grass: new Uint8Array(N * N).fill(90), sand: new Uint8Array(N * N), rock: new Uint8Array(N * N), snow: null };
   cover.sand[0] = 200;
@@ -78,5 +87,15 @@ describe("what a foot comes down on", () => {
     expect(step(0, 0, { kind: "prop", label: "Bridge" })).toBe("wood");
     expect(step(0, 0, { kind: "prop", label: "Stone bridge" })).toBe("stone");
     expect(step(0, 0, { kind: "building", label: "Cottage" })).toBe("stone");
+  });
+});
+
+describe("what things are made of", () => {
+  it("is heard when they fall", () => {
+    const thing = (label: string, kind = "prop") => stuffOf({ kind, label } as SceneObject);
+    expect(["Loose crate", "Barrel", "Bench"].map((label) => thing(label))).toEqual(["wood", "wood", "wood"]);
+    expect(["Boulder", "Stone block", "Garden statue"].map((label) => thing(label))).toEqual(["stone", "stone", "stone"]);
+    expect([thing("Ball"), thing("Hay bale"), thing("Oak", "tree")]).toEqual(["soft", "soft", "soft"]);
+    expect([thing("Sedan", "vehicle"), thing("Litter bin"), thing("Fire hydrant")]).toEqual(["metal", "metal", "metal"]);
   });
 });
