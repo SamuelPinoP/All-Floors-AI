@@ -1,9 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { atmosphereFromLighting } from "./atmosphere";
 import { Clouds, coverLimit, createCloudUniforms } from "./clouds";
 import { skyState } from "./skyModel";
-import { CLOUD_MARK } from "./worldShading";
 
 const settings = atmosphereFromLighting({ time_of_day: "day", weather: "clear", direction: [0.6, 0.7, 0.4], fog_density: 0.1, rain: false } as Parameters<typeof atmosphereFromLighting>[0]);
 const detail = { picture: [80, 20] as [number, number], steps: 4, noise: 4, shade: 8 };
@@ -16,10 +15,10 @@ describe("clouds", () => {
   } as unknown as THREE.WebGLRenderer;
   const wind = new THREE.Vector2(1, 0);
   const make = () => {
-    const uniforms = createCloudUniforms(), clouds = new Clouds(renderer, uniforms, detail);
+    const uniforms = createCloudUniforms(), light = new THREE.SpotLight(), clouds = new Clouds(renderer, uniforms, light, detail);
     clouds.apply(skyState(settings, 800), 800, false);
     drawn = [];
-    return { uniforms, clouds };
+    return { uniforms, clouds, light };
   };
   beforeEach(() => { drawn = []; target = null; });
 
@@ -78,8 +77,7 @@ describe("clouds", () => {
   });
 
   it("move their shadows with the wind, along the light", () => {
-    const { clouds } = make(), { light } = clouds;
-    expect(light.decay).toBe(CLOUD_MARK);
+    const { clouds, light } = make();
     const at = (x: number, y: number, z: number) => new THREE.Vector4(x, y, z, 1).applyMatrix4(light.shadow.matrix);
     clouds.update(0.016, wind);
     const way = new THREE.Vector3(...skyState(settings, 800).lightDirection).normalize();
@@ -97,16 +95,14 @@ describe("clouds", () => {
   });
 
   it("leave the renderer as they found it", () => {
-    const { clouds } = make();
+    const { clouds, light } = make();
     (renderer.shadowMap as { needsUpdate: boolean }).needsUpdate = true;
     clouds.update(0.016, wind);
     clouds.finish();
     expect(target).toBeNull();
     expect(renderer.autoClear).toBe(true);
     expect(renderer.shadowMap.needsUpdate).toBe(true);
-    const gone = vi.fn();
-    clouds.light.addEventListener("dispose" as never, gone as never);
     clouds.dispose();
-    expect(clouds.light.map).toBeNull();
+    expect(light.map).toBeNull();
   });
 });

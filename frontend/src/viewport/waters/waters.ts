@@ -6,6 +6,7 @@ import { SEA_REACH } from "../surroundings";
 import { createBed, type Bed } from "./bed";
 import { lakeMesh, riverMesh, still } from "./courses";
 import type { MirrorUniforms, Shiny } from "../reflections";
+import type { WeatherUniforms } from "../terrainSurface";
 import { createWaterMaterial, createWaterUniforms, type WaterLook } from "./surface";
 import { hasSeaSurface } from "../water";
 import { waterGeometry } from "../waterFeatures";
@@ -26,9 +27,9 @@ export class Waters extends THREE.Group {
   /** Whether any water was in view when the last frame was drawn. */
   private seen = false;
 
-  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, mirror: MirrorUniforms) {
+  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, mirror: MirrorUniforms, weather?: WeatherUniforms) {
     super();
-    this.uniforms = createWaterUniforms(mirror);
+    this.uniforms = createWaterUniforms(mirror, weather);
   }
 
   /** Draw a world's water. The old water goes last, so its shaders are still there for the new. */

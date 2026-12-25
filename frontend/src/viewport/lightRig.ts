@@ -5,7 +5,7 @@ import type { Quality } from "./quality";
 import { applySky, createSkyDomeMaterial, createSkyUniforms } from "./skyDome";
 import { createReflectionSky } from "./skyEnvironment";
 import { skyState, type SkyState } from "./skyModel";
-import { installWorldShading } from "./worldShading";
+import { CLOUD_MARK, installWorldShading } from "./worldShading";
 
 interface Layer {
   light: THREE.DirectionalLight;
@@ -23,6 +23,9 @@ export class LightRig {
   private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private layers: Layer[] = [];
   private generator: THREE.PMREMGenerator;
+  /** Brings the clouds' shadows, and the snow and water that lie on things, to every material (worldShading.ts). */
+  private carrier = new THREE.SpotLight(0x000000, 1, 0, 0.1, 0, CLOUD_MARK);
+  private flashing = 0;
   /** Clouds with depth, from medium quality up. */
   readonly clouds: Clouds | null = null;
   private environment: THREE.WebGLRenderTarget | null = null;
@@ -49,9 +52,12 @@ export class LightRig {
       this.group.add(light, light.target);
       this.layers.push({ light, centre: new THREE.Vector3(Infinity, 0, 0), radius: 0, direction: new THREE.Vector3() });
     }
+    this.carrier.shadow.updateMatrices = () => undefined;
+    this.carrier.visible = false;
+    this.group.add(this.carrier);
     if (quality.clouds) {
-      this.clouds = new Clouds(renderer, this.uniforms, quality.clouds);
-      this.group.add(this.clouds.light);
+      this.clouds = new Clouds(renderer, this.uniforms, this.carrier, quality.clouds);
+      this.carrier.visible = true;
     }
     this.group.visible = false;
     scene.add(this.group);
@@ -109,6 +115,20 @@ export class LightRig {
       this.environment?.dispose();
       this.environment = next;
     }
+  }
+
+  /** Lay snow and water on the land, each from 0 to 1, and light it up with `lightning`. */
+  weather({ snow, wet }: { snow: number; wet: number }, lightning: number) {
+    const { carrier, layers, state } = this;
+    carrier.color.setRGB(snow, wet, 0);
+    // Without clouds to carry, dry weather costs nothing.
+    carrier.visible = Boolean(this.clouds) || snow + wet > 0.004;
+    if (!state || (!lightning && !this.flashing)) return;
+    this.flashing = lightning;
+    this.uniforms.flash.value = lightning;
+    layers[0].light.intensity = state.lightIntensity + lightning * 1.6;
+    layers[0].light.color.setRGB(...state.light).lerp(new THREE.Color(0.75, 0.82, 1), lightning * 0.8);
+    this.scene.environmentIntensity = state.skyIntensity * (1 + lightning * 2.2);
   }
 
   /** Redraw every shadow, after something in the world changed. */
@@ -177,6 +197,7 @@ export class LightRig {
     this.dome.material.dispose();
     for (const { light } of this.layers) light.dispose();
     this.clouds?.dispose();
+    this.carrier.dispose();
     this.environment?.dispose();
     this.generator.dispose();
   }

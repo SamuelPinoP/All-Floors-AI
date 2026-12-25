@@ -10,6 +10,18 @@ from app.services.foliage import WindSettings
 
 Color = str
 
+# What each kind of weather sets on the sky. The studio's own (viewport/atmosphere.ts) match these.
+WEATHER_SKIES: dict[str, dict[str, float]] = {
+    "clear": {"rain": 0, "snow": 0, "cloud": 0.38},
+    "overcast": {"rain": 0, "snow": 0, "cloud": 0.9},
+    "foggy": {"rain": 0, "snow": 0, "cloud": 0.9},
+    "rain": {"rain": 0.8, "snow": 0, "cloud": 0.9},
+    "storm": {"rain": 1, "snow": 0, "cloud": 1},
+    "snow": {"rain": 0, "snow": 0.8, "cloud": 0.85},
+}
+# A storm bends the trees. Other weather keeps the wind that was set.
+STORM_WIND = 0.95
+
 
 class AtmosphereSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -21,6 +33,7 @@ class AtmosphereSettings(BaseModel):
     exposure: float = Field(default=1, ge=0.1, le=4, allow_inf_nan=False)
     fog: float = Field(default=0.25, ge=0, le=1, allow_inf_nan=False)
     rain: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
+    snow: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
     cloud: float = Field(default=0.38, ge=0, le=1, allow_inf_nan=False)
     sky_top: Color = Field(default="#5d8fca", pattern=r"^#[0-9a-fA-F]{6}$")
     horizon: Color = Field(default="#c7dcef", pattern=r"^#[0-9a-fA-F]{6}$")
