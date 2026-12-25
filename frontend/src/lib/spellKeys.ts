@@ -1,0 +1,25 @@
+import type { Spell } from "../engine/spells";
+
+/** The keys that can cast a spell, as they lie on the keyboard. */
+export const KEY_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"] as const;
+
+/** Keys that already do something in Play. `backend/app/services/spells.py` holds the same list. */
+const BUSY: Record<string, string> = {
+  w: "Walks forward", a: "Walks to the left", s: "Walks back", d: "Walks to the right", e: "Uses what is near you", v: "Changes the view",
+};
+
+/** What a key does already, or null when this spell can have it. */
+export function takenBy(key: string, spells: readonly Spell[], mine: string | null): string | null {
+  return BUSY[key] ?? spells.find((spell) => spell.key === key && spell.id !== mine)?.name ?? null;
+}
+
+const THINGS: Record<Spell["element"], [one: string, many: string]> = {
+  ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"],
+};
+
+/** "20 ice shards from your hands". */
+export const inWords = ({ element, count, way }: Pick<Spell, "element" | "count" | "way">) =>
+  `${count} ${THINGS[element][count === 1 ? 0 : 1]} from ${way === "fall" ? "the sky" : "your hands"}`;
+
+/** How many casts bring down somebody with this much health, when every one of them lands. */
+export const castsFor = ({ count, damage }: Pick<Spell, "count" | "damage">, health: number) => (count * damage > 0 ? Math.ceil(health / (count * damage) - 1e-9) : Infinity);

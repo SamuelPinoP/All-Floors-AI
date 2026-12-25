@@ -1,0 +1,142 @@
+/** Spells are data, never code: what one is made of, how it travels, and what it aims at. `backend/app/services/spells.py` checks them. */
+export interface Spell {
+  id: string;
+  name: string;
+  /** The key that casts it: one letter or digit, in lower case. */
+  key: string;
+  element: Element;
+  /** Thrown from around the caster, or falling from the sky. */
+  way: "throw" | "fall";
+  /** The enemy that is aimed at, or the spot the player looks at. */
+  aim: "enemy" | "look";
+  /** How many shards, balls or bolts. Every one of them lands. */
+  count: number;
+  /** What each of them takes from an enemy's health. */
+  damage: number;
+  /** Metres it reaches. */
+  reach: number;
+  /** Seconds until it can be cast again. */
+  cooldown: number;
+}
+
+export const ELEMENTS = ["ice", "fire", "lightning"] as const;
+export type Element = (typeof ELEMENTS)[number];
+export type V3 = [number, number, number];
+
+/** When things happen in a cast, in seconds, and how fast they fly. `spread` is shared by all, however many there are. */
+interface Timing {
+  /** Until the first one starts to form, how long they all take to start, and how long one grows. */
+  first: number; forming: number; grows: number;
+  /** How long all of them wait once they are there, and how long they take to leave. */
+  holds: number; leaving: number;
+  /** Metres per second at the end of the way. */
+  speed: number;
+  /** From the last landing to the end that all of them make together. */
+  ends: number;
+}
+export const TIMING: Record<Element, Timing> = {
+  ice: { first: 0.16, forming: 0.62, grows: 0.36, holds: 0.16, leaving: 0.78, speed: 34, ends: 0.34 },
+  fire: { first: 0.18, forming: 0.45, grows: 0.42, holds: 0.05, leaving: 0.7, speed: 24, ends: 0.12 },
+  lightning: { first: 0.34, forming: 0.5, grows: 0.05, holds: 0, leaving: 0.5, speed: 400, ends: 0.1 },
+};
+/** Seconds one pulls back before it shoots off. */
+export const DRAW = 0.14;
+
+/** One shard, ball or bolt of a cast. */
+export interface Bolt {
+  index: number;
+  /** 0 to 1, different for each. */
+  seed: number;
+  /** Seconds since the cast began. */
+  born: number;
+  leaves: number;
+  lands: number;
+  /** Where it waits: metres to the caster's right, up from their feet, and ahead of them. */
+  slot: V3;
+  /** How it curves away on its way: to the right, up. */
+  bend: [number, number];
+  /** Where it hits: how far round the target from where it comes, how high up its body, and how far from the middle. */
+  spot: { round: number; up: number; out: number };
+  state: "waits" | "forms" | "flies" | "landed";
+  /** Where it is, and which way it points. */
+  at: V3;
+  way: V3;
+  /** Where it left from. */
+  from: V3 | null;
+}
+
+/** The same number from 0 to 1 for the same two numbers. */
+export function chance(a: number, b: number): number {
+  const value = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+/** Everything a cast is made of, laid out in time and space before it begins. */
+export function layOut(spell: Pick<Spell, "element" | "way" | "count">, seed: number): Bolt[] {
+  const { first, forming, grows, holds, leaving, speed } = TIMING[spell.element], { count } = spell, all = Math.max(1, count - 1);
+  const ready = first + forming + grows + holds;
+  // They don't leave one by one from left to right: that would look like a machine.
+  const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => chance(a, seed + 3) - chance(b, seed + 3)), rank = new Array<number>(count);
+  order.forEach((index, place) => { rank[index] = place; });
+  return Array.from({ length: count }, (_, index): Bolt => {
+    const roll = (k: number) => chance(index + 1, seed + k * 7.3), share = count === 1 ? 0.5 : index / all;
+    // A wide fan over head and shoulders, in as many rows as it takes.
+    const rows = Math.min(3, Math.ceil(count / 9)), row = index % rows, angle = (share - 0.5) * Math.PI * Math.min(1.12, 0.3 + count * 0.07) + (roll(1) - 0.5) * 0.10;
+    const far = 1.22 + row * 0.46 + (roll(2) - 0.5) * 0.16, slot: V3 = spell.way === "fall"
+      ? [Math.cos(index * 2.399963) * Math.sqrt((index + 0.5) / count) * 2.4, 7.4 + roll(3) * 1.6, Math.sin(index * 2.399963) * Math.sqrt((index + 0.5) / count) * 2.4]
+      : [Math.sin(angle) * far * 1.12, 1.42 + Math.cos(angle) * far * 0.86, 0.30 - row * 0.22 + (roll(4) - 0.5) * 0.2];
+    // They appear from the middle outwards on both sides.
+    const born = first + forming * (Math.abs(share - 0.5) * 2 * 0.85 + roll(5) * 0.15), leaves = ready + leaving * (rank[index] / all) ** 0.85 * (count === 1 ? 0 : 1);
+    const side = Math.sin(angle);
+    return {
+      index, seed: roll(6), born, leaves, lands: leaves + 8 / speed, slot,
+      bend: spell.way === "fall" ? [(roll(7) - 0.5) * 0.1, 0] : [side * (0.16 + roll(7) * 0.12) + (roll(8) - 0.5) * 0.08, 0.05 + roll(9) * 0.12 + Math.cos(angle) * 0.05],
+      spot: { round: (roll(10) - 0.5) * 2.1, up: 0.22 + 0.68 * ((rank[index] * 0.618034 + roll(11) * 0.2) % 1), out: 0.8 + roll(12) * 0.2 },
+      state: "waits", at: [0, -1000, 0], way: [0, 1, 0], from: null,
+    };
+  });
+}
+
+const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const between = (a: V3, b: V3): V3 => [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+export const lengthOf = (v: V3) => Math.hypot(v[0], v[1], v[2]);
+export const unit = (v: V3): V3 => { const long = lengthOf(v) || 1; return [v[0] / long, v[1] / long, v[2] / long]; };
+const smooth = (low: number, high: number, value: number) => { const t = Math.min(1, Math.max(0, (value - low) / (high - low))); return t * t * (3 - 2 * t); };
+const mix = (a: V3, b: V3, t: number): V3 => add(a, between(a, b), t);
+
+/** Who casts, from above: where their feet are and which way they face. */
+export interface Caster { x: number; y: number; z: number; ahead: { x: number; z: number } }
+
+/** Moves one to where it is `time` seconds into its cast. `goal` is what it will hit. */
+export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way">, time: number, caster: Caster, goal: V3) {
+  const { grows, speed } = TIMING[spell.element], { ahead } = caster, right = { x: -ahead.z, z: ahead.x };
+  if (bolt.state === "landed" || time < bolt.born) return;
+  if (time < bolt.leaves) {
+    bolt.state = "forms";
+    const [across, up, front] = bolt.slot, still = time * 2.3 + bolt.seed * 6.3;
+    const place: V3 = spell.way === "fall" ? [goal[0] + across, goal[1] + up, goal[2] + front]
+      : [caster.x + right.x * across + ahead.x * front, caster.y + up + Math.sin(still) * 0.035, caster.z + right.z * across + ahead.z * front];
+    const aim = unit(between(place, goal)), grown = smooth(bolt.born, bolt.born + grows, time);
+    // It grows outwards like a frozen spike, then turns to what it will hit.
+    const out: V3 = spell.way === "fall" ? [0, -1, 0] : unit([right.x * across + ahead.x * 0.5, up - 1.1, right.z * across + ahead.z * 0.5]);
+    bolt.way = unit(mix(out, aim, smooth(0.35, 1, grown) * smooth(bolt.leaves - 0.42, bolt.leaves - 0.10, time) * 0.75 + 0.25 * smooth(0.5, 1, grown)));
+    const back = smooth(bolt.leaves - DRAW, bolt.leaves, time);
+    bolt.at = add(place, aim, -0.26 * back);
+    return;
+  }
+  if (bolt.state !== "flies") {
+    bolt.state = "flies";
+    bolt.from = [...bolt.at];
+    // Near or far, there is time to see it go.
+    bolt.lands = bolt.leaves + Math.min(0.72, Math.max(spell.element === "lightning" ? 0.02 : 0.24, lengthOf(between(bolt.at, goal)) / speed));
+  }
+  const share = Math.min(1, (time - bolt.leaves) / (bolt.lands - bolt.leaves)), t = share ** 1.55, start = bolt.from!, line = between(start, goal), long = lengthOf(line), way = unit(line);
+  const side = unit([-way[2], 0, way[0]]), over: V3 = [side[0] * bolt.bend[0], bolt.bend[1], side[2] * bolt.bend[0]];
+  const first = add(add(start, way, long * 0.30), over, long), second = add(add(goal, way, -long * 0.34), over, long * 0.55), s = 1 - t;
+  for (let i = 0; i < 3; i++) {
+    bolt.at[i] = s ** 3 * start[i] + 3 * s * s * t * first[i] + 3 * s * t * t * second[i] + t ** 3 * goal[i];
+    bolt.way[i] = 3 * s * s * (first[i] - start[i]) + 6 * s * t * (second[i] - first[i]) + 3 * t * t * (goal[i] - second[i]);
+  }
+  bolt.way = unit(bolt.way);
+  if (share >= 1) bolt.state = "landed";
+}
