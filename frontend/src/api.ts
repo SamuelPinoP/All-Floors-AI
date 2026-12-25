@@ -67,6 +67,10 @@ export const api = {
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
+  /** Keeps a sound file on this PC and says what it is called there. */
+  keepSound: (file: Blob) => request<{ file: string }>("/api/sounds", {
+    method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
+  }),
   /** With `near`, the backend finds a good place close to it for what the commands add. */
   edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {

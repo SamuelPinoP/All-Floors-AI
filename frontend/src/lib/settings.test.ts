@@ -10,7 +10,7 @@ function box(start: Record<string, string> = {}) {
 
 describe("the studio's settings", () => {
   it("come back as they were saved", () => {
-    const storage = box(), mine = { field: 70, mouse: 0.5, sound: 0, moveStep: 0.25, turnStep: 45 };
+    const storage = box(), mine = { field: 70, mouse: 0.5, sound: 0, music: 30, moveStep: 0.25, turnStep: 45 };
     saveSettings(storage, mine);
     expect(readSettings(storage)).toEqual(mine);
   });
@@ -18,7 +18,7 @@ describe("the studio's settings", () => {
   it("fall back to the usual when something else was saved", () => {
     expect(readSettings(box())).toEqual(DEFAULTS);
     expect(readSettings(box({ "p2w-settings": "{oops" }))).toEqual(DEFAULTS);
-    expect(readSettings(box({ "p2w-settings": '{"field":900,"mouse":"fast","sound":-4,"moveStep":3}' }))).toEqual(DEFAULTS);
+    expect(readSettings(box({ "p2w-settings": '{"field":900,"mouse":"fast","sound":-4,"music":"loud","moveStep":3}' }))).toEqual(DEFAULTS);
   });
 });
 

@@ -43,6 +43,11 @@ class Settings:
         return self.data_dir / "prompt2world.db"
 
     @property
+    def sounds_dir(self) -> Path:
+        """Where the sounds are kept that people brought."""
+        return self.data_dir / "sounds"
+
+    @property
     def llama_url(self) -> str:
         return f"http://127.0.0.1:{self.llama_port}"
 

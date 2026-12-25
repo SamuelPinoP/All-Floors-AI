@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
-import { changing, GameWorld, type GameState, type Host, type Live, type PlayerState } from "../engine/gameWorld";
+import { changing, GameWorld, type GameState, type Host, type Live, type PlayerState, type Sounding } from "../engine/gameWorld";
 import { Fight, type Look, type Place } from "../engine/fight";
 import type { Ground, Physics } from "../engine/physics";
 import { loadRapier } from "../engine/rapier";
@@ -89,7 +89,7 @@ export class PlayStage {
     }
   }
 
-  static needed = (preview: Preview) => preview.objects.some(({ parts }) => parts && (parts.motion || parts.light || parts.item || parts.body || parts.rules?.length)) || fights(preview);
+  static needed = (preview: Preview) => preview.objects.some(({ parts }) => parts && (parts.motion || parts.light || parts.item || parts.body || parts.sound || parts.rules?.length)) || fights(preview);
 
   /** The world with everything where it is now, to walk through. */
   get world(): Preview {
@@ -114,6 +114,7 @@ export class PlayStage {
     return this.objects.update(eye) || settled;
   }
 
+  sounding(): Sounding[] { return this.game.sounding(); }
   usable(): Live | null { return this.game.usable(); }
   use(): boolean { return this.game.use(); }
   save(): GameState { return this.game.save(); }
