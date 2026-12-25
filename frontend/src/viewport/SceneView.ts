@@ -46,6 +46,7 @@ import { Brush, type BrushTool, type GroundSpot } from "./brush";
 import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
 
+export interface MenuSpot { x: number; y: number; id: string | null; ground: [number, number, number] | null }
 export type Side = "above" | "front" | "side";
 
 const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
@@ -64,6 +65,8 @@ interface Callbacks {
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
   onNote: (note: string | null) => void;
+  /** A right-click: where, on what, and the ground there. */
+  onMenu: (spot: MenuSpot) => void;
   /** The brush touched the ground, once or along a stroke. */
   onStroke: (path: GroundSpot[]) => void;
   onStats: (stats: ViewportStats) => void;
@@ -278,6 +281,7 @@ export class SceneView {
       lowest: (x, z) => this.lowest(x, z),
       ahead: () => this.ahead(),
       onNote: (note) => this.callbacks.onNote(note),
+      onClick: (x, y) => this.openMenu(x, y),
     });
     this.handles = new Handles(this.camera, this.renderer.domElement, this.controls, {
       onChange: (poses) => this.showPoses(poses),
@@ -601,6 +605,20 @@ export class SceneView {
     const camera = new THREE.Vector3(...way).setLength(far).add(target);
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), target.toArray()]);
+  }
+
+  /** Asks for the menu of what is at a point of the window. */
+  openMenu(x: number, y: number) {
+    this.callbacks.onMenu({ x, y, id: this.pick({ clientX: x, clientY: y })?.id ?? null, ground: this.groundAt(x, y, false) });
+  }
+
+  /** Goes over to a spot on the ground, looking the way it does now. */
+  goTo(spot: [number, number, number]) {
+    const way = this.camera.position.clone().sub(this.controls.target).setLength(40);
+    way.y = Math.max(way.y, 14);
+    const camera = way.add(new THREE.Vector3(...spot));
+    camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
+    this.steering.go([camera.toArray(), spot]);
   }
 
   /** The first view of the world, gliding there. */

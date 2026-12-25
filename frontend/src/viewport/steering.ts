@@ -26,6 +26,8 @@ interface Hooks {
   /** How far away the thing in the middle of the view is. */
   ahead: () => number | null;
   onNote: (note: string | null) => void;
+  /** The right button was pressed and let go without looking around. */
+  onClick: (clientX: number, clientY: number) => void;
 }
 
 /**
@@ -36,6 +38,7 @@ export class Steering {
   private keys = new Set<string>();
   private pointer: number | null = null;
   private speed = 20;
+  private strayed = 0;
   private velocity = new THREE.Vector3();
   private glide: { from: View; to: View; start: number } | null = null;
 
@@ -140,6 +143,7 @@ export class Steering {
     this.glide = null;
     if (event.button !== 2 || this.flying || !this.hooks.ready()) return;
     this.pointer = event.pointerId;
+    this.strayed = 0;
     this.controls.enableZoom = false;
     this.element.setPointerCapture(event.pointerId);
   };
@@ -147,6 +151,8 @@ export class Steering {
   private onMove = (event: PointerEvent) => {
     if (event.pointerId !== this.pointer) return;
     if (!(event.buttons & 2)) return this.stop();
+    this.strayed += Math.abs(event.movementX) + Math.abs(event.movementY);
+    if (this.strayed < 5) return;
     this.element.style.cursor = "none";
     const way = this.controls.target.clone().sub(this.camera.position), far = way.length();
     const turn = Math.atan2(way.x, way.z) - event.movementX * TURN;
@@ -156,7 +162,11 @@ export class Steering {
     this.camera.lookAt(this.controls.target);
   };
 
-  private onUp = (event: PointerEvent) => { if (event.pointerId === this.pointer) this.stop(); };
+  private onUp = (event: PointerEvent) => {
+    if (event.pointerId !== this.pointer) return;
+    this.stop();
+    if (event.type === "pointerup" && this.strayed < 5) this.hooks.onClick(event.clientX, event.clientY);
+  };
 
   private onWheel = (event: WheelEvent) => {
     this.glide = null;
@@ -174,7 +184,7 @@ export class Steering {
     // W, E and R choose the handles when the view isn't flying.
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (!event.repeat) { this.keys.add(key); this.say(); }
+    if (!event.repeat) { this.keys.add(key); this.strayed = Infinity; this.say(); }
   };
 
   private onKeyUp = (event: KeyboardEvent) => { this.keys.delete(event.key.toLowerCase()); };
