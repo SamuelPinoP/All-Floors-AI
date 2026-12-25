@@ -30,15 +30,17 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services import people_chat, spell_chat
-from app.services.chat_edit_fallback import deterministic_edit
+from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, settle
 from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
+    AddSoundFile,
     ApplyAtmospherePreset,
     ChatEditProposal,
     DuplicateObject,
+    RemoveSoundFile,
     RemoveSpell,
     RemoveWater,
     SceneEditBatch,
@@ -49,6 +51,8 @@ from app.services.scene_edits import (
     SetAtmosphere,
     SetLighting,
     SetSpell,
+    SetMusic,
+    SetSound,
     SetWind,
     UpsertWater,
     apply_blueprint_settings,
@@ -691,7 +695,8 @@ class GenerationService:
         entries = history["entries"][:cursor]
         changes = setting_changes + object_changes
         rebuild_history = setting_changes or any(
-            isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater, SetAtmosphere,
+            isinstance(cmd, (SetTerrainMaterial, SetWind, SetMusic, SetSound, AddSoundFile,
+                             RemoveSoundFile, UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
                              SetSpell, RemoveSpell)) for cmd in object_commands
         )
@@ -868,6 +873,22 @@ class GenerationService:
                 engine = self._chat_fallback_engine(
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
                     reason="A simple direction for people, which needs no local AI.",
+                )
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply)
+                )
+
+            # So are the ones about how loud something is, and which music plays.
+            heard = sound_edit(message)
+            if heard is not None:
+                applied, reply = {"project": project, "changes": []}, None
+                try:
+                    applied = await self._apply_edits_unlocked(project_id, heard, message)
+                except SceneEditError as exc:
+                    reply = str(exc)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about sound, which needs no local AI.",
                 )
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)

@@ -83,6 +83,8 @@ export interface SceneObject {
   group_id?: string;
   group_name?: string;
   material?: MaterialSettings;
+  /** What a building's roof is covered with, when someone chose it. */
+  roof_material?: MaterialSettings;
   foliage?: FoliageSettings;
   /** What it does in Play. */
   parts?: Parts;
@@ -222,10 +224,20 @@ export interface AssetSummary {
   render: string;
 }
 
+/** The part of a sound file that is heard, in seconds, and how it begins and ends. */
+export interface Take { file: string; start?: number; end: number; fade_in?: number; fade_out?: number }
+export interface SoundFile { name: string; seconds: number; license?: string; source?: string; made_by?: "person" | "ai" }
+
 export interface Preview {
   atmosphere?: AtmosphereTrack;
   atmosphere_presets?: Record<string, AtmosphereSettings>;
   wind?: WindSettings;
+  /** The piece that plays in Play and in games, and how loud. */
+  music?: { piece: string; volume?: number; take?: Take };
+  /** How loud and how high kinds of sounds, or single ones, are next to how they came (`sound/mix.ts`). */
+  sound?: Record<string, { volume?: number; pitch?: number; takes?: Take[] } | undefined>;
+  /** The sound files that this world can use, by the name they are kept under. */
+  sound_files?: Record<string, SoundFile>;
   water_features?: WaterFeature[];
   hidden_water_ids?: string[];
   terrain_material?: MaterialSettings | null;

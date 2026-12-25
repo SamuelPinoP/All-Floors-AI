@@ -15,7 +15,10 @@ import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
+
+from app.services.music import Piece
+from app.services.own_sounds import heard_in
 
 FORMAT = "all-floors-game"
 VERSION = 1
@@ -81,6 +84,8 @@ class GameOptions:
     people: list[str] | None = None
     # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
     models: list[str] | None = None
+    # Where the sounds are kept that people brought.
+    own_sounds: Path | None = None
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -119,13 +124,29 @@ def makes_windows_apps(player: Path) -> bool:
     return all((player.parent / "game-windows" / name).is_file() for name in ("Game.exe", *WINDOWS))
 
 
-def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
-    """Files as one script, because a page opened from the disk may not read files beside it."""
+def files_script(
+    shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...] = (), own: Path | None = None,
+) -> str:
+    """Files as one script, because a page opened from the disk may not read files beside it.
+
+    `own` is where the files are that people brought, which a world names as own/<file>.
+    """
     paths = [folder / name for name in names] if names is not None else [
         path for path in folder.rglob("*.*") if path.suffix in kinds]
-    files = {path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+    files = {path.relative_to(folder).as_posix(): base64.b64encode(
+                 (own / path.name if own and path.parent == folder / "own" else path).read_bytes()).decode("ascii")
              for path in sorted(set(paths))}
     return f"window.{shelf} = {json.dumps(files, separators=(',', ':'))};\n"
+
+
+def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
+    """The sounds a game takes along: every one that weather, people or a rule may need, those of a fight only
+    where somebody can cast a spell or has an enemy, and the one piece of music that plays."""
+    needless = (() if preview.get("spells") else ("ice-", "fire-", "bolt-")) + (
+        () if any((item.get("parts") or {}).get("foe") is not None for item in preview["objects"]) else ("golem-",))
+    piece = (preview.get("music") or {}).get("piece")
+    names = [path.name for path in folder.glob("*.mp3") if not path.name.startswith(needless)]
+    return names + ([f"music/{piece}.mp3"] if piece in get_args(Piece) else [])
 
 
 def export_game(project: dict[str, Any], options: GameOptions, player: Path, picture: bytes | None) -> bytes:
@@ -140,11 +161,16 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         page = (player / "page.html").read_text(encoding="utf-8")
         falls = any((item.get("parts") or {}).get("body") for item in project["preview"]["objects"])
         files = {name: (player / name).read_bytes() for name in PLAYER + (PHYSICS if falls else ())}
+        sounds = player.parent / "sounds"
+        # A recording that got lost is silent, and the rest of the game plays.
+        own = [f"own/{name}" for name in sorted(heard_in(project["preview"]))
+               if options.own_sounds and (options.own_sounds / name).is_file()]
         scripts = {
             "people.js": files_script(
                 "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),
             "models.js": files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",)),
-            "sounds.js": files_script("ALL_FLOORS_SOUNDS", player.parent / "sounds", None, (".mp3",)),
+            "sounds.js": files_script("ALL_FLOORS_SOUNDS", sounds, sounds_in(project["preview"], sounds) + own,
+                                      own=options.own_sounds),
         }
         files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:

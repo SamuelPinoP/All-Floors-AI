@@ -34,6 +34,7 @@ const TOOLS: Array<[Tool, string, string]> = [
   ["objects", "Objects", "list outliner scene search hide rename"], ["library", "Add", "library assets new place insert import model"],
   ["sky", "Sky", "light weather time day night fog clouds rain sun atmosphere wind"], ["water", "Water", "river lake sea waterfall ocean stream"],
   ["plants", "Plants", "trees forest brush paint shrubs grass foliage"], ["ground", "Ground", "terrain surface material sand gravel texture"],
+  ["sound", "Sound", "volume loud quiet mute steps footsteps music piece audio noise"],
 ];
 const DETAILS: Record<DetailsTab, string> = {
   world: "about seed", terrain: "map erosion heightmap", steps: "plan rebuild", checks: "validation problems", history: "changes undo",
@@ -55,7 +56,9 @@ export function findables(studio: Studio): Findable[] {
     { name: "Frame the world", kind: "View", words: "camera reset home whole", run: () => studio.look("world") },
     { name: "Look from above", kind: "View", words: "camera top map", run: () => studio.look("above") },
     { name: "Look from the front", kind: "View", words: "camera", run: () => studio.look("front") },
-    { name: "Look from the side", kind: "View", words: "camera left right", run: () => studio.look("side") },
+    { name: "Look from the back", kind: "View", words: "camera behind", run: () => studio.look("back") },
+    { name: "Look from the left", kind: "View", words: "camera side", run: () => studio.look("left") },
+    { name: "Look from the right", kind: "View", words: "camera side", run: () => studio.look("right") },
     studio.hidden > 0 && { name: "Show what is hidden", kind: "View", words: "unhide all", run: studio.showAll },
     ...(busy ? [] : SKIES.map(({ label, settings }) => ({ name: label, kind: "Sky", words: "light time weather look", run: () => studio.sky(settings) }))),
     ...DETAILS_TABS.map((tab) => ({ name: tab === "ai" ? "AI" : name(tab), kind: "Details", words: DETAILS[tab], run: () => studio.details(tab) })),

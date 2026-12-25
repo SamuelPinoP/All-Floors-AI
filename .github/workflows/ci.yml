@@ -60,6 +60,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/check_roadmap.py
+      # Fails when the README's Download button and GitHub's latest release disagree.
+      - name: Check that the Download button gives the newest installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/check_download.py
       # Fails on tracked build output, home-folder paths or personal email
       # addresses; on a pull request, also on a base branch other than main
       # (#37 and #38 merged into other branches and missed main) and on commits

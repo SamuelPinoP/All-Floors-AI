@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Open the [releases](https://github.com/SamuelPinoP/All-Floors-AI/releases) and download `All-Floors-AI-Setup.exe` from the newest one.
-2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio. The 0.5.0 previews ask for a folder first.
+1. Download [All-Floors-AI-Setup.exe](https://github.com/SamuelPinoP/All-Floors-AI/releases/latest/download/All-Floors-AI-Setup.exe). This link always gives the newest version.
+2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio.
 
 The installer isn't signed yet, so Windows may say it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**.
 
@@ -11,7 +11,7 @@ You need Windows 11 and nothing else: Python and everything the studio needs are
 
 **Update:** press **Update** in the studio when it offers a newer version, or open a newer setup file. Your worlds and the local AI stay.
 
-**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds. (Both come after preview 6. Until then, open the newer setup file, or delete `%LOCALAPPDATA%\Programs\All Floors AI`; your worlds are in its `backend\data` folder.)
+**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
 
 ### Local AI
 
@@ -70,7 +70,9 @@ It works like Unreal, Unity and other game engines.
 | Right-click | See what you can do with a thing, or with the ground there |
 | Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
 
-The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
+The first time a world opens, a small card shows how to get around. **Settings > Shortcuts** brings it back.
+
+The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
 ## Keep and share a world
 
@@ -88,11 +90,14 @@ With the local AI they answer in their own words. Without it, simple rules answe
 
 Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
 
+- Drag the edge of a side panel to make it wider. A double click brings the usual width back.
 - **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel, a ball and a stone golem to fight. They work as soon as they are in the world.
+- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Open the model**.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
 - **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
-- Or type it: `Add five coins`, `Make the crate spin`, `Make the bench say "Sit down, stranger"`, `Make the crate a button that opens the door`, `Add a stack of 50 crates`, `Let me push the bench`.
+- **Add a sound** gives anything a sound of its own: a crackling fire, a fountain, a stream, a machine, wind, leaves or crickets, as loud and as far as you like. It gets louder as the player comes near. **Listen** plays it. A rule can start and stop it, or play a bell, a splash or something else once. Doors creak and shut, and lifts hum, by themselves.
+- Or type it: `Add five coins`, `Make the crate spin`, `Make the bench say "Sit down, stranger"`, `Make the crate a button that opens the door`, `Make the barrel sound like a fire`, `Add a stack of 50 crates`, `Let me push the bench`.
 
 ### Enemies and spells
 
@@ -116,6 +121,18 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 
 In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
+**Sound** in the tools says how loud everything is in this world, in Play and in the games you make from it:
+
+- **How loud** has a slider each for **Steps**, **Nature**, **Things** (doors, coins, crates, fires), **Fights** where there are any, and **Music**. Let go, and you hear what it's like now. All the way to the left is silence.
+- **Music** gives the world one of five pieces: a calm morning, an old forest, a journey, a city at night or snow. A world has none until you choose one.
+- **One sound** changes a single one, such as steps on grass or doors: its volume, and its pitch, lower for deeper.
+- **Use a recording** puts a WAV, MP3, OGG, FLAC or M4A file from your PC in place of that sound, and **Bring in music** does so for the music. Drag the two edges on the picture of the sound to choose which part is heard, set how it fades in and out, and listen before you save. Bring in several for one sound, and they take turns. The file stays on your PC, and world files and games take it along, so use only what you may.
+- **Save as a file** gives you any sound or piece as a WAV file, with everything you changed, to work on it in another program and bring it back.
+- **Back to how it came** brings the studio's own sound back.
+- Or say it: `Make the steps quieter`, `The birds are too loud`, `Mute the wind`, `Set the music to 30%`, `Add music`, `Play mysterious music`, `Stop the music`. **Undo** takes any of it back.
+
+The two volumes in Settings are yours alone: they turn all sounds, or the music, down on this PC and don't change the world.
+
 ## Make a game
 
 **Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, or everything there is to pick up, a menu, settings, sound, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
@@ -132,6 +149,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 |---|---|
 | **Ctrl K** | Find any action, sky, thing or world by typing its name |
 | **/** | Go to the prompt |
+| **Ctrl S** | Check that everything is saved. Every change is saved by itself, and the top bar says so |
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
 | **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |
 | **H** | Hide what is selected while you work. **Show all** is at the bottom of Objects; Play and exports still have it |

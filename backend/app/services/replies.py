@@ -6,6 +6,9 @@ import re
 from collections import Counter
 from typing import Any
 
+from app.services.music import said as music_said
+from app.services.sound_mix import said as sound_said
+
 TRY = "\"Add three streetlights\" or \"Set lighting to dusk\""
 
 _TIMES = {"dawn": "dawn", "day": "daytime", "dusk": "dusk", "night": "night"}
@@ -55,7 +58,7 @@ def _metres(value: float) -> str:
 def _updated(change: dict[str, Any], label: str, obj: dict[str, Any]) -> str:
     values = {key for key, value in (change.get("values") or {}).items() if value is not None}
     if values & {"material", "clear_material"}:
-        return f"gave {label} a new surface"
+        return f"gave {label} a new {'roof' if change['values'].get('material_on') == 'roof' else 'surface'}"
     if values == {"color"}:
         return f"changed the color of {label}"
     if values <= {"position", "rotation_y"} and values:
@@ -79,6 +82,7 @@ def _does(behaviour: str | None, name: str) -> str:
         "button": f"made {name} a button", "finish": f"made {name} the finish",
         "danger": f"made {name} dangerous to touch", "enemy": f"made {name} an enemy",
         "loose": f"gave {name} weight, so it falls and can be pushed",
+        "sounds": f"gave {name} a sound",
     }.get(behaviour or "", f"changed what {name} does in Play")
 
 
@@ -157,6 +161,12 @@ def describe(
             sentences.append(f"Press Play, then {spell['key'].upper()}, to cast {spell['name']}")
         elif kind == "remove_spell":
             parts.append(f"removed {change['spell']['name']}")
+        elif kind == "set_music":
+            parts.append(music_said(change.get("piece")))
+        elif kind in {"add_sound_file", "remove_sound_file"}:
+            parts.append("added a sound file" if kind == "add_sound_file" else "removed a sound file")
+        elif kind == "set_sound":
+            parts.append(sound_said(change))
         elif kind == "set_wind":
             parts.append("changed the wind")
         elif kind == "set_terrain_material":

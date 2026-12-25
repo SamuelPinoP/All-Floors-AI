@@ -7,6 +7,8 @@ from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
+from app.services.music import music_wanted
+from app.services.sound_mix import sound_wanted
 from app.services.play_words import does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
@@ -167,6 +169,15 @@ def _in_play(
     }]})
 
 
+def sound_edit(message: str) -> SceneEditBatch | None:
+    """What a sentence asks of the sounds and the music, or None when it isn't about them."""
+    text = message.strip().rstrip(" .!?")
+    change = sound_wanted(text)
+    if change is None and (music := music_wanted(text)):
+        change = {"type": "set_music", "piece": music[0]}
+    return SceneEditBatch.model_validate({"commands": [change]}) if change else None
+
+
 def deterministic_edit(
     message: str,
     project: dict[str, Any],
@@ -175,6 +186,9 @@ def deterministic_edit(
     """Recognize a small, unambiguous set of edit phrases; return None rather than guess."""
     text = message.strip().rstrip(" .!?")
     objects = _scene_objects(project)
+
+    if heard := sound_edit(message):
+        return heard
 
     preset = re.fullmatch(r"(?:please\s+)?(?:apply|use|load)\s+(?:the\s+)?(.+?)(?:\s+preset)?", text, re.I)
     if preset:

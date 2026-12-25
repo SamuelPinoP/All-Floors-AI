@@ -1,0 +1,20 @@
+.saved {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--type-s);
+  white-space: nowrap;
+}
+
+.saved--failed {
+  color: var(--bad);
+}
+
+/* When space is short it only speaks up if something is wrong. */
+@media (max-width: 64em) {
+  .saved:not(.saved--failed) {
+    display: none;
+  }
+}

@@ -1,7 +1,7 @@
 import type { Preview, SceneObject } from "../types";
 import { groundHeight } from "../viewport/playWorld";
 import { inRiver, waterLevelAt } from "../viewport/water";
-import type { Ground, Loop, Stuff } from "./recordings";
+import type { Ambient, Ground, Stuff } from "./recordings";
 
 /** Where the player hears from, and what the weather is like there. */
 export interface Ear {
@@ -19,7 +19,7 @@ export interface Ear {
 
 /** How loud something is, from 0 to 1, and from which side: -1 is left, 1 is right. */
 export interface Heard { volume: number; side: number }
-export type Ambience = Record<Loop, Heard> & { /** Birds that sing in a minute. */ birds: number };
+export type Ambience = Record<Ambient, Heard> & { /** Birds that sing in a minute. */ birds: number };
 
 type Water = { x: number; z: number; loop: "stream" | "shore"; reach: number };
 
