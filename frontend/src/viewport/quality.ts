@@ -26,13 +26,15 @@ export interface Quality {
   sceneryTrees: number;
   /** Pixels per side of the leaf pictures. */
   leafSize: number;
+  /** How coarsely people are modelled; 1 is the finest. */
+  figureCoarse: number;
 }
 
 const LEVELS: Record<QualityLevel, Omit<Quality, "level">> = {
-  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.08, coverReach: 0.6, treeReach: [0, 30], sceneryTrees: 150, leafSize: 256 },
-  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], sceneryTrees: 1100, leafSize: 512 },
-  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], sceneryTrees: 2400, leafSize: 1024 },
-  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], sceneryTrees: 4000, leafSize: 1024 },
+  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.08, coverReach: 0.6, treeReach: [0, 30], sceneryTrees: 150, leafSize: 256, figureCoarse: 2.3 },
+  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], sceneryTrees: 1100, leafSize: 512, figureCoarse: 1.5 },
+  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], sceneryTrees: 2400, leafSize: 1024, figureCoarse: 1.15 },
+  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], sceneryTrees: 4000, leafSize: 1024, figureCoarse: 1 },
 };
 
 export const QUALITY_KEY = "p2w-quality";
