@@ -1,3 +1,4 @@
+import scene from "../../assets/starts/scene.jpg";
 import { useState, type ReactNode, type Ref } from "react";
 import { pictureUrl } from "../../api";
 import type { PromptPreset } from "../../lib/presets";
@@ -31,6 +32,7 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
         event.preventDefault();
         onOpenFile(file);
       }}>
+      <div className="home__scene"><img className="home__picture" src={scene} alt="" /></div>
       <div className="home__page">
         <div className="home__top">
           <h1 className="home__title">What do you want to build?</h1>
