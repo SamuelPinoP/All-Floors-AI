@@ -1275,9 +1275,9 @@ export class SceneView {
     const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
     if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
     // From above and beside it, so that its whole length can be seen.
-    const long = Math.min(shape.long, 120), middle = new THREE.Vector3(x + ahead.x * long * 0.42, 0, z + ahead.z * long * 0.42), away = long * 0.55 + 9;
+    const long = Math.min(shape.long, 220), middle = new THREE.Vector3(x + ahead.x * long * 0.46, 0, z + ahead.z * long * 0.46), away = long * Math.max(0.62, 0.9 / this.camera.aspect) + 9;
     middle.y = this.walkSurface(middle.x, middle.z) + shape.high * 0.4;
-    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.8 - ahead.x * away * 0.75, middle.y + away * 0.42 + 3, middle.z + ahead.x * away * 0.8 - ahead.z * away * 0.75);
+    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.9 - ahead.x * away * 0.35, middle.y + away * 0.4 + 3, middle.z + ahead.x * away * 0.9 - ahead.z * away * 0.35);
     from.y = Math.max(from.y, this.lowest(from.x, from.z));
     this.steering.go([from.toArray(), middle.toArray()]);
   }
@@ -1292,6 +1292,7 @@ export class SceneView {
       camera.position.copy(from);
       camera.lookAt(to);
       camera.updateMatrixWorld();
+      rig.around(camera);
       field.update(9, sky, this.scene.environment, whose);
       this.draw();
       canvas.getContext("2d")?.drawImage(picture, (picture.width - width) / 2, (picture.height - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
@@ -1299,6 +1300,7 @@ export class SceneView {
     camera.position.copy(at);
     camera.quaternion.copy(turn);
     camera.updateMatrixWorld();
+    rig.around(camera);
     field.update(9, sky, this.scene.environment);
     this.draw();
   }
@@ -2729,6 +2731,7 @@ export class SceneView {
     if (share !== undefined) this.fly(share);
     this.draw();
     if (!this.walker) {
+      this.field?.render(this.renderer, this.camera);
       this.trail.render(this.renderer, this.camera);
       this.handles.render(this.renderer);
       this.brush.render(this.renderer, this.camera);
