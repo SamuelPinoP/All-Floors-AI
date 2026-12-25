@@ -110,7 +110,7 @@ export const GROUND_RULES = /* glsl */ `
   }
   // How much of each kind of land this spot is, and what follows from that. The line between two of them wanders.
   float groundShares[KINDS], groundBare, groundLayers, groundShore, groundPaved, groundSandy;
-  void groundKindAt(vec2 at) {
+  void groundKindAt(vec2 at, float slope) {
     float left = 1.0;
     for (int k = 0; k < KINDS; k++) groundShares[k] = 0.0;
     if (groundFloorCount > 0) {
@@ -118,7 +118,7 @@ export const GROUND_RULES = /* glsl */ `
       for (int i = 0; i < FLOORS; i++) {
         if (i >= groundFloorCount) break;
         vec2 gap = groundFloors[i].z - abs(at - groundFloors[i].xy);
-        float share = left * smoothstep(-13.0, 13.0, min(gap.x, gap.y) - ${SEAM_M.toFixed(1)} + wander);
+        float share = left * smoothstep(-13.0, 13.0, min(gap.x, gap.y) - ${SEAM_M.toFixed(1)} + wander + slope);
         int kind = int(groundFloors[i].w);
         for (int k = 1; k < KINDS; k++) if (k == kind) groundShares[k] += share;
         left -= share;
@@ -144,7 +144,8 @@ export const GROUND_RULES = /* glsl */ `
   // Metres from a river's edge, below 0 in the river.
   float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
-    groundKindAt(at.xz);
+    // A steep side of a floor is its own rock, all the way down to the land around it.
+    groundKindAt(at.xz, smoothstep(0.10, 0.30, 1.0 - up.y) * 75.0);
     broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
     local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
     vec2 plan = at.xz / groundSize + 0.5;

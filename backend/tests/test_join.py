@@ -1,5 +1,6 @@
 """What a joined world has to be like, whatever lands meet: nothing cut, buried, floating or doubled (#355)."""
 
+import base64
 import json
 import math
 from itertools import pairwise
@@ -128,6 +129,19 @@ def test_water_runs_downhill_and_nothing_stands_in_it(joined):
                        for point, width in zip(river["points"], widths, strict=True)), obj["label"]
 
 
+def test_no_river_runs_on_top_of_a_wall(joined):
+    _, _, _, result = joined
+    for river in result["rivers"]:
+        points, widths = river["points"], river.get("widths_m") or [river["width_m"]] * len(river["points"])
+        for before, (x, level, z), after, width in zip(points, points[1:], points[2:], widths[1:], strict=False):
+            dx, dz = after[0] - before[0], after[2] - before[2]
+            length = math.hypot(dx, dz) or 1.0
+            for side in (-1, 1):
+                away = side * (width / 2 + 14)
+                beside = ground(result, x - dz / length * away, z + dx / length * away)
+                assert beside > level - 3.2, f"the land falls {level - beside:.1f} m beside {river['id']}"
+
+
 def test_the_result_is_the_same_every_time(joined):
     master, own, place, result = joined
     again = join(json.loads(json.dumps(master)), [Floor(1, "Floor", place, json.loads(json.dumps(own)))])
@@ -142,3 +156,27 @@ def test_a_piece_cut_from_the_land_and_put_back_changes_nothing_you_would_see():
     assert len(back["objects"]) == len(master["objects"])
     off = [abs(ground(back, x, z) - ground(master, x, z)) for x in range(-200, 201, 10) for z in range(-200, 201, 10)]
     assert max(off) < 0.6 and sorted(off)[len(off) // 2] < 0.05
+
+
+@pytest.mark.parametrize("snowy_floor", [True, False])
+def test_snow_thins_out_in_patches_instead_of_ending_in_a_line(snowy_floor):
+    master, floor = world("hills", 600, 5), world("hills", 300, 6)
+    snowy = floor if snowy_floor else master
+    for scene in (master, floor):
+        size = scene["terrain"]["resolution"] ** 2
+        scene["terrain"]["masks"]["snow"] = base64.b64encode(bytes([255 if scene is snowy else 0]) * size).decode()
+    result = join(master, [Floor(1, "Floor", Place(0.0, 0.0, 300.0, 0), floor)])["terrain"]
+    n, snow = result["resolution"], base64.b64decode(result["masks"]["snow"])
+    rings = {}
+    for row in range(n):
+        for column in range(n):
+            x, z = ((at / (n - 1) - 0.5) * result["size_m"] for at in (column, row))
+            inside = 150 - max(abs(x), abs(z))
+            rings.setdefault(int((inside if snowy_floor else -inside) // 30), []).append(snow[row * n + column] / 255)
+    shares = {ring: sum(values) / len(values) for ring, values in rings.items()}
+    far, deep = shares[-5], shares[4]
+    assert far == 0 and deep > 0.97
+    assert all(shares[ring] <= shares[ring + 1] + 0.01 for ring in range(-5, 4)), shares
+    mixed = [ring for ring, share in shares.items() if 0.1 < share < 0.9]
+    assert mixed, shares
+    assert all(min(rings[ring]) < 0.1 and max(rings[ring]) > 0.9 for ring in mixed), "the snow has no patches"

@@ -23,7 +23,7 @@ from typing import Any
 
 from app.engines import layout, rivers
 from app.engines.landforms import refine
-from app.engines.noise import clamp, noise_grid, smoothstep
+from app.engines.noise import clamp, noise_grid, smoothstep, value_noise
 from app.engines.seam import WANDER_M, Held, Place, Point, Seam, blend, lay_seam
 from app.engines.terrain import MASK_NAMES, Heightfield, covers
 
@@ -34,6 +34,10 @@ COARSE_M = 3.3
 SPRING_M = 130.0
 # A road or river within this of the floor's edge was cut off there and wants to go on.
 CUT_M = 16.0
+# Snow thins out over about this much ground from the line.
+SNOW_FADE_M = 62.0
+# How far from its bank the land beside a river is kept from lying far below the water.
+SHOULDER_M = 60.0
 
 
 @dataclass
@@ -356,7 +360,33 @@ def _settle_levels(land: Heightfield, flow: Flow, ends_at: float | None) -> None
         point[1] = level
 
 
-def _dig_all(land: Heightfield, flows: list[Flow]) -> None:
+def _shoulders(land: Heightfield, flows: list[Flow], dry: Iterable[int], homes: list[Held]) -> None:
+    """Fill the land beside a river that was left lower than its water, so no river runs on top of a thin wall.
+
+    The points ``dry`` belong to water and stay. The ground falls away gently from the bank, except at a home.
+    """
+    n, heights, half = land.resolution, land.heights, land.size_m / 2
+    cell, skip = land.size_m / (n - 1), set(dry)
+    raised: dict[int, float] = {}
+    for flow in flows:
+        for (x, level, z), width in zip(flow.points, flow.widths, strict=True):
+            reach = width / 2 + SHOULDER_M
+            for iz in range(max(0, math.ceil((z - reach + half) / cell)), min(n - 1, int((z + reach + half) / cell)) + 1):
+                for ix in range(max(0, math.ceil((x - reach + half) / cell)), min(n - 1, int((x + reach + half) / cell)) + 1):
+                    index = iz * n + ix
+                    away = math.hypot(ix * cell - half - x, iz * cell - half - z) - width / 2
+                    if away <= 0 or away > SHOULDER_M or index in skip:
+                        continue
+                    height = level + rivers.BANK_M - max(0.0, away - 6.0) * 0.2 - (away / 24) ** 2
+                    if height > heights[index] and height > raised.get(index, -math.inf):
+                        raised[index] = height
+    for index, height in raised.items():
+        x, z = index % n * cell - half, index // n * cell - half
+        free = min((smoothstep(radius, radius + 18, math.hypot(x - hx, z - hz)) for hx, hz, radius, _ in homes), default=1.0)
+        heights[index] = round(heights[index] + (height - heights[index]) * free, 2)
+
+
+def _dig_all(land: Heightfield, flows: list[Flow], homes: list[Held]) -> None:
     """Shape the ground to every river of the joined world, the ones that others run into first."""
     n, size, heights = land.resolution, land.size_m, land.heights
     cell = size / (n - 1)
@@ -395,6 +425,7 @@ def _dig_all(land: Heightfield, flows: list[Flow]) -> None:
                        flooded)
             done.append(flow)
             waiting.remove(flow)
+    _shoulders(land, flows, flooded | wet.keys(), homes)
     for flow in flows:
         flow.points = [[round(value, 2) for value in point] for point in flow.points]
         rivers.clear_the_line(heights, n, size, flow.points)
@@ -685,6 +716,13 @@ def _sea_as_lake(floor: Heightfield, place: Place, lift: float) -> dict[str, Any
             "area": [round(value, 1) for value in place.rect], "was_sea": True}
 
 
+def _thawed(x: float, z: float, side: float, snowy_floor: bool) -> float:
+    """How much of the floor's snow lies at this spot. It thins out in patches, on whichever side has more of it."""
+    patches = value_noise(x / 19, z / 19, 41) * 0.6 + value_noise(x / 7, z / 7, 43) * 0.4 - 0.5
+    way = side + patches * 70
+    return smoothstep(-4.0, SNOW_FADE_M, way) if snowy_floor else smoothstep(-SNOW_FADE_M, 4.0, way)
+
+
 def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
     """What covers the ground: the floor's own on its side, the master's on the other, faded into each other."""
     place, n = seam.place, floor.resolution
@@ -693,8 +731,8 @@ def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
     step = floor.size_m / (n - 1)
     cell = seam.cell
     for at, there, x, z in seam.cells():
-        share = seam.cover[at]
-        if share <= 0:
+        share, side = seam.cover[at], seam.side[at]
+        if share <= 0 and side < -110:
             continue
         px, pz = place.into(x, z)
         u, v = clamp(px / step + (n - 1) / 2, 0, n - 1.001), clamp(pz / step + (n - 1) / 2, 0, n - 1.001)
@@ -705,7 +743,8 @@ def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
             upper = mask[k] * (1 - fu) + mask[k + 1] * fu
             value = upper * (1 - fv) + (mask[k + n] * (1 - fu) + mask[k + n + 1] * fu) * fv
             own = land.masks[name]
-            own[there] = int(own[there] + (value - own[there]) * share + 0.5)
+            part = _thawed(x, z, side, value > own[there]) if name == "snow" and value != own[there] and side < 110 else share
+            own[there] = int(own[there] + (value - own[there]) * part + 0.5)
     # Where the land was bent, its steepness and its water say what lies on it.
     m, heights, masks = land.resolution, land.heights, land.masks
     sea = land.water_level_m if has_sea(land) else -math.inf
@@ -887,7 +926,7 @@ def _join_rivers(
     if not flows:
         return
     _lead_on(land, flows, homes, seam, floor.tag)
-    _dig_all(land, flows)
+    _dig_all(land, flows, homes)
     result["rivers"] = [_described(flow) for flow in flows if len(flow.points) > 1]
     land.rivers = result["rivers"]
     land._river_buckets = None
