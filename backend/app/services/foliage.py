@@ -77,7 +77,9 @@ def foliage_asset(spec: dict[str, Any], size: list[float], color: str) -> dict[s
     return recipe
 
 
-def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings) -> list[dict]:
+def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings,
+            neighbours: list[dict] | None = None) -> list[dict]:
+    """Place plants under one touch of the brush, clear of `neighbours` from the same stroke."""
     rng = random.Random(settings.seed)
     masks = terrain.get("masks") or {}
     mask = base64.b64decode(masks[settings.mask]) if settings.mask in masks else None
@@ -106,7 +108,8 @@ def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings) -> li
         if any(obj.get("kind") == "building" and abs(x - obj["position"][0]) < obj["size"][0] / 2
                and abs(z - obj["position"][2]) < obj["size"][2] / 2 for obj in objects):
             continue
-        if any(math.hypot(x - obj["position"][0], z - obj["position"][2]) < settings.width * 0.4 for obj in placed):
+        if any(math.hypot(x - obj["position"][0], z - obj["position"][2]) < settings.width * 0.4
+               for obj in (*(neighbours or ()), *placed)):
             continue
         scale = 1 + rng.uniform(-settings.variation, settings.variation)
         size = [round(settings.width * scale, 3), round(settings.height * scale, 3),

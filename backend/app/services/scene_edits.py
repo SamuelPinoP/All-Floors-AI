@@ -12,7 +12,6 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from app.engines.assets import decorate_assets
-from app.engines.blockout import MAX_OBJECTS
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
 from app.services.atmosphere import AtmosphereSettings, AtmosphereTrack, BUILTIN_PRESETS
@@ -22,8 +21,12 @@ from app.services.water_features import WaterFeature
 from app.units import UnitParseError, parse_footprint, parse_length
 
 MAX_COMMANDS_PER_BATCH = 50
-MAX_PERSISTED_OBJECT_EDITS = 500
+# Planting saves each plant, so one brush stroke can be dozens of edits.
+MAX_PERSISTED_OBJECT_EDITS = 5000
 MAX_SELECTED_OBJECTS = 100
+# A generated world stops at 320 objects. People can plant and place more than that by hand.
+MAX_SCENE_OBJECTS = 1500
+MAX_BRUSH_TOUCHES = 40
 
 def _unit_input(value: Any) -> Any:
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
@@ -222,15 +225,22 @@ class SetTerrainMaterial(EditModel):
     material: MaterialSettings | None
 
 
+BrushPath = Annotated[list[tuple[Coordinate, Coordinate]], Field(max_length=MAX_BRUSH_TOUCHES)]
+
+
 class ScatterFoliage(EditModel):
+    """Plants around `settings.center`, and around every further touch of the same brush stroke."""
+
     type: Literal["scatter_foliage"]
     settings: ScatterSettings
+    path: BrushPath = []
 
 
 class EraseFoliage(EditModel):
     type: Literal["erase_foliage"]
     center: tuple[Coordinate, Coordinate]
     radius: float = Field(ge=1, le=200, allow_inf_nan=False)
+    path: BrushPath = []
 
 
 class SetWind(EditModel):
@@ -785,22 +795,26 @@ def apply_object_commands(
                 changes.append({"type": command.type, "feature_id": command.feature_id})
             replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden)})
         elif isinstance(command, ScatterFoliage):
-            if len(objects) + command.settings.count > MAX_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects. Reduce the scatter count.")
-            placed = scatter(result["terrain"], objects, command.settings)
+            touches = [command.settings.center, *command.path]
+            if len(objects) + command.settings.count * len(touches) > MAX_SCENE_OBJECTS:
+                raise SceneEditError(
+                    f"A world can hold {MAX_SCENE_OBJECTS} things. Plant fewer, or clear some first.")
+            placed: list[dict[str, Any]] = []
+            for index, center in enumerate(touches):
+                seed = (command.settings.seed + index * 7919) % 1_000_001
+                touch = command.settings.model_copy(update={"center": center, "seed": seed})
+                placed.extend(scatter(result["terrain"], objects, touch, placed))
             if not placed:
-                raise SceneEditError("No suitable ground matches the foliage brush settings.")
+                raise SceneEditError("Nothing can grow there. Try drier or flatter ground, or 'Any ground'.")
             objects.extend(placed)
             replay.extend({"type": "add_object", "object": copy.deepcopy(obj)} for obj in placed)
             changes.append({"type": command.type, "object_ids": [obj["id"] for obj in placed]})
         elif isinstance(command, EraseFoliage):
             ids = [obj["id"] for obj in objects if obj.get("kind") == "tree" and
-                   math.hypot(obj["position"][0] - command.center[0],
-                              obj["position"][2] - command.center[1]) <= command.radius]
-            if len(ids) > MAX_SELECTED_OBJECTS:
-                raise SceneEditError("Narrow the erase brush to at most 100 vegetation objects.")
+                   any(math.hypot(obj["position"][0] - x, obj["position"][2] - z) <= command.radius
+                       for x, z in (command.center, *command.path))]
             if not ids:
-                raise SceneEditError("The erase brush did not match any vegetation.")
+                raise SceneEditError("There are no plants there to clear.")
             objects[:] = [obj for obj in objects if obj["id"] not in ids]
             replay.append({"type": "delete_objects", "object_ids": ids})
             changes.append({"type": command.type, "object_ids": ids})
@@ -817,8 +831,8 @@ def apply_object_commands(
             replay.append({"type": command.type, "material": material})
             changes.append({"type": command.type})
         elif isinstance(command, (AddAssetInstance, DuplicateObject)):
-            if len(objects) >= MAX_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects.")
+            if len(objects) >= MAX_SCENE_OBJECTS:
+                raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
             object_id = "edit_" + uuid.uuid4().hex[:12]
             if isinstance(command, AddAssetInstance):
                 entry = (library or {}).get(command.asset_id)
@@ -843,8 +857,8 @@ def apply_object_commands(
             replay.append({"type": "set_group", "object_ids": ids, "group_id": group_id, "group_name": command.name})
             changes.append({"type": command.type, "object_ids": ids, "label": command.name or "Ungrouped"})
         elif isinstance(command, AddObject):
-            if len(objects) >= MAX_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_OBJECTS} objects.")
+            if len(objects) >= MAX_SCENE_OBJECTS:
+                raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
             obj = _new_object(blueprint, command)
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
