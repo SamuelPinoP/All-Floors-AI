@@ -19,13 +19,13 @@ export class Shelf {
   /** A file as it stands in the script, once that was read. */
   text(file: string): string { return this.files[file] ?? ""; }
 
-  async take(file: string): Promise<ArrayBuffer> {
+  /** The bytes of a file. Only what is asked for again later has to be kept. */
+  async take(file: string, keep = false): Promise<ArrayBuffer> {
     await this.load();
     if (!this.files[file]) throw new Error(`Could not read ${file}.`);
     const text = atob(this.files[file]), bytes = new Uint8Array(text.length);
     for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-    // Only the numbers are needed from here on.
-    delete this.files[file];
+    if (!keep) delete this.files[file];
     return bytes.buffer;
   }
 }

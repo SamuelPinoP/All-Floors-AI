@@ -200,6 +200,65 @@ function islands({ arrays }) {
 }
 
 const report = {};
+/** The hidden skin that stays hidden: what somebody could see past the edge of the cloth comes back, with a little around it. */
+function unseen(item) {
+  const { arrays } = item, cloth = fit(item, middle), tall = 0.22 * (Math.max(...middle.filter((_, i) => i % 3 === 1)) - Math.min(...middle.filter((_, i) => i % 3 === 1)));
+  const gone = new Set(arrays.deleteVerts), normals = new Float32Array(COUNT * 3), beside = new Map(), { faceVerts } = base;
+  for (let f = 0; f < faceVerts.length; f += 4) {
+    const [a, b, c, d] = faceVerts.subarray(f, f + 4), at = (v, k) => middle[v * 3 + k], u = [0, 1, 2].map((k) => at(c, k) - at(a, k)), w = [0, 1, 2].map((k) => at(d, k) - at(b, k));
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (const v of [a, b, c, d]) {
+      for (let k = 0; k < 3; k++) normals[v * 3 + k] += n[k];
+      if (!beside.has(v)) beside.set(v, new Set());
+      for (const other of [a, b, c, d]) beside.get(v).add(other);
+    }
+  }
+  // Each triangle as a corner and its two sides.
+  const flat = [];
+  let start = 0;
+  for (const n of arrays.faceSizes) {
+    for (let c = 1; c < n - 1; c++) {
+      const [p, q, r] = [0, c, c + 1].map((i) => arrays.faceVerts[start + i] * 3);
+      flat.push(cloth[p], cloth[p + 1], cloth[p + 2], ...[0, 1, 2].map((k) => cloth[q + k] - cloth[p + k]), ...[0, 1, 2].map((k) => cloth[r + k] - cloth[p + k]));
+    }
+    start += n;
+  }
+  const triangles = Float64Array.from(flat), near = new Uint32Array(triangles.length / 9);
+  const seen = new Set();
+  for (const v of gone) {
+    if (!beside.has(v)) continue;
+    const from = [0, 1, 2].map((k) => middle[v * 3 + k]), length = Math.hypot(...normals.subarray(v * 3, v * 3 + 3)) || 1, out = Array.from(normals.subarray(v * 3, v * 3 + 3), (x) => x / length);
+    let count = 0;
+    for (let t = 0; t < triangles.length; t += 9) if (Math.abs(triangles[t] - from[0]) < tall && Math.abs(triangles[t + 1] - from[1]) < tall && Math.abs(triangles[t + 2] - from[2]) < tall) near[count++] = t;
+    const side = Math.abs(out[1]) < 0.9 ? [out[2], 0, -out[0]] : [1, 0, 0], long = Math.hypot(...side), a = side.map((x) => x / long);
+    const b = [out[1] * a[2] - out[2] * a[1], out[2] * a[0] - out[0] * a[2], out[0] * a[1] - out[1] * a[0]];
+    look: for (let ring = 0; ring < 4; ring++) for (let i = 0; i < (ring ? ring * 6 : 1); i++) {
+      const tilt = ring * 0.28, turn = (i / (ring * 6 || 1)) * Math.PI * 2;
+      const way = [0, 1, 2].map((k) => out[k] * Math.cos(tilt) + (a[k] * Math.cos(turn) + b[k] * Math.sin(turn)) * Math.sin(tilt));
+      let met = false;
+      for (let n = 0; n < count && !met; n++) if ((met = crosses(from, way, triangles, near[n])) && n) [near[0], near[n]] = [near[n], near[0]];
+      if (!met) { seen.add(v); break look; }
+    }
+  }
+  // Openings start where skin shows. A gap further in is a seam, and skin there would only poke through.
+  const back = new Set(), edge = [...beside.keys()].filter((v) => !gone.has(v));
+  while (edge.length) for (const v of beside.get(edge.pop())) if (gone.has(v) && !back.has(v)) { back.add(v); if (seen.has(v)) edge.push(v); }
+  for (const v of [...back]) if (!seen.has(v) && ![...beside.get(v)].some((other) => seen.has(other) && back.has(other))) back.delete(v);
+  const left = arrays.deleteVerts.filter((v) => !back.has(v));
+  report[`skin back under ${item.id}`] = `${arrays.deleteVerts.length - left.length} of ${arrays.deleteVerts.length} points`;
+  return left;
+}
+/** Does a line meet a triangle? It starts well inside the skin, 3 cm, since tight cloth can lie a little under it. */
+function crosses([x, y, z], [i, j, k], list, at) {
+  const ex = list[at + 3], ey = list[at + 4], ez = list[at + 5], fx = list[at + 6], fy = list[at + 7], fz = list[at + 8];
+  const px = j * fz - k * fy, py = k * fx - i * fz, pz = i * fy - j * fx, det = ex * px + ey * py + ez * pz;
+  if (Math.abs(det) < 1e-9) return false;
+  const tx = x - list[at], ty = y - list[at + 1], tz = z - list[at + 2], u = (tx * px + ty * py + tz * pz) / det;
+  if (u < 0 || u > 1) return false;
+  const qx = ty * ez - tz * ey, qy = tz * ex - tx * ez, qz = tx * ey - ty * ex, v = (i * qx + j * qy + k * qz) / det;
+  return v >= 0 && u + v <= 1 && (fx * qx + fy * qy + fz * qz) / det > -0.3;
+}
+
 /** Numbers between -8 and 8 in two bytes each. */
 const small = (list) => Int16Array.from(list, (value) => {
   if (Math.abs(value) >= 8) throw new Error(`${value} doesn't fit.`);
@@ -238,6 +297,8 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       let light = lightOf(picture, s * 4) / bright[g];
       if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
       if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** (item.id === "swept" ? 0.3 : 0.55)));
+      // Brows are drawn in black ink: most of it has to go, or nobody could have fair ones.
+      if (item.folder === "brows") light = 0.7 + 0.3 * light;
       light = Math.min(1, light);
       out.set([light * 255, light * 255, light * 255, alpha], i * 4);
     }
@@ -303,6 +364,8 @@ const hidden = new Uint8Array(COUNT);
 for (const { arrays } of pieces.filter(({ folder }) => folder === "shoes").slice(0, 1)) for (const v of arrays.deleteVerts) hidden[v] = 1;
 // Nobody in the studio goes without clothes: what every outfit covers isn't in the files at all.
 const outfits = pieces.filter(({ folder }) => folder === "outfit");
+// Whoever made the clothes hid more skin than their openings allow: through an open collar you would look right through somebody.
+for (const item of outfits) item.arrays.deleteVerts = unseen(item);
 const covered = Uint8Array.from({ length: COUNT }, (_, v) => outfits.every(({ arrays }) => (arrays.gone ??= new Set(arrays.deleteVerts)).has(v)) ? 1 : 0);
 const shown = (f) => [0, 1, 2, 3].some((c) => !hidden[base.faceVerts[f * 4 + c]] && !covered[base.faceVerts[f * 4 + c]]);
 const body = weld(base.faceVerts, base.faceUVs, base.uvs, sizes, spot, shown), bodyPositions = spread(body.from, middle);

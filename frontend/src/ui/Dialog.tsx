@@ -16,10 +16,13 @@ export function Dialog({ title, large, bare, live, onClose, children, actions }:
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    // Left alone, the browser starts on the close button, with its ring and its hint. Start where someone types, or on the window.
+    const field = element?.querySelector<HTMLInputElement>("input[type=text]");
+    if (field) field.select(); else element?.focus();
     return () => element?.close();
   }, []);
   return (
-    <dialog ref={dialog} className={`dialog ${large ? "dialog--large" : ""} ${bare ? "dialog--bare" : ""}`}
+    <dialog ref={dialog} tabIndex={-1} className={`dialog ${large ? "dialog--large" : ""} ${bare ? "dialog--bare" : ""}`}
       aria-label={bare ? title : undefined} aria-labelledby={bare ? undefined : heading} data-live={live || undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => event.stopPropagation()}
