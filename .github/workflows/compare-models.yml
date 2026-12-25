@@ -1,0 +1,73 @@
+name: Compare AI models
+
+# Tries local AI models on scripts/data/hard_cases.json on a machine without a graphics card.
+# It says which model understands requests best, not how fast one is on a graphics card.
+# It runs when this file or the test changes on a branch, never on an ordinary pull request.
+on:
+  push:
+    paths:
+      - ".github/workflows/compare-models.yml"
+
+concurrency:
+  group: compare-models-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LLAMA: b13171
+
+jobs:
+  ask:
+    name: Ask ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - name: Qwen3-VL 8B (today)
+            file: https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3VL-8B-Instruct-Q4_K_M.gguf
+            more: ""
+          - name: Qwen3.5 9B
+            file: https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf
+            more: --no-thinking
+          - name: Gemma 4 E4B
+            file: https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/gemma-4-E4B_q4_0-it.gguf
+            more: --no-thinking
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Get llama.cpp from its makers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir llama
+          gh release download "$LLAMA" --repo ggml-org/llama.cpp --pattern "*bin-ubuntu-x64.tar.gz" --output llama.tar.gz
+          tar -xzf llama.tar.gz -C llama
+          echo "SERVER=$(find "$PWD/llama" -name llama-server -type f)" >> "$GITHUB_ENV"
+      - name: Get the model from its makers
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o model.gguf "${{ matrix.file }}"
+          sha256sum model.gguf
+      - name: Ask it everything
+        run: >
+          python scripts/compare_models.py --server "$SERVER" --model model.gguf --name "${{ matrix.name }}"
+          ${{ matrix.more }} --extra="-t 4" --output results
+      # The log keeps every answer too, for whoever can't open the files.
+      - name: Every answer
+        if: always()
+        run: |
+          python scripts/compare_models.py --table results | tee -a "$GITHUB_STEP_SUMMARY"
+          cat results/*.json
+          tail -n 40 results/*.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: answers-${{ strategy.job-index }}
+          path: results
