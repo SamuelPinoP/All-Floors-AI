@@ -6,9 +6,17 @@ export interface Motion {
   speed: number;
   /** Metres above the ground, during a jump. */
   height: number;
-  /** Radians the head turns to look at something, to its left. */
+  /** Radians the head turns to look at something, to its left and up. */
   glance?: number;
+  nod?: number;
+  /** What the person does while they stay where they are. */
+  doing?: Doing;
+  /** In a talk: whether it is their turn to speak. */
+  speaking?: boolean;
+  /** Metres from the ground to what they sit on. */
+  seat?: number;
 }
+export type Doing = "stand" | "talk" | "wave" | "sit";
 export type V3 = [number, number, number];
 /** A body's joints, in metres from between the feet with the person facing +z, and how tall it is. */
 export interface Rig {
@@ -27,6 +35,10 @@ const mix = THREE.MathUtils.lerp, ease = (from: number, to: number, value: numbe
 const around = (axis: THREE.Vector3, angle: number) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
 /** The height that every length and speed below was tuned for. */
 const MODEL = 1.785;
+/** A number from -1 to 1 that wanders smoothly with time. */
+const drift = (time: number, seed: number) => (Math.sin(time + seed * 7.1) + Math.sin(time * 1.73 + seed * 3.7) * 0.7 + Math.sin(time * 0.61 + seed * 11.3) * 0.6) / 2.3;
+/** The same number from 0 to 1 for the same whole number. */
+const chance = (step: number, seed: number) => { const value = Math.sin(step * 12.9898 + seed * 78.233) * 43758.5453; return value - Math.floor(value); };
 const SIDES = [["L", 1], ["R", -1]] as const;
 
 /** A limb of two bones. Its modelled pose isn't straight, so each bone first turns to hang straight down. */
@@ -56,6 +68,12 @@ export class Person {
   private lastHeight = 0;
   private slope = { left: 0, right: 0, tiltLeft: 0, tiltRight: 0 };
   private glance = 0;
+  private nod = 0;
+  /** How much of each thing they are doing shows, so that nothing starts or stops with a jump. */
+  private acts = { talk: 0, wave: 0, sit: 0, speak: 0 };
+  private met = false;
+  /** What makes this person move a little unlike the others. */
+  private habit = Math.random();
 
   constructor({ joints, bones, height, head = 1 }: Rig) {
     this.height = height;
@@ -166,14 +184,23 @@ export class Person {
     this.air += ((flying ? 1 : 0) - this.air) * follow(flying ? 14 : 22);
     this.crouch *= Math.exp(-dt * 7);
     this.glance += ((motion.glance ?? 0) - this.glance) * follow(4);
+    this.nod += ((motion.nod ?? 0) - this.nod) * follow(4);
+    const { acts, habit } = this, doing = motion.speed > 0.1 || flying ? "stand" : motion.doing ?? "stand";
+    // Whoever has just come into view was doing it already.
+    for (const act of ["talk", "wave", "sit"] as const) acts[act] += ((doing === act ? 1 : 0) - acts[act]) * (this.met ? follow(act === "sit" ? 3 : 5) : 1);
+    this.met = true;
+    acts.speak += ((doing === "talk" && motion.speaking ? 1 : 0) - acts.speak) * follow(4);
     this.phase = (this.phase + dt / stride(this.speed).cycle * (flying ? 0.25 : 1)) % 1;
 
     const { speed, phase, air, crouch, bones, time } = this, moving = ease(0, 0.9, speed), run = ease(2, 5, speed), turn = Math.PI * 2;
     const swing = Math.cos(phase * turn), rest = 1 - moving, breath = Math.sin(time * 1.7);
 
+    // Without a bench, somebody sits on the ground with their knees up.
+    const { sit, talk, speak, wave } = acts, low = 1 - ease(0.12, 0.35, motion.seat ?? 0.45);
+
     // Feet first: where they go decides how low the hips sit.
     const feet = ([["L", 1, 0], ["R", -1, 0.5]] as const).map(([side, sign, offset]) => {
-      const pace = step(speed, phase + offset), ahead = mix(sign * 0.022 + 0.004, pace.forward + 0.01, moving), wide = sign * mix(mix(0.118, 0.085, moving), 0.055, run);
+      const pace = step(speed, phase + offset), ahead = mix(mix(sign * (0.022 + habit * 0.03) + 0.004, 0.40 + low * 0.10 + sign * 0.03, sit), pace.forward + 0.01, moving), wide = sign * mix(mix(0.112 + habit * 0.025, 0.085, moving), 0.055, run);
       const rise = under(ahead, wide), tilt = Math.atan2(under(ahead + 0.09, wide) - under(ahead - 0.09, wide), 0.18);
       const key = side === "L" ? "left" : "right", tiltKey = side === "L" ? "tiltLeft" : "tiltRight";
       this.slope[key] += (THREE.MathUtils.clamp(rise, -0.42, 0.42) - this.slope[key]) * follow(16);
@@ -181,17 +208,23 @@ export class Person {
       return { side, sign, ahead, wide, up: pace.up * moving + this.slope[key] * (1 - air), pitch: pace.pitch * moving + this.slope[tiltKey] * (1 - air) };
     });
     const settle = Math.min(0, feet[0].up - step(speed, phase).up * moving, feet[1].up - step(speed, phase + 0.5).up * moving);
-    const shift = rest * Math.sin(time * 0.45) * 0.014;
+    // Someone who stands leans on one leg, and changes legs now and then.
+    const shift = rest * (1 - sit) * THREE.MathUtils.clamp(drift(time * 0.32, habit) * 2, -1, 1) * 0.026;
     const hips = new THREE.Vector3(shift + moving * (1 - run) * Math.sin(phase * turn) * 0.018, this.hips.y - mix(0.006 + breath * 0.002, hipDrop(speed, phase), moving) + settle * (1 - air) - crouch * 0.17 - air * 0.02, this.hips.z - 0.01 * run);
+    if (sit) hips.lerp(new THREE.Vector3(0, (motion.seat ?? 0.45) / scale + 0.085, -0.02), sit);
     const twist = -swing * moving * mix(0.10, 0.17, run), sway = moving * Math.sin(phase * turn) * mix(0.05, 0.035, run) - shift * 1.6;
-    const lean = moving * mix(0.035, 0.115, run) + ease(4.5, 7.5, speed) * 0.10 + crouch * 0.30 + air * 0.10;
+    const lean = moving * mix(0.035, 0.115, run) + ease(4.5, 7.5, speed) * 0.10 + crouch * 0.30 + air * 0.10 + speak * drift(time * 0.9, habit) * 0.03;
     bones.hips.position.copy(hips).multiplyScalar(scale);
-    bones.hips.quaternion.copy(around(Y, twist)).multiply(around(Z, sway)).multiply(around(X, lean * 0.35));
-    bones.spine.quaternion.copy(around(X, lean * 0.4 + breath * 0.004)).multiply(around(Z, -sway * 0.8)).multiply(around(Y, -twist * 1.0));
+    bones.hips.quaternion.copy(around(Y, twist)).multiply(around(Z, sway)).multiply(around(X, lean * 0.35 - sit * 0.16));
+    bones.spine.quaternion.copy(around(X, lean * 0.4 + breath * 0.004 + sit * 0.14)).multiply(around(Z, -sway * 0.8)).multiply(around(Y, -twist * 1.0));
     bones.chest.quaternion.copy(around(X, lean * 0.35 - breath * 0.010 * rest)).multiply(around(Y, -twist * 1.1)).multiply(around(Z, -sway * 0.3));
-    const look = this.glance + rest * (Math.sin(time * 0.31) * 0.22 + Math.sin(time * 0.83) * 0.06);
-    bones.neck.quaternion.copy(around(X, -lean * 0.45)).multiply(around(Y, look * 0.4 + twist * 0.5));
-    bones.head.quaternion.copy(around(X, -lean * 0.45 + breath * 0.006 * rest)).multiply(around(Y, look * 0.6 + twist * 0.5));
+    // Heads wander while nobody is looked at, and speakers nod along with their words.
+    const busy = Math.max(talk, Math.min(1, Math.abs(this.glance) * 4)), idle = rest * (1 - busy * 0.8);
+    const look = this.glance + idle * drift(time * 0.42, habit + 1) * 0.42, down = -this.nod + rest * drift(time * 0.37, habit + 2) * 0.05 + speak * drift(time * 3.4, habit) * 0.07;
+    const tilt = (rest * 0.05 + talk * 0.06) * drift(time * 0.55, habit + 3);
+    bones.neck.quaternion.copy(around(X, -lean * 0.45 + down * 0.4)).multiply(around(Y, look * 0.4 + twist * 0.5)).multiply(around(Z, tilt * 0.4));
+    bones.head.quaternion.copy(around(X, -lean * 0.45 + breath * 0.006 * rest + down * 0.6)).multiply(around(Y, look * 0.6 + twist * 0.5)).multiply(around(Z, tilt * 0.6));
+    this.face(speak);
 
     const undo = bones.hips.quaternion.clone().invert(), to = new THREE.Vector3();
     for (const { side, sign, ahead, wide, up, pitch } of feet) {
@@ -208,15 +241,47 @@ export class Person {
 
       // Arms swing against the legs, with bent elbows in a run.
       const arm = this.limbs[`arm${side}`], beat = -(front ? swing : -swing), reach = moving * beat * mix(0.42, 0.78, run) + moving * run * -0.10;
-      const out = mix(mix(0.15, 0.13, moving) + run * 0.05 + breath * 0.006 * rest, front ? 0.85 : 0.95, air), inward = moving * mix(0.12, 0.42, run) * (1 - air);
-      const bend = mix(mix(0.24, mix(0.32, 1.42, run) + beat * 0.28 * moving, moving), 0.7, air), forward = mix(reach, front ? 0.25 : 0.55, air) + rest * 0.03;
+      let out = mix(mix(0.13 + habit * 0.04, 0.13, moving) + run * 0.05 + breath * 0.006 * rest, front ? 0.85 : 0.95, air), inward = moving * mix(0.12, 0.42, run) * (1 - air) + rest * 0.10;
+      let bend = mix(mix(0.20 + habit * 0.12, mix(0.32, 1.42, run) + beat * 0.28 * moving, moving), 0.7, air), forward = mix(reach, front ? 0.25 : 0.55, air) + rest * 0.03, turned = 0;
+      // Some people hold their hands together in front of them.
+      const folded = rest * (1 - Math.max(sit, wave)) * (habit > 0.72 ? 1 : 0) * ease(-0.2, 0.3, drift(time * 0.16, habit + 4)) * (1 - speak);
+      if (folded) { forward = mix(forward, 0.22, folded); bend = mix(bend, 0.92, folded); inward = mix(inward, 0.92, folded); }
+      if (sit) { forward = mix(forward, mix(0.42, 0.95, low), sit); bend = mix(bend, mix(0.72, 0.55, low), sit); inward = mix(inward, 0.22, sit); out = mix(out, 0.10, sit); }
+      // Hands say as much as words: one or both come up, open and move with what is said.
+      const gesture = speak * ease(-0.5, 0.5, drift(time * 0.8, habit + sign * 1.7));
+      if (gesture) {
+        forward = mix(forward, 0.38 + drift(time * 2.1, sign) * 0.14, gesture);
+        bend = mix(bend, 1.35 + drift(time * 2.6, sign + 2) * 0.30, gesture);
+        inward = mix(inward, 0.18 + drift(time * 1.9, sign + 4) * 0.32, gesture);
+        turned = gesture * (0.7 + drift(time * 1.4, sign + 6) * 0.4);
+      }
       // The shoulder sinks as the arm comes down from the pose it was modelled in, and lifts with it in the air.
-      const drop = around(Z, -sign * mix(0.15, -0.10, air));
+      const waves = front ? 0 : wave, drop = around(Z, -sign * mix(mix(0.15, -0.10, air), -0.22, waves));
+      const upper = around(X, -forward).multiply(around(Z, sign * out)), lower = around(Y, -sign * inward).multiply(around(X, -bend)).multiply(around(Z, -sign * out * 0.5)).multiply(around(Y, sign * turned));
+      if (waves) {
+        const raised = around(X, -0.30).multiply(around(Z, sign * 1.45)), open = around(Z, sign * (2.72 + Math.sin(time * 9.5) * 0.30)).multiply(around(X, 0.12)).multiply(around(Y, sign * Math.PI / 2));
+        lower.slerp(raised.clone().invert().multiply(open), waves);
+        upper.slerp(raised, waves);
+      }
       bones[`collar${side}`].quaternion.copy(drop);
-      bones[`arm${side}`].quaternion.copy(drop.invert()).multiply(around(X, -forward)).multiply(around(Z, sign * out)).multiply(arm.first);
-      bones[`fore${side}`].quaternion.copy(arm.first).invert().multiply(around(Y, -sign * inward)).multiply(around(X, -bend)).multiply(around(Z, -sign * out * 0.5)).multiply(arm.second);
-      bones[`hand${side}`].quaternion.copy(arm.second).invert().multiply(around(X, 0.06)).multiply(arm.second);
+      bones[`arm${side}`].quaternion.copy(drop.invert()).multiply(upper).multiply(arm.first);
+      bones[`fore${side}`].quaternion.copy(arm.first).invert().multiply(lower).multiply(arm.second);
+      bones[`hand${side}`].quaternion.copy(arm.second).invert().multiply(around(X, 0.06 - gesture * 0.25 + sit * 0.25)).multiply(around(Z, sign * waves * Math.sin(time * 9.5 - 0.6) * 0.16)).multiply(arm.second);
     }
+  }
+
+  /** Blinks, eyes that jump from one thing to the next, and a mouth that speaks. */
+  private face(speak: number) {
+    const { bones, time, habit } = this;
+    if (!bones.lidL) return;
+    const beat = Math.floor(time / 3.1 + habit * 5), into = (time / 3.1 + habit * 5 - beat) * 3.1 - chance(beat, habit) * 2.4, shut = into > 0 && into < 0.22 ? Math.sin((into / 0.22) * Math.PI) : 0;
+    const glance = Math.floor(time * 0.9 + habit * 9), side = (chance(glance, habit) - 0.5) * 0.22, up = (chance(glance, habit + 1) - 0.5) * 0.10;
+    for (const [name] of SIDES) {
+      bones[`lid${name}`].quaternion.setFromAxisAngle(X, 0.07 - up * 0.6 + shut * 0.48);
+      bones[`under${name}`].quaternion.setFromAxisAngle(X, -0.03 - shut * 0.12);
+      bones[`eye${name}`].quaternion.copy(around(Y, side)).multiply(around(X, -up));
+    }
+    bones.jaw.quaternion.setFromAxisAngle(X, speak * Math.max(0, 0.05 + drift(time * 11, habit) * 0.11));
   }
 
   dispose() {

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { bendLeg, step, stride } from "./gait";
 import { EXPLORER, GUIDE } from "./look";
-import { Person } from "./person";
+import { Person, type Doing } from "./person";
 import { ball, mesh } from "./sculpt";
 import { make } from "../people/make";
 import { library } from "../people/people.testing";
@@ -62,6 +62,25 @@ describe("standing", () => {
       // An ankle sits this far above the sole, and the person faces -z.
       expect(at.y - ankle - -at.z * 0.4).toBeCloseTo(0, 1);
     }
+    person.dispose();
+  });
+
+  it("sits on a bench, waves above the head and goes back to standing without a jump", async () => {
+    const person = new Person(await make(library(), { look: EXPLORER, height: 1.8, face: "explorer", detail: "far" }));
+    const at = (name: string) => { person.group.updateMatrixWorld(true); return person.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()); };
+    const act = (doing: Doing, frames: number) => {
+      let jump = 0, last = at("handR");
+      for (let i = 0; i < frames; i++) { person.animate(1 / 60, { speed: 0, height: 0, doing, seat: 0.45 }, () => 0); const now = at("handR"); jump = Math.max(jump, now.distanceTo(last)); last = now; }
+      return jump;
+    };
+    act("sit", 1);
+    expect(at("hips").y).toBeGreaterThan(0.45);
+    expect(at("hips").y).toBeLessThan(0.62);
+    expect(at("footL").y).toBeLessThan(0.16);
+    expect(act("wave", 90)).toBeLessThan(0.09);
+    expect(at("handR").y).toBeGreaterThan(at("head").y - 0.05);
+    expect(act("stand", 120)).toBeLessThan(0.09);
+    expect(at("handR").y).toBeLessThan(1);
     person.dispose();
   });
 
