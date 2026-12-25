@@ -32,7 +32,8 @@ export class LightRig {
     this.generator = new THREE.PMREMGenerator(renderer);
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), createSkyDomeMaterial(this.uniforms, quality.detailedGround));
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -10;
+    // After everything solid, which hides most of it.
+    this.dome.renderOrder = 1000;
     this.group.add(this.dome);
     for (let i = 0; i < quality.shadowLayers; i++) {
       // Only the first light shines. The others lend it their shadow maps (worldShading.ts).

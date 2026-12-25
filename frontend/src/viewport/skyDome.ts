@@ -26,13 +26,14 @@ export function applySky(uniforms: SkyUniforms, state: SkyState) {
 
 export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms,
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
     defines: { HAZE_SUN: HAZE_SUN.toFixed(3), CLOUD_STEPS: detailed ? 5 : 3, ...(detailed ? { DETAILED: "" } : {}) },
     vertexShader: `
       varying vec3 skyRay;
       void main() {
         skyRay = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
-        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+        // As far as anything can be, so only the sky that shows gets drawn.
+        gl_Position = (projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0)).xyww;
       }`,
     fragmentShader: `
       uniform vec3 zenith, horizon, glow, haze, light, sunlight, sunDirection, moonDirection, lightDirection;

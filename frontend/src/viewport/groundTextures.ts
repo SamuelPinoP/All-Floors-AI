@@ -161,20 +161,30 @@ const LAYERS = /* glsl */ `
   }
 `;
 
-const FRAGMENT = /* glsl */ `
+/** Draws a surface's colour and height. The height needs more than 8 bits to give smooth bumps. */
+const DRAW = /* glsl */ `
   precision highp float;
   precision highp int;
   uniform int layer;
-  uniform bool shape;
-  uniform float texel, relief, gloss;
   in vec2 at;
   out vec4 result;
   ${NOISE}
   ${LAYERS}
+  void main() { result = surface(layer, at); }
+`;
+
+/** Turns that drawing into the two images the terrain reads. */
+const FINISH = /* glsl */ `
+  precision highp float;
+  uniform sampler2D drawn;
+  uniform bool shape;
+  uniform float texel, relief, gloss;
+  in vec2 at;
+  out vec4 result;
   void main() {
-    vec4 here = surface(layer, at);
-    if (!shape) { result = vec4(here.rgb, here.a); return; }
-    float right = surface(layer, at + vec2(texel, 0.0)).a, up = surface(layer, at + vec2(0.0, texel)).a;
+    vec4 here = texture(drawn, at);
+    if (!shape) { result = here; return; }
+    float right = texture(drawn, at + vec2(texel, 0.0)).a, up = texture(drawn, at + vec2(0.0, texel)).a;
     vec3 n = normalize(vec3((here.a - right) * relief, (here.a - up) * relief, 1.0));
     float shade = mix(0.68, 1.0, smoothstep(0.0, 0.55, here.a));
     result = vec4(n.xy * 0.5 + 0.5, clamp(gloss - here.a * 0.12, 0.05, 1.0), shade);
@@ -201,23 +211,35 @@ export function createGroundTextures(renderer: THREE.WebGLRenderer, size: number
     anisotropy: size > 256 ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1,
   });
   const colour = target(), shape = target();
-  const material = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
-    uniforms: { layer: { value: 0 }, shape: { value: false }, texel: { value: 1 / size }, relief: { value: 1 }, gloss: { value: 1 } },
-    vertexShader: "out vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-    fragmentShader: FRAGMENT,
+  const drawn = new THREE.WebGLRenderTarget(size, size, {
+    depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+    wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+    type: renderer.extensions.has("EXT_color_buffer_float") ? THREE.FloatType : THREE.HalfFloatType,
   });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms, fragmentShader,
+    vertexShader: "out vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  });
+  const draw = pass(DRAW, { layer: { value: 0 } });
+  const finish = pass(FINISH, {
+    drawn: { value: drawn.texture }, shape: { value: false },
+    texel: { value: 1 / size }, relief: { value: 1 }, gloss: { value: 1 },
+  });
+  const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), draw);
   quad.frustumCulled = false;
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   scene.add(quad);
   const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
   for (let layer = 0; layer < SURFACES.length; layer++) {
-    material.uniforms.layer.value = layer;
-    material.uniforms.relief.value = RELIEF[layer] * size;
-    material.uniforms.gloss.value = ROUGHNESS[layer];
+    draw.uniforms.layer.value = layer;
+    quad.material = draw;
+    renderer.setRenderTarget(drawn);
+    renderer.render(scene, camera);
+    finish.uniforms.relief.value = RELIEF[layer] * size;
+    finish.uniforms.gloss.value = ROUGHNESS[layer];
+    quad.material = finish;
     for (const [output, isShape] of [[colour, false], [shape, true]] as const) {
-      material.uniforms.shape.value = isShape;
+      finish.uniforms.shape.value = isShape;
       renderer.setRenderTarget(output, layer);
       renderer.render(scene, camera);
     }
@@ -225,7 +247,9 @@ export function createGroundTextures(renderer: THREE.WebGLRenderer, size: number
   renderer.setRenderTarget(before);
   renderer.shadowMap.needsUpdate = shadows;
   quad.geometry.dispose();
-  material.dispose();
+  draw.dispose();
+  finish.dispose();
+  drawn.dispose();
   return {
     colour: colour.texture, shape: shape.texture,
     dispose: () => { colour.dispose(); shape.dispose(); },

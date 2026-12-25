@@ -4,6 +4,8 @@ export type QualityLevel = "low" | "medium" | "high" | "ultra";
 export interface Quality {
   level: QualityLevel;
   pixelRatio: number;
+  /** Smooth edges when drawing straight to the screen. */
+  antialias: boolean;
   shadowSize: number;
   /** Shadow maps for the sun, each covering a wider area than the one before. */
   shadowLayers: number;
@@ -16,10 +18,10 @@ export interface Quality {
 }
 
 const LEVELS: Record<QualityLevel, Omit<Quality, "level">> = {
-  low: { pixelRatio: 1, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false },
-  medium: { pixelRatio: 1.25, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true },
-  high: { pixelRatio: 1.75, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true },
-  ultra: { pixelRatio: 2, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true },
+  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false },
+  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true },
+  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true },
+  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true },
 };
 
 export const QUALITY_KEY = "p2w-quality";
@@ -38,14 +40,19 @@ export function quality(level: QualityLevel): Quality {
   return { level, ...LEVELS[level] };
 }
 
-export function chooseQuality(gl: WebGLRenderingContext | WebGL2RenderingContext): Quality {
-  let saved: string | null = null;
+/** The level this PC gets: the one saved on it, or the one that suits its graphics card. */
+export function chooseQuality(): Quality {
   try {
-    saved = localStorage.getItem(QUALITY_KEY);
+    const saved = localStorage.getItem(QUALITY_KEY);
+    if (isLevel(saved)) return quality(saved);
   } catch {
     // Storage can be turned off; the graphics card decides then.
   }
-  if (isLevel(saved)) return quality(saved);
+  // Asked on a canvas of its own, because edges are smoothed or not from the first frame on.
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return quality("low");
   const info = gl.getExtension("WEBGL_debug_renderer_info");
-  return quality(levelForRenderer(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))));
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return quality(levelForRenderer(name));
 }
