@@ -129,7 +129,7 @@ Every model
   - <name>_LOD0 is the finest. _LOD1 and _LOD2 are lighter ones for further away.
   - UCX_<name>_01 is a simple shape to collide with. Buildings have many, _01, _02 and on: their walls, floors and furniture, so people can walk in.
   - Buildings have rooms behind their doors. Each door is a part of its own that turns around its hinge, or slides: <name>_Door_1 and on. The lighter copies have no rooms.
-  - A car's wheels are parts of their own that turn around their hubs: <name>_Wheel_FL, _FR, _RL and _RR (front and rear, left and right).
+  - A car is one node for each level, and in it a node for every part that moves, with its origin where it turns: wheels at their hubs, doors, bonnet and boot at their hinges, and the steering wheel. Its paint, trim and glass are three materials: change the colour of M_Car_Paint to paint it.
   - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
   - Colours at the corners (vertex colours) paint walls: multiply BaseColor by them if your engine doesn't by itself.
 

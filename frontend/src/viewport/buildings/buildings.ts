@@ -69,7 +69,7 @@ export function standOn({ kind, position: [x, y, z] }: SceneObject, surface?: Su
 
 interface Extra {
   /** A finished model draws its body already. */
-  modelled?: boolean;
+  modelled?: boolean | "wheels";
   /** Told when a leaf of a building's door is done. */
   leaf?: (leaf: number) => void;
   /** Leave out the furniture: it follows when somebody is near. */
@@ -142,7 +142,8 @@ export class Buildings extends THREE.Group {
     const ours = objects.filter((object) => this.draws(object));
     this.props.place(ours.flatMap((object) => {
       const name = this.props.modelOf(object, old);
-      return name ? [{ object, name, y: standOn(object, surface)?.y ?? object.position[1] }] : [];
+      const on = name && standOn(object, surface);
+      return name ? [{ object, name, y: on?.y ?? object.position[1], up: on?.up }] : [];
     }), clutter);
     if (!ours.length) return new Set();
     this.add(this.props);
@@ -265,12 +266,12 @@ export class Buildings extends THREE.Group {
       walls.dispose();
     } else parts.push(["walls", walls, this.materials.walls]);
     for (const [name, geometry] of Object.entries(rest) as [Part, THREE.BufferGeometry | null][]) parts.push([name, geometry, this.materials[MADE[name]]]);
-    if (body) {
+    for (const mesh of body ?? []) {
       // Whoever asked may throw the shape away afterwards.
-      body.geometry = body.geometry.clone();
-      body.applyMatrix4(matrix);
+      mesh.geometry = mesh.geometry.clone();
+      mesh.applyMatrix4(matrix);
     }
-    return (body ? [body] : []).concat(parts.flatMap(([part, geometry, look]) => {
+    return (body ?? []).concat(parts.flatMap(([part, geometry, look]) => {
       if (!geometry?.index?.count) return [];
       const mesh = this.mesh(part, geometry, look);
       if (hung.found[part]) mesh.userData.leaves = hung.found[part];
@@ -282,7 +283,7 @@ export class Buildings extends THREE.Group {
   /** Pictures of one kind of wall, for programs that can't draw it themselves. */
   pictures(side: number) { return (wall: Wall) => wallPictures(this.renderer, wall, side); }
 
-  light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); }
+  light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); this.props.light(state.night); }
 
   private clearMeshes() {
     for (const mesh of this.ranges.keys()) {

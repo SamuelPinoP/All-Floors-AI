@@ -8,10 +8,9 @@ import random
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
-
 import studio
 import surfaces
+from mathutils import Matrix, Vector
 
 TURN = 2 * math.pi
 

@@ -6,6 +6,7 @@ import { PlainWalls } from "./buildings/models";
 import { exportTrees, treeKind, treeModel, type TreeLooks } from "./forest";
 import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, type PackFile, type Placement } from "./gamePack";
 import catalog from "./models/catalog.json";
+import { dressed } from "./models/dress";
 import { readModel } from "./models/files";
 import { ObjectModels, toGlb } from "./worldExport";
 
@@ -60,6 +61,20 @@ export async function worldPack(world: string, { objects, buildings, side, bark,
   };
   for (const object of objects) {
     if (object.kind === "person") continue; // A person moves with a skeleton, which this pack doesn't hold.
+    const car = props.carOf(object, old);
+    if (car) {
+      const file = `SM_${car.name}`, key = `${file} ${car.paint.getHexString()}`, [x, y, z] = object.position;
+      let model = known.get(key);
+      if (!model) {
+        model = { name: names.take(object.label.replace(/[ _-]*\d+$/, "")), size: object.size };
+        const look = new THREE.Group().add(...props.alone(object, old) ?? []);
+        files.push({ name: model.name, bytes: dressed(await readModel(`cars/${car.name}.glb`), file, model.name, car.paint), picture: await picture(look) });
+        lines.push(`  ${model.name}: ${catalog.cars[car.name as keyof typeof catalog.cars].triangles.join(" / ")} triangles`);
+        known.set(key, model);
+      }
+      placements.push(placementOf(model.name, object.label, new THREE.Matrix4().compose(new THREE.Vector3(x, height(x, z) ?? y, z), new THREE.Quaternion().setFromAxisAngle(UP, object.rotation_y), car.scale)));
+      continue;
+    }
     const tree = treeKind(object), stands = buildings.draws(object), key = tree ? treeModel(object, tree) : props.lookOf(object, old) ?? sameModel(object);
     let model = known.get(key);
     if (!model) {
