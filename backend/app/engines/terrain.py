@@ -18,16 +18,23 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any, Callable
 
-from app.engines import hydrology, rivers
+from app.engines import hydrology, landforms, rivers
 from app.engines.erosion import hydraulic_erosion, thermal_erosion
-from app.engines.noise import clamp, fbm_perlin, perlin, ridged, smoothstep
+from app.engines.noise import clamp, perlin, smoothstep
 from app.schemas import TerrainSpec, WaterSpec
 
-DEFAULT_RESOLUTION = 129
+# Rain works on a grid no finer than this. The finer ground is drawn over it.
+RAIN_GRID = 129
 # The farthest a river is looked for around a spot, in metres. It covers the widest footprint.
 RIVER_REACH_M = 48.0
+# A lake is the whole view in a lake world, and one place among others elsewhere.
+LAKE_SIZE = {"lake": 1.0, "island": 0.55, "mountainous_island": 0.45}
+# The farthest a lake may flood past the shore it was given.
+LAKE_REACH = 1.5
 # How far a lake stays below the lowest pass out of its basin.
 LAKE_FREEBOARD_M = 0.8
+# How many layers of rock the cliffs of a landform show.
+LAYERS = {"canyon": 6, "plateau": 3}
 MASK_NAMES = ("water", "sand", "grass", "rock", "snow")
 
 
@@ -146,68 +153,9 @@ def _bucket_rivers(described: list[dict[str, Any]]) -> dict[tuple[int, int], lis
     return buckets
 
 
-def _shape_noise(u: float, v: float, seed: int, roughness: float) -> tuple[float, float]:
-    """Warped fBm and ridge values shared by every preset."""
-    warp_x = fbm_perlin(u * 2.7 + 3.1, v * 2.7 + 8.2, seed + 311, octaves=2)
-    warp_y = fbm_perlin(u * 2.7 + 7.4, v * 2.7 + 1.6, seed + 727, octaves=2)
-    strength = 0.04 + 0.18 * roughness
-    x = u * 4.6 + warp_x * strength * 1.6
-    y = v * 4.6 + warp_y * strength * 1.6
-    fbm = fbm_perlin(x, y, seed, octaves=4, gain=0.52)
-    ridge = ridged(x * 1.15 + 4.0, y * 1.15 + 9.0, seed + 157, octaves=4)
-    return fbm, ridge
-
-
-def _floor_centre(preset: str, u: float, seed: int) -> float:
-    """Where the floor of a valley or canyon runs, as v for each u."""
-    if preset == "valley":
-        return 0.5 - fbm_perlin(u * 2.2, 3.7, seed + 19, octaves=2) * 0.04
-    return 0.5 + 0.10 * math.sin(u * 6.2 + (seed % 29) * 0.11) + 0.035 * fbm_perlin(u * 4.0, 2.3, seed + 73, octaves=2)
-
-
-def _shape(preset: str, u: float, v: float, seed: int, roughness: float) -> float:
-    """Base landform in [0, 1]. Water levels are chosen later from coverage."""
-    fbm, ridge = _shape_noise(u, v, seed, roughness)
-    p = (u - 0.5) * 2.0
-    q = (v - 0.5) * 2.0
-    d = math.hypot(p, q)
-    base = 0.5 + 0.5 * fbm
-    crest = clamp(0.5 + 0.5 * ridge, 0.0, 1.0)
-    coast = 0.72 + 0.14 * fbm_perlin(u * 3.4 + 1.7, v * 3.4 + 5.3, seed + 991, octaves=3)
-
-    if preset == "island":
-        land = 1.0 - smoothstep(coast - 0.22, coast + 0.06, d)
-        value = 0.12 + land * (0.46 + 0.34 * base + 0.10 * crest) - (1.0 - land) * 0.10
-    elif preset == "mountainous_island":
-        land = 1.0 - smoothstep(coast - 0.20, coast + 0.05, d)
-        value = 0.08 + land * (0.24 + 0.50 * crest + 0.22 * base) - (1.0 - land) * 0.08
-    elif preset == "coastal":
-        shoreline = 0.36 + 0.14 * fbm_perlin(v * 3.0 + 2.1, u * 1.1 + 7.7, seed + 41, octaves=3)
-        land = smoothstep(shoreline - 0.05, shoreline + 0.13, u)
-        value = 0.06 + land * (0.28 + 0.38 * base + 0.22 * crest)
-    elif preset == "mountains":
-        value = 0.16 + 0.52 * crest + 0.26 * base
-    elif preset == "hills":
-        value = 0.32 + 0.34 * base + 0.08 * crest
-    elif preset == "valley":
-        corridor = 1.0 - smoothstep(0.06, 0.40, abs(v - _floor_centre(preset, u, seed)))
-        value = 0.14 + 0.56 * crest * (1.0 - corridor * 0.78) + 0.20 * base
-    elif preset == "canyon":
-        gorge = 1.0 - smoothstep(0.012, 0.085, abs(v - _floor_centre(preset, u, seed)))
-        terrace = round(base * 6.0) / 6.0
-        value = 0.58 + 0.24 * terrace + 0.10 * crest - gorge * 0.54
-    elif preset == "plateau":
-        edge = max(abs(p), abs(q))
-        top = 1.0 - smoothstep(0.52, 0.78, edge)
-        value = 0.20 + 0.52 * top + 0.12 * base + 0.06 * crest
-    elif preset == "lake":
-        bowl = 1.0 - smoothstep(0.0, 0.56, d)
-        value = 0.50 + 0.22 * base + 0.14 * crest - bowl * 0.42
-    elif preset == "flat":
-        value = 0.44 + 0.08 * base
-    else:
-        value = 0.32 + 0.40 * base
-    return clamp(value, 0.0, 1.0)
+def grid_for(size_m: float) -> int:
+    """Points along one side of the ground: about 4 m apart, and never more than 257."""
+    return next((n for n in (129, 193) if size_m / (n - 1) <= 4.3), 257)
 
 
 def _lake_site(preset: str, seed: int) -> tuple[float, float]:
@@ -220,20 +168,31 @@ def _lake_site(preset: str, seed: int) -> tuple[float, float]:
     return 0.5, 0.5
 
 
+def _bays(du: float, dv: float, seed: int) -> float:
+    """How far a lake's shore stands out in this direction: bays and points, not a circle."""
+    bearing = math.atan2(dv, du)
+    phase = seed % 360 / 57.3
+    return 1 + 0.20 * math.sin(2 * bearing + phase) + 0.12 * math.sin(3 * bearing + 2 * phase) + (
+        0.06 * math.sin(7 * bearing + 3 * phase))
+
+
 def _depress_lake(
     heights: list[float],
     n: int,
     centre: tuple[float, float],
     radius_norm: float,
     depth: float,
+    seed: int,
 ) -> None:
+    """Press a hollow for a lake into the land."""
     cx, cz = centre
     for y in range(n):
         v = y / (n - 1)
         for x in range(n):
             u = x / (n - 1)
             distance = math.hypot(u - cx, v - cz)
-            if distance < radius_norm * 1.7:
+            if distance < radius_norm * 2.2:
+                distance /= _bays(u - cx, v - cz, seed)
                 heights[y * n + x] -= depth * math.exp(-((distance / radius_norm) ** 2) * 1.5)
 
 
@@ -267,6 +226,7 @@ def _fit_lake(
     radius_m: float,
     wanted_level: float,
     sea_level: float | None,
+    seed: int,
 ) -> dict[str, Any]:
     """Fill the hollow at ``centre`` to at most ``wanted_level`` and return the lake.
 
@@ -279,7 +239,9 @@ def _fit_lake(
     cx, cz = centre
     xs = [(index % n) * cell - half for index in range(n * n)]
     zs = [(index // n) * cell - half for index in range(n * n)]
-    reach = [math.hypot(x - cx, z - cz) / radius_m for x, z in zip(xs, zs, strict=True)]
+    reach = [
+        math.hypot(x - cx, z - cz) / radius_m / _bays(x - cx, z - cz, seed) for x, z in zip(xs, zs, strict=True)
+    ]
     sea = {i for i, height in enumerate(heights) if sea_level is not None and height <= sea_level}
 
     def inside(index: int) -> bool:
@@ -287,7 +249,7 @@ def _fit_lake(
         return (
             0 < x < n - 1
             and 0 < y < n - 1
-            and reach[index] * radius_m < size_m * 0.28
+            and reach[index] < LAKE_REACH
             and index not in sea
         )
 
@@ -299,8 +261,17 @@ def _fit_lake(
     depth = clamp(radius_m * 0.05, 2.0, 12.0)
     start, levels, level = hollow()
     if level < heights[start] + depth:
-        # Hardly a hollow, so the lake would be a puddle: dig its bed and close its bank.
+        # Hardly a hollow, so the lake would be a puddle: dig its bed, close its bank on
+        # the low side and let the high side come down to the water in a slope.
+        shore = _quantile([heights[i] for i, distance in enumerate(reach) if 1.0 <= distance < 1.4], 0.3)
+        wanted_level = min(wanted_level, shore)
+        if sea_level is not None:
+            wanted_level = max(wanted_level, sea_level + depth * 0.5)
         for index, distance in enumerate(reach):
+            if 1.0 <= distance < 2.6:
+                slope = wanted_level + LAKE_FREEBOARD_M + (distance - 1.0) * radius_m * 0.32
+                heights[index] = round(min(heights[index], slope + max(0.0, heights[index] - slope) * smoothstep(
+                    1.6, 2.6, distance)), 2)
             if distance < 1.0:
                 bed = wanted_level - depth * 1.6 * (1.0 - distance * distance)
                 heights[index] = round(min(heights[index], bed), 2)
@@ -425,7 +396,7 @@ def _analysis(
             if in_river or (warm and any(i in river_cells for i in (index - 1, index + 1, index - n, index + n))):
                 sand = 190.0  # a sandy bed everywhere, and sandy banks in warm places
             snow = (
-                smoothstep(snowline, snow_end, height) * (1.0 - smoothstep(1.5, 2.6, slope))
+                smoothstep(snowline, snow_end, height) * (1.0 - smoothstep(1.1, 1.9, slope))
                 if height > snowline and not submerged
                 else 0.0
             )
@@ -499,10 +470,11 @@ def _floor_river(heights: list[float], n: int, size_m: float, spec: TerrainSpec)
     """The main river of a valley or canyon: along its floor, from the higher end to the lower."""
     steps = max(24, round(size_m / 9))
     swing = 0.045 if spec.preset == "valley" else 0.008
+    centre = landforms.floor_centre(spec.preset, spec.seed)
     line = []
     for k in range(steps + 1):
         u = k / steps
-        v = _floor_centre(spec.preset, u, spec.seed) + rivers.meander(size_m, u, spec.seed, swing)
+        v = centre(u) + rivers.meander(size_m, u, spec.seed, swing)
         line.append(((u - 0.5) * size_m, (v - 0.5) * size_m))
     quarter = steps // 4
     if sum(rivers.height_at(heights, n, size_m, *p) for p in line[:quarter]) < sum(
@@ -520,39 +492,46 @@ def build_terrain(
     """Run the full terrain pipeline. Deterministic for a given blueprint."""
     started = time.perf_counter()
     stage_ms: dict[str, int] = {}
-    n = max(33, min(257, int(resolution or DEFAULT_RESOLUTION)))
     size_m = float(spec.size_m)
     relief_m = float(spec.relief_m)
     seed = int(spec.seed)
     roughness = float(spec.roughness)
     coverage = float(spec.water_coverage)
+    target = max(33, min(257, int(resolution or grid_for(size_m))))
+    n = min(target, RAIN_GRID)
 
     tick = time.perf_counter()
-    heights = [
-        _shape(spec.preset, x / (n - 1), y / (n - 1), seed, roughness)
-        for y in range(n)
-        for x in range(n)
-    ]
+    heights = landforms.base_form(spec.preset, n, seed, roughness)
     lake_centre = _lake_site(spec.preset, seed)
-    lake_radius_norm = clamp(0.10 + coverage * 0.10, 0.08, 0.20)
+    lake_radius_norm = clamp(0.10 + coverage * 0.10, 0.08, 0.20) * LAKE_SIZE.get(spec.preset, 0.75)
     lake_depth = 0.14 + coverage * 0.10
     if water.lake:
-        _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.8)
+        if spec.preset in ("island", "mountainous_island"):
+            # The hills stand round the lake, which would otherwise sit on the summit.
+            _depress_lake(heights, n, lake_centre, lake_radius_norm * 2.6, 0.26, seed + 9)
+        _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.8, seed)
     stage_ms["terrain"] = int((time.perf_counter() - tick) * 1000)
 
     tick = time.perf_counter()
-    droplets = min(18000, int(n * n * 0.55))
+    droplets = int(n * n * 0.15)
     hydraulic = hydraulic_erosion(heights, n, seed + 101, droplets)
-    thermal = thermal_erosion(hydraulic.heights, n, iterations=2, talus=0.018)
+    heights, worn = landforms.carve_by_rain(hydraulic.heights, n, spec.preset)
+    thermal = thermal_erosion(heights, n, iterations=2, talus=0.03 * 128 / (n - 1))
     heights = thermal.heights
     if water.lake:
-        _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.45)
+        _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.45, seed)
+    if spec.preset in LAYERS:
+        heights = landforms.layer_cliffs(heights, n, seed, LAYERS[spec.preset])
+    heights = landforms.refine(heights, n, target)
+    n = target
     stage_ms["erosion"] = int((time.perf_counter() - tick) * 1000)
 
     low = min(heights)
     high = max(heights)
     span = max(1e-9, high - low)
-    heights_m = [round(((value - low) / span) * relief_m, 2) for value in heights]
+    heights_m = landforms.add_detail(
+        [(value - low) / span * relief_m for value in heights], n, size_m, relief_m, seed, spec.preset
+    )
     min_height = min(heights_m)
     max_height = max(heights_m)
 
@@ -561,6 +540,8 @@ def build_terrain(
         sea_level = _quantile(heights_m, coverage)
         sea_level = clamp(sea_level, min_height + relief_m * 0.015, max_height - relief_m * 0.02)
         sea_level = round(sea_level, 2)
+        heights_m = landforms.shelve_the_shore(heights_m, sea_level, n, seed, relief_m)
+    heights_m = [round(value, 2) for value in heights_m]
 
     lake_body: dict[str, Any] | None = None
     if water.lake:
@@ -580,7 +561,7 @@ def build_terrain(
             lake_level = max(lake_level, sea_level + relief_m * 0.02)
         lake_level = clamp(lake_level, min_height + relief_m * 0.01, max_height - relief_m * 0.01)
         lake_body = _fit_lake(
-            heights_m, n, size_m, (centre_x, centre_z), radius_m, lake_level, sea_level if water.sea else None
+            heights_m, n, size_m, (centre_x, centre_z), radius_m, lake_level, sea_level if water.sea else None, seed
         )
 
     tick = time.perf_counter()
@@ -623,7 +604,7 @@ def build_terrain(
     erosion_stats = {
         "hydraulic_droplets": hydraulic.stats["hydraulic_droplets"],
         "hydraulic_steps": hydraulic.stats["hydraulic_steps"],
-        "hydraulic_moved_m3": round(float(hydraulic.stats["hydraulic_moved"]) * relief_m * cell_area, 1),
+        "hydraulic_moved_m3": round((float(hydraulic.stats["hydraulic_moved"]) + worn) * relief_m * cell_area, 1),
         "thermal_iterations": thermal.stats["thermal_iterations"],
         "thermal_moved_m3": round(float(thermal.stats["thermal_moved"]) * relief_m * cell_area, 1),
         "duration_ms": stage_ms["erosion"],
@@ -659,7 +640,7 @@ def build_terrain(
 
 
 def build_heightfield(
-    spec: TerrainSpec, water: WaterSpec, resolution: int = DEFAULT_RESOLUTION
+    spec: TerrainSpec, water: WaterSpec, resolution: int | None = None
 ) -> Heightfield:
     """Backward-compatible wrapper for the M0/M1 name."""
     return build_terrain(spec, water, resolution=resolution)

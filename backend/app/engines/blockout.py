@@ -320,6 +320,10 @@ def _buildings(
                        for u in (-w / 2, w / 2) for v in (-d / 2, d / 2)]
         if not all(hf.is_land(cx, cz, water_margin) for cx, cz in corners):
             continue
+        ground = min(hf.height_at(cx, cz) for cx, cz in corners)
+        if any(ground < lake["level_m"] and math.hypot(x - lake["center"][0], z - lake["center"][1])
+               < lake["radius_m"] + math.hypot(w, d) / 2 for lake in hf.water_bodies):
+            continue  # across the lake's bank, with its back lower than the water
         if hf.nearest_river(x, z)[0] < math.hypot(w, d) / 2 + water_margin:
             continue
         if hf.slope(x, z) > slope_limit:
@@ -332,7 +336,7 @@ def _buildings(
         height = spec.min_height_m + (spec.max_height_m - spec.min_height_m) * (rng.random() ** 1.6)
         if rng.random() < 0.18:
             height = min(spec.max_height_m, height * 1.45)
-        base_y = min(hf.height_at(cx, cz) for cx, cz in corners) - 0.3
+        base_y = ground - 0.3
         steep = hf.slope(x, z) > 0.6
         index = len(placed) + 1
         placed.append(
