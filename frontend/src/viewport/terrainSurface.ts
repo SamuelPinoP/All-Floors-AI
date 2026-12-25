@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
-import { groundUse } from "./groundUse";
+import { BANK_REACH, groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import type { Quality } from "./quality";
@@ -44,7 +44,7 @@ varying vec3 vGroundUp;
 export const GROUND_RULES = /* glsl */ `
   uniform sampler2D groundMasks, groundWear;
   uniform vec4 groundLake; // centre x and z, radius, level
-  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods;
+  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods, groundShore;
   uniform vec4 groundEdge;
   uniform int groundBase;
 
@@ -64,6 +64,8 @@ export const GROUND_RULES = /* glsl */ `
   float groundWaterAt(vec2 at) {
     return distance(at, groundLake.xy) < groundLake.z ? max(groundWater, groundLake.w) : groundWater;
   }
+  // Metres from a river's edge, below 0 in the river.
+  float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
     broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
     local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
@@ -80,7 +82,11 @@ export const GROUND_RULES = /* glsl */ `
     vec4 wild = vec4(groundEdge.r, 0.0, smoothstep(0.62, 1.0, climb) * 1.2, smoothstep(1.2, 1.85, climb));
     wild.g = smoothstep(4.5, 1.0, at.y - groundWaterAt(at.xz));
     mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
-    wear *= 1.0 - smoothstep(0.0, 0.012, beyond);
+    wear = mix(wear, vec4(0.0, 0.0, 0.0, 1.0), smoothstep(0.0, 0.012, beyond));
+    // A river's bed is sand and its banks are bare soil, both with an uneven edge.
+    float bank = groundBank(wear.a);
+    mask.g = mix(smoothstep(0.7, -0.5, bank - groundShore + (local - 0.5) * 3.2), mask.g, smoothstep(5.0, 7.5, bank));
+    wear.g = max(wear.g, smoothstep(2.4, 0.4, bank + (groundNoise(at.xz * 0.11 + 50.0) - 0.45) * 5.0) * step(bank, 7.9));
     woods = groundWoods * smoothstep(0.02, 0.35, beyond) * smoothstep(0.40, 0.56, groundNoise(at.xz * 0.0052 + 31.0) * 0.6 + broad * 0.4);
 
     for (int i = 0; i < 7; i++) weight[i] = 0.0;
@@ -115,7 +121,8 @@ export const GROUND_RULES = /* glsl */ `
   }
 `;
 
-const HEAD = /* glsl */ `
+/** Draws the ground's surfaces at a place. Boulders use it too, so they match the cliffs. */
+export const GROUND_HEAD = /* glsl */ `
   precision highp sampler2DArray;
   uniform sampler2DArray groundColour, groundShape;
   uniform vec3 groundTint[7];
@@ -198,6 +205,7 @@ const HEAD = /* glsl */ `
     sum /= total; bumps /= total; finishes /= total;
     sum *= 0.88 + broad * 0.24;
     float water = groundWaterAt(at.xz), wet = 1.0 - smoothstep(water + 0.05, water + 0.7 + local * 0.5, at.y);
+    if (beyond < 0.001) wet = max(wet, smoothstep(0.4, -1.4, groundBank(texture2D(groundWear, at.xz / groundSize + 0.5).a) + (local - 0.5) * 1.6));
     sum *= mix(1.0, 0.46, wet);
     groundRough = mix(finishes.x, 0.32, wet * 0.85);
     groundShade = mix(finishes.y, 1.0, far * 0.6);
@@ -217,6 +225,9 @@ export interface TerrainSurface {
   material: THREE.MeshStandardMaterial;
   /** What the ground's shader reads, for others that follow the same rules. */
   uniforms: Record<string, THREE.IUniform>;
+  /** Grass, sand, rock and snow at each terrain point, and what groundUse() found, 0 to 255 each. */
+  cover: Uint8Array;
+  use: Uint8Array;
   /** A picture of the ground from straight above, for programs that can't draw it themselves. */
   picture: (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach?: number) => HTMLCanvasElement;
   /** Redraw what trees, roads and buildings do to the ground after an edit. */
@@ -264,6 +275,8 @@ export function createTerrainSurface(
     groundSnowLine: { value: cold ? Math.max(180, preview.terrain.relief_m * 0.62) : 1e5 },
     groundWoods: { value: look.base === 0 && preview.theme !== "post_apocalyptic" ? 0.85 : 0 },
     groundEdge: { value: new THREE.Vector4(...rim) },
+    // Warm rivers have beaches.
+    groundShore: { value: cold ? -1.6 : 1.2 },
     groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
     groundLake: { value: lake ? new THREE.Vector4(...lake.center, lake.radius_m, lake.level_m) : new THREE.Vector4() },
   };
@@ -273,7 +286,7 @@ export function createTerrainSurface(
     shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + HEAD + shader.fragmentShader
+    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_HEAD + shader.fragmentShader
       .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
@@ -311,7 +324,7 @@ export function createTerrainSurface(
     return canvas;
   };
   return {
-    material, uniforms, picture,
+    material, uniforms, picture, cover, use: wearMap.image.data as Uint8Array,
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next));
       wearMap.needsUpdate = true;

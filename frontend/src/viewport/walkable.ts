@@ -1,5 +1,5 @@
 import type { Preview, SceneObject } from "../types";
-import { canWalk, groundHeight } from "./playWorld";
+import { canWalk, groundHeight, type Blocked } from "./playWorld";
 import { gapTo } from "./playSession";
 import { STEEPEST } from "./walker";
 
@@ -9,9 +9,9 @@ const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 
 /**
  * Whether a player can walk from a place to within `near` metres of an object, past water, cliffs and
- * buildings. It looks along the straight way first (A*), so a world with an open way answers at once.
+ * buildings, and whatever else is `blocked`. It looks along the straight way first (A*), so a world with an open way answers at once.
  */
-export function canReach(preview: Preview, from: Spot, goal: SceneObject, near: number): boolean {
+export function canReach(preview: Preview, from: Spot, goal: SceneObject, near: number, blocked?: Blocked): boolean {
   const { size_m: size } = preview.terrain, cell = Math.max(1.5, size / 420), side = Math.ceil(size / cell) + 1, half = size / 2;
   // Without the things that don't stand in the way, each question below is asked of fewer objects.
   const solid = { ...preview, objects: preview.objects.filter((object) => !object.foliage || !["grass", "moss", "shrub"].includes(object.foliage.species)) };
@@ -20,7 +20,7 @@ export function canReach(preview: Preview, from: Spot, goal: SceneObject, near: 
   const free = new Map<number, boolean>();
   const open = (place: number) => {
     let answer = free.get(place);
-    if (answer === undefined) free.set(place, answer = canWalk(at(place), solid));
+    if (answer === undefined) free.set(place, answer = canWalk(at(place), solid, blocked));
     return answer;
   };
   const start = index(from), walked = new Map([[start, 0]]), done = new Set<number>();

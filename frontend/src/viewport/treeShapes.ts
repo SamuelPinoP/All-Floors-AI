@@ -1,6 +1,9 @@
 import * as THREE from "three";
 
-export type TreeKind = "pine" | "broadleaf" | "palm" | "dead";
+export type TreeKind = "pine" | "broadleaf" | "palm" | "dead" | "bush" | "scrub";
+/** Kinds with leaves and bark of their own. Bushes borrow them. */
+export type LeafKind = "pine" | "broadleaf" | "palm";
+export type BarkKind = LeafKind | "dead";
 /** 0 close by, 1 across a field, 2 far away. */
 export type TreeDetail = 0 | 1 | 2;
 
@@ -9,12 +12,13 @@ export interface TreeShape { wood: THREE.BufferGeometry; leaves: THREE.BufferGeo
 /** Height and crown width in metres that each kind is drawn for. Shapes are then scaled to 1 by 1. */
 export const NATURAL_SIZE: Record<TreeKind, { height: number; width: number }> = {
   pine: { height: 17, width: 5.4 }, broadleaf: { height: 11, width: 7.8 }, palm: { height: 13, width: 4.9 }, dead: { height: 10, width: 6 },
+  bush: { height: 1.5, width: 1.9 }, scrub: { height: 0.8, width: 1.1 },
 };
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
 
-function dice(seed: number) {
+export function dice(seed: number) {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -25,7 +29,7 @@ function dice(seed: number) {
 }
 
 /** Collects points; `sway` is how far wind moves each one, `shade` how much light reaches it. */
-class Sheet {
+export class Sheet {
   private position: number[] = [];
   private normal: number[] = [];
   private uv: number[] = [];
@@ -46,8 +50,8 @@ class Sheet {
 
   face(...corners: number[]) { this.index.push(...corners); }
 
-  finish(kind: TreeKind) {
-    const { height, width } = NATURAL_SIZE[kind], geometry = new THREE.BufferGeometry();
+  finish({ height, width } = { height: 1, width: 1 }) {
+    const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(this.position, 3));
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
@@ -61,7 +65,7 @@ class Sheet {
 }
 
 /** A round limb along some points, thinner towards its end. */
-function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) => number, sides: number, swayAt: (y: number) => number) {
+export function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) => number, sides: number, swayAt: (y: number) => number) {
   const rings: number[][] = [], last = points.length - 1;
   let along = 0, across = new THREE.Vector3(1, 0, 0);
   points.forEach((point, i) => {
@@ -132,7 +136,7 @@ function pine(random: () => number, detail: TreeDetail): TreeShape {
     spray(leaves, trunkAt(0.92), UP.clone(), new THREE.Vector3(Math.cos(roll), 0, Math.sin(roll)), H * 0.085, 0.7 * wide, 1, 0,
       () => new THREE.Vector3(0, 1, 0), () => 1.05, () => 1);
   }
-  return { wood: wood.finish("pine"), leaves: leaves.finish("pine") };
+  return { wood: wood.finish(NATURAL_SIZE.pine), leaves: leaves.finish(NATURAL_SIZE.pine) };
 }
 
 function curve(from: THREE.Vector3, to: THREE.Vector3, lift: number, steps: number, wobble: () => number) {
@@ -180,7 +184,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
     const normal = out.clone().multiplyScalar(0.55).add(whole.normalize().multiplyScalar(0.75)).add(new THREE.Vector3(0, 0.22, 0)).normalize();
     spray(leaves, at.clone().addScaledVector(way, -size / 2), way, across, size, size, 1, 0, () => normal, () => lit, () => swayAt(at.y) + 0.14);
   }
-  return { wood: wood.finish("broadleaf"), leaves: leaves.finish("broadleaf") };
+  return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf) };
 }
 
 function palm(random: () => number, detail: TreeDetail): TreeShape {
@@ -215,7 +219,7 @@ function palm(random: () => number, detail: TreeDetail): TreeShape {
     const angle = i / 5 * TAU + random(), centre = top.clone().add(new THREE.Vector3(Math.cos(angle) * 0.22, -0.2 - random() * 0.12, Math.sin(angle) * 0.22));
     limb(wood, [0.13, 0.08, 0, -0.08, -0.13].map((y) => centre.clone().add(new THREE.Vector3(0, y, 0))), (t) => 0.125 * Math.sqrt(Math.max(0.02, 1 - (t * 2 - 1) ** 2)), 7, swayAt);
   }
-  return { wood: wood.finish("palm"), leaves: leaves.finish("palm") };
+  return { wood: wood.finish(NATURAL_SIZE.palm), leaves: leaves.finish(NATURAL_SIZE.palm) };
 }
 
 const ease = (value: number, from: number, to: number) => THREE.MathUtils.smoothstep(value, from, to);
@@ -241,7 +245,7 @@ function dead(random: () => number, detail: TreeDetail): TreeShape {
   };
   grow(new THREE.Vector3(0, -0.15, 0), new THREE.Vector3((random() - 0.5) * 0.25, 1, (random() - 0.5) * 0.25), H * 0.56, 0.24, 0);
   // Fit it to its size, however its limbs fell out.
-  const geometry = wood.finish("dead");
+  const geometry = wood.finish(NATURAL_SIZE.dead);
   geometry.computeBoundingBox();
   const box = geometry.boundingBox as THREE.Box3, across = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
   geometry.scale(0.5 / across, 1 / box.max.y, 0.5 / across);
@@ -249,8 +253,37 @@ function dead(random: () => number, detail: TreeDetail): TreeShape {
   return { wood: geometry, leaves: null };
 }
 
+/** Many thin stems from one root with leaves from the ground up. `airy` ones show their stems. */
+function shrub(size: { height: number; width: number }, airy: boolean) {
+  return (random: () => number, detail: TreeDetail): TreeShape => {
+    const { height: H, width } = size, R = width / 2, wood = new Sheet(), leaves = new Sheet(), swayAt = (y: number) => clamp(y / H, 0, 1) * 0.5;
+    const stems = airy ? 11 : 9, each = airy ? [7, 3, 1][detail] : [15, 6, 2][detail], big = (airy ? 0.34 : 0.56) * [1, 1.5, 2.5][detail];
+    for (let i = 0; i < stems; i++) {
+      const angle = i * 2.4 + random() * 0.7, wide = Math.sqrt((i + 0.4) / stems) * (0.72 + random() * 0.5), tall = H * lerp(1, 0.5, wide ** 2) * (0.62 + random() * 0.46);
+      const tip = new THREE.Vector3(Math.cos(angle) * wide * R * 0.8, tall * 0.86, Math.sin(angle) * wide * R * 0.8);
+      const path = curve(new THREE.Vector3(Math.cos(angle) * 0.05, -0.06, Math.sin(angle) * 0.05), tip, tall * 0.16, [4, 2, 1][detail], () => (random() - 0.5) * 0.12);
+      if (detail < 2 || airy) limb(wood, path, (t) => lerp(airy ? 0.014 : 0.02, 0.005, t), [5, 3, 3][detail], swayAt);
+      for (let k = 0; k < each; k++) {
+        const t = lerp(airy ? 0.45 : 0.22, 1, (k + random()) / each), at = path[Math.min(path.length - 1, Math.floor(t * (path.length - 1)))].clone()
+          .lerp(path[Math.min(path.length - 1, Math.floor(t * (path.length - 1)) + 1)], (t * (path.length - 1)) % 1);
+        at.add(new THREE.Vector3(random() - 0.5, (random() - 0.4) * 0.6, random() - 0.5).multiplyScalar(R * 0.42));
+        at.y = Math.max(0.1, at.y);
+        const out = at.clone().sub(new THREE.Vector3(0, H * 0.3, 0)).divide(new THREE.Vector3(R, H * 0.7, R)), deep = clamp(out.length(), 0, 1);
+        const normal = out.clone().normalize().multiplyScalar(0.8).add(new THREE.Vector3(0, 0.4, 0)).normalize();
+        const facing = out.clone().normalize().add(new THREE.Vector3(random() - 0.5, random() * 0.9, random() - 0.5).multiplyScalar(1.3)).normalize();
+        const side = facing.clone().cross(Math.abs(facing.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : UP).normalize(), roll = random() * TAU;
+        const across = side.clone().multiplyScalar(Math.cos(roll)).addScaledVector(facing.clone().cross(side), Math.sin(roll)), way = facing.clone().cross(across).normalize();
+        const wide2 = big * (0.75 + random() * 0.5), lit = lerp(0.5, 1.05, deep ** 1.2) * lerp(0.66, 1.1, clamp(at.y / H, 0, 1)) * lerp(0.86, 1.1, random());
+        spray(leaves, at.clone().addScaledVector(way, -wide2 / 2), way, across, wide2, wide2, 1, 0, () => normal, () => lit, () => swayAt(at.y) + 0.2);
+      }
+    }
+    return { wood: wood.finish(size), leaves: leaves.finish(size) };
+  };
+}
+const bush = shrub(NATURAL_SIZE.bush, false), scrub = shrub(NATURAL_SIZE.scrub, true);
+
 /** One of the kind's shapes, one metre tall and wide. The same number always gives the same tree. */
 export function treeShape(kind: TreeKind, variant: number, detail: TreeDetail): TreeShape {
   const random = dice(variant * 7919 + kind.length * 104729 + 17);
-  return { pine, broadleaf, palm, dead }[kind](random, detail);
+  return { pine, broadleaf, palm, dead, bush, scrub }[kind](random, detail);
 }

@@ -1,6 +1,6 @@
 import type { Preview } from "../types";
 import { advanceJump, beginJump, GROUNDED, type JumpMotion } from "./jumpMotion";
-import { canWalk, groundHeight } from "./playWorld";
+import { canWalk, groundHeight, type Blocked } from "./playWorld";
 
 export const JOG = 4.2;
 export const SPRINT = 7.5;
@@ -19,8 +19,8 @@ export interface Walker {
 export const standing = (x: number, z: number): Walker => ({ x, z, vx: 0, vz: 0, jump: GROUNDED });
 
 /** Whether a step from one place to the next is allowed: free, dry and not up a cliff. */
-function open(preview: Preview, x: number, z: number, toX: number, toZ: number, above: number): boolean {
-  if (!canWalk({ x: toX, z: toZ }, preview)) return false;
+function open(preview: Preview, x: number, z: number, toX: number, toZ: number, above: number, blocked?: Blocked): boolean {
+  if (!canWalk({ x: toX, z: toZ }, preview, blocked)) return false;
   const run = Math.hypot(toX - x, toZ - z), rise = groundHeight(preview.terrain, toX, toZ) - groundHeight(preview.terrain, x, z);
   return rise - above <= Math.max(run * STEEPEST, 0.0005);
 }
@@ -29,7 +29,7 @@ function open(preview: Preview, x: number, z: number, toX: number, toZ: number, 
  * Move a body for one frame. It speeds up and slows down instead of starting at full speed,
  * slides along walls, stops below cliffs and falls off edges.
  */
-export function advance(walker: Walker, wishX: number, wishZ: number, jump: boolean, delta: number, preview: Preview): Walker {
+export function advance(walker: Walker, wishX: number, wishZ: number, jump: boolean, delta: number, preview: Preview, blocked?: Blocked): Walker {
   const dt = Math.min(delta, 0.1), flying = walker.jump.height > 0;
   const wishing = wishX !== 0 || wishZ !== 0, follow = 1 - Math.exp(-dt * (flying ? 1.6 : wishing ? 9 : 13));
   let { x, z, vx, vz } = walker, motion = jump ? beginJump(walker.jump) : walker.jump;
@@ -40,9 +40,9 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   const steps = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.2));
   for (let i = 0; i < steps; i++) {
     const nextX = x + vx * dt / steps;
-    if (open(preview, x, z, nextX, z, motion.height)) x = nextX;
+    if (open(preview, x, z, nextX, z, motion.height, blocked)) x = nextX;
     const nextZ = z + vz * dt / steps;
-    if (open(preview, x, z, x, nextZ, motion.height)) z = nextZ;
+    if (open(preview, x, z, x, nextZ, motion.height, blocked)) z = nextZ;
   }
   if (dt > 0) {
     // What a wall took away is gone; the body doesn't push on when it ends.

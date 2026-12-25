@@ -3,21 +3,26 @@ import type { Preview } from "../types";
 /**
  * What people and plants do to the ground, as an RGBA image over the whole terrain:
  * R fallen leaves under trees, G bare soil beside roads and buildings, B covered ground
- * where nothing may grow (roads, floors and river beds), A 255.
+ * where nothing may grow (roads, floors and river beds), A how far the edge of a river is.
  */
+/** Metres on both sides of a river's edge that the ground use map tells apart. */
+export const BANK_REACH = 8;
+
 export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths">>, size = 512): Uint8Array {
   const metres = preview.terrain.size_m, cell = metres / (size - 1);
   const data = new Uint8Array(size * size * 4);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
-  const paint = (x: number, z: number, reach: number, value: (wx: number, wz: number) => [number, number, number]) => {
+  /** Visits each spot of the map within `reach` metres. */
+  const around = (x: number, z: number, reach: number, visit: (wx: number, wz: number, index: number) => void) => {
     const column = (v: number) => (v / metres + 0.5) * (size - 1);
     const x0 = Math.max(0, Math.floor(column(x - reach))), x1 = Math.min(size - 1, Math.ceil(column(x + reach)));
     const z0 = Math.max(0, Math.floor(column(z - reach))), z1 = Math.min(size - 1, Math.ceil(column(z + reach)));
-    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
-      const mark = value(ix * cell - metres / 2, iz * cell - metres / 2), index = (iz * size + ix) * 4;
-      for (let c = 0; c < 3; c++) data[index + c] = Math.max(data[index + c], Math.round(Math.min(1, Math.max(0, mark[c])) * 255));
-    }
+    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) visit(ix * cell - metres / 2, iz * cell - metres / 2, (iz * size + ix) * 4);
   };
+  const paint = (x: number, z: number, reach: number, value: (wx: number, wz: number) => [number, number, number]) => around(x, z, reach, (wx, wz, index) => {
+    const mark = value(wx, wz);
+    for (let c = 0; c < 3; c++) data[index + c] = Math.max(data[index + c], Math.round(Math.min(1, Math.max(0, mark[c])) * 255));
+  });
   const fade = (distance: number, full: number, none: number) => {
     const t = Math.min(1, Math.max(0, (none - distance) / Math.max(0.001, none - full)));
     return t * t * (3 - 2 * t);
@@ -55,6 +60,17 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
   };
   for (const road of preview.roads) strip(road.points, road.width_m / 2 + 1.8, 3.5);
   for (const path of preview.paths ?? []) strip(path.points, path.width_m / 2 - 0.2, 0.7);
-  for (const river of preview.rivers ?? []) strip(river.points, river.width_m / 2 + 0.3, 1.1);
+  // Rivers write how far their edge is, so the ground itself can draw the bank and the bed.
+  for (const river of preview.rivers ?? []) river.points.forEach((to, i) => {
+    if (!i) return;
+    const from = river.points[i - 1], halves = [i - 1, i].map((k) => (river.widths_m?.[k] ?? river.width_m) / 2);
+    const dx = to[0] - from[0], dz = to[2] - from[2], length = dx * dx + dz * dz || 1;
+    around((from[0] + to[0]) / 2, (from[2] + to[2]) / 2, Math.sqrt(length) / 2 + Math.max(...halves) + BANK_REACH, (wx, wz, index) => {
+      const t = Math.min(1, Math.max(0, ((wx - from[0]) * dx + (wz - from[2]) * dz) / length));
+      const off = Math.hypot(wx - from[0] - dx * t, wz - from[2] - dz * t) - halves[0] - (halves[1] - halves[0]) * t;
+      data[index + 2] = Math.max(data[index + 2], Math.round(fade(off, 0, 0.6) * 255));
+      data[index + 3] = Math.min(data[index + 3], Math.round(Math.min(1, Math.max(0, 0.5 + off / BANK_REACH / 2)) * 255));
+    });
+  });
   return data;
 }
