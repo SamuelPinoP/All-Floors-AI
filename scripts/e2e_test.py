@@ -59,6 +59,10 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+# A machine without a graphics card can stand still for half a minute while the world
+# is drawn, so what a test expects to see gets longer than Playwright's own 5 seconds.
+expect.set_options(timeout=60_000)
+
 
 def save_screenshot(page: Page, path: Path) -> None:
     """Save optional evidence without hanging or failing the test on software WebGL runners."""
