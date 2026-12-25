@@ -415,14 +415,18 @@ def _props(
             if kind == "vehicle":
                 if not roads:
                     break
-                road = rng.choice(roads)
-                pts = road["points"]
-                idx = rng.randrange(1, len(pts))
-                a = pts[idx - 1]
-                b = pts[min(idx + 1, len(pts) - 1)]
-                t = rng.uniform(0.25, 0.75)
-                x = a[0] + (b[0] - a[0]) * t + rng.uniform(-1, 1)
-                z = a[2] + (b[2] - a[2]) * t + rng.uniform(-1, 1)
+                for _ in range(20):
+                    pts = rng.choice(roads)["points"]
+                    idx = rng.randrange(1, len(pts))
+                    a, b = pts[idx - 1], pts[idx]
+                    t = rng.uniform(0.1, 0.9)
+                    x = a[0] + (b[0] - a[0]) * t + rng.uniform(-1, 1)
+                    z = a[2] + (b[2] - a[2]) * t + rng.uniform(-1, 1)
+                    # A road by the shore can dip under water between two of its points.
+                    if hf.is_land(x, z, 0.2, over_rivers=True):
+                        break
+                else:
+                    continue
                 dims = PROP_DIMS[kind]
                 objects.append(
                     {
