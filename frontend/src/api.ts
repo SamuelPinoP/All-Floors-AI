@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
 import type { LocalAi } from "./lib/localAi";
 import type { PlayQuest } from "./viewport/playSession";
 
@@ -67,9 +67,16 @@ export const api = {
     }),
   /** With `near`, the backend finds a good place close to it for what the commands add. */
   edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
-    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
+    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }>; said?: string }>(`/api/projects/${id}/edits`, {
       method: "POST", body: JSON.stringify({ commands, near }),
     }),
+  /** A master and the floors under it, asked from any of them. */
+  maps: (id: string) => request<Maps>(`/api/projects/${id}/maps`),
+  startFloor: (master: string, floor: { how: "words" | "land" | "world"; place: Place; name?: string; world_id?: string }) =>
+    request<Project>(`/api/projects/${master}/maps`, { method: "POST", body: JSON.stringify(floor) }),
+  moveFloor: (id: string, { x, z, size_m, turn }: Place) =>
+    request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
+  leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
   system: () => request<SystemInfo>("/api/system"),
   projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),
   project: (id: string) => request<Project>(`/api/projects/${id}`),

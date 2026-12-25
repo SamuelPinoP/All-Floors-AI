@@ -32,6 +32,7 @@ import { findables } from "./lib/studioActions";
 import { skyOf } from "./lib/skies";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Home } from "./components/home/Home";
+import { useFloors } from "./components/maps/useFloors";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
@@ -567,6 +568,23 @@ export default function App() {
     }
   }
 
+  const floors = useFloors({
+    project: route.view === "world" && project?.id === route.id ? project : null, projects, open: panels.tool === "maps", busy, refresh: refreshProjects,
+    run: async (work) => {
+      setBusy(true);
+      setError(null);
+      try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "That didn't work. Try again."); } finally { setBusy(false); }
+    },
+    show: (next) => { setProject(next); setSelected((ids) => ids.filter((id) => sceneHas(next, id))); },
+    say: setNotice, goTo: (id) => go({ view: "world", id }), rename: renameProject, remove: (id) => void deleteProject(id),
+    make: (floor, words) => {
+      setProject(floor);
+      go({ view: "world", id: floor.id });
+      void runGeneration(floor, words).then((done) => { if (!done) setPrompt(words); });
+    },
+    lookAt: ({ x, z, size_m }) => window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50),
+  });
+
   const queue = (commands: EditCommand[], near?: [number, number]) => {
     if (!project || (busy && !saving.current)) return Promise.resolve(null);
     // One after the other, so letting go of a slider while the last change is being saved loses nothing.
@@ -605,6 +623,8 @@ export default function App() {
 
   function change() {
     const message = prompt.trim();
+    // A floor that is still empty gets its world from the first words.
+    if (project && !project.preview) return void (message && runGeneration(project, message));
     setPrompt("");
     void handleChat(message);
   }
@@ -853,6 +873,7 @@ export default function App() {
         {topBar}
         <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
           onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onOpenFile={(file) => void openFile(file)}
+          onNewFloor={(master) => { show({ tool: "maps" }); floors.startIn(master); go({ view: "world", id: master }); }}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
@@ -885,7 +906,8 @@ export default function App() {
         )}
         {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
-            {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
+            {panels.tool === "maps" ? floors.panel
+            : panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy}
@@ -932,10 +954,12 @@ export default function App() {
               }}
             />
           </Suspense>
+          {!playing && floors.bar}
+          {!preview && project && busy && <div className="stage__making"><GenerationProgress stages={stages} headline={headline} /></div>}
           {!playing && (
             <div className="stage__dock">
-              <PromptBar key={project?.id} project={project} value={prompt} selected={selectedObject} pending={pendingChat}
-                busy={busy || !preview} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
+              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} pending={pendingChat}
+                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}
@@ -966,6 +990,7 @@ export default function App() {
 
       {settingsWindow}
       {finder}
+      {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}

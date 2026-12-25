@@ -11,6 +11,7 @@ import { hasChosenPicture } from "../lib/chosenPicture";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { addCommand } from "../lib/starters";
 import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
+import { groundHeight } from "../viewport/playWorld";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
@@ -35,7 +36,9 @@ export interface ViewportHandle {
   /** Looks at what is selected, or at the world, from one side. */
   look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
-  goTo: (spot: [number, number, number]) => void;
+  goTo: (spot: [number, number, number], far?: number) => void;
+  /** How high the ground is at a place. */
+  groundAt: (x: number, z: number) => number;
   /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
   pointedAt: () => [number, number];
   /** Shows changes that aren't saved yet. Null goes back to what is saved. */
@@ -269,7 +272,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
-    goTo: (spot) => viewRef.current?.goTo(spot),
+    goTo: (spot, far) => viewRef.current?.goTo(spot, far),
+    groundAt: (x, z) => (preview ? groundHeight(preview.terrain, x, z) : 0),
     pointedAt: () => {
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
       return spot ? [spot[0], spot[2]] : viewRef.current?.lookedAt() ?? [0, 0];

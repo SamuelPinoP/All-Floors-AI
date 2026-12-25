@@ -182,6 +182,8 @@ class Store:
                            AND master.deleted_at IS NULL) AS master_id,
                           CASE WHEN json_valid(preview)
                                THEN json_extract(preview, '$.stats.object_count') END AS object_count,
+                          CASE WHEN json_valid(preview)
+                               THEN json_extract(preview, '$.terrain.size_m') END AS size_m,
                           CASE WHEN json_valid(engine) THEN json_extract(engine, '$.kind') END AS engine
                    FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC"""
             ).fetchall()
@@ -197,7 +199,8 @@ class Store:
                 "picture_at": row["picture_at"],
                 # A floor stands under its master, and shows by itself while that one is deleted.
                 "master_id": row["master_id"],
-                "floor": (_loads(row["place"]) or {}).get("number") if row["master_id"] else None,
+                "place": _loads(row["place"]) if row["master_id"] else None,
+                "size_m": row["size_m"],
             }
             for row in rows
         ]

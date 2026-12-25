@@ -1,0 +1,117 @@
+.new-floor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.new-floor__map,
+.new-floor__side {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.new-floor__side {
+  gap: var(--space-4);
+}
+
+.new-floor__hint,
+.new-floor__note {
+  color: var(--text-3);
+  font-size: var(--type-xs);
+}
+
+.new-floor__ways {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.new-floor__way {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.new-floor__way:hover {
+  border-color: var(--line-strong);
+}
+
+.new-floor__way[aria-checked="true"],
+.new-floor__world[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.new-floor__label {
+  display: block;
+  color: var(--text-1);
+  font-size: var(--type-s);
+  font-weight: var(--weight-strong);
+}
+
+.new-floor__words {
+  resize: vertical;
+}
+
+.new-floor__worlds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.new-floor__world {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+
+.new-floor__world:hover {
+  border-color: var(--line-strong);
+}
+
+.new-floor__picture {
+  display: grid;
+  aspect-ratio: 16 / 10;
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-3);
+  color: var(--line-strong);
+}
+
+.new-floor__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.new-floor__world-name {
+  display: block;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  overflow: hidden;
+  font-size: var(--type-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-floor__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+@media (max-width: 40em) {
+  .new-floor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

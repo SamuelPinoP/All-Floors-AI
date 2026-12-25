@@ -100,7 +100,7 @@ def pair(client, worlds):
 def test_a_floor_stands_under_its_master_in_the_list(client, pair):
     master, village = pair
     listed = {item["id"]: item for item in client.get("/api/projects").json()["projects"]}
-    assert (listed[village]["master_id"], listed[village]["floor"]) == (master, 1)
+    assert (listed[village]["master_id"], listed[village]["place"]["number"]) == (master, 1)
     assert listed[master]["master_id"] is None
     # Asked from the floor or from the master, it's the same family.
     assert maps(client, village) == maps(client, master)

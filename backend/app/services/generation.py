@@ -616,7 +616,11 @@ class GenerationService:
         """Validate a command batch against one saved project and save it atomically."""
         async with self.lock:
             asked = Asked("", looking_at=batch.near) if batch.near else None
-            return await self._apply_edits_unlocked(project_id, batch, asked=asked)
+            result = await self._apply_edits_unlocked(project_id, batch, asked=asked)
+            if any(change["type"] in ("bring_floor", "take_out_floor") for change in result["changes"]):
+                # Much changes at once, so the person hears what did.
+                result["said"] = describe(result["changes"], [], result["project"]["preview"]["objects"])[0]
+            return result
 
     async def _apply_edits_unlocked(
         self, project_id: str, batch: SceneEditBatch, description: str | None = None, asked: Asked | None = None

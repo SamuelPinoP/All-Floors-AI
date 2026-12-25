@@ -971,6 +971,7 @@ def _describe(result: dict[str, Any], base: dict[str, Any], land: Heightfield, f
             # What its ground looks like: the studio draws every part the way it was made.
             "theme": floor.preview.get("theme") or base.get("theme"),
             "preset": floor.preview["terrain"].get("preset") or "", "seed": floor.preview["terrain"].get("seed") or 0,
+            "relief_m": floor.preview["terrain"].get("relief_m") or 0,
             "material": floor.preview.get("terrain_material"),
         }
     result["floors"] = [there[number] for number in sorted(there)]

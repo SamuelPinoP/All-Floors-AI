@@ -8,11 +8,12 @@ import { FileButton } from "../../ui/Field";
 import { Menu } from "../../ui/Menu";
 import { More } from "../Icons";
 import { RenameDialog } from "./RenameDialog";
+import { MasterCard } from "./MasterCard";
 import { WorldCard } from "./WorldCard";
 import "./Home.css";
 
 /** Where the studio opens: a place to type, ideas to start from, and the saved worlds. */
-export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile }: {
+export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile, onNewFloor }: {
   mainRef: Ref<HTMLElement>; projects: ProjectSummary[]; presets: PromptPreset[]; busy: boolean;
   /** The prompt bar, or the progress while a world is built. */
   prompt: ReactNode;
@@ -20,9 +21,19 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
   onDuplicate: (id: string) => void; onDelete: (id: string) => void;
   /** A world file that was chosen or dropped here. */
   onOpenFile: (file: File) => void;
+  onNewFloor: (master: string) => void;
 }) {
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
-  const worlds = projects.filter((item) => item.has_preview);
+  const worlds = projects.filter((item) => item.has_preview && !item.master_id);
+  const floorsOf = (id: string) => projects.filter((item) => item.master_id === id).sort((a, b) => (a.place?.number ?? 0) - (b.place?.number ?? 0));
+  const masters = worlds.filter(({ id }) => floorsOf(id).length > 0), others = worlds.filter((item) => !masters.includes(item));
+  const options = (item: ProjectSummary, up?: boolean) => (
+    <Menu label={`${item.name} options`} up={up} icon disabled={busy} items={[
+      { label: "Rename", onSelect: () => setRenaming(item) },
+      { label: "Duplicate", onSelect: () => onDuplicate(item.id) },
+      { label: "Delete", onSelect: () => onDelete(item.id) },
+    ]}><More size={16} /></Menu>
+  );
   return (
     <main className="home" ref={mainRef} tabIndex={-1}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -58,16 +69,14 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
               <FileButton label="Open a world file" accept=".allfloors,.json" onFile={onOpenFile} />
             </div>
           </div>
+          {masters.map((item) => (
+            <MasterCard key={item.id} master={item} floors={floorsOf(item.id)} busy={busy} onOpen={onOpen} onNewFloor={() => onNewFloor(item.id)}
+              menu={(world) => options(world, world !== item)} />
+          ))}
           <div className="home__grid">
-            {worlds.map((item) => (
+            {others.map((item) => (
               <WorldCard key={item.id} name={item.name} meta={`${timeAgo(item.updated_at)} · ${number(item.object_count)} objects`}
-                picture={pictureUrl(item)} busy={busy} onOpen={() => onOpen(item.id)} menu={
-                  <Menu label={`${item.name} options`} up disabled={busy} items={[
-                    { label: "Rename", onSelect: () => setRenaming(item) },
-                    { label: "Duplicate", onSelect: () => onDuplicate(item.id) },
-                    { label: "Delete", onSelect: () => onDelete(item.id) },
-                  ]}><More size={16} /></Menu>
-                } />
+                picture={pictureUrl(item)} busy={busy} onOpen={() => onOpen(item.id)} menu={options(item, true)} />
             ))}
           </div>
         </section>

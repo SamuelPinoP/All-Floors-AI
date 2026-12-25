@@ -15,7 +15,7 @@ import { pavingTexture } from "./textures";
 import { chooseQuality, quality, type Quality, type QualityLevel } from "./quality";
 import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
-import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
+import { createTerrainSurface, groundKinds, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import { Crowd } from "./people/crowd";
@@ -797,9 +797,9 @@ export class SceneView {
   }
 
   /** Goes over to a spot on the ground, looking the way it does now. */
-  goTo(spot: [number, number, number]) {
-    const way = this.camera.position.clone().sub(this.controls.target).setLength(40);
-    way.y = Math.max(way.y, 14);
+  goTo(spot: [number, number, number], far = 40) {
+    const way = this.camera.position.clone().sub(this.controls.target).setLength(far);
+    way.y = Math.max(way.y, far * 0.35);
     const camera = way.add(new THREE.Vector3(...spot));
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), spot]);
@@ -1919,8 +1919,8 @@ export class SceneView {
     const around = this.buildSurroundings(preview, land, surface.material);
     const outside = around.heightAt;
     this.aroundMesh = around.mesh;
-    const plants = planting(preview.theme, preview.terrain.preset);
-    if (plants) {
+    const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
+    if (plants.some(Boolean)) {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
       this.terrainGroup.add(this.groundCover.group);
     }

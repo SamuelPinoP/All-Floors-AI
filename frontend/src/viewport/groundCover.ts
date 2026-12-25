@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
 import type { Quality } from "./quality";
-import { GROUND_RULES, type TerrainSurface } from "./terrainSurface";
+import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
 
 export interface Wind {
   time: THREE.IUniform<number>;
@@ -22,6 +22,9 @@ interface Planting {
   mushrooms: number;
   shells: number;
 }
+
+/** What there can be more or less of. */
+type Amount = Exclude<keyof Planting, "flowers">;
 
 /** What grows on a theme's open ground. */
 export function planting(theme: string, preset: string): Planting | null {
@@ -45,7 +48,12 @@ const PLACE = /* glsl */ `
   uniform vec2 coverCentre, windDirection;
   uniform float coverGap, coverReach, coverSalt, coverAmount, windTime, windStrength;
   uniform int coverSide;
-  uniform vec3 coverTint;
+  // Which surface's colour it takes: grass, or rock for stones.
+  uniform vec3 groundTints[KINDS * 7];
+  uniform int coverLayer;
+  // How much of it each kind of land has.
+  uniform float coverKinds[KINDS];
+  vec3 coverTint;
   varying vec3 vCover;
 
   // The height of the very triangles the terrain is drawn with, so nothing floats or sinks.
@@ -76,6 +84,10 @@ const PLACE = /* glsl */ `
     coverThin = 1.0 - smoothstep(coverReach * 0.45, coverReach, coverAway);
     float beyond;
     groundWeights(coverRoot, coverUp, coverWeight, coverBroad, coverLocal, beyond, coverWoods);
+    coverTint = vec3(0.0);
+    float likes = 0.0;
+    for (int k = 0; k < KINDS; k++) { coverTint += groundTints[k * 7 + coverLayer] * groundShares[k]; likes += coverKinds[k] * groundShares[k]; }
+    coverThin *= likes;
     float taken = texture2D(groundWear, at / groundSize + 0.5).b * step(beyond, 0.0);
     coverRoom = (1.0 - smoothstep(0.08, 0.5, taken)) * smoothstep(0.1, 0.5, coverRoot.y - groundWaterAt(coverRoot.xz));
   }
@@ -271,7 +283,7 @@ const STONE = /* glsl */ `
     point = coverRoot + body + coverUp * size * 0.14;
     facing = normalize(mix(normalAt, normalize(body), 0.4));
     vec3 tone = mix(vec3(0.42, 0.40, 0.375), vec3(0.64, 0.615, 0.575), dice.w * 0.7 + stoneBump(way * 2.0, seed) * 0.3) * coverTint;
-    tone = mix(tone, vec3(0.40, 0.43, 0.24), smoothstep(0.45, 0.95, facing.y) * smoothstep(0.35, 0.6, coverLocal) * 0.35 * float(groundBase == 0));
+    tone = mix(tone, vec3(0.40, 0.43, 0.24), smoothstep(0.45, 0.95, facing.y) * smoothstep(0.35, 0.6, coverLocal) * 0.35 * (1.0 - groundPaved - groundSandy));
     vCover = tone * tone * mix(0.5, 1.0, smoothstep(-0.5, 0.3, way.y));
   }
 `;
@@ -281,9 +293,10 @@ const REED = /* glsl */ `
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
     // Along a river's edge and around a lake, in groups. Not by the sea.
-    float bank = groundBank(texture2D(groundWear, coverRoot.xz / groundSize + 0.5).a), deep = coverRoot.y - groundLake.w;
+    vec4 pond = groundLakeAt(coverRoot.xz);
+    float bank = groundBank(texture2D(groundWear, coverRoot.xz / groundSize + 0.5).a), deep = coverRoot.y - pond.w;
     float river = smoothstep(-2.6, -1.4, bank) * smoothstep(2.4, 0.2, bank);
-    float lake = distance(coverRoot.xz, groundLake.xy) < groundLake.z ? smoothstep(-0.55, -0.2, deep) * smoothstep(0.5, 0.15, deep) : 0.0;
+    float lake = pond.z > 0.0 ? smoothstep(-0.55, -0.2, deep) * smoothstep(0.5, 0.15, deep) : 0.0;
     float group = smoothstep(0.50, 0.66, groundNoise(coverRoot.xz * 0.07 + 23.0) * 0.7 + groundNoise(coverRoot.xz * 0.31) * 0.3);
     float inside = step(max(abs(coverRoot.x), abs(coverRoot.z)), groundSize * 0.5 - 1.0);
     float grow = coverGrow(max(river, lake) * group * inside * (1.0 - coverWeight[2] - coverWeight[4]));
@@ -401,7 +414,7 @@ export class GroundCover {
   private look = new THREE.Vector3();
 
   constructor(
-    preview: Preview, plants: Planting, private surface: TerrainSurface,
+    preview: Preview, growing: Array<Planting | null>, private surface: TerrainSurface,
     outside: (x: number, z: number) => number, quality: Quality, private wind: Wind, sun: THREE.IUniform<THREE.Vector3>,
   ) {
     this.group.name = "ground-cover";
@@ -429,28 +442,35 @@ export class GroundCover {
     this.heights = new THREE.DataTexture(map, wide, wide, THREE.RedFormat, THREE.FloatType);
     this.heights.needsUpdate = true;
     const place = { coverHeights: { value: this.heights }, coverMap: { value: new THREE.Vector3(corner, cell / times, wide) }, sun };
-    const tint = (index: number) => ({ value: (surface.uniforms.groundTint.value as THREE.Vector3[])[index].clone() });
+    // One set of layers for all the kinds of land here, each with its own share of every plant.
+    const most = (what: Amount) => Math.max(...growing.map((plants) => plants?.[what] ?? 0));
+    const plants = { grass: most("grass"), ferns: most("ferns"), stones: most("stones"), reeds: most("reeds"), mushrooms: most("mushrooms"), shells: most("shells"),
+      flowers: growing.map((one) => one?.flowers ?? []).sort((a, b) => b.length - a.length)[0] };
+    const of = (what: Amount | "flowers", layer: number) => ({ coverLayer: { value: layer }, coverKinds: { value: Array.from({ length: KINDS }, (_, kind) => {
+      const one = growing[kind];
+      return !one ? 0 : what === "flowers" ? Math.sign(one.flowers.length) : what === "grass" ? Math.sign(one.grass) : one[what] / Math.max(0.001, plants[what]);
+    }) } });
     const petals = plants.flowers.map((colour) => new THREE.Color(colour)).map(({ r, g, b }) => new THREE.Vector3(r, g, b));
 
     const { coverDensity: density, coverReach: stretch } = quality, fine = density >= 0.5;
     const add = (reach: number, gap: number, amount: number, geometry: THREE.BufferGeometry, code: string, extra: Record<string, THREE.IUniform>, both = true) =>
       this.add(place, reach * stretch, gap / Math.sqrt(density), amount, geometry, code, extra, both);
     if (plants.grass) {
-      const tall = plants.grass, wide = 1 / Math.sqrt(density), green = { coverTint: tint(0) };
+      const tall = plants.grass, wide = 1 / Math.sqrt(density), green = of("grass", 0);
       add(17, 0.19, 1.2, tuft(4, fine ? 4 : 2), GRASS, { ...green, coverTall: { value: tall }, coverWide: { value: 0.0065 * wide } });
       add(48, 0.40, 1.15, tuft(4, 2), GRASS, { ...green, coverTall: { value: tall }, coverWide: { value: 0.012 * wide } });
       if (fine) add(125, 1.05, 1.1, tuft(5, 1), GRASS, { ...green, coverTall: { value: tall * 1.1 }, coverWide: { value: 0.03 * wide } });
     }
-    if (plants.flowers.length) add(46, 0.55, 0.85, flower(), FLOWER, { coverTint: tint(0), coverPetals: { value: petals } });
-    if (plants.ferns) add(42, 1.15, plants.ferns, fern(7), FERN, { coverTint: tint(0), coverFronds: { value: 7 } });
-    if (plants.reeds) add(95, 0.62, plants.reeds * 1.5, tuft(6, fine ? 6 : 3), REED, { coverTint: tint(0) });
-    if (plants.mushrooms && fine) add(22, 0.30, plants.mushrooms, mushroom(), MUSHROOM, { coverTint: tint(0) });
-    if (plants.shells && fine) add(20, 0.34, plants.shells * 0.35, shell(), SHELL, { coverTint: tint(0) });
+    if (plants.flowers.length) add(46, 0.55, 0.85, flower(), FLOWER, { ...of("flowers", 0), coverPetals: { value: petals } });
+    if (plants.ferns) add(42, 1.15, plants.ferns, fern(7), FERN, { ...of("ferns", 0), coverFronds: { value: 7 } });
+    if (plants.reeds) add(95, 0.62, plants.reeds * 1.5, tuft(6, fine ? 6 : 3), REED, of("reeds", 0));
+    if (plants.mushrooms && fine) add(22, 0.30, plants.mushrooms, mushroom(), MUSHROOM, of("mushrooms", 0));
+    if (plants.shells && fine) add(20, 0.34, plants.shells * 0.35, shell(), SHELL, of("shells", 0));
     if (plants.stones) {
       const stone = () => new THREE.IcosahedronGeometry(1, 1).deleteAttribute("uv").deleteAttribute("normal");
-      add(30, 0.75, plants.stones, stone(), STONE, { coverTint: tint(2), coverBig: { value: 0.11 } }, false);
+      add(30, 0.75, plants.stones, stone(), STONE, { ...of("stones", 2), coverBig: { value: 0.11 } }, false);
       add(110, 4.6, plants.stones, new THREE.IcosahedronGeometry(1, fine ? 3 : 1).deleteAttribute("uv").deleteAttribute("normal"), STONE,
-        { coverTint: tint(2), coverBig: { value: 0.5 } }, false);
+        { ...of("stones", 2), coverBig: { value: 0.5 } }, false);
     }
   }
 
@@ -464,7 +484,7 @@ export class GroundCover {
     for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
     geometry.instanceCount = side * side;
     const uniforms: Record<string, THREE.IUniform> = {
-      ...Object.fromEntries(Object.entries(this.surface.uniforms).filter(([name]) => !["groundColour", "groundShape", "groundTint"].includes(name))),
+      ...Object.fromEntries(Object.entries(this.surface.uniforms).filter(([name]) => !["groundColour", "groundShape"].includes(name))),
       coverHeights: place.coverHeights, coverMap: place.coverMap, coverSun: place.sun,
       coverEye: this.eye, coverFeet: this.feet, coverCentre: { value: new THREE.Vector2() },
       coverGap: { value: gap }, coverReach: { value: reach }, coverSide: { value: side },
