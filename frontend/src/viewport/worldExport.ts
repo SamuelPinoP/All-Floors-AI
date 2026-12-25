@@ -85,6 +85,14 @@ function plain(material: THREE.Material): THREE.Material {
   return material;
 }
 
+/** The same shape without the corners' extra numbers that only the studio's shaders use. */
+function readable(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const plain = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "uv", "color"]) if (geometry.hasAttribute(name)) plain.setAttribute(name, geometry.getAttribute(name));
+  plain.setIndex(geometry.index);
+  return plain;
+}
+
 /** Copies of one shape as a single mesh, because few programs read glTF's instancing extension. */
 function spread(mesh: THREE.InstancedMesh): THREE.Mesh {
   const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
@@ -176,7 +184,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
       else {
         const material = child.material as THREE.Material;
         if (!surfaces.has(material)) surfaces.set(material, plain(material));
-        mesh = new THREE.Mesh(child.geometry, surfaces.get(material)!);
+        mesh = new THREE.Mesh(readable(child.geometry), surfaces.get(material)!);
         mesh.applyMatrix4(child.matrixWorld);
       }
       mesh.name = child.name || fallback;

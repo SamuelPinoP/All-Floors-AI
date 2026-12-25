@@ -560,6 +560,51 @@ def handles(studio: Studio) -> str:
     return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
 
 
+def object_list(studio: Studio) -> str:
+    """Give a house a name, hide the trees while working, and copy the house with a right-click."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so nothing moves under the pointer.
+    world = studio.open_world()
+    trees = [item for item in world["preview"]["objects"] if item["category"] == "Vegetation"]
+    studio.button("Objects").click()
+    tree = page.get_by_role("tree", name="Objects in this world")
+    house = next(item["label"] for item in world["preview"]["objects"] if item["kind"] == "building")
+    tree.get_by_role("treeitem", name=house, exact=True).dblclick()
+    name = page.get_by_label(f"New name for {house}")
+    name.fill("Grandma's house")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as renamed:
+        name.press("Enter")
+    assert renamed.value.ok, f"the name was not saved (HTTP {renamed.value.status})"
+    page.get_by_role("complementary", name="Grandma's house").wait_for(timeout=10_000)
+
+    tree.get_by_role("treeitem", name=f"Vegetation, {len(trees)}", exact=True).hover()
+    page.get_by_role("button", name="Hide Vegetation").click()
+    expect(page.get_by_text(f"{len(trees)} hidden.")).to_be_visible()
+    studio.shot("objects-hidden")
+    studio.button("Show all").click()
+    expect(page.get_by_text(f"{len(trees)} hidden.")).to_have_count(0)
+    page.get_by_role("searchbox").fill("grandma")
+    expect(tree.get_by_role("treeitem")).to_have_count(2)
+
+    # A right-click says what can be done with a thing, and with the ground.
+    menu = page.get_by_role("menu", name="What you can do here")
+    tree.get_by_role("treeitem", name="Grandma's house").click(button="right")
+    studio.shot("objects-menu")
+    menu.get_by_role("menuitem", name="Copy").click()
+    expect(menu).to_have_count(0)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as pasted:
+        page.keyboard.press("Control+v")
+    assert pasted.value.ok, f"the copy was not saved (HTTP {pasted.value.status}): {pasted.value.text()}"
+    expect(tree.get_by_role("treeitem")).to_have_count(3)
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.6, button="right")
+    menu.wait_for(timeout=10_000)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    return f"{house} is Grandma's house now, copied once, and {len(trees)} plants were hidden and shown again"
+
+
 def exports(studio: Studio) -> str:
     """Download the world and one object as 3D models, and the world as a Godot project."""
     page = studio.page
@@ -941,6 +986,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "game": ("A game without the studio", a_game),
     "local-ai": ("Local AI offer", local_ai),

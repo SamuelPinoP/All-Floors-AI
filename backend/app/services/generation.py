@@ -622,7 +622,8 @@ class GenerationService:
                                     SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting))
         ]
         preview, new_edits, object_changes = await asyncio.to_thread(
-            apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {}
+            apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {},
+            await asyncio.to_thread(self._copied_from, project_id, object_commands),
         )
         if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
             raise SceneEditError(
@@ -667,6 +668,19 @@ class GenerationService:
             edit_history={"entries": entries, "cursor": cursor + 1},
         )
         return {"project": saved, "changes": changes}
+
+    def _copied_from(self, project_id: str, commands: list[Any]) -> dict[str, list[dict[str, Any]]]:
+        """The objects of the other worlds that these commands copy from."""
+        worlds: dict[str, list[dict[str, Any]]] = {}
+        for command in commands:
+            other = command.from_project if isinstance(command, DuplicateObject) else None
+            if not other or other == project_id or other in worlds:
+                continue
+            project = self.store.get(other)
+            if project is None:
+                raise SceneEditError("The world this was copied from is gone.")
+            worlds[other] = (project.get("preview") or {}).get("objects") or []
+        return worlds
 
     async def set_edit_cursor(self, project_id: str, target: int) -> dict[str, Any]:
         """Restore a saved edit batch boundary and rebuild the preview from its recipe."""

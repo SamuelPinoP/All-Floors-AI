@@ -4,6 +4,7 @@ import { groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import type { Quality } from "./quality";
+import { WET_GLSL, type MirrorUniforms } from "./reflections";
 import { hasSeaSurface } from "./water";
 
 interface Look {
@@ -121,7 +122,7 @@ const HEAD = /* glsl */ `
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
   const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0;
+  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   ${GROUND_RULES}
   // One surface at one place: its colour and height, and its bumps, roughness and shade.
@@ -201,6 +202,12 @@ const HEAD = /* glsl */ `
     groundRough = mix(finishes.x, 0.32, wet * 0.85);
     groundShade = mix(finishes.y, 1.0, far * 0.6);
     bumps -= up * dot(bumps, up);
+    #ifdef WET_GROUND
+      // Rain stands on paving, deepest where the ground dips a little.
+      groundGloss = groundFilm * smoothstep(0.55, 0.95, weight[6]) * mix(0.55, 1.0, smoothstep(0.52, 0.38, broad));
+      sum *= 1.0 - groundGloss * 0.45;
+      bumps *= 1.0 - groundGloss * 0.75;
+    #endif
     groundNormal = normalize(up + bumps * mix(1.0, 0.55, far));
     return sum;
   }
@@ -219,7 +226,7 @@ export interface TerrainSurface {
 
 export function createTerrainSurface(
   preview: Preview, masks: Record<"grass" | "sand" | "rock" | "snow", Uint8Array | null>,
-  textures: GroundTextures, quality: Quality,
+  textures: GroundTextures, quality: Quality, street?: { film: { value: number }; mirror: MirrorUniforms },
 ): TerrainSurface {
   const { resolution: n, size_m: size } = preview.terrain;
   const look = groundLook(preview.theme, preview.terrain.preset);
@@ -260,13 +267,17 @@ export function createTerrainSurface(
     groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
     groundLake: { value: lake ? new THREE.Vector4(...lake.center, lake.radius_m, lake.level_m) : new THREE.Vector4() },
   };
-  const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), wet = Boolean(street) && look.base === 6 && quality.detailedGround;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, wet ? { ...street!.mirror, groundFilm: street!.film } : {});
     shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + HEAD + shader.fragmentShader
+    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + HEAD + shader.fragmentShader
+      .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
+      .replace("#include <opaque_fragment>", wet ? `
+        if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
+        #include <opaque_fragment>` : "#include <opaque_fragment>")
       .replace("#include <map_fragment>", "diffuseColor.rgb *= groundSurface(length(vViewPosition));")
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")
@@ -275,7 +286,7 @@ export function createTerrainSurface(
         reflectedLight.indirectSpecular *= groundShade;
         reflectedLight.directDiffuse *= mix(1.0, groundShade, 0.35);`);
   };
-  material.customProgramCacheKey = () => `terrain-surface-${quality.detailedGround}`;
+  material.customProgramCacheKey = () => `terrain-surface-${quality.detailedGround}-${wet}`;
   const picture = (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach = size) => {
     const flat = new THREE.MeshStandardMaterial({ fog: false, toneMapped: false, side: THREE.DoubleSide });
     flat.onBeforeCompile = (shader, using) => {
@@ -284,7 +295,7 @@ export function createTerrainSurface(
       shader.fragmentShader = shader.fragmentShader.replace("groundSurface(length(vViewPosition))", "groundSurface(45.0)")
         .replace("#include <opaque_fragment>", "gl_FragColor = sRGBTransferOETF(vec4(clamp(diffuseColor.rgb, 0.0, 1.0), 1.0));");
     };
-    flat.customProgramCacheKey = () => `terrain-picture-${quality.detailedGround}`;
+    flat.customProgramCacheKey = () => `terrain-picture-${quality.detailedGround}-${wet}`;
     const scene = new THREE.Scene(), half = reach / 2, camera = new THREE.OrthographicCamera(-half, half, half, -half, 1, 20000);
     for (const piece of ground) scene.add(new THREE.Mesh(piece, flat));
     camera.up.set(0, 0, -1);

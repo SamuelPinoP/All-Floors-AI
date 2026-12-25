@@ -49,6 +49,7 @@ It works like Unreal, Unity and other game engines.
 | Drag with the middle button | Move sideways, up and down |
 | Wheel | Come closer to what is under the pointer, or go away |
 | Hold the right button | Look around from where you are |
+| Right-click | See what you can do with a thing, or with the ground there |
 | Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
 
 The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
@@ -67,9 +68,12 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 |---|---|
 | **/** | Go to the prompt |
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
-| **Up**, **Down** in Objects | Move through the list; **Enter** selects |
+| **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |
+| **H** | Hide what is selected while you work. **Show all** is at the bottom of Objects; Play and exports still have it |
 | **W**, **E**, **R** | Move, turn or resize what is selected, with handles; its panel takes exact numbers |
-| **F**, **Ctrl D**, **Delete** | Look at it, copy it, delete it |
+| **F**, **F2**, **Ctrl D**, **Delete** | Look at it, name it, copy it beside itself, delete it |
+| **Ctrl C**, **Ctrl V** | Copy it, and paste where the pointer is, also in another world |
+| **Menu** key, **Shift F10** | Open the right-click menu |
 | **Arrow keys** in the world | Turn the view; with **Shift**, move it |
 | **+**, **-** in the world | Come closer, go away |
 | **Enter** in the world | Select what is in the middle, or use the brush there |

@@ -212,6 +212,8 @@ class DuplicateObject(EditModel):
     type: Literal["duplicate_object"]
     object_id: str = Field(min_length=1, max_length=80)
     position: Vec3
+    from_project: str | None = Field(default=None, min_length=1, max_length=80)
+    """Another world to copy from."""
 
 
 class GroupObjects(EditModel):
@@ -719,8 +721,12 @@ def apply_object_commands(
     preview: dict[str, Any],
     commands: list[SceneEditCommand],
     library: dict[str, Any] | None = None,
+    others: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Apply object commands to a candidate preview and return replay log and user-facing changes."""
+    """Apply object commands to a candidate preview and return replay log and user-facing changes.
+
+    `others` holds the objects of other worlds that a copy may come from.
+    """
     result = copy.deepcopy(preview)
     objects = result.setdefault("objects", [])
     replay: list[dict[str, Any]] = []
@@ -836,8 +842,10 @@ def apply_object_commands(
                     raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
                 obj = instance(entry, list(command.position), command.rotation_y, object_id)
             else:
-                obj = copy.deepcopy(objects[_object_index(objects, command.object_id)])
-                obj.update(id=object_id, position=list(command.position), label=(obj["label"] + " copy")[:80])
+                source = (others or {}).get(command.from_project, objects) if command.from_project else objects
+                obj = copy.deepcopy(source[_object_index(source, command.object_id)])
+                label = obj["label"] + " copy" if source is objects else obj["label"]
+                obj.update(id=object_id, position=list(command.position), label=label[:80])
                 obj.pop("group_id", None)
                 obj.pop("group_name", None)
             _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))

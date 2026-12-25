@@ -1,6 +1,6 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
-import { SceneView, type Side, type ViewportStats } from "../viewport/SceneView";
+import { SceneView, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
@@ -25,6 +25,10 @@ export interface ViewportHandle {
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
+  /** Goes over to a spot on the ground. */
+  goTo: (spot: [number, number, number]) => void;
+  /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
+  pointedAt: () => [number, number];
   /** Shows changes that aren't saved yet. Null goes back to what is saved. */
   tryOut: (change: Partial<Preview> | null) => void;
   /** The same for the look of one object. */
@@ -45,10 +49,13 @@ export interface WorldBrush extends BrushTool {
 interface Props {
   preview: Preview | null;
   selected: string[];
+  /** Objects that are out of sight in the editor. Play, exports and the world's picture still have them. */
+  hidden: ReadonlySet<string>;
   busy: boolean;
   edit: EditScene;
   projectId: string | null;
   onSelect: (id: string | null, add: boolean) => void;
+  onMenu: (spot: MenuSpot) => void;
   onStats: (stats: ViewportStats) => void;
   playing: boolean;
   onPlayEnded: () => void;
@@ -65,10 +72,12 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   {
     preview,
     selected,
+    hidden,
     busy,
     edit,
     projectId,
     onSelect,
+    onMenu,
     onStats,
     playing,
     onPlayEnded,
@@ -80,13 +89,18 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const pointer = useRef<[number, number] | null>(null);
   const viewRef = useRef<SceneView | null>(null);
   const selectRef = useRef(onSelect);
+  const menuRef = useRef(onMenu);
   const statsRef = useRef(onStats);
   const playEndedRef = useRef(onPlayEnded);
   const pictureRef = useRef(onPicture);
   const newWorldRef = useRef(newWorld);
   const arrivedRef = useRef(onArrived);
+  // Hidden things are left out of what is drawn, with their shadows and light.
+  const shown = useMemo(() => (preview && hidden.size && preview.objects.some((object) => hidden.has(object.id))
+    ? { ...preview, objects: preview.objects.filter((object) => !hidden.has(object.id)) } : preview), [preview, hidden]);
   const [arriving, setArriving] = useState<ArrivalPart | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
@@ -100,6 +114,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const getView = useCallback(() => viewRef.current, []);
 
   selectRef.current = onSelect;
+  menuRef.current = onMenu;
   statsRef.current = onStats;
   playEndedRef.current = onPlayEnded;
   pictureRef.current = onPicture;
@@ -118,6 +133,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       onSelect: (id, add) => selectRef.current(id, add),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
+      onMenu: (spot) => menuRef.current(spot),
       onStroke: (path) => brushRef.current?.onStroke(path),
       onStats: (value) => {
         statsRef.current(value);
@@ -141,9 +157,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     if (preview && preview === newWorldRef.current) {
       setDrawn(false);
       viewRef.current.arrive(preview);
-    } else if (preview) viewRef.current.load(preview);
+    } else if (shown) viewRef.current.load(shown);
     else viewRef.current.clear();
-  }, [preview]);
+  }, [preview, shown]);
 
   useEffect(() => {
     viewRef.current?.setSelection(selected);
@@ -164,24 +180,40 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   // Not while something is selected or being played: the picture is of the world alone.
   useEffect(() => {
-    if (!preview || !projectId || !drawn || selected.length || playing) return;
+    if (!preview || !projectId || !drawn || selected.length || playing || shown !== preview) return;
     const timer = window.setTimeout(async () => {
       const picture = await viewRef.current?.picture();
       if (picture) pictureRef.current(projectId, picture);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [preview, projectId, drawn, selected, playing]);
+  }, [preview, shown, projectId, drawn, selected, playing]);
 
   useImperativeHandle(ref, () => ({
     focus: (id: string) => viewRef.current?.focus(id),
     startPlay: () => {
+      if (preview && shown !== preview) viewRef.current?.load(preview);
       const started = viewRef.current?.startPlay() ?? false;
+      if (!started && shown && shown !== preview) viewRef.current?.load(shown);
       if (started) hostRef.current?.focus();
       return started;
     },
-    stopPlay: () => viewRef.current?.stopPlay(),
+    stopPlay: () => {
+      viewRef.current?.stopPlay();
+      if (shown && shown !== preview) viewRef.current?.load(shown);
+    },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
-    exportModel: () => viewRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    goTo: (spot) => viewRef.current?.goTo(spot),
+    pointedAt: () => {
+      const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
+      return spot ? [spot[0], spot[2]] : viewRef.current?.lookedAt() ?? [0, 0];
+    },
+    exportModel: async () => {
+      const view = viewRef.current;
+      if (!view) throw new Error("The 3D view isn't ready.");
+      if (!preview || !shown || shown === preview) return view.exportModel();
+      view.load(preview);
+      try { return await view.exportModel(); } finally { view.load(shown); }
+    },
     exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     canReach: (id: string) => viewRef.current?.canReach(id) ?? false,
     tryOut: (change) => viewRef.current?.tryOut(change),
@@ -211,6 +243,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       }}>
       <div ref={hostRef} className="viewport__canvas viewport-host" role="application" tabIndex={preview ? 0 : -1}
         aria-label={playing ? "World exploration" : "World view"} aria-describedby="viewport-keys"
+        onPointerMove={(event) => { pointer.current = [event.clientX, event.clientY]; }} onPointerLeave={() => { pointer.current = null; }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          // The menu key and Shift F10. The right button opens it from the 3D view, unless it was held to fly.
+          const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+          if (event.button !== 2 && !playing) viewRef.current?.openMenu(left + width / 2, top + height / 2);
+        }}
         onKeyDown={(event) => {
           if (!playing && !event.ctrlKey && !event.metaKey && viewRef.current?.lookByKey(event.key, event.shiftKey)) event.preventDefault();
         }} />
