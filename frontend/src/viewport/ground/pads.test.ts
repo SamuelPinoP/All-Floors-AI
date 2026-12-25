@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../../types";
+import { changedParts } from "../environment";
 import { groundHeight } from "../playWorld";
 import { lanesOf, RoadHeights } from "../streets/roads";
 import { onSolidGround } from "./pads";
@@ -49,6 +50,15 @@ describe("the ground under buildings", () => {
       }
     });
   }
+
+  it("sees only a change of people when only people changed, so Play goes on", () => {
+    const land = LANDS["steep hills"], mara = thing("mara", [20, land(20, 9), 9], [0.5, 1.7, 0.4], { kind: "person", category: "People" }), home = thing("b", [10, land(10, 5) - 8, 5], [12, 8, 9]), bench = thing("bench", [18, land(18, 6), 6], [1.8, 0.9, 0.6], { kind: "prop", prop_kind: "bench" });
+    // The backend answers with the heights that it knows.
+    const saved = world(land, [home, bench, mara]), before = onSolidGround(saved), after = onSolidGround(JSON.parse(JSON.stringify({ ...saved, objects: [home, bench, { ...mara, person: { doing: "stroll" } }] })) as Preview);
+    const things = (preview: Preview) => ({ ...preview, objects: preview.objects.filter(({ kind }) => kind !== "person") });
+    expect(before.objects[0]).not.toBe(home);
+    expect([...changedParts(things(before), things(after))]).toEqual([]);
+  });
 
   it("goes back to the land as it was when the building is moved away", () => {
     const land = LANDS["steep hills"], empty = onSolidGround(world(land, [])), plain = Array.from(shapeGround(empty).heights);
