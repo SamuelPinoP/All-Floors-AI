@@ -23,7 +23,8 @@ Return exactly one JSON object with this shape (all lengths in metres):
     "relief_m": 4-450,
     "water_coverage": 0.0-1.0,
     "roughness": 0.0-1.0,
-    "seed": integer
+    "seed": integer,
+    "snow": "auto|none|peaks|covered"
   },
   "buildings": {
     "count": 0-60,
@@ -41,7 +42,7 @@ Return exactly one JSON object with this shape (all lengths in metres):
     "sidewalks": true
   },
   "props": [{"kind": "streetlight|vending_machine|neon_sign|billboard|bench|vehicle|planter|crate|antenna|dumpster", "count": 0-120}],
-  "vegetation": {"species": "pine|broadleaf|palm|mixed|dead", "count": 0-400},
+  "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-400},
   "water": {"sea": false, "river": false, "lake": false},
   "lighting": {"time_of_day": "dawn|day|dusk|night", "weather": "clear|overcast|foggy|rain", "fog": 0.0-1.0, "neon": false},
   "art_direction": {
@@ -86,7 +87,7 @@ Composition and beauty:
 - Choose one focal idea from the request (a skyline, a lake, a canyon bend) and make the counts support it. Do not scatter every feature evenly.
 - Vary building heights within the requested range. A skyline with one tall tower and lower neighbours reads better than a uniform row.
 - Match building style to theme: industrial for industry, residential or brutalist for towns, futuristic or cyberpunk for futuristic cities.
-- Vegetation must fit the climate: palms on tropical coasts, pine or mixed in cold mountains, dead trees in wastelands.
+- Vegetation must fit the climate: palms on tropical coasts, pine or mixed in cold mountains, dead trees in wastelands, dry scrub in deserts.
 - Pick a palette that fits the light. Use "cinematic" for natural daylight, "neon" for cyberpunk night, "pastel" for fantasy dawn, "muted" for fog, dust or post-apocalyptic scenes, "noir" for rain and drama.
 - Choose accent colours that harmonise with the scene. Cool blue-cyan suits modern and coastal scenes; magenta and cyan suit neon nights; amber suits industrial and desert scenes; soft violet suits fantasy.
 - Prefer believable scale: 3.2-4 m per building floor, 8-14 m roads, 6-12 m trees.

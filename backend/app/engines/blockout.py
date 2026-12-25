@@ -37,7 +37,11 @@ TREES: dict[str, tuple[float, float, str, str]] = {
     "palm": (4.0, 11.0, "#4f7a3f", "#3a5c2e"),
     "dead": (4.0, 8.0, "#5a4a3a", "#3c3228"),
     "mixed": (5.5, 11.5, "#3a6138", "#274327"),
+    "shrub": (2.2, 1.5, "#7d7a4a", "#65683f"),
 }
+# What a named mix is made of. Palms and pines don't share a climate.
+WARM_THEMES = ("coastal",)
+DRY_MIX = ("shrub", "shrub", "shrub", "dead")
 
 PROP_DIMS: dict[str, tuple[float, float, float]] = {
     "vending_machine": (1.2, 2.0, 0.9),
@@ -497,6 +501,10 @@ def _vegetation(
     half = hf.size_m / 2
     objects: list[dict[str, Any]] = []
     clusters = [(rng.uniform(-half * 0.6, half * 0.6), rng.uniform(-half * 0.6, half * 0.6)) for _ in range(3)]
+    mix = {
+        "mixed": ("palm", "broadleaf") if bp.theme in WARM_THEMES else ("broadleaf", "broadleaf", "pine"),
+        "dry": DRY_MIX,
+    }.get(spec.species, (spec.species,))
     attempts = 0
     max_attempts = spec.count * 30 + 200
 
@@ -519,12 +527,14 @@ def _vegetation(
             continue
         if not hf.is_land(x, z, 1.6) or hf.slope(x, z) > 0.85:
             continue
+        if bp.terrain.snow != "covered" and hf.mask_at("snow", x, z) > 127:
+            continue  # above the tree line
         if _near_road(x, z, roads, 2.5):
             continue
         if any(math.hypot(x - b["position"][0], z - b["position"][2]) <
                max(b["size"][0], b["size"][2]) / 2 + 4.5 for b in buildings):
             continue
-        species = spec.species if spec.species != "mixed" else rng.choice(["pine", "broadleaf", "palm"])
+        species = rng.choice(mix)
         base_w, base_h, green, dark = TREES[species]
         scale = rng.uniform(0.7, 1.25)
         objects.append(

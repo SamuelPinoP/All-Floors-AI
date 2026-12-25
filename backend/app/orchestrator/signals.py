@@ -24,6 +24,14 @@ def prepare(prompt: str) -> str:
     return text
 
 
+def mentions(text: str, words: str) -> bool:
+    """Whether a prepared text has one of ``words`` (a regex) as a whole word.
+
+    A plain ``in`` finds "rain" in "terrain", "lake" in "snowflake" and "sea" in "season".
+    """
+    return re.search(rf"\b(?:{words})\b", text) is not None
+
+
 def seed_from_prompt(prompt: str) -> int:
     explicit = re.search(r"\bseed\s*[:=]?\s*(\d{1,10})", prompt.lower())
     if explicit:
@@ -68,69 +76,67 @@ def count_near(prompt: str, words: list[str], window: int = 4) -> int | None:
     return None
 
 
+_THEMES = (
+    ("post_apocalyptic", r"post-?\s?apocalyptic|wastelands?|ruins|ruined|abandoned"),
+    ("cyberpunk", r"cyberpunk|neon|sci-?\s?fi|science fiction|megacity|megacities"),
+    ("fantasy", r"fantasy|elven|elvish|magical|enchanted|floating islands?|medieval"),
+    ("industrial", r"industrial|warehouses?|factory|factories|refinery|refineries|mining"),
+    ("coastal", r"islands?|isles?|coast|coasts|coastal|coastline|beach|beaches|harbou?rs?|tropical|seaside|waterfront"),
+    ("modern", r"city|cities|urban|downtown|metropolis|towns?"),
+)
+_PRESETS = (
+    ("canyon", r"canyons?|gorges?|ravines?"),
+    ("valley", r"valleys?"),
+    ("plateau", r"plateaus?|plateaux|mesas?|tablelands?"),
+    ("lake", r"lakes?|lakeside|lakeshore"),
+    ("coastal", r"coast|coasts|coastal|coastline|beach|beaches|harbou?rs?|seaside|waterfront|oceans?|seashore"),
+    ("mountains", r"mountains?|mountainous|alpine|alps|peaks?"),
+    ("hills", r"hills?|hilly|rolling"),
+    ("flat", r"flat|plains?|deserts?|prairies?|steppes?|savannas?|savannahs?"),
+)
+
+
 def infer_theme(prompt: str) -> str:
     text = prepare(prompt)
-    rules = [
-        ("post_apocalyptic", ["post-apocalyptic", "post apocalyptic", "wasteland", "ruins", "abandoned"]),
-        ("cyberpunk", ["cyberpunk", "neon", "sci-fi", "sci fi", "megacity"]),
-        ("fantasy", ["fantasy", "elven", "magical", "floating island", "medieval"]),
-        ("industrial", ["industrial", "warehouse", "factory", "refinery", "mining"]),
-        ("coastal", ["island", "coast", "beach", "harbor", "harbour", "tropical", "seaside", "waterfront"]),
-        ("modern", ["city", "urban", "downtown", "metropolis", "town"]),
-        ("natural", ["forest", "mountain", "valley", "lake", "canyon", "wilderness", "plains"]),
-    ]
-    for theme, words in rules:
-        if any(word in text for word in words):
-            return theme
-    return "natural"
+    return next((theme for theme, words in _THEMES if mentions(text, words)), "natural")
 
 
 def infer_preset(prompt: str, theme: str = "") -> str:
     text = prepare(prompt)
-    if "mountainous island" in text or ("island" in text and "mountain" in text):
-        return "mountainous_island"
-    if "island" in text:
-        return "island"
-    checks = [
-        ("canyon", ["canyon", "gorge"]),
-        ("valley", ["valley"]),
-        ("plateau", ["plateau", "mesa", "tableland"]),
-        ("lake", ["lake"]),
-        ("coastal", ["coast", "beach", "harbor", "harbour", "seaside", "waterfront", "ocean"]),
-        ("mountains", ["mountain", "alpine", "peaks"]),
-        ("flat", ["flat", "plains", "desert"]),
-    ]
-    for preset, words in checks:
-        if any(word in text for word in words):
+    if mentions(text, r"islands?|isles?"):
+        return "mountainous_island" if mentions(text, r"mountains?|mountainous|volcanic|peaks?") else "island"
+    for preset, words in _PRESETS:
+        # A lake among hills is a lake in the hills, not a world that is one lake.
+        if preset == "lake" and mentions(text, r"hills?|hilly|mountains?|alpine|peaks?"):
+            continue
+        if mentions(text, words):
             return preset
     if theme == "coastal":
         return "coastal"
     if theme in ("cyberpunk", "modern", "industrial"):
         return "flat"
-    if theme in ("natural",):
-        return "hills"
     return "hills"
 
 
 def infer_time_of_day(prompt: str, theme: str) -> str:
     text = prepare(prompt)
-    if any(word in text for word in ["sunset", "dusk", "evening", "golden hour"]):
+    if mentions(text, r"sunset|dusk|evening|golden hour|twilight"):
         return "dusk"
-    if any(word in text for word in ["sunrise", "dawn", "morning"]):
+    if mentions(text, r"sunrise|dawn|morning|daybreak"):
         return "dawn"
-    if any(word in text for word in ["night", "midnight", "nocturnal"]):
+    if mentions(text, r"night|nighttime|midnight|nocturnal|moonlit|moonlight"):
         return "night"
-    if any(word in text for word in ["noon", "daytime", "day"]):
+    if mentions(text, r"noon|midday|afternoon|daytime|daylight|day|sunny"):
         return "day"
     return "night" if theme == "cyberpunk" else "day"
 
 
 def infer_weather(prompt: str) -> str:
     text = prepare(prompt)
-    if "fog" in text or "mist" in text:
+    if mentions(text, r"fog|foggy|mist|misty|haze|hazy"):
         return "foggy"
-    if "rain" in text or "storm" in text:
+    if mentions(text, r"rain|rains|rainy|raining|storms?|stormy|thunderstorms?|downpour|drizzle"):
         return "rain"
-    if "overcast" in text or "cloud" in text:
+    if mentions(text, r"overcast|cloudy|clouds?|gr[ae]y sk(?:y|ies)"):
         return "overcast"
     return "clear"

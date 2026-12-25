@@ -274,6 +274,7 @@ def _vegetation_recipe(
         "broadleaf": "broadleaf_tree",
         "palm": "palm_tree",
         "dead": "dead_tree",
+        "shrub": "shrub",
     }.get(species, "broadleaf_tree")
     seed = rng.randrange(100000)
     variant = seed % 3
@@ -300,6 +301,9 @@ def _vegetation_recipe(
         params["fronds"] = 8 + variant
         params["lean"] = round(rng.uniform(-0.16, 0.16), 3)
         detail = f"{params['fronds']} fronds · curved trunk"
+    elif archetype == "shrub":
+        params["detail"] = 8 + variant * 4
+        detail = "low and dry"
     else:
         params["branches"] = 5 + variant
         detail = f"{params['branches']} bare limbs · weathered trunk"
