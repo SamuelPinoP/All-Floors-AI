@@ -120,11 +120,22 @@ const SKY = /* glsl */ `
     float edgeLight = 0.55 + 3.2 * pow(max(forward, 0.0), 9.0) + 0.9 * pow(max(forward, 0.0), 2.0), bodyLight = 0.85 + 0.25 * max(-forward, 0.0);
     vec3 colour = vec3(0.0);
     float left = 1.0, seen = 0.0, weight = 0.0;
-    for (int i = 0; i < STEPS; i++) {
-      float t = from + (float(i) + start) * size;
+    // Long steps through clear air, short ones inside a cloud, so its surface has no grain.
+    float t = from + start * size, inch = size / 6.0;
+    int clear = 9;
+    for (int i = 0; i < STEPS * 3 && t < from + run; i++) {
       vec3 p = ray * t;
-      float high = length(vec3(p.x, p.y + PLANET, p.z)) - PLANET, d = thickness(p.xz, high, true);
-      if (d <= 0.0) continue;
+      float high = length(vec3(p.x, p.y + PLANET, p.z)) - PLANET;
+      if (clear > 8) {
+        if (thickness(p.xz, high, false) <= 0.0) { t += size; continue; }
+        clear = 0;
+        t -= size - inch;
+        continue;
+      }
+      float d = thickness(p.xz, high, true);
+      t += inch;
+      if (d <= 0.0) { clear++; continue; }
+      clear = 0;
       // What stands between this place and the light.
       float shade = 0.0, before = 0.0;
       for (int k = 0; k < LIGHT_STEPS; k++) {
@@ -134,7 +145,7 @@ const SKY = /* glsl */ `
       }
       shade *= 0.030;
       float direct = exp(-shade) * edgeLight * 0.66 + exp(-shade * 0.24) * bodyLight * 0.36 + exp(-shade * 0.05) * 0.06;
-      float h = clamp((high - BASE) / TALL, 0.0, 1.0), lost = 1.0 - exp(-d * 0.045 * size);
+      float h = clamp((high - BASE) / TALL, 0.0, 1.0), lost = 1.0 - exp(-d * 0.045 * inch);
       vec3 here = sun * direct + mix(below, above, smoothstep(0.0, 0.55, h)) * mix(0.55, 0.95, exp(-d * 1.6)) + glow * direct * 0.22;
       colour += left * lost * here;
       seen += t * left * lost;
