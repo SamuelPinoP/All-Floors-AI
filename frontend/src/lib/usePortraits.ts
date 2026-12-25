@@ -22,7 +22,7 @@ export function usePortraits(things: Addable[], draw: (thing: SceneObject) => st
       } while (picture && performance.now() < until);
       if (some) setCount((count) => count + 1);
       ended = performance.now();
-      if (!live || !things.some(({ id, thing }) => thing && !drawn.has(id)) || (!some && ++waits > 100)) return;
+      if (!live || !things.some(({ id, thing }) => thing && !drawn.has(id)) || (!some && ++waits > 600)) return;
       // The world may still be on its way.
       timer = window.setTimeout(next, some ? 16 : 300);
     };
