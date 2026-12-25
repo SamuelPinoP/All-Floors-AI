@@ -29,7 +29,7 @@ from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import people_chat, spell_chat
+from app.services import further_chat, people_chat, spell_chat
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, settle
@@ -882,6 +882,26 @@ class GenerationService:
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
 
+            # So are the ones about taking a sound further in another program, and about its versions.
+            wish = further_chat.read(message) if project.get("preview") else None
+            if wish is not None:
+                applied, reply = {"project": project, "changes": []}, further_chat.answer(wish, project["preview"])
+                if wish.version:
+                    try:
+                        batch = SceneEditBatch.model_validate(
+                            {"commands": [further_chat.version_wanted(wish, project["preview"])]})
+                        applied, reply = await self._apply_edits_unlocked(project_id, batch, message), None
+                    except ValueError as exc:
+                        reply = str(exc)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about sound, which needs no local AI.",
+                )
+                result = self._chat_edit_result(applied, engine, project, reply)
+                if not wish.version and (wish.of != "music" or project["preview"].get("music")):
+                    result["further"] = {"of": wish.of, "program": wish.program}
+                return await self._record_chat(project_id, message, result)
+
             # So are the ones about how loud something is, and which music plays.
             heard = sound_edit(message)
             if heard is not None:
@@ -995,6 +1015,9 @@ class GenerationService:
     ) -> dict[str, Any]:
         turn = {key: result[key] for key in ("reply", "changes", "links", "edited_at", "engine")}
         turn["message"] = message
+        if "further" in result:
+            # The studio puts a button under the answer that opens the way there.
+            turn["further"] = result["further"]
         saved = await asyncio.to_thread(self.store.append_chat, project_id, turn)
         if saved is None:
             raise ProjectNotFound("Project not found.")

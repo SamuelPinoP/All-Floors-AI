@@ -413,6 +413,8 @@ export interface ChatTurn {
   edited_at?: string | null;
   engine?: EngineInfo;
   error?: boolean;
+  /** The sound that this answer offers to take to another program, and the program that was named. */
+  further?: { of: string; program: string | null };
 }
 
 export interface EditHistory {

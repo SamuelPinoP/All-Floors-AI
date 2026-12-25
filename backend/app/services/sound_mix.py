@@ -122,7 +122,13 @@ _PATTERNS = (
 )
 
 
-def _what(words: str) -> str | None:
+def name_of(of: str) -> str:
+    """What a sound is called in an answer."""
+    return _NAME[of]
+
+
+def what_is(words: str) -> str | None:
+    """The sound, or the kind of sounds, that some words mean."""
     return next((of for of, pattern, _ in _CALLED if re.fullmatch(pattern, words.strip(), re.I)), None)
 
 
@@ -136,7 +142,7 @@ def sound_wanted(text: str) -> dict[str, Any] | None:
         got = {name: (value or "").strip().casefold() for name, value in found.groupdict().items()}
         words = got["x"]
         ear = bool(got["loud"] or got["before"])
-        of = _what(words)
+        of = what_is(words)
         if of is None and re.fullmatch(r"sounds?|volume|noises?|everything", words, re.I):
             of, ear = "everything", True
         if of is None:
