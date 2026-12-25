@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
+import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
@@ -157,6 +158,7 @@ export class SceneView {
   private rig: LightRig;
   private lampGlow: THREE.MeshBasicMaterial | null = null;
   private finish: Finish | null = null;
+  private air: Air | null = null;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
@@ -287,7 +289,8 @@ export class SceneView {
     this.lampLight = new LampLight(this.quality.level === "low");
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
-      this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
+      if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
+      this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
     }
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -508,6 +511,7 @@ export class SceneView {
     this.buildTerrain(preview);
     this.buildRoads(preview.roads, preview);
     this.waters.fill(preview, this.outsideHeight);
+    this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
     this.buildWeather(display);
     this.resetView();
@@ -1472,6 +1476,7 @@ export class SceneView {
     if (this.rig.state) {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
+      this.air?.apply(this.rig.state, settings);
       this.skyline?.light(this.rig.state);
       if (this.lampHalos) this.lampHalos.opacity = this.rig.state.lamps * 0.4;
       // A city of neon has always just had rain.
@@ -2028,6 +2033,7 @@ export class SceneView {
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     if (this.forest.update(this.camera.position)) this.rig.invalidate();
     if (this.crowd.update(delta, this.camera.position, this.walker?.position ?? null, this.guide ? [this.guide.position] : [])) this.rig.invalidate();
     if (this.groundCover && this.preview) {

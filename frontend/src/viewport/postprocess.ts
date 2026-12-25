@@ -3,6 +3,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import type { Air } from "./air";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 const VERTEX = "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
@@ -22,6 +23,8 @@ class ContactShadePass extends Pass {
   private shade: THREE.ShaderMaterial;
   private blend: THREE.ShaderMaterial;
   private quad = new FullScreenQuad();
+  /** How far away everything in the picture is. Later passes get the picture in a buffer without it. */
+  depth: THREE.DepthTexture | null = null;
 
   constructor(private camera: THREE.PerspectiveCamera, samples: number) {
     super();
@@ -81,8 +84,9 @@ class ContactShadePass extends Pass {
   }
 
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    this.depth = readBuffer.depthTexture;
     for (const material of [this.shade, this.blend]) {
-      material.uniforms.depthMap.value = readBuffer.depthTexture;
+      material.uniforms.depthMap.value = this.depth;
       material.uniforms.unproject.value.copy(this.camera.projectionMatrixInverse);
     }
     this.shade.uniforms.scale.value = 0.5 / Math.tan(this.camera.fov * Math.PI / 360);
@@ -104,19 +108,21 @@ class ContactShadePass extends Pass {
   }
 }
 
-/** The finishing steps after the scene is drawn: contact shading, glow around bright things, and film-like colour. */
+/** The finishing steps after the scene is drawn: contact shading, light and mist in the air, glow around bright things, and film-like colour. */
 export class Finish {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private passes: Pass[];
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number, air: Air | null) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
     }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
-    this.passes = [new RenderPass(scene, camera), new ContactShadePass(camera, samples), this.bloom, new OutputPass()];
+    const shade = new ContactShadePass(camera, samples);
+    if (air) air.depth = () => shade.depth;
+    this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.bloom, new OutputPass()];
     for (const pass of this.passes) this.composer.addPass(pass);
   }
 
