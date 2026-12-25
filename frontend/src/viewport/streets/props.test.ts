@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SceneObject } from "../../types";
 import { quality } from "../quality";
-import { carModel, propModel, Props, propScale } from "./props";
+import { carModel, propFile, propModel, Props, propScale } from "./props";
 
 const files = vi.hoisted(() => ({ missing: new Set<string>() }));
 vi.mock("../models/library", () => ({
@@ -103,6 +103,17 @@ describe("street things from finished models", () => {
     expect(parts.map(({ material }) => (material as THREE.Material).name)).toEqual(["M_Car_Paint", "M_Car_Trim", "M_Car_Glass"]);
     expect(parts[1].geometry.getAttribute("color").getX(0)).toBeCloseTo(0.5);
     expect(props.carOf(car, false)!.name).toBe(name);
+  });
+  it("draws a model that somebody brought at the size of its object, with its own pictures", async () => {
+    const asset = { archetype: "own_model", params: { model: "m0123" }, materials: {} } as unknown as SceneObject["asset"];
+    const props = new Props(quality("high"), () => {}), statue = thing("statue", 0, [2, 5, 3], { asset, material: {} as SceneObject["material"], library_asset_id: "own_m0123" });
+    expect(propModel(statue, false)).toBe("own/m0123");
+    expect(propScale("own/m0123", [2, 5, 3]).toArray()).toEqual([2, 5, 3]);
+    expect(propFile("own/m0123")).toBe("own/m0123.glb");
+    props.place([{ object: statue, name: "own/m0123", y: 0 }]);
+    await props.ready;
+    expect((props.children[0] as THREE.InstancedMesh).instanceColor).toBeNull();
+    expect(props.alone(statue, false)![0].scale.toArray()).toEqual([2, 5, 3]);
   });
   it("exports a thing by itself with its paint in its colour", async () => {
     const props = new Props(quality("high"), () => {}), machine = thing("vending_machine");

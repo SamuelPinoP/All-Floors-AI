@@ -69,6 +69,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/world_file.py` | World files: writes, checks and reads the open format of [WORLD_FORMAT.md](WORLD_FORMAT.md) |
 | `app/schemas.py` | `EnvironmentBlueprint`, plan, validation and engine contracts |
 | `app/llm/client.py` | Managed `llama-server` lifecycle, health probe, inference, unload |
+| `app/maker/` | Objects from pictures and words, see [Making objects](#making-objects) |
 | `app/llm/prompts.py` | System prompt, JSON schema description, example blueprint |
 | `app/llm/edit_prompts.py` | Schema-constrained chat-edit prompt and compact scene summary |
 | `app/orchestrator/signals.py` | Prompt signals, seed derivation, count parsing |
@@ -198,6 +199,7 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the studio and the Python builder use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
 - **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
 - **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. `backend/app/engines/asset_mesh.py` is an older Python builder of the same recipes. Only the triangle counts use it, so a new look needs no second version there.
+- **Models that people bring:** the Add panel takes GLB files with their pictures from any 3D program. `app/services/own_models.py` checks one (it must be whole, uncompressed and hold triangles), measures it, and keeps the file once in `models` in the data folder, named after its content. `viewport/models/anyModel.ts` turns it into one shape for each of its materials, uses `_LOD1` and on for further away, and leaves out `UCX_` shapes. `streets/props.ts` draws it like the studio's own finished models, so it is in every export, in games and in world files.
 - **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
 - **Export:** the studio makes the file, see [Exports](#exports).
 - **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.
@@ -239,6 +241,17 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 - **Talking to the player:** `services/characters.py` answers for one person. It gives the local model who they are (`persona` in the `person` block, or one made up from their name, clothes and world), the hour, the places and people around them with distance and direction, and what was said before. The answer is a sentence and, when they agree to do something, a `DirectPerson` command, which is checked and saved like a chat edit. A plain request such as "go to the well" is understood without the model, and without a model every answer comes from rules over the same facts. Talks are kept in the `talks` table, by project and person. In the studio, `TalkPanel.tsx` shows the talk, `Crowd.talk` holds the person still and turns them to the player, and `SceneView.redirect` shows what they agreed to without leaving Play.
 - **Exports:** a person is exported in the pose they stand in, with their pictures and without the skeleton. Animated exports are planned (#188).
 
+
+### Making objects
+
+The Add panel can make an object from a picture, or from words by drawing a picture first. It is an optional download, and off on a PC without Windows and an 8 GB NVIDIA card, where the panel says why.
+
+- `app/maker/setup.py` names the files, their makers' addresses and their checksums. The download is the same as the local AI's: it pauses, resumes and checks.
+- `app/maker/recipe.py` holds the steps, as ComfyUI takes them: cut the thing out, see how the camera stood, find its shape, work out its form, paint it, then make a closed shape of up to 60,000 triangles with its colour, roughness, metal, bumps and shade baked from the dense one.
+- `app/maker/runner.py` starts ComfyUI for one object, on a free port of this PC only, without internet and without add-ons, and ends it afterwards.
+- `app/maker/jobs.py` makes one object at a time. An 8 GB card holds the local AI or this, so the local AI is unloaded first and can't load until the object is done (`LocalModelManager.lend`). The result is kept like a model somebody brought, with its source in the library.
+- `scripts/check_object_maker.py` checks the steps against the real program. CI runs it on Windows when any of this changes.
+
 ## 9. Model manager
 
 - Starts its own `llama-server` process with a fixed command line.
@@ -257,6 +270,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | GET | `/api/system` | App, hardware, model and capability status |
 | POST | `/api/system/model/load` | Load the local model |
 | POST | `/api/system/model/unload` | Unload the local model |
+| POST | `/api/pictures/read` | Say what a photo or a sketch shows, in words that can make a world; the picture isn't kept |
 | GET | `/api/projects` | Project summaries |
 | POST | `/api/projects` | Create a project |
 | GET | `/api/projects/{id}` | Full project document |
@@ -337,17 +351,21 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/assets.ts`: builders for the props, on screen and in exports.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
-- `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.
+- `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/worlds.ts` searches and sorts them once there are more than eight. `lib/route.ts` keeps the open world in the address, so Back and reload work.
 - `components/maps/`: a master and its floors. `useFloors.tsx` holds what can be done with them, `MapsPanel.tsx` is the panel, `WorldMap.tsx` the map with the floors on it, and `lib/worldMap.ts` draws that map from the land itself, lit from the north west. `components/home/MasterCard.tsx` shows a master with its floors under it.
 - `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
 - `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
+- `components/FirstSteps.tsx`: greets a new person once on each PC. `lib/firstSteps.ts` ticks its steps off by listening to the same mouse and keys as the 3D view.
+- `components/AxisBall.tsx`: the ball that turns with the view. `SceneView` tells it every new direction, and it moves its six ends itself, so React doesn't draw anything again.
 - `components/Finder.tsx`: Ctrl K. `lib/studioActions.ts` lists everything the studio does and has, `lib/find.ts` ranks it. A new tool or action goes on that list too.
 - `components/SettingsDialog.tsx`: how the studio works on this PC (`lib/settings.ts`, kept in the browser's storage), every shortcut (`lib/shortcuts.ts`, which buttons and menus use too; a test keeps docs/HELP.md in step) and the version.
 - `components/panels/`: Objects, Add, Sky, Water, Plants and the selected object. The rows of Objects come from `lib/outline.ts`: kinds, named groups, stacks of the same thing and single objects. Hidden objects are the editor's own state: `Viewport.tsx` draws the world without them, and with them again for Play and exports. `MaterialEditor.tsx` is Ground and the object's surface.
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
 - `PromptBar.tsx`: the one place to type. On the home screen it makes a world in a project of its own; in a world it makes changes and shows the conversation.
+- `viewport/turntable.ts`: one model by itself, for `AssetWindow`. It shows the very levels, pictures and collision shape that `worldPack.ts` saves, so its numbers are the file's numbers. It draws with the world's own renderer while the world stands still behind the window.
+- `viewport/worldLook.ts`: clay, colors only and wireframe. It adds a few lines to the shader pieces that every built-in material shares, and a material draws that way once it defines the look's name, so a new material needs nothing.
 - `viewport/buildings/`: every building on screen. `plan.ts` reads the recipe and picks a look (house, villa, apartments, office, tower or works hall); `house.ts`, `blocks.ts` and `towers.ts` build it from `parts.ts` (walls with real openings, windows, doors, balconies, roofs) through `shape.ts`, which sorts parts by how they are drawn, so a world's buildings take four draw calls. `wallSurfaces.ts` draws brick, plaster, wood, stone, concrete, tiles and metal once on the graphics card, with the same painter as the ground (`surfaceTextures.ts`). `materials.ts` traces a furnished room behind each window, with curtains and lamps that go on at dusk. `models.ts` gives the same building to an export, with a picture of each wall and plain dark glass: the rooms exist only in the shader.
 - `viewport/streets/`: roads, cars and street furniture. `roads.ts` lays each road above the ground all the way across, brings two roads to one height where they cross, and draws asphalt, kerbs, pavements, zebra crossings and a country road's soft edge as one mesh; `RoadHeights` tells walkers and cars how high it is. `props.ts` draws finished models: the props of `public/models/props` and the five cars of `public/models/cars` (sedan, hatchback, SUV, van and sports car). A car's file has a node for every part that moves; here they are joined into one shape for each of its three materials, only the paint takes the object's colour, and its lamps glow at night. `cars.ts` lofts a plainer car from cross-sections, for one that wears a surface of its own or whose model didn't arrive. `furniture.ts` holds lamps, benches, signs, planters and the rest. They share the buildings' shapes and materials, so a whole town is still four draw calls. `lampLight.ts` draws every lamp's light into one map seen from above; `worldShading.ts` reads it in every material, so any number of lamps costs as much as one.
 - `viewport/waters/`: every sea, lake, river and waterfall. `courses.ts` builds the surfaces: a lake spreads until the ground rises above it, and a river is one mesh that never runs uphill and reaches under its banks. `bed.ts` gives the graphics card the height of the ground, so `surface.ts` knows the depth at every pixel: that decides how much ground shows, the colour, and where foam gathers. `waves.ts` draws the one wave picture that is laid over itself at several sizes.
@@ -453,7 +471,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.
-- **M9, images to 3D ([#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33)):** enable the installed vision projector; an image-to-3D adapter sits behind a model-manager slot, with the procedural asset engine as the fallback.
+- **M9, images to 3D ([#33](https://github.com/SamuelPinoP/All-Floors-AI/issues/33)):** the vision projector reads photos and sketches for a new world (`services/picture_prompt.py`); an image-to-3D adapter sits behind a model-manager slot, with the procedural asset engine as the fallback.
 - **M10, own engine core ([#34](https://github.com/SamuelPinoP/All-Floors-AI/issues/34)):** a versioned scene format separate from the studio, entities and components, scripting, physics and standalone export.
 - **M11, editable environments, animation and audio ([#91](https://github.com/SamuelPinoP/All-Floors-AI/issues/91)):** editable environment assets, PBR materials, vegetation, water, atmosphere, scene animation, music, spatial sound, levels of detail and terrain streaming.
 - **Planned without a milestone ([#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57)):** Unreal and Unity adapters and image or video generation. No delivery date is promised.

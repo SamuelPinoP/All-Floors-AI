@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { between, clearView, crosses, type Box, type View } from "./cameraPath";
+import { between, clearView, crosses, obstacle, type Box, type View } from "./cameraPath";
 import type { Point } from "./keyView";
 
 const near = (a: number[], b: number[]) => a.forEach((value, i) => expect(value).toBeCloseTo(b[i], 4));
@@ -54,5 +54,25 @@ describe("standing where nothing is in the way", () => {
     const hill = (x: number, z: number) => (z > 10 ? 60 : 0);
     const [camera] = clearView(house, south, 30, [], hill);
     expect(camera[1]).toBeGreaterThan(hill(camera[0], camera[2]));
+  });
+
+  it("sees a lamp that stands beside a big tree", () => {
+    const tree = obstacle({ kind: "tree", position: [3, 0, 3], size: [9, 13, 9] })!, lamp: Box = { min: [-0.2, 0, -0.2], max: [0.2, 8, 0.2] };
+    expect(obstacle({ kind: "building", position: [0, 0, 0], size: [9, 13, 9] })).toBeNull();
+    expect(crosses([-4, 4, 4], [4, 4, -4], tree)).toBe(false); // past its crown, through the corner of its box
+    expect(sees(clearView(lamp, [0.4, 0.4, 0.8], 22, [tree], flat), tree)).toBe(true);
+  });
+
+  it("keeps the picture clear, not only the line to the thing", () => {
+    const trees = [-9, -4, 4, 9].map((x) => obstacle({ kind: "tree", position: [x, 0, 14], size: [8, 9, 8] })!), pole: Box = { min: [-0.2, 0, -0.2], max: [0.2, 5, 0.2] };
+    const [camera, target] = clearView(pole, [0, 0.2, 1], 24, trees, flat), beside = (x: number): Point => [target[0] + x, target[1], target[2]];
+    expect(trees.some((tree) => [-4, 0, 4].some((x) => crosses(camera, beside(x), tree)))).toBe(false);
+  });
+
+  it("finds a side from where all of several things are in sight", () => {
+    const spots: Point[] = [[-15, 7, 0], [0, 7, 0], [15, 7, 0]], all: Box = { min: [-15, 0, 0], max: [15, 8, 0.4] };
+    const trees = [-15, 15].map((x) => obstacle({ kind: "tree", position: [x, 0, 7], size: [8, 12, 8] })!);
+    const [camera] = clearView(all, [0, 0.4, 1], 45, trees, flat, spots);
+    for (const spot of spots) expect(trees.some((tree) => crosses(camera, spot, tree))).toBe(false);
   });
 });

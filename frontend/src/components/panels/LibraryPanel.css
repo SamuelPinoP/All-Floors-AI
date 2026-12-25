@@ -13,12 +13,38 @@
 
 .library__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr));
   gap: var(--space-2);
 }
 
-.library__card {
+.library__item {
+  position: relative;
   min-width: 0;
+}
+
+.library__closer {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  background: var(--surface-glass);
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+
+.library__item:hover .library__closer,
+.library__closer:focus-visible {
+  opacity: 1;
+}
+
+/* Fingers can't hover. */
+@media (hover: none) {
+  .library__closer {
+    opacity: 1;
+  }
+}
+
+.library__card {
+  width: 100%;
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--radius-m);
@@ -30,6 +56,18 @@
 .library__card:hover:not([aria-disabled="true"]) {
   border-color: var(--line-strong);
   background: var(--surface-2);
+}
+
+.library__ai {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-s);
+  background: var(--accent);
+  color: var(--surface-1);
+  font-size: var(--type-xs);
+  font-weight: var(--weight-strong);
 }
 
 .library__picture {

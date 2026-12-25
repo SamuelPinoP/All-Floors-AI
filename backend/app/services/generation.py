@@ -43,6 +43,7 @@ from app.services.floors import (
     replay,
     with_ground,
 )
+from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, settle
 from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
@@ -367,6 +368,30 @@ class GenerationService:
             provider="built-in",
             fallback_reason=reason,
         )
+
+    async def read_picture(self, picture: str, grid: Grid) -> dict[str, Any]:
+        """Say what a picture shows, in words that can make a world. Nothing is saved."""
+        async with self.lock:
+            reason = "The local model isn't installed."
+            if self.settings.model_configured:
+                try:
+                    status = await self.manager.ensure_sight()
+                    result = await self.manager.complete(look_messages(picture), max_tokens=600,
+                                                         response_schema=SEEN_SCHEMA)
+                    seen = seen_by_model(result["text"])
+                    return {**seen.model_dump(), "engine": EngineInfo(
+                        kind="llm", ai=True, name="Qwen3-VL 8B Instruct · Q4_K_M", provider="llama.cpp",
+                        model_file=self.settings.model_path.name, duration_ms=result["duration_ms"],
+                        load_ms=status.load_ms, prompt_tokens=result.get("prompt_tokens"),
+                        completion_tokens=result.get("completion_tokens"),
+                        tokens_per_second=result.get("tokens_per_second"), attempts=1).model_dump()}
+                except (ModelUnavailable, ModelError, ValueError, KeyError) as exc:
+                    reason = str(exc)
+                    log.warning("Local model couldn't look at a picture, reading its colours: %s", reason)
+            seen = await asyncio.to_thread(seen_by_colours, grid)
+            engine = EngineInfo(kind="heuristic", ai=False, name="Colours of the picture", provider="built-in",
+                                fallback_reason=reason)
+            return {**seen.model_dump(), "engine": engine.model_dump()}
 
     async def generate(
         self, project_id: str, prompt: str, emit: EventEmitter | None = None, size_m: float | None = None

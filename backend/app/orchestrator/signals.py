@@ -39,6 +39,11 @@ def seed_from_prompt(prompt: str) -> int:
     return zlib.crc32(prompt.strip().encode("utf-8")) % 2_147_483_647
 
 
+def accent_colours(prompt: str) -> list[str]:
+    """The six-digit hex colours that a prompt names, the first two."""
+    return re.findall(r"#[0-9a-f]{6}\b", prompt.lower())[:2]
+
+
 def parse_size_m(prompt: str) -> float | None:
     """Find an environment footprint in metres without treating heights as sizes."""
     text = prepare(prompt)

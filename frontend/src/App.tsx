@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { api, chatStream, generateStream, togetherStream } from "./api";
+import { api, chatStream, generateStream, Refused, togetherStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
@@ -27,7 +27,9 @@ import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
+import { firstStepsSeen, rememberFirstSteps } from "./lib/firstSteps";
 import { Finder } from "./components/Finder";
+import type { Saving } from "./components/SavedState";
 import { findables } from "./lib/studioActions";
 import { skyOf } from "./lib/skies";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
@@ -36,6 +38,7 @@ import { useFloors } from "./components/maps/useFloors";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
+import { AssetWindow } from "./components/AssetWindow";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
@@ -83,6 +86,8 @@ export default function App() {
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
   const [finding, setFinding] = useState(false);
+  const [greeting, setGreeting] = useState(() => !firstStepsSeen(localStorage));
+  const welcomed = useCallback(() => { rememberFirstSteps(localStorage); setGreeting(false); }, []);
   const [offered, setOffered] = useState<{ project: string; things: Addable[] } | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
@@ -98,7 +103,11 @@ export default function App() {
   const [stages, setStages] = useState<StageRow[]>(initialStages);
   const [headline, setHeadline] = useState(saying("parse"));
   const [notice, setNotice] = useState("");
+  /** Whether the last change is kept, and what to send again when it isn't. */
+  const [kept, setKept] = useState<{ state: Saving; again?: () => void }>({ state: "saved" });
   const [exporting, setExporting] = useState(false);
+  /** One model that is looked at by itself, and what puts it in the world if it isn't there. */
+  const [closely, setClosely] = useState<{ thing: SceneObject; add?: string } | null>(null);
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
   const [newWorld, setNewWorld] = useState<Preview | null>(null);
@@ -203,6 +212,7 @@ export default function App() {
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
+  const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
@@ -216,6 +226,7 @@ export default function App() {
     setSelection(null);
     setPrompt("");
     setNotice("");
+    setKept({ state: "saved" });
     try {
       setProject(await api.project(id));
     } catch (cause) {
@@ -409,6 +420,11 @@ export default function App() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The file could not be made."); }
   }
 
+  async function saveThing(thing: SceneObject) {
+    const file = await viewportRef.current?.packThing(thing);
+    if (file) saveFile(file, `${fileName(thing.label, "object")}-models.zip`);
+  }
+
   const savePicture = useCallback((id: string, picture: Blob) => {
     // Only the home screen shows it, so a failed save is not worth a message.
     api.savePicture(id, picture).then(({ picture_at }) => setProjects((current) =>
@@ -525,13 +541,13 @@ export default function App() {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
-          const made = event.project.preview?.objects.find((object) => !sceneHas(project, object.id));
+          const made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
           const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
           // Something new is worth seeing, wherever the person was looking.
           if (joined) lookAt(joined);
-          else if (made) viewportRef.current?.focus(made.id);
+          else if (made.length) viewportRef.current?.focus(made);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -613,11 +629,12 @@ export default function App() {
   const save = async (projectId: string, commands: EditCommand[], near?: [number, number]) => {
     saving.current = true;
     // Most changes are saved before anyone could notice, so the buttons only wait for slow ones.
-    const slow = window.setTimeout(() => setBusy(true), 250);
+    const slow = window.setTimeout(() => { setBusy(true); setKept({ state: "saving" }); }, 250);
     setError(null);
     try {
       const result = await api.edit(projectId, commands, near);
       setProject(result.project);
+      setKept({ state: "saved" });
       const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
       // What is new gets selected. A change to some of what is selected keeps the rest.
@@ -626,6 +643,7 @@ export default function App() {
       return { objectId: change?.object_id, featureId: change?.feature_id };
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
+      setKept(cause instanceof Refused ? { state: "saved" } : { state: "failed", again: () => void queue(commands, near) });
       return null;
     } finally {
       window.clearTimeout(slow);
@@ -665,14 +683,14 @@ export default function App() {
   /** Selects what the words of an answer stand for. */
   function selectNamed(ids: string[]) {
     setSelected(ids);
-    viewportRef.current?.focus(ids[0]);
+    viewportRef.current?.focus(ids);
   }
 
   function selectListed(ids: string[], look: boolean) {
     if (ids.length > MOST_SELECTED) setNotice(`You can select up to ${MOST_SELECTED} things.`);
     setSelected(ids.slice(0, MOST_SELECTED));
     show({ details: false });
-    if (look && ids.length) viewportRef.current?.focus(ids[0]);
+    if (look && ids.length) viewportRef.current?.focus(ids);
   }
 
   function hide(ids: string[], out: boolean) {
@@ -715,6 +733,12 @@ export default function App() {
         setFinding(true);
         return;
       }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (kept.state === "saved" && worldId) setNotice("Everything is saved on this PC.");
+        else kept.again?.();
+        return;
+      }
       const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, select");
       const tab = (event.ctrlKey || event.metaKey) && event.key === "," ? "view" : event.key === "?" && !typing ? "shortcuts" : null;
       if (!tab) return;
@@ -723,7 +747,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [playing]);
+  }, [playing, kept, worldId]);
 
   useEffect(() => {
     if (!copied || playing || busy || route.view !== "world") return;
@@ -798,6 +822,7 @@ export default function App() {
     return [[
       { label: "Look at it", keys: KEYS.lookAt, run: () => viewportRef.current?.focus(selected[0]) },
       ...(one ? [{ label: "Rename", keys: KEYS.rename, disabled: busy, run: () => rename(one.id) }] : []),
+      ...(one && one.kind !== "person" ? [{ label: "Open the model", run: () => setClosely({ thing: one }) }] : []),
     ], [
       { label: "Copy", keys: KEYS.copy, run: copySelected },
       { label: "Duplicate", keys: KEYS.duplicate, disabled: busy, run: duplicateSelected },
@@ -844,7 +869,8 @@ export default function App() {
   const topBar = (
     <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)} />
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)}
+      saving={kept.state} onSaveAgain={() => kept.again?.()} />
   );
   const shownProject = route.view === "world" ? project : null;
   const finder = finding && (
@@ -866,7 +892,7 @@ export default function App() {
   const settingsWindow = settingsTab && (
     <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system}
       quality={quality} level={project?.preview ? stats.level : undefined} onQuality={pickQuality}
-      onClose={() => setSettingsTab(null)} />
+      onGreet={() => { setGreeting(true); setSettingsTab(null); }} onClose={() => setSettingsTab(null)} />
   );
 
   // Offered over a world the person made. The window's menu opens it on the home screen too.
@@ -925,7 +951,7 @@ export default function App() {
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy}
-              onAdd={addThing} draw={drawPortrait} />
+              onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
@@ -944,6 +970,7 @@ export default function App() {
             <Viewport
               ref={viewportRef}
               settings={settings}
+              onWelcomed={greeting ? welcomed : undefined}
               preview={preview}
               selected={selected}
               hidden={hidden}
@@ -1008,6 +1035,8 @@ export default function App() {
       {finder}
       {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
+      {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
+        onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}

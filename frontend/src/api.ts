@@ -1,5 +1,8 @@
 import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo, Together } from "./types";
 import type { LocalAi } from "./lib/localAi";
+import type { Maker, MakerJob } from "./lib/maker";
+import type { PictureLook } from "./lib/pictures";
+import type { Seen } from "./lib/usePicture";
 import type { PlayQuest } from "./viewport/playSession";
 
 export interface GameOptions {
@@ -28,6 +31,9 @@ async function reach(path: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+/** The server understood and said no, so sending the same again would not help. */
+export class Refused extends Error {}
+
 async function errorMessage(response: Response): Promise<string> {
   try {
     const body = await response.json();
@@ -44,7 +50,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  if (!response.ok) throw new Error(await errorMessage(response));
+  if (!response.ok) throw response.status < 500 ? new Refused(await errorMessage(response)) : new Error(await errorMessage(response));
   return (await response.json()) as T;
 }
 
@@ -65,6 +71,11 @@ export const api = {
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
+  /** A GLB file with its own pictures. */
+  importModel: (id: string, name: string, license: string, file: Blob) =>
+    request<LibraryAsset>(`/api/projects/${id}/assets/model?${new URLSearchParams({ name, license })}`, {
+      method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
+    }),
   /** With `near`, the backend finds a good place close to it for what the commands add. */
   edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }>; said?: string }>(`/api/projects/${id}/edits`, {
@@ -77,6 +88,8 @@ export const api = {
   moveFloor: (id: string, { x, z, size_m, turn }: Place) =>
     request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
   leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
+  /** What a photo or a sketch shows, in words. The server is on this PC, and it keeps nothing. */
+  readPicture: (look: PictureLook) => request<Seen>("/api/pictures/read", { method: "POST", body: JSON.stringify(look) }),
   system: () => request<SystemInfo>("/api/system"),
   projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
@@ -127,6 +140,15 @@ export const api = {
   localAi: () => request<LocalAi>("/api/local-ai"),
   startLocalAi: () => request<LocalAi>("/api/local-ai/start", { method: "POST" }),
   pauseLocalAi: () => request<LocalAi>("/api/local-ai/pause", { method: "POST" }),
+  /** What makes objects from pictures and words on this PC. */
+  maker: () => request<Maker>("/api/maker"),
+  startMaker: (part: "objects" | "words") => request<Maker>(`/api/maker/${part}/start`, { method: "POST" }),
+  pauseMaker: (part: "objects" | "words") => request<Maker>(`/api/maker/${part}/pause`, { method: "POST" }),
+  stopMaking: () => request<Maker>("/api/maker/stop", { method: "POST" }),
+  make: (id: string, asked: { name: string; height_m: number; words: string }, picture: Blob | null) =>
+    request<MakerJob>(`/api/projects/${id}/make?${new URLSearchParams({ ...asked, height_m: String(asked.height_m) })}`, {
+      method: "POST", body: picture, headers: { "Content-Type": picture?.type || "application/octet-stream" },
+    }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };
 

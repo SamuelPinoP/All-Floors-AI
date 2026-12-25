@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BOUNCE_GLSL } from "./bounce/shaders";
+import { installWorldLook } from "./worldLook";
 
 /** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
 export const HAZE_SUN = 0.07;
@@ -215,4 +216,5 @@ ${CLOUD_SHADE}
 ${LAMPS}
 
 ${lights.slice(end)}`;
+  installWorldLook(chunks);
 }

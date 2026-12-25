@@ -6,13 +6,14 @@ made with, goes through the same reader as any world file, and gets a new name f
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.services.floors import MOST_FLOORS, Floors, PlaceRequest, brought, content_of, version_of
 from app.store import Store
-from app.world_file import WorldFileError, as_opened, read_beside, read_world, write_world
+from app.world_file import WorldFileError, as_opened, read_beside, read_world, take_models, write_world
 
 # Versions that only an undo step needs are kept as well, newest first, up to this many.
 MOST_VERSIONS = 60
@@ -50,7 +51,9 @@ def _bring_ins(project: dict[str, Any]) -> list[dict[str, Any]]:
     return [edit for edit in steps if isinstance(edit, dict) and edit.get("type") == "bring_floor"]
 
 
-def save(store: Store, floors: Floors, project: dict[str, Any], picture: bytes | None) -> bytes:
+def save(
+    store: Store, floors: Floors, project: dict[str, Any], picture: bytes | None, models: Path | None = None
+) -> bytes:
     """The world file of any world. That of a master holds its floors too."""
     beside: dict[str, bytes] = {}
     family: dict[str, list[dict[str, Any]]] = {"floors": [], "versions": []}
@@ -62,7 +65,7 @@ def save(store: Store, floors: Floors, project: dict[str, Any], picture: bytes |
         place = dict(floor["place"])
         number, version = place.pop("number"), floors.version(floor["id"])
         name = f"floors/{len(family['floors']) + 1}.allfloors"
-        beside[name] = write_world(own, store.picture(floor["id"]))
+        beside[name] = write_world(own, store.picture(floor["id"]), models)
         family["floors"].append({"file": name, "number": number, "place": place, "version": version})
         lying.add(version)
     for edit in _bring_ins(project):
@@ -72,14 +75,20 @@ def save(store: Store, floors: Floors, project: dict[str, Any], picture: bytes |
         lying.add(version)
         if content := store.kept_floor(version):
             name = f"versions/{len(family['versions']) + 1}.allfloors"
-            beside[name] = write_world({"name": edit["name"], "preview": content})
+            beside[name] = write_world({"name": edit["name"], "preview": content}, None, models)
             family["versions"].append({"file": name, "id": version, "made": content["made"]})
-    return write_world(project, picture, beside, family if beside else None)
+    return write_world(project, picture, models, beside, family if beside else None)
 
 
-def open_file(store: Store, raw: bytes) -> dict[str, Any]:
+def open_file(store: Store, raw: bytes, models: Path | None = None) -> dict[str, Any]:
     """A new project from a world file, and one more for each floor in it. Nothing that is there is replaced."""
-    project, picture = read_world(raw)
+    def reader(content: bytes) -> tuple[dict[str, Any], bytes | None]:
+        world, small = read_world(content)
+        if models:
+            take_models(content, world, models)
+        return world, small
+
+    project, picture = reader(raw)
     steps = _bring_ins(project)
     told, read = read_beside(raw)
     try:
@@ -89,14 +98,14 @@ def open_file(store: Store, raw: bytes) -> dict[str, Any]:
     named: dict[str, tuple[str, dict[str, Any]]] = {}
     maps = []
     for floor in family.floors:
-        own, small = read_world(read(floor.file))
+        own, small = reader(read(floor.file))
         place = floor.place.model_dump() | {"number": floor.number, "size_m": own["preview"]["terrain"]["size_m"]}
         maps.append((own, small, place))
         if floor.version:
             content = content_of(own)
             named[floor.version] = version_of(content), content
     for item in family.versions:
-        content = content_of(read_world(read(item.file))[0]) | {"made": item.made}
+        content = content_of(reader(read(item.file))[0]) | {"made": item.made}
         named.setdefault(item.id, (version_of(content), content))
     if all(edit.get("version") in named for edit in steps):
         for edit in steps:

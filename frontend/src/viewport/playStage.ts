@@ -35,7 +35,7 @@ function lying(preview: Preview, height: (x: number, z: number) => number): NonN
   const box = (foot: [number, number, number], [w, h, d]: number[], scale: number, turn: number) => ({ foot, size: [w * scale * 0.86, h * scale * 0.94, d * scale * 0.86] as [number, number, number], turn });
   return [
     ...rocksOf(preview).map(({ model, x, y, z, size, turn }) => box([x, y, z], catalog.rocks[model].size, size, turn)),
-    ...clutterOf(preview).map(({ model, x, z, up, turn }) => box([x, height(x, z) + up, z], PROPS[model].size, 1, turn)),
+    ...clutterOf(preview).map(({ model, x, z, up, turn }) => box([x, height(x, z) + up, z], PROPS[model as keyof typeof PROPS].size, 1, turn)),
   ];
 }
 
