@@ -1,0 +1,478 @@
+"""Chat sentences about spells, read exactly, with or without the local AI (#331).
+
+"Create an ice spell that with Q lands 20 ice shards on the target enemy" always gives twenty
+shards on Q, because nothing here is guessed by a model.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+
+from app.services.foliage import ground
+from app.services.placing import Place, find_spot
+from app.services.pieces import PIECES
+from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
+from app.services.spells import ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, Spell, usual_damage, with_spell
+
+TRY = "\"Create an ice spell that with Q lands 20 ice shards on the enemy\""
+
+_ELEMENTS = {
+    "ice": r"ice|icy|icey|frost|frosty|frozen|freez\w*|glacial|glacier|snow|cold|icicles?",
+    "fire": r"fire|fiery|flames?|flaming|burn\w*|lava|magma|inferno|blaz\w*|fireballs?|meteors?",
+    "lightning": r"lightning|lightening|thunder|electric\w*|electro|shock|storm|sparks?",
+    "stone": r"stone|rock|earth|boulders?",
+    "water": r"water", "wind": r"wind|air|tornado", "poison": r"poison\w*|toxic|acid",
+    "light": r"light|holy|sun", "dark": r"dark|shadow|necro\w*", "arcane": r"arcane",
+}
+_WORDS = {element: re.compile(rf"\b(?:{words})\b", re.I) for element, words in _ELEMENTS.items()}
+_ANY_ELEMENT = "|".join(_ELEMENTS.values())
+# With the ways people mistype them.
+_THINGS = (r"(?:shards?|sharts?|chards?|shreds?|icicles?|spikes?|spears?|bolts?|balls?|fireballs?|crystals?|splinters?"
+           r"|lances?|needles?|missiles?|projectiles?|arrows?|daggers?|blades?|knives|shots?|pieces?|chunks?|rocks?"
+           r"|boulders?|meteors?|strikes?|hailstones?|snowballs?)")
+# "Power" and "attack" are spells at the end of what is asked for, but not in "power line" and "attack helicopter".
+_THEN = (r"(?=\s*(?:$|[,.;:!?]|(?:that|which|with|on|for|when|to|and|called|named|where|whose|using|in|at|by|from|of|is"
+         r"|key|like|against|should|must|so|does|do|now)\b))")
+_SPELL = (r"(?:spells?(?!\s?(?:book|shop|store|tower|school|stone|circle|caster|bound))"
+          rf"|(?:magic(?:al)?\s+)?(?:magic|attacks?|abilit(?:y|ies)|powers?|skills?|hex(?:es)?){_THEN})")
+_NUMBERS = {word: number for number, word in enumerate((
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"))}
+_NUMBERS |= {"thirty": 30, "forty": 40, "fourty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+             "ninety": 90, "hundred": 100, "a hundred": 100, "a dozen": 12, "a couple of": 2, "a few": 5, "several": 7,
+             "many": 30, "lots of": 40, "a lot of": 40, "a": 1, "an": 1, "a single": 1}
+_NUMBER = (r"(?:\d{1,4}|a hundred|a dozen|a couple of|a few|a lot of|a single|"
+           + "|".join(sorted((word for word in _NUMBERS if " " not in word), key=len, reverse=True)) + r")")
+_COUNT = re.compile(rf"\b(?P<n>{_NUMBER})\s+(?:[a-z-]+\s+){{0,3}}?{_THINGS}\b", re.I)
+_TIMES = re.compile(rf"\b(?P<n>{_NUMBER})\s+times\b", re.I)
+_BARE = re.compile(r"(?<![\w.])(?P<n>\d{1,4})(?![\w.])")
+_ASKS = (r"(?:(?:please|hey|ok|okay|now|so|and|also|can you|could you|would you"
+         r"|will you|i\s*(?:'d| would) like(?: you to)?"
+         r"|i want(?: you)?(?: to)?|i need|let'?s|let me|give me|help me(?: to)?)\b[\s,]*)*")
+_MAKES = r"(?:create|creat|make|add|build|design|invent|give|write|generate|do|have|get|craft|code|implement|cast|new)"
+_NOT_A_NAME = r"(?!(?:who|that|which|with|of|says?|casts?|casting|for|the|my|this|on|in|to)\b)"
+_CREATE = re.compile(
+    rf"^{_ASKS}(?:{_MAKES}\s+)?(?:me\s+|us\s+)?(?:up\s+)?(?:a|an|another|one|one more|some|new)\s+"
+    rf"(?:{_NOT_A_NAME}[\w'-]+\s+){{0,5}}?{_SPELL}\b"
+    rf"|^{_ASKS}{_MAKES}\s+(?:{_NOT_A_NAME}[\w'-]+\s+){{0,3}}?{_SPELL}\b", re.I)
+_LAUNCH = (r"(?:lands?|throws?|shoots?|fires?|launch(?:es)?|casts?|hurls?|sends?|rains?|drops?|hits?|strikes?"
+           r"|flies|fly|summons?|spawns?)")
+_CAST = re.compile(rf"\b{_LAUNCH}\b.*\b{_THINGS}\b|\b{_THINGS}\b.*\b{_LAUNCH}\b", re.I)
+_ENEMY = re.compile(r"\b(?:enem(?:y|ies)|targets?|targett?ed|foes?|golems?|monsters?|opponents?)\b", re.I)
+_ONE_KEY = r"[\"'“‘`\[(]?(?P<key>[A-Za-z0-9])[\"'”’`\])]?"
+_KEYS = [re.compile(pattern, flags) for pattern, flags in (
+    (rf"\b(?:key|button|letter|number)\s+{_ONE_KEY}(?![\w'])", re.I),
+    (rf"(?<![\w']){_ONE_KEY}[\s-]+(?:key|button)\b", re.I),
+    (rf"\b(?:press(?:es|ing)?|hit(?:ting)?|push(?:ing)?|tap(?:ping)?|bind(?:ed)?(?:\s+\w+)?\s+to|bound\s+to|assigned\s+to"
+     rf"|hold(?:ing)?|pulsing|typing|type)\s+(?:the\s+|on\s+)*{_ONE_KEY}(?![\w'])", re.I),
+    # "With q" and "on R", but not "with a frozen core".
+    (r"\b(?:[Ww]ith|[Oo]n|[Uu]sing|[Bb]y|[Vv]ia|[Uu]se|[Tt]o|[Oo]nto|[Ff]rom)\s+(?:the\s+)?[\"'“‘`\[(]?"
+     r"(?P<key>[B-HJ-Zb-hj-z]|A(?!\s+[a-z]))[\"'”’`\])]?(?![\w'])", 0),
+    (rf"\b(?:with|on|using|by|via|use|to)\s+(?:the\s+)?[\"'“‘`\[(]?(?P<key>\d)[\"'”’`\])]?"
+     rf"(?=\s*(?:$|[,.;:!]|(?:it|i|you|that|which|with|for|and|to|at)\b|{_LAUNCH}\b))",
+     re.I),
+    # "Ice spell. Q lands 20 shards." Nothing else in a sentence about a spell is one capital letter.
+    (r"(?<![\w'\"“‘.-])(?P<key>[B-HJ-Z])(?![\w'’.-]\w|[\w'’])", 0),
+)]
+_OTHER_KEYS = re.compile(
+    r"\b(?:press(?:es|ing)?|hit(?:ting)?|with|on|using|by|to)\s+(?:the\s+)?(?P<key>space(?:\s?bar)?|shift|ctrl|control|alt"
+    r"|tab|enter|return|esc(?:ape)?|f\d{1,2}|(?:left |right |middle )?(?:mouse(?:\s+button)?|click)|arrow\w*)\b"
+    r"(?!\s+(?:cursor|pointer))",
+    re.I)
+_FALLS = re.compile(r"\b(?:rain(?:s|ing)?|fall(?:s|ing)?|drop(?:s|ping)?|from (?:the )?(?:sky|above|clouds?)"
+                    r"|down (?:on|from)"
+                    r"|hail(?:s|ing)?|meteor\w*)\b", re.I)
+_THROWN = re.compile(
+    r"\b(?:throw(?:s|n)?|from (?:my|the) hands?|shoot(?:s|ing)?|from (?:me|the (?:player|caster)))\b", re.I)
+_LOOKS = re.compile(
+    r"\b(?:where(?:ver)? (?:i|you|the player)(?:'m|'re| am| are| is)? (?:look|aim|point)\w*"
+    r"|(?:at|on|into) the (?:ground|floor|spot|place)"
+    r"|in front of (?:me|the player)|straight ahead|everything|all (?:the )?enemies|every enemy)\b", re.I)
+_DAMAGE = re.compile(
+    r"\b(?P<n>\d{1,5}(?:\.\d+)?)\s*(?:points?\s+of\s+|hp\s+of\s+)?(?:damage|health|hit\s*points?|hp|life)\b(?P<after>[^,.;]*)"
+    r"|\bdamage\s+(?:of\s+|to\s+|is\s+|=\s*)?(?P<m>\d{1,5}(?:\.\d+)?)\b(?P<then>[^,.;]*)", re.I)
+_IN_ALL = re.compile(r"\b(?:in (?:all|total)|total|altogether|all together|overall)\b", re.I)
+_SECONDS = (r"(?P<n>\d{1,3}(?:\.\d+)?|" + "|".join(word for word in _NUMBERS if " " not in word and len(word) > 2)
+            + r")\s*(?:s|secs?|seconds?)\b")
+_COOLDOWN = re.compile(r"\b(?:every|each|once (?:every|in)|cool\s*-?\s*down(?:\s+(?:of|is|to|time))*"
+                       rf"|recharg\w*(?:\s+(?:in|time|of|after))*|wait\w*)\s+{_SECONDS}"
+                       rf"|\b{_SECONDS.replace('<n>', '<m>')}\s+(?:of\s+)?(?:cool\s*-?\s*down|recharge|wait)", re.I)
+_REACH = re.compile(r"\b(?P<n>\d{1,4}(?:\.\d+)?)\s*(?P<unit>m|metres?|meters?|ft|feet|foot|yards?)\b", re.I)
+_CALLED = re.compile(r"\b(?:called|named|call it|name it|with the name|rename(?:d)? (?:it |the spell )?(?:to|as)?)\s+"
+                     r"(?:[\"“](?P<said>[^\"”]{1,40})[\"”]|['‘](?P<also>.{1,40}?)['’](?!\w)"
+                     r"|(?P<name>[A-Z][\w'-]*(?:\s+(?:of|the|[A-Z][\w'-]*))*"
+                     r"|[\w'-]+(?:\s+[\w'-]+)?(?=\s*(?:$|[,.;!]))))")
+_QUOTED = re.compile(r"[\"“][^\"”]*[\"”]")
+_REMOVE = re.compile(
+    rf"^{_ASKS}(?:remove|delete|get rid of|take away|forget|throw away|drop|undo)\s+"
+    rf"(?P<what>.*\b(?:{_SPELL}|{_THINGS})\b.*)$", re.I)
+# "The ice spell", but not "the player an ice spell".
+_ONE = rf"(?:the|my|that|this|our)\s+(?:(?!an?\b)[\w'-]+\s+){{0,3}}?(?:{_SPELL}|{_THINGS})\b"
+_CHANGE = re.compile(
+    rf"^{_ASKS}(?:change|make|set|put|move|give|let|have|turn|increase|decrease|raise|lower|double|halve|rename|call|bind"
+    rf"|switch|update|assign)\s+(?:the\s+(?:key|name|button|damage|number)\s+(?:of|for)\s+)?"
+    rf"(?P<what>{_ONE}|it\b|them\b|(?:key\s+)?[B-HJ-Zb-hj-z0-9]\b(?=\s+to\b))(?P<how>.*)$"
+    rf"|^{_ASKS}(?P<whole>{_ONE})\s+(?P<then>(?:should|must|needs? to|has to|now|lands?|throws?)\b.*)$", re.I)
+_WHICH = re.compile(
+    rf"^{_ASKS}(?:which|what|list|show(?: me)?)\s+(?:are\s+)?(?:all\s+)?(?:my\s+|the\s+)?spells?\b"
+    r"(?:.*\b(?:have|there|got|world)\b.*|)[?.!]*$", re.I)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What a sentence wants: a spell to make or change, one to take away, or an answer without any change."""
+
+    spell: Spell | None = None
+    remove: tuple[str, ...] = ()
+    answer: str = ""
+    # Said after what was done, such as that sixty is the most.
+    notes: tuple[str, ...] = field(default=())
+
+
+def _number(said: str) -> int:
+    return int(said) if said.isdigit() else _NUMBERS[re.sub(r"\s+", " ", said.casefold())]
+
+
+def _count(text: str) -> int | None:
+    found = _COUNT.search(text)
+    if found:
+        said = found["n"].casefold()
+        # "An ice shard" is one of them. "A spell that throws shards" says nothing of how many.
+        one = _THINGS.replace("s?", "")
+        if said not in ("a", "an") or re.search(rf"\b{said}\s+(?:[a-z-]+\s+){{0,2}}?{one}\b(?!s)", text, re.I):
+            return _number(said)
+    times = _TIMES.search(text)
+    return _number(times["n"]) if times else None
+
+
+def _key(text: str) -> str | None:
+    for pattern in _KEYS:
+        for found in pattern.finditer(text):
+            key = found["key"]
+            # "Press a key" and "2 ice balls on 3 enemies" name no key.
+            clear = rf"[\"'“‘`\[(]{key}|{key}[\s-]+(?:key|button)|(?:key|button|letter)\s+{key}"
+            if key in "aI" and not re.search(clear, found[0]):
+                continue
+            counts = rf"\s*(?:[a-z-]+\s+){{0,3}}?(?:{_THINGS}|times|seconds?|damage|metres?|meters?|enem\w+)\b"
+            if key.isdigit() and re.match(counts, text[found.end():], re.I):
+                continue
+            return key.casefold()
+    return None
+
+
+def _metres(found: re.Match[str]) -> float:
+    unit = found["unit"].casefold()
+    return float(found["n"]) * (0.3048 if unit[0] == "f" else 0.9144 if unit[0] == "y" else 1)
+
+
+def _element(text: str) -> str | None:
+    """The element a sentence names first. "Light" in "lightning" and "fire 20 shards" don't count."""
+    text = re.sub(rf"\bfires?\s+(?={_NUMBER}\b)", " ", text, flags=re.I)
+    places = {element: found.start() for element, pattern in _WORDS.items() if (found := pattern.search(text))}
+    return min(places, key=lambda element: places[element]) if places else None
+
+
+def _details(text: str) -> dict[str, Any]:
+    """Everything else that a sentence says about a spell. What it doesn't say is left out."""
+    said: dict[str, Any] = {}
+    count = _count(text)
+    if count is not None:
+        said["count"] = count
+    if key := _key(text):
+        said["key"] = key
+    if _LOOKS.search(text):
+        said["aim"] = "look"
+    elif _ENEMY.search(text):
+        said["aim"] = "enemy"
+    if _FALLS.search(text):
+        said["way"] = "fall"
+    elif _THROWN.search(text):
+        said["way"] = "throw"
+    if found := _DAMAGE.search(text):
+        value, after = float(found["n"] or found["m"]), found["after"] or found["then"] or ""
+        whole = _IN_ALL.search(after) or _IN_ALL.search(text[max(0, found.start() - 12):found.start()])
+        said["damage"], said["in_all"] = value, bool(whole)
+    if found := _COOLDOWN.search(text):
+        seconds = (found["n"] or found["m"]).casefold()
+        said["cooldown"] = float(seconds) if seconds[0].isdigit() else float(_NUMBERS[seconds])
+    if found := _REACH.search(text):
+        said["reach"] = round(_metres(found), 1)
+    if found := _CALLED.search(text):
+        said["name"] = (found["said"] or found["also"] or found["name"]).strip()
+    return said
+
+
+def _within(said: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The same, inside what a spell can hold, and what to say about it."""
+    notes: list[str] = []
+    said = dict(said)
+    if said.get("count", 1) > MOST_AT_ONCE:
+        notes.append(f"One cast can throw {MOST_AT_ONCE} at most, so I made it {MOST_AT_ONCE}.")
+        said["count"] = MOST_AT_ONCE
+    elif said.get("count") == 0:
+        del said["count"]
+    if "reach" in said and not 3 <= said["reach"] <= 150:
+        said["reach"] = min(150.0, max(3.0, said["reach"]))
+        far = "far" if said["reach"] > 9 else "short"
+        notes.append(f"It reaches {said['reach']:g} metres, which is as {far} as a spell can go.")
+    if "cooldown" in said:
+        said["cooldown"] = min(120.0, said["cooldown"])
+    return said, notes
+
+
+def _open_keys(spells: list[dict[str, Any]]) -> str:
+    held = {spell["key"] for spell in spells}
+    keys = [key.upper() for key in FREE if key not in held][:5]
+    return ", ".join(keys[:-1]) + f" and {keys[-1]} are free." if len(keys) > 1 else ""
+
+
+def _wrong_key(text: str, said: dict[str, Any], spells: list[dict[str, Any]]) -> str | None:
+    key = said.get("key")
+    if key in TAKEN:
+        return f"{key.upper()} {TAKEN[key]} in Play, so a spell can't use it. {_open_keys(spells)}".strip()
+    if key is None and (other := _OTHER_KEYS.search(text)):
+        name = "The mouse" if re.search("mouse|click", other["key"], re.I) else other["key"].capitalize()
+        return f"{name} can't cast a spell yet. Choose a letter or a digit: {_open_keys(spells)}".strip()
+    return None
+
+
+def _cannot(element: str) -> str:
+    return (f"I can only make ice spells so far, so I didn't make this {element} spell. "
+            "Fire, lightning and stone are planned.")
+
+
+def spells_of(project: dict[str, Any]) -> list[dict[str, Any]]:
+    return list((project.get("preview") or {}).get("spells") or [])
+
+
+def _recent(spells: list[dict[str, Any]], project: dict[str, Any]) -> list[dict[str, Any]]:
+    """The spell that the message before this one was about."""
+    turns = project.get("chat_messages") or []
+    ids = [change.get("spell_id") for change in (turns[-1].get("changes") or [])] if turns else []
+    return [spell for spell in spells if spell["id"] in ids][-1:]
+
+
+def _meant(words: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> list[dict[str, Any]]:
+    """Which of the world's spells some words are about."""
+    bare = words.casefold()
+    named = [spell for spell in spells if spell["name"].casefold() in bare]
+    if named:
+        return named
+    if key := _key(words):
+        return [spell for spell in spells if spell["key"] == key]
+    if re.search(r"\b(?:all|every|both)\b", bare):
+        return spells
+    if (element := _element(words)) is not None:
+        return [spell for spell in spells if spell["element"] == element][-1:]
+    return _recent(spells, project) or (spells if len(spells) == 1 else [])
+
+
+def _stronger(how: str) -> float | None:
+    times = 2.0 if re.search(r"\b(?:twice|double|two times|2x|x2)\b", how, re.I) else 1.5
+    if re.search(r"\b(?:stronger|powerful|strong|harder|deadlier|more damage|double (?:the |its )?damage)\b",
+                 how, re.I):
+        return times
+    weaker = re.search(r"\b(?:weaker|weak|softer|less damage|half (?:the |its )?damage)\b", how, re.I)
+    return 1 / times if weaker else None
+
+
+def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
+    found = _CHANGE.match(text)
+    if not found:
+        return None
+    what, how = found["what"] or found["whole"], found["how"] if found["what"] else found["then"]
+    about = re.match(r"\s+(?:on|with|that is on)\s+(?:the\s+)?(?:key\s+)?[A-Za-z0-9]\b(?!\s*$)", how)
+    if about:  # "The spell on Q": that key says which one, and isn't the new one.
+        what, how = what + about[0], how[about.end():]
+    chosen = _meant(what, spells, project)
+    plain = what.casefold() in ("it", "them")
+    said = _details(how)
+    numbers = [int(one["n"]) for one in _BARE.finditer(how)]
+    if "count" not in said and len(numbers) == 1 and not {"damage", "cooldown", "reach", "key"} & set(said) \
+            and (plain or re.search(_THINGS, what, re.I)):
+        said["count"] = numbers[0]
+    if "count" not in said and re.search(r"\bmore\s+(?:\w+\s+)?" + _THINGS, how, re.I) and chosen:
+        said["count"] = min(MOST_AT_ONCE, round(chosen[0]["count"] * 1.5))
+    strong = _stronger(how)
+    faster = re.search(r"\b(?:more often|faster|quicker|sooner)\b", how, re.I)
+    element = _element(how)
+    renamed = re.match(r"\s*(?:(?:to|as)\s+)?[\"“'‘]?(?P<name>[^\"”]{1,40}?)[\"”'’]?[.!]?$", how)
+    if renamed and re.match(rf"^{_ASKS}(?:rename|call)\b", text, re.I):
+        said, element = {"name": renamed["name"].strip()}, None
+    if not said and strong is None and not faster and not element:
+        return None
+    if plain and not re.search(_THINGS, how, re.I) and not (
+            _recent(spells, project) and (said.keys() - {"way"} or strong or "sky" in how)):
+        return None  # "Make it rain" and "make it bigger" are about the world.
+    if not chosen:
+        if plain:
+            return None
+        return Asked(answer=f"There's no such spell in this world yet. Say what it should do, like {TRY}.")
+    if len(chosen) > 1:
+        return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
+    old = chosen[0]
+    others = [spell for spell in spells if spell is not old]
+    if wrong := _wrong_key(how, said, others):
+        return Asked(answer=wrong)
+    said, notes = _within(said)
+    if element:
+        if element not in ELEMENTS:
+            return Asked(answer=_cannot(element))
+        said["element"] = element
+    count = said.get("count", old["count"])
+    if "damage" in said:
+        said["damage"] = said["damage"] / (count if said["in_all"] else 1)
+    elif "count" in said and old["damage"] == usual_damage(old["count"]):
+        said["damage"] = usual_damage(count)
+    said.pop("in_all", None)
+    if strong is not None:
+        said["damage"] = round(max(0.5, said.get("damage", old["damage"]) * strong), 1)
+    if faster and "cooldown" not in said:
+        said["cooldown"] = round(max(0.5, old["cooldown"] / 1.5), 1)
+    return Asked(spell=Spell.model_validate({**old, **said}), notes=tuple(notes))
+
+
+def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
+    plain = _QUOTED.sub(" ", text)
+    element = _element(plain)
+    is_spell = bool(_CREATE.search(plain))
+    # "When I press Q, 20 ice shards hit the enemy" is one too, though it never says spell.
+    thrown = bool(element and _CAST.search(plain) and (_key(plain) or _ENEMY.search(plain)))
+    if not is_spell and not thrown:
+        return None
+    if element and element not in ELEMENTS:
+        return Asked(answer=_cannot(element))
+    said = _details(text)
+    if wrong := _wrong_key(plain, said, spells):
+        return Asked(answer=wrong)
+    said, notes = _within(said)
+    if "damage" in said and said.pop("in_all"):
+        said["damage"] = round(said["damage"] / said.get("count", Spell().count), 2)
+    if re.search(r"\b(?:powerful|strong|deadly|mighty|devastating|massive)\b", plain, re.I) and "damage" not in said:
+        said["damage"] = round(usual_damage(said.get("count", Spell().count)) * 1.5, 1)
+    said.pop("in_all", None)
+    if not element:
+        notes.append("You didn't say what it's made of, so it's ice.")
+    return Asked(spell=Spell.model_validate({"element": element or "ice", **said}), notes=tuple(notes))
+
+
+def read(message: str, project: dict[str, Any]) -> Asked | None:
+    """What a sentence asks of spells, or None when it isn't about them."""
+    text = re.sub(r"\s+", " ", message).strip()
+    if len(text) > 400:
+        return None
+    spells = spells_of(project)
+    if _WHICH.match(text):
+        return Asked(answer=_names(spells) + "." if spells else
+                     f"There are no spells in this world yet. Say one, like {TRY}.")
+    if found := _REMOVE.match(text):
+        if not re.search(rf"\b{_SPELL}\b", found["what"], re.I) and not any(
+                spell["name"].casefold() in found["what"].casefold() for spell in spells):
+            return None  # "Remove the rocks" is about rocks.
+        chosen = _meant(found["what"], spells, project)
+        if len(chosen) > 1 and not re.search(r"\b(?:all|every|both)\b|spells\b", found["what"], re.I):
+            return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
+        if not chosen:
+            return Asked(answer="There's no such spell in this world.")
+        return Asked(remove=tuple(spell["id"] for spell in chosen))
+    try:
+        about = spells or re.search(rf"\b(?:the|my|this|that)\b.*\b{_SPELL}\b", text, re.I)
+        return (_change(text, spells, project) if about else None) or _create(text, spells)
+    except ValidationError as exc:
+        return Asked(answer="I couldn't make that spell: " + str(exc.errors()[0]["msg"]).removeprefix("Value error, "))
+
+
+# --- Saying what was done --------------------------------------------------------------------------------
+
+
+def _names(spells: list[dict[str, Any]]) -> str:
+    items = [f"{spell['name']} on {spell['key'].upper()}" for spell in spells]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def told(
+    spell: dict[str, Any], *, new: bool, instead: str | None = None, golem: bool = False, notes: tuple[str, ...] = ()
+) -> str:
+    """What a spell does now, in plain words."""
+    count, one = spell["count"], spell["count"] == 1
+    things = f"{count} {spell['element']} shard{'' if one else 's'}"
+    does = f"fall{'s' if one else ''} from the sky" if spell["way"] == "fall" else f"fl{'ies' if one else 'y'}"
+    where = "where you look" if spell["aim"] == "look" else (
+        "onto the enemy you aim at" if spell["way"] == "fall" else "at the enemy you aim at")
+    damage = f"{spell['damage']:g}"
+    said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: {things} {does} {where}, and "
+            f"{'it' if one else 'each'} takes {damage} of its health."]
+    if instead:
+        said.append(f"It takes the place of {instead} on that key.")
+    if golem:
+        said.append("There was no enemy in this world, so I put a stone golem near where Play begins.")
+    return " ".join([*said, *notes])
+
+
+def ahead(start: tuple[float, float, float], metres: float = 15.0) -> tuple[float, float]:
+    """The spot so far in front of where Play begins: x, z and the way the player looks."""
+    x, z, yaw = start
+    return x - math.sin(yaw) * metres, z - math.cos(yaw) * metres
+
+
+GOLEM = "piece_stone_golem"
+
+
+def _golem(
+    project: dict[str, Any], start: tuple[float, float, float] | None, looking_at: tuple[float, float] | None
+) -> AddAssetInstance:
+    """An enemy to try a spell on. It stands ahead of where Play begins, and faces that spot."""
+    place = Place(project["preview"])
+    size = PIECES[GOLEM]["size"]
+    near = ahead(start) if start else looking_at or (0.0, 0.0)
+    spot = find_spot(place, "golem", size, near, exact=True)
+    flat = find_spot(place, "golem", size, near, exact=True, level=True)
+    if flat and math.dist((flat.x, flat.z), near) < 8:
+        spot = flat
+    x, z = (spot.x, spot.z) if spot else near
+    turned = math.atan2(start[0] - x, start[1] - z) if start else 0.0
+    foot = ground(project["preview"]["terrain"], x, z)[0]
+    return AddAssetInstance(type="add_asset_instance", asset_id=GOLEM, rotation_y=round(turned, 3),
+                            position=(round(x, 2), round(foot, 2), round(z, 2)))
+
+
+def has_enemy(project: dict[str, Any]) -> bool:
+    return any((obj.get("parts") or {}).get("foe") for obj in (project.get("preview") or {}).get("objects") or [])
+
+
+def carry_out(
+    asked: Asked, project: dict[str, Any], start: tuple[float, float, float] | None = None,
+    looking_at: tuple[float, float] | None = None,
+) -> tuple[SceneEditBatch | None, str]:
+    """The edits a sentence comes to, and what to answer. Without any edit there is only the answer."""
+    spells = spells_of(project)
+    if asked.remove:
+        gone = [spell for spell in spells if spell["id"] in asked.remove]
+        return SceneEditBatch(commands=[RemoveSpell(type="remove_spell", spell_id=spell["id"]) for spell in gone]), \
+            f"Removed {_names(gone)}."
+    if asked.spell is None:
+        return None, asked.answer
+    commands: list[Any] = []
+    new = asked.spell.id is None
+    after, made = with_spell(spells, asked.spell)
+    instead = next((old["name"] for old in spells if old["id"] != made["id"] and old["key"] == made["key"]), None)
+    commands.append(SetSpell(type="set_spell", spell=Spell.model_validate(made)))
+    commands += enemy_for(commands, project, start, looking_at) if new else []
+    return SceneEditBatch(commands=commands), told(
+        made, new=new, instead=instead, golem=len(commands) > 1, notes=asked.notes)
+
+
+def enemy_for(
+    commands: list[Any], project: dict[str, Any], start: tuple[float, float, float] | None,
+    looking_at: tuple[float, float] | None,
+) -> list[Any]:
+    """A golem, when these commands make a spell that aims at an enemy and there is none to aim at."""
+    aims = any(isinstance(command, SetSpell) and command.spell.aim == "enemy" for command in commands)
+    comes = any(getattr(command, "kind", None) == "golem" or getattr(command, "asset_id", None) == GOLEM
+                for command in commands)
+    return [_golem(project, start, looking_at)] if aims and not comes and not has_enemy(project) else []

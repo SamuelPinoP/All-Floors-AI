@@ -148,6 +148,17 @@ def unwrap_sides(item: bpy.types.Object, margin: float = 0.006, rounds: int = 5,
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def pack(item: bpy.types.Object, margin: float = 0.006) -> None:
+    """Give all that is laid out flat the same number of pixels to a metre, on one picture."""
+    only(item)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(rotate=True, margin=margin, shape_method="CONCAVE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def colour_layer(item: bpy.types.Object, name: str, values: np.ndarray) -> None:
     """One linear colour for each point of a mesh."""
     layer = item.data.color_attributes.new(name, "FLOAT_COLOR", "POINT")

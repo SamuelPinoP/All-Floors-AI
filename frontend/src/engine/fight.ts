@@ -1,0 +1,364 @@
+import type { GameWorld, Live, PlayerState } from "./gameWorld";
+import { ARM, BLOW, type Foe } from "./foes";
+import { layOut, moveBolt, TIMING, unit, type Bolt, type Caster, type Spell, type V3 } from "./spells";
+
+export type Spot = readonly [x: number, z: number];
+
+/** The land that enemies walk over. */
+export interface Place {
+  height(x: number, z: number): number;
+  open(x: number, z: number): boolean;
+  way(from: Spot, to: Spot): Spot[] | null;
+}
+
+/** Where the player looks: from their eyes, one metre along. */
+export interface Look { from: V3; way: V3 }
+
+/** One spell on its way, from the raised hand to the last shard. */
+export interface Cast {
+  id: number;
+  spell: Spell;
+  /** Seconds since it began. */
+  time: number;
+  bolts: Bolt[];
+  target: Foe | null;
+  /** Its middle on the ground, or the spot that was looked at. It follows an enemy. */
+  goal: V3;
+  /** Which way it goes, over the ground. */
+  ahead: { x: number; z: number };
+  /** When the end that all of them make together comes, or came. */
+  ends: number;
+  ended: boolean;
+}
+
+/** What happened in the last step, for whoever draws it or makes it sound. */
+export type Happening =
+  | { what: "cast" | "end"; cast: Cast }
+  | { what: "forms" | "leaves" | "lands"; cast: Cast; bolt: Bolt }
+  | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "falls"; foe: Foe }
+  | { what: "hurt" | "down" };
+
+/** Metres from which an enemy can be aimed at, and how far from the middle of the view, in radians. */
+const AIMED = 45, BESIDE = 0.62;
+/** Seconds a frozen enemy stays frozen, and seconds until all cold has left. */
+export const FROZEN = 2.8;
+const WARMS = 7;
+/** Hits of about this many shards in one cast freeze an enemy. */
+const FREEZES = 16;
+/** Whether an enemy is so cold that the end of a cast freezes it. */
+export const freezes = (foe: Foe) => foe.chill > 0.9;
+/** Seconds a beaten enemy lies about before it's gone. */
+export const LIES = 7;
+/** Seconds without a hit before the player gets better, and how much a second. */
+const RECOVERS = 5, HEALS = 12;
+/** How close an enemy comes before it strikes, from its middle, next to its height. */
+const CLOSE = 0.72;
+const PLAYER_WIDE = 0.35;
+
+const turnTo = (from: number, to: number, most: number) => {
+  const way = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return from + Math.max(-most, Math.min(most, way));
+};
+
+interface Walk { route: Spot[]; next: number; wait: number }
+
+/** Enemies, spells and the player's health while a world is played. It draws nothing and makes no sound. */
+export class Fight {
+  readonly foes: { live: Live; foe: Foe }[] = [];
+  readonly casts: Cast[] = [];
+  /** What happened in the last step. */
+  happened: Happening[] = [];
+  readonly player = { health: 100, full: 100, calm: Infinity };
+  /** A blow throws the player this way, in metres per second. */
+  readonly thrown = { x: 0, z: 0 };
+  /** The enemy that is aimed at. */
+  target: Foe | null = null;
+  /** Seconds until each spell is ready again. */
+  readonly waits = new Map<string, number>();
+  private made = 0;
+  private walks = new Map<Foe, Walk>();
+  private at: PlayerState = { x: 0, y: 0, z: 0, on: null };
+  /** Chosen by hand, so looking around doesn't change it. */
+  private kept = false;
+
+  constructor(private game: GameWorld, readonly spells: readonly Spell[], private place: Place, private down: () => void) {
+    for (const live of game.live.values()) if (live.foe) this.foes.push({ live, foe: live.foe });
+  }
+
+  /** One frame, after the world's own parts have moved. */
+  update(delta: number, player: PlayerState, look: Look) {
+    this.happened = [];
+    this.at = player;
+    const dt = Math.min(delta, 0.1);
+    for (const [id, left] of this.waits) if (left > dt) this.waits.set(id, left - dt); else this.waits.delete(id);
+    for (const { live, foe } of this.foes) if (live.shown) this.live(foe, live, dt);
+    this.aim(look);
+    for (const cast of this.casts) this.fly(cast, dt);
+    for (let i = this.casts.length - 1; i >= 0; i--) if (this.casts[i].ended && this.casts[i].time > this.casts[i].ends + 0.5) this.casts.splice(i, 1);
+    const fade = Math.exp(-dt * 5.5);
+    this.thrown.x *= fade;
+    this.thrown.z *= fade;
+    this.player.calm += dt;
+    if (this.player.calm > RECOVERS) this.player.health = Math.min(this.player.full, this.player.health + HEALS * dt);
+  }
+
+  // ------------------------------------------------------------------ aiming
+  /** Every enemy that could be aimed at, the one nearest to the middle of the view first. */
+  private inView({ from, way }: Look): Foe[] {
+    const flat = Math.hypot(way[0], way[2]) || 1, seen: { foe: Foe; score: number }[] = [];
+    for (const { live, foe } of this.foes) {
+      if (!live.shown || foe.beaten) continue;
+      const dx = foe.x - from[0], dz = foe.z - from[2], away = Math.hypot(dx, dz);
+      if (away > AIMED) continue;
+      const beside = Math.acos(Math.max(-1, Math.min(1, (dx * way[0] + dz * way[2]) / (Math.max(0.01, away) * flat))));
+      if (beside < BESIDE) seen.push({ foe, score: beside + away / 90 });
+    }
+    return seen.sort((a, b) => a.score - b.score).map(({ foe }) => foe);
+  }
+
+  private aim(look: Look) {
+    const seen = this.inView(look), { target } = this;
+    if (target && this.kept && !target.beaten && Math.hypot(target.x - this.at.x, target.z - this.at.z) < AIMED) return;
+    this.kept = false;
+    // It takes a clear change to go from one to another, so the mark doesn't flicker between two.
+    if (!target || !seen.includes(target)) this.target = seen[0] ?? null;
+    else if (seen[0] !== target) {
+      const turn = (foe: Foe) => Math.abs(Math.atan2(look.way[0], look.way[2]) - Math.atan2(foe.x - look.from[0], foe.z - look.from[2]));
+      if (turn(seen[0]) < turn(target) - 0.12) this.target = seen[0];
+    }
+  }
+
+  /** Aim at the next enemy in view. */
+  next(look: Look) {
+    const seen = this.inView(look);
+    if (!seen.length) return;
+    this.target = seen[(seen.indexOf(this.target as Foe) + 1) % seen.length];
+    this.kept = true;
+  }
+
+  // ------------------------------------------------------------------ spells
+  /** From 0, just cast, to 1, ready. */
+  ready(spell: Spell): number {
+    return 1 - Math.min(1, (this.waits.get(spell.id) ?? 0) / Math.max(0.01, spell.cooldown));
+  }
+
+  /** Cast the spell on a key. Says whether it began. */
+  cast(key: string, look: Look): Cast | null {
+    const spell = this.spells.find((item) => item.key === key.toLowerCase());
+    if (!spell || this.waits.has(spell.id) || this.casts.some((cast) => cast.time < TIMING[cast.spell.element].first + 0.5)) return null;
+    const { x, z } = this.at, near = this.target && Math.hypot(this.target.x - x, this.target.z - z) <= spell.reach ? this.target : null;
+    const target = spell.aim === "enemy" ? near : null, goal: V3 = target ? [target.x, target.y, target.z] : this.looked(look, spell.reach);
+    const [dx, , dz] = unit([goal[0] - x, 0, goal[2] - z]), id = ++this.made;
+    const cast: Cast = { id, spell, time: 0, bolts: layOut(spell, id), target, goal, ahead: dx || dz ? { x: dx, z: dz } : { x: look.way[0], z: look.way[2] }, ends: Infinity, ended: false };
+    this.casts.push(cast);
+    this.waits.set(spell.id, spell.cooldown);
+    this.happened.push({ what: "cast", cast });
+    return cast;
+  }
+
+  /** The place on the ground that the player looks at. */
+  private looked({ from, way }: Look, reach: number): V3 {
+    for (let away = 1; away < reach + 6; away += 0.5) {
+      const x = from[0] + way[0] * away, z = from[2] + way[2] * away, ground = this.place.height(x, z);
+      if (from[1] + way[1] * away <= ground) return [x, ground, z];
+    }
+    const flat = Math.hypot(way[0], way[2]) || 1, far = Math.min(reach, 16), x = this.at.x + way[0] / flat * far, z = this.at.z + way[2] / flat * far;
+    return [x, this.place.height(x, z), z];
+  }
+
+  /** What one of them will hit: a place on the enemy's body, or on the ground around the spot. */
+  private hits(cast: Cast, bolt: Bolt): V3 {
+    const { target, goal, ahead } = cast, { round, up, out } = bolt.spot;
+    if (target) {
+      // They come from where the caster is, so they hit the side that faces there.
+      const turn = Math.atan2(-ahead.x, -ahead.z) + round, wide = target.wide * 0.30 * out * (0.72 + 0.5 * Math.sin(Math.min(1, up * 1.15) * Math.PI));
+      return [target.x + Math.sin(turn) * wide, target.y + target.tall * up, target.z + Math.cos(turn) * wide];
+    }
+    const turn = bolt.index * 2.399963, far = 0.35 + Math.sqrt(bolt.index / Math.max(1, cast.bolts.length)) * 1.9, x = goal[0] + Math.cos(turn) * far, z = goal[2] + Math.sin(turn) * far;
+    return [x, this.place.height(x, z), z];
+  }
+
+  private fly(cast: Cast, dt: number) {
+    const { spell, bolts, target } = cast;
+    cast.time += dt;
+    if (target) cast.goal = [target.x, target.y, target.z];
+    const caster: Caster = { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
+    for (const bolt of bolts) {
+      const before = bolt.state;
+      if (before === "landed") continue;
+      moveBolt(bolt, spell, cast.time, caster, this.hits(cast, bolt));
+      if (bolt.state === before) continue;
+      if (before === "waits") this.happened.push({ what: "forms", cast, bolt });
+      if (bolt.state === "flies" || (before === "forms" && bolt.state === "landed")) this.happened.push({ what: "leaves", cast, bolt });
+      if (bolt.state === "landed") this.land(cast, bolt);
+    }
+    if (cast.ends === Infinity && bolts.every(({ state }) => state === "landed")) cast.ends = cast.time + TIMING[spell.element].ends;
+    if (cast.ended || cast.time < cast.ends) return;
+    cast.ended = true;
+    this.happened.push({ what: "end", cast });
+    if (!target || target.beaten) return;
+    if (!target.health) this.beat(target);
+    else if (spell.element === "ice" && freezes(target)) {
+      target.frozen = FROZEN;
+      if (target.doing === "strike") target.begin("rest");
+      this.happened.push({ what: "freezes", foe: target });
+    }
+  }
+
+  private land(cast: Cast, bolt: Bolt) {
+    this.happened.push({ what: "lands", cast, bolt });
+    const { target, spell } = cast;
+    if (!target || target.beaten) return;
+    this.hurt(target, spell.damage, bolt.way, 1.1);
+    if (spell.element === "ice") target.chill = Math.min(1, target.chill + 1 / FREEZES);
+  }
+
+  /** Takes health from an enemy and shakes it. It falls when nothing else is about to hit it. */
+  hurt(foe: Foe, amount: number, way: V3, force: number) {
+    foe.health = Math.max(0, foe.health - amount);
+    foe.awake = true;
+    foe.shaken.x += way[0] * force;
+    foe.shaken.z += way[2] * force;
+    if (!foe.frozen) { foe.push.x += way[0] * force * 0.16; foe.push.z += way[2] * force * 0.16; }
+    if (!foe.health && !this.casts.some((cast) => cast.target === foe && !cast.ended)) this.beat(foe);
+  }
+
+  private beat(foe: Foe) {
+    foe.begin("beaten");
+    foe.pace = 0;
+    this.happened.push({ what: "falls", foe });
+  }
+
+  // ------------------------------------------------------------------ enemies
+  private live(foe: Foe, live: Live, dt: number) {
+    foe.since += dt;
+    if (foe.beaten) {
+      if (foe.since > LIES) this.game.show(live, false);
+      return;
+    }
+    const slide = Math.exp(-dt * 7);
+    this.step(foe, foe.push.x * dt, foe.push.z * dt);
+    foe.push.x *= slide;
+    foe.push.z *= slide;
+    if (foe.frozen > 0) {
+      foe.pace = 0;
+      if ((foe.frozen -= dt) > 0) return;
+      foe.frozen = 0;
+      foe.chill = 0.55;
+      this.happened.push({ what: "thaws", foe });
+    }
+    foe.chill = Math.max(0, foe.chill - dt / WARMS);
+    foe.rests = Math.max(0, foe.rests - dt);
+    const slow = 1 - foe.chill * 0.65, { x, y, z } = this.at, dx = x - foe.x, dz = z - foe.z, away = Math.hypot(dx, dz), level = Math.abs(y - foe.y) < 6;
+    if (!foe.awake && away < foe.notice && level) { foe.awake = true; this.happened.push({ what: "notices", foe }); foe.rests = 0.7; }
+    if (foe.awake && away > foe.notice * 2.6) foe.awake = false;
+    if (foe.doing === "strike") return this.strike(foe, dt, slow, away, dx, dz);
+    const near = foe.tall * CLOSE + PLAYER_WIDE;
+    if (foe.awake && away <= near && level) {
+      this.stand(foe, dt);
+      foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 2.6 * slow);
+      const facing = Math.cos(foe.turn - Math.atan2(dx, dz));
+      if (!foe.rests && facing > 0.9) { foe.begin("strike"); this.happened.push({ what: "swings", foe }); }
+    } else if (foe.awake && !foe.rests) this.walk(foe, dt, slow, [x, z]);
+    else {
+      const [hx, , hz] = foe.home.position;
+      if (!foe.awake && Math.hypot(hx - foe.x, hz - foe.z) > 1) return this.walk(foe, dt, slow * 0.7, [hx, hz]);
+      this.stand(foe, dt);
+      if (foe.awake) foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 1.8);
+    }
+    this.put(foe, live);
+  }
+
+  private strike(foe: Foe, dt: number, slow: number, away: number, dx: number, dz: number) {
+    this.stand(foe, dt);
+    // Somebody cold is slow to strike too.
+    foe.since -= dt * (1 - slow);
+    const before = foe.since - dt * slow;
+    if (foe.since < BLOW.lands * 0.6) foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 1.6 * slow);
+    if (before < BLOW.lands && foe.since >= BLOW.lands) {
+      this.happened.push({ what: "slams", foe });
+      const facing = Math.cos(foe.turn - Math.atan2(dx, dz));
+      if (away < foe.tall * ARM + PLAYER_WIDE && facing > 0.25 && this.at.y - foe.y < 1.1) this.struck(foe, dx / (away || 1), dz / (away || 1));
+    }
+    if (foe.since < BLOW.over) return;
+    foe.begin("rest");
+    foe.rests = 0.8;
+  }
+
+  /** The player is hit. */
+  private struck(foe: Foe, x: number, z: number) {
+    const { player, thrown } = this;
+    player.health = Math.max(0, player.health - foe.strength);
+    player.calm = 0;
+    thrown.x += x * 9;
+    thrown.z += z * 9;
+    this.happened.push({ what: "hurt" });
+    if (player.health) return;
+    this.happened.push({ what: "down" });
+    player.health = player.full;
+    thrown.x = thrown.z = 0;
+    for (const { foe: other } of this.foes) { other.awake = false; if (other.doing === "strike") other.begin("rest"); }
+    this.down();
+  }
+
+  private stand(foe: Foe, dt: number) {
+    foe.pace *= Math.exp(-dt * 7);
+    if (foe.pace < 0.03) foe.pace = 0;
+    if (foe.doing === "walk") foe.begin("rest");
+  }
+
+  private walk(foe: Foe, dt: number, slow: number, [x, z]: Spot) {
+    if (foe.doing !== "walk") foe.begin("walk");
+    let walk = this.walks.get(foe);
+    if (!walk) this.walks.set(foe, walk = { route: [], next: 0, wait: 0 });
+    if ((walk.wait -= dt) <= 0) {
+      walk.wait = 0.8;
+      walk.route = this.free(foe.x, foe.z, x, z) ? [[x, z]] : this.place.way([foe.x, foe.z], [x, z])?.slice(1) ?? [];
+      walk.next = 0;
+    }
+    while (walk.next < walk.route.length - 1 && Math.hypot(walk.route[walk.next][0] - foe.x, walk.route[walk.next][1] - foe.z) < 0.6) walk.next++;
+    const goal = walk.route[walk.next];
+    if (!goal) return this.stand(foe, dt);
+    const dx = goal[0] - foe.x, dz = goal[1] - foe.z, left = Math.hypot(dx, dz), want = Math.atan2(dx, dz);
+    foe.turn = turnTo(foe.turn, want, dt * 2.4 * slow);
+    // It turns on the spot first when the way lies behind it.
+    const ahead = Math.max(0, Math.cos(want - foe.turn));
+    foe.pace += (foe.speed * slow * ahead ** 2 - foe.pace) * (1 - Math.exp(-dt * 4));
+    const step = Math.min(left, foe.pace * dt);
+    this.step(foe, Math.sin(foe.turn) * step, Math.cos(foe.turn) * step);
+    const live = this.foes.find((item) => item.foe === foe)!.live;
+    this.put(foe, live);
+  }
+
+  /** Nothing stands on the straight line between two places. */
+  private free(x: number, z: number, toX: number, toZ: number): boolean {
+    const steps = Math.ceil(Math.hypot(toX - x, toZ - z) / 0.5);
+    for (let i = 1; i < steps; i++) if (!this.place.open(x + (toX - x) * i / steps, z + (toZ - z) * i / steps)) return false;
+    return true;
+  }
+
+  /** Moves an enemy a little, but not into a wall, water or another enemy. */
+  private step(foe: Foe, x: number, z: number) {
+    if (!x && !z) return;
+    const inside = !this.place.open(foe.x, foe.z);
+    const free = (nx: number, nz: number) => (inside || this.place.open(nx, nz)) && this.foes.every(({ foe: other, live }) =>
+      other === foe || other.beaten || !live.shown || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.wide + foe.wide) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z)));
+    if (free(foe.x + x, foe.z)) foe.x += x;
+    if (free(foe.x, foe.z + z)) foe.z += z;
+    foe.y = this.place.height(foe.x, foe.z);
+  }
+
+  private put(foe: Foe, live: Live) {
+    foe.y = this.place.height(foe.x, foe.z);
+    live.place([foe.x, foe.y, foe.z], foe.turn);
+  }
+
+  /** Whether the player's body may take a step: nobody walks through an enemy, but away from one is always free. */
+  passes(x: number, z: number, toX: number, toZ: number): boolean {
+    return this.foes.every(({ live, foe }) => {
+      if (!live.shown || foe.beaten) return true;
+      const room = foe.wide * 0.36 + PLAYER_WIDE, before = Math.hypot(foe.x - x, foe.z - z), after = Math.hypot(foe.x - toX, foe.z - toZ);
+      return after >= room || after >= before;
+    });
+  }
+}

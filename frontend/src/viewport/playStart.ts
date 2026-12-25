@@ -88,7 +88,8 @@ function spots(preview: Preview, rocks: Near[]): { x: number; z: number }[] {
 export function openingView(preview: Preview, outside: ((x: number, z: number) => number) | null = null, sun: readonly number[] = [0.6, 0.5, 0.6], blocked?: Blocked): Opening | null {
   const fallback = findSpawn(preview, blocked);
   const height = land(preview, outside), { terrain } = preview;
-  const things: Near[] = preview.objects.filter((object: SceneObject) => !(object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)))
+  // Enemies walk about, so the start doesn't move when one is added.
+  const things: Near[] = preview.objects.filter((object: SceneObject) => !object.parts?.foe && !(object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)))
     .map(({ position, size, kind }) => ({ x: position[0], z: position[2], tall: size[1], wide: Math.max(size[0], size[2]) / 2, tree: kind === "tree", building: kind === "building", person: kind === "person" }));
   const buildings = preview.objects.filter((object) => object.kind === "building"), town = ease(2, 9, buildings.length);
   const wet = (x: number, z: number) => {

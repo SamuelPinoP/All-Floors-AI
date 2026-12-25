@@ -15,6 +15,8 @@ export interface Motion {
   speaking?: boolean;
   /** Metres from the ground to what they sit on. */
   seat?: number;
+  /** Casting a spell: up to 1 the hands gather it, from 1 to 2 they throw it. */
+  cast?: number;
 }
 export type Doing = "stand" | "talk" | "wave" | "sit";
 export type V3 = [number, number, number];
@@ -70,7 +72,9 @@ export class Person {
   private glance = 0;
   private nod = 0;
   /** How much of each thing they are doing shows, so that nothing starts or stops with a jump. */
-  private acts = { talk: 0, wave: 0, sit: 0, speak: 0 };
+  private acts = { talk: 0, wave: 0, sit: 0, speak: 0, cast: 0 };
+  /** How far the last spell got, kept while the arms sink again. */
+  private thrown = 0;
   private met = false;
   /** What makes this person move a little unlike the others. */
   private habit = Math.random();
@@ -193,6 +197,8 @@ export class Person {
     for (const act of ["talk", "wave", "sit"] as const) acts[act] += ((doing === act ? 1 : 0) - acts[act]) * (this.met ? follow(act === "sit" ? 3 : 5) : 1);
     this.met = true;
     acts.speak += ((doing === "talk" && motion.speaking ? 1 : 0) - acts.speak) * follow(4);
+    acts.cast += ((motion.cast === undefined ? 0 : 1) - acts.cast) * follow(motion.cast === undefined ? 5 : 13);
+    if (motion.cast !== undefined) this.thrown = motion.cast;
     this.phase = (this.phase + dt / stride(this.speed).cycle * (flying ? 0.25 : 1)) % 1;
 
     const { speed, phase, air, crouch, bones, time } = this, moving = ease(0, 0.9, speed), run = ease(2, 5, speed), turn = Math.PI * 2;
@@ -216,11 +222,12 @@ export class Person {
     const hips = new THREE.Vector3(shift + moving * (1 - run) * Math.sin(phase * turn) * 0.018, this.hips.y - mix(0.006 + breath * 0.002, hipDrop(speed, phase), moving) + settle * (1 - air) - crouch * 0.17 - air * 0.02, this.hips.z - 0.01 * run);
     if (sit) hips.lerp(new THREE.Vector3(0, (motion.seat ?? 0.45) / scale + 0.085, -0.02), sit);
     const twist = -swing * moving * mix(0.10, 0.17, run), sway = moving * Math.sin(phase * turn) * mix(0.05, 0.035, run) - shift * 1.6;
-    const lean = moving * mix(0.035, 0.115, run) + ease(4.5, 7.5, speed) * 0.10 + crouch * 0.30 + air * 0.10 + speak * drift(time * 0.9, habit) * 0.03;
+    const gather = ease(0, 0.6, this.thrown), push = ease(1, 1.10, this.thrown), jolt = acts.cast * push * Math.sin(time * 24) * 0.05 * (1 - ease(1.6, 2, this.thrown));
+    const lean = acts.cast * (push * 0.20 - gather * (1 - push) * 0.10) + moving * mix(0.035, 0.115, run) + ease(4.5, 7.5, speed) * 0.10 + crouch * 0.30 + air * 0.10 + speak * drift(time * 0.9, habit) * 0.03;
     bones.hips.position.copy(hips).multiplyScalar(scale);
     bones.hips.quaternion.copy(around(Y, twist)).multiply(around(Z, sway)).multiply(around(X, lean * 0.35 - sit * 0.16));
     bones.spine.quaternion.copy(around(X, lean * 0.4 + breath * 0.004 + sit * 0.14)).multiply(around(Z, -sway * 0.8)).multiply(around(Y, -twist * 1.0));
-    bones.chest.quaternion.copy(around(X, lean * 0.35 - breath * 0.010 * rest)).multiply(around(Y, -twist * 1.1)).multiply(around(Z, -sway * 0.3));
+    bones.chest.quaternion.copy(around(X, lean * 0.35 - breath * 0.010 * rest)).multiply(around(Y, -twist * 1.1 + acts.cast * (push * 0.34 - gather * (1 - push) * 0.36))).multiply(around(Z, -sway * 0.3));
     // Heads wander while nobody is looked at, and speakers nod along with their words.
     const busy = Math.max(talk, Math.min(1, Math.abs(this.glance) * 4)), idle = rest * (1 - busy * 0.8);
     const look = this.glance + idle * drift(time * 0.42, habit + 1) * 0.42, down = -this.nod + rest * drift(time * 0.37, habit + 2) * 0.05 + speak * drift(time * 3.4, habit) * 0.07;
@@ -257,6 +264,15 @@ export class Person {
         bend = mix(bend, 1.35 + drift(time * 2.6, sign + 2) * 0.30, gesture);
         inward = mix(inward, 0.18 + drift(time * 1.9, sign + 4) * 0.32, gesture);
         turned = gesture * (0.7 + drift(time * 1.4, sign + 6) * 0.4);
+      }
+      // A spell: one hand rises and gathers it while the other steadies, then the arm throws.
+      if (acts.cast) {
+        const { cast } = acts;
+        forward = mix(forward, front ? 0.55 + gather * 0.40 - push * 0.55 : mix(0.95 + gather * 1.55, 1.50 + jolt, push), cast);
+        bend = mix(bend, front ? 0.95 - gather * 0.25 : mix(1.15 - gather * 0.75, 0.08, push), cast);
+        out = mix(out, front ? 0.40 + gather * 0.18 : mix(0.28, 0.05, push), cast);
+        inward = mix(inward, 0.10, cast);
+        turned = mix(turned, front ? 1.1 : 0.5, cast);
       }
       // The shoulder sinks as the arm comes down from the pose it was modelled in, and lifts with it in the air.
       const waves = front ? 0 : wave, drop = around(Z, -sign * mix(mix(0.15, -0.10, air), -0.22, waves));

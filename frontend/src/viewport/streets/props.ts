@@ -17,7 +17,7 @@ const MADE_FOR: Partial<Record<PropModel, [number, number, number]>> = {
   streetlight_old: [8, 8, 8], // as tall as it is, and its arm grows with it
   streetlight_modern: [8, 8, 8],
 };
-const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter" };
+const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter", golem: "stone_golem" };
 
 /** The finished model that draws a thing, or null for one that is drawn from simple shapes. */
 export function propModel(object: SceneObject, old: boolean): PropModel | null {

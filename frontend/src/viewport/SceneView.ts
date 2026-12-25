@@ -42,6 +42,11 @@ import { canWalk, floorAt, groundHeight } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
+import type { Foe } from "../engine/foes";
+import { Foes } from "./foes/foes";
+import { Magic } from "./magic/magic";
+import { TIMING } from "../engine/spells";
+import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
@@ -269,6 +274,9 @@ export class SceneView {
   /** Where Play began, and what runs in the world while it's played. */
   private spawn = { x: 0, z: 0, yaw: 0 };
   private stage: PlayStage | null = null;
+  /** Enemies and spells on the screen, in a world that has any. */
+  private foes: Foes | null = null;
+  private magic: Magic | null = null;
   private sound = new WorldSound();
   /** What covers the ground, for the sound of steps. */
   private cover: Cover = {};
@@ -1417,6 +1425,13 @@ export class SceneView {
     return openingView(preview, this.outsideHeight, this.rig.lightAt(initialTime(preview.lighting.time_of_day) * 24), this.inTheWay);
   }
 
+  /** Where Play begins, as x and z, and the way the player looks then. */
+  playStart(): [number, number, number] | null {
+    this.settle();
+    const spawn = this.preview && !this.walker && this.opening(this.preview);
+    return spawn ? [spawn.x, spawn.z, spawn.yaw] : null;
+  }
+
   /** Whether a player can walk from where Play begins to an object. */
   canReach(id: string): boolean {
     this.settle();
@@ -1484,15 +1499,63 @@ export class SceneView {
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
     const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
-      (object) => this.drawAlone(object), () => this.glowTexture());
+      (object) => this.drawAlone(object), () => this.glowTexture(), () => {
+        const land = this.streets();
+        return { height: (x, z) => this.walkSurface(x, z), open: (x, z) => land.open(x, z), way: (from, to) => land.way(from, to) };
+      });
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
     stage.knock = (object, force) => this.sound.knock(object, force);
     this.scene.add(stage.objects);
+    if (stage.fight) this.beginFight(stage.fight);
+  }
+
+  private beginFight(fight: Fight) {
+    const ground = (x: number, z: number) => this.walkSurface(x, z);
+    this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
+    this.magic = new Magic(this.quality, this.camera, this.foes, ground);
+    this.scene.add(this.foes);
+    if (this.magic.pass) this.finish?.show(this.magic.pass); else this.scene.add(this.magic.scene);
+  }
+
+  /** What fights in the world while it's played: health, spells and who is aimed at. Null in a world without any. */
+  get fight(): Fight | null { return this.stage?.fight ?? null; }
+
+  /** Where the player looks, from their eyes. */
+  private gaze(): Gaze {
+    const flat = Math.cos(this.walkPitch), { x, y, z } = this.walker!.position;
+    return { from: [x, y + 1.6, z], way: [-Math.sin(this.walkYaw) * flat, -Math.sin(this.walkPitch), -Math.cos(this.walkYaw) * flat] };
+  }
+
+  /** Cast the spell on a key. Says whether there was one that was ready. */
+  castSpell(key: string): boolean {
+    return Boolean(this.walker && !this.paused && this.fight?.cast(key, this.gaze()));
+  }
+
+  /** Aim at the next enemy in view. */
+  aimNext() { if (this.walker && !this.paused) this.fight?.next(this.gaze()); }
+
+  /** The enemy that is aimed at, in the picture: the middle of its body, the top of its head and how tall it is, in pixels. Null when it's out of sight. */
+  aimedAt(): { foe: Foe; x: number; y: number; top: number; high: number } | null {
+    const foe = this.walker && this.fight?.target;
+    if (!foe) return null;
+    const { clientWidth: width, clientHeight: height } = this.renderer.domElement;
+    const show = (up: number) => {
+      const spot = new THREE.Vector3(foe.x, foe.y + foe.tall * up, foe.z).project(this.camera);
+      return { x: (spot.x + 1) / 2 * width, y: (1 - spot.y) / 2 * height, z: spot.z };
+    };
+    const body = show(0.56), head = show(1.1), foot = show(0);
+    if (body.z > 1 || body.x < -width * 0.05 || body.x > width * 1.05) return null;
+    return { foe, x: body.x, y: body.y, top: Math.max(56, head.y), high: Math.max(1, foot.y - head.y) };
   }
 
   private endStage() {
     if (!this.stage) return;
+    this.finish?.show(null);
+    this.magic?.dispose();
+    this.foes?.dispose();
+    this.magic = this.foes = null;
+    this.follow.focus = 0;
     this.stage.dispose();
     this.stage = null;
     this.mover.reset();
@@ -1629,7 +1692,13 @@ export class SceneView {
       if (!event.repeat) this.jump();
       return;
     }
+    if (event.code === "Tab" && this.fight?.foes.length) {
+      event.preventDefault();
+      if (!event.repeat) this.aimNext();
+      return;
+    }
     const key = event.key.toLowerCase();
+    if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && this.castSpell(key)) return;
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(key)) {
       event.preventDefault();
       this.playKeys.add(key);
@@ -1703,12 +1772,19 @@ export class SceneView {
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
-      this.walk = this.stage.update(delta, this.walk, this.walker.position.y, wish);
+      this.walk = this.stage.update(delta, this.walk, this.walker.position.y, wish, this.gaze());
+      // A blow throws the player back.
+      const thrown = this.fight?.thrown;
+      if (thrown) { wish.x += thrown.x; wish.z += thrown.z; }
       if (this.stage.draw(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
+    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true));
     this.jumpAsked = false;
-    if (forward || right) {
+    const casts = this.casting();
+    if (casts) {
+      const turn = Math.atan2(-casts.ahead.x, -casts.ahead.z) - this.walker.rotation.y;
+      this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 14));
+    } else if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
       this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 12));
     }
@@ -1727,11 +1803,22 @@ export class SceneView {
     this.moveBodies(delta, pace);
     this.hear(delta, pace);
     const terrain = this.preview.terrain;
+    this.follow.focus = this.fight?.casts.length ? 1 : this.fight?.target?.awake ? 0.6 : 0;
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, inside,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
+    if (this.magic) this.camera.position.add(this.magic.jolt);
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
     const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : this.usable(x, z));
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
+  }
+
+  /** The spell the player's hands are busy with, and how far they are: under 1 they gather it, from 1 to 2 they throw. */
+  private casting(): { ahead: { x: number; z: number }; share: number } | null {
+    for (const { spell, time, ahead, bolts } of this.fight?.casts ?? []) {
+      const { first, forming, grows, holds, leaving } = TIMING[spell.element], throws = first + forming + grows + holds - 0.1, over = throws + (bolts.length > 1 ? leaving : 0.1) + 0.35;
+      if (time < over) return { ahead, share: time < throws ? time / throws : 1 + (time - throws) / (over - throws) };
+    }
+    return null;
   }
 
   private usable(x: number, z: number): string | null {
@@ -1758,7 +1845,7 @@ export class SceneView {
       return (ahead: number, left: number) => groundHeight(terrain, x - sin * ahead - cos * left, z - cos * ahead + sin * left) - here;
     };
     // On top of an object the ground below says nothing about where the feet go.
-    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height }, this.walk.on ? () => 0 : under(this.walker));
+    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height, cast: this.casting()?.share }, this.walk.on ? () => 0 : under(this.walker));
     if (this.guidePerson && this.guide) {
       const { x, z } = this.guide.position, turn = Math.atan2(x - this.walk.x, z - this.walk.z) - this.guide.rotation.y;
       const near = Math.hypot(x - this.walk.x, z - this.walk.z) < 14;
@@ -2421,6 +2508,10 @@ export class SceneView {
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.invalidate();
+    if (this.foes && this.magic && this.fight && this.rig.state) {
+      const thuds = this.foes.update(this.paused ? 0 : delta, position);
+      this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
+    }
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

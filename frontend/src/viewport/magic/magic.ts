@@ -1,0 +1,118 @@
+import * as THREE from "three";
+import type { Fight } from "../../engine/fight";
+import type { Foe } from "../../engine/foes";
+import type { Quality } from "../quality";
+import type { SkyState } from "../skyModel";
+import { Earth, type Thud } from "./earth";
+import { Ice } from "./ice";
+import { around, type Around } from "./light";
+import { Marks } from "./marks";
+import { Motes } from "./motes";
+import { EffectsPass } from "./pass";
+import { Trails } from "./trails";
+
+/** Where enemies' bodies are, for what sticks in them. */
+export interface Bodies { boneAt(foe: Foe, at: THREE.Vector3): THREE.Object3D | null }
+
+/** The two lights that spells may use. The pass lays them over the picture of the world, so no shader of the world has to know them. */
+export class SpellLights {
+  /** Eyes open wide at night, so the same light seems much brighter then. */
+  bright = 1;
+
+  constructor(private around: Around) {}
+
+  /** `power` 1 is about as bright as a street lamp close by. */
+  set(index: number, at: THREE.Vector3, colour: THREE.Color, power: number) {
+    this.around.glowAt.value[index].copy(at);
+    this.around.glowLight.value[index].copy(colour).multiplyScalar(power * 1.5 * this.bright);
+  }
+}
+
+/** What every kind of spell draws with. */
+export interface Stage {
+  group: THREE.Object3D;
+  around: Around;
+  /** Whether effects can see the picture of the world behind them. */
+  pictured: boolean;
+  /** How much of everything there may be, from 0 to 1. */
+  share: number;
+  motes: Motes;
+  trails: Trails;
+  marks: Marks | null;
+  lights: SpellLights;
+  bodies: Bodies;
+  height(x: number, z: number): number;
+  /** Shakes the view, more the closer it is. */
+  shake(amount: number, at: THREE.Vector3): void;
+}
+
+const SHARE = { low: 0.15, medium: 0.55, high: 1, ultra: 1 } as const;
+
+/** Everything that spells show while a world is played. */
+export class Magic {
+  /** Drawn by `pass`, over the finished picture; or part of the world itself when there is no such pass. */
+  readonly scene = new THREE.Scene();
+  readonly pass: EffectsPass | null;
+  readonly lights: SpellLights;
+  /** How far the view is pushed now, in metres. */
+  readonly jolt = new THREE.Vector3();
+  private around = around();
+  private stage: Stage;
+  private ice: Ice;
+  private earth: Earth;
+  private eye = new THREE.Vector3();
+  private wind = new THREE.Vector3();
+  private shaken = 0;
+  private calm: boolean;
+
+  constructor(quality: Quality, camera: THREE.PerspectiveCamera, bodies: Bodies, height: (x: number, z: number) => number) {
+    const pictured = quality.contactSamples > 0, share = SHARE[quality.level], { around: light, scene } = this;
+    this.pass = pictured ? new EffectsPass(camera, scene, light) : null;
+    this.lights = new SpellLights(light);
+    this.calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motes = new Motes(Math.round(300 + 1100 * share), light, pictured), trails = new Trails(48, light, pictured), marks = pictured ? new Marks(light) : null;
+    scene.add(motes, trails, ...(marks ? [marks] : []));
+    this.stage = { group: scene, around: light, pictured, share, motes, trails, marks, lights: this.lights, bodies, height, shake: (amount, at) => { this.shaken = Math.min(1, this.shaken + amount / (1 + (at.distanceTo(this.eye) / 9) ** 2)); } };
+    this.ice = new Ice(this.stage);
+    this.earth = new Earth(this.stage);
+  }
+
+  /** Whether there is anything to see. */
+  get active() { return this.ice.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+
+  /** One frame, after the fight has moved. */
+  update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
+    const { around: light, stage } = this;
+    this.eye.copy(camera.position);
+    light.time.value += delta;
+    this.lights.bright = 1 - 0.86 * sky.night;
+    light.sunWay.value.set(...sky.lightDirection).normalize();
+    light.sunLight.value.setRGB(...sky.light).multiplyScalar(sky.lightIntensity);
+    light.skyLight.value.setRGB(...sky.zenith).lerp(new THREE.Color(...sky.haze), 0.45).multiplyScalar(sky.skyIntensity * 0.62);
+    light.sky.value = picture;
+    light.skyPower.value = sky.skyIntensity;
+    // While the game waits, the last step would happen again in every frame.
+    if (delta > 0) {
+      for (const event of fight.happened) { this.ice.happen(event); this.earth.happen(event); }
+      for (const thud of thuds) this.earth.thud(thud);
+    }
+    this.ice.update(delta, fight.casts);
+    this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
+    stage.motes.update(delta, this.eye, this.wind);
+    stage.trails.update(delta, this.eye);
+    stage.marks?.update(delta);
+    this.shaken *= Math.exp(-delta * 5.5);
+    const t = light.time.value * 31, far = this.calm ? 0 : this.shaken * 0.11;
+    this.jolt.set(Math.sin(t * 1.1) + Math.sin(t * 2.3 + 1) * 0.5, Math.sin(t * 1.7 + 2) + Math.sin(t * 2.9) * 0.5, Math.sin(t * 1.3 + 4)).multiplyScalar(far);
+    if (this.pass) this.pass.enabled = this.active;
+  }
+
+  dispose() {
+    this.ice.dispose();
+    this.stage.motes.dispose();
+    this.stage.trails.dispose();
+    this.stage.marks?.dispose();
+    this.pass?.dispose();
+    this.scene.removeFromParent();
+  }
+}

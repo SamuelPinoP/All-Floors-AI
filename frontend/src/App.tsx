@@ -508,8 +508,10 @@ export default function App() {
     setError(null);
     setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
+    // Finding it takes a moment, and only a spell needs an enemy near the start.
+    const playFrom = /spell|magic|attack|cast|shard|enem/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
-      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), (event) => {
+      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
