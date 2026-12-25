@@ -5,10 +5,11 @@ import { NIGHT_SIGNS, wordWidth, write } from "../buildings/lettering";
 import { DARK, STEEL, leaves } from "../buildings/parts";
 import { dice } from "../buildings/plan";
 import { paint, sidesOf, type Paint, type Point, type Shape } from "../buildings/shape";
+import { GAME_PIECES } from "../pieces/gamePieces";
 import { buildCar } from "./cars";
 
 /** What a street thing is built from. */
-interface Piece {
+export interface Piece {
   w: number;
   h: number;
   d: number;
@@ -20,6 +21,8 @@ interface Piece {
   /** Old iron lamps and warm light, or slim modern ones. */
   old: boolean;
   params: Record<string, unknown>;
+  /** What the object is called, for a sign to say. */
+  label?: string;
   /** A finished model draws its body, so only its lights and cloth are made here. */
   modelled: boolean;
 }
@@ -266,7 +269,7 @@ function dumpster(shape: Shape, { w, h, d, body, fine, modelled }: Piece) {
   for (const x of [-w * 0.4, w * 0.4]) for (const z of [-d * 0.36, d * 0.36]) shape.box(x - 0.04, 0, z - 0.07, x + 0.04, 0.14, z + 0.07, DARK, { top: false });
 }
 
-const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetlight, bench, neon_sign: neonSign, billboard, vending_machine: vending, planter, crate, dumpster };
+const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetlight, bench, neon_sign: neonSign, billboard, vending_machine: vending, planter, crate, dumpster, ...GAME_PIECES };
 
 /** Cars and everything else that stands in a street and is drawn here, by its recipe's name. */
 export const isStreetThing = (object: SceneObject) => {
@@ -281,6 +284,6 @@ export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number
   const body = new THREE.Color(materials.body || object.color);
   if (archetype === "vehicle") { buildCar(shape, object.size, body, seed, params.type === "van", fine); return; }
   BUILD[archetype](shape, {
-    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, modelled,
+    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, label: object.label, modelled,
   });
 }
