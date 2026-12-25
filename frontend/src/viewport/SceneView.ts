@@ -1445,7 +1445,7 @@ export class SceneView {
     if (!this.preview || this.walker || this.test || this.probe || this.arrival.active) return Promise.resolve(null);
     const gl = this.renderer.getContext() as WebGL2RenderingContext, pixel = new Uint8Array(4), { shadowMap, info } = this.renderer;
     // Reading a pixel waits until the graphics card has finished what it was told to draw.
-    const finished = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const finished = () => { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); };
     let first: (() => void) | null = null;
     const draw = (): DrawCost => {
       finished();
