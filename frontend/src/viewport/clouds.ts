@@ -279,6 +279,13 @@ export class Clouds {
     this.show();
   }
 
+  /** Put the clouds where another sky has them. */
+  follow(other: Clouds) {
+    this.drift.copy(other.drift);
+    this.stale = true;
+    this.shadeAge = Infinity;
+  }
+
   /** Draw the whole sharp picture at once. For pictures of a world, not for a running view. */
   finish() {
     this.draw(() => {
