@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
-import studio  # noqa: E402
+import studio
 
 
 def shoot(path: Path, level: int, turn: float, side: int, samples: int, clay: bool) -> np.ndarray:

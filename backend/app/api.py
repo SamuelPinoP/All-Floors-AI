@@ -71,14 +71,11 @@ class GameRequest(BaseModel):
     about: str = Field(default="", max_length=240)
     goal: str | None = Field(default=None, min_length=1, max_length=80)
     collect: bool = False
-    # The sculpted models that stand in it, such as rocks. The same goes for them.
+    # The finished models that stand in it, such as rocks and cars. The same goes for them.
     models: list[Annotated[str, Field(pattern=r"^[a-z0-9_]{1,40}/[a-z0-9_]{1,60}\.glb$")]] | None = Field(
-        default=None, max_length=200)
+        default=None, max_length=300)
     # The files its people are made from. The studio knows which; without them, all go along.
     people: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}\.(bin|webp)$")]] | None = Field(
-        default=None, max_length=300)
-    # The finished models it shows, in the same way.
-    models: list[Annotated[str, Field(pattern=r"^(rocks|props|wood|cars)/[a-z0-9_]{1,60}\.glb$")]] | None = Field(
         default=None, max_length=300)
 
 

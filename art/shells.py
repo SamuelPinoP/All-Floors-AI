@@ -5,9 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-
 from implicit import F, gradient, surface
-
 
 #: How much of the full detail to make: 1 for the finest copy, less for the lighter ones.
 DETAIL = [1.0]

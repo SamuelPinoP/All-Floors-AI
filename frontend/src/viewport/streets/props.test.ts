@@ -36,6 +36,8 @@ describe("street things from finished models", () => {
     expect(propModel(thing("streetlight"), true)).toBe("streetlight_old");
     expect(propModel(thing("streetlight"), false)).toBe("streetlight_modern");
     expect(propModel(thing("billboard"), false)).toBeNull();
+    // What the Add panel puts down looks the same as what the world came with.
+    expect(propModel(thing("bench", 0, [2, 1, 1], { library_asset_id: "bench" }), true)).toBe("bench");
     expect(propModel(thing("crate", 0, [1, 1, 1], { material: {} as SceneObject["material"] }), false)).toBeNull();
   });
   it("makes a thing as large as it was asked to be", () => {

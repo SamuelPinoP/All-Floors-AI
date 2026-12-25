@@ -13,8 +13,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from implicit import F, cut, gradient, settle, smax, smin, soft, step, surface  # noqa: E402
-from shells import DETAIL, Part, away, borders, lathe, lip, moved, solid, sweep, thin, walls  # noqa: E402
+from implicit import F, cut, gradient, smax, smin, soft, step, surface
+from shells import DETAIL, Part, lathe, lip, moved, solid, sweep, thin, walls
 
 
 class Car:
@@ -118,7 +118,7 @@ class Car:
         t, z = np.broadcast_arrays(np.asarray(t, F), np.asarray(z, F))
         tip = self.nose[3][1] if end > 0 else self.tail[3][1]
         low, high = np.zeros(t.size, F), t.ravel().copy()
-        put = lambda y: np.stack([tip - end * (t.ravel() - y) / 0.9, y, z.ravel()], 1).astype(F)  # noqa: E731
+        put = lambda y: np.stack([tip - end * (t.ravel() - y) / 0.9, y, z.ravel()], 1).astype(F)
         for _ in range(24):
             y = (low + high) / 2
             inside = self.lower(put(y)) < 0
@@ -270,7 +270,7 @@ def shell_of(car: Car, cell: float, level: int = 0) -> list[Part]:
             parts.append(Part(name + "Fold", "dark", *wall, node))
         return p, f, n
 
-    arch = lambda p: np.maximum(np.minimum(np.hypot(p[:, 0] - car.axles[0], p[:, 2] - car.wheel), np.hypot(p[:, 0] - car.axles[1], p[:, 2] - car.wheel)) - car.arch, 0.45 - p[:, 1])  # noqa: E731
+    arch = lambda p: np.maximum(np.minimum(np.hypot(p[:, 0] - car.axles[0], p[:, 2] - car.wheel), np.hypot(p[:, 0] - car.axles[1], p[:, 2] - car.wheel)) - car.arch, 0.45 - p[:, 1])
     take(arch, ROUND)
     if car.cladding:
         # Black plastic round the arches of a car that goes off the road.
@@ -278,7 +278,7 @@ def shell_of(car: Car, cell: float, level: int = 0) -> list[Part]:
     # Glass along the side in pieces, with rubber round each.
     side = take(car.windows, 0.016 + ROUND)
     posts = [car.pillar, *car.quarter]
-    pane = lambda p: np.maximum(car.windows(p), 0.028 - np.min([np.abs(p[:, 0] - at - lean * (p[:, 2] - 1.0)) - wide for at, lean, wide in posts], 0))  # noqa: E731
+    pane = lambda p: np.maximum(car.windows(p), 0.028 - np.min([np.abs(p[:, 0] - at - lean * (p[:, 2] - 1.0)) - wide for at, lean, wide in posts], 0))
     if level > 1:
         skin(side, "Windows", "gloss", per=500, inward=0.004, edge=False)
         for outline in (car.screen, car.hatch):
@@ -306,7 +306,7 @@ def shell_of(car: Car, cell: float, level: int = 0) -> list[Part]:
     lamps_of(car, take, parts, skin)
     grilles_of(car, take, parts, skin)
     # Black along the bottom.
-    behind = lambda p: step(0.80, 0.66, car.around(p, -1)) * (p[:, 0] < -1.6)  # noqa: E731
+    behind = lambda p: step(0.80, 0.66, car.around(p, -1)) * (p[:, 0] < -1.6)
     low = take(lambda p: p[:, 2] - (car.clear + 0.060 + 0.012 * step(1.6, 2.3, np.abs(p[:, 0])) + car.diffuser * behind(p)))
     skin(low, "Skirt", "plastic", per=420, inward=0.004, edge=False)
     door = split(car.doors)
@@ -377,7 +377,7 @@ def fittings(car, parts):
     mx, mz = car.mirror
     side = float(car.out_at(mx, mz - 0.05))
     c = np.array([mx - 0.03, side + 0.105, mz + 0.035], F)
-    def housing(p):  # noqa: E306
+    def housing(p):
         q = p - c
         q = np.stack([q[:, 0] + 0.10 * np.abs(q[:, 1]) ** 1.5, q[:, 1], q[:, 2] - 0.10 * q[:, 1]], 1)
         body = (np.abs(q[:, 0] / 0.085) ** 2.6 + np.abs(q[:, 1] / 0.122) ** 3.0 + np.abs(q[:, 2] / 0.076) ** 2.8) ** (1 / 2.8) - 1
@@ -389,7 +389,7 @@ def fittings(car, parts):
     arm = np.array([[mx + 0.005, side - 0.02, mz - 0.035], [mx + 0.0, side + 0.03, mz - 0.015], [mx - 0.012, side + 0.075, mz + 0.0]])
     parts.append(Part("MirrorArm", "gloss", *sweep(arm, [(0.032, 0), (0.024, 0.014), (-0.024, 0.014), (-0.032, 0), (-0.024, -0.014), (0.024, -0.014)], (0, 0, 1)), "Door_F"))
     ring = np.linspace(0, 2 * np.pi, 28, endpoint=False)
-    shape = lambda k: np.stack([np.zeros(28), np.sign(np.cos(ring)) * np.abs(np.cos(ring)) ** 0.7 * 0.106 * k, np.sign(np.sin(ring)) * np.abs(np.sin(ring)) ** 0.75 * 0.062 * k], 1)  # noqa: E731
+    shape = lambda k: np.stack([np.zeros(28), np.sign(np.cos(ring)) * np.abs(np.cos(ring)) ** 0.7 * 0.106 * k, np.sign(np.sin(ring)) * np.abs(np.sin(ring)) ** 0.75 * 0.062 * k], 1)
     disc = np.concatenate([shape(1.0), np.zeros((1, 3))]) + c + (-0.0355, 0, 0)
     disc[:, 0] -= 0.10 * np.abs(disc[:, 1] - c[1]) ** 1.5 * 0
     disc[:, 2] += 0.10 * (disc[:, 1] - c[1])
@@ -818,7 +818,7 @@ def corners(parts: list[Part], light: list[np.ndarray], origin) -> dict[str, dic
         table = np.concatenate(tables)
         _, first, index = np.unique(np.round(table, 4), axis=0, return_index=True, return_inverse=True)
         kept = table[first].astype(F)
-        turned = lambda v: v[:, [1, 2, 0]]  # noqa: E731
+        turned = lambda v: v[:, [1, 2, 0]]
         faces = index.reshape(-1, 3)
         faces = faces[(faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])]
         out[slot] = {"position": turned(kept[:, :3]), "normal": turned(kept[:, 3:6]), "uv": kept[:, 6:8], "shade": kept[:, 8], "faces": faces}

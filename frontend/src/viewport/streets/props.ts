@@ -35,7 +35,7 @@ const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumps
 /** The finished model that draws a thing, or null for one that is drawn from simple shapes. */
 export function propModel(object: SceneObject, old: boolean): PropModel | null {
   // Something with a surface of its own is wrapped in that instead.
-  if (object.material || object.library_asset_id) return null;
+  if (object.material) return null;
   const { archetype, params } = resolveAsset(object);
   if (archetype === "vehicle") return carModel(Math.trunc(Number(params.seed) || 1) + 1, params.type === "van");
   return archetype === "streetlight" ? (old ? "streetlight_old" : "streetlight_modern") : KINDS[archetype] ?? null;

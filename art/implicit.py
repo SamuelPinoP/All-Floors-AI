@@ -106,7 +106,7 @@ def cut(points, faces, value, *more):
     unique, index = np.unique(ordered, axis=0, return_inverse=True)
     index = index.reshape(-1)
     t = (value[unique[:, 0]] / (value[unique[:, 0]] - value[unique[:, 1]]))[:, None]
-    blend = lambda v: v[unique[:, 0]] + (v[unique[:, 1]] - v[unique[:, 0]]) * (t if v.ndim > 1 else t[:, 0])  # noqa: E731
+    blend = lambda v: v[unique[:, 0]] + (v[unique[:, 1]] - v[unique[:, 0]]) * (t if v.ndim > 1 else t[:, 0])
     new = len(points) + index
     ab, ac = new[: len(turned)], new[len(turned):]
     tip = np.stack([turned[:, 0], ab, ac], 1)
