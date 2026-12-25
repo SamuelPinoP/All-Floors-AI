@@ -67,7 +67,7 @@ jobs:
           fi
 
   studio-checks:
-    name: Lint and unit-test the studio
+    name: Lint, unit-test and build the studio
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -87,6 +87,17 @@ jobs:
       # row in the studio's progress list.
       - name: Unit-test the studio
         run: npm --prefix frontend test
+      # `tsc -b` type-checks every file, then Vite bundles the studio. The
+      # browser test runs this exact build instead of making its own.
+      - name: Build the studio
+        run: npm --prefix frontend run build
+      - name: Share the build with the browser test
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-build
+          path: frontend/dist
+          retention-days: 1
+          if-no-files-found: error
 
   backend:
     name: Backend lint and tests (${{ matrix.label }})
@@ -103,11 +114,10 @@ jobs:
             python: "3.11"
             label: Linux, Python 3.11
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
-        working-directory: backend
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -116,66 +126,64 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: Install the backend and its tools
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -r backend/requirements-dev.txt
       - name: Lint (ruff)
-        run: python -m ruff check .
-      # The terrain engine is pure Python, so the suite takes a few minutes.
-      # One that hangs fails the step at 15 minutes instead of the job's limit.
-      # pytest.ini already passes -q; a second -q would hide the "N passed" line.
+        run: python -m ruff check backend
+      # Every test, one file per processor core at a time: the terrain engine is
+      # pure Python, so a single pytest process would use one core of four.
+      # Tests that hang fail the step at 10 minutes instead of the job's limit.
       - name: Run the tests
-        timeout-minutes: 15
-        run: python -m pytest -ra --durations=5
+        timeout-minutes: 10
+        run: python scripts/run_backend_tests.py
 
   e2e:
-    name: Browser end-to-end test
-    runs-on: windows-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
+    name: Browser end-to-end test (part ${{ matrix.part }} of 3)
+    needs: studio-checks
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install and build the studio
-        run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: backend/requirements*.txt
+      - name: Fetch the studio build
+        uses: actions/download-artifact@v8
+        with:
+          name: studio-build
+          path: frontend/dist
       - name: Install the backend, Playwright and its headless Chromium
         run: |
           python -m pip install -r backend/requirements-e2e.txt
           python -m playwright install chromium --only-shell
-      # Opens the studio in Chromium, generates a scene with the deterministic
-      # planner, and checks the object count against the API and that the
-      # viewport really draws it. Also checks chat and undo/redo after reload.
-      # Windows software WebGL needs time for play controls and edited meshes.
-      - name: Generate a scene in the studio and check the viewport draws it
-        timeout-minutes: 12
-        run: python scripts/e2e_test.py --out e2e-artifacts
-      - name: Upload the screenshot and trace
+      # One test per thing a person does in the studio (scripts/e2e_test.py
+      # --list), each on a page of its own, so a failure names what broke.
+      # Chromium draws WebGL in software, so no graphics card is needed. That is
+      # slow, so three machines share the tests; a new test joins a part by itself.
+      - name: Use the studio in a browser
+        timeout-minutes: 8
+        run: python scripts/e2e_test.py --shard ${{ matrix.part }}/3 --out e2e-artifacts
+      - name: Upload the screenshots, and the trace of a failed test
         id: upload
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-screenshot-and-trace
+          name: e2e-screenshots-${{ matrix.part }}
           path: e2e-artifacts
           retention-days: 14
           if-no-files-found: warn
-      - name: Link the screenshot in the run summary
+      - name: Link the screenshots in the run summary
         if: always() && steps.upload.outputs.artifact-url != ''
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
-          echo "Screenshot (studio.png, viewport.png) and Playwright trace (trace.zip): [download e2e-screenshot-and-trace]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
-          echo "Open the trace at https://trace.playwright.dev or with: python -m playwright show-trace trace.zip" >> "$GITHUB_STEP_SUMMARY"
+          echo "Screenshots, server log and the trace of any failed test: [download the pictures]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open a trace at https://trace.playwright.dev or with: python -m playwright show-trace trace-NAME.zip" >> "$GITHUB_STEP_SUMMARY"
 
   studio:
     name: Build the studio and smoke-test the app
@@ -227,8 +235,32 @@ jobs:
           } finally {
             taskkill /PID $app.Id /T /F | Out-Null
           }
+          # Closing it must free the port and leave no server behind.
+          $deadline = (Get-Date).AddSeconds(15)
+          while (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
+            if ((Get-Date) -gt $deadline) { throw 'the app still holds port 8765 after it was closed' }
+            Start-Sleep -Milliseconds 300
+          }
+          'the port is free again after closing'
       # Starts the real app, opens the studio, turns a prompt into a scene and
       # downloads the terrain and per-object asset exports: the path a
       # recruiter takes. Writes a table to the run's summary page.
       - name: Smoke-test the app end to end
         run: .venv/Scripts/python.exe scripts/smoke_test.py
+
+  # One name for "everything above passed", so a rule can require it and a job
+  # can be added, split or renamed without touching the ruleset. A job that was
+  # skipped or cancelled counts as not passed.
+  all-checks:
+    name: All checks passed
+    if: always()
+    needs: [guard, studio-checks, backend, e2e, studio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the result of every job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)  \(.key)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
