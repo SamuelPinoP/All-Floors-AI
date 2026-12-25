@@ -354,7 +354,8 @@ def _spots(
         if plots and chance < 0.34:
             house = rng.choice(plots)
             # Beside the door, never in front of it.
-            x, z = house.at(rng.choice((-1, 1)) * max(1.6, rng.uniform(0.12, 0.3) * house.w), house.d / 2 + rng.uniform(1.2, 2.6))
+            along = rng.choice((-1, 1)) * max(1.6, rng.uniform(0.12, 0.3) * house.w)
+            x, z = house.at(along, house.d / 2 + rng.uniform(1.2, 2.6))
             yield x, z, house.yaw + rng.uniform(-0.7, 0.7)
         elif green and chance < 0.62:
             angle, away = rng.uniform(0, math.tau), green[2] * rng.uniform(0.15, 0.8)

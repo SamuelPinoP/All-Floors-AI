@@ -628,6 +628,10 @@ def _props(
         standing.append((x, z, radius))
         return True
 
+    def clear_of_homes(x: float, z: float, room: float) -> bool:
+        """A sign is as wide as a shop front, so it stands clear of every house."""
+        return all(plot.house.distance(x, z) > room for plot in town.plots)
+
     for spec in bp.props:
         for i in range(spec.count):
             if len(objects) >= budget:
@@ -686,11 +690,9 @@ def _props(
             for attempt in range(24):
                 x, z, angle, plot = _prop_spot(kind, dims, i, hf, town, rng, beside=attempt < 16)
                 if hf.is_land(x, z, 0.8) and lanes.gap(x, z) > 1.0 and (
-                    kind == "antenna" or (
-                        # A sign is as wide as a shop front, so it stands clear of every house.
-                        (dims[0] < WIDE or all(p.house.distance(x, z) > dims[0] / 2 + 0.2 for p in town.plots) or attempt >= 16)
-                        and free(x, z, max(dims[0], dims[2]) / 2)
-                    )
+                    kind == "antenna"
+                    or (dims[0] < WIDE or attempt >= 16 or clear_of_homes(x, z, dims[0] / 2 + 0.2))
+                    and free(x, z, max(dims[0], dims[2]) / 2)
                 ):
                     break
             else:
