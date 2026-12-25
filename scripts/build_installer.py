@@ -105,7 +105,9 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
         setup = staging / SETUP
         compile_exe(csc, "Installer.cs", setup, version, (
             f"/resource:{archive},AllFloorsPayload.zip",
-        ), ("SetupWizard.cs",))
+            f"/resource:{SOURCE / 'tower.png'},tower.png",
+            f"/win32manifest:{SOURCE / 'setup.manifest'}",
+        ), ("InstallEngine.cs", "SetupWindow.cs"))
         shutil.move(str(setup), target)
     return target
 

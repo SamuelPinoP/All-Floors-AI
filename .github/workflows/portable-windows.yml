@@ -58,7 +58,7 @@ jobs:
       - name: Build the single Windows installer
         run: python scripts/ci_step.py "Build the installer" python scripts/build_installer.py .runtime/portable/All-Floors-AI
       - name: Install and launch the executable
-        run: python scripts/ci_step.py "Install and open" python scripts/smoke_installer.py .runtime/installer/All-Floors-AI-Setup.exe
+        run: python scripts/ci_step.py "Install and open" python scripts/smoke_installer.py .runtime/installer/All-Floors-AI-Setup.exe --one-click --pictures .runtime/installer/pictures --screenshot .runtime/installer/pictures/studio.png
       - name: Stage the ZIP for download
         run: Copy-Item .runtime/portable/All-Floors-AI-windows-x64.zip (Join-Path $env:RUNNER_TEMP 'All-Floors-AI-windows-x64.zip')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -72,6 +72,13 @@ jobs:
           name: All-Floors-AI-Windows-Setup
           path: .runtime/installer/All-Floors-AI-Setup.exe
           if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Setup-window-and-studio-pictures
+          path: .runtime/installer/pictures
+          if-no-files-found: warn
           retention-days: 7
 
   publish:

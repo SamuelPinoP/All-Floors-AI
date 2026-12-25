@@ -21,9 +21,9 @@ All Floors AI turns a natural-language prompt into an inspectable 3D game enviro
 
 [Open the All Floors AI Windows desktop preview on GitHub](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.5)
 
-Open the newest Windows preview and download `All-Floors-AI-Setup.exe` under **Assets**. Open it, choose an
-installation folder and select **Install**. Select **Finish** when setup
-completes. The desktop shortcut is enabled by default.
+Open the newest Windows preview and download `All-Floors-AI-Setup.exe` under **Assets**. Open it. It installs for
+your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio.
+**Options** in the setup window lets you pick another folder.
 
 The desktop launcher opens the studio in its own All Floors AI window.
 Closing that window stops the local service it started. The desktop window
@@ -32,7 +32,8 @@ If it is missing, install the [Evergreen Runtime](https://developer.microsoft.co
 The first launch displays the WebView2 notice. It remains available in
 `licenses/webview2` and under **Help → Third-party notices**.
 
-The installer keeps an existing All Floors AI installation and its projects.
+Opening a newer setup file updates the studio and keeps its projects and local AI. If the studio is open, setup
+asks before closing it.
 It does not bundle the optional local model. The earlier
 [portable ZIP preview](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1)
 remains available.
