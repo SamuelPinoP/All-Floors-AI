@@ -41,7 +41,8 @@ const HEAD = /* glsl */ `
   uniform sampler2DArray groundColour, groundShape;
   uniform sampler2D groundMasks, groundWear;
   uniform vec3 groundTint[7];
-  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers;
+  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods;
+  uniform vec4 groundEdge;
   uniform int groundBase;
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
@@ -114,15 +115,21 @@ const HEAD = /* glsl */ `
     float broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
     float local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
     float patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
-    float steep = 1.0 - up.y;
-
     vec2 plan = at.xz / groundSize + 0.5;
-    vec2 shift = (vec2(groundNoise(at.xz * 0.17), groundNoise(at.zx * 0.17 + 5.0)) - 0.5) * groundCell / groundSize;
+    float beyond = max(max(abs(at.x), abs(at.z)) / groundSize - 0.5, 0.0);
+    // Far hills are drawn with few points, which rounds off how steep they are.
+    float steep = (1.0 - up.y) * (1.0 + 0.8 * smoothstep(0.3, 2.0, beyond));
+    vec2 shift = (vec2(groundNoise(at.xz * 0.17), groundNoise(at.zx * 0.17 + 5.0)) - 0.5) * (groundCell / groundSize + beyond * 0.7);
     vec4 mask = texture2D(groundMasks, plan + shift);
     vec4 wear = texture2D(groundWear, plan);
-    float outside = smoothstep(0.0, 0.012, max(abs(plan.x - 0.5), abs(plan.y - 0.5)) - 0.5);
-    mask = mix(mask, vec4(1.0, 0.0, 0.0, mask.a), outside);
-    wear *= 1.0 - outside;
+    // Past the edge there are no masks: the land's height and slope decide what covers it.
+    float range = groundNoise(at.xz * 0.0031 + 11.0) * 0.5 + broad * 0.5, crag = groundNoise(at.xz * 0.019) * 0.55 + groundNoise(at.xz * 0.067 + 4.0) * 0.45;
+    float climb = at.y / groundSnowLine + (range - 0.5) * 0.5 + (crag - 0.5) * 0.35;
+    vec4 wild = vec4(groundEdge.r, 0.0, smoothstep(0.62, 1.0, climb) * 1.2, smoothstep(1.2, 1.85, climb));
+    wild.g = smoothstep(4.5, 1.0, at.y - groundWater) * step(-1e4, groundWater);
+    mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
+    wear *= 1.0 - smoothstep(0.0, 0.012, beyond);
+    float woods = groundWoods * smoothstep(0.02, 0.35, beyond) * smoothstep(0.40, 0.56, groundNoise(at.xz * 0.0052 + 31.0) * 0.6 + broad * 0.4);
 
     float weight[7];
     for (int i = 0; i < 7; i++) weight[i] = 0.0;
@@ -161,6 +168,8 @@ const HEAD = /* glsl */ `
       float w = pow(weight[i], 1.5) * (0.12 + pow(colour.a, 2.0) * 3.0 * (1.0 - weight[i]) + weight[i]);
       vec3 shown = colour.rgb * groundTint[i];
       if (i == 0) shown *= mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
+      // Woods on far hills: darker, cooler and rough like treetops.
+      if (i == 0) shown *= mix(vec3(1.0), vec3(0.44, 0.56, 0.42) * (0.75 + 0.5 * groundNoise(at.xz * 0.16)), woods);
       if (i == 2) shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.34 + local * 1.3 + broad * 2.0, 0.5)), groundLayers);
       sum += shown * shown * w;
       bumps += bump * w; finishes += finish * w; total += w;
@@ -197,6 +206,12 @@ export function createTerrainSurface(
     cover[i * 4 + 2] = masks.rock?.[i] ?? 0;
     cover[i * 4 + 3] = masks.snow?.[i] ?? 0;
   }
+  // The average cover along the edge carries on outside.
+  const rim = [0, 0, 0, 0];
+  for (let i = 0; i < n; i++) for (const at of [i, (n - 1) * n + i, i * n, i * n + n - 1]) {
+    for (let c = 0; c < 4; c++) rim[c] += cover[at * 4 + c] / (n * 4 * 255);
+  }
+  const cold = !["island", "coastal", "lake", "flat", "canyon", "plateau"].includes(preview.terrain.preset);
   const image = (data: Uint8Array, side: number) => {
     const texture = new THREE.DataTexture(data, side, side, THREE.RGBAFormat);
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
@@ -213,6 +228,10 @@ export function createTerrainSurface(
     }) },
     groundSize: { value: size }, groundCell: { value: size / (n - 1) },
     groundBare: { value: look.bare }, groundLayers: { value: look.layers }, groundBase: { value: look.base },
+    // The same snow line as the terrain engine's own.
+    groundSnowLine: { value: cold ? Math.max(180, preview.terrain.relief_m * 0.62) : 1e5 },
+    groundWoods: { value: look.base === 0 && preview.theme !== "post_apocalyptic" ? 0.85 : 0 },
+    groundEdge: { value: new THREE.Vector4(...rim) },
     groundWater: { value: preview.water.visible ? preview.water.level_m : -1e5 },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });

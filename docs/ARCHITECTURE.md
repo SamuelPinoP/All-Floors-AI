@@ -266,6 +266,8 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 
 The viewport adds a procedural sky, water reflections, shoreline foam, ground detail and building-site paving for presentation. These effects are preview rendering.
 
+The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
+
 Light comes from one place. `viewport/skyModel.ts` turns the atmosphere settings (hour, cloud, haze and any colours someone picked) into the colours and strengths of the sun or moon, sky and haze. The stock colours mean "follow the sun". `viewport/lightRig.ts` applies them: the sky dome (`skyDome.ts`), reflections, and up to three shadow maps, each covering a wider area around the camera or player. `viewport/worldShading.ts` teaches every built-in material to use the sharpest map that covers it, and to fade into haze that meets the sky's horizon. From medium quality up, `viewport/postprocess.ts` adds contact shading, bloom and film-like colour. Building façades and roof details are part of the shared browser and OBJ geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
 
 The viewport clears when a project has no preview, so an empty project never shows the previous scene. Hidden tabs report `—` FPS instead of a misleading paused-frame value. The viewport badge reads **TERRAIN v2 · ASSETS v1**.
