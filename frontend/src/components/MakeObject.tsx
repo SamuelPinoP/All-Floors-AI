@@ -36,6 +36,24 @@ function Download({ part, what, onStart, onPause }: { part: LocalAi; what: strin
   );
 }
 
+/** The picture somebody chose, small enough to look at. */
+function Chosen({ file, onBad }: { file: File; onBad: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null), bad = useRef(onBad);
+  useEffect(() => { bad.current = onBad; });
+  useEffect(() => {
+    let gone = false;
+    createImageBitmap(file).then((picture) => {
+      const shown = canvas.current, scale = Math.min(1, 640 / Math.max(picture.width, picture.height));
+      if (gone || !shown) return;
+      shown.width = Math.max(1, Math.round(picture.width * scale));
+      shown.height = Math.max(1, Math.round(picture.height * scale));
+      shown.getContext("2d")?.drawImage(picture, 0, 0, shown.width, shown.height);
+    }).catch(() => { if (!gone) bad.current(); });
+    return () => { gone = true; };
+  }, [file]);
+  return <canvas ref={canvas} className="make__picture" role="img" aria-label="The picture you chose" />;
+}
+
 /**
  * A new object from a picture or from words, made on this PC. It says what it needs before it can start,
  * shows what is going on while it works, and puts the object in the library.
@@ -48,7 +66,7 @@ export function MakeObject({ project, onMade, onAdd }: {
 }) {
   const [maker, setMaker] = useState<Maker | null>(null);
   const [from, setFrom] = useState<From>("picture");
-  const [picture, setPicture] = useState<{ file: File; url: string } | null>(null);
+  const [picture, setPicture] = useState<File | null>(null);
   const [words, setWords] = useState("");
   const [name, setName] = useState("");
   const [height, setHeight] = useState("1");
@@ -74,7 +92,6 @@ export function MakeObject({ project, onMade, onAdd }: {
     made.current = job.id;
     onMade();
   }, [job, onMade]);
-  useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.url); }, [picture]);
 
   if (!maker) return null;
   const { objects, words: drawing } = maker.parts, tall = Number(height);
@@ -84,11 +101,11 @@ export function MakeObject({ project, onMade, onAdd }: {
     const wrong = pictureProblem(file);
     setProblem(wrong ?? "");
     if (wrong) return;
-    setPicture({ file, url: URL.createObjectURL(file) });
+    setPicture(file);
     if (!name.trim()) setName(nameFor(file.name));
   }
   const make = () => act(async () => {
-    await api.make(project, { name: name.trim() || nameFor(words) || "New object", height_m: tall, words: from === "words" ? words.trim() : "" }, from === "picture" ? picture!.file : null);
+    await api.make(project, { name: name.trim() || nameFor(words) || "New object", height_m: tall, words: from === "words" ? words.trim() : "" }, from === "picture" ? picture : null);
     return api.maker();
   });
 
@@ -120,7 +137,7 @@ export function MakeObject({ project, onMade, onAdd }: {
           <label className={`make__drop${over ? " make__drop--over" : ""}`} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(event) => { event.preventDefault(); setOver(false); choose(event.dataTransfer.files[0]); }}>
             <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Picture of one thing" onChange={(event) => { choose(event.target.files?.[0]); event.target.value = ""; }} />
-            {picture ? <img className="make__picture" alt="The picture you chose" src={picture.url} /> : <span>Drop a picture of one thing here, or click to choose one</span>}
+            {picture ? <Chosen file={picture} onBad={() => { setPicture(null); setProblem("This picture can't be read. Try a PNG or a JPEG."); }} /> : <span>Drop a picture of one thing here, or click to choose one</span>}
           </label>
         ) : drawing.state === "installed" ? (
           <textarea className="field__input make__words" aria-label="What to make" placeholder="A carved viking axe with a leather grip" maxLength={400} value={words}
