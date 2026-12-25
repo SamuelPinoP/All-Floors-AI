@@ -20,6 +20,8 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; rows: Shortcut[] }> = [
     { keys: "+ -", does: "Come closer, go away" },
   ] },
   { group: "What is selected", rows: [
+    { keys: "Shift drag", does: "Select everything in a frame" }, { keys: "Ctrl click", does: "Select one more" },
+    { keys: "Alt click", does: "Select one thing of a group" },
     { keys: KEYS.move, does: "Move it" }, { keys: KEYS.turn, does: "Turn it" }, { keys: KEYS.resize, does: "Resize it" },
     { keys: KEYS.lookAt, does: "Look at it" }, { keys: KEYS.rename, does: "Rename it" }, { keys: KEYS.hide, does: "Hide it" },
     { keys: KEYS.copy, does: "Copy it" }, { keys: KEYS.paste, does: "Paste at the pointer" },

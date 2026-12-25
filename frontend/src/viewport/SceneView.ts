@@ -62,6 +62,7 @@ import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
+import { Marquee, type Frame } from "./marquee";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
 import { Brush, type BrushTool, type GroundSpot } from "./brush";
@@ -88,7 +89,10 @@ export interface Look { position: THREE.Vector3; target: THREE.Vector3 }
 
 interface Callbacks {
   /** `add` keeps what was selected and adds this, or takes it out. */
-  onSelect: (id: string | null, add: boolean) => void;
+  /** A click: on what, whether to add it, and whether it alone is meant when it is in a group. */
+  onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
+  /** Everything in a frame drawn over the world. */
+  onFrame: (ids: string[], add: boolean) => void;
   /** Objects were dragged from one set of poses to another. */
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
@@ -103,7 +107,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onStroke() {}, onStats() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -187,6 +191,7 @@ export class SceneView {
   private steering: Steering;
   /** Makes things for their pictures in the Add panel. */
   private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
+  private marquee: Marquee;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -365,6 +370,13 @@ export class SceneView {
       (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held));
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
+
+    this.marquee = new Marquee(container, {
+      ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding && !this.steering.flying,
+      hold: (on) => { this.controls.enabled = !on; },
+      within: (frame) => this.within(frame),
+      onPick: (ids, add) => this.callbacks.onFrame(ids, add),
+    });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -753,6 +765,16 @@ export class SceneView {
   /** Asks for the menu of what is at a point of the window. */
   openMenu(x: number, y: number) {
     this.callbacks.onMenu({ x, y, id: this.pick({ clientX: x, clientY: y })?.id ?? null, ground: this.groundAt(x, y, false) });
+  }
+
+  /** The objects whose middle shows inside a frame of the window. */
+  private within({ left, top, right, bottom }: Frame): string[] {
+    const rect = this.renderer.domElement.getBoundingClientRect(), at = new THREE.Vector3();
+    return (this.preview?.objects ?? []).filter(({ position: [x, y, z], size }) => {
+      at.set(x, y + size[1] / 2, z).project(this.camera);
+      const across = rect.left + (at.x + 1) / 2 * rect.width, down = rect.top + (1 - at.y) / 2 * rect.height;
+      return at.z < 1 && across >= left && across <= right && down >= top && down <= bottom;
+    }).map(({ id }) => id);
   }
 
   /** Goes over to a spot on the ground, looking the way it does now. */
@@ -1598,6 +1620,7 @@ export class SceneView {
     this.rig.dispose();
     this.groundTextures?.dispose();
     this.steering.dispose();
+    this.marquee.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -2126,7 +2149,7 @@ export class SceneView {
     const distance = Math.hypot(event.clientX - this.pointerStart.x, event.clientY - this.pointerStart.y);
     if (distance > 6) return;
     const add = event.shiftKey || event.ctrlKey || event.metaKey, found = this.pick(event)?.id ?? null;
-    if (found || !add) this.callbacks.onSelect(found, add);
+    if (found || !add) this.callbacks.onSelect(found, add, event.altKey);
   };
 
   /** The nearest object or water under the pointer, and where the pointer touches it. */
