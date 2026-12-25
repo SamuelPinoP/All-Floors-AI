@@ -17,11 +17,12 @@ function iconOf(row: OutlineRow): typeof Cube | null {
 }
 
 /** Every object in the world: find one, name it, or take it out of sight while you work. */
-export function ObjectsPanel({ objects, selected, hidden, busy, edit, onSelect, onHide }: {
+export function ObjectsPanel({ objects, selected, hidden, busy, edit, onSelect, onHide, onMenu }: {
   objects: SceneObject[]; selected: string[]; hidden: ReadonlySet<string>; busy: boolean; edit: EditScene;
   /** Selects these. With `look`, the view goes to the first. */
   onSelect: (ids: string[], look: boolean) => void;
   onHide: (ids: string[], hide: boolean) => void;
+  onMenu: (ids: string[], x: number, y: number) => void;
 }) {
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
@@ -108,6 +109,10 @@ export function ObjectsPanel({ objects, selected, hidden, busy, edit, onSelect, 
               aria-expanded={folder?.open} aria-selected={isPicked} tabIndex={row === current && !naming ? 0 : -1}
               onFocus={(event: FocusEvent) => { if (event.target === event.currentTarget) setAt(row.key); }}
               onClick={(event) => pick(row, event)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                onMenu(object && isPicked ? picked : inside(row), event.clientX, event.clientY);
+              }}
               onDoubleClick={() => { if (object && !busy) setNaming({ id: object.id, name: object.label }); }}
               className={["objects__line", `objects__${row.type === "object" ? "row" : row.type}`, `objects__line--${row.depth}`,
                 isPicked && "objects__row--picked", out && "objects__line--out"].filter(Boolean).join(" ")}>
