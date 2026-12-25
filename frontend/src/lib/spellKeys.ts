@@ -14,11 +14,11 @@ export function takenBy(key: string, spells: readonly Spell[], mine: string | nu
 }
 
 const THINGS: Record<Spell["element"], [one: string, many: string]> = {
-  ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"],
+  ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"], dark: ["field of dark glass", "fields of dark glass"],
 };
 
 /** "20 ice shards from your hands". */
-export const inWords = ({ element, count, way }: Pick<Spell, "element" | "count" | "way">) =>
+export const inWords = ({ element, count, way, field }: Pick<Spell, "element" | "count" | "way" | "field">) => field ? `Dark glass, ${field.long} m long` :
   `${count} ${THINGS[element][count === 1 ? 0 : 1]} from ${way === "fall" ? "the sky" : "your hands"}`;
 
 /** How many casts bring down somebody with this much health, when every one of them lands. */

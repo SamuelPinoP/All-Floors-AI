@@ -134,3 +134,25 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.spells__views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.spells__view {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-xs);
+  text-align: center;
+}
+
+.spells__view canvas {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}

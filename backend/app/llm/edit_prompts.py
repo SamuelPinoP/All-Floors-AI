@@ -42,7 +42,7 @@ Allowed command objects:
   spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
   button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
   loose (it has weight: it falls, rolls, stacks and can be pushed), none.
-- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire or lightning), key (a
+- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning or dark), key (a
   letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), aim (enemy or
   look), optional name, damage of each one, reach in metres and cooldown in seconds. Include the id of a spell from
   the scene to change that one.
