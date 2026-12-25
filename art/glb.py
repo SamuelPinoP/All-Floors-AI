@@ -54,12 +54,12 @@ class Glb:
         return {"index": len(textures) - 1}
 
     def material(self, name: str, colour: np.ndarray, normal: np.ndarray, orm: np.ndarray, **more) -> int:
-        shared = self._texture(orm, f"T_{name}_ORM", 86)
+        shared = self._texture(orm, f"T_{name}_ORM", 84)
         self.json.setdefault("materials", []).append({
             "name": f"M_{name}",
-            "pbrMetallicRoughness": {"baseColorTexture": self._texture(colour, f"T_{name}_BaseColor", 86),
+            "pbrMetallicRoughness": {"baseColorTexture": self._texture(colour, f"T_{name}_BaseColor", 84),
                                      "metallicRoughnessTexture": shared, "metallicFactor": 1, "roughnessFactor": 1},
-            "normalTexture": self._texture(normal, f"T_{name}_Normal", 90),
+            "normalTexture": self._texture(normal, f"T_{name}_Normal", 87),
             "occlusionTexture": dict(shared), **more,
         })
         return len(self.json["materials"]) - 1

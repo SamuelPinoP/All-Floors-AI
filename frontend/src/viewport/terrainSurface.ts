@@ -3,6 +3,7 @@ import type { Preview } from "../types";
 import { groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
+import { rocksOf } from "./scenery/rockPlaces";
 import type { Quality } from "./quality";
 import { hasSeaSurface } from "./water";
 
@@ -244,7 +245,7 @@ export function createTerrainSurface(
     return texture;
   };
   const lake = preview.water.bodies?.find((body) => body.kind === "lake");
-  const maskMap = image(cover, n), wearMap = image(groundUse(preview), 512);
+  const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
     groundMasks: { value: maskMap }, groundWear: { value: wearMap },
@@ -303,7 +304,7 @@ export function createTerrainSurface(
   return {
     material, uniforms, picture,
     update: (next) => {
-      (wearMap.image.data as Uint8Array).set(groundUse(next));
+      (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
     },
     dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); },

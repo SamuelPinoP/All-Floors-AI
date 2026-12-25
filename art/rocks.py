@@ -276,7 +276,8 @@ def make(name: str, draft: bool = False) -> None:
     levels = [low, studio.lighter(low, f"SM_{name}_LOD1", 1200 if big else 700), studio.lighter(low, f"SM_{name}_LOD2", 300 if big else 180)]
     shade = maps["shade"][..., 0]
     colour = studio.bytes_(studio.srgb(maps["colour"] * (0.55 + 0.45 * shade[..., None])))
-    orm = studio.bytes_(np.stack([shade, maps["finish"][..., 0], np.zeros_like(shade)], -1))
+    # Shade and roughness change slowly, so half the size is enough for them.
+    orm = studio.bytes_(studio.halved(np.stack([shade, maps["finish"][..., 0], np.zeros_like(shade)], -1)))
     file = Glb({"title": name.replace("_", " "), "author": "All Floors AI", "license": "CC0-1.0"})
     material = file.material(name, colour, studio.bytes_(maps["normal"]), orm)
     top = file.node(f"SM_{name}")

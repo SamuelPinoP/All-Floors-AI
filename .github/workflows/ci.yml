@@ -43,6 +43,10 @@ jobs:
       # beyond 127.0.0.1. See "The three rules that never bend" in AGENTS.md.
       - name: Check that nothing costs money or leaves the PC
         run: python scripts/check_local_only.py
+      # Fails on a model with a wrong scale, a missing map, detail level or
+      # collision shape, or too many KB. See art/README.md.
+      - name: Check every 3D model
+        run: python art/catalog.py --check
       # Fails when docs/ROADMAP.md disagrees with the
       # milestones and epics on GitHub: the board is the plan (#43).
       - name: Check that the roadmap matches the board
