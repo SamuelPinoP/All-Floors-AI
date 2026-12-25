@@ -2114,7 +2114,7 @@ export class SceneView {
     this.objectsById.clear();
     this.pickRanges.clear();
     this.terrainSurface = null;
-    this.outsideHeight = null;
+    this.outsideHeight = this.outsideGround = null;
     this.groundCover = null;
     this.rocks = null;
     this.lampGlow = null;
