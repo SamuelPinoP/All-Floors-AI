@@ -234,8 +234,24 @@ def mend(maps: dict[str, np.ndarray]) -> float:
     return float(missed.mean())
 
 
-def parts(item: bpy.types.Object, scale: float = 1.0) -> dict[str, np.ndarray]:
-    """A mesh as lists for a glTF file: y is up, and corners that share everything are one."""
+def without_small(item: bpy.types.Object) -> bpy.types.Object:
+    """A copy without the parts that can't be seen from a few steps away: bolts, nails and letters."""
+    import bmesh
+
+    copy = item.copy()
+    copy.data = item.data.copy()
+    bpy.context.scene.collection.objects.link(copy)
+    shape = bmesh.new()
+    shape.from_mesh(copy.data)
+    mark = shape.verts.layers.float.get("small")
+    bmesh.ops.delete(shape, geom=[v for v in shape.verts if v[mark] > 0.5], context="VERTS")
+    shape.to_mesh(copy.data)
+    shape.free()
+    return copy
+
+
+def parts(item: bpy.types.Object, scale: float = 1.0, more: tuple[str, ...] = ()) -> dict[str, np.ndarray]:
+    """A mesh as lists for a glTF file: y is up, and corners that share everything are one. `more` names numbers kept at each point."""
     mesh = item.data
     mesh.calc_loop_triangles()
     count = len(mesh.loop_triangles) * 3
@@ -252,11 +268,18 @@ def parts(item: bpy.types.Object, scale: float = 1.0) -> dict[str, np.ndarray]:
         every = np.empty(len(mesh.loops) * 2, np.float32)
         mesh.uv_layers.active.data.foreach_get("uv", every)
         uv = every.reshape(-1, 2)[loops]
+    extra = np.zeros((count, len(more)), np.float32)
+    for i, name in enumerate(more):
+        if name in mesh.attributes:
+            values = np.empty(len(mesh.vertices), np.float32)
+            mesh.attributes[name].data.foreach_get("value", values)
+            extra[:, i] = values[points]
     turn = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)  # noqa: E731
-    table = np.concatenate([turn(position) * scale, turn(normal), uv[:, :1], 1 - uv[:, 1:]], 1)
+    table = np.concatenate([turn(position) * scale, turn(normal), uv[:, :1], 1 - uv[:, 1:], extra], 1)
     _, first, index = np.unique(np.round(table, 5), axis=0, return_index=True, return_inverse=True)
     kept = table[first].astype(np.float32)
-    return {"position": kept[:, :3], "normal": kept[:, 3:6], "uv": kept[:, 6:8], "faces": index.reshape(-1, 3)}
+    return {"position": kept[:, :3], "normal": kept[:, 3:6], "uv": kept[:, 6:8], "faces": index.reshape(-1, 3),
+            **{name: kept[:, 8 + i] for i, name in enumerate(more)}}
 
 
 def hull(item: bpy.types.Object, name: str, triangles: int = 60) -> bpy.types.Object:

@@ -20,6 +20,8 @@ class Graph:
         self.nodes.clear()
         self.place = self.attribute("grain")
         self.seed = self.attribute("part")
+        # Both look around with rays, so each material asks only once.
+        self.edge = self.free = None
 
     def node(self, kind: str, inputs: dict | None = None, **settings):
         node = self.nodes.new(kind)
@@ -82,18 +84,25 @@ class Graph:
 
     def edges(self, radius: float):
         """1 on corners that stick out, 0 on flat sides and in inner corners."""
-        soft = self.node("ShaderNodeBevel", {"Radius": radius}, samples=8).outputs[0]
+        if self.edge is None:
+            self.edge = self._edges(radius)
+        return self.edge
+
+    def _edges(self, radius: float):
+        soft = self.node("ShaderNodeBevel", {"Radius": radius}, samples=4).outputs[0]
         flat = self.node("ShaderNodeNewGeometry").outputs["Normal"]
         turn = self.node("ShaderNodeVectorMath", {0: soft, 1: flat}, operation="DOT_PRODUCT").outputs["Value"]
-        return self.times(self.ramp(turn, 0.995, 0.86), self.ramp(self.open(radius * 3), 0.62, 0.86))
+        return self.times(self.ramp(turn, 0.995, 0.86), self.ramp(self.open(0.10), 0.55, 0.85))
 
     def open(self, reach: float):
         """How free a spot is: 0 deep in a corner."""
-        return self.node("ShaderNodeAmbientOcclusion", {"Distance": reach}, samples=12).outputs["AO"]
+        if self.free is None:
+            self.free = self.node("ShaderNodeAmbientOcclusion", {"Distance": reach}, samples=4).outputs["AO"]
+        return self.free
 
     def done(self, colour, rough, metal=0.0, bump=None, deep: float = 0.001, round_: float = 0.004):
         """Keeps every channel where baking can find it."""
-        normal = self.node("ShaderNodeBevel", {"Radius": round_}, samples=8).outputs[0]
+        normal = self.node("ShaderNodeBevel", {"Radius": round_}, samples=4).outputs[0]
         if bump is not None:
             normal = self.node("ShaderNodeBump", {"Height": bump, "Normal": normal, "Strength": 1.0, "Distance": deep}).outputs["Normal"]
         shader = self.node("ShaderNodeBsdfPrincipled", {"Base Color": colour, "Roughness": rough, "Metallic": metal, "Normal": normal})
@@ -117,7 +126,7 @@ def show(material: bpy.types.Material, channel: str | None) -> None:
 def grime(g: Graph, colour, rough, amount: float = 1.0, soil=(0.11, 0.085, 0.06)):
     """Dirt in corners, splashes near the ground and dust on top."""
     patch = g.noise(5.0, 6, 0.65, g.world())
-    corner = g.times(g.ramp(g.open(0.12), 0.80, 0.30), g.ramp(patch, 0.25, 0.65))
+    corner = g.times(g.ramp(g.open(0.10), 0.80, 0.30), g.ramp(patch, 0.25, 0.65))
     splash = g.times(g.ramp(g.add(g.height(), g.times(g.noise(9, 5, 0.6, g.world()), -0.35)), 0.10, -0.14), 0.75)
     dirty = g.times(g.most(corner, splash), amount)
     return g.mix(dirty, colour, soil), g.grade(dirty, rough, 0.92)

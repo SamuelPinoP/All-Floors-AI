@@ -64,13 +64,16 @@ class Glb:
         })
         return len(self.json["materials"]) - 1
 
-    def mesh(self, name: str, position, faces, normal=None, uv=None, material: int | None = None, parent: int | None = None) -> int:
+    def mesh(self, name: str, position, faces, normal=None, uv=None, material: int | None = None, parent: int | None = None,
+             more: dict[str, np.ndarray] | None = None) -> int:
         faces = np.asarray(faces).reshape(-1)
         attributes = {"POSITION": self._numbers(np.asarray(position, np.float32), "VEC3", 34962, True)}
         if normal is not None:
             attributes["NORMAL"] = self._numbers(np.asarray(normal, np.float32), "VEC3", 34962)
         if uv is not None:
             attributes["TEXCOORD_0"] = self._numbers(np.asarray(uv, np.float32), "VEC2", 34962)
+        for key, values in (more or {}).items():  # glTF lets a file carry its own numbers under a name that starts with _
+            attributes[key] = self._numbers(np.asarray(values, np.float32), "SCALAR", 34962)
         index = self._numbers(faces.astype(np.uint16 if len(position) < 65535 else np.uint32), "SCALAR", 34963)
         primitive = {"attributes": attributes, "indices": index}
         if material is not None:
