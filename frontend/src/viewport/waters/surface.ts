@@ -111,7 +111,8 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
         waterFoam = fringe * 0.35 + smoothstep(0.25, 0.9, vRush + high * 0.35) * 0.85;
         #else
         float roll = sin(waterDepth * 5.2 + waterTime * 1.1 + high * 2.6);
-        waterFoam = fringe * 0.95 + smoothstep(0.80, 1.0, roll) * smoothstep(1.15, 0.35, waterDepth) * 0.65 * waterStyle.w + smoothstep(0.52, 0.95, high) * step(0.9, waterStyle.w) * 0.5 * smoothstep(1.0, 4.0, waterDepth);
+        // Only the sea breaks on its shore: a lake or a pond just wets its edge.
+        waterFoam = fringe * mix(0.30, 0.95, smoothstep(0.6, 0.95, waterStyle.w)) + smoothstep(0.80, 1.0, roll) * smoothstep(1.15, 0.35, waterDepth) * 0.65 * waterStyle.w + smoothstep(0.52, 0.95, high) * step(0.9, waterStyle.w) * 0.5 * smoothstep(1.0, 4.0, waterDepth);
         #endif
         // Foam is a net with holes: the less of it there is, the wider they are.
         #ifdef RUNNING

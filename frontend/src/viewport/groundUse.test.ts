@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
-import { groundUse } from "./groundUse";
+import { BANK_REACH, groundUse } from "./groundUse";
 import { planting } from "./groundCover";
 import { levelForRenderer } from "./quality";
 import { groundLook } from "./terrainSurface";
@@ -66,6 +66,18 @@ describe("rivers and plants", () => {
     expect(covered(10)).toBe(255);
     expect(covered(12)).toBe(255);
     expect(covered(15)).toBe(0);
+  });
+
+  it("knows how far the edge of a river is, also where it widens", () => {
+    const terrain = { size_m: 100 } as Preview["terrain"];
+    const river = { id: "w", label: "w", width_m: 5, widths_m: [4, 12], points: [[-40, 0, 10], [40, 0, 10]] } as unknown as Preview["rivers"][number];
+    const data = groundUse({ objects: [], roads: [], rivers: [river], terrain }, 101);
+    const off = (x: number, z: number) => (data[((z + 50) * 101 + x + 50) * 4 + 3] / 255 - 0.5) * BANK_REACH * 2;
+    expect(off(-40, 12)).toBeCloseTo(0, 0);
+    expect(off(40, 16)).toBeCloseTo(0, 0);
+    expect(off(0, 10)).toBeCloseTo(-4, 0);
+    expect(off(0, 18)).toBeCloseTo(4, 0);
+    expect(off(0, -30)).toBe(BANK_REACH);
   });
 
   it("plants nothing in paved cities and no flowers in dry country", () => {
