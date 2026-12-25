@@ -418,6 +418,8 @@ export interface ChatChange {
   object_id?: string;
   object_ids?: string[];
   label?: string;
+  /** The number of the floor that came in or went. */
+  floor?: number;
 }
 
 export interface ChatTurn {

@@ -29,7 +29,7 @@ from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import people_chat
+from app.services import floors_chat, people_chat
 from app.services.chat_edit_fallback import deterministic_edit
 from app.services.floors import CUT, Floors, brought, place_of, replay, with_ground
 from app.services.placing import Asked, settle
@@ -714,6 +714,28 @@ class GenerationService:
         )
         return {"project": saved, "changes": changes}
 
+    async def _floors_in_chat(
+        self, project: dict[str, Any], message: str, progress: Callable[[str], Awaitable[None]]
+    ) -> tuple[dict[str, Any], str | None] | None:
+        """Bring floors in or take them out, as a sentence says. On a floor, it is the master that changes."""
+        maps = await asyncio.to_thread(self.floors.maps, project["id"])
+        applied: dict[str, Any] = {"project": project, "changes": []}
+        try:
+            commands = floors_chat.read(message, maps, project["id"])
+            if commands is None:
+                return None
+            await progress("Bringing it into the master…" if commands[0]["type"] == "bring_floor"
+                           else "Taking it out of the master…")
+            batch = SceneEditBatch.model_validate({"commands": commands})
+            applied = await self._apply_edits_unlocked(maps["master"]["id"], batch, message)
+        except SceneEditError as exc:
+            return applied, str(exc)
+        if maps["master"]["id"] == project["id"]:
+            return applied, None
+        said = describe(applied["changes"], [], applied["project"]["preview"]["objects"])[0]
+        # The person is on the floor, and stays there.
+        return {"project": project, "changes": []}, said
+
     async def _with_floors(
         self, project: dict[str, Any], blueprint: EnvironmentBlueprint, preview: dict[str, Any], commands: list[Any]
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -851,6 +873,18 @@ class GenerationService:
             model_error: str | None = None
             await progress("Reading your words…")
 
+            # What goes in and out of the master is read exactly too, on the master and on a floor.
+            joined = await self._floors_in_chat(project, message, progress)
+            if joined is not None:
+                applied, reply = joined
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A step with a floor, which needs no local AI.",
+                )
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply)
+                )
+
             # Simple directions for people are read exactly, whether or not there is a local AI.
             direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
             if direction is not None:
@@ -874,7 +908,8 @@ class GenerationService:
             if self.settings.model_configured:
                 try:
                     model_status = await self.manager.ensure_ready(progress if emit else None)
-                    summary = compact_scene_summary(project, message, selected_object_id)
+                    summary = compact_scene_summary(
+                        project, message, selected_object_id, await asyncio.to_thread(self.floors.maps, project_id))
                     previous_output: str | None = None
                     validation_errors: list[str] = []
                     for attempt in range(2):

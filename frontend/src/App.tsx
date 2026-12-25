@@ -5,7 +5,7 @@ import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage, saying } from "./lib/stages";
-import type { Preview, Project, ProjectSummary, SceneObject, StageRow, SystemInfo } from "./types";
+import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, SystemInfo } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -502,6 +502,11 @@ export default function App() {
     }
   }
 
+  /** Turns the view to a floor, once the world it is in now is drawn. */
+  function lookAt({ x, z, size_m }: Pick<Place, "x" | "z" | "size_m">) {
+    window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50);
+  }
+
   async function handleChat(message: string) {
     if (busy) return;
     if (!project?.preview) return;
@@ -516,10 +521,12 @@ export default function App() {
         } else if (event.event === "result") {
           finished = true;
           const made = event.project.preview?.objects.find((object) => !sceneHas(project, object.id));
+          const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
           // Something new is worth seeing, wherever the person was looking.
-          if (made) viewportRef.current?.focus(made.id);
+          if (joined) lookAt(joined);
+          else if (made) viewportRef.current?.focus(made.id);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -582,7 +589,7 @@ export default function App() {
       go({ view: "world", id: floor.id });
       void runGeneration(floor, words).then((done) => { if (!done) setPrompt(words); });
     },
-    lookAt: ({ x, z, size_m }) => window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50),
+    lookAt,
   });
 
   const queue = (commands: EditCommand[], near?: [number, number]) => {

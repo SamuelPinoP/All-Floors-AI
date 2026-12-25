@@ -7,6 +7,7 @@ import pytest
 from app.engines.blockout import build_preview
 from app.engines.rivers import height_at
 from app.schemas import EnvironmentBlueprint
+from app.services import floors_chat
 
 GREEN = {
     "name": "Green valley", "theme": "natural",
@@ -278,3 +279,46 @@ def test_versions_that_nothing_needs_go_at_the_next_start(client, pair):
     with store._connect() as con:
         assert con.execute("SELECT COUNT(*) FROM floor_versions").fetchone()[0] == 1
     assert client.post(f"/api/projects/{master}/rebuild").status_code == 200
+
+
+def say(client, project_id, message):
+    response = client.post(f"/api/projects/{project_id}/chat/edits", json={"message": message})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_sentence_brings_a_floor_in_and_takes_it_out(client, pair):
+    master, village = pair
+    said = say(client, master, "Bring floor 1 into the master")
+    assert said["reply"].startswith("Mill village is in the master now, with ")
+    assert said["edited_at"] and maps(client, master)["floors"][0]["state"] == "in"
+    assert say(client, master, "bring everything in")["reply"] == "Every floor is in the master already, just as it is."
+    # On the floor, the same words change the master, and the person stays on the floor.
+    edit(client, village, {"type": "add_object", "kind": "bench", "label": "Mill bench", "position": [3, 0, 3],
+                           "size": [2, 1, 0.7]})
+    said = say(client, village, "update this floor in the master")
+    assert said["reply"] == "Mill village is up to date in the master: 1 new."
+    assert (said["project"]["id"], said["changes"], said["edited_at"]) == (village, [], None)
+    assert "Mill bench" in {obj["label"] for obj in get(client, master)["preview"]["objects"]}
+    said = say(client, master, "Take the mill village out of the master.")
+    assert "is out of the master" in said["reply"] and maps(client, master)["floors"][0]["state"] == "new"
+    assert say(client, master, "Bring floor 7 into the master")["reply"] == "There is no floor 7 under Green valley."
+
+
+@pytest.mark.parametrize(("words", "commands"), [
+    ("bring floor 1 into the master", ["+1"]), ("Please bring floor two into Green Country", ["+2"]),
+    ("Can you bring the canyon into the big map?", ["+2"]), ("merge floor 1 and floor 2", ["+1", "+2"]),
+    ("Merge floors 1 and 2 into the master terrain", ["+1", "+2"]), ("merge both maps into one", None),
+    ("bring all the floors into the master", ["+1", "+2"]), ("bring in Mill Village", ["+1"]),
+    ("combine Mill Village with Red Canyon", None), ("add Red Canyon to the master", ["+2"]),
+    ("update the master with floor 2", ["+2"]), ("take floor 1 out", ["-1"]),
+    ("remove Red Canyon from the master", ["-2"]), ("bring a bench in", None), ("add two trees", None),
+    ("put a village by the lake", None), ("take the bench out", None), ("make the village bigger", None),
+])
+def test_what_a_sentence_means(words, commands):
+    family = {"master": {"id": "m", "name": "Green Country"}, "floors": [
+        {"id": "a", "number": 1, "name": "Mill Village", "state": "changed"},
+        {"id": "b", "number": 2, "name": "Red Canyon", "state": "changed"}]}
+    found = floors_chat.read(words, family, "m")
+    signs = {"bring_floor": "+", "take_out_floor": "-"}
+    assert (found and [signs[item["type"]] + str(item["floor"]) for item in found]) == commands

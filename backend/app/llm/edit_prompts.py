@@ -54,6 +54,9 @@ Allowed command objects:
 - apply_atmosphere_preset: type and name, such as Sunlit valley or Rainy forest.
 - save_atmosphere_preset: type, name and settings.
 - set_terrain: type and one or more of preset, size_m, relief_m, water_coverage, roughness.
+- bring_floor: type and floor, a number from "floors" in the scene summary. The floors are maps made apart. It brings
+  one into this world at its place, or brings its newest work in when it is there already.
+- take_out_floor: type and floor. It takes a floor out of this world again.
 
 Rules:
 - Use object IDs exactly as supplied by the scene summary. Never invent an ID.
@@ -257,7 +260,7 @@ def relevant_label_tokens(message: str) -> set[str]:
 
 
 def compact_scene_summary(
-    project: dict[str, Any], message: str, selected_object_id: str | None
+    project: dict[str, Any], message: str, selected_object_id: str | None, maps: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Summarize a project for command selection without sending its full preview."""
     preview = project.get("preview") or {}
@@ -331,8 +334,13 @@ def compact_scene_summary(
     blueprint = project.get("blueprint") or {}
     terrain = blueprint.get("terrain") or {}
     lighting = blueprint.get("lighting") or {}
+    # Only a master has floors to bring in.
+    floors = maps["floors"] if maps and maps["master"]["id"] == project.get("id") else []
     return {
         "project": str(project.get("name") or "Untitled Environment")[:60],
+        **({"floors": [{"floor": floor["number"], "name": floor["name"][:60],
+                        "in_the_master": floor["state"] in ("in", "changed", "kept"),
+                        "changed_since": floor["state"] == "changed"} for floor in floors]} if floors else {}),
         "recent_conversation": [
             {"message": str(turn.get("message") or "")[:300],
              "reply": str(turn.get("reply") or "")[:300],
