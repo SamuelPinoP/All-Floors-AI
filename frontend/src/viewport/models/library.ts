@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { anyModel } from "./anyModel";
 import { readModel } from "./files";
 
 /** A model that was sculpted ahead of time (see `art/`), with a lighter copy for each distance. */
@@ -9,8 +10,12 @@ export interface Model {
   /** From the finest to the lightest. All of them share one material and its pictures. */
   levels: THREE.BufferGeometry[];
   material: THREE.MeshStandardMaterial;
+  /** What moves it, for a model that can: each joint, the one it hangs from, and where it is in the pose it was made in. */
+  joints?: { name: string; parent: string | null; at: THREE.Vector3 }[] | null;
   /** The rest of a model that is made of several materials, such as a car's trim and glass. A level it isn't in is empty. */
   also?: Model[];
+  /** For a model that somebody brought: how large it is in its own file, and where the middle of its underside is there. */
+  made?: { size: THREE.Vector3; foot: THREE.Vector3 };
 }
 
 const waiting = new Map<string, Promise<Model>>();
@@ -19,7 +24,7 @@ const waiting = new Map<string, Promise<Model>>();
 export function openModel(group: string, name: string): Promise<Model> {
   const file = `${group}/${name}.glb`, existing = waiting.get(file);
   if (existing) return existing;
-  const opened = readModel(file).then((data) => new GLTFLoader().parseAsync(data, "")).then(({ scene }) => group === "cars" ? inOnePiece(scene, name) : oneMaterial(scene, name));
+  const opened = readModel(file).then((data) => new GLTFLoader().parseAsync(data, "")).then(({ scene }) => group === "cars" ? inOnePiece(scene, name) : group === "own" ? anyModel(scene, name) : oneMaterial(scene, name));
   waiting.set(file, opened);
   // A file that didn't arrive may arrive next time.
   opened.catch(() => waiting.delete(file));
@@ -30,7 +35,10 @@ function oneMaterial(scene: THREE.Object3D, name: string): Model {
   const meshes: THREE.Mesh[] = [];
   scene.traverse((item) => { if (item instanceof THREE.Mesh && !item.name.startsWith("UCX")) meshes.push(item); });
   meshes.sort((a, b) => a.name.localeCompare(b.name));
-  return { name, levels: meshes.map((mesh) => mesh.geometry as THREE.BufferGeometry), material: meshes[0].material as THREE.MeshStandardMaterial };
+  scene.updateMatrixWorld(true);
+  const bones = meshes[0] instanceof THREE.SkinnedMesh ? meshes[0].skeleton.bones : null;
+  const joints = bones && bones.map((bone) => ({ name: bone.name, parent: bones.includes(bone.parent as THREE.Bone) ? bone.parent!.name : null, at: bone.getWorldPosition(new THREE.Vector3()) }));
+  return { name, levels: meshes.map((mesh) => mesh.geometry as THREE.BufferGeometry), material: meshes[0].material as THREE.MeshStandardMaterial, joints };
 }
 
 /** A model whose pieces can move in a game, joined into one shape for each material, because here it stands still. */

@@ -72,14 +72,14 @@ export const OUTFITS = file([
 
 export const SHOES = file([
   { id: "brogues", from: "shoes01" }, { id: "hiking", from: "shoes02" }, { id: "slippers", from: "shoes03" }, { id: "trainers", from: "shoes06" }, { id: "white-trainers", from: "shoes05" },
-].map((shoe) => ({ ...shoe, slot: () => /trainers|hiking/.test(shoe.id) ? "own" : "boots" })), "shoes");
+].map((shoe) => ({ ...shoe, slot: () => /trainers/.test(shoe.id) ? "own" : "boots" })), "shoes");
 
 export const HAIR = file([
   ["afro", "afro01"], ["braid", "braid01"], ["swept", "culturalibre_hair_01"], ["cropped", "culturalibre_hair_02"], ["dreads", "culturalibre_hair_05"],
   ["double-braid", "elvs_double_mh_braid"], ["braided-bun", "elvs_reverse_french_braid_bun"], ["long", "long01"], ["ponytail", "ponytail01"], ["bun", "rehmanpolanski_hair_bun_brown"],
   ["short", "short01"], ["buzz", "short02"], ["side", "short04"], ["blunt", "toigo_blunt_bob"], ["blunt-fringe", "toigo_blunt_bob_with_bangs"], ["curled", "toigo_curled_under_bob"],
 ].map(([id, from]) => ({ id, from, wide: ["short", "side", "ponytail", "long"].includes(id) ? 2048 : 1024 })), "hair");
-export const BROWS = file(["eyebrow001", "eyebrow003", "eyebrow006", "eyebrow009"].map((from, i) => ({ id: `${i + 1}`, from })), "brows");
+export const BROWS = file(["eyebrow001", "eyebrow004", "eyebrow008", "eyebrow009", "eyebrow002"].map((from, i) => ({ id: `${i + 1}`, from })), "brows");
 export const LASHES = file([{ id: "1", from: "eyelashes01" }, { id: "2", from: "eyelashes02" }], "lashes");
 export const EYES = ["blue", "brown", "darkbrown", "blackbrown", "brownlight", "green", "grey"];
 

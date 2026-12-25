@@ -4,7 +4,7 @@
   align-items: center;
   gap: var(--space-4);
   height: 3.25rem;
-  padding: 0 var(--space-3) 0 6px;
+  padding: 0 var(--space-3) 0 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-1);
 }

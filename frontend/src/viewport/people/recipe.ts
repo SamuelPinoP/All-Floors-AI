@@ -77,7 +77,7 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
     body("maxmuscle-averageweight", strong * (1 - aside));
     body("averagemuscle-averageweight", (1 - strong) * (1 - aside));
     body(heavy > 0 ? "averagemuscle-maxweight" : "averagemuscle-minweight", aside);
-    add(`${sex}-${years}-averagemuscle-averageweight-idealproportions`, share * (0.45 + roll() * 0.35));
+    add(`${sex}-${years}-averagemuscle-averageweight-idealproportions`, share * (0.05 + roll() * 0.30));
   }
   roll = about("face");
   add(one("head", HEADS), 0.25 + roll() * 0.5);
@@ -88,7 +88,7 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
   const tint = skin.map((value, i) => Math.min(1.5, Math.max(0.45, (value * 0.8) / base[i]))) as Tone, hair = toneOf(look.hair), eyes = toneOf(look.eyes);
   return {
     wearing: look, shapes, height, head: age === "child" ? 1 + Math.max(0, 1.62 - height) * 0.38 : 1, skin: worn.id, outfit: one(look.top, OUTFITS[look.body][look.top]), shoes: look.shoes === "boots" ? "hiking" : look.top === "dress" && sex === "female" ? "slippers" : look.top === "coat" ? "brogues" : one("shoes", ["brogues", "trainers", "white-trainers"]),
-    hair: one(look.hairstyle, HAIRCUTS[look.body][look.hairstyle]), beard: look.beard === "none" ? null : look.beard, brows: one("brows", ["1", "2", "3", "4"]), lashes: sex === "female" ? "2" : "1",
+    hair: one(look.hairstyle, HAIRCUTS[look.body][look.hairstyle]), beard: look.beard === "none" ? null : look.beard, brows: one("brows", look.body === "woman" ? ["1", "3", "5"] : ["1", "2", "4"]), lashes: sex === "female" ? "2" : "1",
     eyes: EYES.reduce((a, b) => apart(toneOf(b[1]), eyes) < apart(toneOf(a[1]), eyes) ? b : a)[0],
     colours: { own: [1, 1, 1], skin: tint, hair, jacket: toneOf(look.jacket), trim: toneOf(look.trim), shirt: toneOf(look.shirt), trousers: toneOf(look.trousers), boots: toneOf(look.boots) },
   };

@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import type { SceneObject } from "../types";
+import type { MaterialSettings, SceneObject } from "../types";
 import type { Worn } from "./character/person";
 import { buildAssetGeometry, resolveAsset } from "./assets";
-import { standOn, type Surface } from "./buildings/buildings";
+import { chosen, standOn, type Clad, type Own, type Surface } from "./buildings/buildings";
 import { BuildingModels, PlainWalls } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
 import { exportTrees, treeKind, type TreeLooks } from "./forest";
 import type { SurfacePictures } from "./surfacePictures";
 import { pbrMaterial, projectGeometry } from "./pbr";
 import type { SkyState } from "./skyModel";
+import { closeGlb, openGlb, under, withNamedPictures, type Glb } from "./models/glbFile";
 import { isStreetThing } from "./streets/furniture";
 import { roadModels } from "./streets/roadModels";
 import { RoadHeights, type Lane } from "./streets/roads";
@@ -31,7 +32,7 @@ export interface WorldParts {
   /** Somebody's body in the pose they have now. */
   people?: Map<string, Worn[]>;
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
-  surfaces: Map<string, THREE.Material>;
+  surfaces: Map<string, Own>;
   /** Pictures of what walls and roofs are made of. */
   walls: ((wall: Wall) => SurfacePictures) | null;
   /** Pictures of what trees wear. */
@@ -184,9 +185,9 @@ export class ObjectModels {
 
   constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean, body?: WorldParts["body"]) { this.buildings = new BuildingModels(walls, fine, old, body); }
 
-  model(object: SceneObject, own?: THREE.Material): THREE.Group {
+  model(object: SceneObject, own: Own = {}): THREE.Group {
     const asset = resolveAsset(object);
-    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, (object.kind === "building" || isStreetThing(object)) && [object.color, object.accent, object.emissive]]);
+    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, object.roof_material, (object.kind === "building" || isStreetThing(object)) && [object.color, object.accent, object.emissive]]);
     let shape = this.shapes.get(key);
     if (!shape) this.shapes.set(key, shape = this.parts(object, own));
     const group = new THREE.Group();
@@ -201,13 +202,16 @@ export class ObjectModels {
   }
 
   /** The parts of one object, standing at the middle of the world. `apart` keeps a car's wheels as parts of their own. */
-  parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
-    const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
+  parts(object: SceneObject, own: Own = {}, apart = false): THREE.Mesh[] {
+    const custom: Own = {};
+    for (const [side, settings] of Object.entries(chosen(object)) as [Clad, MaterialSettings][]) {
+      custom[side] = withClearness((own[side] ?? pbrMaterial(settings, (item) => item)) as THREE.MeshStandardMaterial);
+    }
     if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom, apart);
     const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];
     if (built.solid) {
       if (object.material) projectGeometry(built.solid, object.size, object.material);
-      parts.push(named(object.label, built.solid, custom ?? this.surfaces[built.bucket] ?? this.surfaces.structure));
+      parts.push(named(object.label, built.solid, custom.walls ?? this.surfaces[built.bucket] ?? this.surfaces.structure));
     }
     if (built.glow) parts.push(named("Glow", built.glow, this.light));
     return parts;
@@ -288,5 +292,11 @@ export function worldScene(parts: WorldParts): THREE.Scene {
 export async function toGlb(root: THREE.Object3D): Promise<Blob> {
   const restore = turnBumps(root);
   const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false }).finally(restore);
-  return new Blob([data as ArrayBuffer], { type: "model/gltf-binary" });
+  return new Blob([closeGlb(withNamedPictures(openGlb(data as ArrayBuffer)))], { type: "model/gltf-binary" });
+}
+
+/** A finished model's own file, as large as it is in the world and with its foot at the origin. */
+export function inWorldSize(file: Glb, name: string, scale: THREE.Vector3, foot: THREE.Vector3): Blob {
+  const same = scale.distanceTo(new THREE.Vector3(1, 1, 1)) < 1e-3 && foot.length() < 1e-4;
+  return new Blob([closeGlb(same ? file : under(file, name, scale.toArray(), foot.toArray().map((value) => -value)))], { type: "model/gltf-binary" });
 }

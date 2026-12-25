@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import suppress
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
@@ -19,15 +20,18 @@ from app.engines.play_export import export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
+from app.maker.jobs import MAX_PICTURE, Job, ObjectMaker, kind_of
 from app.sample import SAMPLE_PROMPT
+from app.services import own_models
 from app.services.asset_library import import_obj
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
+from app.services.picture_prompt import Grid
 from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
-from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, write_world
+from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, take_models, write_world
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
@@ -116,6 +120,17 @@ class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
 
 
+class PictureRequest(BaseModel):
+    """A picture to look at, and the same picture as a small grid of colours, from the top left."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    picture: str = Field(max_length=4_000_000, pattern=r"^data:image/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$")
+    width: int = Field(ge=8, le=64)
+    height: int = Field(ge=8, le=64)
+    pixels: str = Field(max_length=20_000)
+
+
 class GameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -146,6 +161,8 @@ class ChatEditRequest(BaseModel):
     selected_object_id: str | None = Field(default=None, min_length=1, max_length=80)
     # The ground in the middle of the view, as x and z. New things go near it.
     looking_at: tuple[Coordinate, Coordinate] | None = None
+    # Where Play begins and which way the player looks then, as x, z and the turn. An enemy to fight stands ahead of it.
+    play_from: tuple[Coordinate, Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -246,6 +263,80 @@ def pause_local_ai(request: Request) -> dict[str, Any]:
     return request.app.state.local_ai.pause()
 
 
+MakerPart = Literal["objects", "words"]
+
+
+def _maker_status(request: Request) -> dict[str, Any]:
+    maker: ObjectMaker = request.app.state.maker
+    return {"problem": maker.problem(snapshot(), os.name == "nt"),
+            "parts": {name: setup.status() for name, setup in maker.setups.items()},
+            "job": maker.job.said() if maker.job else None}
+
+
+@router.get("/maker")
+def object_maker(request: Request) -> dict[str, Any]:
+    """Whether this PC can make objects from pictures and words, its downloads, and the object being made."""
+    return _maker_status(request)
+
+
+@router.post("/maker/{part}/start")
+def start_maker_setup(part: MakerPart, request: Request) -> dict[str, Any]:
+    status = _maker_status(request)
+    if status["problem"]:
+        raise HTTPException(status_code=409, detail=status["problem"])
+    request.app.state.maker.setups[part].start()
+    return _maker_status(request)
+
+
+@router.post("/maker/{part}/pause")
+def pause_maker_setup(part: MakerPart, request: Request) -> dict[str, Any]:
+    request.app.state.maker.setups[part].pause()
+    return _maker_status(request)
+
+
+@router.post("/projects/{project_id}/make", status_code=202)
+async def make_object(
+    project_id: str,
+    request: Request,
+    name: Annotated[str, Query(min_length=1, max_length=80)],
+    height_m: Annotated[float, Query(gt=0.01, le=own_models.MAX_SIZE_M, allow_inf_nan=False)] = 1.0,
+    words: Annotated[str, Query(max_length=400)] = "",
+) -> dict[str, Any]:
+    """Starts an object: from the picture that is sent, or from words when none is."""
+    picture = bytearray()
+    async for chunk in request.stream():
+        picture += chunk
+        if len(picture) > MAX_PICTURE:
+            raise HTTPException(status_code=413, detail="Choose a picture up to 20 MB.")
+    if picture and kind_of(bytes(picture)) is None:
+        raise HTTPException(status_code=415, detail="Choose a PNG, JPEG or WebP picture.")
+    if not picture and not words.strip():
+        raise HTTPException(status_code=422, detail="Choose a picture, or say what to make.")
+    if await asyncio.to_thread(request.app.state.store.get, project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    job = Job(project_id, name.strip() or "Object", height_m, "" if picture else words.strip(), bytes(picture) or None)
+    try:
+        return request.app.state.maker.start(job).said()
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/maker/stop")
+async def stop_making(request: Request) -> dict[str, Any]:
+    await request.app.state.maker.stop()
+    return await asyncio.to_thread(_maker_status, request)
+
+
+@router.get("/maker/picture")
+async def maker_picture(request: Request) -> Response:
+    """The picture that the object is made from."""
+    job = request.app.state.maker.job
+    if job is None or job.picture is None:
+        raise HTTPException(status_code=404, detail="There is no picture yet.")
+    return Response(content=job.picture, media_type=f"image/{(kind_of(job.picture) or 'png').replace('jpg', 'jpeg')}",
+                    headers={"Cache-Control": "no-store"})
+
+
 @router.get("/projects")
 async def list_projects(request: Request) -> dict[str, Any]:
     store = request.app.state.store
@@ -344,7 +435,7 @@ async def save_world_file(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     try:
-        content = await asyncio.to_thread(write_world, project, picture)
+        content = await asyncio.to_thread(write_world, project, picture, _settings(request).models_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -362,6 +453,7 @@ async def open_world_file(request: Request) -> dict[str, Any]:
             raise HTTPException(status_code=413, detail="This world file is too large to open.")
     try:
         project, picture = await asyncio.to_thread(read_world, bytes(raw))
+        await asyncio.to_thread(take_models, bytes(raw), project, _settings(request).models_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await asyncio.to_thread(request.app.state.store.add, project, picture)
@@ -401,7 +493,8 @@ async def export_playable_game(project_id: str, body: GameRequest, request: Requ
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
-    options, player = GameOptions(**body.model_dump()), _settings(request).frontend_dist / "game"
+    options = GameOptions(**body.model_dump(), own_models=_settings(request).models_dir)
+    player = _settings(request).frontend_dist / "game"
     try:
         content = await asyncio.to_thread(export_game, project, options, player, picture)
     except ValueError as exc:
@@ -465,6 +558,94 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     return _asset_summary(project["asset_library"][entry["id"]])
 
 
+async def _model_file(request: Request) -> bytes:
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > own_models.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=own_models.TOO_LARGE)
+    return bytes(raw)
+
+
+@router.post("/projects/{project_id}/assets/model")
+async def import_model(
+    project_id: str,
+    request: Request,
+    name: Annotated[str, Query(min_length=1, max_length=80)],
+    license: Annotated[str, Query(min_length=1, max_length=100)],
+    height_m: Annotated[float | None, Query(gt=0, le=own_models.MAX_SIZE_M, allow_inf_nan=False)] = None,
+) -> dict[str, Any]:
+    """A GLB file with its own pictures, for this project's library."""
+    content = await _model_file(request)
+    folder, label, rights = _settings(request).models_dir, name.strip(), license.strip()
+    if not label or not rights:
+        raise HTTPException(status_code=422, detail="A name and license are required.")
+
+    def take() -> dict[str, Any]:
+        size, triangles = own_models.inspect(content)
+        entry = own_models.model_entry(own_models.name_of(content), label, rights, size, triangles, height_m=height_m)
+        own_models.keep(folder, content)
+        return entry
+
+    try:
+        entry = await asyncio.to_thread(take)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    project = await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.post("/projects/{project_id}/objects/{object_id}/model")
+async def bring_back_model(
+    project_id: str, object_id: str, request: Request, every: Annotated[bool, Query()] = False,
+    exact: Annotated[bool, Query()] = False,
+    message: Annotated[str | None, Query(min_length=1, max_length=1200)] = None,
+    reply: Annotated[str | None, Query(min_length=1, max_length=400)] = None,
+) -> dict[str, Any]:
+    """A changed version of an object's model, in its place. With `every`, all copies of a brought model change.
+    `exact` is for a file that the studio saved itself, at the object's real size. A chat message that asked for
+    the change comes with its answer, and both are kept with the rest of the chat."""
+    raw = await _model_file(request)
+    project = await asyncio.to_thread(request.app.state.store.get, project_id)
+    things = ((project or {}).get("preview") or {}).get("objects") or []
+    thing = next((item for item in things if item["id"] == object_id), None)
+    if thing is None:
+        raise HTTPException(status_code=404, detail="This object is no longer in the world.")
+    model = own_models.model_of(thing) if every else None
+    ids = [item["id"] for item in things if model and own_models.model_of(item) == model] or [object_id]
+    try:
+        entry, place = await asyncio.to_thread(own_models.changed, _settings(request).models_dir, raw, thing, exact)
+        await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
+        batch = SceneEditBatch.model_validate({"commands": [
+            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place}]})
+        said = (message, reply) if message and reply else None
+        return await request.app.state.generation.apply_edits(project_id, batch, said)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/models/{name}.glb")
+async def own_model(name: str, request: Request) -> FileResponse:
+    """A model that somebody brought. Its name says what is in it, so it never changes."""
+    path = own_models.path_of(_settings(request).models_dir, name)
+    if path is None or not await asyncio.to_thread(path.is_file):
+        raise HTTPException(status_code=404, detail="This model is gone.")
+    return FileResponse(path, media_type="model/gltf-binary",
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.post("/pictures/read")
+async def read_picture(body: PictureRequest, request: Request) -> dict[str, Any]:
+    """Say what a photo or a sketch shows, in words that can make a world. The picture isn't kept."""
+    try:
+        grid = Grid.read(body.width, body.height, body.pixels)
+        return await request.app.state.generation.read_picture(body.picture, grid)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/projects/{project_id}/blueprint")
 async def generate_blueprint(project_id: str, body: GenerateRequest, request: Request) -> dict[str, Any]:
     store = request.app.state.store
@@ -472,7 +653,7 @@ async def generate_blueprint(project_id: str, body: GenerateRequest, request: Re
         raise HTTPException(status_code=404, detail="Project not found.")
     service = request.app.state.generation
     try:
-        return await service.generate(project_id, body.prompt)
+        return await service.with_its_spell(await service.generate(project_id, body.prompt), body.prompt)
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except GenerationError as exc:
@@ -493,6 +674,7 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
     async def runner() -> None:
         try:
             project = await service.generate(project_id, body.prompt, emit)
+            project = await service.with_its_spell(project, body.prompt, emit)
             await queue.put({"event": "result", "project": project})
         except GenerationError as exc:
             await queue.put({"event": "error", "message": str(exc)})
@@ -580,6 +762,7 @@ async def interpret_chat_edit(
             body.message,
             selected_object_id=body.selected_object_id,
             looking_at=body.looking_at,
+            play_from=body.play_from,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -607,6 +790,7 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
                 if len(body.message) < 8:
                     raise GenerationError("Say a little more about the world, in at least a few words.")
                 generated = await service.generate(project_id, body.message, emit)
+                await service.with_its_spell(generated, body.message, emit)
                 count = generated["preview"]["stats"]["object_count"]
                 reply = f"Made your world, with {count} things in it."
                 saved = await asyncio.to_thread(store.append_chat, project_id, {
@@ -616,7 +800,7 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
             else:
                 result = await service.chat_edit(
                     project_id, body.message, selected_object_id=body.selected_object_id,
-                    looking_at=body.looking_at, emit=emit
+                    looking_at=body.looking_at, play_from=body.play_from, emit=emit
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:

@@ -12,7 +12,7 @@ export interface Placement { model: string; name: string; position: number[]; ro
 /** A model file that was finished ahead of time and goes in as it is. */
 export interface PackFile { name: string; bytes: Uint8Array; picture?: Uint8Array }
 
-const plainName = (label: string) => label.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Model";
+export const plainName = (label: string) => label.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Model";
 
 /** Names in plain English letters, each used once, with the SM_ that Unreal users expect of a static mesh. */
 export class PackNames {
@@ -163,4 +163,4 @@ export function placementOf(model: string, name: string, matrix: THREE.Matrix4):
 }
 
 /** What makes two objects the same model, wherever they stand. */
-export const sameModel = (object: SceneObject) => JSON.stringify([object.kind, object.prop_kind, object.asset?.archetype, object.asset?.params, object.asset?.materials, object.asset?.custom_mesh, object.library_asset_id, object.size, object.color, object.accent, object.material]);
+export const sameModel = (object: SceneObject) => JSON.stringify([object.kind, object.prop_kind, object.asset?.archetype, object.asset?.params, object.asset?.materials, object.asset?.custom_mesh, object.library_asset_id, object.size, object.color, object.accent, object.material, object.roof_material]);

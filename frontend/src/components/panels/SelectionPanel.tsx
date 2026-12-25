@@ -3,11 +3,13 @@ import type { FoliageSettings, Preview, SceneObject } from "../../types";
 import type { EditScene } from "../../lib/edits";
 import { KEYS } from "../../lib/shortcuts";
 import { Button, IconButton, Spinner } from "../../ui/Button";
-import { ColorField, FieldGroup, NumberField, Select, Slider, TextField, VectorField } from "../../ui/Field";
-import { Copy, Download, Focus, Trash } from "../Icons";
+import { ColorField, FieldGroup, FileField, NumberField, Select, Slider, Switch, TextField, VectorField } from "../../ui/Field";
+import { Tabs } from "../../ui/Panel";
+import { Copy, Cube, Download, Focus, Trash } from "../Icons";
+import { copiesOf } from "../../lib/starters";
 import { BehaviourEditor } from "../BehaviourEditor";
 import { MaterialEditor } from "../MaterialEditor";
-import { WALLS } from "../../lib/surfaces";
+import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
@@ -27,7 +29,7 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack }: {
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -37,6 +39,10 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   /** How high the ground is at x and z. */
   ground: (x: number, z: number) => number;
   onDuplicate: () => void; onDelete: () => void; onDownload: (forGames: boolean) => Promise<void>;
+  /** Opens the object's model to change its parts. */
+  onEdit: () => void;
+  /** Puts a changed file of the object's model in its place, for all its copies when asked. False when it couldn't be used. */
+  onBringBack: (file: File, every: boolean) => Promise<boolean>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
   terrain: Preview["terrain"];
@@ -53,6 +59,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   const trying = useRef(false), stopTrying = useRef(onTry);
   useEffect(() => { stopTrying.current = onTry; });
   useEffect(() => () => { if (trying.current) stopTrying.current(null); }, []);
+  const [covered, setCovered] = useState<"walls" | "roof">("walls"), span = Math.max(object.size[0], object.size[2]);
   const [saving, setSaving] = useState<"GLB" | "game" | null>(null);
   const [name, setName] = useState(object.label);
   // Undo, a chat message or the list can change the name too.
@@ -64,6 +71,16 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
     panel.current?.querySelector("input")?.focus();
     onNaming();
   }, [naming, onNaming]);
+
+  // A model that somebody brought has its own colours and surfaces.
+  const brought = object.asset?.archetype === "own_model";
+  const copies = copiesOf(object, objects);
+  const [every, setEvery] = useState(true), [bringing, setBringing] = useState(false);
+
+  async function bringBack(file: File) {
+    setBringing(true);
+    try { await onBringBack(file, every && copies > 1); } finally { setBringing(false); }
+  }
 
   async function download(what: "GLB" | "game") {
     setSaving(what);
@@ -120,6 +137,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
         <IconButton label="Look at it" keys={KEYS.lookAt} onClick={onFocus}><Focus size={16} /></IconButton>
         <IconButton label="Duplicate" keys={KEYS.duplicate} disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
         <IconButton label="Delete" keys={KEYS.remove} disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
+        {!object.person && <Button kind="quiet" disabled={busy} title="Change this model: its parts, shapes and colors" onClick={onEdit}><Cube size={16} /> Edit</Button>}
         {(object.asset || object.person) && (
           <Button kind="quiet" disabled={saving !== null} title="Download this object as a GLB file" onClick={() => void download("GLB")}>
             {saving === "GLB" ? <Spinner /> : <Download size={16} />} GLB
@@ -147,18 +165,29 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       </FieldGroup>
       {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
-      {!object.person && <><FieldGroup title="Look">
+      {!object.person && <>{!brought && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
-      </FieldGroup>
+      </FieldGroup>}
       <FieldGroup folded={!object.parts} title="In Play">
         <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
       </FieldGroup>
-      <FieldGroup folded title="Surface">
-        <MaterialEditor saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
-          covers={[Math.max(object.size[0], object.size[2]), object.size[1]]}
-          onTry={(material) => onTry(material && { ...object, material })}
-          onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />
-      </FieldGroup></>}
+      <FieldGroup folded title="Change it in Blender" hint="Save it as GLB above, change it in Blender or any other 3D program, and bring the file back. It keeps its place, its name and what it does.">
+        {copies > 1 && <Switch label={`Change all ${copies} copies`} checked={every} onChange={setEvery} />}
+        <FileField label="Changed GLB file" accept=".glb" fileName={bringing ? "Bringing it back…" : undefined} onFile={(file) => { if (file && !bringing) void bringBack(file); }} />
+      </FieldGroup>
+      {!brought && <FieldGroup folded title="Surface">
+        {object.kind === "building" && <Tabs label="Which part" value={covered} onChange={setCovered}
+          tabs={[{ id: "walls", label: "Walls" }, { id: "roof", label: "Roof" }]} />}
+        {covered === "roof" && object.kind === "building"
+          ? <MaterialEditor key="roof" saved={object.roof_material ?? null} surfaces={ROOFS} busy={busy} ownLook="Back to how it was made"
+            covers={[span, span]}
+            onTry={(material) => onTry(material && { ...object, roof_material: material })}
+            onSave={(material) => edit({ type: "update_object", object_id: object.id, material_on: "roof", ...(material ? { material } : { clear_material: true }) })} />
+          : <MaterialEditor key="walls" saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
+            covers={[span, object.size[1]]}
+            onTry={(material) => onTry(material && { ...object, material })}
+            onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />}
+      </FieldGroup>}</>}
       {object.kind === "tree" && (
         <FieldGroup title="Plant">
           <Select label="Species" value={plant.species} options={PLANTS} onChange={(species) => setPlant({ ...plant, species })} />

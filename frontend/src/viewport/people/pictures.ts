@@ -3,26 +3,69 @@ import { pathOf } from "./files";
 import type { Portion } from "./build";
 import { ENDS, HANGING, SOLID, strands, thinEnds } from "./hair";
 
-/** Skin lets light in: its shadows are warm, and it glows a little where light grazes it. */
-function softenSkin(material: THREE.MeshStandardMaterial) {
+/** Where the relief of skin is read. The head takes the left half of the picture, and more of it than its size asks for. */
+const PORES = "vMapUv * (vMapUv.x < 0.531 ? vec2(24.0, 24.0) : vec2(62.0, 62.0))";
+
+/**
+ * Skin lets light in: it goes on a little way past the edge of a shadow, reddest there, and glows where light grazes it.
+ * Close up it has pores, places that shine less, and it's nowhere quite one colour.
+ */
+function softenSkin(material: THREE.MeshStandardMaterial, relief: THREE.Texture) {
+  // The relief isn't the material's own bump map, since that would be written into people who are exported.
+  const bumps = THREE.ShaderChunk.bumpmap_pars_fragment.replace("#ifdef USE_BUMPMAP", "").replace(/#endif\s*$/, "").replaceAll("vBumpMapUv", `(${PORES})`);
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
-      float grazing = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
-      reflectedLight.indirectDiffuse *= vec3(1.14, 0.98, 0.93) * (1.0 + grazing * 0.35);
-      reflectedLight.directDiffuse *= vec3(1.05, 0.985, 0.96);`);
+    Object.assign(shader.uniforms, { bumpMap: { value: relief }, bumpScale: { value: 0.8 } });
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <bumpmap_pars_fragment>", bumps)
+      .replace("#include <normal_fragment_maps>", "normal = perturbNormalArb(-vViewPosition, normal, dHdxy_fwd(), faceDirection);")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        float flush = texture2D(bumpMap, vMapUv * 5.0).b - 0.5, pore = texture2D(bumpMap, ${PORES}).r;
+        diffuseColor.rgb *= vec3(1.0 + flush * 0.05, 1.0 - flush * 0.17, 1.0 - flush * 0.17) * (0.90 + 0.13 * pore);`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        roughnessFactor *= 0.72 + 0.42 * texture2D(bumpMap, vMapUv * 5.0).b + 0.16 * (1.0 - pore);`)
+      .replace("#include <lights_physical_pars_fragment>", THREE.ShaderChunk.lights_physical_pars_fragment.replace("vec3 irradiance = dotNL * directLight.color;", `vec3 irradiance = dotNL * directLight.color;
+        vec3 deep = vec3(0.26, 0.09, 0.05);
+        vec3 through = saturate((dot(geometryNormal, directLight.direction) + deep) / (1.0 + deep)) * directLight.color;`).replace("reflectedLight.directDiffuse += irradiance * BRDF_Lambert", "reflectedLight.directDiffuse += through * BRDF_Lambert"))
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        float grazing = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
+        reflectedLight.indirectDiffuse *= vec3(1.14, 0.98, 0.93) * (1.0 + grazing * 0.35);`);
   };
   material.customProgramCacheKey = () => "skin";
 }
 
+/** How often the weave repeats across the picture of an outfit. */
+const THREADS = 34;
+
+/** Cloth shows its threads close up, and the fuzz on it catches light at the edges. */
+function weave(material: THREE.MeshStandardMaterial, threads: THREE.Texture, bumps: THREE.Texture) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { clothThreads: { value: threads }, clothBumps: { value: bumps } });
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D clothThreads, clothBumps;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        diffuseColor.rgb *= 0.55 + 0.52 * texture2D(clothThreads, vMapUv * ${THREADS}.0).g;`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          normal = normalize(normal + tbn * vec3((texture2D(clothBumps, vMapUv * ${THREADS}.0).xy * 2.0 - 1.0) * 0.45, 0.0));
+        #endif`)
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        float fuzz = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
+        reflectedLight.directDiffuse *= 1.0 + fuzz * 0.45;
+        reflectedLight.indirectDiffuse *= 1.0 + fuzz * 0.7;`);
+  };
+  material.customProgramCacheKey = () => "weave";
+}
+
 /** The pictures that a portion is drawn with, without the ends of their names. */
 export const picturesOf = ({ picture, normal }: Pick<Portion, "picture" | "normal">) =>
-  [picture, ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : []].filter(Boolean);
+  [picture, ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter(Boolean);
 
 /** The pictures and materials people share. Each is read the first time somebody needs it. */
 export class Pictures {
   private loader = new THREE.TextureLoader();
   private materials = new Map<string, THREE.MeshStandardMaterial>();
   private textures: THREE.Texture[] = [];
+  private common = new Map<string, THREE.Texture>();
 
   private reading = 0;
   private waiting: Array<() => void> = [];
@@ -45,6 +88,15 @@ export class Pictures {
     return texture;
   }
 
+  /** A picture that many materials are drawn with. */
+  private shared(file: string, colour: boolean, repeat = 1): THREE.Texture {
+    const key = `${file}/${repeat}`;
+    let texture = this.common.get(key);
+    if (!texture) this.common.set(key, texture = this.read(file, colour));
+    texture.repeat.setScalar(repeat);
+    return texture;
+  }
+
   material({ picture, normal, cut, twoSided }: Pick<Portion, "picture" | "normal" | "cut" | "twoSided">): THREE.MeshStandardMaterial {
     const key = `${picture}/${twoSided}`;
     let material = this.materials.get(key);
@@ -60,8 +112,16 @@ export class Pictures {
       material.normalMap = this.read(`${picture}-normal`, false);
       material.normalScale.setScalar(1.2);
     }
-    if (kind === "skin") softenSkin(material);
+    if (kind === "skin") softenSkin(material, this.shared("pores", false));
     if (kind === "hair") strands(material, this.read(`${picture}-flow`, false));
+    if (kind === "outfit") {
+      weave(material, this.shared("hat-cloth", true), this.shared("hat-cloth-normal", false));
+      // Without bumps of its own, the threads are all there is.
+      if (!normal) {
+        material.normalMap = this.shared("hat-cloth-normal", false, THREADS);
+        material.normalScale.setScalar(0.4);
+      }
+    }
     if (kind === "beard") strands(material, HANGING);
     if (cut) {
       material.alphaTest = kind === "beard" ? 0.5 : SOLID;

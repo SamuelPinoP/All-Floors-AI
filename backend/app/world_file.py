@@ -20,6 +20,7 @@ import sys
 import zipfile
 import zlib
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -30,9 +31,11 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
+from app.services.own_models import NAME, inspect, keep, models_in
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_SCENE_OBJECTS
+from app.services.spells import known_spells
 from app.services.water_features import WaterFeature
 
 FORMAT = "all-floors-world"
@@ -53,7 +56,7 @@ SECTIONS = {
     ("water", "hidden"): "hidden_water_ids", ("light", "day"): "lighting", ("light", "sky"): "atmosphere",
     ("light", "wind"): "wind",
 }
-PLAIN = ("theme", "art", "roads", "paths", "landmark")
+PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells")
 LOOK = ("color", "accent", "emissive", "neon")
 PLANT = ("species", "foliage")
 # Set by the studio for each object, and of no use to another program.
@@ -250,13 +253,15 @@ def _write_object(item: dict[str, Any], writer: _Writer) -> dict[str, Any]:
     rest = dict(item)
     # What it does in Play is a few parts already.
     parts: dict[str, Any] = dict(rest.pop("parts", None) or {})
-    asset, material = rest.pop("asset", None), rest.pop("material", None)
+    asset, material, roof = rest.pop("asset", None), rest.pop("material", None), rest.pop("roof_material", None)
     if asset is not None:
         parts["shape"] = {key: value for key, value in asset.items() if key != "custom_mesh"}
         if asset.get("custom_mesh"):
             parts["shape"]["mesh"] = writer.shape(asset["custom_mesh"])
     if material is not None:
         parts["surface"] = {"surface": writer.surface(material)}
+    if roof is not None:
+        parts["roof"] = {"surface": writer.surface(roof)}
     for name, fields in (("look", LOOK), ("plant", PLANT), ("studio", STUDIO_OBJECT)):
         if part := _picked(rest, fields):
             parts[name] = part
@@ -284,7 +289,8 @@ def _heights(values: list[float]) -> tuple[bytes, int]:
     return packed.tobytes(), decimals
 
 
-def write_world(project: dict[str, Any], picture: bytes | None = None) -> bytes:
+def write_world(project: dict[str, Any], picture: bytes | None = None, models: Path | None = None) -> bytes:
+    """`models` is where the models that people brought are kept."""
     preview = project.get("preview") or {}
     terrain = dict(preview.get("terrain") or {})
     count = int(terrain.get("resolution") or 0)
@@ -321,6 +327,10 @@ def write_world(project: dict[str, Any], picture: bytes | None = None) -> bytes:
         archive.writestr("world.json", json.dumps(world, indent=1, ensure_ascii=False))
         for name, content in writer.files.items():
             archive.writestr(name, content)
+        for name in sorted(models_in(project)) if models else ():
+            if (models / f"{name}.glb").is_file():
+                # Its pictures are packed already.
+                archive.write(models / f"{name}.glb", f"models/{name}.glb", zipfile.ZIP_STORED)
         if picture:
             archive.writestr("picture.jpg", picture, zipfile.ZIP_STORED)
         archive.writestr("studio.json", json.dumps(studio, separators=(",", ":"), ensure_ascii=False))
@@ -433,6 +443,8 @@ def _read_object(item: dict[str, Any], surfaces: dict[str, Any], shapes: dict[st
         result["asset"] = asset
     if surface := parts.pop("surface", None):
         result["material"] = surfaces[surface["surface"]]
+    if roof := parts.pop("roof", None):
+        result["roof_material"] = surfaces[roof["surface"]]
     if play := {name: parts.pop(name) for name in PlayParts.model_fields if name in parts}:
         try:
             result |= {"parts": saved} if (saved := read_parts(play).saved()) else {}
@@ -482,6 +494,8 @@ def _preview(world: dict[str, Any], archive: _Archive) -> dict[str, Any]:
     for (section, name), key in SECTIONS.items():
         if name in (world.get(section) or {}):
             preview[key] = world[section][name]
+    if "spells" in preview:
+        preview["spells"] = known_spells(preview["spells"])
     preview["objects"] = [_read_object(item, surfaces, shapes) for item in world.get("objects") or []]
     return preview
 
@@ -523,6 +537,24 @@ def read_world(raw: bytes) -> tuple[dict[str, Any], bytes | None]:
     picture = archive.read("picture.jpg") if archive.sizes.get("picture.jpg", 0) in range(4, 500_000) else None
     project = _project(world["name"], studio.get("prompt"), preview, studio)
     return project, picture if picture and picture.startswith(b"\xff\xd8\xff") else None
+
+
+def take_models(raw: bytes, project: dict[str, Any], folder: Path) -> None:
+    """Keeps the models that a world file brought along, once each of them has been checked."""
+    if raw[:1] == b"{" or not (needed := models_in(project)):
+        return
+    archive = _Archive(raw)
+    for name in needed:
+        inside = f"models/{name}.glb"
+        if not NAME.match(name) or inside not in archive.sizes:
+            continue
+        model = archive.read(inside)
+        try:
+            inspect(model)
+        except ValueError as exc:
+            raise WorldFileError(f"This world file is damaged: {exc}") from exc
+        if keep(folder, model) != name:
+            raise WorldFileError("This world file is damaged: a model isn't the one it says.")
 
 
 def _read_project(data: Any) -> dict[str, Any]:

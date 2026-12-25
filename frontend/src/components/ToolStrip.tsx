@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Tool } from "../lib/panels";
-import { IconButton } from "../ui/Button";
-import { Droplet, Layers, Leaf, Mountain, Plus, Sliders, Sun } from "./Icons";
+import { Button } from "../ui/Button";
+import { Droplet, Layers, Leaf, Mountain, Plus, Sliders, Sun, Wand } from "./Icons";
 import "./ToolStrip.css";
 
 const ITEMS: Array<{ tool: Tool; label: string; icon: ReactNode; gap?: boolean }> = [
@@ -11,6 +11,7 @@ const ITEMS: Array<{ tool: Tool; label: string; icon: ReactNode; gap?: boolean }
   { tool: "water", label: "Water", icon: <Droplet size={20} /> },
   { tool: "plants", label: "Plants", icon: <Leaf size={20} /> },
   { tool: "ground", label: "Ground", icon: <Mountain size={20} /> },
+  { tool: "spells", label: "Spells", icon: <Wand size={20} />, gap: true },
 ];
 
 export const toolLabel = (tool: Tool) => ITEMS.find((item) => item.tool === tool)!.label;
@@ -22,12 +23,10 @@ export function ToolStrip({ tool, details, hasWorld, onTool, onDetails }: {
     <nav className="tools" aria-label="Tools">
       {ITEMS.map((item) => [
         item.gap && <span key={`${item.tool}-gap`} className="tools__gap" />,
-        <IconButton key={item.tool} label={item.label} large tip="right" aria-pressed={tool === item.tool}
-          disabled={!hasWorld} onClick={() => onTool(item.tool)}>{item.icon}</IconButton>,
+        <Button key={item.tool} kind="quiet" className="tools__tool" aria-pressed={tool === item.tool}
+          disabled={!hasWorld} onClick={() => onTool(item.tool)}>{item.icon}{item.label}</Button>,
       ])}
-      <IconButton label="Details" large tip="right" className="tools__end" aria-pressed={details} onClick={onDetails}>
-        <Sliders size={20} />
-      </IconButton>
+      <Button kind="quiet" className="tools__tool tools__end" aria-pressed={details} onClick={onDetails}><Sliders size={20} />Details</Button>
     </nav>
   );
 }

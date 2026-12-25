@@ -48,10 +48,10 @@ describe("tree shapes", () => {
 });
 
 describe("trunks close by", () => {
-  /** How far the wood reaches from the middle between two heights, in shares of the tree's own size. */
+  /** How far the trunk reaches from the middle between two heights, in shares of the tree's own size. Wood that swings in the wind is a branch. */
   const reach = (kind: TreeKind, variant: number, from: number, to: number) => {
-    const at = treeShape(kind, variant, 0).wood.getAttribute("position");
-    return Math.max(...Array.from({ length: at.count }, (_, i) => at.getY(i) >= from && at.getY(i) <= to ? Math.hypot(at.getX(i), at.getZ(i)) : 0));
+    const { position: at, hinge } = treeShape(kind, variant, 0).wood.attributes, stands = (i: number) => Math.hypot(at.getX(i) - hinge.getX(i), at.getY(i) - hinge.getY(i), at.getZ(i) - hinge.getZ(i)) < 1e-5;
+    return Math.max(...Array.from({ length: at.count }, (_, i) => at.getY(i) >= from && at.getY(i) <= to && stands(i) ? Math.hypot(at.getX(i), at.getZ(i)) : 0));
   };
 
   it("widen into roots that run out over the ground and sink into it", () => {
@@ -74,7 +74,7 @@ describe("forest", () => {
   const preview = { terrain: { size_m: 200, preset: "hills", relief_m: 20 }, water: { visible: false, kind: "none" } } as unknown as Preview;
 
   it("tells which tree a click hits, and forgets trees that are gone", () => {
-    const forest = new Forest(quality("low"), wind, 1);
+    const forest = new Forest(quality("low"), wind, 4);
     const drawn = forest.plant([tree("near", 0, 0), tree("behind", 0, -30), tree("side", 40, 0)], preview, null);
     expect([...drawn]).toEqual(["near", "behind", "side"]);
     const pick = (x: number, y: number) => {

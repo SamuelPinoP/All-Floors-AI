@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
-import { Buildings, ironLamps } from "./buildings/buildings";
+import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
@@ -29,7 +29,12 @@ import { barkPictures } from "./treeBark";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { PICTURE_SIDE } from "../lib/exportPictures";
-import { ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
+import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
+import { plainName } from "./gamePack";
+import { dressed, toWorkOn } from "./models/dress";
+import { readModel } from "./models/files";
+import { openGlb } from "./models/glbFile";
+import { propFile } from "./streets/props";
 import { hasSeaSurface, waterLevelAt } from "./water";
 import { Reflections } from "./reflections";
 import { farCity, Skyline } from "./skyline";
@@ -44,12 +49,20 @@ import { canWalk, floorAt, groundHeight } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
+import type { Foe } from "../engine/foes";
+import { Foes } from "./foes/foes";
+import { Magic } from "./magic/magic";
+import { TIMING } from "../engine/spells";
+import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
+import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
-import { worldPack } from "./worldPack";
+import { PackMaker, worldPack } from "./worldPack";
+import { Workbench } from "./editor/workbench";
+import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
@@ -64,8 +77,10 @@ import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
-import { keyView } from "./keyView";
-import { clearView, type Box, type View } from "./cameraPath";
+import { keyView, orbited } from "./keyView";
+import type { Facing } from "../lib/axisBall";
+import { applyLook, type WorldLook } from "./worldLook";
+import { clearView, obstacle, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
 import { Marquee, type Frame } from "./marquee";
 import { Handles, type HandleMode } from "./handles";
@@ -75,7 +90,13 @@ import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
 
 export interface MenuSpot { x: number; y: number; id: string | null; ground: [number, number, number] | null }
-export type Side = "above" | "front" | "side";
+/** How far the view turns for each pixel the axis ball is dragged. */
+const DRAG_TURN = 0.012;
+
+/** Things further apart than this, in metres, don't fit in one look. */
+const MOST_IN_SIGHT = 90;
+
+export type Side = "above" | "front" | "back" | "left" | "right";
 
 const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
 
@@ -98,6 +119,8 @@ interface Callbacks {
   onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
   /** Everything in a frame drawn over the world. */
   onFrame: (ids: string[], add: boolean) => void;
+  /** The camera faces another way. */
+  onTurned: (facing: Facing) => void;
   /** Objects were dragged from one set of poses to another. */
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
@@ -112,7 +135,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -197,14 +220,16 @@ export class SceneView {
   /** Makes things for their pictures in the Add panel. */
   private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
   private marquee: Marquee;
+  /** Which way the camera faced when that was last told. */
+  private faced = new THREE.Quaternion();
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
   /** What is on screen. It differs from `saved` while a change is being tried out. */
   private preview: Preview | null = null;
   private saved: Preview | null = null;
-  /** An object that is being tried out: its meshes, the one with a chosen material first. */
-  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial; pose: string } | null = null;
+  /** An object that is being tried out: its meshes, and the surfaces chosen for them. */
+  private trial: { id: string; meshes: THREE.Mesh[]; own: Own<LiveMaterial>; pose: string } | null = null;
   private brush: Brush;
   private land: GroundTiles | null = null;
   private trail = new Trail((x, z) => this.walkSurface(x, z));
@@ -218,7 +243,7 @@ export class SceneView {
   private shadowsDue = 0;
   private arrival: Arrival;
   private disposed = false;
-  private wireframe = false;
+  private worldLook: WorldLook = "finished";
 
   /** The land around the ground you can edit. */
   private aroundMesh: THREE.Mesh | null = null;
@@ -273,7 +298,11 @@ export class SceneView {
   /** Where Play began, and what runs in the world while it's played. */
   private spawn = { x: 0, z: 0, yaw: 0 };
   private stage: PlayStage | null = null;
+  /** Enemies and spells on the screen, in a world that has any. */
+  private foes: Foes | null = null;
+  private magic: Magic | null = null;
   private sound = new WorldSound();
+  private fightSound = new FightSound(this.sound);
   /** What covers the ground, for the sound of steps. */
   private cover: Cover = {};
   private follow = new FollowCamera();
@@ -505,7 +534,7 @@ export class SceneView {
     if (stands && this.selected.length === 1 && this.selected[0] === id) this.handles.select([poseOf(stands)], { ground: this.ground, half: this.bounds.size / 2 });
     if (object && saved && this.forest.has(id)) {
       this.forest.show(object);
-      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial(), pose: "" };
+      this.trial ??= { id, meshes: [], own: {}, pose: "" };
       return;
     }
     if (saved && this.crowd.preview(object ?? saved)) {
@@ -513,9 +542,14 @@ export class SceneView {
       return;
     }
     const pose = object ? JSON.stringify(poseOf(object)) : "";
-    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed && this.trial.pose === pose) {
-      projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
-      this.trial.meshes[0].material = this.trial.material.set(object.material);
+    const looks = object ? chosen(object) : {}, sides = Object.keys(looks) as Clad[], trial = this.trial;
+    if (object && sides.length && trial?.id === id && trial.meshes.length && trial.pose === pose && String(sides) === String(Object.keys(trial.own))) {
+      for (const mesh of trial.meshes) {
+        const side = mesh.userData.own as Clad | undefined;
+        if (!side) continue;
+        lay(mesh.geometry, object, side, looks[side]!);
+        mesh.material = trial.own[side]!.set(looks[side]!);
+      }
       return;
     }
     this.dropTrial();
@@ -528,18 +562,20 @@ export class SceneView {
     }
     this.mover.hide(id);
     this.buildings.props.hide(id);
-    const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
-    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material, pose };
+    const live: Own<LiveMaterial> = {}, own: Own = {};
+    for (const side of sides) own[side] = (live[side] = new LiveMaterial()).set(looks[side]!);
+    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own.walls), own: live, pose };
     if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
     this.rig.invalidate();
   }
 
-  private drawProp(object: SceneObject, own: THREE.Material | null): THREE.Mesh[] {
+  private drawProp(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
     const built = buildAssetGeometry(object);
     if (!built.solid) return [];
     if (object.material) projectGeometry(built.solid, object.size, object.material);
     const mesh = new THREE.Mesh(built.solid, own ?? this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
     mesh.castShadow = mesh.receiveShadow = true;
+    if (own) mesh.userData.own = "walls";
     const meshes = [mesh];
     if (built.glow && this.lampGlow) {
       meshes.push(new THREE.Mesh(built.glow, this.lampGlow));
@@ -554,8 +590,8 @@ export class SceneView {
 
   /** One object by itself, as it looks in the world. */
   private drawAlone(object: SceneObject): Drawn {
-    const own = object.material ? this.ownSurfaces().get(object.id) ?? null : null, { glows } = this.buildings, before = glows.length;
-    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own));
+    const own = this.ownSurfaces().get(object.id), { glows } = this.buildings, before = glows.length;
+    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own?.walls));
     if (object.asset?.archetype !== "door") return { meshes: draw(object), glows: glows.splice(before) };
     // A door's frame stays where it is.
     const part = (only: string) => draw({ ...object, asset: { ...object.asset!, params: { ...object.asset!.params, only } } }), frame = part("frame");
@@ -569,7 +605,7 @@ export class SceneView {
       mesh.removeFromParent();
       mesh.geometry.dispose();
     }
-    this.trial.material.dispose();
+    for (const surface of Object.values(this.trial.own)) surface.dispose();
     this.trial = null;
   }
 
@@ -749,13 +785,25 @@ export class SceneView {
     this.shadowsDue = performance.now() + 90;
   }
 
-  focus(id: string) {
-    const object = this.objectsById.get(id);
-    const box = this.selectionBox(id);
+  /** Goes to a thing, or to where all of several are in sight. Those far from the first one are left out. */
+  focus(ids: string | string[]) {
+    const [id, ...more] = [ids].flat(), object = this.objectsById.get(id);
+    const box = id ? this.selectionBox(id) : null;
     if (!box) return;
-    const size = box.getSize(new THREE.Vector3());
+    const boxes = [box.clone()], size = box.getSize(new THREE.Vector3()), all = new Set([id]);
+    for (const other of more) {
+      const next = this.selectionBox(other), wide = next?.clone().union(box).getSize(size);
+      if (!next || !wide || Math.max(wide.x, wide.z) > MOST_IN_SIGHT) continue;
+      box.union(next);
+      boxes.push(next);
+      all.add(other);
+    }
+    box.getSize(size);
     let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
-    if (object?.kind === "building" && object.size[1] < 30) {
+    if (boxes.length > 1) {
+      direction.y = Math.max(0.5, direction.y);
+      direction.normalize();
+    } else if (object?.kind === "building" && object.size[1] < 30) {
       // Low-rise facades have their balconies and doors on the local +Z side.
       // Look at that face from a near-street three-quarter angle.
       const yaw = object.rotation_y + 0.55;
@@ -767,8 +815,10 @@ export class SceneView {
       direction.normalize();
     }
     const longest = Math.max(size.x, size.y, size.z);
-    const others = object ? this.preview!.objects.filter((other) => other !== object).map((other) => plain(this.objectBox(other))) : [];
-    this.steering.go(clearView(plain(box), direction.toArray(), longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5)), others, this.ground));
+    const others = object ? this.preview!.objects.filter((other) => !all.has(other.id)).map((other) => obstacle(other) ?? plain(this.objectBox(other))) : [];
+    const several = boxes.length > 1 ? boxes.map((one) => [(one.min.x + one.max.x) / 2, one.max.y - (one.max.y - one.min.y) * 0.1, (one.min.z + one.max.z) / 2] as [number, number, number]) : undefined;
+    const far = several ? longest * 1.25 + 8 : longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5));
+    this.steering.go(clearView(plain(box), direction.toArray(), far, others, this.ground, several));
   }
 
   /** Looks at what is selected, or at the whole world, from one side. */
@@ -781,7 +831,7 @@ export class SceneView {
     const size = box?.getSize(new THREE.Vector3()), { size: across } = this.bounds;
     const far = size ? Math.max(size.x, size.y, size.z) * 2.3 + 4 : across * (side === "above" ? 1.35 : 0.8);
     const target = box?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3(0, side === "above" ? 0 : this.ground(0, 0), 0);
-    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], side: [1, 0.2, 0] }[side];
+    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], back: [0, 0.2, -1], right: [1, 0.2, 0], left: [-1, 0.2, 0] }[side];
     const camera = new THREE.Vector3(...way).setLength(far).add(target);
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), target.toArray()]);
@@ -1046,18 +1096,31 @@ export class SceneView {
     return true;
   }
 
+  /** Turns the view as far as the mouse was dragged, in pixels. */
+  turnBy(across: number, down: number) {
+    if (!this.preview || this.walker) return;
+    this.steering.settle();
+    this.camera.position.set(...orbited(this.camera.position.toArray(), this.controls.target.toArray(), -across * DRAG_TURN, -down * DRAG_TURN));
+    this.controls.update();
+  }
+
+  /** What is right, up and towards the viewer now. */
+  facing(): Facing {
+    const [right, up, back] = [0, 1, 2].map((column) => new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, column).toArray());
+    return { right, up, back };
+  }
+
   toggleAutoRotate(): boolean {
     this.controls.autoRotate = !this.controls.autoRotate;
     return this.controls.autoRotate;
   }
 
-  setWireframe(on: boolean) {
-    this.wireframe = on;
-    for (const material of this.materialCache.values()) {
-      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) {
-        material.wireframe = on;
-      }
-    }
+  /** Draws the world as it is, or in a way that shows its shapes, colours or edges. */
+  setWorldLook(look: WorldLook) {
+    if (look === this.worldLook) return;
+    this.worldLook = look;
+    applyLook(this.scene, look);
+    this.rig.invalidate();
   }
 
   isPlaying(): boolean { return this.walker !== null; }
@@ -1135,25 +1198,37 @@ export class SceneView {
   }
 
   /** Surfaces that were made for a single object, by its id. */
-  private ownSurfaces(): Map<string, THREE.Material> {
-    const surfaces = new Map<string, THREE.Material>();
+  private ownSurfaces(): Map<string, Own> {
+    const surfaces = new Map<string, Own>();
     for (const [mesh, [{ id }]] of this.pickRanges) {
-      if (this.objectsById.get(id)?.material && mesh.userData.kind === undefined && !surfaces.has(id)) surfaces.set(id, mesh.material as THREE.Material);
+      const side = mesh.userData.own as Clad | undefined;
+      if (side) surfaces.set(id, { ...surfaces.get(id), [side]: mesh.material as THREE.Material });
     }
     return surfaces;
   }
 
-  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side)); }
+  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side), this.renderer); }
 
   /** One object as a binary glTF file, standing at the origin. */
   async exportObject(id: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
     const object = this.objectsById.get(id);
     if (!object) throw new Error("This object is no longer in the world.");
+    return this.modelFile(object, side);
+  }
+
+  /** The model of something that needn't be in the world, at its real size with its foot at the origin. */
+  async modelFile(object: SceneObject, side: number = PICTURE_SIDE): Promise<Blob> {
+    await this.buildings.props.ready;
+    const { id } = object;
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
-    return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side))[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+    // Finished models have parts and names of their own, which are what somebody needs who wants to change them.
+    const { props, old } = this.buildings, car = props.carOf(object, old), brought = props.broughtFor(object, old);
+    if (car) return inWorldSize(openGlb(toWorkOn(dressed(await readModel(`cars/${car.name}.glb`), `SM_${car.name}`, plainName(object.label), car.paint).buffer).buffer), object.label, car.scale, new THREE.Vector3());
+    if (brought?.made) return inWorldSize(openGlb(toWorkOn(await readModel(propFile(`own/${brought.name}`))).buffer), object.label, new THREE.Vector3(...object.size).divide(brought.made.size), brought.made.foot);
+    return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side), 0)[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** The models of this world, or of one object in it, as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
@@ -1161,9 +1236,32 @@ export class SceneView {
     this.settle();
     await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
-    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object), { buildings } = this;
+    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
+    return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
+  }
+
+  /** The same for one thing that needn't be in the world. */
+  async packThing(object: SceneObject): Promise<Blob> {
+    await this.buildings.props.ready;
+    return this.pack(object.label, [object], true, PICTURE_SIDE);
+  }
+
+  /** One thing on a stand, to turn around. Dispose of it afterwards. */
+  async inspect(object: SceneObject): Promise<Turntable | null> {
+    await this.buildings.props.ready;
+    if (this.disposed) return null;
+    return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size);
+  }
+
+  /** A table to change a model on. Dispose of it afterwards. */
+  workbench(canvas: HTMLElement, hooks: ConstructorParameters<typeof Workbench>[2]): Workbench {
+    return new Workbench(this.renderer, canvas, hooks);
+  }
+
+  private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
+    const { buildings } = this;
     return worldPack(title, {
-      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
+      objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
@@ -1352,7 +1450,7 @@ export class SceneView {
     if (!this.preview || this.walker || this.test || this.probe || this.arrival.active) return Promise.resolve(null);
     const gl = this.renderer.getContext() as WebGL2RenderingContext, pixel = new Uint8Array(4), { shadowMap, info } = this.renderer;
     // Reading a pixel waits until the graphics card has finished what it was told to draw.
-    const finished = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const finished = () => { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); };
     let first: (() => void) | null = null;
     const draw = (): DrawCost => {
       finished();
@@ -1415,8 +1513,11 @@ export class SceneView {
 
   /** One picture of the world. */
   private draw() {
+    // What was made since the last frame gets the same look.
+    if (this.worldLook !== "finished") applyLook(this.scene, this.worldLook);
     if (this.mirrored) this.drawReflections();
-    if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
+    // Film and glow belong to the finished world, and would change the colours that somebody wants to see.
+    if (this.finish && (this.worldLook === "finished" || this.worldLook === "clay")) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
   }
 
@@ -1496,6 +1597,13 @@ export class SceneView {
     return openingView(preview, this.outsideHeight, this.rig.lightAt(initialTime(preview.lighting.time_of_day) * 24), this.inTheWay);
   }
 
+  /** Where Play begins, as x and z, and the way the player looks then. */
+  playStart(): [number, number, number] | null {
+    this.settle();
+    const spawn = this.preview && !this.walker && this.opening(this.preview);
+    return spawn ? [spawn.x, spawn.z, spawn.yaw] : null;
+  }
+
   /** Whether a player can walk from where Play begins to an object. */
   canReach(id: string): boolean {
     this.settle();
@@ -1564,15 +1672,63 @@ export class SceneView {
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
     const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
-      (object) => this.drawAlone(object), () => this.glowTexture());
+      (object) => this.drawAlone(object), () => this.glowTexture(), () => {
+        const land = this.streets();
+        return { height: (x, z) => this.walkSurface(x, z), open: (x, z) => land.open(x, z), way: (from, to) => land.way(from, to) };
+      });
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
     stage.knock = (object, force) => this.sound.knock(object, force);
     this.scene.add(stage.objects);
+    if (stage.fight) this.beginFight(stage.fight);
+  }
+
+  private beginFight(fight: Fight) {
+    const ground = (x: number, z: number) => this.walkSurface(x, z);
+    this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
+    this.magic = new Magic(this.quality, this.camera, this.foes, ground);
+    this.scene.add(this.foes);
+    if (this.magic.pass) this.finish?.show(this.magic.pass); else this.scene.add(this.magic.scene);
+  }
+
+  /** What fights in the world while it's played: health, spells and who is aimed at. Null in a world without any. */
+  get fight(): Fight | null { return this.stage?.fight ?? null; }
+
+  /** Where the player looks, from their eyes. */
+  private gaze(): Gaze {
+    const flat = Math.cos(this.walkPitch), { x, y, z } = this.walker!.position;
+    return { from: [x, y + 1.6, z], way: [-Math.sin(this.walkYaw) * flat, -Math.sin(this.walkPitch), -Math.cos(this.walkYaw) * flat] };
+  }
+
+  /** Cast the spell on a key. Says whether there was one that was ready. */
+  castSpell(key: string): boolean {
+    return Boolean(this.walker && !this.paused && this.fight?.cast(key, this.gaze()));
+  }
+
+  /** Aim at the next enemy in view. */
+  aimNext() { if (this.walker && !this.paused) this.fight?.next(this.gaze()); }
+
+  /** The enemy that is aimed at, in the picture: the middle of its body, the top of its head and how tall it is, in pixels. Null when it's out of sight. */
+  aimedAt(): { foe: Foe; x: number; y: number; top: number; high: number } | null {
+    const foe = this.walker && this.fight?.target;
+    if (!foe) return null;
+    const { clientWidth: width, clientHeight: height } = this.renderer.domElement;
+    const show = (up: number) => {
+      const spot = new THREE.Vector3(foe.x, foe.y + foe.tall * up, foe.z).project(this.camera);
+      return { x: (spot.x + 1) / 2 * width, y: (1 - spot.y) / 2 * height, z: spot.z };
+    };
+    const body = show(0.56), head = show(1.1), foot = show(0);
+    if (body.z > 1 || body.x < -width * 0.05 || body.x > width * 1.05) return null;
+    return { foe, x: body.x, y: body.y, top: Math.max(56, head.y), high: Math.max(1, foot.y - head.y) };
   }
 
   private endStage() {
     if (!this.stage) return;
+    this.finish?.show(null);
+    this.magic?.dispose();
+    this.foes?.dispose();
+    this.magic = this.foes = null;
+    this.follow.focus = 0;
     this.stage.dispose();
     this.stage = null;
     this.mover.reset();
@@ -1709,7 +1865,13 @@ export class SceneView {
       if (!event.repeat) this.jump();
       return;
     }
+    if (event.code === "Tab" && this.fight?.foes.length) {
+      event.preventDefault();
+      if (!event.repeat) this.aimNext();
+      return;
+    }
     const key = event.key.toLowerCase();
+    if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && this.castSpell(key)) return;
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(key)) {
       event.preventDefault();
       this.playKeys.add(key);
@@ -1783,12 +1945,19 @@ export class SceneView {
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
-      this.walk = this.stage.update(delta, this.walk, this.walker.position.y, wish);
+      this.walk = this.stage.update(delta, this.walk, this.walker.position.y, wish, this.gaze());
+      // A blow throws the player back.
+      const thrown = this.fight?.thrown;
+      if (thrown) { wish.x += thrown.x; wish.z += thrown.z; }
       if (this.stage.draw(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
+    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true));
     this.jumpAsked = false;
-    if (forward || right) {
+    const casts = this.casting();
+    if (casts) {
+      const turn = Math.atan2(-casts.ahead.x, -casts.ahead.z) - this.walker.rotation.y;
+      this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 14));
+    } else if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
       this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 12));
     }
@@ -1807,11 +1976,22 @@ export class SceneView {
     this.moveBodies(delta, pace);
     this.hear(delta, pace);
     const terrain = this.preview.terrain;
+    this.follow.focus = this.fight?.casts.length ? 1 : this.fight?.target?.awake ? 0.6 : 0;
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, inside,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
+    if (this.magic) this.camera.position.add(this.magic.jolt);
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
     const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : this.usable(x, z));
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
+  }
+
+  /** The spell the player's hands are busy with, and how far they are: under 1 they gather it, from 1 to 2 they throw. */
+  private casting(): { ahead: { x: number; z: number }; share: number } | null {
+    for (const { spell, time, ahead, bolts } of this.fight?.casts ?? []) {
+      const { first, forming, grows, holds, leaving } = TIMING[spell.element], throws = first + forming + grows + holds - 0.1, over = throws + (bolts.length > 1 ? leaving : 0.1) + 0.35;
+      if (time < over) return { ahead, share: time < throws ? time / throws : 1 + (time - throws) / (over - throws) };
+    }
+    return null;
   }
 
   private usable(x: number, z: number): string | null {
@@ -1838,7 +2018,7 @@ export class SceneView {
       return (ahead: number, left: number) => groundHeight(terrain, x - sin * ahead - cos * left, z - cos * ahead + sin * left) - here;
     };
     // On top of an object the ground below says nothing about where the feet go.
-    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height }, this.walk.on ? () => 0 : under(this.walker));
+    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height, cast: this.casting()?.share }, this.walk.on ? () => 0 : under(this.walker));
     if (this.guidePerson && this.guide) {
       const { x, z } = this.guide.position, turn = Math.atan2(x - this.walk.x, z - this.walk.z) - this.guide.rotation.y;
       const near = Math.hypot(x - this.walk.x, z - this.walk.z) < 14;
@@ -2105,7 +2285,7 @@ export class SceneView {
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
-    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
+    const raised = this.buildings.build(objects, (object) => Object.fromEntries(Object.entries(chosen(object)).map(([side, settings]) => [side, pbrMaterial(settings, keep)])),
       ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
       clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     if (raised.size) this.objectGroup.add(this.buildings);
@@ -2126,6 +2306,7 @@ export class SceneView {
           const mesh = new THREE.Mesh(this.track(built.solid), material);
           mesh.applyMatrix4(matrix);
           mesh.castShadow = mesh.receiveShadow = true;
+          mesh.userData.own = "walls";
           this.pickRanges.set(mesh, [{ start: 0, count: built.solid.getAttribute("position").count / 3, id: object.id }]);
           this.objectGroup.add(mesh);
         } else {
@@ -2487,6 +2668,11 @@ export class SceneView {
       this.controls.update();
       this.keepCameraAboveGround();
     }
+    if (!this.walker && 1 - Math.abs(this.camera.quaternion.dot(this.faced)) > 1e-7) {
+      this.faced.copy(this.camera.quaternion);
+      this.camera.updateMatrixWorld();
+      this.callbacks.onTurned(this.facing());
+    }
     this.drawWeather(delta);
     const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;
     const near = this.walker || this.photo ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
@@ -2503,9 +2689,14 @@ export class SceneView {
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.invalidate();
+    if (this.foes && this.magic && this.fight && this.rig.state) {
+      const thuds = this.foes.update(this.paused ? 0 : delta, position);
+      this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
+      if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw });
+    }
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
-      this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
+      this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     if (this.probe) this.tryPart(performance.now() - began);
     this.renderer.info.reset();

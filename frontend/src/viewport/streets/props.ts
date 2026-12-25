@@ -12,11 +12,14 @@ import type { Clutter } from "./clutter";
 
 /** Every finished model that stands in a street or a yard. */
 export const PROPS = { ...catalog.props, ...catalog.cars };
-export type PropModel = keyof typeof PROPS;
+export type PropModel = keyof typeof PROPS | `own/${string}`;
 
 export const isCar = (name: string): name is keyof typeof catalog.cars => name in catalog.cars;
+/** A model that somebody brought. It fills a box of one metre, whatever its size was. */
+export const isOwn = (name: string): name is `own/${string}` => name.startsWith("own/");
 /** Where a model's file is. */
-export const propFile = (name: string) => `${isCar(name) ? "cars" : "props"}/${name}.glb`;
+export const propFile = (name: string) => isOwn(name) ? `${name}.glb` : `${isCar(name) ? "cars" : "props"}/${name}.glb`;
+const sizeOf = (name: PropModel): number[] => isOwn(name) ? [1, 1, 1] : PROPS[name].size;
 
 /** How many times its own size away a thing changes to a lighter copy, and where it is too small to see. */
 const REACH = [6, 22, 220];
@@ -30,13 +33,14 @@ const MADE_FOR: Partial<Record<PropModel, [number, number, number]>> = {
   // Every car is made for the same place in a street, and keeps its own size in it.
   ...Object.fromEntries(Object.keys(catalog.cars).map((name) => [name, [2.2, 1.7, 4.8]])),
 };
-const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter" };
+const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter", golem: "stone_golem" };
 
 /** The finished model that draws a thing, or null for one that is drawn from simple shapes. */
 export function propModel(object: SceneObject, old: boolean): PropModel | null {
+  const { archetype, params } = resolveAsset(object);
+  if (archetype === "own_model") return `own/${String(params.model)}`;
   // Something with a surface of its own is wrapped in that instead.
   if (object.material) return null;
-  const { archetype, params } = resolveAsset(object);
   if (archetype === "vehicle") return carModel(Math.trunc(Number(params.seed) || 1) + 1, params.type === "van");
   return archetype === "streetlight" ? (old ? "streetlight_old" : "streetlight_modern") : KINDS[archetype] ?? null;
 }
@@ -49,7 +53,7 @@ export function carModel(seed: number, van: boolean): PropModel {
 
 /** How a model is stretched to an object's size. */
 export function propScale(name: PropModel, [w, h, d]: [number, number, number]): THREE.Vector3 {
-  const [mw, mh, md] = MADE_FOR[name] ?? PROPS[name].size;
+  const [mw, mh, md] = MADE_FOR[name] ?? sizeOf(name);
   return name.startsWith("streetlight") ? new THREE.Vector3().setScalar(h / mh) : new THREE.Vector3(w / mw, h / mh, d / md);
 }
 
@@ -98,7 +102,7 @@ function propMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMat
 /** A car's own materials. Clear lacquer over the paint costs a second reflection, so slower computers do without. */
 function carMaterial(source: THREE.MeshStandardMaterial, fine: boolean): THREE.MeshStandardMaterial {
   if (source.name !== "M_Car_Paint" || fine) return source.clone();
-  return new THREE.MeshStandardMaterial({ name: source.name, vertexColors: true, roughness: 0.24, metalness: 0.2 });
+  return new THREE.MeshStandardMaterial({ name: source.name, color: source.color, vertexColors: true, roughness: 0.24, metalness: 0.2 });
 }
 
 /** Street and yard things drawn as copies of finished models. */
@@ -137,13 +141,13 @@ export class Props extends THREE.Group {
     this.home.clear();
     for (const { model, x, y, z, up, turn, tint } of clutter) {
       if (this.failed.has(model)) continue;
-      const copy: Copy = { matrix: new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + up, z), size: Math.max(...PROPS[model].size), tint: tint ? overPaint(new THREE.Color(tint)) : undefined };
+      const copy: Copy = { matrix: new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + up, z), size: Math.max(...sizeOf(model)), tint: tint ? overPaint(new THREE.Color(tint)) : undefined };
       if (!this.copies.has(model)) this.copies.set(model, []);
       this.copies.get(model)!.push(copy);
     }
     for (const { object, name, y, up } of things) {
       const matrix = poseOf(name, { ...object, position: [object.position[0], y, object.position[2]] }, up);
-      const copy: Copy = { matrix, size: Math.max(...PROPS[name].size) * matrix.getMaxScaleOnAxis(), id: object.id, tint: tintOf(object, name) };
+      const copy: Copy = { matrix, size: Math.max(...sizeOf(name)) * matrix.getMaxScaleOnAxis(), id: object.id, tint: tintOf(object, name) };
       if (!this.copies.has(name)) this.copies.set(name, []);
       this.copies.get(name)!.push(copy);
       this.home.set(object.id, { name, copy, saved: matrix.clone() });
@@ -173,9 +177,9 @@ export class Props extends THREE.Group {
   private async fetch(name: PropModel) {
     this.asked.add(name);
     try {
-      const car = isCar(name), model = await openModel(car ? "cars" : "props", name);
+      const car = isCar(name), own = isOwn(name), model = await (own ? openModel("own", name.slice(4)) : openModel(car ? "cars" : "props", name));
       if (this.gone) return;
-      const all = [model, ...model.also ?? []].map((part) => new Copies(part, car ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material), car ? CAR_REACH : REACH, this.plain ? 1 : 0));
+      const all = [model, ...model.also ?? []].map((part) => new Copies(part, car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material), car ? CAR_REACH : REACH, this.plain ? 1 : 0));
       // Light passes through glass, and what is behind it is drawn first.
       for (const { material, meshes } of all) if (material.transparent) for (const mesh of meshes) mesh.castShadow = false;
       this.open.set(name, all);
@@ -256,6 +260,12 @@ export class Props extends THREE.Group {
   carOf(object: SceneObject, old: boolean): { name: string; paint: THREE.Color; scale: THREE.Vector3 } | null {
     const name = this.modelOf(object, old);
     return name && isCar(name) && this.open.has(name) ? { name, paint: tintOf(object, name)!, scale: propScale(name, object.size) } : null;
+  }
+
+  /** The model that somebody brought for an object, once it's here. */
+  broughtFor(object: SceneObject, old: boolean): Model | null {
+    const name = this.modelOf(object, old);
+    return name && isOwn(name) ? this.open.get(name)?.[0].model ?? null : null;
   }
 
   /** What makes two things the same model, or null for one that no finished model draws. */

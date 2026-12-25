@@ -23,6 +23,7 @@ from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, W
 from app.services.materials import MaterialSettings
 from app.services.parts import Behaviour, Parts, behaviour
 from app.services.pieces import USUAL
+from app.services.spells import Spell, with_spell
 from app.services.water_features import WaterFeature
 from app.units import UnitParseError, parse_footprint, parse_length
 
@@ -56,12 +57,12 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
 ]
 
 
@@ -170,6 +171,8 @@ class UpdateObject(EditModel):
     color: str | None = None
     material: MaterialSettings | None = None
     clear_material: bool | None = None
+    # What `material` and `clear_material` are about. Only a building has a roof of its own.
+    material_on: Literal["walls", "roof"] | None = None
     foliage: SpeciesSettings | None = None
     person: people.Person | None = None
 
@@ -207,6 +210,8 @@ class UpdateObject(EditModel):
             raise ValueError("Use size or height/footprint, not both formats.")
         if self.material is not None and self.clear_material:
             raise ValueError("Choose a material or clear it, not both.")
+        if self.material_on is not None and self.material is None and not self.clear_material:
+            raise ValueError("Say which material goes there, or clear it.")
         return self
 
 
@@ -230,6 +235,18 @@ class AddAssetInstance(EditModel):
     asset_id: str = Field(min_length=1, max_length=80)
     position: Vec3
     rotation_y: Angle = 0
+
+
+class ReplaceModel(EditModel):
+    """Another version of a model in the place of the one that is there. Everything else about the objects stays."""
+
+    type: Literal["replace_model"]
+    object_ids: list[str] = Field(min_length=1, max_length=MAX_SCENE_OBJECTS)
+    asset_id: str = Field(min_length=1, max_length=80)
+    was: Vec3 | None = None
+    """How large the old version is by itself, when an object may show it larger or smaller."""
+    offset: Vec3 = (0, 0, 0)
+    """From where the old version stands to where the new one does, before they are made larger or smaller."""
 
 
 class DuplicateObject(EditModel):
@@ -323,6 +340,18 @@ class ApplyAtmospherePreset(EditModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+class SetSpell(EditModel):
+    """A spell for the player: a new one, or the one with this ID changed."""
+
+    type: Literal["set_spell"]
+    spell: Spell
+
+
+class RemoveSpell(EditModel):
+    type: Literal["remove_spell"]
+    spell_id: str = Field(min_length=1, max_length=40)
+
+
 class DeleteObjects(EditModel):
     type: Literal["delete_objects"]
     object_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_SELECTED_OBJECTS)
@@ -383,10 +412,11 @@ class SetTerrain(EditModel):
 
 
 _Edit = (
-    AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetParts | GiveBehaviour
+    AddObject | AddAssetInstance | ReplaceModel | DuplicateObject | GroupObjects | UpdateObject | MoveObject
+    | DeleteObjects | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
+    | SetSpell | RemoveSpell
 )
 SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
 
@@ -768,10 +798,13 @@ def _apply_update(
     size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
+    if changes.get("material_on") == "roof" and obj.get("kind") != "building":
+        raise SceneEditError("Only a building has a roof to cover.")
+    covered = "roof_material" if changes.get("material_on") == "roof" else "material"
     if changes.get("clear_material"):
-        obj.pop("material", None)
+        obj.pop(covered, None)
     elif changes.get("material") is not None:
-        obj["material"] = copy.deepcopy(changes["material"])
+        obj[covered] = copy.deepcopy(changes["material"])
     for key in ("label", "position", "rotation_y"):
         if key in changes:
             obj[key] = list(changes[key]) if key == "position" else changes[key]
@@ -855,6 +888,8 @@ def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Pa
     if obj.get("kind") in ("tree", "person") and (
             parts.motion or parts.light or parts.item or parts.body):
         raise SceneEditError(f"{label} can speak and set other things off, but it can't move, shine or be picked up.")
+    if parts.foe and obj.get("prop_kind") != "golem":
+        raise SceneEditError(f"{label} can't be an enemy yet. Add a stone golem: it walks up to the player and fights.")
     present = {other.get("id") for other in objects}
     for rule in parts.rules:
         for action in rule.do:
@@ -913,6 +948,8 @@ def apply_scene_edit_log(
         elif edit_type == "set_water_features":
             result["water_features"] = copy.deepcopy(edit["features"])
             result["hidden_water_ids"] = list(edit["hidden"])
+        elif edit_type == "set_spells":
+            result["spells"] = copy.deepcopy(edit["spells"])
         else:
             raise SceneEditError("A saved scene edit has an unknown command type; edit history cannot be replayed.")
     _refresh_preview_stats(result)
@@ -1002,6 +1039,22 @@ def apply_object_commands(
                     hidden.append(command.feature_id)
                 changes.append({"type": command.type, "feature_id": command.feature_id})
             replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden)})
+        elif isinstance(command, (SetSpell, RemoveSpell)):
+            spells = list(result.get("spells") or [])
+            if isinstance(command, SetSpell):
+                try:
+                    spells, made = with_spell(spells, command.spell)
+                except ValueError as exc:
+                    raise SceneEditError(str(exc)) from exc
+                changes.append({"type": command.type, "spell_id": made["id"], "spell": copy.deepcopy(made)})
+            else:
+                gone = next((spell for spell in spells if spell["id"] == command.spell_id), None)
+                if gone is None:
+                    raise SceneEditError("That spell isn't in this world any more.")
+                spells.remove(gone)
+                changes.append({"type": command.type, "spell_id": gone["id"], "spell": copy.deepcopy(gone)})
+            result["spells"] = spells
+            replay.append({"type": "set_spells", "spells": copy.deepcopy(spells)})
         elif isinstance(command, ScatterFoliage):
             touches = [command.settings.center, *command.path]
             if len(objects) + command.settings.count * len(touches) > MAX_SCENE_OBJECTS:
@@ -1066,6 +1119,29 @@ def apply_object_commands(
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": object_id, "label": obj["label"]})
+        elif isinstance(command, ReplaceModel):
+            entry = (library or {}).get(command.asset_id)
+            if entry is None:
+                raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
+            ids = list(dict.fromkeys(command.object_ids))
+            for object_id in ids:
+                obj = objects[_object_index(objects, object_id)]
+                if obj["kind"] == "person":
+                    raise SceneEditError("A person moves with a skeleton, so their model can't be swapped.")
+                scale = [now / was for now, was in zip(obj["size"], command.was or obj["size"], strict=True)]
+                x, y, z = (value * by for value, by in zip(command.offset, scale, strict=True))
+                turn = obj["rotation_y"]
+                spot = [obj["position"][0] + x * math.cos(turn) + z * math.sin(turn), obj["position"][1] + y,
+                        obj["position"][2] - x * math.sin(turn) + z * math.cos(turn)]
+                new = instance(entry, [round(value, 4) for value in spot], turn, object_id)
+                new["size"] = [round(value * by, 4) for value, by in zip(entry["size"], scale, strict=True)]
+                _validate_bounds(blueprint, tuple(new["position"]), tuple(new["size"]))
+                kept = {name: obj[name] for name in ("label", "group_id", "group_name", "parts") if obj.get(name)}
+                obj.clear()
+                obj.update(new, **kept)
+                replay += [{"type": "delete_objects", "object_ids": [object_id]},
+                           {"type": "add_object", "object": copy.deepcopy(obj)}]
+            changes.append({"type": command.type, "object_ids": ids, "label": entry["label"]})
         elif isinstance(command, GroupObjects):
             ids = list(dict.fromkeys(command.object_ids))
             selected = [objects[_object_index(objects, object_id)] for object_id in ids]

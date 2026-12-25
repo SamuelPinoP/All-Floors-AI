@@ -6,8 +6,8 @@ takes each one after generating and after pressing Play world, plus the main
 screens. With --before, it compares every picture with the one of the same name
 in that folder and says how much of it changed.
 
-CI runs it for a change that touches the look and shows the result on the pull
-request (.github/workflows/look.yml). The pictures are drawn on a processor, not
+CI runs it on main, and on a pull request that gets the label `pictures`, and
+shows the result there (.github/workflows/look.yml). The pictures are drawn on a processor, not
 a graphics card, so they say what a scene looks like and nothing about speed.
 
 Needs the same things as scripts/e2e_test.py.
@@ -49,7 +49,7 @@ WORLD_SIZE = {"width": 960, "height": 540}
 SCREEN_SIZE = {"width": 1440, "height": 900}
 PHONE_SIZE = {"width": 390, "height": 844}
 JPEG_QUALITY = 72
-SLOW_MS = 120_000  # one frame drawn by a processor can take seconds
+SLOW_MS = 240_000  # one frame drawn by a processor can take seconds, a whole world minutes
 # Shows only the 3D view, whatever the studio puts over it.
 ONLY_THE_WORLD = """
 body * { visibility: hidden !important; }
@@ -123,6 +123,7 @@ class Camera:
         try:
             # A processor would get the lowest quality; show what a common graphics card gets.
             context.add_init_script("localStorage.setItem('p2w-quality', 'medium')")
+            context.add_init_script("try { localStorage.setItem('p2w-first-steps', '1'); } catch { /* a game in a frame of its own has no storage */ }")
             context.add_init_script(HOLD_FRAMES)
             page = context.new_page()
             page.set_default_timeout(SLOW_MS)

@@ -1,4 +1,5 @@
 import type { Parts } from "./engine/parts";
+import type { Spell } from "./engine/spells";
 import type { Look } from "./viewport/character/look";
 
 export type Theme =
@@ -82,6 +83,8 @@ export interface SceneObject {
   group_id?: string;
   group_name?: string;
   material?: MaterialSettings;
+  /** What a building's roof is covered with, when someone chose it. */
+  roof_material?: MaterialSettings;
   foliage?: FoliageSettings;
   /** What it does in Play. */
   parts?: Parts;
@@ -258,6 +261,8 @@ export interface Preview {
   /** The one thing the first view shows. */
   landmark?: { label: string; object_id: string | null; height_m: number; position: [number, number, number]; reach_m: number };
   objects: SceneObject[];
+  /** What the player can cast in Play. */
+  spells?: Spell[];
   lighting: {
     sky_top: string;
     sky_horizon: string;
