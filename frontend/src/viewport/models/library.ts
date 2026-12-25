@@ -14,6 +14,8 @@ export interface Model {
   joints?: { name: string; parent: string | null; at: THREE.Vector3 }[] | null;
   /** The rest of a model that is made of several materials, such as a car's trim and glass. A level it isn't in is empty. */
   also?: Model[];
+  /** For a model that somebody brought: how large it is in its own file, and where the middle of its underside is there. */
+  made?: { size: THREE.Vector3; foot: THREE.Vector3 };
 }
 
 const waiting = new Map<string, Promise<Model>>();

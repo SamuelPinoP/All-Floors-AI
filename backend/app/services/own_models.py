@@ -72,6 +72,17 @@ def _drawn(name: str) -> bool:
 
 def inspect(raw: bytes) -> tuple[list[float], int]:
     """How large the model in a GLB file is, in metres, and its triangles. Says what to change when it can't be used."""
+    low, high, triangles = measure(raw)
+    return [high[axis] - low[axis] for axis in range(3)], triangles
+
+
+def foot_of(low: list[float], high: list[float]) -> list[float]:
+    """The middle of a model's underside, where it stands."""
+    return [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2]
+
+
+def measure(raw: bytes) -> tuple[list[float], list[float], int]:
+    """The two corners of the box around the model in a GLB file, in metres, and its triangles."""
     if len(raw) > MAX_BYTES:
         raise ValueError(TOO_LARGE)
     file = _chunks(raw)
@@ -118,10 +129,9 @@ def inspect(raw: bytes) -> tuple[list[float], int]:
     if triangles > MAX_TRIANGLES:
         raise ValueError(f"This model has {triangles:,} triangles. The most is {MAX_TRIANGLES:,}: "
                          "make it lighter first.")
-    size = [high[axis] - low[axis] for axis in range(3)]
-    if not all(math.isfinite(value) for value in size) or not max(size) > 0:
+    if not all(map(math.isfinite, [*low, *high])) or not max(b - a for a, b in zip(low, high, strict=True)) > 0:
         raise ValueError("This GLB file is damaged. Export it again.")
-    return size, triangles
+    return low, high, triangles
 
 
 def path_of(folder: Path, name: str) -> Path | None:
@@ -161,11 +171,40 @@ def model_entry(name: str, label: str, license_name: str, size: list[float], tri
             "category": "Props", "size": [round(value, 4) for value in size], "recipe": recipe}
 
 
+def model_of(thing: dict[str, Any]) -> str | None:
+    """The name of the brought model that an object shows, or None when the studio made it."""
+    asset = thing.get("asset")
+    if not isinstance(asset, dict) or asset.get("archetype") != ARCHETYPE:
+        return None
+    name = str((asset.get("params") or {}).get("model"))
+    return name if NAME.match(name) else None
+
+
+def changed(folder: Path, raw: bytes, thing: dict[str, Any],
+            exact: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A new version of an object's model: what the library keeps of it, and how it takes the old one's place.
+
+    The studio saves an object at its real size with its foot at the origin, so a changed file says by itself
+    where it goes. A brought model may instead come back from the file it was made in, which has a size and
+    an origin of its own: whichever of the two is nearer in height is what was changed. The studio's own editor
+    always starts from the object at its real size, and then the file is taken at its word (`exact`).
+    """
+    low, high, triangles = measure(raw)
+    size, foot, was = [b - a for a, b in zip(low, high, strict=True)], foot_of(low, high), None
+    path = None if exact else path_of(folder, model_of(thing) or "")
+    if path is not None and path.is_file():
+        first, last, _ = measure(path.read_bytes())
+        made, tall = [b - a for a, b in zip(first, last, strict=True)], max(size[1], 1e-6)
+        if abs(math.log(tall / max(made[1], 1e-6))) < abs(math.log(tall / max(thing["size"][1], 1e-6))):
+            was, foot = made, [value - before for value, before in zip(foot, foot_of(first, last), strict=True)]
+    name = keep(folder, raw)
+    entry = model_entry(name, thing["label"], "Yours, as the model it was made from", size, triangles, "Changed by you")
+    return entry, {"was": [max(0.01, value) for value in was or thing["size"]], "offset": foot}
+
+
 def models_in(project: dict[str, Any]) -> set[str]:
     """The names of the models a project needs, in its world and in its library."""
     things = [item.get("asset") for item in (project.get("preview") or {}).get("objects") or []]
     things += [entry.get("recipe") for entry in (project.get("asset_library") or {}).values()
                if isinstance(entry, dict)]
-    names = {str((asset.get("params") or {}).get("model")) for asset in things
-             if isinstance(asset, dict) and asset.get("archetype") == ARCHETYPE}
-    return {name for name in names if NAME.match(name)}
+    return {name for asset in things if (name := model_of({"asset": asset}))}

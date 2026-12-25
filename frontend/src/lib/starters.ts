@@ -17,6 +17,12 @@ const YOURS = "Your models", HERE = "In this world";
 /** People come after the trees. */
 const GROUPS = ["Homes", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
 
+/** How many things in a world show the same brought model as this one, itself included. */
+export function copiesOf(thing: SceneObject, objects: SceneObject[]): number {
+  const model = (one: SceneObject) => (one.asset?.archetype === "own_model" ? one.asset.params.model : undefined);
+  return model(thing) === undefined ? 1 : objects.filter((one) => model(one) === model(thing)).length;
+}
+
 /** Whether someone brought this model or had it made, instead of the studio building it from a recipe. */
 const brought = ({ recipe }: LibraryAsset) => Boolean(recipe.custom_mesh) || recipe.archetype === "own_model";
 
@@ -50,7 +56,8 @@ export function addables(starters: LibraryAsset[], library: LibraryAsset[], obje
     { id: PERSON, label: "Somebody new", group: "People", thing: null },
   ];
   return [
-    ...library.filter(brought).map((entry) => addable(entry, YOURS)),
+    // Every version of a model that was changed in its place is kept, so that Undo works. Only what was kept on purpose is offered.
+    ...library.filter((entry) => brought(entry) && entry.source !== "Changed by you").map((entry) => addable(entry, YOURS)),
     ...offered.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)),
     ...here,
   ];

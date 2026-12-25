@@ -88,6 +88,11 @@ export const api = {
   moveFloor: (id: string, { x, z, size_m, turn }: Place) =>
     request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
   leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
+  /** A changed version of an object's model, in its place. `every` changes all copies of a model that somebody brought. `exact`: the file was saved by the studio, at its real size. `said` is the chat message that asked for it, and its answer. */
+  bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string }) =>
+    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/objects/${encodeURIComponent(object)}/model?${new URLSearchParams({ every: String(every), exact: String(exact), ...said })}`, {
+      method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
+    }),
   /** What a photo or a sketch shows, in words. The server is on this PC, and it keeps nothing. */
   readPicture: (look: PictureLook) => request<Seen>("/api/pictures/read", { method: "POST", body: JSON.stringify(look) }),
   system: () => request<SystemInfo>("/api/system"),
