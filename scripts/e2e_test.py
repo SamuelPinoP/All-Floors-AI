@@ -639,7 +639,7 @@ def handles(studio: Studio) -> str:
 
 
 def object_list(studio: Studio) -> str:
-    """Give a house a name, hide the trees while working, and find a bench by typing, and copy the house with a right-click."""
+    """Give a house a name, hide the trees while working, find a bench by typing, and copy the house with a right-click."""
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so nothing moves under the pointer.
     world = studio.open_world()
@@ -668,7 +668,7 @@ def object_list(studio: Studio) -> str:
     find = page.get_by_role("combobox", name="Find anything")
     page.keyboard.press("Control+k")
     find.fill("sunset")
-    expect(page.get_by_role("option").first).to_contain_text("Sunset")
+    expect(page.get_by_role("listbox", name="Found").get_by_role("option").first).to_contain_text("Sunset")
     with page.expect_response(lambda response: response.url.endswith("/edits")) as sky:
         find.press("Enter")
     assert sky.value.ok, f"the sky was not saved (HTTP {sky.value.status}): {sky.value.text()}"
