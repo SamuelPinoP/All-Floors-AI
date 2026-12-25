@@ -9,7 +9,7 @@
 | Check | Result |
 |---|---|
 | `ruff check backend` | |
-| Backend tests (`pytest`) | passed / failed / time |
+| Backend tests (`scripts/run_backend_tests.py`) | passed / failed / time |
 | Studio build (`npm --prefix frontend run build`) | |
 | Studio lint and unit tests (`npm --prefix frontend run lint`, `npm --prefix frontend test`) | |
 | Asset parity (`scripts/check_asset_parity.py`) | |
