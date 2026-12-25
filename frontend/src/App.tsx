@@ -344,6 +344,21 @@ export default function App() {
     }
   }
 
+  async function openFile(file: File) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const opened = await api.openWorld(file);
+      await refreshProjects();
+      go({ view: "world", id: opened.id });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The world file could not be opened.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function downloadObject(object: SceneObject) {
     try {
       const file = await viewportRef.current?.exportObject(object.id);
@@ -723,7 +738,7 @@ export default function App() {
       <div className="app">
         {topBar}
         <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
-          onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject}
+          onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onOpenFile={(file) => void openFile(file)}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />

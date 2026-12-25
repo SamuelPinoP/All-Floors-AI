@@ -607,7 +607,7 @@ def object_list(studio: Studio) -> str:
 
 
 def exports(studio: Studio) -> str:
-    """Download the world and one object as 3D models, and the world as a Godot project."""
+    """Download the world and one object as 3D models, a Godot project and a world file, and open that again."""
     page = studio.page
     world = studio.open_world()
 
@@ -634,6 +634,8 @@ def exports(studio: Studio) -> str:
     name, project = download(studio.button("Download Godot project").click)
     with zipfile.ZipFile(io.BytesIO(project)) as archive:
         assert set(nodes(archive.read("world.glb"))) == set(names), "the Godot project holds another world"
+    name, kept = download(page.get_by_role("link", name="Download World file").click)
+    assert name.endswith(".allfloors"), name
     studio.button("Close export this world").click()
 
     building = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
@@ -641,7 +643,17 @@ def exports(studio: Studio) -> str:
     page.locator(".objects__row", has_text=building["label"]).first.click()
     _, single = download(studio.button("GLB").click)
     assert building["label"] in nodes(single)
-    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, and one building"
+
+    first = page.url
+    studio.button("Home").click()
+    page.get_by_label("Open a world file").set_input_files(
+        {"name": "kept.allfloors", "mimeType": "application/octet-stream", "buffer": kept})
+    page.wait_for_url(re.compile(r"#/world/"), timeout=30_000)
+    studio.wait_until_drawn()
+    assert page.url != first, "the world file replaced the world it came from"
+    again = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
+    assert again["preview"] == world["preview"], "the world changed on its way through the file"
+    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, one building, and a world file"
 
 
 def a_game(studio: Studio) -> str:
