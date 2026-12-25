@@ -15,3 +15,16 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+.route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.route__place {
+  flex: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

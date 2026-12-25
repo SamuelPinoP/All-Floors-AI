@@ -1,5 +1,6 @@
 import type * as Library from "@dimforge/rapier3d-deterministic-compat";
 import type { SceneObject } from "../types";
+import { walksAbout } from "../lib/people";
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import type { BodyPart } from "./parts";
 import type { Rapier } from "./rapier";
@@ -55,7 +56,7 @@ export class Physics {
     for (const object of objects) {
       const me = game.live.get(object.id), part = object.parts?.body;
       if (me && part) this.add(me, part);
-      else if (object.parts?.item || soft(object)) continue;
+      else if (object.parts?.item || soft(object) || walksAbout(object)) continue;
       else if (me) this.carry(me);
       else this.world.createCollider(this.shape(object).setTranslation(...poseOf(object).middle).setRotation(upright(object.rotation_y)));
     }

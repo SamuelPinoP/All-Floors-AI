@@ -1,4 +1,4 @@
-import type { PersonLook } from "../types";
+import type { PersonLook, SceneObject } from "../types";
 
 type Choice<T extends string> = { value: T; label: string };
 
@@ -28,7 +28,13 @@ export const CARRIES: readonly Choice<PersonLook["carries"]>[] = [
 ];
 export const DOINGS: readonly Choice<NonNullable<PersonLook["doing"]>>[] = [
   { value: "stand", label: "Standing" }, { value: "talk", label: "Talking" }, { value: "wave", label: "Waving" }, { value: "sit", label: "Sitting" },
+  { value: "stroll", label: "Strolling around" }, { value: "walk", label: "Walking a route" },
 ];
+export const ENDS: readonly Choice<NonNullable<PersonLook["route_ends"]>>[] = [
+  { value: "back", label: "Walk back again" }, { value: "round", label: "Go home and round again" }, { value: "stop", label: "Stay there" },
+];
+/** The most stops one route has. */
+export const LONGEST_ROUTE = 24;
 /** Skin from light to dark, each with lips that suit it. */
 export const SKINS: readonly { skin: string; lips: string }[] = [
   { skin: "#f0c8a8", lips: "#c4705f" }, { skin: "#e6b68f", lips: "#ba6a5a" }, { skin: "#d9a37a", lips: "#ab6250" }, { skin: "#c98d68", lips: "#a65f4d" },
@@ -51,3 +57,6 @@ export function surprise(person: PersonLook, random = Math.random): PersonLook {
     carries: random() < 0.2 ? one(CARRIES).value : "nothing",
   };
 }
+
+/** Whether somebody leaves the place they were put in Play. */
+export const walksAbout = ({ person }: Pick<SceneObject, "person">) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));

@@ -1,4 +1,5 @@
 import type { Preview, SceneObject } from "../types";
+import { walksAbout } from "../lib/people";
 import { hitsRock } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
 import { inRiver, waterLevelAt } from "./water";
@@ -32,6 +33,8 @@ const topOf = (object: SceneObject) => object.position[1] + object.size[1];
 /** Whether an object stands in the way. With `feet`, one that is low enough to step on or high enough to pass under doesn't. */
 export function hitsObject(point: Point, object: SceneObject, radius = 0.38, feet?: number): boolean {
   if (feet !== undefined && (topOf(object) <= feet + STEP && standsOn(object) || object.position[1] >= feet + TALL)) return false;
+  // Whoever walks about is somewhere else by now. The crowd knows where.
+  if (walksAbout(object)) return false;
   const dx = point.x - object.position[0], dz = point.z - object.position[2];
   if (object.kind === "tree") {
     if (object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)) return false;
