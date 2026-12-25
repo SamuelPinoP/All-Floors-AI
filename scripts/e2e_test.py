@@ -609,6 +609,8 @@ def a_game(studio: Studio) -> str:
     maker.get_by_label("Opening words").fill("Someone left a light on.")
     goal = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
     maker.get_by_label("What to find").select_option(goal["id"])
+    studio.page.wait_for_timeout(500)
+    expect(maker.get_by_label("What to find")).to_have_value(goal["id"])
     studio.shot("game-maker")
     with studio.page.expect_download(timeout=60_000) as saved:
         maker.get_by_role("button", name="Download game").click()

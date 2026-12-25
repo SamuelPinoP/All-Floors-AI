@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../types";
 import { api } from "../api";
 import { goalsOf } from "../lib/goals";
@@ -21,6 +21,7 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
   const [author, setAuthor] = useState(() => localStorage.getItem(AUTHOR_KEY) ?? "");
   const [about, setAbout] = useState("");
   const [goal, setGoal] = useState("");
+  const chosen = useRef(false);
   /** What is known about the way to each goal. */
   const [ways, setWays] = useState<Record<string, boolean>>({});
   const [making, setMaking] = useState(false);
@@ -32,13 +33,15 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
     const timer = window.setTimeout(() => {
       const known: Record<string, boolean> = {};
       const first = goals.slice(0, TRIES).find(({ id }) => (known[id] = canReach(id)));
-      setWays(known);
-      if (first) setGoal(first.id);
+      setWays((before) => ({ ...before, ...known }));
+      // Never in place of what somebody picked in the meantime.
+      if (first && !chosen.current) setGoal(first.id);
     }, 50);
     return () => window.clearTimeout(timer);
   }, [goals, canReach]);
 
   function choose(id: string) {
+    chosen.current = true;
     setGoal(id);
     if (id && !(id in ways)) setWays({ ...ways, [id]: canReach(id) });
   }
