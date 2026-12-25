@@ -43,7 +43,7 @@ jobs:
       # beyond 127.0.0.1. See "The three rules that never bend" in AGENTS.md.
       - name: Check that nothing costs money or leaves the PC
         run: python scripts/check_local_only.py
-      # Fails when the README roadmap or docs/ROADMAP.md disagree with the
+      # Fails when docs/ROADMAP.md disagrees with the
       # milestones and epics on GitHub: the board is the plan (#43).
       - name: Check that the roadmap matches the board
         env:
@@ -109,7 +109,7 @@ jobs:
           - os: windows-latest
             python: "3.14"
             label: Windows, Python 3.14
-          # The oldest Python the README promises.
+          # The oldest Python docs/HELP.md promises.
           - os: ubuntu-latest
             python: "3.11"
             label: Linux, Python 3.11
@@ -204,7 +204,7 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: backend/requirements*.txt
-      # The README's quick start, in Windows PowerShell 5.1 as on a clean PC:
+      # The quick start from docs/HELP.md, in Windows PowerShell 5.1 as on a clean PC:
       # creates .venv, installs the backend, then `npm ci` and the studio build
       # (`tsc -b` type-checks every file, then Vite bundles the studio).
       - name: Set up the app with setup.ps1

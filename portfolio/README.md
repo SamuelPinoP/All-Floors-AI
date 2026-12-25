@@ -11,7 +11,7 @@ The [scene chat screenshot](screenshots/30-m4-chat.png) shows a saved edit and i
 
 The [edit history screenshot](screenshots/31-m4-edit-history.png) shows the saved batch and undo and redo controls.
 
-This folder contains the recruiter-facing evidence for Milestones 0–3. All Floors AI v0.3.0 is published. The screenshots and screen recording were captured from the running application with the local model; the README GIF remains explicitly labelled as the deterministic fallback. No mockups or invented performance numbers.
+This folder contains the recruiter-facing evidence for Milestones 0–3. All Floors AI v0.3.0 is published. The screenshots and screen recording were captured from the running application with the local model; [the GIF](demo/prompt-to-scene.gif) is labelled as the deterministic fallback. No mockups or invented performance numbers.
 
 ## Milestone 3 screenshots
 
@@ -141,4 +141,4 @@ cd ..
 powershell -ExecutionPolicy Bypass -File start.ps1
 ```
 
-Open `http://127.0.0.1:8000`. The model setup is in `../README.md` and `../docs/MODELS.md`. To regenerate the three M3 samples after an asset change, run `../.venv/Scripts/python.exe scripts/generate_asset_samples.py` while the backend is running. To refresh the M2 terrain samples, run `../.venv/Scripts/python.exe scripts/refresh_terrain_samples.py`.
+Open `http://127.0.0.1:8000`. The model setup is in `../docs/HELP.md` and `../docs/MODELS.md`. To regenerate the three M3 samples after an asset change, run `../.venv/Scripts/python.exe scripts/generate_asset_samples.py` while the backend is running. To refresh the M2 terrain samples, run `../.venv/Scripts/python.exe scripts/refresh_terrain_samples.py`.
