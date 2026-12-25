@@ -79,6 +79,9 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Enter** in the world | Select what is in the middle, or use the brush there |
 | **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
 | **Esc** | Open the menu in Play, close a menu, clear the selection |
+| **Mouse**, **Space**, **Shift**, **E**, **V** in Play | Look around, jump, run, talk or look closer, see through your eyes |
+| **?** | Show every shortcut |
+| **Ctrl ,** | Open Settings: field of view, mouse speed and snapping steps |
 
 If Windows is set to show fewer animations, a new world shows at once and panels don't slide.
 

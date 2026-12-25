@@ -6,6 +6,7 @@ import type { SpeedResult } from "../viewport/speedTest";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
+import type { Settings } from "../lib/settings";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
 import { ArrivalSteps } from "./ArrivalSteps";
@@ -55,6 +56,7 @@ interface Props {
   selected: string[];
   /** Objects that are out of sight in the editor. Play, exports and the world's picture still have them. */
   hidden: ReadonlySet<string>;
+  settings: Settings;
   busy: boolean;
   edit: EditScene;
   projectId: string | null;
@@ -82,6 +84,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     preview,
     selected,
     hidden,
+    settings,
     busy,
     edit,
     projectId,
@@ -197,6 +200,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     viewRef.current?.setSelection(selected);
   }, [selected, drawing]);
 
+  useEffect(() => { viewRef.current?.setWays(settings); }, [settings, drawing]);
   useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode, drawing]);
   useEffect(() => { viewRef.current?.setSnap(snap); }, [snap, drawing]);
   useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy, drawing]);
@@ -287,7 +291,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
       {preview && arriving && !playing && <ArrivalSteps parts={arrivalParts(preview)} now={arriving} />}
 
-      {preview && !arriving && !playing && <TransformBar mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
+      {preview && !arriving && !playing && <TransformBar steps={settings} mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
 
       {preview && !playing && (
         <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">

@@ -1,21 +1,13 @@
 import { useState } from "react";
 import type { Preview, SystemInfo } from "../../types";
 import type { ViewportStats } from "../../viewport/SceneView";
-import { QUALITY_NAMES, type QualityChoice, type QualityLevel } from "../../viewport/quality";
+import { QUALITY_NAMES, type QualityChoice } from "../../viewport/quality";
 import { verdict, type SpeedResult } from "../../viewport/speedTest";
 import { duration, gb, number } from "../../lib/format";
 import { Button } from "../../ui/Button";
-import { Select } from "../../ui/Field";
 import { Facts, Notice, Section } from "../../ui/Panel";
+import { QualityField } from "../QualityField";
 import { CopyButton, Tiles } from "./shared";
-
-const LEVELS = Object.keys(QUALITY_NAMES) as QualityLevel[];
-const MEANS: Record<QualityLevel, string> = {
-  low: "The fastest. Fewer plants and simple shadows, for a PC without a graphics card.",
-  medium: "Full lighting and textures, with less grass and fewer distant trees.",
-  high: "Everything the world has, for a gaming graphics card.",
-  ultra: "Sharper, with more trees and grass farther out. Needs a strong graphics card.",
-};
 
 const inWords = (result: SpeedResult): Array<[string, string]> => [
   ["Average", `${number(result.fps)} frames per second`],
@@ -48,15 +40,7 @@ export function Speed({ stats, preview, system, connected, quality, onQuality, o
         [number(stats.calls), "draw calls"],
         [preview ? duration(preview.total_ms) : "—", "to build the world"],
       ]} />
-      <Section title="Picture quality">
-        <Select label="Picture quality" hideLabel value={quality} disabled={testing} onChange={onQuality} options={[
-          { value: "auto", label: quality === "auto" ? `Automatic (${QUALITY_NAMES[stats.level]})` : "Automatic" },
-          ...LEVELS.map((level) => ({ value: level, label: QUALITY_NAMES[level] })),
-        ]} />
-        <p className="details__hint">
-          {quality === "auto" ? "Picked for this PC. If a world stays slow, it goes down a step by itself." : MEANS[quality]}
-        </p>
-      </Section>
+      <QualityField quality={quality} level={stats.level} disabled={testing} onQuality={onQuality} />
       <Section title="Speed test">
         {!said && <p className="details__hint">Flies once through this world, always the same way, and measures every frame.</p>}
         {said && <>

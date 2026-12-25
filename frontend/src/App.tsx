@@ -11,6 +11,8 @@ import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
 import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
+import { KEYS } from "./lib/shortcuts";
+import { readSettings, saveSettings, type Settings } from "./lib/settings";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
@@ -24,6 +26,7 @@ import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
+import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Home } from "./components/home/Home";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
@@ -70,6 +73,8 @@ export default function App() {
   const [naming, setNaming] = useState<string | null>(null);
   const forgetName = useCallback(() => setNaming(null), []);
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
+  const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -181,7 +186,7 @@ export default function App() {
   }, []);
   const lowered = useCallback((level: QualityLevel) => {
     setDrawing((times) => times + 1);
-    setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it under Details, Speed.`);
+    setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it in Settings.`);
   }, []);
   const measure = useCallback(() => viewportRef.current?.measure() ?? Promise.resolve(null), []);
 
@@ -606,6 +611,25 @@ export default function App() {
     if (selectedObjects.length) void edit({ type: "delete_objects", object_ids: selectedObjects.map((object) => object.id) });
   }
 
+  function changeSettings(next: Settings) {
+    saveSettings(localStorage, next);
+    setSettings(next);
+  }
+
+  useEffect(() => {
+    if (playing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.altKey || document.querySelector("dialog[open]")) return;
+      const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, select");
+      const tab = (event.ctrlKey || event.metaKey) && event.key === "," ? "view" : event.key === "?" && !typing ? "shortcuts" : null;
+      if (!tab) return;
+      event.preventDefault();
+      setSettingsTab(tab);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [playing]);
+
   useEffect(() => {
     if (!copied || playing || busy || route.view !== "world") return;
     const onKey = (event: KeyboardEvent) => {
@@ -666,20 +690,20 @@ export default function App() {
       return [[
         { label: "Look here", disabled: !spot, run: () => { if (spot) viewportRef.current?.goTo(spot); } },
         { label: "Add something here", disabled: !spot, run: () => { if (spot) viewportRef.current?.goTo(spot); show({ tool: "library" }); } },
-        { label: "Paste here", keys: "Ctrl V", disabled: !spot || !copied || busy, run: () => { if (spot) paste([spot[0], spot[2]]); } },
+        { label: "Paste here", keys: KEYS.paste, disabled: !spot || !copied || busy, run: () => { if (spot) paste([spot[0], spot[2]]); } },
       ], hidden.size ? [{ label: "Show what is hidden", run: () => hide([...hidden], false) }] : []];
     }
     const one = selectedObject, down = groundEdits(selectedObjects, (x, z) => groundHeight(terrain, x, z));
     return [[
-      { label: "Look at it", keys: "F", run: () => viewportRef.current?.focus(selected[0]) },
-      ...(one ? [{ label: "Rename", keys: "F2", disabled: busy, run: () => rename(one.id) }] : []),
+      { label: "Look at it", keys: KEYS.lookAt, run: () => viewportRef.current?.focus(selected[0]) },
+      ...(one ? [{ label: "Rename", keys: KEYS.rename, disabled: busy, run: () => rename(one.id) }] : []),
     ], [
-      { label: "Copy", keys: "Ctrl C", run: copySelected },
-      { label: "Duplicate", keys: "Ctrl D", disabled: busy, run: duplicateSelected },
+      { label: "Copy", keys: KEYS.copy, run: copySelected },
+      { label: "Duplicate", keys: KEYS.duplicate, disabled: busy, run: duplicateSelected },
     ], [
       { label: "Put on the ground", disabled: busy || !down.length, run: () => void edit(...down) },
-      { label: "Hide", keys: "H", run: () => hide(selected, true) },
-    ], [{ label: "Delete", keys: "Del", danger: true, disabled: busy, run: deleteSelected }]];
+      { label: "Hide", keys: KEYS.hide, run: () => hide(selected, true) },
+    ], [{ label: "Delete", keys: KEYS.remove, danger: true, disabled: busy, run: deleteSelected }]];
   }
 
   function rename(id: string) {
@@ -719,7 +743,12 @@ export default function App() {
   const topBar = (
     <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} />
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} />
+  );
+  const settingsWindow = settingsTab && (
+    <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system}
+      quality={quality} level={project?.preview ? stats.level : undefined} onQuality={pickQuality}
+      onClose={() => setSettingsTab(null)} />
   );
 
   // Offered over a world the person made. The window's menu opens it on the home screen too.
@@ -743,6 +772,7 @@ export default function App() {
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
         {localAi}
+        {settingsWindow}
         <div role="status">
           {notice && (
             <div className="toast toast--low">
@@ -790,6 +820,7 @@ export default function App() {
           <Suspense fallback={<div className="stage__loading" role="status">Opening the world…</div>}>
             <Viewport
               ref={viewportRef}
+              settings={settings}
               preview={preview}
               selected={selected}
               hidden={hidden}
@@ -843,6 +874,7 @@ export default function App() {
         ))}
       </main>
 
+      {settingsWindow}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
