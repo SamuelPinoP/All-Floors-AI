@@ -39,6 +39,20 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
 
+## Moving around a world
+
+It works like Unreal, Unity and other game engines.
+
+| Mouse | What it does |
+|---|---|
+| Drag with the left button | Turn around what you look at |
+| Drag with the middle button | Move sideways, up and down |
+| Wheel | Come closer to what is under the pointer, or go away |
+| Hold the right button | Look around from where you are |
+| Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
+
+The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
+
 ## Make a game
 
 **Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.

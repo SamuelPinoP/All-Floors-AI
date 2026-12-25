@@ -129,7 +129,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python docs/HELP.md promises |
 | Build the studio and smoke-test the app | On Windows, `setup.ps1` installs and builds from nothing, `start.ps1` starts the app and closing it frees the port, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |
-| Browser end-to-end test (three parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
+| Browser end-to-end test (four parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
 | All checks passed | Every job above succeeded. A failed, skipped or cancelled job fails it |
 
 [`look.yml`](.github/workflows/look.yml) runs when a change touches the studio or the worlds. It takes pictures of the six audit worlds and the main screens, and shows them before and after in one comment on the pull request. The pictures of `main` are on the [`look` branch](https://github.com/SamuelPinoP/All-Floors-AI/tree/look). It asks for a look and isn't a required check. To take them yourself: `.\.venv\Scripts\python.exe scripts\capture_look.py --out look`.

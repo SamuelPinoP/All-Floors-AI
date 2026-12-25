@@ -161,17 +161,21 @@ export const Orbit = (p: IconProps) => (
   </Svg>
 );
 
-export const TopView = (p: IconProps) => (
+/** A box with the face that is looked at filled in. */
+const BoxView = ({ face, ...p }: IconProps & { face: string }) => (
   <Svg {...p}>
-    <rect x="3.5" y="3.5" width="17" height="17" rx="2" />
-    <path d="M3.5 9h17M9 3.5v17" />
+    <path d={face} fill="currentColor" stroke="none" opacity="0.5" />
+    <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />
   </Svg>
 );
+export const AboveView = (p: IconProps) => <BoxView {...p} face="M12 3l8 4.5-8 4.5-8-4.5z" />;
+export const FrontView = (p: IconProps) => <BoxView {...p} face="M4 7.5l8 4.5v9l-8-4.5z" />;
+export const SideView = (p: IconProps) => <BoxView {...p} face="M20 7.5L12 12v9l8-4.5z" />;
 
 export const Wireframe = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M12 2.8l8.5 4.9v9.4L12 22l-8.5-4.9V7.7L12 2.8z" />
-    <path d="M3.5 7.7L12 12.6l8.5-4.9M12 12.6V22M3.5 17.1L12 12.6l8.5 4.5" />
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M3.5 12h17M12 3.5v17M12 3.5c-5.3 5.2-5.3 11.8 0 17M12 3.5c5.3 5.2 5.3 11.8 0 17" />
   </Svg>
 );
 
