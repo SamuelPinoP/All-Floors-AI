@@ -50,14 +50,16 @@ function Program({ choice: { studio, use }, here, picked, onPick }: { choice: Ch
 }
 
 /** Takes a sound to a program that can do more with it, and brings it back as a new version. */
-export function TakeFurther({ of, label, preview, projectId, sent, volume, edit, onClose }: {
+export function TakeFurther({ of, label, preview, projectId, program: named, sent, volume, edit, onClose }: {
   of: Of; label: string; preview: Preview; projectId: string; volume: number; edit: EditScene;
+  /** The program that somebody asked for by name. */
+  program?: string | null;
   /** What went out earlier and isn't back. */
   sent: Handover | null;
   onClose: () => void;
 }) {
   const kind: Kind = of === "music" ? "music" : "sound", choices = useMemo(() => studiosFor(kind), [kind]);
-  const [picked, pick] = useState(choices[0].studio.id), [out, setOut] = useState(sent);
+  const [picked, pick] = useState((choices.find(({ studio }) => studio.id === named) ?? choices[0]).studio.id), [out, setOut] = useState(sent);
   const [busy, setBusy] = useState(false), [trouble, setTrouble] = useState(""), [copied, setCopied] = useState(false), [shut, setShut] = useState(false);
   const [here, setHere] = useState<string[]>([]);
   useEffect(() => { api.programsHere().then(({ installed }) => setHere(installed), () => undefined); }, []);

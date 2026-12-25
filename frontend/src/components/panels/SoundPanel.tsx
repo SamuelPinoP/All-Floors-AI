@@ -12,7 +12,7 @@ import { ownFile } from "../../sound/ownFile";
 import { LOOPS } from "../../sound/recordings";
 import { musicPiece, piecesOf, soundFile } from "../../sound/saveSounds";
 import { MUSIC_SEAM, SEAM } from "../../sound/worldSound";
-import type { Preview, SoundFile, SoundVersion, Take } from "../../types";
+import type { ChatTurn, Preview, SoundFile, SoundVersion, Take } from "../../types";
 import { Button, IconButton } from "../../ui/Button";
 import { FieldGroup, FileButton, Select, Slider } from "../../ui/Field";
 import { Pencil, Play, Trash } from "../Icons";
@@ -44,8 +44,10 @@ const SEVERAL = 16;
 interface Open { of: SoundName | "music"; sound: AudioBuffer; about: SoundFile; take: Take; file: File | null; at: number }
 
 /** How loud everything is in Play and in games, one sound at a time if need be, and which music plays. */
-export function SoundPanel({ projectId, preview, busy, edit, volumes }: {
+export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onAnswered }: {
   projectId: string; preview: Preview; busy: boolean; edit: EditScene; volumes: Pick<Settings, "sound" | "music">;
+  /** What the chat was asked to take to another program. */
+  asked?: ChatTurn["further"] | null; onAnswered?: () => void;
 }) {
   const [one, choose] = useState<SoundName>("step-grass");
   const [open, setOpen] = useState<Open | null>(null), [trouble, setTrouble] = useState("");
@@ -54,13 +56,15 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes }: {
   const loud = (volumes.sound || 70) / 100, tune = (volumes.music || 70) / 100;
   useEffect(() => hushListening, []);
   // What is on its way to another program and back, and what somebody just edited and may want to take there.
-  const [away, setAway] = useState<Handover[]>([]), [further, take] = useState<Of | null>(null), [edited, setEdited] = useState<Of | null>(null);
+  const [away, setAway] = useState<Handover[] | null>(null), [chosen, take] = useState<Of | null>(null), [edited, setEdited] = useState<Of | null>(null);
   useEffect(() => {
-    if (further) return;
+    if (chosen) return;
     let here = true;
-    api.sentFurther(projectId).then(({ sent }) => { if (here) setAway(sent); }, () => undefined);
+    api.sentFurther(projectId).then(({ sent }) => { if (here) setAway(sent); }, () => { if (here) setAway((was) => was ?? []); });
     return () => { here = false; };
-  }, [projectId, further]);
+  }, [projectId, chosen, asked]);
+  // The window has to know what is out already, so it waits for that.
+  const further = chosen ?? (away && asked ? asked.of as Of : null);
 
   const kinds = KINDS.filter((kind) => kind !== "fights" || fights), names = (Object.keys(SOUNDS) as SoundName[]).filter((name) => kinds.includes(SOUNDS[name].kind));
   const own = sound[one], touched = own && ((own.volume ?? 1) !== 1 || (own.pitch ?? 1) !== 1 || Boolean(own.takes?.length));
@@ -125,10 +129,10 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes }: {
   };
 
   const onward = (of: Of) => {
-    const out = away.some((sent) => sent.of === of);
+    const out = away?.some((sent) => sent.of === of);
     return <Button onClick={() => take(of)}>{out ? "Bring it back" : "Take it further"}</Button>;
   };
-  const offer = (of: Of) => edited === of && !away.some((sent) => sent.of === of) && <p className="editor__note">Want more from it? Other programs can clean it, mix it or add effects. Press <b>Take it further</b> to see which ones, and it comes back as a new version.</p>;
+  const offer = (of: Of) => edited === of && !away?.some((sent) => sent.of === of) && <p className="editor__note">Want more from it? Other programs can clean it, mix it or add effects. Press <b>Take it further</b> to see which ones, and it comes back as a new version.</p>;
   const listenTo = (of: Of, version: SoundVersion) => {
     const world = withVersion(of, preview, version);
     if (of === "music") hear(world.music!, tune, true); else void taste(of, world, loud, true);
@@ -182,6 +186,6 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes }: {
     {open && <SoundEditor what={labelOf(open.of)} sound={open.sound} take={open.take} about={open.about} isNew={open.file !== null} volume={open.of === "music" ? tune : loud}
       round={open.of === "music" ? MUSIC_SEAM : goesOn ? SEAM : undefined} onSave={(part, about) => save(open, part, about)} onClose={() => setOpen(null)} />}
     {further && <TakeFurther of={further} label={further === "music" ? "The music" : SOUNDS[further].label} preview={preview} projectId={projectId} volume={further === "music" ? tune : loud}
-      sent={away.find((sent) => sent.of === further) ?? null} edit={edit} onClose={() => take(null)} />}
+      program={chosen ? null : asked?.program} sent={away?.find((sent) => sent.of === further) ?? null} edit={edit} onClose={() => { take(null); onAnswered?.(); }} />}
   </div>;
 }

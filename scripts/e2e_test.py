@@ -740,10 +740,18 @@ def another_program(studio: Studio) -> str:
     """A sound goes to a folder on this PC, is changed there as another program would, and comes back as a version."""
     page = studio.page
     studio.open_world()
-    studio.button("Sound").click()
+    # The chat opens the way there, with the program that was named.
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Open the bell sound in Audacity")
+    prompt.press("Enter")
+    page.get_by_role("button", name="Take it further: Open the bell sound in Audacity").click()
+    choose = page.get_by_role("dialog", name="Take bells further")
+    expect(choose.get_by_role("radio", name="Audacity")).to_be_checked()
+    page.keyboard.press("Escape")
+    choose.wait_for(state="detached")
+    # So does its own button under Sound.
     page.get_by_role("combobox", name="Sound", exact=True).select_option("bell")
     studio.button("Take it further").click()
-    choose = page.get_by_role("dialog", name="Take bells further")
     expect(choose.get_by_text("Recommended for cleaning up")).to_be_visible()
     choose.get_by_role("radio", name="Audacity").check()
     expect(choose.get_by_role("link", name="Where this comes from")).to_have_attribute("href", re.compile("^https://"))
