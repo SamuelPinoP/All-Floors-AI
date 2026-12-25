@@ -24,7 +24,7 @@ describe("the studio's settings", () => {
 
 it("the help page has every shortcut", () => {
   const help = page.replaceAll("*", "").toLowerCase();
-  const names: Record<string, string> = { Del: "delete", "+ -": "+, -", "Q E": "q goes down, e up", "Left Right": "left, right",
+  const names: Record<string, string> = { Del: "delete", "Shift drag": "drag with shift", "Ctrl click": "click with ctrl", "Alt click": "click with alt", "+ -": "+, -", "Q E": "q goes down, e up", "Left Right": "left, right",
     "Right button W A S D": "right button with w a s d" };
   for (const { rows } of SHORTCUTS) for (const { keys } of rows) expect(help).toContain((names[keys] ?? keys).toLowerCase());
 });

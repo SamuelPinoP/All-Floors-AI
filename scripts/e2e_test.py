@@ -639,7 +639,7 @@ def handles(studio: Studio) -> str:
 
 
 def object_list(studio: Studio) -> str:
-    """Give a house a name, hide the trees while working, find a bench by typing, and copy the house with a right-click."""
+    """Give a house a name, hide the trees while working, find a bench by typing, copy the house and line both up."""
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so nothing moves under the pointer.
     world = studio.open_world()
@@ -693,6 +693,23 @@ def object_list(studio: Studio) -> str:
     menu.wait_for(timeout=10_000)
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
+
+    # A frame drawn with Shift selects what is in it, and two houses line up.
+    page.keyboard.down("Shift")
+    page.mouse.move(box["x"] + 80, box["y"] + 80)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 80, box["y"] + box["height"] - 140, steps=4)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    page.get_by_role("complementary", name=re.compile(r"^\d+ selected$")).wait_for(timeout=20_000)
+    tree.get_by_role("treeitem", name="Grandma's house", exact=True).click()
+    tree.get_by_role("treeitem", name="Grandma's house copy").click(modifiers=["Control"])
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as lined:
+        page.get_by_role("button", name="Line up in the middle of X").click()
+    assert lined.value.ok, f"lining up was not saved (HTTP {lined.value.status}): {lined.value.text()}"
+    houses = [item for item in lined.value.json()["project"]["preview"]["objects"] if item["label"].startswith("Grandma")]
+    assert len({round(item["position"][0], 2) for item in houses}) == 1, [item["position"] for item in houses]
+    studio.shot("objects-lined-up")
     return f"{house} is Grandma's house now, copied once, and {len(trees)} plants were hidden and shown again"
 
 

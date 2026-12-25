@@ -589,7 +589,8 @@ export default function App() {
       setProject(result.project);
       const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
-      setSelected((ids) => (changed.length ? changed : ids.filter(here)));
+      // What is new gets selected. A change to some of what is selected keeps the rest.
+      setSelected((ids) => (changed.some((id) => !ids.includes(id)) ? changed : ids.filter(here)));
       void refreshProjects();
       return { objectId: change?.object_id, featureId: change?.feature_id };
     } catch (cause) {
@@ -608,7 +609,16 @@ export default function App() {
     void handleChat(message);
   }
 
-  function select(id: string | null, add = false) {
+  function selectFramed(ids: string[], add: boolean) {
+    const all = add ? [...new Set([...selected, ...ids])] : ids;
+    if (all.length > MOST_SELECTED) setNotice(`That is ${all.length} things. You can select up to ${MOST_SELECTED}.`);
+    setSelected(all.slice(0, MOST_SELECTED));
+    if (all.length) show({ details: false });
+  }
+
+  function select(id: string | null, add = false, alone = false) {
+    const group = !alone && !add && id ? project?.preview?.objects.find((object) => object.id === id)?.group_id : undefined;
+    if (group) return selectFramed(project!.preview!.objects.filter((object) => object.group_id === group).map((object) => object.id), false);
     if (id && add) {
       if (!selected.includes(id) && selected.length >= MOST_SELECTED) setNotice(`You can select up to ${MOST_SELECTED} things.`);
       else setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
@@ -904,6 +914,7 @@ export default function App() {
               edit={edit}
               projectId={project?.id ?? null}
               onSelect={select}
+              onFrame={selectFramed}
               onMenu={openMenu}
               onStats={setStats}
               playing={playing}
@@ -938,7 +949,7 @@ export default function App() {
           </Dock>
         ) : selectedObjects.length > 1 ? (
           <Dock side="right" title={`${selectedObjects.length} selected`} onClose={() => setSelection(null)}>
-            <ManyPanel objects={selectedObjects} busy={busy} onDuplicate={duplicateSelected} onDelete={deleteSelected} />
+            <ManyPanel key={selected.join(" ")} objects={selectedObjects} busy={busy} edit={edit} terrain={preview!.terrain} onDuplicate={duplicateSelected} onDelete={deleteSelected} />
           </Dock>
         ) : preview && project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
