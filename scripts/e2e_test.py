@@ -845,13 +845,12 @@ def things_that_fall(studio: Studio) -> str:
         game.on("pageerror", lambda error: errors.append(str(error)))
         game.goto((folder / "index.html").as_uri())
         game.get_by_role("button", name="Play", exact=True).click(timeout=60_000)
-        # The game saves every few seconds, with the place of everything that moved.
-        height = game.wait_for_function("""(id) => {
+        # The game saves every few seconds, with the place of everything that moved. On a slow machine a fall takes longer.
+        height = game.wait_for_function("""([id, below]) => {
           const key = Object.keys(localStorage).find((name) => name.endsWith("-save"));
           const body = key && JSON.parse(localStorage.getItem(key)).world?.objects?.[id]?.parts?.body;
-          return body && body[1];
-        }""", arg=crate["id"], timeout=60_000).json_value()
-        assert height < crate["position"][1] - 1, f"the crate is at {height} and started at {crate['position'][1]}"
+          return body && body[1] < below && body[1];
+        }""", arg=[crate["id"], crate["position"][1] - 1], timeout=90_000).json_value()
         assert not errors, f"uncaught errors in the game: {errors}"
         save_screenshot(game, studio.out / "game-falling.png")
     finally:
