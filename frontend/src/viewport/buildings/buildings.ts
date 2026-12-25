@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { SceneObject } from "../../types";
+import type { Preview, SceneObject } from "../../types";
 import type { PickRange } from "../mover";
 import { projectGeometry } from "../pbr";
 import type { Quality } from "../quality";
@@ -57,6 +57,9 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
   shape.place([x, on?.y ?? y, z], rotation_y, on?.up);
   raiseStreetThing(shape, object, fine, old, modelled);
 }
+
+/** Whether a world has iron lamps with warm light, or slim modern ones. */
+export const ironLamps = ({ lighting, theme }: Pick<Preview, "lighting" | "theme">) => !lighting.neon && !["cyberpunk", "industrial"].includes(theme);
 
 /** Every building, car and street thing of a world, drawn in a few calls. */
 export class Buildings extends THREE.Group {

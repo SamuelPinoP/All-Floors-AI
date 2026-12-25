@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
-import { Buildings } from "./buildings/buildings";
+import { Buildings, ironLamps } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
@@ -1602,7 +1602,7 @@ export class SceneView {
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
     const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
-      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null,
+      ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
       clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);
