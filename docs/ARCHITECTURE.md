@@ -283,6 +283,13 @@ The Add panel can make an object from a picture, or from words by drawing a pict
 | POST | `/api/worlds` | A new project from a world file, or from a project file of 0.5 and before |
 | POST | `/api/sounds` | Keeps a sound file from this PC and says what it is called |
 | GET | `/api/sounds/{file}` | A sound that somebody brought |
+| POST | `/api/further` | Makes a folder on this PC for a sound that goes to another program |
+| GET | `/api/projects/{id}/further` | What went out from a world, and what changed in each folder since |
+| GET, DELETE | `/api/further/{place}` | One of those folders. Deleting it leaves whatever somebody made there |
+| PUT, GET | `/api/further/{place}/{file}` | A file on its way out, or on its way back |
+| POST | `/api/further/{place}/show` | Opens the folder in the PC's own file window |
+| GET | `/api/programs` | Which of the suggested programs are on this PC |
+| POST | `/api/further/{place}/start/{program}` | Opens what went out in one of them |
 | POST | `/api/projects/{id}/export/game` | Title, author, opening words and goal in, a game that plays without the studio out |
 | GET | `/api/starters` | What the Add panel offers in every world |
 | GET | `/api/projects/{id}/assets` | List what the world was made with and imported models, with recipes, source and license |
@@ -432,6 +439,12 @@ Rain, snow and storms are `viewport/weather.ts`. The graphics card moves every d
 **How loud.** `preview.sound` keeps what somebody changed: a volume and a pitch for a kind of sounds (`steps`, `nature`, `things`, `fights`) or for a single one, 1 being how it came. `sound/mix.ts` lists them with the recordings behind each, `WorldSound` counts them in whenever it plays something, and `services/sound_mix.py` checks them and reads sentences like "make the steps quieter" without a model. A slider's number is squared, so that half of it sounds half as loud.
 
 **Recordings that people bring** are kept in `data/sounds` as they came, named after their content (`services/own_sounds.py`), and served at `/api/sounds/<file>`. `preview.sound_files` lists what a world knows about each: name, seconds, license and source. A sound's `takes` say which file is heard, from where to where, and how it fades; the music has one `take`. `sound/wave.ts` cuts and shapes them, lets the end of what goes round run into its beginning, and writes WAV files. A game has them in `sounds.js` as `own/<file>`, and a world file in its folder `sounds`.
+
+**Other programs.** A sound or the music can go to a program that does more with it, and come back as a new version. `sound/further.ts` says which files go out, one for each way a sound is heard, with the cut, the fades and the pitch in them and the volume left out, because the volume still counts when they are back. They are WAV files with 32 bits for each sample. `services/handover.py` puts them in a folder under `data/further` with a record beside it, looks which ones changed by their content, opens the folder, and reads only plain files that lie in it. On Windows, `services/programs.py` finds Audacity, REAPER and iZotope RX when they are installed and starts them with those files. It takes a name from its own short list, never a path. Nothing is sent anywhere.
+
+**Versions.** What comes back is one more item in `preview.sound_versions`, a list for each sound with its files, volume, pitch, the program and the version it was made from (`services/sound_versions.py`). What was heard before joins the list as the first one. The version that is heard is the one whose files `sound` or `music` name, so choosing one is an edit like any other, and Undo works. A take may say in `heard` which recording it stands in for, such as a door that opens, so that a better one leaves the door that closes alone. A new version starts as loud as the one before it: `loudnessOf` measures both.
+
+**Which programs are suggested** stands in `frontend/src/studios/studios.json`, with what each is best at, its price, the formats it reads and gives, and the day somebody looked that up. A label needs a reason and a source that anybody can open. **Recommended** is our pick for a job, one for each: experts gave it a prize for that job, or studios that make games ask for it most. **Popular** has a number behind it that says how many use it. Nobody pays for a place in the list. `studios.test.ts` fails when a label has no reason, when a job has two recommendations, or when a program can't open what the studio writes. Once a month `scripts/check_studios.py` looks for entries older than six months on GitHub and opens a ticket for them.
 
 **Music.** `preview.music` names one of the pieces in `frontend/public/sounds/music`, and `services/music.py` picks the one that fits when somebody only asks for music. [`art/music.py`](../art/README.md#music) holds the notes and plays them with recordings of an orchestra. `WorldSound` lets the piece go round with a volume of its own, softer under a menu or a talk. A game takes along only the piece it plays.
 
