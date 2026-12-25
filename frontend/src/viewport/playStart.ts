@@ -32,8 +32,8 @@ function land(preview: Preview, outside: ((x: number, z: number) => number) | nu
 interface Near { x: number; z: number; tall: number; wide: number; tree: boolean; building: boolean }
 const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
-/** Metres from a spot to the edge of the nearest road, and which way that road runs. */
-function nearestRoad(roads: Road[], x: number, z: number): { away: number; way: [number, number] } {
+/** Metres from a spot to the edge of the nearest road or river, and which way that one runs. */
+function nearestWay(roads: Pick<Road, "points" | "width_m">[], x: number, z: number): { away: number; way: [number, number] } {
   let nearest = { away: Infinity, way: [0, 0] as [number, number] };
   for (const { points, width_m } of roads) for (let i = 1; i < points.length; i++) {
     const [ax, , az] = points[i - 1], dx = points[i][0] - ax, dz = points[i][2] - az, length = Math.hypot(dx, dz) || 1;
@@ -52,13 +52,18 @@ function spots(preview: Preview): { x: number; z: number }[] {
     const angle = rotation_y + (k - 2.5) * 0.45, away = Math.max(w, d) / 2 + (k % 2 ? 20 : 34);
     list.push({ x: position[0] + Math.sin(angle) * away, z: position[2] + Math.cos(angle) * away });
   }
-  // On the pavement at each side, and in the middle.
-  for (const { points, width_m } of preview.roads.slice(0, 12)) points.forEach(([x, , z], i) => {
+  const beside = ({ points, width_m }: Pick<Road, "points" | "width_m">, every: number, sides: number[]) => points.forEach(([x, , z], i) => {
     const next = points[i + 1];
-    if (i % 2 !== 1 || !next) return;
+    if (i % every !== 1 || !next) return;
     const [dx, dz] = [next[0] - x, next[2] - z], length = Math.hypot(dx, dz) || 1;
-    for (const side of [-1, 0, 1]) list.push({ x: x - dz / length * side * (width_m / 2 + 0.9), z: z + dx / length * side * (width_m / 2 + 0.9) });
+    for (const side of sides) for (const way of side ? [-1, 1] : [1]) list.push({ x: x - dz / length * way * (width_m / 2 + side), z: z + dx / length * way * (width_m / 2 + side) });
   });
+  for (const road of preview.roads.slice(0, 12)) {
+    beside(road, 2, [0.9]);
+    beside({ ...road, width_m: 0 }, 2, [0]);
+  }
+  // On both banks of a river, close to the water and further back.
+  for (const river of preview.rivers.slice(0, 3)) beside(river, 3, [5, 11]);
   return list;
 }
 
@@ -89,7 +94,8 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
     const wall = 1 - ease(3.5, 8, Math.min(40, ...near.map((thing) => thing.building ? gap(thing, spot) - thing.wide : 40)));
     const eye = here + EYE;
     // A town is seen from its streets.
-    const road = nearestRoad(preview.roads, spot.x, spot.z), street = town * (1 - ease(1, 9, road.away));
+    const road = nearestWay(preview.roads, spot.x, spot.z), street = town * (1 - ease(1, 9, road.away));
+    const river = nearestWay(preview.rivers, spot.x, spot.z), bank = (1 - town) * (1 - ease(9, 24, river.away));
     // How much of the view each building fills, if a hill doesn't hide it: 0 to 1.
     const shown = new Map<Near, number>();
     for (const thing of near) if (thing.building) {
@@ -124,7 +130,9 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
         return highest;
       });
       const middle = skyline.reduce((sum, value) => sum + value, 0) / FAN.length, peak = Math.max(...skyline);
-      const relief = ease(0.01, 0.07, peak - Math.min(...skyline)) * (1 - ease(0.35, 0.6, peak));
+      // Walls on both sides and a way out between them, as in a gorge.
+      const gorge = ease(0.12, 0.5, Math.min(Math.max(skyline[0], skyline[1]), Math.max(skyline[5], skyline[6])) - Math.min(skyline[2], skyline[3], skyline[4]));
+      const relief = ease(0.01, 0.07, peak - Math.min(...skyline)) * (1 - ease(0.35, 0.6, peak) * (1 - gorge));
       let built = 0, trees = 0, crowded = 0;
       for (const thing of near) {
         const away = gap(thing, spot), side = Math.atan2(-(thing.x - spot.x), -(thing.z - spot.z)) - yaw, off = Math.abs(Math.atan2(Math.sin(side), Math.cos(side)));
@@ -136,9 +144,10 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
         }
       }
       const light = Math.atan2(-sun[0], -sun[2]) - yaw, fromSide = Math.abs(Math.atan2(Math.sin(light), Math.cos(light)));
-      const score = vista * 1.2 + ease(0.0, 0.10, middle) * (1 - ease(0.28, 0.5, middle)) * 0.5 + relief * 0.9 + ease(0, 0.25, water / Math.max(1, seen)) * 1.5
+      const score = vista * 1.2 + ease(0.0, 0.10, middle) * (1 - ease(0.28, 0.5, middle)) * 0.5 + gorge * 0.8 + relief * 0.9 + ease(0, 0.25, water / Math.max(1, seen)) * 1.5
         + ease(0, 2.2, built) * (0.6 + 1.2 * town) + ease(0, 9, trees) * 0.35 + (1 - Math.abs(fromSide - 1.5) / 1.65) * 0.45
-        - blocked * 9 - crowded - slope * 1.5 - (shaded ? 0.8 : 0) - edge * (0.3 + 1.3 * town) - uneven * 3 + street * (0.7 + 0.8 * (ahead[0] * road.way[0] + ahead[1] * road.way[1]) ** 4) - wall * 0.6;
+        - blocked * 9 - crowded - slope * 1.5 - (shaded ? 0.8 : 0) - edge * (0.3 + 1.3 * town) - uneven * 3 + street * (0.7 + 0.8 * (ahead[0] * road.way[0] + ahead[1] * road.way[1]) ** 4) - wall * 0.6
+        + bank * (0.3 + 0.6 * (ahead[0] * river.way[0] + ahead[1] * river.way[1]) ** 4);
       if (score > most) { most = score; best = { ...spot, yaw }; }
     }
   }

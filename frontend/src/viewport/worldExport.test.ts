@@ -96,6 +96,7 @@ describe("the exported world", () => {
   it("keeps water and shrubs as plain meshes, and leaves spray out", () => {
     const water = new THREE.Group(), lake = new THREE.Mesh(new THREE.CircleGeometry(5), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.7 }));
     lake.position.set(3, 1, 0);
+    lake.geometry.setAttribute("rush", new THREE.Float32BufferAttribute(new Float32Array(lake.geometry.getAttribute("position").count), 1));
     water.add(lake, new THREE.Points());
     water.updateMatrixWorld(true);
     const shrubs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 2);
@@ -106,6 +107,7 @@ describe("the exported world", () => {
     expect(scene.children.map((child) => child.name)).toEqual(["Water", "Shrubs"]);
     const [lakeCopy, shrubCopy] = meshes(scene);
     expect(lakeCopy.position.toArray()).toEqual([3, 1, 0]);
+    expect(Object.keys(lakeCopy.geometry.attributes)).toEqual(["position", "normal", "uv"]);
     expect((lakeCopy.material as THREE.Material).opacity).toBe(0.7);
     expect(shrubCopy).not.toBeInstanceOf(THREE.InstancedMesh);
     shrubCopy.geometry.computeBoundingBox();
