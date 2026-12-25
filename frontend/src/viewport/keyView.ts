@@ -15,7 +15,7 @@ export function keyView(camera: Point, target: Point, key: string, move: boolean
   if (key === "-" || key === "_") return [from(far / CLOSER, around, down), target];
   const side = key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0, ahead = key === "ArrowUp" ? 1 : key === "ArrowDown" ? -1 : 0;
   if (!side && !ahead) return null;
-  if (!move) return [from(far, around + side * TURN, Math.min(LOWEST, Math.max(HIGHEST, down - ahead * TURN))), target];
+  if (!move) return [from(far, around + side * TURN, Math.min(Math.max(LOWEST, down), Math.max(HIGHEST, down - ahead * TURN))), target];
   const step = far * STEP, dx = (Math.cos(around) * side - Math.sin(around) * ahead) * step;
   const dz = (-Math.sin(around) * side - Math.cos(around) * ahead) * step;
   const along = ([a, b, c]: Point): Point => [a + dx, b, c + dz];
