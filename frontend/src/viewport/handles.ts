@@ -77,17 +77,21 @@ export class Handles {
     this.control.setSize(1.15);
     this.control.setColors(0xe26d5c, 0x86b85a, 0x5b9be0, ACCENT);
     const helper = this.control.getHelper();
-    // Without the parts that lift and slide at once, which fight with following the ground, and the second set of arrowheads.
+    // Without the parts that lift and slide at once, which fight with following the ground.
     const parts = helper.children[0] as unknown as Record<"gizmo" | "picker", Record<string, THREE.Object3D>>;
     for (const set of [parts.gizmo, parts.picker]) {
       for (const [group, names] of [[set.translate, ["XY", "YZ", "XYZ"]], [set.scale, ["XY", "YZ"]]] as const) {
-        for (const child of [...group.children]) if ((names as readonly string[]).includes(child.name) || (child as { tag?: string }).tag === "bwd") child.removeFromParent();
+        for (const child of [...group.children]) if ((names as readonly string[]).includes(child.name)) child.removeFromParent();
       }
     }
-    // The controls draw hairlines and half a ring. Make them easy to see and to hold.
-    const thick = 2.2, along = { X: [1, thick, thick], Y: [thick, 1, thick], Z: [thick, thick, 1] };
-    for (const child of [...parts.gizmo.translate.children, ...parts.gizmo.scale.children] as Array<THREE.Mesh & { tag?: string }>) {
-      if (!child.tag && child.name in along) child.geometry.scale(...along[child.name as keyof typeof along] as [number, number, number]);
+    // The controls draw hairlines, a second set of heads and half a ring. Make them easy to see and to hold.
+    for (const child of [...parts.gizmo.translate.children, ...parts.gizmo.scale.children] as THREE.Mesh[]) {
+      const axis = ["X", "Y", "Z"].indexOf(child.name);
+      if (axis < 0) continue;
+      child.geometry.computeBoundingBox();
+      const { min, max } = child.geometry.boundingBox!, head = min.getComponent(axis) > 0.3;
+      if (max.getComponent(axis) < 0.05) child.removeFromParent();
+      else child.geometry.scale(...[0, 1, 2].map((side) => (side === axis ? 1 : head ? 1.25 : 2)) as [number, number, number]);
     }
     const ring = parts.gizmo.rotate.children.find((child) => child.name === "Y") as THREE.Mesh | undefined;
     if (ring) {
