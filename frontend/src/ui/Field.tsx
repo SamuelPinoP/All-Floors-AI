@@ -196,15 +196,21 @@ export function FileButton({ label, accept, onFile }: { label: string; accept: s
   );
 }
 
-export function FieldGroup({ title, hint, folded, children }: {
+export function FieldGroup({ title, hint, folded, opened = false, children }: {
   title: string; hint?: string;
   /** Closed until someone opens it: for what few people need. */
   folded?: boolean;
+  /** Something inside needs a look, so a folded group opens by itself. It stays open until someone closes it. */
+  opened?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(opened), [asked, setAsked] = useState(opened);
+  if (opened !== asked) {
+    setAsked(opened);
+    if (opened) setOpen(true);
+  }
   if (folded) return (
-    <details className="field-group__fold" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="field-group__fold" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="field-group__title field-group__title--fold"><ChevronRight size={14} />{title}</summary>
       {open && <div className="field-group">
         {hint && <p className="field-group__hint">{hint}</p>}

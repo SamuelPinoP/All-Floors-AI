@@ -67,8 +67,9 @@ describe("forest", () => {
     forest.dispose();
   });
 
-  it("leaves shrubs, other props and trees with a material of their own to the usual builder", () => {
+  it("gives planted shrubs and moss real leaves, and leaves grass, other props and trees with a material of their own to the usual builder", () => {
     expect(treeKind(tree("a", 0, 0, "palm_tree"))).toBe("palm");
+    expect([treeKind(tree("a", 0, 0, "shrub")), treeKind(tree("a", 0, 0, "moss_patch"))]).toEqual(["bush", "bush"]);
     expect(treeKind(tree("a", 0, 0, "grass_tuft"))).toBeNull();
     expect(treeKind({ ...tree("a", 0, 0), kind: "prop" })).toBeNull();
     expect(treeKind({ ...tree("a", 0, 0), material: {} as SceneObject["material"] })).toBeNull();
