@@ -36,11 +36,17 @@ import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
 import { keyView } from "./keyView";
+import { clearView, type Box, type View } from "./cameraPath";
+import { Steering } from "./steering";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
 import { Brush, type BrushTool, type GroundSpot } from "./brush";
 import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
+
+export type Side = "above" | "front" | "side";
+
+const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
 
 export interface ViewportStats {
   fps: number;
@@ -133,6 +139,7 @@ export class SceneView {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
+  private steering: Steering;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -252,9 +259,6 @@ export class SceneView {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
-    this.controls.maxPolarAngle = Math.PI * 0.497;
-    this.controls.minDistance = 25;
-    this.controls.maxDistance = 4000;
     this.controls.autoRotateSpeed = 0.7;
     this.controls.target.set(0, 40, 0);
 
@@ -267,6 +271,12 @@ export class SceneView {
     );
 
     this.mover = new Mover(this.pickRanges, this.objectsById);
+    this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
+      ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
+      lowest: (x, z) => this.lowest(x, z),
+      ahead: () => this.ahead(),
+      onNote: (note) => this.callbacks.onNote(note),
+    });
     this.handles = new Handles(this.camera, this.renderer.domElement, this.controls, {
       onChange: (poses) => this.showPoses(poses),
       onDone: (from, to) => this.callbacks.onPosed(from, to),
@@ -274,10 +284,7 @@ export class SceneView {
       onNote: (note) => this.callbacks.onNote(note),
     });
     this.brush = new Brush(container, (x, y) => this.groundAt(x, y, false), this.ground,
-      (path) => this.callbacks.onStroke(path), (held) => {
-        this.controls.mouseButtons = held ? { MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
-          : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-      });
+      (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held));
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
@@ -562,7 +569,6 @@ export class SceneView {
     const object = this.objectsById.get(id);
     const box = this.selectionBox(id);
     if (!box) return;
-    const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
     if (object?.kind === "building" && object.size[1] < 30) {
@@ -574,11 +580,44 @@ export class SceneView {
       direction.y = Math.max(0.28, direction.y);
       direction.normalize();
     }
-    const distance = Math.max(size.x, size.y, size.z) * 2.3 + Math.max(4, Math.min(40, Math.max(size.x, size.y, size.z) * 0.5));
-    const target = center.clone();
-    this.controls.target.copy(target);
-    this.camera.position.copy(target.clone().add(direction.multiplyScalar(distance)));
-    this.controls.update();
+    const longest = Math.max(size.x, size.y, size.z);
+    const others = object ? this.preview!.objects.filter((other) => other !== object).map((other) => plain(this.objectBox(other))) : [];
+    this.steering.go(clearView(plain(box), direction.toArray(), longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5)), others, this.ground));
+  }
+
+  /** Looks at what is selected, or at the whole world, from one side. */
+  viewFrom(side: Side) {
+    if (!this.preview) return;
+    const box = this.selected.reduce<THREE.Box3 | null>((all, id) => {
+      const one = this.selectionBox(id);
+      return one && (all ? all.union(one) : one);
+    }, null);
+    const size = box?.getSize(new THREE.Vector3()), { size: across } = this.bounds;
+    const far = size ? Math.max(size.x, size.y, size.z) * 2.3 + 4 : across * (side === "above" ? 1.35 : 0.8);
+    const target = box?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3(0, side === "above" ? 0 : this.ground(0, 0), 0);
+    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], side: [1, 0.2, 0] }[side];
+    const camera = new THREE.Vector3(...way).setLength(far).add(target);
+    camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
+    this.steering.go([camera.toArray(), target.toArray()]);
+  }
+
+  /** The first view of the world, gliding there. */
+  frameWorld() {
+    const before = [this.camera.position.clone(), this.controls.target.clone()] as const;
+    this.resetView();
+    const view = [this.camera.position.toArray(), this.controls.target.toArray()] as View;
+    this.camera.position.copy(before[0]);
+    this.controls.target.copy(before[1]);
+    this.steering.go(view);
+  }
+
+  /** How far away the thing in the middle of the view is. */
+  private ahead(): number | null {
+    const { left, top, width, height } = this.container.getBoundingClientRect(), middle = { clientX: left + width / 2, clientY: top + height / 2 };
+    const thing = this.pick(middle)?.point;
+    if (thing) return this.camera.position.distanceTo(thing);
+    const point = this.groundAt(middle.clientX, middle.clientY, false);
+    return point && this.camera.position.distanceTo(new THREE.Vector3(...point));
   }
 
   private objectBox(object: SceneObject): THREE.Box3 {
@@ -711,13 +750,17 @@ export class SceneView {
     this.controls.update();
   }
 
-  /** Orbiting or zooming out must not end inside a hill, in the terrain or around it. */
-  private keepCameraAboveGround() {
-    if (!this.preview || !this.outsideHeight) return;
-    const { x, z } = this.camera.position, half = this.bounds.size / 2;
-    const inside = Math.abs(x) < half && Math.abs(z) < half;
+  /** The lowest the camera may be, inside the world and in the land around it. */
+  private lowest(x: number, z: number): number {
+    if (!this.preview || !this.outsideHeight) return -Infinity;
+    const half = this.bounds.size / 2, inside = Math.abs(x) < half && Math.abs(z) < half;
     const ground = inside ? groundHeight(this.preview.terrain, x, z) : this.outsideHeight(x, z);
-    const lowest = ground + this.camera.near + (inside ? 1.5 : 6);
+    return ground + this.camera.near + (inside ? 0.7 : 6);
+  }
+
+  /** Orbiting or zooming out must not end inside a hill. */
+  private keepCameraAboveGround() {
+    const lowest = this.lowest(this.camera.position.x, this.camera.position.z);
     if (this.camera.position.y >= lowest) return;
     this.camera.position.y = lowest;
     this.camera.lookAt(this.controls.target);
@@ -782,6 +825,7 @@ export class SceneView {
       this.callbacks.onSelect(this.pick({ clientX: x, clientY: y })?.id ?? null, false);
       return true;
     }
+    this.steering.settle();
     const view = keyView(this.camera.position.toArray(), this.controls.target.toArray(), key, move);
     if (!view) return false;
     const [position, target] = view;
@@ -790,13 +834,6 @@ export class SceneView {
     this.controls.target.set(...target);
     this.controls.update();
     return true;
-  }
-
-  topView() {
-    const { size } = this.bounds;
-    this.controls.target.set(0, 0, 0);
-    this.camera.position.set(0.01, size * 1.35, 0.01);
-    this.controls.update();
   }
 
   toggleAutoRotate(): boolean {
@@ -929,6 +966,7 @@ export class SceneView {
   startPlay(): boolean {
     this.settle();
     if (!this.preview || this.walker) return false;
+    this.steering.settle();
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     const spawn = openingView(this.preview, this.outsideHeight, this.rig.lightAt(this.playTime * 24));
     if (!spawn) return false;
@@ -1151,6 +1189,7 @@ export class SceneView {
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
+    this.steering.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -2081,7 +2120,7 @@ export class SceneView {
         this.lastPlayLight = performance.now();
       }
     }
-    else {
+    else if (!this.steering.update(delta)) {
       this.controls.update();
       this.keepCameraAboveGround();
     }

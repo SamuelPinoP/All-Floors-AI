@@ -362,6 +362,7 @@ def play_the_world(studio: Studio) -> str:
 
 def chat_and_undo(studio: Studio) -> str:
     page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
     studio.open_world()
     prompt = page.get_by_label("Change this world")
     prompt.fill("Add a modern building 10 feet tall with white walls.")
@@ -499,8 +500,9 @@ def atmosphere(studio: Studio) -> str:
 
 
 def handles(studio: Studio) -> str:
-    """Drag a cottage with the mouse, add another by dragging its card, then undo it all."""
+    """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
     world = studio.open_world()
     cottage = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
     studio.button("Objects").click()
@@ -525,6 +527,19 @@ def handles(studio: Studio) -> str:
     page.keyboard.press("e")
     expect(studio.button("Turn")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("w")
+
+    # With the right button held, the same keys fly instead of choosing a handle.
+    note = page.locator(".transform__note")
+    page.mouse.down(button="right")
+    page.mouse.move(x + 90, y, steps=3)
+    page.keyboard.down("e")
+    expect(note).to_contain_text("Flying at 20 m/s")
+    page.mouse.wheel(0, -100)
+    expect(note).to_contain_text("Flying at 24 m/s")
+    page.keyboard.up("e")
+    page.mouse.up(button="right")
+    expect(note).to_have_count(0)
+    expect(studio.button("Move")).to_have_attribute("aria-pressed", "true")
 
     studio.button("Add").click()
     card = page.locator(".library__card").first

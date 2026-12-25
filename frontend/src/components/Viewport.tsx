@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
-import { SceneView, type ViewportStats } from "../viewport/SceneView";
+import { SceneView, type Side, type ViewportStats } from "../viewport/SceneView";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
@@ -9,13 +9,17 @@ import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
-import { Orbit, Reset, TopView, Wireframe } from "./Icons";
+import { AboveView, FrontView, Orbit, Reset, SideView, Wireframe } from "./Icons";
 import { PlayScreen } from "./PlayScreen";
 import "./Viewport.css";
 
+const SIDES: Array<{ side: Side; label: string; icon: typeof FrontView }> = [
+  { side: "above", label: "Look from above", icon: AboveView },
+  { side: "front", label: "Look from the front", icon: FrontView },
+  { side: "side", label: "Look from the side", icon: SideView },
+];
+
 export interface ViewportHandle {
-  reset: () => void;
-  top: () => void;
   focus: (id: string) => void;
   startPlay: () => boolean;
   stopPlay: () => void;
@@ -167,8 +171,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   }, [preview, projectId, drawn, selected, playing]);
 
   useImperativeHandle(ref, () => ({
-    reset: () => viewRef.current?.resetView(),
-    top: () => viewRef.current?.topView(),
     focus: (id: string) => viewRef.current?.focus(id),
     startPlay: () => {
       const started = viewRef.current?.startPlay() ?? false;
@@ -218,8 +220,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
       {preview && !playing && (
         <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
-          <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.resetView()}><Reset size={16} /></IconButton>
-          <IconButton label="Look from above" tip="left" onClick={() => viewRef.current?.topView()}><TopView size={16} /></IconButton>
+          <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
+          {SIDES.map(({ side, label, icon: Icon }) => (
+            <IconButton key={side} label={label} tip="left" onClick={() => viewRef.current?.viewFrom(side)}><Icon size={16} /></IconButton>
+          ))}
           <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
             onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
           <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={toggleWireframe}><Wireframe size={16} /></IconButton>
