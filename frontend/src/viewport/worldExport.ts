@@ -2,11 +2,15 @@ import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import type { SceneObject } from "../types";
 import { buildAssetGeometry, resolveAsset } from "./assets";
-import { BuildingModels } from "./buildings/models";
+import { standOn, type Surface } from "./buildings/buildings";
+import { BuildingModels, PlainWalls } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
 import { exportTrees, treeKind } from "./forest";
 import { pbrMaterial, projectGeometry } from "./pbr";
 import type { SkyState } from "./skyModel";
+import { isStreetThing } from "./streets/furniture";
+import { roadModels } from "./streets/roadModels";
+import { RoadHeights, type Lane } from "./streets/roads";
 
 export interface WorldParts {
   /** The ground you can edit, with a picture of its surface when that is drawn by the graphics card. */
@@ -15,7 +19,7 @@ export interface WorldParts {
   /** The hills or sea bed around it, and their picture. */
   around: THREE.Mesh | null;
   aroundGround: HTMLCanvasElement | null;
-  roads: THREE.Object3D;
+  roads: Lane[];
   water: THREE.Object3D;
   /** Paving, kerbs and shrubs that the studio adds around buildings. */
   dressing: THREE.Object3D[];
@@ -24,6 +28,8 @@ export interface WorldParts {
   surfaces: Map<string, THREE.Material>;
   /** Pictures of what walls and roofs are made of. */
   walls: ((wall: Wall) => HTMLCanvasElement) | null;
+  /** Iron street lamps instead of modern ones. */
+  old?: boolean;
   sky: Pick<SkyState, "light" | "lightDirection" | "lightIntensity"> | null;
 }
 
@@ -117,24 +123,27 @@ export class ObjectModels {
   };
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  constructor(walls: WorldParts["walls"], fine?: number) { this.buildings = new BuildingModels(walls, fine); }
+  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean) { this.buildings = new BuildingModels(walls, fine, old); }
 
   model(object: SceneObject, own?: THREE.Material): THREE.Group {
     const asset = resolveAsset(object);
-    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, object.kind === "building" && [object.color, object.accent, object.emissive]]);
+    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, (object.kind === "building" || isStreetThing(object)) && [object.color, object.accent, object.emissive]]);
     let shape = this.shapes.get(key);
     if (!shape) this.shapes.set(key, shape = this.parts(object, own));
     const group = new THREE.Group();
     group.name = object.label;
     group.add(...shape.map((part) => part.clone()));
+    const on = standOn(object, this.surface);
     group.position.set(...object.position);
     group.rotation.y = object.rotation_y;
+    if (on) group.position.y = on.y;
+    if (on?.up) group.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...on.up).normalize()));
     return group;
   }
 
   private parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
     const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
-    if (object.kind === "building") return this.buildings.parts(object, custom);
+    if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom);
     const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];
     if (built.solid) {
       if (object.material) projectGeometry(built.solid, object.size, object.material);
@@ -174,12 +183,13 @@ export function worldScene(parts: WorldParts): THREE.Scene {
       scene.add(mesh);
     }
   };
-  copied(parts.roads.children, "Road");
+  const walls = new PlainWalls(parts.walls), heights = new RoadHeights(parts.roads);
+  if (parts.roads.length) scene.add(...roadModels(parts.roads, walls));
   copied(parts.water.children, "Water");
   copied(parts.dressing, "Paving");
 
   // Many buildings are looked at from further away, so they need fewer small parts each.
-  const models = new ObjectModels(parts.walls, parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2);
+  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old);
   const trees = parts.objects.filter((object) => treeKind(object));
   for (const object of parts.objects) if (!treeKind(object)) scene.add(models.model(object, parts.surfaces.get(object.id)));
   if (trees.length) scene.add(...exportTrees(trees));

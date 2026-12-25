@@ -32,6 +32,18 @@ export interface Room {
   mark: number;
 }
 
+/** A lamp, in world metres: it lights the ground and the walls around it. */
+export interface Glow {
+  at: Point;
+  colour: THREE.Color;
+  /** Light on the ground one metre below. */
+  power: number;
+  /** Metres on the ground from the lamp to where its light ends. */
+  reach: number;
+  /** The bulb is in sight, so it gets a soft shine around it. */
+  halo?: boolean;
+}
+
 /** The corners of a wall: how far along it, how high, and how far out of it. */
 type Faces = { back?: boolean; bottom?: boolean; top?: boolean; sides?: boolean };
 
@@ -41,15 +53,25 @@ export class Shape {
   private panes = { position: new Numbers(), normal: new Numbers(), pane: new Numbers(), room: new Numbers(), coat: new Numbers() };
   private lights = { position: new Numbers(), color: new Numbers() };
   private clear = { position: new Numbers(), normal: new Numbers() };
+  readonly glows: Glow[] = [];
   private at = new THREE.Vector3();
-  private cos = 1;
-  private sin = 0;
+  private x = new THREE.Vector3(1, 0, 0);
+  private y = new THREE.Vector3(0, 1, 0);
+  private z = new THREE.Vector3(0, 0, 1);
 
-  /** Where the next parts go. */
-  place(position: readonly number[], turn: number) {
+  /** Where the next parts go. `up` leans them, such as a car on a hill. */
+  place(position: readonly number[], turn: number, up?: Point) {
     this.at.set(position[0], position[1], position[2]);
-    this.cos = Math.cos(turn);
-    this.sin = Math.sin(turn);
+    this.y.set(...(up ?? [0, 1, 0])).normalize();
+    this.x.set(Math.cos(turn), 0, -Math.sin(turn));
+    this.z.crossVectors(this.x, this.y).normalize();
+    this.x.crossVectors(this.y, this.z);
+  }
+
+  /** Light the surroundings from here, in the building's own metres. */
+  glow([x, y, z]: Point, colour: THREE.Color, power: number, reach: number, halo = false) {
+    const at = new THREE.Vector3().copy(this.at).addScaledVector(this.x, x).addScaledVector(this.y, y).addScaledVector(this.z, z);
+    this.glows.push({ at: at.toArray(), colour, power, reach, halo });
   }
 
   /** How many triangles each list holds so far. */
@@ -58,11 +80,17 @@ export class Shape {
     return { walls: triangles(this.walls.position), panes: triangles(this.panes.position), lights: triangles(this.lights.position), clear: triangles(this.clear.position) };
   }
 
-  private put(list: Numbers, [x, y, z]: Point) { list.add(this.at.x + this.cos * x + this.sin * z, this.at.y + y, this.at.z - this.sin * x + this.cos * z); }
-  private point(list: Numbers, x: number, y: number, z: number) { list.add(this.cos * x + this.sin * z, y, -this.sin * x + this.cos * z); }
+  private put(list: Numbers, [x, y, z]: Point) {
+    const { at, x: r, y: u, z: f } = this;
+    list.add(at.x + r.x * x + u.x * y + f.x * z, at.y + r.y * x + u.y * y + f.y * z, at.z + r.z * x + u.z * y + f.z * z);
+  }
+  private point(list: Numbers, x: number, y: number, z: number) {
+    const { x: r, y: u, z: f } = this;
+    list.add(r.x * x + u.x * y + f.x * z, r.y * x + u.y * y + f.y * z, r.z * x + u.z * y + f.z * z);
+  }
 
   /** Four corners, counter-clockwise from outside. `uv` holds the metres along and up at each. */
-  face(corners: [Point, Point, Point, Point], { wall, colour }: Paint, uv?: [number, number][], normal?: Point) {
+  face(corners: [Point, Point, Point, Point], { wall, colour }: Paint, uv?: [number, number][], normal?: Point, smooth?: Point[]) {
     const [a, b, c, d] = corners, p = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], q = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
     let n: Point = normal ?? [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
     const length = Math.hypot(...n) || 1;
@@ -71,9 +99,25 @@ export class Shape {
     const metres = uv ?? [[0, 0], [across, 0], [across, up], [0, up]], layer = WALLS.indexOf(wall);
     corners.forEach((corner, i) => {
       this.put(this.walls.position, corner);
-      this.point(this.walls.normal, ...n);
+      this.point(this.walls.normal, ...(smooth?.[i] ?? n));
       this.walls.uv.add(metres[i][0], metres[i][1]);
       this.walls.paint.add(colour.r, colour.g, colour.b, layer);
+    });
+  }
+
+  /** Faces that share corners, shaded as one curved surface where they meet at less than `limit` radians. */
+  curved(faces: { corners: [Point, Point, Point, Point]; look: Paint; uv?: [number, number][] }[], limit = 0.6) {
+    const flat = faces.map(({ corners: [a, b, c, d] }) => new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2]).cross(new THREE.Vector3(d[0] - b[0], d[1] - b[1], d[2] - b[2])));
+    const units = flat.map((normal) => normal.clone().normalize()), meeting = new Map<string, number[]>(), least = Math.cos(limit);
+    const key = (p: Point) => p.map((value) => Math.round(value * 500)).join();
+    faces.forEach(({ corners }, i) => { for (const corner of new Set(corners.map(key))) meeting.set(corner, [...(meeting.get(corner) ?? []), i]); });
+    faces.forEach(({ corners, look, uv }, i) => {
+      if (flat[i].lengthSq() < 1e-12) return;
+      this.face(corners, look, uv, undefined, corners.map((corner) => {
+        const sum = new THREE.Vector3();
+        for (const other of meeting.get(key(corner))!) if (units[other].dot(units[i]) > least) sum.add(flat[other]);
+        return sum.normalize().toArray() as Point;
+      }));
     });
   }
 
