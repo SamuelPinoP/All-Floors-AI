@@ -1,0 +1,96 @@
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { Library } from "../wt/frontend/src/viewport/people/library";
+import { build, shapeBody, fit } from "../wt/frontend/src/viewport/people/build";
+import { recipeOf } from "../wt/frontend/src/viewport/people/recipe";
+import { Pictures, portionGeometry } from "../wt/frontend/src/viewport/people/pictures";
+import { Person } from "../wt/frontend/src/viewport/character/person";
+import { EXPLORER } from "../wt/frontend/src/viewport/character/look";
+const fs = require("fs"), DIR = "/home/user/cast/";
+const f32 = (s: string) => new Float32Array(Uint8Array.from(Buffer.from(s, "base64")).buffer), u32 = (s: string) => new Uint32Array(Uint8Array.from(Buffer.from(s, "base64")).buffer);
+const both = (n: string, a: number) => [[`l-${n}`, a], [`r-${n}`, a]];
+async function made(library: any, d: any) {
+  const { meta, arrays } = await library.body();
+  const look: any = { ...EXPLORER, carries: "nothing", shoes: "shoes", beard: "none", hat: "none", top: "tee", ...d.look }, recipe: any = recipeOf(look, d.height, d.face ?? d.id, meta.skins);
+  if (d.skin) recipe.skin = d.skin; if (d.brows) recipe.brows = d.brows; recipe.hair = d.hair ?? null; recipe.beard = d.beard ?? null; if (d.outfit) recipe.outfit = d.outfit; recipe.shoes = d.shoes ?? "brogues";
+  // Our own faces: the rolled features go, the designed ones come.
+  recipe.shapes = [...recipe.shapes.filter(([n]: any) => /^(african|asian|caucasian|universal)|idealprop/.test(n)).map(([n, a]: any) => [n, /idealprop/.test(n) ? 0.9 : a]), ...d.shapes.flatMap(([n, a]: any) => n.startsWith("*") ? both(n.slice(1), a) : [[n, a]])];
+  const places = shapeBody({ meta, arrays } as any, recipe.shapes), shoes = await library.piece(`shoes-${recipe.shoes}`), sp = fit(shoes, places);
+  let ground = Infinity, top = -Infinity; for (let v = 1; v < sp.length; v += 3) ground = Math.min(ground, sp[v]); for (const v of meta.top) top = Math.max(top, places[v * 3 + 1]);
+  const neck = meta.bones.find((b: any) => b.name === "head").at, base = neck.reduce((s: number, v: number) => s + places[v * 3 + 1], 0) / neck.length, size = recipe.height / (base - ground + (top - base) * recipe.head);
+  return { meta, arrays, recipe, places, ground, size };
+}
+// Drawn eyes of our own: a tall iris that darkens upwards, two lights in it, a heavy upper lash and a brow above.
+function eyePicture() {
+  const c: any = document.createElement("canvas"); c.width = c.height = 512; const g: any = c.getContext("2d"); g.clearRect(0, 0, 512, 512);
+  const shape = () => { g.beginPath(); g.moveTo(74, 300); g.bezierCurveTo(100, 170, 210, 130, 300, 146); g.bezierCurveTo(390, 160, 440, 230, 452, 292); g.bezierCurveTo(430, 372, 360, 420, 270, 420); g.bezierCurveTo(180, 420, 100, 380, 74, 300); g.closePath(); };
+  g.save(); shape(); g.fillStyle = "#fbf6f2"; g.fill(); g.clip(); const w = g.createLinearGradient(0, 130, 0, 250); w.addColorStop(0, "rgba(90,70,110,0.55)"); w.addColorStop(1, "rgba(90,70,110,0)"); g.fillStyle = w; g.fillRect(0, 0, 512, 260);
+  const i = g.createLinearGradient(0, 150, 0, 420); i.addColorStop(0, "#3a1a10"); i.addColorStop(0.45, "#a4501c"); i.addColorStop(1, "#f6b54a"); g.fillStyle = "#34160e"; g.beginPath(); g.ellipse(262, 284, 100, 138, 0, 0, 7); g.fill(); g.fillStyle = i; g.beginPath(); g.ellipse(262, 284, 90, 128, 0, 0, 7); g.fill();
+  g.fillStyle = "#2a0f0c"; g.beginPath(); g.ellipse(262, 280, 38, 60, 0, 0, 7); g.fill(); g.fillStyle = "rgba(255,226,150,0.55)"; g.beginPath(); g.ellipse(262, 370, 52, 26, 0, 0, 7); g.fill(); g.fillStyle = "#ffffff"; g.beginPath(); g.ellipse(222, 214, 30, 36, -0.4, 0, 7); g.fill(); g.beginPath(); g.ellipse(312, 336, 13, 16, 0, 0, 7); g.fill(); g.restore();
+  g.fillStyle = "#23141c"; g.beginPath(); g.moveTo(58, 316); g.bezierCurveTo(86, 160, 204, 108, 306, 124); g.bezierCurveTo(400, 138, 462, 204, 492, 268); g.lineTo(456, 262); g.lineTo(486, 306); g.lineTo(450, 292); g.bezierCurveTo(420, 208, 376, 176, 296, 166); g.bezierCurveTo(206, 156, 112, 200, 84, 304); g.closePath(); g.fill();
+  g.strokeStyle = "rgba(80,40,44,0.8)"; g.lineWidth = 7; g.beginPath(); g.moveTo(190, 424); g.quadraticCurveTo(290, 440, 384, 400); g.stroke(); g.strokeStyle = "rgba(120,70,60,0.7)"; g.lineWidth = 6; g.beginPath(); g.moveTo(140, 112); g.quadraticCurveTo(270, 68, 410, 126); g.stroke();
+  g.fillStyle = "#1c5f62"; g.beginPath(); g.moveTo(96, 52); g.quadraticCurveTo(260, -6, 440, 52); g.quadraticCurveTo(270, 22, 96, 66); g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function mouthPicture() {
+  const c: any = document.createElement("canvas"); c.width = c.height = 256; const g: any = c.getContext("2d"); g.clearRect(0, 0, 256, 256); g.lineCap = "round";
+  g.strokeStyle = "#8a3f3c"; g.lineWidth = 8; g.beginPath(); g.moveTo(66, 120); g.quadraticCurveTo(100, 142, 128, 134); g.quadraticCurveTo(156, 142, 190, 118); g.stroke(); g.strokeStyle = "rgba(214,120,104,0.75)"; g.lineWidth = 9; g.beginPath(); g.moveTo(106, 168); g.quadraticCurveTo(128, 176, 150, 168); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+export async function draw(canvas: HTMLCanvasElement, W: number, H: number, o: any, read: any, settled: () => Promise<void>) {
+  const all = JSON.parse(fs.readFileSync(DIR + "designs.json", "utf8")), list = (o.only ?? all.map((_: any, i: number) => i)).map((i: number) => all[i]);
+  const library: any = new Library(read), pictures: any = new Pictures(8);
+  if (o.export) { for (const d of list) {
+    const { meta, arrays, places, ground, size, recipe } = await made(library, d), out = Float32Array.from(places, (v, i) => i % 3 === 1 ? (v - ground) * size : v * size), built = await build(library, recipe, "near");
+    const tri = Uint32Array.from(arrays.near, (v: number) => arrays.from[v]);
+    // What costumes lie on: the dressed person.
+    const at = new Map<string, number>(), cp: number[] = [], ct: number[] = [], foot = built.joints.footL[1] + 0.03;
+    for (const q of built.portions) { if (!/^(skin|outfit|shoes)/.test(q.picture)) continue; const to = Array.from({ length: q.position.length / 3 }, (_, v) => { const x = q.position.subarray(v * 3, v * 3 + 3), key = `${q.picture}|${[...x].map((n) => n.toFixed(4)).join()}`; let n = at.get(key); if (n === undefined) { n = cp.length / 3; at.set(key, n); cp.push(...x); } return n; });
+      for (let t = 0; t < q.index.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => to[q.index[t + k]]); if (a === b || b === c || a === c) continue; if (q.picture.startsWith("skin") && cp[a * 3 + 1] < foot) continue; ct.push(a, b, c); } }
+    fs.writeFileSync(`${DIR}${d.id}.body.json`, JSON.stringify({ design: d, p: Buffer.from(out.buffer).toString("base64"), t: Buffer.from(tri.buffer).toString("base64"), joints: built.joints, cp: Buffer.from(new Float32Array(cp).buffer).toString("base64"), ct: Buffer.from(new Uint32Array(ct).buffer).toString("base64") })); console.log(d.id, out.length / 3, tri.length / 3, JSON.stringify(built.joints.head), Object.keys(built.joints).join(" ")); } return; }
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(W, H, false); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = o.exposure ?? 1.0;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(o.sky ?? "#4a4f58"); scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = o.env ?? 0.45;
+  const light = (c: string, i: number, p: any, shade = false) => { const l = new THREE.DirectionalLight(c, i); l.position.set(p[0], p[1], p[2]); if (shade) { l.castShadow = true; l.shadow.mapSize.set(4096, 4096); const s = 2.6; Object.assign(l.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 20 }); l.shadow.normalBias = 0.008; l.shadow.bias = -0.0004; l.shadow.radius = 4; } scene.add(l); };
+  light("#ffe9d2", 2.7, [-3, 4.5, 5.5], true); light("#9fc0ff", 1.6, [4, 3, -4.5]); light("#ffd9b8", 0.9, [-4, 2.5, -4]);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshStandardMaterial({ color: o.floor ?? "#4c5058", roughness: 0.95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor); scene.fog = new THREE.Fog(o.sky ?? "#4a4f58", 9, 16);
+  const cloth = new THREE.TextureLoader(); const tex = (f: string, r: number) => { const t = cloth.load(`/people/${f}.webp`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(r); t.anisotropy = 8; return t; };
+  const mats: any = {}, matOf = (m: any) => mats[JSON.stringify(m)] ??= (() => {
+    const kind = m.kind ?? "cloth", mat: any = new THREE.MeshPhysicalMaterial({ color: m.color, side: THREE.DoubleSide, vertexColors: true });
+    if (kind === "cloth" || kind === "wool") { mat.roughness = 0.92; mat.normalMap = tex(kind === "wool" ? "hat-knit-normal" : "hat-cloth-normal", (m.scale ?? 14) * 3); mat.normalScale.setScalar(m.bump ?? 0.5); mat.sheen = 0.18; mat.sheenRoughness = 0.5; mat.sheenColor = new THREE.Color(m.color).lerp(new THREE.Color("#fff"), 0.35); }
+    if (kind === "leather") { mat.roughness = 0.5; mat.normalMap = null; mat.bumpMap = tex("pores", m.scale ?? 9); mat.bumpScale = 1.1; mat.clearcoat = 0.25; mat.clearcoatRoughness = 0.45; }
+    if (kind === "decal") { const flat = new THREE.MeshBasicMaterial({ map: m.picture === "mouth" ? mouthPicture() : eyePicture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, toneMapped: false, color: "#e8e2de" }); (flat as any).keep = true; return flat; }
+    if (kind === "metal") { mat.metalness = 1; mat.roughness = 0.28; } if (kind === "hair") { mat.roughness = 0.42; mat.sheen = 0.4; mat.sheenColor = new THREE.Color(m.color); mat.sheenRoughness = 0.4; }
+    if (kind === "glow") { mat.emissive = new THREE.Color(m.color); mat.emissiveIntensity = 2.2; } return mat; })();
+  const gap = o.gap ?? 0.95;
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i]; let group: any;
+    if (d.today) { const recipe: any = recipeOf({ ...EXPLORER, carries: "nothing", ...d.look } as any, d.height, d.face ?? "a0", (await library.body()).meta.skins), built = await build(library, recipe, "near"), person: any = new Person(built); person.wear(built.portions.map((p: any) => ({ geometry: portionGeometry(p), material: pictures.material(p) }))); group = person.group; for (let k = 0; k < 40; k++) person.animate(1 / 30, { speed: 0, height: 0 } as any, () => 0); }
+    else {
+      const { meta, arrays, recipe, size, ground } = await made(library, d), built: any = await build(library, recipe, "near"), person: any = new Person(built), file = `${DIR}${d.id}.wear.json`, wear = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { parts: [], hide: [] };
+      const foot = built.joints.footL[1] + 0.03;
+      // Always dressed: the app's own clothes stay on under the costume.
+      const things: any[] = built.portions.filter((p: any) => !(d.plain && /^(eyes|brows|lashes|face)/.test(p.picture))).filter((p: any) => !(wear.hide.includes("shoes") && p.picture.startsWith("shoes"))).map((p: any) => { if (p.picture.startsWith("skin")) { const ix: number[] = []; for (let t = 0; t < p.index.length; t += 3) if (p.position[p.index[t] * 3 + 1] > foot) ix.push(p.index[t], p.index[t + 1], p.index[t + 2]); p = { ...p, index: Uint32Array.from(ix) }; }
+        // Trouser legs end inside the boots.
+        if (p.picture.startsWith("outfit") && wear.sleeves) { const names = meta.bones.map((b: any) => b.name), up = (v: number) => { let best = 0; for (let k = 1; k < 4; k++) if (p.skinWeight[v * 4 + k] > p.skinWeight[v * 4 + best]) best = k; return /^arm/.test(names[p.skinIndex[v * 4 + best]]); }, ix: number[] = []; for (let t = 0; t < p.index.length; t += 3) if (!(up(p.index[t]) && up(p.index[t + 1]) && up(p.index[t + 2]))) ix.push(p.index[t], p.index[t + 1], p.index[t + 2]); p = { ...p, index: Uint32Array.from(ix) }; }
+        if (p.picture.startsWith("outfit") && wear.cut) { const ix: number[] = []; for (let t = 0; t < p.index.length; t += 3) if (p.position[p.index[t] * 3 + 1] > wear.cut) ix.push(p.index[t], p.index[t + 1], p.index[t + 2]); p = { ...p, index: Uint32Array.from(ix) }; } return { skin: p.picture.startsWith("skin"), geometry: portionGeometry(p), material: pictures.material(p) }; });
+      for (const part of wear.parts) { const g = new THREE.BufferGeometry(), p = f32(part.p), n = p.length / 3, near3 = u32(part.near), w3 = f32(part.w), si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4);
+        for (let v = 0; v < n; v++) { const sum = new Map<number, number>(); for (let k = 0; k < 4; k++) { const b = near3[v * 4 + k] * 4; for (let q = 0; q < 4; q++) sum.set(arrays.bones[b + q], (sum.get(arrays.bones[b + q]) ?? 0) + arrays.pulls[b + q] * w3[v * 4 + k]); } const top = [...sum].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, b) => a + b[1], 0); let left = 255; top.forEach(([b, w], q) => { si[v * 4 + q] = b; const r = Math.round(w / s * 255); sw[v * 4 + q] = r; left -= r; }); sw[v * 4] += left; }
+        g.setAttribute("position", new THREE.BufferAttribute(p, 3)); g.setAttribute("uv", new THREE.BufferAttribute(f32(part.uv), 2)); const sky = part.sky ? f32(part.sky) : new Float32Array(n).fill(1), tone = new Float32Array(n * 3), rub = part.wear ? f32(part.wear) : null, own = new THREE.Color(part.material.color), base = [own.r, own.g, own.b], dust = [0.23, 0.18, 0.125]; for (let v = 0; v < n; v++) { const y = p[v * 3 + 1], a = (0.16 + 0.84 * Math.min(1, sky[v] * 1.15) ** 1.3) * (1 + 0.55 * (rub ? rub[v] : 0)), dirt = d.toon || part.material.kind === "decal" ? 0 : 0.45 * Math.max(0, 1 - y / 0.55) ** 1.6 * (0.6 + 0.4 * Math.sin(p[v * 3] * 31 + p[v * 3 + 2] * 27)); for (let k = 0; k < 3; k++) tone[v * 3 + k] = a * [1, 0.97 + 0.03 * a, 0.95 + 0.05 * a][k] * (1 - dirt) + dirt * a * dust[k] / Math.max(0.03, base[k]); } g.setAttribute("color", new THREE.BufferAttribute(tone, 3)); g.setIndex(new THREE.BufferAttribute(u32(part.t), 1)); if (part.n) g.setAttribute("normal", new THREE.BufferAttribute(f32(part.n), 3)); else g.computeVertexNormals(); g.setAttribute("skinIndex", new THREE.BufferAttribute(si, 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(sw, 4, true));
+        things.push({ geometry: g, material: matOf(part.material) }); }
+      if (d.toon) { // Drawn: colour in two steps and a dark line round everything.
+        const steps = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 205, 205, 205, 255, 255, 255, 255, 255, 255, 255, 255, 255]), 4, 1); steps.minFilter = steps.magFilter = THREE.NearestFilter; steps.needsUpdate = true;
+        const lines: any[] = []; for (const t of things) { const old: any = t.material; if (old.keep) continue; const plain = d.plain && t.skin, face = old.transparent || old.alphaTest > 0; const mat: any = new THREE.MeshToonMaterial({ color: plain ? new THREE.Color(d.look.skin) : old.color, map: plain ? null : old.map, gradientMap: steps, vertexColors: plain ? false : old.vertexColors, side: old.side, transparent: old.transparent, alphaTest: old.alphaTest, depthWrite: old.depthWrite }); t.material = mat;
+          if (!face) { const line = new THREE.MeshBasicMaterial({ color: "#2a1a22", side: THREE.BackSide }); line.onBeforeCompile = (sh: any) => { sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = position + normal * 0.0016;"); }; lines.push({ geometry: t.geometry, material: line }); } }
+        things.push(...lines); }
+      person.wear(things); if (person.habit !== undefined) person.habit = d.habit ?? 0.3; group = person.group; for (let k = 0; k < (o.frames ?? 40); k++) person.animate(1 / 30, { speed: o.speed ?? 0, height: 0, ...(o.doing ? { doing: o.doing, speaking: o.doing === "talk" } : {}) } as any, () => 0);
+    }
+    group.position.x = (i - (list.length - 1) / 2) * gap; group.rotation.y = Math.PI + (o.turn ?? d.turn ?? 0.35); scene.add(group); group.traverse((m: any) => { m.frustumCulled = false; });
+  }
+  await settled();
+  const camera = new THREE.PerspectiveCamera(o.fov ?? 22, W / H, 0.05, 100), dist = o.d ?? 6.5; camera.position.set(o.x ?? 0, o.eye ?? 1.35, dist); camera.lookAt(o.x ?? 0, o.at ?? 0.92, 0);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 })); composer.addPass(new RenderPass(scene, camera)); composer.addPass(new OutputPass()); composer.render();
+}
