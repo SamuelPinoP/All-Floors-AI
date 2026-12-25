@@ -1,0 +1,30 @@
+@page { size: $Wpx $Hpx; margin: 0; }
+html, body, #root { width: $Wpx; height: $Hpx; margin: 0; overflow: hidden; }
+.viewport-host img, .game__world img { width: 100% !important; height: 100% !important; object-fit: cover; }
+x-input, x-select { display: inline-block; white-space: nowrap; overflow: hidden; }
+x-textarea { display: block; white-space: pre-wrap; overflow: hidden; }
+[data-ph] { opacity: .75; }
+x-input[type=range] { display: block; }
+x-input[type=hidden], x-input[type=file], [hidden] { display: none !important; }
+x-button { display: inline-block; box-sizing: border-box; }
+x-input, x-select, x-textarea { box-sizing: border-box; }
+.field__range { height: 4px !important; margin: 8px 0 !important; border-radius: 4px; background: linear-gradient(to right, #c2bfb8 var(--f), #2f2f34 var(--f)) !important; }
+.field__swatch { background: var(--c) !important; display: block; }
+.field__switch[data-on] { background: #e9b76b !important; }
+.field__switch::after { display: block; }
+.button__tip { display: none !important; }
+x-input[type=checkbox].library__check { border: 1px solid #888; border-radius: 3px; }
+.library__check[data-on] { background: #e9b76b; }
+dialog { display: none; } dialog[open] { display: flex !important; position: fixed !important; left: 0; right: 0; top: 0; bottom: 0; margin: auto !important; }
+x-button.button { display: inline-flex; }
+x-w { display: block; }
+.topbar__dot { flex: none; min-width: 8px; }
+.viewport__tools { width: 2.4rem; }
+.workspace { height: calc($Hpx - 3.25rem); }
+.dock__body { height: calc($Hpx - 6.5rem); flex: none !important; }
+.home__grid { grid-template-columns: repeat(4, 276px) !important; }
+.transform__bar .button { width: 32px; height: 32px; }
+.transform__bar { width: 149px; }
+.transform { width: 420px !important; }
+.swatches__picture { display: block; height: 72px; }
+.swatches--wide .swatches__picture { height: 66px; }

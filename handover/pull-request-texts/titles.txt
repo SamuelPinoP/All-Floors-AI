@@ -1,0 +1,18 @@
+336	Play's key hints fit a narrow window
+337	What you ask for is never hidden behind a tree
+338	Turn the view with an axis ball
+339	The tools say their names
+342	The world says that it is saved
+340	A new person sees how to get around
+341	See a world as clay, without light, or as a wireframe
+256	Search and sort your worlds
+312	World names that fit, and descriptions a person would write
+322	Idea pictures of today's worlds
+238	A roof has a surface of its own
+272	Turn any model around, and save it for a game
+316	A fuller Water tool
+311	Sliders say 10:12 and 38%
+364	Skies, plants and water in real pictures
+370	Planted shrubs and moss look like plants
+371	A waterfall looks like falling water
+395	A side panel as wide as you like

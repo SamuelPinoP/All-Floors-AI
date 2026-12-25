@@ -1,0 +1,3 @@
+import fs from "node:fs"; import { onSolidGround } from "@v/ground/pads"; import { lanesOf } from "@v/streets/roads";
+const [f, label, k, back = "9", side = "7", up = "4"] = process.argv.slice(2); const pv = onSolidGround(JSON.parse(fs.readFileSync(f, "utf8"))); const l = lanesOf(pv.roads, pv.terrain).find((q) => q.road.label === label)!; const s = l.sections[+k], t = l.sections[Math.min(l.sections.length - 1, +k + 12)], b = l.sections[Math.max(0, +k - +back)];
+console.log(`CAM ${(b.x + b.rx * +side).toFixed(1)}_${(b.y + +up).toFixed(1)}_${(b.z + b.rz * +side).toFixed(1)}_${t.x.toFixed(1)}_${t.y.toFixed(1)}_${t.z.toFixed(1)}`);

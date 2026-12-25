@@ -1,0 +1,5 @@
+import fs from "node:fs"; import { onSolidGround } from "@v/ground/pads"; import { groundHeight } from "@v/playWorld"; import { lanesOf } from "@v/streets/roads";
+const dir = process.argv[2];
+for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) { const pv = onSolidGround(JSON.parse(fs.readFileSync(`${dir}/${file}`, "utf8"))); if (!pv.roads?.length) continue; const lanes = lanesOf(pv.roads, pv.terrain), alone = lanes;
+  let n = 0, big = 0, worst = 0, solo = 0, soloBig = 0, steep = 0, saved = 0; lanes.forEach((l, i) => l.sections.forEach((s, k) => { const up = s.y - groundHeight(pv.terrain, s.x, s.z), one = alone[i].sections[k].y - groundHeight(pv.terrain, s.x, s.z); n++; if (up > 0.8) big++; if (one > 0.8) soloBig++; worst = Math.max(worst, up); solo = Math.max(solo, one); if (k) steep = Math.max(steep, Math.abs(s.y - l.sections[k - 1].y) / 2); }));
+  if (big) console.log(file.padEnd(22), `roads ${lanes.length} sections ${n} over 0.8 m: ${big} (alone ${soloBig}) worst ${worst.toFixed(1)} (alone ${solo.toFixed(1)}) steepest ${steep.toFixed(2)}`); }

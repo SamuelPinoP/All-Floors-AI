@@ -1,0 +1,2 @@
+import fs from "node:fs"; import { onSolidGround } from "@v/ground/pads"; import { changedParts } from "@v/environment";
+let bad = 0, n = 0; for (const f of fs.readdirSync("aud2").filter((x) => x.endsWith(".json"))) { const t = fs.readFileSync("aud2/" + f, "utf8"), a = onSolidGround(JSON.parse(t)), b = onSolidGround(a), c = onSolidGround(JSON.parse(t)); n++; const d = changedParts(b, c); if (a !== b || d.size) { bad++; console.log(f, a === b, [...d]); } } console.log("worlds", n, "differ", bad);
