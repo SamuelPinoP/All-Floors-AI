@@ -15,6 +15,25 @@
   gap: var(--space-2);
 }
 
+.editor__list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.editor__item {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor__kind {
+  color: var(--text-3);
+  font-size: var(--type-xs);
+}
+
 .editor__pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

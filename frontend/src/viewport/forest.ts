@@ -2,10 +2,14 @@ import * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
 import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
+import { firNeedles } from "./foliage/needles";
+import { LEAF_COLOUR, leafPictures, photograph, type Foliage } from "./foliage/photograph";
+import { broadLeaves } from "./foliage/sprigs";
 import { drawPictures, pictureMaps, type SurfacePictures } from "./surfacePictures";
+import { GROUND_NOISE } from "./terrainSurface";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
-import { leafTexture } from "./treeTextures";
-import type { Wind } from "./wind";
+import { leafTexture, type DrawnLeaf } from "./treeTextures";
+import { WIND_GLSL, type Wind } from "./wind";
 
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead" };
 const SPECIES: Record<string, TreeKind> = { palm: "palm", broadleaf: "broadleaf", dead: "dead" };
@@ -39,6 +43,8 @@ interface Tree extends Growing { id: string | null }
 /** Whose bark and leaves a kind has. */
 const BARK_OF: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead" };
 const LEAF_OF: Record<TreeKind, LeafKind | null> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: null, bush: "broadleaf", scrub: "broadleaf" };
+/** Kinds whose leaves are modelled and photographed. */
+const MODELLED: Partial<Record<LeafKind, () => Foliage>> = { broadleaf: broadLeaves, pine: firNeedles };
 const isLow = (kind: TreeKind) => kind === "bush" || kind === "scrub";
 
 interface Batch { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh | null }
@@ -61,19 +67,51 @@ function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain
 }
 
 const SWAY = /* glsl */ `
-  attribute float sway;
+  attribute vec2 sway;
+  attribute vec4 hinge;
   uniform float treeTime, treeWind;
   uniform vec2 treeWay;
+  ${GROUND_NOISE}
+  ${WIND_GLSL}
   vec3 swayed(vec3 at, mat4 placed) {
-    vec2 root = placed[3].xz;
-    float tall = length(placed[1].xyz), wide = length(placed[0].xyz);
-    float gust = sin(treeTime * 1.25 + dot(root, vec2(0.083, 0.061))) * 0.6 + sin(treeTime * 2.3 + root.x * 0.21) * 0.25 + 0.55;
-    vec2 push = treeWay * treeWind * gust * sway * tall * 0.028;
-    // Leaves tremble on their own, each a little later than the next.
-    push += vec2(sin(treeTime * 4.1 + at.x * 9.0 + at.y * 31.0), cos(treeTime * 3.6 + at.z * 9.0 + at.y * 27.0)) * treeWind * min(sway, 1.0) * 0.045;
+    vec2 root = placed[3].xz, here = (placed * vec4(at, 1.0)).xz;
+    float tall = length(placed[1].xyz), wide = length(placed[0].xyz), gust = windGust(here, treeTime, treeWay);
+    // The trunk leans with the gust and rocks back on its own time.
+    float rock = sin(treeTime * 1.05 + dot(root, vec2(0.083, 0.061)));
+    vec3 push = vec3(treeWay.x, 0.0, treeWay.y) * treeWind * sway.x * tall * (0.004 + gust * 0.030 + rock * (0.003 + gust * 0.007));
+    // Each limb swings around the place where it's joined: along the wind, up and down, a little to the side.
+    float reach = length((at - hinge.xyz) * vec3(wide, tall, wide)), beat = hinge.w * 6.283, swing = treeWind * (0.18 + gust) * min(reach, 5.0);
+    push += vec3(treeWay.x, 0.0, treeWay.y) * swing * (0.022 * reach + 0.030 * sin(treeTime * (1.3 + hinge.w * 0.7) + beat));
+    push += vec3(-treeWay.y, 0.0, treeWay.x) * swing * 0.022 * sin(treeTime * (1.0 + hinge.w * 0.9) + beat * 1.7);
+    push.y += swing * 0.045 * sin(treeTime * (1.6 + hinge.w * 0.8) + beat * 2.3) - swing * 0.010 * reach;
+    // Leaves tremble on their twigs, each a little later than the next.
+    vec3 late = at * vec3(61.0, 83.0, 71.0);
+    push += vec3(sin(treeTime * 7.3 + late.x + late.y), sin(treeTime * 6.1 + late.y + late.z), sin(treeTime * 6.7 + late.z + late.x)) * treeWind * (0.25 + gust) * sway.y * 0.040;
     // The instance matrix turns and scales, so undo both before adding metres.
     vec2 east = placed[0].xz / wide, north = placed[2].xz / wide;
-    return at + vec3(dot(push, east) / wide, 0.0, dot(push, north) / wide);
+    return at + vec3(dot(push.xz, east) / wide, push.y / tall, dot(push.xz, north) / wide);
+  }
+`;
+
+/** A card seen from its edge is a streak of squashed leaves, so it fades out before that. */
+const LEAF_EDGE = "vec3 cardFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));\n sampledDiffuseColor.a *= smoothstep(0.06, 0.34, abs(dot(cardFace, normalize(vViewPosition))));";
+
+/** Turns the surface of a leafy card into that of the leaf that is seen there. */
+const LEAF_FACES = /* glsl */ `
+  vec3 leafSide = normal;
+  float leafNear = 1.0 - smoothstep(1.0, 4.5, leafBlur);
+  if (leafNear > 0.0) {
+    vec3 cardX = dFdx(-vViewPosition), cardY = dFdy(-vViewPosition);
+    vec2 pictureX = dFdx(vMapUv), pictureY = dFdy(vMapUv);
+    float turned = pictureX.x * pictureY.y - pictureY.x * pictureX.y < 0.0 ? -1.0 : 1.0;
+    vec3 across = normalize((cardX * pictureY.y - cardY * pictureX.y) * turned), along = normalize((cardY * pictureX.x - cardX * pictureY.x) * turned);
+    vec3 shape = texture2D(leafShape, vMapUv).xyz * 2.0 - 1.0;
+    vec3 leafFace = normalize(across * shape.x + along * shape.y + normalize(cross(across, along)) * shape.z);
+    // The upper side is waxy, the underside dull.
+    if (dot(leafFace, vViewPosition) < 0.0) leafFace = -leafFace;
+    else roughnessFactor = mix(roughnessFactor, 0.52, leafNear);
+    leafSide = normalize(mix(normal, leafFace, leafNear));
+    normal = normalize(mix(normal, leafFace, 0.55 * leafNear));
   }
 `;
 
@@ -142,7 +180,8 @@ export class Forest extends THREE.Object3D {
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private uniforms;
 
-  constructor(private quality: Quality, wind: Wind, private anisotropy: number) {
+  /** Without a renderer, modelled leaves have no picture. */
+  constructor(private quality: Quality, wind: Wind, private renderer: THREE.WebGLRenderer | null = null) {
     super();
     this.name = "forest";
     this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction };
@@ -243,37 +282,45 @@ export class Forest extends THREE.Object3D {
   private leaf(kind: LeafKind): THREE.MeshStandardMaterial {
     const existing = this.leafMaterials.get(kind);
     if (existing) return existing;
-    const map = leafTexture(kind, this.quality.leafSize, this.anisotropy), smooth = this.quality.antialias;
+    const smooth = this.quality.antialias, side = this.quality.leafSize, sharp = Math.min(8, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
+    const modelled = MODELLED[kind], drawn = modelled && this.renderer ? photograph(this.renderer, modelled(), side, sharp) : null;
+    const map = drawn?.textures[0] ?? (modelled ? new THREE.Texture() : leafTexture(kind as DrawnLeaf, side, sharp));
     const material = new THREE.MeshStandardMaterial({
-      map, alphaTest: 0.42, alphaToCoverage: smooth, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, metalness: 0,
+      map, alphaTest: 0.42, alphaToCoverage: smooth, side: THREE.DoubleSide, vertexColors: true, roughness: drawn ? 0.80 : 0.88, metalness: 0,
     });
     // Smaller copies of a picture blur its leaves away; make up for it so far crowns stay full.
     const picture = `
       vec4 sampledDiffuseColor = texture2D(map, vMapUv);
-      vec2 leafStep = vMapUv * ${this.quality.leafSize.toFixed(1)};
+      vec2 leafStep = vMapUv * ${side.toFixed(1)};
       float leafBlur = max(0.0, 0.5 * log2(max(dot(dFdx(leafStep), dFdx(leafStep)), dot(dFdy(leafStep), dFdy(leafStep)))));
-      sampledDiffuseColor.a *= 1.0 + leafBlur * 0.30;`;
+      sampledDiffuseColor.a *= 1.0 + leafBlur * ${kind === "pine" ? "0.08" : "0.30"};`;
     const move = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = SWAY + shader.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = swayed(position, instanceMatrix);");
     };
     material.onBeforeCompile = (shader) => {
       move(shader);
-      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n` + shader.fragmentShader
-        .replace("#include <map_fragment>", `${picture}\n sampledDiffuseColor.rgb *= 2.1;\n diffuseColor *= sampledDiffuseColor;`)
-        // Both sides of a leaf use the crown's own shape, so a crown is lit as one soft mass.
-        .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;");
+      if (drawn) {
+        shader.uniforms.leafShape = { value: drawn.textures[1] };
+        shader.vertexShader = `varying float vDeep;\n${shader.vertexShader.replace("#include <color_vertex>", "#include <color_vertex>\nvDeep = color.g;")}`;
+      }
+      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n${drawn ? "#define LEAF_SIDE leafSide\n#define LEAF_OPEN vDeep\nuniform sampler2D leafShape;\nvarying float vDeep;\n" : ""}` + shader.fragmentShader
+        .replace("#include <map_fragment>", `${picture}\n ${drawn ? `${LEAF_COLOUR}\n${LEAF_EDGE}` : "sampledDiffuseColor.rgb *= 2.1;"}\n diffuseColor *= sampledDiffuseColor;`)
+        // Both sides of a leaf use the crown's own shape, so a crown is lit as one soft mass. Close by, each leaf also shows which way it faces.
+        .replace("#include <normal_fragment_begin>", `vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;\n${drawn ? LEAF_FACES : ""}`)
+        // Inside the crown, little of the sky is in sight.
+        .replace("#include <aomap_fragment>", `#include <aomap_fragment>\n${drawn ? "reflectedLight.indirectDiffuse *= mix(0.42, 1.0, vDeep);\n reflectedLight.indirectSpecular *= 0.6 * vDeep * vDeep;" : ""}`);
     };
-    material.customProgramCacheKey = () => `tree-leaf-${kind}`;
+    material.customProgramCacheKey = () => `tree-leaf-${kind}-${drawn ? "faces" : "flat"}`;
     const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.42, side: THREE.DoubleSide });
     shadow.onBeforeCompile = (shader) => {
       move(shader);
       shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `${picture}\n diffuseColor *= sampledDiffuseColor;`);
     };
-    shadow.customProgramCacheKey = () => `tree-shadow-${this.quality.leafSize}`;
+    shadow.customProgramCacheKey = () => `tree-shadow-${side}-${kind === "pine"}`;
     this.leafMaterials.set(kind, material);
     this.leafShadows.set(kind, shadow);
-    this.disposables.push(map, material, shadow);
+    this.disposables.push(drawn ?? map, material, shadow);
     return material;
   }
 
@@ -416,7 +463,7 @@ const BARK_TONE = 1.35;
 const LEAF_PEAK = 1.25;
 
 /** A leaf picture as bright as the studio draws it. Its shader makes the picture 2.1 times lighter. */
-function leafPicture(kind: LeafKind): THREE.Texture {
+function leafPicture(kind: DrawnLeaf): THREE.Texture {
   const texture = leafTexture(kind, 512, 1), data = texture.image.data as Uint8Array;
   texture.name = `T_leaves_${kind}_BaseColor`;
   const lighter = Uint8Array.from({ length: 256 }, (_, value) => 255 * Math.min(1, (value / 255) * 2.1 ** (1 / 2.2)));
@@ -457,11 +504,11 @@ export const barkPictures = (renderer: THREE.WebGLRenderer, kind: BarkKind, side
 /** What exported trees wear. Trees that share one share its pictures, and trees of nearly the same colour a whole surface. */
 export class TreeLooks {
   private made = new Map<string, THREE.MeshStandardMaterial>();
-  private leaves = new Map<LeafKind, THREE.Texture>();
+  private leaves = new Map<LeafKind, { map?: THREE.Texture; normalMap?: THREE.Texture }>();
   private barks = new Map<BarkKind, ReturnType<typeof pictureMaps>>();
 
-  /** `draw` makes the pictures of a kind's bark. Without it, bark is one colour. */
-  constructor(private draw: ((kind: BarkKind) => SurfacePictures) | null = null) {}
+  /** `draw` makes the pictures of a kind's bark, `renderer` those of modelled leaves. Without them, both are one colour. */
+  constructor(private draw: ((kind: BarkKind) => SurfacePictures) | null = null, private renderer: THREE.WebGLRenderer | null = null) {}
 
   private surface(key: string, tint: THREE.Color, make: (shade: THREE.Color) => THREE.MeshStandardMaterial) {
     const step = (value: number) => Math.round(value * 24) / 24, shade = new THREE.Color(step(tint.r), step(tint.g), step(tint.b)), name = `${key}-${shade.getHexString()}`;
@@ -478,8 +525,8 @@ export class TreeLooks {
 
   leaf(kind: LeafKind, tint: THREE.Color) {
     return this.surface(`leaf-${kind}`, tint, (shade) => {
-      if (!this.leaves.has(kind)) this.leaves.set(kind, leafPicture(kind));
-      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade.multiplyScalar(LEAF_PEAK), map: this.leaves.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88 });
+      if (!this.leaves.has(kind)) this.leaves.set(kind, !MODELLED[kind] ? { map: leafPicture(kind as DrawnLeaf) } : this.renderer ? leafPictures(this.renderer, kind, MODELLED[kind](), 1024, LEAF_PEAK) : {});
+      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade.multiplyScalar(LEAF_PEAK), ...this.leaves.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.75 });
     });
   }
 }

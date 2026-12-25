@@ -18,11 +18,13 @@ const MADE_WITH = [
 ];
 
 /** The studio's own settings, every shortcut, and what this program is. */
-export function SettingsDialog({ tab, onTab, settings, onChange, quality, level, onQuality, system, onClose }: {
+export function SettingsDialog({ tab, onTab, settings, onChange, quality, level, onQuality, system, onGreet, onClose }: {
   tab: SettingsTab; onTab: (tab: SettingsTab) => void; settings: Settings; onChange: (settings: Settings) => void;
   /** `level` is what Automatic settled on for the open world. */
   quality: QualityChoice; level?: QualityLevel; onQuality: (choice: QualityChoice) => void;
-  system: SystemInfo | null; onClose: () => void;
+  system: SystemInfo | null;
+  /** Shows the first steps again. */
+  onGreet: () => void; onClose: () => void;
 }) {
   const [found, setFound] = useState("");
   const set = (change: Partial<Settings>) => onChange({ ...settings, ...change });
@@ -68,6 +70,7 @@ export function SettingsDialog({ tab, onTab, settings, onChange, quality, level,
             ))}
             {!groups.length && <p>No shortcut has “{found}”.</p>}
           </div>
+          <p className="settings__foot">New here, or showing someone?<Button onClick={onGreet}>Show the first steps</Button></p>
         </>}
         {tab === "about" && <>
           <p className="settings__version">All Floors AI {system?.app.version}</p>

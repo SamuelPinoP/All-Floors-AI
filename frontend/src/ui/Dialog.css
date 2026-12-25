@@ -24,6 +24,11 @@
   height: min(38rem, calc(100vh - var(--space-6)));
 }
 
+.dialog--wide {
+  width: min(64rem, calc(100vw - var(--space-6)));
+  height: min(42rem, calc(100vh - var(--space-6)));
+}
+
 .dialog--bare {
   width: min(38rem, calc(100vw - var(--space-6)));
   margin-top: 12vh;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clock, clockTime, duration, gb, number, shortOp, timeAgo, titleCase } from "./format";
+import { clock, clockTime, duration, gb, hourOf, number, percent, shortOp, timeAgo, timeOf, titleCase } from "./format";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -48,6 +48,15 @@ describe("timeAgo", () => {
     expect(timeAgo(ago(-120))).toBe("just now");
     expect(timeAgo("not a date")).toBe("—");
     expect(timeAgo(null)).toBe("—");
+  });
+});
+
+describe("a time field", () => {
+  it("shows an hour as a time and reads it back", () => {
+    expect([timeOf(10.2), timeOf(0), timeOf(24), timeOf(13.5)]).toEqual(["10:12", "00:00", "00:00", "13:30"]);
+    expect(hourOf("10:12")).toBeCloseTo(10.2);
+    expect(hourOf("")).toBeNull();
+    expect(percent(0.385)).toBe("39%");
   });
 });
 

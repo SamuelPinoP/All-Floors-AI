@@ -163,4 +163,4 @@ export function placementOf(model: string, name: string, matrix: THREE.Matrix4):
 }
 
 /** What makes two objects the same model, wherever they stand. */
-export const sameModel = (object: SceneObject) => JSON.stringify([object.kind, object.prop_kind, object.asset?.archetype, object.asset?.params, object.asset?.materials, object.asset?.custom_mesh, object.library_asset_id, object.size, object.color, object.accent, object.material]);
+export const sameModel = (object: SceneObject) => JSON.stringify([object.kind, object.prop_kind, object.asset?.archetype, object.asset?.params, object.asset?.materials, object.asset?.custom_mesh, object.library_asset_id, object.size, object.color, object.accent, object.material, object.roof_material]);
