@@ -18,6 +18,8 @@ export interface WorldParts {
   /** Paving, kerbs and shrubs that the studio adds around buildings. */
   dressing: THREE.Object3D[];
   objects: SceneObject[];
+  /** Somebody's body in the pose they have now. */
+  people?: (id: string) => THREE.BufferGeometry | null;
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, THREE.Material>;
   sky: Pick<SkyState, "light" | "lightDirection" | "lightIntensity"> | null;
@@ -134,6 +136,16 @@ export class ObjectModels {
   }
 }
 
+const CLOTH = new THREE.MeshStandardMaterial({ name: "Person", vertexColors: true, roughness: 0.85 });
+
+/** One person, standing still where they are. */
+export function personModel(object: SceneObject, body: THREE.BufferGeometry): THREE.Mesh {
+  const mesh = named(object.label, body, CLOTH);
+  mesh.position.set(...object.position);
+  mesh.rotation.y = object.rotation_y;
+  return mesh;
+}
+
 /** The whole world as plain meshes and surfaces that any 3D program reads. */
 export function worldScene(parts: WorldParts): THREE.Scene {
   const scene = new THREE.Scene();
@@ -169,7 +181,11 @@ export function worldScene(parts: WorldParts): THREE.Scene {
 
   const models = new ObjectModels();
   const trees = parts.objects.filter((object) => treeKind(object));
-  for (const object of parts.objects) if (!treeKind(object)) scene.add(models.model(object, parts.surfaces.get(object.id)));
+  for (const object of parts.objects) {
+    const body = object.kind === "person" && parts.people?.(object.id);
+    if (body) scene.add(personModel(object, body));
+  }
+  for (const object of parts.objects) if (!treeKind(object) && object.kind !== "person") scene.add(models.model(object, parts.surfaces.get(object.id)));
   if (trees.length) scene.add(...exportTrees(trees));
 
   if (parts.sky) {

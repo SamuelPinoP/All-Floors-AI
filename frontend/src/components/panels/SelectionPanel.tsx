@@ -8,6 +8,7 @@ import { MaterialEditor } from "../MaterialEditor";
 import { WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
+import { PersonEditor } from "../PersonEditor";
 import "./SelectionPanel.css";
 
 const degrees = (radians: number) => Math.round((radians * 180) / Math.PI);
@@ -15,6 +16,7 @@ const rounded = (values: number[]) => values.map((value) => String(Number(value.
 
 /** The object in another colour, the way the backend will paint it. */
 function painted(object: SceneObject, color: string): SceneObject {
+  if (object.person) return { ...object, color, person: { ...object.person, jacket: color } };
   if (!object.asset) return { ...object, color };
   const parts = object.asset.group === "vegetation" ? { trim: color, glass: color, glow: color } : { body: color };
   return { ...object, color, asset: { ...object.asset, materials: { ...object.asset.materials, ...parts } } };
@@ -58,7 +60,7 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
         <IconButton label="Look at it" keys="F" onClick={onFocus}><Focus size={16} /></IconButton>
         <IconButton label="Duplicate" keys="Ctrl D" disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
         <IconButton label="Delete" keys="Del" disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
-        {object.asset && (
+        {(object.asset || object.person) && (
           <Button kind="quiet" disabled={saving} title="Download this object as a GLB file" onClick={() => void download()}>
             {saving ? <Spinner /> : <Download size={16} />} GLB
           </Button>
@@ -67,11 +69,17 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
       <FieldGroup title="Place">
         <VectorField label="Position (m)" values={position} disabled={busy} onCommit={() => save("position")}
           onChange={(index, value) => setTyped({ ...typed, position: at(position, index, value) })} />
-        <VectorField label="Size (m)" values={size} disabled={busy} onCommit={() => save("size")}
-          onChange={(index, value) => setTyped({ ...typed, size: at(size, index, value) })} />
+        {object.person ? (
+          <NumberField label="Height" unit="m" value={size[1]} disabled={busy} onCommit={() => save("size")}
+            onChange={(value) => setTyped({ ...typed, size: at(size, 1, value) })} />
+        ) : (
+          <VectorField label="Size (m)" values={size} disabled={busy} onCommit={() => save("size")}
+            onChange={(index, value) => setTyped({ ...typed, size: at(size, index, value) })} />
+        )}
         <NumberField label="Turn" unit="°" value={turn} disabled={busy} onChange={(value) => setTyped({ ...typed, turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
-      <FieldGroup title="Look">
+      {object.person && <PersonEditor object={object} person={object.person} busy={busy} edit={edit} onTry={onTry} />}
+      {!object.person && <><FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
       </FieldGroup>
       <FieldGroup folded title="Surface">
@@ -79,7 +87,7 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
           covers={[Math.max(object.size[0], object.size[2]), object.size[1]]}
           onTry={(material) => onTry(material && { ...object, material })}
           onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />
-      </FieldGroup>
+      </FieldGroup></>}
       {object.kind === "tree" && (
         <FieldGroup title="Plant">
           <Select label="Species" value={plant.species} options={PLANTS} onChange={(species) => setPlant({ ...plant, species })} />

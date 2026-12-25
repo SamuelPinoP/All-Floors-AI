@@ -8,7 +8,7 @@ import { Empty } from "../../ui/Panel";
 import { ChevronDown, ChevronRight } from "../Icons";
 import "./ObjectsPanel.css";
 
-const ORDER = ["Buildings", "Props", "Vehicles", "Vegetation", "Gardens"];
+const ORDER = ["People", "Buildings", "Props", "Vehicles", "Vegetation", "Gardens"];
 const CLOSED_AT_FIRST = new Set(["Vegetation", "Gardens"]);
 
 export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {

@@ -227,6 +227,16 @@ def add_placement_checks(
                 ),
             )
         )
+    if blueprint.people.count > 0:
+        here = int(counts.get("People", 0))
+        report.checks.append(
+            ValidationCheck(
+                id="placement_people",
+                label="People",
+                status="pass" if here >= blueprint.people.count else "warn",
+                detail=f"{here} of {blueprint.people.count} people found a place to stand.",
+            )
+        )
     terrain = preview.get("terrain") or {}
     if terrain.get("engine"):
         erosion = terrain.get("erosion") or {}
@@ -246,6 +256,8 @@ def add_placement_checks(
         )
 
     objects = preview.get("objects") or []
+    # People are modelled by the studio, from how each one looks.
+    objects = [obj for obj in objects if obj.get("kind") != "person"]
     asset_objects = [obj for obj in objects if obj.get("asset")]
     if objects:
         archetypes = {obj["asset"].get("archetype") for obj in asset_objects}

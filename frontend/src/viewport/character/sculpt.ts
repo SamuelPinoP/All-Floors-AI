@@ -72,6 +72,12 @@ export function carve(shape: Shape, tool: Shape, soft: number): Shape {
   };
 }
 
+/** Only what lies inside every shape, with edges rounded over `soft` metres so that they mesh cleanly. */
+export function inside(soft: number, ...shapes: Shape[]): Shape {
+  const outside = join(soft, ...shapes.map((shape): Shape => (x, y, z) => -shape(x, y, z)));
+  return (x, y, z) => -outside(x, y, z);
+}
+
 export interface Clay { positions: number[]; normals: number[]; indices: number[] }
 
 /**

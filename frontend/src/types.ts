@@ -1,3 +1,5 @@
+import type { Look } from "./viewport/character/look";
+
 export type Theme =
   | "cyberpunk"
   | "coastal"
@@ -62,7 +64,7 @@ export interface AssetRecipe {
 export interface SceneObject {
   id: string;
   label: string;
-  kind: "building" | "tree" | "streetlight" | "vehicle" | "sign" | "prop";
+  kind: "building" | "tree" | "streetlight" | "vehicle" | "sign" | "prop" | "person";
   prop_kind?: string;
   species?: string;
   category: string;
@@ -80,6 +82,12 @@ export interface SceneObject {
   group_name?: string;
   material?: MaterialSettings;
   foliage?: FoliageSettings;
+  person?: PersonLook;
+}
+
+/** What someone in the world looks like. The backend checks it (backend/app/engines/people.py). */
+export interface PersonLook extends Look {
+  age: "child" | "adult" | "elder";
 }
 
 export interface FoliageSettings {

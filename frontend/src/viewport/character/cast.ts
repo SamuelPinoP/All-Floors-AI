@@ -1,5 +1,6 @@
 import type * as THREE from "three";
-import { EXPLORER, GUIDE, sculptFigure, type Figure, type Look } from "./figure";
+import { sculptFigure, type Figure } from "./figure";
+import { EXPLORER, GUIDE, type Look } from "./look";
 import { figureGeometry, figureMaterial, Person } from "./person";
 
 const LOOKS = { explorer: EXPLORER, guide: GUIDE };

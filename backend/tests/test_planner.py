@@ -23,7 +23,7 @@ def test_plan_has_registered_operations_and_valid_dependencies():
     tasks = plan["tasks"]
     ids = {task["id"] for task in tasks}
     assert plan["summary"]["tasks"] == len(tasks)
-    assert plan["summary"]["implemented"] == 10
+    assert plan["summary"]["implemented"] == 11
     assert plan["summary"]["deferred"] == 1
     assert plan["summary"]["requested_objects"] == 12 + 20 + 80
 
@@ -52,7 +52,7 @@ def test_execute_marks_only_implemented_tasks_done():
         "assets": 4,
     }
     executed = execute_plan(plan, {"stage_ms": stage_ms})
-    assert executed["summary"]["executed"] == 10
+    assert executed["summary"]["executed"] == 11
     assert executed["summary"]["deferred"] == 1
     terrain = next(task for task in executed["tasks"] if task["op"] == "terrain.heightfield")
     assert terrain["status"] == "done"

@@ -10,11 +10,12 @@ import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { SEA_REACH, surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
+import { Crowd } from "./people/crowd";
 import type { Person } from "./character/person";
 import { exportTrees, Forest, treeKind } from "./forest";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
-import { ObjectModels, toGlb, worldScene } from "./worldExport";
+import { ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
 import { hasSeaSurface, waterLevelAt } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
@@ -182,6 +183,7 @@ export class SceneView {
   private guide: THREE.Group | null = null;
   private guidePosition: { x: number; z: number } | null = null;
   private cast: Cast;
+  private crowd: Crowd;
   private player: Person | null = null;
   private guidePerson: Person | null = null;
   private playKeys = new Set<string>();
@@ -229,6 +231,7 @@ export class SceneView {
     this.camera.position.set(420, 380, 520);
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
     this.cast = new Cast(this.quality.figureCoarse);
+    this.crowd = new Crowd(this.quality.figureCoarse * 1.15, this.quality.level === "low");
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
@@ -238,7 +241,7 @@ export class SceneView {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
     this.controls.maxPolarAngle = Math.PI * 0.497;
-    this.controls.minDistance = 25;
+    this.controls.minDistance = 4;
     this.controls.maxDistance = 4000;
     this.controls.autoRotateSpeed = 0.7;
     this.controls.target.set(0, 40, 0);
@@ -360,6 +363,7 @@ export class SceneView {
       this.trial ??= { id, mesh: null, dressed: false, material: new LiveMaterial() };
       return;
     }
+    if (saved && this.crowd.preview(object ?? saved)) return;
     if (object?.material && this.trial?.id === id && this.trial.mesh && this.trial.dressed) {
       projectGeometry(this.trial.mesh.geometry, object.size, object.material);
       this.trial.mesh.material = this.trial.material.set(object.material);
@@ -508,7 +512,7 @@ export class SceneView {
     this.mover.reset();
     for (const id of this.selected) {
       const object = this.objectsById.get(id);
-      if (object) this.forest.show(object);
+      if (object && !this.crowd.move(poseOf(object))) this.forest.show(object);
     }
     this.rig.invalidate();
     this.setSelection(this.selected);
@@ -529,7 +533,7 @@ export class SceneView {
   private showPoses(poses: Pose[]) {
     const solid = poses.filter((pose) => {
       const object = this.objectsById.get(pose.id);
-      return !object || !this.forest.show({ ...object, ...pose });
+      return !object || (!this.crowd.move(pose) && !this.forest.show({ ...object, ...pose }));
     });
     this.mover.show(solid);
     if (performance.now() < this.shadowsDue) return;
@@ -549,11 +553,13 @@ export class SceneView {
       // Look at that face from a near-street three-quarter angle.
       const yaw = object.rotation_y + 0.55;
       direction = new THREE.Vector3(Math.sin(yaw), 0.24, Math.cos(yaw)).normalize();
+    } else if (object?.kind === "person") {
+      direction = new THREE.Vector3(Math.sin(object.rotation_y + 0.4), 0.12, Math.cos(object.rotation_y + 0.4)).normalize();
     } else {
       direction.y = Math.max(0.28, direction.y);
       direction.normalize();
     }
-    const distance = Math.max(size.x, size.y, size.z) * 2.3 + Math.max(4, Math.min(40, Math.max(size.x, size.y, size.z) * 0.5));
+    const distance = object?.kind === "person" ? 4.6 : Math.max(size.x, size.y, size.z) * 2.3 + Math.max(4, Math.min(40, Math.max(size.x, size.y, size.z) * 0.5));
     const target = center.clone();
     this.controls.target.copy(target);
     this.camera.position.copy(target.clone().add(direction.multiplyScalar(distance)));
@@ -800,17 +806,18 @@ export class SceneView {
   }
 
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
-  exportModel(side = 2048): Promise<Blob> {
+  async exportModel(side = 2048): Promise<Blob> {
     this.settle();
+    await this.crowd.ready();
     const { preview, groundMesh, aroundMesh: around, terrainSurface: surface } = this;
-    if (!preview || !groundMesh || !around || !surface || !this.groundUV) return Promise.reject(new Error("Open a world before you export it."));
+    if (!preview || !groundMesh || !around || !surface || !this.groundUV) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
     // A material moves the ground's places on its pictures; the natural ground needs its own.
     const natural = !preview.terrain_material, terrain = natural ? new THREE.Mesh(groundMesh.geometry.clone().setAttribute("uv", this.groundUV)) : groundMesh;
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.roadGroup, water: this.waterGroup, dressing: this.dressing, objects: preview.objects,
+      terrain, around, roads: this.roadGroup, water: this.waterGroup, dressing: this.dressing, objects: preview.objects, people: (id) => this.crowd.still(id),
       surfaces: this.ownSurfaces(), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -827,11 +834,14 @@ export class SceneView {
   }
 
   /** One object as a binary glTF file, standing at the origin. */
-  exportObject(id: string): Promise<Blob> {
+  async exportObject(id: string): Promise<Blob> {
     this.settle();
+    await this.crowd.ready();
     const object = this.objectsById.get(id);
-    if (!object) return Promise.reject(new Error("This object is no longer in the world."));
+    if (!object) throw new Error("This object is no longer in the world.");
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
+    const body = this.crowd.still(id);
+    if (body) return toGlb(personModel(placed, body));
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels().model(placed, this.ownSurfaces().get(id)));
   }
 
@@ -1108,6 +1118,7 @@ export class SceneView {
     this.brush.dispose();
     this.clearScene();
     this.forest.dispose();
+    this.crowd.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
@@ -1653,11 +1664,13 @@ export class SceneView {
     this.objectsById.clear();
     const trees = this.forest.plant(objects, preview, this.outsideHeight);
     if (trees.size) this.objectGroup.add(this.forest);
+    this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
+    this.objectGroup.add(this.crowd.group);
     const buckets = new Map<string, MergedBuffers>();
     const glow: MergedBuffers = { positions: [], normals: [], colors: [], ranges: [] };
     for (const object of objects) {
       this.objectsById.set(object.id, object);
-      if (trees.has(object.id)) continue;
+      if (trees.has(object.id) || object.kind === "person") continue;
       const built = buildAssetGeometry(object);
       const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y);
       matrix.setPosition(object.position[0], object.position[1], object.position[2]);
@@ -1756,6 +1769,7 @@ export class SceneView {
     if (!objects.length) return;
     const positions: number[] = [], colors: number[] = [], indices: number[] = [];
     for (const object of objects) {
+      if (object.kind === "person") continue;
       const patch = contactShadowVertices(object, preview.terrain);
       const offset = positions.length / 3;
       positions.push(...patch.positions);
@@ -2053,7 +2067,7 @@ export class SceneView {
   /** The nearest object or water under the pointer, and where the pointer touches it. */
   private pick(event: PointerEvent): { id: string; point: THREE.Vector3 } | null {
     this.aim(event.clientX, event.clientY);
-    const pickable = [...this.objectGroup.children, ...this.waterGroup.children].filter((child) =>
+    const pickable = [...this.objectGroup.children, ...this.crowd.targets, ...this.waterGroup.children].filter((child) =>
       child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
     for (const hit of hits) {
@@ -2152,6 +2166,7 @@ export class SceneView {
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     if (this.forest.update(this.camera.position)) this.rig.invalidate();
+    if (this.crowd.update(delta, this.camera.position)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

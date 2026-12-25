@@ -56,7 +56,7 @@ def test_generation_without_model_uses_labelled_heuristic(client):
     tasks = project["plan"]["tasks"]
     assert any(task["status"] == "done" for task in tasks)
     assert any(task["status"] == "deferred" for task in tasks)
-    assert project["plan"]["summary"]["executed"] == 10
+    assert project["plan"]["summary"]["executed"] == 11
     assert project["preview"]["total_ms"] >= 0
 
 

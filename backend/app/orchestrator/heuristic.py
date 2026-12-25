@@ -177,6 +177,9 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         features.append("coastline")
     if vegetation:
         features.append(f"{vegetation} tree" + "s" * (vegetation > 1))
+    people = request.people_count(wish, theme, buildings, homely)
+    if people:
+        features.append("one person" if people == 1 else f"{people} people")
     summary = (
         f"{name}: a {size:.0f} m {preset.replace('_', ' ')} at {tod}"
         + (f" with {', '.join(features)}" if features else "")
@@ -230,6 +233,7 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         },
         "props": props,
         "vegetation": {"species": species, "count": min(1200, vegetation)},
+        "people": {"count": people},
         "water": {"sea": sea, "river": river, "river_count": request.river_count(wish) or 1, "lake": lake},
         "lighting": {
             "time_of_day": tod,

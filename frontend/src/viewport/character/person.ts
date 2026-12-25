@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { bendLeg, hipDrop, step, stride } from "./gait";
-import { JOINT_NAMES, JOINTS, PARENTS, type Figure, type JointName } from "./figure";
+import type { Figure } from "./figure";
+import { JOINT_NAMES, JOINTS, PARENTS, type JointName } from "./skeleton";
 
 export interface Motion {
   /** Metres per second over the ground. */
@@ -65,6 +66,19 @@ export function figureMaterial(): THREE.MeshStandardMaterial {
   return material;
 }
 
+/** How someone's body differs from the modelled one. */
+export interface Frame {
+  /** Metres from the soles to the top of the head. */
+  height: number;
+  /** Size of the head next to a grown-up's. */
+  head: number;
+  /** Width of the shoulders next to the modelled ones. */
+  shoulders: number;
+}
+
+const CHIN = 1.545, CROWN = 1.785;
+export const AVERAGE: Frame = { height: CROWN, head: 1, shoulders: 1 };
+
 /** Someone who stands, walks, runs, jumps and looks around. Faces -z, like the rest of Play. */
 export class Person {
   readonly group = new THREE.Group();
@@ -79,28 +93,75 @@ export class Person {
   private slope = { left: 0, right: 0, tiltLeft: 0, tiltRight: 0 };
   private glance = 0;
 
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material) {
+  private body: THREE.SkinnedMesh;
+  private scale: number;
+
+  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, frame = AVERAGE) {
     const list = JOINT_NAMES.map((name) => this.bones[name] = new THREE.Bone());
     for (const name of JOINT_NAMES) {
       const parent = PARENTS[name], from = parent ? JOINTS[parent] : [0, 0, 0];
       this.bones[name].position.set(JOINTS[name][0] - from[0], JOINTS[name][1] - from[1], JOINTS[name][2] - from[2]);
       if (parent) this.bones[parent].add(this.bones[name]);
     }
-    const body = new THREE.SkinnedMesh(geometry, material);
+    const body = this.body = new THREE.SkinnedMesh(geometry, material);
     body.add(this.bones.hips);
     body.rotation.y = Math.PI;
     body.updateMatrixWorld(true);
     body.bind(new THREE.Skeleton(list));
     body.castShadow = body.receiveShadow = true;
     // The body moves out of the box it was modelled in.
-    body.frustumCulled = false;
+    body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.6);
+    this.bones.head.scale.setScalar(frame.head);
+    for (const [name, side] of [["armL", 1], ["armR", -1]] as const) this.bones[name].position.x = side * JOINTS.armL[0] * frame.shoulders;
+    this.scale = frame.height / (CHIN + (CROWN - CHIN) * frame.head);
+    this.group.scale.setScalar(this.scale);
     this.group.add(body);
+  }
+
+  /** Wear another model of the same person, such as a simpler one for far away. */
+  wear(geometry: THREE.BufferGeometry) {
+    this.body.geometry = geometry;
+  }
+
+  set shadow(on: boolean) {
+    this.body.castShadow = on;
+  }
+
+  /** The body as it stands now, without its skeleton: positions, normals and colours. */
+  still(): THREE.BufferGeometry {
+    const { geometry, skeleton, bindMatrix, bindMatrixInverse } = this.body, count = geometry.attributes.position.count;
+    this.group.updateMatrixWorld(true);
+    skeleton.update();
+    const position = new Float32Array(count * 3), normal = new Float32Array(count * 3), point = new THREE.Vector3(), bone = new THREE.Matrix4();
+    const { skinIndex, skinWeight } = geometry.attributes, sum = new THREE.Matrix4(), turn = new THREE.Matrix3();
+    const local = this.group.matrixWorld.clone().invert().multiply(this.body.matrixWorld);
+    for (let i = 0; i < count; i++) {
+      sum.elements.fill(0);
+      for (let k = 0; k < 4; k++) {
+        const weight = skinWeight.getComponent(i, k);
+        if (!weight) continue;
+        bone.fromArray(skeleton.boneMatrices!, skinIndex.getComponent(i, k) * 16);
+        for (let e = 0; e < 16; e++) sum.elements[e] += bone.elements[e] * weight;
+      }
+      sum.multiply(bindMatrix).premultiply(bindMatrixInverse).premultiply(local);
+      point.fromBufferAttribute(geometry.attributes.position, i).applyMatrix4(sum).toArray(position, i * 3);
+      point.fromBufferAttribute(geometry.attributes.normal, i).applyMatrix3(turn.setFromMatrix4(sum)).normalize().toArray(normal, i * 3);
+    }
+    const result = new THREE.BufferGeometry();
+    result.setAttribute("position", new THREE.BufferAttribute(position, 3));
+    result.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+    result.setAttribute("color", geometry.attributes.color.clone());
+    result.setIndex(geometry.index!.clone());
+    return result.scale(this.scale, this.scale, this.scale);
   }
 
   /** `ground` gives the height of the ground under a point, in metres above the person's own feet. */
   animate(delta: number, motion: Motion, ground: (ahead: number, left: number) => number) {
     const dt = Math.min(delta, 0.1), follow = (rate: number) => 1 - Math.exp(-dt * rate);
     this.time += dt;
+    // Everything below is in the size the body was modelled in.
+    const { scale } = this, under = (ahead: number, left: number) => ground(ahead * scale, left * scale) / scale;
+    motion = { ...motion, speed: motion.speed / scale, height: motion.height / scale };
     this.speed += (motion.speed - this.speed) * follow(9);
     if (this.speed < 0.02) this.speed = 0;
     const flying = motion.height > 0.02;
@@ -119,7 +180,7 @@ export class Person {
     // Feet first: where they go decides how low the hips sit.
     const feet = ([["L", 1, 0], ["R", -1, 0.5]] as const).map(([side, sign, offset]) => {
       const pace = step(speed, phase + offset), ahead = mix(sign * 0.022 + 0.004, pace.forward + 0.01, moving), wide = sign * mix(mix(0.118, 0.085, moving), 0.055, run);
-      const rise = ground(ahead, wide), tilt = Math.atan2(ground(ahead + 0.09, wide) - ground(ahead - 0.09, wide), 0.18);
+      const rise = under(ahead, wide), tilt = Math.atan2(under(ahead + 0.09, wide) - under(ahead - 0.09, wide), 0.18);
       const key = side === "L" ? "left" : "right", tiltKey = side === "L" ? "tiltLeft" : "tiltRight";
       this.slope[key] += (THREE.MathUtils.clamp(rise, -0.42, 0.42) - this.slope[key]) * follow(16);
       this.slope[tiltKey] += (THREE.MathUtils.clamp(tilt, -0.6, 0.6) - this.slope[tiltKey]) * follow(14);
