@@ -25,7 +25,8 @@ const SIDES: Array<{ side: Side; label: string; icon: typeof FrontView }> = [
 ];
 
 export interface ViewportHandle {
-  focus: (id: string) => void;
+  /** Goes to a thing, or to where all of several are in sight. */
+  focus: (ids: string | string[]) => void;
   startPlay: () => boolean;
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
@@ -254,7 +255,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   };
 
   useImperativeHandle(ref, () => ({
-    focus: (id: string) => viewRef.current?.focus(id),
+    focus: (ids: string | string[]) => viewRef.current?.focus(ids),
     startPlay: () => {
       if (preview && shown !== preview) viewRef.current?.load(preview);
       const started = viewRef.current?.startPlay() ?? false;

@@ -63,7 +63,7 @@ import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettin
 import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
-import { clearView, type Box, type View } from "./cameraPath";
+import { clearView, obstacle, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
 import { Marquee, type Frame } from "./marquee";
 import { Handles, type HandleMode } from "./handles";
@@ -73,6 +73,9 @@ import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
 
 export interface MenuSpot { x: number; y: number; id: string | null; ground: [number, number, number] | null }
+/** Things further apart than this, in metres, don't fit in one look. */
+const MOST_IN_SIGHT = 90;
+
 export type Side = "above" | "front" | "side";
 
 const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
@@ -743,13 +746,25 @@ export class SceneView {
     this.shadowsDue = performance.now() + 90;
   }
 
-  focus(id: string) {
-    const object = this.objectsById.get(id);
-    const box = this.selectionBox(id);
+  /** Goes to a thing, or to where all of several are in sight. Those far from the first one are left out. */
+  focus(ids: string | string[]) {
+    const [id, ...more] = [ids].flat(), object = this.objectsById.get(id);
+    const box = id ? this.selectionBox(id) : null;
     if (!box) return;
-    const size = box.getSize(new THREE.Vector3());
+    const boxes = [box.clone()], size = box.getSize(new THREE.Vector3()), all = new Set([id]);
+    for (const other of more) {
+      const next = this.selectionBox(other), wide = next?.clone().union(box).getSize(size);
+      if (!next || !wide || Math.max(wide.x, wide.z) > MOST_IN_SIGHT) continue;
+      box.union(next);
+      boxes.push(next);
+      all.add(other);
+    }
+    box.getSize(size);
     let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
-    if (object?.kind === "building" && object.size[1] < 30) {
+    if (boxes.length > 1) {
+      direction.y = Math.max(0.5, direction.y);
+      direction.normalize();
+    } else if (object?.kind === "building" && object.size[1] < 30) {
       // Low-rise facades have their balconies and doors on the local +Z side.
       // Look at that face from a near-street three-quarter angle.
       const yaw = object.rotation_y + 0.55;
@@ -761,8 +776,10 @@ export class SceneView {
       direction.normalize();
     }
     const longest = Math.max(size.x, size.y, size.z);
-    const others = object ? this.preview!.objects.filter((other) => other !== object).map((other) => plain(this.objectBox(other))) : [];
-    this.steering.go(clearView(plain(box), direction.toArray(), longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5)), others, this.ground));
+    const others = object ? this.preview!.objects.filter((other) => !all.has(other.id)).map((other) => obstacle(other) ?? plain(this.objectBox(other))) : [];
+    const several = boxes.length > 1 ? boxes.map((one) => [(one.min.x + one.max.x) / 2, one.max.y - (one.max.y - one.min.y) * 0.1, (one.min.z + one.max.z) / 2] as [number, number, number]) : undefined;
+    const far = several ? longest * 1.25 + 8 : longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5));
+    this.steering.go(clearView(plain(box), direction.toArray(), far, others, this.ground, several));
   }
 
   /** Looks at what is selected, or at the whole world, from one side. */

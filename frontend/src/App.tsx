@@ -514,11 +514,11 @@ export default function App() {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
-          const made = event.project.preview?.objects.find((object) => !sceneHas(project, object.id));
+          const made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
           // Something new is worth seeing, wherever the person was looking.
-          if (made) viewportRef.current?.focus(made.id);
+          if (made.length) viewportRef.current?.focus(made);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -632,14 +632,14 @@ export default function App() {
   /** Selects what the words of an answer stand for. */
   function selectNamed(ids: string[]) {
     setSelected(ids);
-    viewportRef.current?.focus(ids[0]);
+    viewportRef.current?.focus(ids);
   }
 
   function selectListed(ids: string[], look: boolean) {
     if (ids.length > MOST_SELECTED) setNotice(`You can select up to ${MOST_SELECTED} things.`);
     setSelected(ids.slice(0, MOST_SELECTED));
     show({ details: false });
-    if (look && ids.length) viewportRef.current?.focus(ids[0]);
+    if (look && ids.length) viewportRef.current?.focus(ids);
   }
 
   function hide(ids: string[], out: boolean) {
