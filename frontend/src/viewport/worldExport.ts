@@ -35,6 +35,8 @@ export interface WorldParts {
   walls: ((wall: Wall) => HTMLCanvasElement) | null;
   /** Iron street lamps instead of modern ones. */
   old?: boolean;
+  /** The finished model of a street thing that has one. */
+  body?: (object: SceneObject) => THREE.Mesh | null;
   sky: Pick<SkyState, "light" | "lightDirection" | "lightIntensity"> | null;
 }
 
@@ -136,7 +138,7 @@ export class ObjectModels {
   };
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean) { this.buildings = new BuildingModels(walls, fine, old); }
+  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean, body?: WorldParts["body"]) { this.buildings = new BuildingModels(walls, fine, old, body); }
 
   model(object: SceneObject, own?: THREE.Material): THREE.Group {
     const asset = resolveAsset(object);
@@ -213,7 +215,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   if (parts.rocks?.length) scene.add(...parts.rocks);
 
   // Many buildings are looked at from further away, so they need fewer small parts each.
-  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old);
+  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old, parts.body);
   const trees = parts.objects.filter((object) => treeKind(object));
   for (const object of parts.objects) {
     const body = object.kind === "person" && parts.people?.get(object.id);
