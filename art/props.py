@@ -60,7 +60,7 @@ def barrel(k):
     k.surface("paint", k.s.painted, wear=0.75, rust=0.8, rough=0.42)
     k.surface("steel", k.s.steel, rough=0.42)
     r, h = 0.288, 0.88
-    hoop = lambda z: [(r, z - 0.030), (r + 0.004, z - 0.022), (r + 0.013, z - 0.008), (r + 0.014, z), (r + 0.013, z + 0.008), (r + 0.004, z + 0.022), (r, z + 0.030)]  # noqa: E731
+    hoop = lambda z: [(r, z - 0.030), (r + 0.004, z - 0.022), (r + 0.013, z - 0.008), (r + 0.014, z), (r + 0.013, z + 0.008), (r + 0.004, z + 0.022), (r, z + 0.030)]
     outline = [(r - 0.012, 0.016), (r - 0.010, 0.0), (r + 0.006, 0.0), (r + 0.007, 0.012), (r, 0.022), (r, 0.10), *hoop(0.30), (r, 0.44), *hoop(0.58), (r, 0.74),
                (r, h - 0.030), (r + 0.003, h - 0.026), (r + 0.008, h - 0.012), (r + 0.007, h - 0.001), (r, h), (r - 0.008, h - 0.004), (r - 0.012, h - 0.020), (r - 0.05, h - 0.022), (r - 0.06, h - 0.017), (0, h - 0.017)]
     k.lathe(outline, "paint", sides=44, bevel=0, paint=True)
@@ -107,7 +107,7 @@ def bench(k):
     flat = [(-0.024, -0.009), (0.024, -0.009), (0.024, 0.009), (-0.024, 0.009)]
     thin = [(-0.020, -0.007), (0.020, -0.007), (0.020, 0.007), (-0.020, 0.007)]
     for x in (-0.94, 0, 0.94):
-        side = lambda *points: smooth_path([(x, y, z) for y, z in points], 3)  # noqa: B023, E731
+        side = lambda *points: smooth_path([(x, y, z) for y, z in points], 3)  # noqa: B023
         # Front leg, up and under the seat, then the back leg and the back in one sweep.
         k.sweep(side((-0.33, 0.012), (-0.285, 0.06), (-0.245, 0.20), (-0.268, 0.36), (-0.262, 0.412), (-0.18, 0.424), (-0.03, 0.413), (0.10, 0.408), (0.150, 0.445)), flat, "cast", up=(1, 0, 0), bevel=0.004, steps=1)
         k.sweep(side((0.335, 0.012), (0.27, 0.07), (0.175, 0.24), (0.140, 0.40), (0.178, 0.50), (0.232, 0.64), (0.285, 0.80), (0.312, 0.915)), flat, "cast", up=(1, 0, 0), bevel=0.004, steps=1)
@@ -195,7 +195,7 @@ def traffic_cone(k):
     for x in (-1, 1):
         for y in (-1, 1):
             k.box((0.075, 0.075, 0.010), "base", (x * 0.145, y * 0.145, 0), bevel=0.003)
-    slope = lambda z: 0.142 - (z - 0.04) * 0.162  # noqa: E731
+    slope = lambda z: 0.142 - (z - 0.04) * 0.162
     outline = [(slope(0.034) + 0.014, 0.034), (slope(0.044) + 0.006, 0.050), (slope(0.06), 0.066)]
     k.lathe([*outline, (slope(0.30), 0.30)], "orange", sides=36, bevel=0)
     k.lathe([(slope(0.30), 0.30), (slope(0.30) + 0.0018, 0.302), (slope(0.42) + 0.0018, 0.418), (slope(0.42), 0.42)], "band", sides=36, bevel=0)
@@ -419,7 +419,7 @@ def _bed(k, half, low, tall):
     # One leaf: a pointed oval folded along its middle and bent down at the tip.
     leaf = [(0, 0, 0), (-0.21, 0.30, 0.05), (0, 0.34, 0.0), (0.21, 0.30, 0.05), (-0.17, 0.66, 0.02), (0, 0.70, -0.04), (0.17, 0.66, 0.02), (0, 1.0, -0.16)]
     leaf_faces = [(0, 2, 1), (0, 3, 2), (1, 2, 5, 4), (2, 3, 6, 5), (4, 5, 7), (5, 6, 7)]
-    dome = lambda x, y: tall * 0.62 * (1 - (abs(x) / half) ** 3.2) ** 0.5 * (1 - (abs(y) / half) ** 3.2) ** 0.5  # noqa: E731
+    dome = lambda x, y: tall * 0.62 * (1 - (abs(x) / half) ** 3.2) ** 0.5 * (1 - (abs(y) / half) ** 3.2) ** 0.5
     count = 28
     for i in range(count):
         for j in range(count):
@@ -469,7 +469,6 @@ def _column(k, outline, look, flutes=0, z=(0.0, 0.0), sides=24):
 
 def streetlight_old(k):
     """A cast iron street lamp: a panelled base, a fluted column with collars, and a swan neck that holds a bell lantern."""
-    from kit import smooth_path
 
     k.surface("cast", k.s.iron, tone=(0.022, 0.027, 0.026), rough=0.40, wear=0.25)
     k.surface("steel", k.s.steel, rough=0.5)
@@ -482,7 +481,7 @@ def streetlight_old(k):
         a = (i + 0.5) / 8 * 2 * math.pi
         k.slab((0.018, 0.100, 0.34), "cast", (math.cos(a) * 0.186, math.sin(a) * 0.186, 0.335), (0, 0, a), along="z", bevel=0.008)
         k.bolt((math.cos(a) * 0.236, math.sin(a) * 0.236, 0.056), size=0.012, round_head=False)
-    rings = lambda z, r: [(r, z - 0.045), (r + 0.016, z - 0.035), (r + 0.030, z - 0.018), (r + 0.032, z), (r + 0.030, z + 0.018), (r + 0.016, z + 0.035), (r, z + 0.045)]  # noqa: E731
+    rings = lambda z, r: [(r, z - 0.045), (r + 0.016, z - 0.035), (r + 0.030, z - 0.018), (r + 0.032, z), (r + 0.030, z + 0.018), (r + 0.016, z + 0.035), (r, z + 0.045)]
     k.lathe([(0.120, 0.640), *rings(0.72, 0.112), (0.108, 0.80), (0.118, 0.98), (0.104, 1.10), (0.092, 1.16), *rings(1.23, 0.086), (0.080, 1.30)], "cast", sides=24, bevel=0)
     _column(k, [(0.080, 1.28), (0.080, 1.34), (0.0795, 1.36), (0.066, 3.68), (0.066, 3.70), (0.066, 3.76)], "cast", 12, (1.35, 3.69))
     k.lathe([(0.064, 3.72), *rings(3.82, 0.066), (0.062, 3.90)], "cast", sides=24, bevel=0)
@@ -494,7 +493,7 @@ def streetlight_old(k):
     # A scroll in the crook of the neck.
     curl = [(0, -0.05 - 0.36 * t - 0.17 * math.sin(t * math.pi * 1.9) * t, top + 0.02 + 0.62 * t - 0.24 * t * t) for t in [i / 16 for i in range(17)]]
     k.tube(curl, 0.014, "cast", sides=8, up=(1, 0, 0), scale=lambda t: 1.15 - 0.45 * t)
-    ball = lambda at, r: k.lathe([(0, -r), (r * 0.62, -r * 0.78), (r, 0), (r * 0.62, r * 0.78), (0, r)], "cast", at, sides=12, bevel=0)  # noqa: E731
+    ball = lambda at, r: k.lathe([(0, -r), (r * 0.62, -r * 0.78), (r, 0), (r * 0.62, r * 0.78), (0, r)], "cast", at, sides=12, bevel=0)
     ball(curl[-1], 0.030)
     ball((0, 0, top + 0.02), 0.058)
     # The lantern: a vented cap, a bell and a ring that holds the glass.
@@ -511,7 +510,6 @@ def streetlight_old(k):
 
 def streetlight_modern(k):
     """A slim road lamp: a tapered steel mast on a bolted plate, with a bowed arm and a flat LED head."""
-    from kit import smooth_path
 
     k.surface("mast", k.s.painted, tone=(0.115, 0.122, 0.130), wear=0.30, rust=0.35, rough=0.42)
     k.surface("steel", k.s.steel, rough=0.45)
