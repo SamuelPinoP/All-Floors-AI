@@ -496,7 +496,7 @@ def _validate_bounds(
     width, height, depth = size
     half = blueprint.terrain.size_m / 2
     if abs(x) + width / 2 > half or abs(z) + depth / 2 > half:
-        raise SceneEditError("The object footprint must fit inside the terrain bounds.")
+        raise SceneEditError("That spot is past the edge of the world. Pick one further in.")
     if y < -500 or y > 1000 or y + height > 1260:
         raise SceneEditError("Object height must keep its base between -500 m and 1,000 m.")
 
@@ -586,7 +586,7 @@ def _select_objects(objects: list[dict[str, Any]], command: DeleteObjects) -> li
                 continue
         selected.append(str(obj.get("id", "")))
     if not selected:
-        raise SceneEditError("The delete selector did not match any objects.")
+        raise SceneEditError("There is nothing like that here to remove.")
     if len(selected) > MAX_SELECTED_OBJECTS:
         raise SceneEditError(
             f"The delete selector matched {len(selected)} objects; narrow it to {MAX_SELECTED_OBJECTS} or fewer."
@@ -837,7 +837,7 @@ def apply_object_commands(
             if isinstance(command, AddAssetInstance):
                 entry = (library or {}).get(command.asset_id)
                 if entry is None:
-                    raise SceneEditError("That asset is not in this project's library.")
+                    raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
                 obj = instance(entry, list(command.position), command.rotation_y, object_id)
             else:
                 obj = copy.deepcopy(objects[_object_index(objects, command.object_id)])

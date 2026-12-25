@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { ChatTurn, Project, SceneObject } from "../types";
+import type { ChatTurn, EditHistory, Project, SceneObject } from "../types";
+import { answeredBy, answerParts, answerStep } from "../lib/answers";
 import { Button, IconButton, Spinner } from "../ui/Button";
 import { ArrowUp, Chat, Sparkles, X } from "./Icons";
 import "./PromptBar.css";
@@ -19,26 +20,31 @@ interface Props {
   notice: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
-  onSelect?: (id: string) => void;
+  onSelect?: (ids: string[]) => void;
+  /** Undo or redo up to a place in the edit history. */
+  onRestore?: (cursor: number) => void;
   onClearSelection?: () => void;
 }
 
 const CHANGES = ["Add three streetlights.", "Set lighting to dusk.", "Add a modern building 10 feet tall with white walls."];
 
-function Turn({ turn, objects, onSelect }: {
-  turn: ChatTurn; objects: Map<string, SceneObject>; onSelect?: (id: string) => void;
+function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
+  turn: ChatTurn; objects: Set<string>; history?: EditHistory; busy: boolean;
+  onSelect?: (ids: string[]) => void; onRestore?: (cursor: number) => void;
 }) {
+  const step = answerStep(turn, history), by = answeredBy(turn), word = step?.undone ? "Redo" : "Undo";
   return (
     <div className="prompt__turn">
       <p className="prompt__you">{turn.message}</p>
       <div className={`prompt__reply ${turn.error ? "prompt__reply--error" : ""}`}>
-        {turn.reply}
-        {turn.changes.map((change, index) => {
-          const object = change.object_id ? objects.get(change.object_id) : undefined;
-          return object && (
-            <button type="button" key={index} className="chip" onClick={() => onSelect?.(object.id)}>{object.label}</button>
-          );
-        })}
+        <p className={`prompt__answer ${step?.undone ? "prompt__answer--undone" : ""}`}>
+          {answerParts(turn, (id) => objects.has(id)).map((part, index) => (part.ids
+            ? <button type="button" key={index} className="prompt__link" onClick={() => onSelect?.(part.ids!)}>{part.text}</button>
+            : <span key={index}>{part.text}</span>))}
+        </p>
+        {by && <span className="prompt__by" title={by.long}>{by.short}</span>}
+        {step && step.cursor !== null && <Button kind="quiet" disabled={busy} aria-label={`${word}: ${turn.message}`}
+          onClick={() => onRestore?.(step.cursor!)}>{word}</Button>}
       </div>
     </div>
   );
@@ -46,20 +52,20 @@ function Turn({ turn, objects, onSelect }: {
 
 /** The one place to type: it makes worlds and changes them, and shows what came of it. */
 export function PromptBar({
-  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onClearSelection,
+  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onClearSelection,
 }: Props) {
   const [talk, setTalk] = useState<"closed" | "latest" | "all">("closed");
   const [ideas, setIdeas] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const turns = project?.chat_messages ?? [];
-  const objects = new Map((project?.preview?.objects ?? []).map((object) => [object.id, object]));
+  const objects = new Set((project?.preview?.objects ?? []).map((object) => object.id));
   const changing = project !== null;
   const ready = !busy && value.trim().length >= (changing ? 1 : 8);
   const shown = talk === "all" ? turns : talk === "latest" ? turns.slice(-1) : [];
 
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+    log.current?.scrollTo?.({ top: log.current.scrollHeight });
   }, [turns.length, talk, pending]);
 
   // "/" jumps to the prompt from anywhere, like a search box.
@@ -91,15 +97,15 @@ export function PromptBar({
     <div className="prompt">
       <div role="status">{notice && <div className="prompt__notice">{notice}</div>}</div>
       {(shown.length > 0 || pending) && (
-        <div className="prompt__talk" role="log" aria-label="Conversation">
-          {shown.map((turn) => <Turn key={turn.id} turn={turn} objects={objects} onSelect={onSelect} />)}
+        <div ref={log} className="prompt__talk" role="log" aria-label="Conversation">
+          {shown.map((turn) => <Turn key={turn.id} turn={turn} objects={objects} history={project?.edit_history} busy={busy}
+            onSelect={onSelect} onRestore={onRestore} />)}
           {pending && (
             <div className="prompt__turn">
               <p className="prompt__you">{pending.message}</p>
               <div className="prompt__reply"><Spinner /> {pending.progress}</div>
             </div>
           )}
-          <div ref={end} />
         </div>
       )}
       <div className="prompt__box">

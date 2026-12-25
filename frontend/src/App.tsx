@@ -1,9 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, chatStream, generateStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
-import { initialStages, mergeStage } from "./lib/stages";
+import { initialStages, mergeStage, saying } from "./lib/stages";
 import type { Preview, Project, ProjectSummary, StageRow, SystemInfo } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
@@ -63,9 +64,11 @@ export default function App() {
   const [connected, setConnected] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stages, setStages] = useState<StageRow[]>(initialStages);
-  const [headline, setHeadline] = useState("Reading the request…");
+  const [headline, setHeadline] = useState(saying("parse"));
   const [notice, setNotice] = useState("");
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
+  /** The world that was just made, which appears part by part. */
+  const [newWorld, setNewWorld] = useState<Preview | null>(null);
   const viewportRef = useRef<ViewportHandle>(null);
   const editQueue = useRef<Promise<unknown>>(Promise.resolve());
   const saving = useRef(false);
@@ -327,7 +330,7 @@ export default function App() {
     setBusy(true);
     setError(null);
     setStages(initialStages());
-    setHeadline("Reading the request…");
+    setHeadline(saying("parse"));
     setNotice("");
     const controller = new AbortController();
     abortRef.current = controller;
@@ -340,14 +343,17 @@ export default function App() {
         (event) => {
           if (event.event === "stage") {
             setStages((current) => mergeStage(current, event));
-            if (event.status === "running") setHeadline(event.message);
+            if (event.status === "running") setHeadline(saying(event.stage));
           } else if (event.event === "result") {
             outcome.project = event.project;
-            setProject(event.project);
+            // The world has to be there before the address asks for it, or it would be loaded a second time.
+            flushSync(() => {
+              setProject(event.project);
+              setNewWorld(event.project.preview);
+            });
             setSelection(null);
             setPrompt("");
             go({ view: "world", id: event.project.id });
-            setNotice(`Your world is ready: ${number(event.project.preview?.stats.object_count ?? 0)} objects.`);
           } else {
             outcome.failed = true;
             setError(event.message);
@@ -358,11 +364,11 @@ export default function App() {
       if (outcome.project) {
         await refreshProjects();
       } else if (!controller.signal.aborted && !outcome.failed) {
-        throw new Error("The stream ended before a scene was produced.");
+        throw new Error("It stopped before the world was made. Your words are still here, so try again.");
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(cause instanceof Error ? cause.message : "Generation failed.");
+        setError(cause instanceof Error ? cause.message : "The world could not be made. Try again.");
       }
     } finally {
       setBusy(false);
@@ -416,7 +422,7 @@ export default function App() {
     if (!project?.preview) return;
     setBusy(true);
     setError(null);
-    setPendingChat({ message, progress: "Reading the scene…" });
+    setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
     try {
       await chatStream(project.id, message, selection, (event) => {
@@ -432,10 +438,10 @@ export default function App() {
           else setError(event.message);
         }
       });
-      if (!finished) throw new Error("The chat stream ended before an edit result arrived.");
+      if (!finished) throw new Error("It stopped before the change was made. Try again.");
       await refreshProjects();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The scene edit failed.");
+      setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
     } finally {
       setPendingChat(null);
       setBusy(false);
@@ -521,6 +527,12 @@ export default function App() {
     const isWater = !project?.preview?.objects.some((object) => object.id === id);
     if (isWater) show({ tool: "water" });
     else show({ details: false });
+  }
+
+  /** Selects what the words of an answer stand for. */
+  function selectNamed(ids: string[]) {
+    setSelected(ids);
+    viewportRef.current?.focus(ids[0]);
   }
 
   function selectAndLook(id: string, add = false) {
@@ -649,12 +661,17 @@ export default function App() {
               onPlayEnded={() => setPlaying(false)}
               onExitPlay={togglePlay}
               onPicture={savePicture}
+              newWorld={newWorld}
+              onArrived={() => {
+                setNewWorld(null);
+                setNotice(`Your world is ready, with ${number(preview?.objects.length ?? 0)} things in it.`);
+              }}
             />
           </Suspense>
           {!playing && (
             <div className="stage__dock">
               <PromptBar key={project?.id} project={project} value={prompt} selected={selectedObject} pending={pendingChat}
-                busy={busy || !preview} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectAndLook}
+                busy={busy || !preview} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}

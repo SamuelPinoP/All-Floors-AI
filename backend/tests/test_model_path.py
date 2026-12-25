@@ -742,5 +742,5 @@ def test_disabled_fallback_raises_a_clear_error(model_env):
     strict = replace(settings, allow_heuristic_fallback=False)
     manager = FakeManager([ModelError("The local model server is not ready.")])
 
-    with pytest.raises(GenerationError, match="fallback is disabled"):
+    with pytest.raises(GenerationError, match="no world was made"):
         _generate(strict, store, project, manager)

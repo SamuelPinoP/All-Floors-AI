@@ -12,6 +12,22 @@ export const STAGE_DEFS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "save", label: "Save project" },
 ];
 
+/** What the studio says while it works, in plain words. The engine's own message stays in Details. */
+const SAYING: Record<string, string> = {
+  parse: "Reading your words…",
+  model: "Waking up the local AI…",
+  inference: "Planning the world…",
+  validate: "Checking the plan…",
+  validation: "Checking the plan…",
+  planning: "Checking the plan…",
+  build: "Shaping the land and placing things…",
+  save: "Saving your world…",
+};
+
+export function saying(stage: string): string {
+  return SAYING[stage] ?? "Making your world…";
+}
+
 export function initialStages(): StageRow[] {
   return STAGE_DEFS.map((stage) => ({ ...stage, status: "idle" }));
 }

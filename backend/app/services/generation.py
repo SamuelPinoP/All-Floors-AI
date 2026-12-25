@@ -29,6 +29,7 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services.chat_edit_fallback import deterministic_edit
+from app.services.replies import describe, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     AddAssetInstance,
@@ -349,7 +350,7 @@ class GenerationService:
             raise ProjectNotFound("Project not found.")
         prompt = prompt.strip()
         if len(prompt) < 8:
-            raise GenerationError("Describe the environment in at least a few words.")
+            raise GenerationError("Say a little more about the world, in at least a few words.")
         if len(prompt) > 2000:
             raise GenerationError("Keep the prompt under 2000 characters.")
         seed = signals.seed_from_prompt(prompt)
@@ -470,7 +471,7 @@ class GenerationService:
             if blueprint is None:
                 if not self.settings.allow_heuristic_fallback:
                     raise GenerationError(
-                        "The local AI model is unavailable and the deterministic fallback is disabled. "
+                        "The local AI isn't available, so no world was made. "
                         + (fallback_reason or "Start the local model and try again.")
                     )
                 blueprint = EnvironmentBlueprint.model_validate(heuristic_blueprint(prompt))
@@ -721,9 +722,9 @@ class GenerationService:
         """Interpret a user message, validate every command, then atomically save its edits."""
         message = message.strip()
         if not message:
-            raise GenerationError("Describe the change you want to make.")
+            raise GenerationError("Say what to change, like \"Add three streetlights\".")
         if len(message) > 1200:
-            raise GenerationError("Keep an edit message under 1200 characters.")
+            raise GenerationError("That message is too long. Keep it under 1200 characters.")
 
         async def progress(text: str) -> None:
             if emit:
@@ -739,7 +740,7 @@ class GenerationService:
             if selected_object_id and not any(
                 obj.get("id") == selected_object_id for obj in objects
             ):
-                raise SceneEditError("The selected object is not in this project.")
+                raise SceneEditError("That object isn't in this world any more. Pick another one and try again.")
             if not selected_object_id and re.search(r"\b(?:it|its|this object|that object)\b", message, re.I):
                 turns = project.get("chat_messages") or []
                 changes = (turns[-1].get("changes") or []) if turns else []
@@ -751,7 +752,7 @@ class GenerationService:
             model_results: list[dict[str, Any]] = []
             model_status = None
             model_error: str | None = None
-            await progress("Reading the scene and your request…")
+            await progress("Reading your words…")
 
             if self.settings.model_configured:
                 try:
@@ -760,8 +761,7 @@ class GenerationService:
                     previous_output: str | None = None
                     validation_errors: list[str] = []
                     for attempt in range(2):
-                        await progress("Interpreting the edit with the local model…" if not attempt
-                                       else "Checking the edit again with the local model…")
+                        await progress("Working out the change…" if not attempt else "Looking at it once more…")
                         model_result = await self.manager.complete(
                             edit_messages(
                                 message,
@@ -786,10 +786,11 @@ class GenerationService:
                                     "or leave it empty if the request needs clarification."
                                 )
                             batch = SceneEditBatch(commands=proposal.commands)
-                            await progress("Applying the validated scene changes…")
+                            await progress("Making the change…")
                             applied = await self._apply_edits_unlocked(project_id, batch, message)
                             engine = self._chat_model_engine(model_status, model_results, notes)
-                            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine))
+                            result = self._chat_edit_result(applied, engine, project)
+                            return await self._record_chat(project_id, message, result)
                         except (ValidationError, SceneEditError, ValueError) as exc:
                             validation_errors = (
                                 _validation_messages(exc)
@@ -808,11 +809,11 @@ class GenerationService:
 
             if not self.settings.allow_heuristic_fallback:
                 raise GenerationError(
-                    "The local model could not safely interpret that edit, and the deterministic fallback is disabled. "
-                    + (model_error or "Start the local model and try again.")
+                    "The local AI couldn't make that change, so nothing changed. Try saying it another way. "
+                    + (model_error or "Start the local AI and try again.")
                 )
 
-            await progress("Checking the deterministic fallback…")
+            await progress("Trying it without the AI…")
             fallback_batch = deterministic_edit(message, project, selected_object_id)
             if fallback_batch is not None:
                 try:
@@ -835,12 +836,12 @@ class GenerationService:
                     project_id,
                     model_error,
                 )
-            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine))
+            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine, project))
 
     async def _record_chat(
         self, project_id: str, message: str, result: dict[str, Any]
     ) -> dict[str, Any]:
-        turn = {key: result[key] for key in ("reply", "changes", "engine")}
+        turn = {key: result[key] for key in ("reply", "changes", "links", "edited_at", "engine")}
         turn["message"] = message
         saved = await asyncio.to_thread(self.store.append_chat, project_id, turn)
         if saved is None:
@@ -906,36 +907,15 @@ class GenerationService:
 
     @staticmethod
     def _chat_edit_result(
-        applied: dict[str, Any], engine: EngineInfo
+        applied: dict[str, Any], engine: EngineInfo, before: dict[str, Any]
     ) -> dict[str, Any]:
-        changes = applied.get("changes") or []
-        project = applied["project"]
-        objects = {
-            obj.get("id"): obj
-            for obj in ((project.get("preview") or {}).get("objects") or [])
-        }
-        descriptions: list[str] = []
-        for change in changes:
-            operation = change.get("type")
-            if operation == "add_object":
-                descriptions.append(f"Added {change.get('label') or 'an object'}.")
-            elif operation in {"update_object", "move_object"}:
-                target = objects.get(change.get("object_id"), {})
-                verb = "Updated" if operation == "update_object" else "Moved"
-                descriptions.append(f"{verb} {target.get('label') or 'the selected object'}.")
-            elif operation == "delete_objects":
-                count = len(change.get("object_ids") or [])
-                descriptions.append(f"Removed {count} object{'s' if count != 1 else ''}.")
-            elif operation == "set_lighting":
-                descriptions.append("Updated the lighting.")
-            elif operation == "set_terrain":
-                descriptions.append("Updated the terrain.")
+        def objects(project: dict[str, Any]) -> list[dict[str, Any]]:
+            return (project.get("preview") or {}).get("objects") or []
 
-        action = " ".join(descriptions) or "I couldn't safely understand that edit, so no changes were made."
-        source = "Local AI" if engine.ai else "Deterministic fallback (NOT AI)"
-        token_count = engine.completion_tokens
-        token_text = f"{token_count} output tokens" if token_count is not None else "output token count unavailable"
-        reply = f"{action} {source} · {engine.duration_ms or 0} ms · {token_text}."
-        if engine.normalizations:
-            reply += " " + " ".join(engine.normalizations)
-        return {**applied, "reply": reply, "engine": engine.model_dump()}
+        project, about = applied["project"], engine.model_dump()
+        reply, links = describe(applied.get("changes") or [], objects(before), objects(project))
+        entries = (project.get("edit_history") or {}).get("entries") or []
+        # The step in the history that this message made, so the studio can offer to undo it.
+        edited_at = entries[-1]["at"] if applied.get("changes") and entries else None
+        reply = reply or nothing_changed(about)
+        return {**applied, "reply": reply, "links": links, "edited_at": edited_at, "engine": about}

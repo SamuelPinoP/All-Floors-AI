@@ -340,26 +340,41 @@ def chat_and_undo(studio: Studio) -> str:
     prompt = page.get_by_label("Change this world")
     prompt.fill("Add a modern building 10 feet tall with white walls.")
     prompt.press("Enter")
-    chip = page.locator("button.chip", has_text="Modern building").first
-    chip.wait_for(timeout=GENERATION_TIMEOUT_MS)
+    link = page.locator(".prompt__link", has_text="Modern building")
+    link.wait_for(timeout=GENERATION_TIMEOUT_MS)
+    expect(page.locator(".prompt__answer")).to_have_text("Added Modern building.")
     studio.shot("chat")
-    chip.click()
+    link.click()
     page.get_by_role("complementary", name="Modern building").wait_for(timeout=10_000)
     page.reload()
     studio.button("Conversation").click()
-    page.locator("button.chip", has_text="Modern building").first.wait_for(timeout=15_000)
+    link.wait_for(timeout=15_000)
     studio.button("Undo").click()
-    page.locator("button.chip", has_text="Modern building").first.wait_for(state="detached", timeout=30_000)
+    link.wait_for(state="detached", timeout=30_000)
     # The scene updates before the restore request finishes refreshing the project
     # list. Wait until the controls can accept another edit before sending the shortcut.
     expect(studio.button("Redo")).to_be_enabled(timeout=30_000)
     page.keyboard.press("Control+y")
-    page.locator("button.chip", has_text="Modern building").first.wait_for(timeout=30_000)
+    link.wait_for(timeout=30_000)
+    answers = page.locator(".prompt__answer")
+    more = {"Add three streetlights.": "Added 3 streetlights.", "Make it dusk": "It's dusk now.",
+            "Add two benches": "Added 2 benches.", "Make it foggy": "It's foggy now."}
+    for number, (message, answer) in enumerate(more.items(), start=2):
+        expect(prompt).to_be_enabled(timeout=30_000)
+        prompt.fill(message)
+        prompt.press("Enter")
+        expect(answers).to_have_count(number, timeout=GENERATION_TIMEOUT_MS)
+        expect(answers.last).to_have_text(answer)
+    for message in ("Make it foggy", "Add two benches"):
+        page.get_by_role("button", name=f"Undo: {message}").click(timeout=30_000)
+        page.get_by_role("button", name=f"Redo: {message}").wait_for(timeout=30_000)
+    expect(page.locator(".prompt__answer--undone")).to_have_count(2)
+    studio.shot("chat-undone")
     studio.button("Details").click()
     studio.tab("History").click()
-    page.get_by_text("1 change", exact=True).wait_for(timeout=10_000)
+    page.get_by_text("5 changes", exact=True).wait_for(timeout=10_000)
     studio.shot("edit-history")
-    return "a building added by chat, selected by its chip, kept after a reload, undone and redone"
+    return "five changes by chat, one selected by its link and kept after a reload, two undone from their answers"
 
 
 def surface_materials(studio: Studio) -> str:

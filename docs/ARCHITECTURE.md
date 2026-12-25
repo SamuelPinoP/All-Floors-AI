@@ -86,7 +86,8 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use, OBJ/MTL/metadata ZIP |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
-| `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid |
+| `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. What it adds goes on the nearest open, dry ground |
+| `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
 | `app/hardware.py` | VRAM, RAM, CPU and platform telemetry |
 | `app/sample.py` | Curated Neon Harbor sample |
 
@@ -107,7 +108,9 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 
 The terrain ZIP is generated on request from the saved preview. It is not part of the generation stream.
 
-The UI never invents progress. Stage timings come from the backend.
+The UI never invents progress. Stage timings come from the backend; the studio says each stage in plain words (`lib/stages.ts`).
+
+When the world arrives, `SceneView.arrive` builds and shows it one part at a time: land, water, plants, buildings (`viewport/arrival.ts`). Each part rises into place once it is built. With reduced motion, or for a world that was saved before, everything shows at once.
 
 ## 6. Blueprint contract
 
@@ -226,7 +229,7 @@ The Asset library opens from Scene objects. Generated recipes and imported geome
 
 The library's Scene objects tab edits a selected object's surface material. Terrain material edits apply to the terrain surface. Materials support base color, roughness, metalness, normal and opacity PNG maps, plus UV scale, offset and rotation. Base color maps use sRGB. Other maps use linear values. Roughness and opacity use the green channel, and metalness uses the blue channel. The texture painter edits a 256 × 256 base color map. Imported maps support 8-bit non-interlaced PNGs up to 2048 × 2048 and 1 MB. OBJ downloads include UVs, MTL parameters and the source PNGs. GLB and Godot exports embed the maps in glTF textures.
 
-Chat edits take `{ "message": "...", "selected_object_id": "..." }`; the selection is optional. The local model receives up to 80 relevant scene objects and short river centerlines, and returns schema-constrained edit commands. The backend validates the proposal before applying it atomically, retries one invalid proposal, then tries a labelled deterministic parser for its supported simple phrases. Unsupported or still-invalid requests make no scene changes. The response contains the updated `project`, `changes`, a plain-language `reply`, and `engine` metrics including latency and token counts.
+Chat edits take `{ "message": "...", "selected_object_id": "..." }`; the selection is optional. The local model receives up to 80 relevant scene objects and short river centerlines, and returns schema-constrained edit commands. The backend validates the proposal before applying it atomically, retries one invalid proposal, then tries a labelled deterministic parser for its supported simple phrases. Unsupported or still-invalid requests make no scene changes. The response contains the updated `project`, `changes`, and `engine` metrics including latency and token counts. Its `reply` is one plain sentence, `links` name the objects its words stand for, and `edited_at` is the step in the edit history that the message made, so the studio can undo that step from the answer.
 
 Errors use clear HTTP codes: 400 for invalid prompts or missing terrain output, 404 for missing projects, 422 for invalid edit commands, 503 for model unavailability, 500 for unexpected runtime failures. The SSE stream sends an `error` event instead of a stack trace.
 
@@ -328,7 +331,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 ## 16. Interfaces for future milestones
 
 - **M3 (merged, #39):** 19 detailed archetypes replace blockout massing behind the same object contract; per-object OBJ + MTL export; art direction; preview v3; `assets.detailed_mesh` is executable.
-- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20)):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The panel streams progress and links replies to changed objects. Edit history stores batch boundaries and replays edits for undo and redo. The [local evaluation](../portfolio/benchmarks/m4-chat.md) measures 50 commands.
+- **M4, build by chatting ([#20](https://github.com/SamuelPinoP/All-Floors-AI/issues/20)):** typed edit commands over stable object IDs, unit conversion, parametric buildings, local edit interpretation and a saved chat panel. The studio streams progress and links answers to the changed objects. Edit history stores batch boundaries and replays edits for undo and redo. The [local evaluation](../portfolio/benchmarks/m4-chat.md) measures 50 commands.
 - **M5, one-click install ([#29](https://github.com/SamuelPinoP/All-Floors-AI/issues/29)):** a portable Windows build with embedded Python and a prebuilt studio, and a first-run model download.
 - **M6, characters and animation ([#30](https://github.com/SamuelPinoP/All-Floors-AI/issues/30)), and M7, voice ([#31](https://github.com/SamuelPinoP/All-Floors-AI/issues/31)):** each new model gets a slot in the one-at-a-time model manager.
 - **M8, play mode ([#32](https://github.com/SamuelPinoP/All-Floors-AI/issues/32)):** collisions against terrain and objects, save and load of play state, GLB and Godot export.
