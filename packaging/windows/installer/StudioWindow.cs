@@ -229,8 +229,8 @@ internal sealed class StudioWindow : Form
             checkedPage = true;
             for (int i = 0; i < 80 && !stopping.IsCancellationRequested; i++)
             {
-                string rendered = await view.ExecuteScriptAsync(
-                    "!!(document.querySelector('canvas') && document.querySelector('textarea'))");
+                // The home screen has no 3D canvas, so the box to describe a world is the sign that the studio is drawn.
+                string rendered = await view.ExecuteScriptAsync("!!document.querySelector('main textarea')");
                 if (rendered == "true")
                 {
                     loading.SetStage(4, "Workspace ready");

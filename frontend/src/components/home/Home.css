@@ -1,0 +1,47 @@
+.home {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--surface-0);
+}
+
+.home__page {
+  display: grid;
+  gap: var(--space-7);
+  width: min(76rem, 100%);
+  margin: 0 auto;
+  padding: var(--space-7) var(--space-6);
+}
+
+.home__top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.home__title {
+  font-size: var(--type-2xl);
+  text-align: center;
+}
+
+.home__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.home__heading {
+  font-size: var(--type-l);
+}
+
+.home__note {
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
+
+.home__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-4);
+}

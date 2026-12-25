@@ -245,6 +245,8 @@ projects(
   validation TEXT,     -- JSON
   engine TEXT,         -- JSON
   history TEXT,        -- JSON array, max 20 entries
+  picture BLOB,        -- small JPEG for the home screen, with picture_at
+  deleted_at TEXT,     -- set by a delete, which can be undone until the app starts again
   scene_edits TEXT,    -- JSON array of object edits replayed after rebuild
   created_at TEXT,
   updated_at TEXT
@@ -260,12 +262,14 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/assets.ts`: detailed builders for all 20 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
-- `TopBar.tsx`: the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play, New world and Export.
+- `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.
+- `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
+- `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
-- `components/panels/`: Worlds, Objects, Add, Sky, Water, Plants and the selected object. `MaterialEditor.tsx` is Ground and the object's surface.
+- `components/panels/`: Objects, Add, Sky, Water, Plants and the selected object. `MaterialEditor.tsx` is Ground and the object's surface.
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
-- `PromptBar.tsx`: the one place to type. It changes the open world or makes a new one in a project of its own, and shows the conversation.
+- `PromptBar.tsx`: the one place to type. On the home screen it makes a world in a project of its own; in a world it makes changes and shows the conversation.
 - Play mode supports first- and third-person movement, jumping, a timed daylight cycle, a guide, object interactions and local play saves. Quest text uses the local model when available and a labelled fallback otherwise.
 - The play export writes a GLB world or a Godot 4 project with a controller and generated collision shapes. The GLB contains terrain, object geometry, roads and water.
 

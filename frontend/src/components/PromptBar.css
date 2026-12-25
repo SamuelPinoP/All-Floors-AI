@@ -77,6 +77,10 @@
   resize: none;
 }
 
+.prompt__input:first-child {
+  padding-left: var(--space-3);
+}
+
 .prompt__input::placeholder {
   color: var(--text-3);
 }

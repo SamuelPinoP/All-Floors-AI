@@ -1,0 +1,60 @@
+.world-card {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  transition: border-color var(--motion-fast), transform var(--motion) var(--ease);
+}
+
+.world-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+}
+
+.world-card__open {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-l);
+}
+
+.world-card__picture {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--line-strong);
+}
+
+.world-card__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.world-card__text {
+  display: block;
+  padding: var(--space-3) var(--space-7) var(--space-3) var(--space-4);
+}
+
+.world-card__name {
+  display: block;
+  overflow: hidden;
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-card__meta {
+  color: var(--text-3);
+  font-size: var(--type-xs);
+}
+
+.world-card__menu {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-3);
+}

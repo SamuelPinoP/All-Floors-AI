@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ChatTurn, Project, SceneObject } from "../types";
-import type { PromptPreset } from "../lib/presets";
 import { Button, IconButton, Spinner } from "../ui/Button";
 import { ArrowUp, Chat, Sparkles, X } from "./Icons";
 import "./PromptBar.css";
@@ -10,29 +9,24 @@ export interface PendingChat {
   progress: string;
 }
 
-/** Change the open world, or make a new one. */
-export type PromptMode = "change" | "create";
-
 interface Props {
+  /** The open world to change, or null to make a new one. */
   project: Project | null;
-  mode: PromptMode;
   value: string;
-  presets: PromptPreset[];
   selected: SceneObject | null;
   pending: PendingChat | null;
   busy: boolean;
   notice: string;
-  onMode: (mode: PromptMode) => void;
   onChange: (value: string) => void;
   onSubmit: () => void;
-  onSelect: (id: string) => void;
-  onClearSelection: () => void;
+  onSelect?: (id: string) => void;
+  onClearSelection?: () => void;
 }
 
 const CHANGES = ["Add three streetlights.", "Set lighting to dusk.", "Add a modern building 10 feet tall with white walls."];
 
 function Turn({ turn, objects, onSelect }: {
-  turn: ChatTurn; objects: Map<string, SceneObject>; onSelect: (id: string) => void;
+  turn: ChatTurn; objects: Map<string, SceneObject>; onSelect?: (id: string) => void;
 }) {
   return (
     <div className="prompt__turn">
@@ -42,7 +36,7 @@ function Turn({ turn, objects, onSelect }: {
         {turn.changes.map((change, index) => {
           const object = change.object_id ? objects.get(change.object_id) : undefined;
           return object && (
-            <button type="button" key={index} className="chip" onClick={() => onSelect(object.id)}>{object.label}</button>
+            <button type="button" key={index} className="chip" onClick={() => onSelect?.(object.id)}>{object.label}</button>
           );
         })}
       </div>
@@ -52,8 +46,7 @@ function Turn({ turn, objects, onSelect }: {
 
 /** The one place to type: it makes worlds and changes them, and shows what came of it. */
 export function PromptBar({
-  project, mode, value, presets, selected, pending, busy, notice,
-  onMode, onChange, onSubmit, onSelect, onClearSelection,
+  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onClearSelection,
 }: Props) {
   const [talk, setTalk] = useState<"closed" | "latest" | "all">("closed");
   const [ideas, setIdeas] = useState(false);
@@ -61,7 +54,7 @@ export function PromptBar({
   const end = useRef<HTMLDivElement>(null);
   const turns = project?.chat_messages ?? [];
   const objects = new Map((project?.preview?.objects ?? []).map((object) => [object.id, object]));
-  const changing = mode === "change";
+  const changing = project !== null;
   const ready = !busy && value.trim().length >= (changing ? 1 : 8);
   const shown = talk === "all" ? turns : talk === "latest" ? turns.slice(-1) : [];
 
@@ -94,7 +87,6 @@ export function PromptBar({
     submit();
   }
 
-  const suggestions = changing ? CHANGES.map((text) => ({ title: text, text })) : presets;
   return (
     <div className="prompt">
       <div role="status">{notice && <div className="prompt__notice">{notice}</div>}</div>
@@ -111,22 +103,20 @@ export function PromptBar({
         </div>
       )}
       <div className="prompt__box">
-        {(ideas || (project?.preview && (selected || !changing))) && (
+        {(ideas || selected) && (
           <div className="prompt__extras">
-            {ideas && suggestions.map((idea) => (
-              <Button key={idea.title} disabled={busy} onClick={() => { onChange(idea.text); setIdeas(false); input.current?.focus(); }}>
-                {idea.title}
+            {ideas && CHANGES.map((idea) => (
+              <Button key={idea} disabled={busy} onClick={() => { onChange(idea); setIdeas(false); input.current?.focus(); }}>
+                {idea}
               </Button>
             ))}
-            {!ideas && !changing && <span className="prompt__about">New world
-              <IconButton label="Change this world instead" tip="top" onClick={() => onMode("change")}><X size={13} /></IconButton></span>}
-            {!ideas && changing && selected && <span className="prompt__about">{selected.label}
+            {!ideas && selected && <span className="prompt__about">{selected.label}
               <IconButton label="Clear selected object" tip="top" onClick={onClearSelection}><X size={13} /></IconButton></span>}
           </div>
         )}
         <div className="prompt__row">
-          <IconButton label="Ideas" tip="top" large aria-expanded={ideas} disabled={busy}
-            onClick={() => setIdeas(!ideas)}><Sparkles size={18} /></IconButton>
+          {changing && <IconButton label="Ideas" tip="top" large aria-expanded={ideas} disabled={busy}
+            onClick={() => setIdeas(!ideas)}><Sparkles size={18} /></IconButton>}
           {turns.length > 0 && (
             <IconButton label="Conversation" tip="top" large aria-expanded={talk === "all"}
               onClick={() => setTalk(talk === "all" ? "closed" : "all")}><Chat size={18} /></IconButton>
@@ -137,7 +127,7 @@ export function PromptBar({
             value={value} disabled={busy} onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
           {changing
             ? <IconButton label="Send" kind="main" large tip="top" disabled={!ready} onClick={submit}><ArrowUp size={18} /></IconButton>
-            : <Button kind="main" large disabled={!ready} onClick={submit}>{busy && <Spinner />}{busy ? "Building" : "Generate"}</Button>}
+            : <Button kind="main" large disabled={!ready} onClick={submit}>Generate</Button>}
         </div>
       </div>
     </div>
