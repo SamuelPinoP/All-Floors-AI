@@ -27,6 +27,9 @@ describe("a gamepad", () => {
   it("runs while a trigger is held", () => {
     expect(new PadReader().read([pad([0, -1], [7])], 0.1)!.run).toBe(true);
   });
+  it("casts and aims with the buttons above the triggers", () => {
+    expect([...new PadReader().read([pad([0, 0], [4, 5])], 0.1)!.pressed]).toEqual(["aim", "cast"]);
+  });
   it("is left out when there is none", () => {
     expect(new PadReader().read([null, null], 0.1)).toBeNull();
   });

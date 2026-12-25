@@ -6,6 +6,7 @@ import type { PhotoSettings } from "../viewport/photo";
 import type { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { FightHud, fightKeys } from "./FightHud";
 import { TalkPanel } from "./TalkPanel";
 import { ItemCount } from "./ItemCount";
 import { PhotoPanel } from "./PhotoPanel";
@@ -155,10 +156,12 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
     }
   }
 
+  const keys = [...KEYS, ...fightKeys(preview)];
   if (photo) return <PhotoPanel view={view} settings={photo} onSettings={setPhoto} projectId={projectId} worldName={preview.source.name} onPicture={onPicture} onDone={resume} />;
   return (<>
     <div className="play">
       <ItemCount {...items} />
+      <FightHud view={view} preview={preview} />
       {quest && (
         <aside className="play__quest" aria-label="Quest">
           <strong className="play__questname">{quest.completed ? "✓ " : ""}{quest.title}</strong>
@@ -172,7 +175,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
         {!menu && nearby && <p className="play__prompt"><kbd className="play__key">E</kbd>{nearby}</p>}
         {!menu && !holding && <p className="play__prompt play__fades">Click to look around with the mouse</p>}
         <ul className="play__hints play__fades" aria-label="Controls">
-          {KEYS.map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
+          {keys.map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
         </ul>
       </div>}
     </div>
@@ -193,7 +196,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
         </div>
         <p className="play__menunote" role="status">{notice}</p>
         <ul className="play__keys" aria-label="Controls">
-          {[...KEYS, ["← →", "Turn without a mouse"], ["E", "Talk or look closer"]].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
+          {[...keys, ["← →", "Turn without a mouse"], ["E", "Talk or look closer"]].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
         </ul>
       </Dialog>
     )}

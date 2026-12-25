@@ -52,6 +52,10 @@ def test_every_ready_made_set_fits(world, name):
     client, project = world
     objects = [item for item in project["preview"]["objects"] if item["kind"] == "building"][:2]
     first, second = (item["id"] for item in objects)
+    if name == "enemy":  # Only what can walk and strike can be one.
+        project = edit(client, project, {"type": "add_asset_instance", "asset_id": "piece_stone_golem",
+                                         "position": [0, 0, 0]})
+        first = project["preview"]["objects"][-1]["id"]
     made = edit(client, project,
                 {"type": "give_behaviour", "behaviour": name, "object_ids": [first], "target": second})
     parts = next(item for item in made["preview"]["objects"] if item["id"] == first)["parts"]
