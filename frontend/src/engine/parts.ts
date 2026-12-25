@@ -7,6 +7,7 @@ export interface Parts {
   light?: LightPart;
   item?: ItemPart;
   body?: BodyPart;
+  foe?: FoePart;
   rules?: Rule[];
 }
 
@@ -44,6 +45,18 @@ export interface BodyPart {
   /** 0 stops dead, 1 comes back up as far as it fell. */
   bounce?: number;
   shape?: "box" | "ball" | "barrel";
+}
+
+/** It's an enemy: it notices the player, comes for them and strikes. */
+export interface FoePart {
+  /** How much it takes before it falls. */
+  health?: number;
+  /** Metres per second. */
+  speed?: number;
+  /** What a blow takes from the player, who has 100. */
+  strength?: number;
+  /** Metres from which it notices the player. */
+  notice?: number;
 }
 
 export type Act = "open" | "close" | "toggle" | "light_on" | "light_off" | "light_toggle" | "take" | "show" | "hide"
