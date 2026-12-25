@@ -29,7 +29,7 @@ STRETCH = 2.7
 LONGEST_M = 150.0
 NEAREST_M = 26.0
 # The land rises towards a high floor from this far away, and by this much at most.
-FOOT_M, HIGHEST_FOOT_M = 260.0, 42.0
+FOOT_M, HIGHEST_FOOT_M = 330.0, 78.0
 # Half the strip around the line where one land's ground turns into the other's.
 FADE_M = 11.0
 # A sea that becomes a lake: how high the ground behind its beach lies over the water, and how steep its bed goes down.
@@ -294,7 +294,7 @@ def foothills(
     if not around:
         return
     # More the higher the floor stands over the land, and nothing in a plain.
-    swell = clamp((high[int(len(high) * 0.85)] + lift - around[len(around) // 2] - 45.0) * 0.32, 0.0, HIGHEST_FOOT_M)
+    swell = clamp((high[int(len(high) * 0.95)] + lift - around[len(around) // 2] - 45.0) * 0.5, 0.0, HIGHEST_FOOT_M)
     if swell < 2.0:
         return
     x0, z0, x1, z1 = place.rect
@@ -313,7 +313,10 @@ def foothills(
                 continue
             at = iz * n + ix
             near = (1.0 + side / FOOT_M) ** 2 if side < 0 else 1.0
-            lumps = 0.62 + 0.42 * value_noise(x / 88, z / 88, 77) + 0.2 * value_noise(x / 37, z / 37, 78)
+            # Spurs run out from the floor's middle, with hollows between them, and lesser hills lie on both.
+            way, out = math.atan2(z - place.z, x - place.x) * place.size_m / 150, math.hypot(x - place.x, z - place.z)
+            spur = 1.0 - abs(value_noise(way, out / 420, 79 + place.turn)) * 1.5
+            lumps = 0.22 + 0.62 * spur + 0.24 * value_noise(x / 88, z / 88, 77) + 0.1 * value_noise(x / 37, z / 37, 78)
             short = before[at] + swell * near * max(0.0, lumps) - master.heights[at]
             if short < -12.0:
                 continue
