@@ -96,6 +96,8 @@ class LocalModelManager:
         self._external = False
         # Why the model may not load now, while something else needs the graphics card.
         self.lent_to: str | None = None
+        # Whether the server this manager started can look at pictures.
+        self._sees = False
 
     # ---------------------------------------------------------------- status
     def _base_status(self) -> ModelStatus:
@@ -115,7 +117,7 @@ class LocalModelManager:
             configured=self.settings.model_configured,
             extra={
                 "vision_projector": str(self.settings.mmproj_path) if self.settings.mmproj_path.is_file() else None,
-                "vision_enabled": False,
+                "vision_enabled": self._sees and self._owns_running_process(),
                 "license": "Apache-2.0 (weights) · MIT (llama.cpp)",
                 "setup_script": "scripts/setup-local-model.sh",
                 "vram_hint_gb": round((size_gb or 0) + 1.2, 1),
@@ -186,7 +188,29 @@ class LocalModelManager:
             self._log.close()
             self._log = None
 
-    async def start(self, progress: ProgressCallback | None = None) -> ModelStatus:
+    async def _can_see(self) -> bool:
+        """Whether the server that answers takes pictures, as it says itself."""
+        try:
+            async with local_client(httpx.Timeout(2.0, connect=PROBE_CONNECT_TIMEOUT_S)) as client:
+                response = await client.get(f"{self.settings.llama_url}/props")
+                return response.status_code == 200 and bool((response.json().get("modalities") or {}).get("vision"))
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return False
+
+    async def ensure_sight(self, progress: ProgressCallback | None = None) -> ModelStatus:
+        """A ready server that can look at pictures. Ours loads again with its picture part when it has to."""
+        if (await self._http_ready())[0]:
+            if await self._can_see():
+                return await self.probe()
+            if not self._owns_running_process():
+                raise ModelUnavailable("The model server that runs outside All Floors AI can't look at pictures.")
+        if not self.settings.mmproj_path.is_file():
+            raise ModelUnavailable("The local AI's picture part isn't installed.")
+        if self._owns_running_process():
+            await self._discard_process()
+        return await self.start(progress, sees=True)
+
+    async def start(self, progress: ProgressCallback | None = None, *, sees: bool = False) -> ModelStatus:
         if self.lent_to:
             raise ModelUnavailable(self.lent_to)
         async with self._start_lock:
@@ -245,6 +269,10 @@ class LocalModelManager:
                 str(self.settings.llama_port),
                 "--jinja",
             ]
+            if sees:
+                # The picture part stays in the PC's memory: next to the model it wouldn't fit in 8 GB of VRAM.
+                command += ["--mmproj", str(self.settings.mmproj_path), "--no-mmproj-offload"]
+            self._sees = sees
             creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             try:
                 self._proc = subprocess.Popen(  # noqa: S603, ASYNC220 - fixed local binary; see above
@@ -340,7 +368,7 @@ class LocalModelManager:
     # ---------------------------------------------------------------- inference
     async def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
         seed: int = 0,
         max_tokens: int = 1800,

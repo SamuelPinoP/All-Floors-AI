@@ -33,7 +33,7 @@ The owner approved the [CPython 3.14.11 Windows x64 embeddable package](https://
 | Component | Version / file | License | Source | Commercial use |
 |---|---|---|---|---|
 | Qwen3-VL-8B-Instruct weights | `Qwen3VL-8B-Instruct-Q4_K_M.gguf` | **Apache-2.0** | [Model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) · [GGUF repo](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) | Permitted by Apache-2.0; keep notices |
-| Qwen3-VL vision projector | `mmproj-Qwen3VL-8B-Instruct-F16.gguf` | **Apache-2.0** (same release) | [GGUF repo](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) | Permitted; installed for M6, not enabled yet |
+| Qwen3-VL vision projector | `mmproj-Qwen3VL-8B-Instruct-F16.gguf` | **Apache-2.0** (same release) | [GGUF repo](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) | Permitted; used for photos and sketches on the home screen |
 | llama.cpp runtime | `b13171`, Windows CUDA 12.4 x64 | **MIT** | [Repository](https://github.com/ggml-org/llama.cpp) · [LICENSE](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE) | Permitted; keep copyright notice |
 | CUDA runtime DLLs | bundled `cudart` release asset | NVIDIA CUDA Toolkit license | [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) | Downloaded, not redistributed by this repository; review NVIDIA terms for redistribution |
 
@@ -90,7 +90,7 @@ Test machine: Windows 11, NVIDIA RTX 4070 Laptop, 8 GB VRAM, 32 GB RAM.
 | VRAM after unload | 0.0 GB |
 | Inference speed | 39.1–45.1 output tokens/s |
 
-The vision projector is installed but not loaded by the current server command. Image input is part of Milestone 9, images to 3D.
+The vision projector is loaded only when someone gives the studio a picture: the model starts again with `--mmproj` and `--no-mmproj-offload`, so the projector stays in the PC's memory and doesn't compete for the 8 GB of VRAM. How long it takes on the owner's PC, and how well it describes pictures, hasn't been measured yet.
 
 ## 3. File hashes
 

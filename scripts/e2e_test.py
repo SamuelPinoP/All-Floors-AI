@@ -37,10 +37,12 @@ import math
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -326,6 +328,46 @@ def prompt_to_scene(studio: Studio) -> str:
         f"{reported:,} objects in the studio and the API, {triangles.group(1)} triangles, "
         f"{draw_calls.group(1)} draw calls, {stats['colours']} colours on the canvas"
     )
+
+
+def picture_file(colour: Callable[[float, float], tuple[int, int, int]], width: int = 320, height: int = 200) -> bytes:
+    """A PNG, painted by a function of the place in the picture, from 0 to 1 across and down."""
+    rows = b"".join(b"\0" + bytes(part for x in range(width) for part in colour(x / width, y / height)) for y in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def from_a_picture(studio: Studio) -> str:
+    """A photo of snowy mountains becomes words, and the words a world. No model runs here, so only its colours count."""
+    page, base = studio.page, studio.base
+    page.goto(base)
+    before = project_ids(base)
+
+    def mountains(x: float, y: float) -> tuple[int, int, int]:
+        top = 0.2 + abs((x * 3) % 1 - 0.5) * 0.7
+        return (120, 170, 225) if y < top else (245, 246, 250) if y < 0.62 else (120, 118, 116)
+
+    prompt = page.get_by_label("Describe a world")
+    prompt.fill("Give it a bridge")
+    files = page.get_by_label("Picture for a new world")
+    files.set_input_files({"name": "notes.png", "mimeType": "image/png", "buffer": b"not a picture"})
+    page.get_by_text("can't read this file as a picture").wait_for(timeout=15_000)
+    files.set_input_files({"name": "alps.png", "mimeType": "image/png", "buffer": picture_file(mountains)})
+    page.get_by_text("Read from its colours, without AI").wait_for(timeout=30_000)
+    words = prompt.input_value()
+    assert words.startswith("Give it a bridge. Snow-capped mountains"), f"the picture became {words!r}"
+    studio.shot("picture")
+    studio.button("Generate").click()
+    page.wait_for_url(re.compile(r"#/world/"), timeout=GENERATION_TIMEOUT_MS)
+    created = project_ids(base) - before
+    assert len(created) == 1, f"expected one new project, found {len(created)}"
+    terrain = httpx.get(f"{base}/api/projects/{created.pop()}", timeout=10).json()["blueprint"]["terrain"]
+    assert (terrain["preset"], terrain["snow"]) == ("mountains", "peaks"), f"the world isn't like the picture: {terrain}"
+    return "a file that is no picture is refused, and a photo of snowy mountains becomes a world with them"
 
 
 def home_screen(studio: Studio) -> str:
@@ -1384,6 +1426,7 @@ def cast_a_spell(studio: Studio) -> str:
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
+    "picture": ("A world from a photo", from_a_picture),
     "handles": ("Move things by hand", handles),
     "play": ("Play the world", play_the_world),
     "talk": ("Talk to somebody", talk_to_someone),
