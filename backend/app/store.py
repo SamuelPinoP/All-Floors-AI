@@ -179,9 +179,12 @@ class Store:
     ) -> dict[str, Any]:
         with self._connect() as con:
             row = con.execute(
-                "SELECT history, scene_edits, edit_history, preview, asset_library FROM projects WHERE id=?",
+                """SELECT name, json_extract(blueprint, '$.name') AS made_as, history, scene_edits, edit_history,
+                   preview, asset_library FROM projects WHERE id=?""",
                 (project_id,),
             ).fetchone()
+            if row and row["made_as"] and row["name"] != row["made_as"]:
+                name = row["name"]  # The person renamed this world, so an edit or an undo keeps their name.
             library = generated_assets(((_loads(row["preview"]) if row else None) or {}).get("objects") or [],
                                        (_loads(row["asset_library"]) if row else None) or {})
             library = generated_assets(preview.get("objects") or [], library)

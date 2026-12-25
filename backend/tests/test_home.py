@@ -58,6 +58,17 @@ def test_a_copy_has_everything_and_changes_on_its_own(client):
     assert client.post("/api/projects/p_missing/duplicate").status_code == 404
 
 
+def test_a_name_the_person_chose_survives_edits_and_undo(client):
+    world = _world(client)
+    path = f"/api/projects/{world['id']}"
+    client.patch(path, json={"name": "Fox hollow"})
+    tree = next(item for item in world["preview"]["objects"] if item["kind"] == "tree")
+    edited = client.post(f"{path}/edits", json={"commands": [{"type": "delete_objects", "object_ids": [tree["id"]]}]})
+    assert edited.json()["project"]["name"] == "Fox hollow"
+    assert client.post(f"{path}/edits/history/0").json()["name"] == "Fox hollow"
+    assert client.post(f"{path}/rebuild").json()["name"] == "Fox hollow"
+
+
 def test_a_picture_is_saved_without_moving_the_world_to_the_top(client):
     world = _world(client)
     url = f"/api/projects/{world['id']}/picture"
