@@ -232,27 +232,32 @@ _ROAM = r"(?:stroll(?:s|ing)?|wander(?:s|ing)?|roam(?:s|ing)?|explor(?:e|es|ing)
 _PATROL = r"(?:patrol(?:s|ling)?|pac(?:e|es|ing)|" + _WALK[3:]
 
 
+def squeezed(words: str) -> str:
+    """The words with single spaces between them. The patterns here count on it, and stay fast however long the gaps."""
+    return " ".join(words.split())
+
+
 def _places(words: str) -> list[str]:
-    parts = re.split(r"\s*,?\s*(?:\band\s+then\b|\bthen\b|\band\b|,|\bvia\b)\s*", words)
+    parts = re.split(r" ?,? ?(?:\band then\b|\bthen\b|\band\b|,|\bvia\b) ?", words)
     return [re.sub(r"^(?:to|over to|past|on to|onto|towards?)\s+", "", part).strip() for part in parts if part.strip()]
 
 
 def read_action(words: str) -> dict[str, Any] | None:
     """What somebody is asked to do, or None when the words say something else."""
-    text = words.strip()
+    text = squeezed(words)
     if not text:
         return {}
     ends: Ends = "stop"
     again = re.search(
-        r"\s*,?\s*(?:and\s+|then\s+)*(?:(?:walks?|goes|go|comes?|runs?)\s+)?"
-        r"(?:(?:straight\s+)?back(?:\s+(?:again|home))?|home)$",
+        r" ?,? ?(?:(?:and|then) ){0,2}(?:(?:walks?|goes|go|comes?|runs?) )?"
+        r"(?:(?:straight )?back(?: (?:again|home))?|home)$",
         text,
     )
     loop = re.search(
-        r"\s*,?\s*(?:and\s+)?(?:in a (?:loop|circle)|round and round|again and again|over and over|forever|all day)$",
+        r" ?,? ?(?:and )?(?:in a (?:loop|circle)|round and round|again and again|over and over|forever|all day)$",
         text,
     )
-    stay = re.search(r"\s*,?\s*(?:and\s+)?(?:stays?|stops?|waits?|stands?)(?:\s+there)?$", text)
+    stay = re.search(r" ?,? ?(?:and )?(?:stays?|stops?|waits?|stands?)(?: there)?$", text)
     if again and re.match(_PATROL, text):
         ends, text = "back", text[: again.start()]
     elif loop and re.match(rf"{_PATROL}|{_ROAM}", text):
@@ -462,7 +467,7 @@ def _objects(project: Object) -> list[Object]:
 
 
 def _bare(words: str) -> str:
-    return re.sub(r"^(?:the|a|an|my|our|that|this|one of the|nearest|closest)\s+", "", words.strip().casefold())
+    return re.sub(r"^(?:the|a|an|my|our|that|this|one of the|nearest|closest) ", "", squeezed(words).casefold())
 
 
 def _who(words: str, here: list[Object], selected_id: str | None) -> list[Object]:
@@ -501,7 +506,7 @@ def _who(words: str, here: list[Object], selected_id: str | None) -> list[Object
         chosen = [obj for obj in here if obj["id"] == selected_id]
         if chosen or said in ("him", "her", "them", "he", "she", "they", "it"):
             return chosen
-    parts = re.split(r"\s*(?:,|\band\b)\s*(?:the\s+)?", said)
+    parts = re.split(r" ?(?:,|\band\b) ?(?:the )?", said)
     if len(parts) > 1:
         each = [_who(part, here, selected_id) for part in parts if part]
         return [obj for group in each for obj in group] if all(each) else []
@@ -761,7 +766,7 @@ class _World:
         if labels:
             obj = nearest(labels)
             return self._at(obj, self._called(obj), near)
-        if match := re.fullmatch(r"(.+?)\s+(?:number\s+)?0*(\d+)", said):
+        if match := re.fullmatch(r"(.+?) (?:number )?(\d{1,6})", said):
             kinds = self._matching(match[1])
             if kinds and 1 <= int(match[2]) <= len(kinds):
                 obj = kinds[int(match[2]) - 1]

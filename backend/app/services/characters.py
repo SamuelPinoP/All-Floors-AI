@@ -327,7 +327,7 @@ def _by_rules(
     ):
         return f"I'm {person['label']}, a character in this world, not a real person. I answer from what I know here."
     if match := re.match(
-        r"(?:is|are) there (?:an?|any|some)?\s*(.+?)(?:\s+(?:near|close|around|nearby|by)\b.*)?$", text
+        r"(?:is|are) there (?:(?:an?|any|some) )?(.+?)(?: (?:near|close|around|nearby|by)\b.*)?$", text
     ):
         try:
             way = _way(scene.here, people_chat.find_place(project, match[1], scene.here))
@@ -449,10 +449,11 @@ async def answer(
     configured: bool,
 ) -> Answer:
     """What somebody says back, and what they do about it."""
+    message = people_chat.squeezed(message)
     persona = persona_of(person, str((project.get("blueprint") or {}).get("theme") or ""))
     # A plain request is understood exactly, whether or not there is a local AI.
     asked = re.sub(r"^(?:please|can you|could you|would you|will you)\s+", "", message.casefold().strip(" .!?"))
-    asked = re.sub(rf"^{re.escape(str(person['label']).casefold())}\s*,?\s+|\s*,?\s+please$", "", asked)
+    asked = re.sub(rf"^{re.escape(str(person['label']).casefold())} ?,? | ?,? please$", "", asked)
     asked = re.sub(r"^(wait|stay|stop)(?: right)?(?: here| there)?(?: for me)?$", r"\1", asked)
     plain = people_chat.read_action(asked)
     if plain:
