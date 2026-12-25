@@ -115,13 +115,13 @@ The [roadmap board](https://github.com/users/SamuelPinoP/projects/6) is the sour
 - **Local AI prompt interpreter:** Qwen3-VL 8B Instruct (Q4_K_M) runs through a managed `llama.cpp` server. The model returns a JSON environment blueprint; the backend validates it with Pydantic and semantic checks.
 - **Repair and fallback:** one automatic repair request if the first blueprint is invalid. If the model is unavailable, a deterministic planner runs and is labelled **NOT AI** everywhere.
 - **Registered task plan:** 11 operations with explicit dependencies. **10 execute now; 1 is reserved** for PBR materials, which are planned.
-- **Detailed procedural assets:** **20 archetypes** replace the old blockout massing. They include four parametric building styles with configurable floors, footprint, wall colour and material, window grid, roof and door. The browser and backend build matching meshes, and the backend exports OBJ + MTL.
+- **Detailed procedural assets:** **24 archetypes** replace the old blockout massing. They include four parametric building styles with configurable floors, footprint, wall colour and material, window grid, roof and door. The browser and backend build matching meshes, and the backend exports OBJ + MTL.
 - **Builder parity:** an automated check builds 43 direct cases plus every object in the saved samples (588 objects, 1,176 meshes) with both the TypeScript viewport builders and the Python export builders. It compares triangle counts, bounds, 1 mm-quantised positions and sRGB vertex colours. CI runs it on every pull request.
 - **Art direction:** palette, accent colour and secondary colour now drive real materials, windows, lamps, neon and trim. Six palettes are supported.
 - **Terrain engine v2:** a real procedural heightfield with a point about every 4 m, pure Python. Ten landforms cut by rain: mountain ridges, layered canyons, coves and beaches, rolling hills. Rivers in their own beds, lakes, normals, curvature and five biome masks. Rebuilt from the saved blueprint and seed.
 - **Terrain export:** a ZIP with a 16-bit heightmap, an OpenGL-style tangent-space normal map, five masks, an OBJ mesh with UVs and vertex normals, and metadata.
 - **Per-object export:** select any object and download its detailed mesh as a ZIP with `asset.obj`, `asset.mtl` and `metadata.json`.
-- **Deterministic placement:** roads, buildings, street props, vehicles and vegetation placed on the terrain with slope, water, road and spacing checks. Water, rivers, lighting and fog are included. Every object keeps an ID, transform and material recipe.
+- **Places that make sense:** villages gather round a green with gardens and fences, cities have blocks, a centre and a park, woods grow in groves, and roads go round lakes and hills. Every world has a landmark that the first view shows. Placement is deterministic, with slope, water, road and spacing checks, and every object keeps an ID, transform and materials.
 - **Interactive viewport:** orbit, zoom, pan, select, focus, wireframe, top view, reset view, biome colours, water, rain, light points and a moon.
 - **Inspector:** Blueprint, Terrain, Plan, Model, Checks and History tabs. The Blueprint tab shows art direction, the asset engine and per-object export.
 - **Live evidence:** measured stage timings, output tokens, tokens/second, model load time, VRAM, RAM, CPU, draw calls and triangles.
@@ -246,7 +246,7 @@ npm run build                                  # production build passes
 
 The production build passes in CI. Vite reports a chunk-size warning.
 
-The asset parity check rebuilds the saved samples and direct recipes with both builders and reports **588 objects, 1,176 meshes, 20 archetypes; Python export and browser builders match**. The smoke test starts the real app with the local model off, generates a scene and downloads both the terrain export and one per-object OBJ + MTL ZIP.
+The asset parity check rebuilds the saved samples and direct recipes with both builders and reports **618 objects, 1,236 meshes, 24 archetypes; Python export and browser builders match**. The smoke test starts the real app with the local model off, generates a scene and downloads both the terrain export and one per-object OBJ + MTL ZIP.
 
 The UI was exercised in a real browser against the real local model. Screenshots in `portfolio/screenshots/` are captures of the running application, not mockups. Watch the [77-second Milestone 3 demo](https://github.com/SamuelPinoP/All-Floors-AI/releases/download/v0.3.0/m3-demo.webm); the [shot list and measured run](docs/DEMO_SCRIPT.md) are documented.
 
@@ -301,7 +301,7 @@ Pure Python, one run per case, no warm-up. Full stage timings are in [portfolio/
 ## Limitations (honest list)
 
 - The meshes are **stylized and low-poly**, not photoreal. There are no textures, normal maps or PBR materials yet. PBR materials are planned, without a milestone yet.
-- The asset catalog has **20 archetypes**, not a full asset library. Parametric buildings support modern, classic, industrial and futuristic styles; unusual forms can still fall back to a nearby type.
+- The asset catalog has **24 archetypes**, not a full asset library. Parametric buildings support modern, classic, industrial and futuristic styles; unusual forms can still fall back to a nearby type.
 - Per-object export is **OBJ + MTL**. The project inspector also exports the world as GLB or a Godot 4 project.
 - Rendering is **merged by material** to keep draw calls low. Independent objects keep IDs and transforms; chat edits update the saved scene and rebuild its preview.
 - Play mode supports terrain and object collisions, camera modes, a day/night cycle, interactions and local play saves. LODs and full character animation remain planned.

@@ -42,7 +42,7 @@ Return exactly one JSON object with this shape (all lengths in metres):
     "sidewalks": true
   },
   "props": [{"kind": "streetlight|vending_machine|neon_sign|billboard|bench|vehicle|planter|crate|antenna|dumpster", "count": 0-120}],
-  "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-400},
+  "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-1200},
   "water": {"sea": false, "river": false, "lake": false},
   "lighting": {"time_of_day": "dawn|day|dusk|night", "weather": "clear|overcast|foggy|rain", "fog": 0.0-1.0, "neon": false},
   "art_direction": {
@@ -78,7 +78,7 @@ Rules:
 - Set water.sea true for islands and coasts. Set water.river true when a river is requested. Set water.lake true for a lake.
 - For a natural landscape with no settlement, use 0 buildings and roads.network "none".
 - Neon lighting only fits cyberpunk/modern night scenes.
-- Keep object totals sensible: buildings 12-24 for a district, vegetation 40-240, each prop kind 4-40.
+- Keep object totals sensible: buildings 12-24 for a district, vegetation 40-240, or 400-900 for a forest, each prop kind 4-40.
 - List assumptions only when the request is ambiguous.
 - The terrain seed is chosen by the application, not by you; set it to 20261.
 

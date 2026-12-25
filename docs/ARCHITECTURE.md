@@ -116,7 +116,7 @@ The UI never invents progress. Stage timings come from the backend.
 - `theme`: cyberpunk, coastal, natural, industrial, fantasy, modern, post_apocalyptic.
 - `terrain`: preset, size 100–2000 m, relief 4–450 m, water coverage 0–1, roughness 0–1, seed.
 - Terrain presets: mountains, hills, valley, canyon, plateau, island, mountainous island, coastal, lake and flat.
-- `buildings`: count 0–60, style, height range, footprint width and optional depth, district. A two-number footprint keeps its width and depth through placement.
+- `buildings`: count 0–60, style, height range, footprint width and optional depth, district. A two-number footprint keeps its width and depth through placement. `gardens` is on by default.
 - `roads`: network, width, main roads, sidewalks.
 - `props`: up to 10 entries from a fixed prop enum, count 0–120 each.
 - `vegetation`: species, count 0–400.
@@ -176,10 +176,16 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 
 ### Placement and blockout
 
-- Roads: grid, radial, organic, minimal or none; clipped to land. A `no roads` prompt keeps the network at none.
-- Buildings: deterministic type and placement with window and neon materials; slope, water, road and spacing constraints; relaxed fallback when sites are scarce; steep sites are flagged and their bases extend to the lowest corner.
-- Props: streetlights follow roads; signs, vehicles, benches, planters, crates, antennas, dumpsters and vending machines.
-- Vegetation: species-aware trees avoiding water, roads and buildings.
+`engines/layout.py` holds the choices, `blockout.py` turns them into objects.
+
+- Site: the most level, dry place near the middle, and near water for a waterfront or a village. A settlement faces the shore or lies across the slope.
+- Roads: grid, radial, organic, minimal or none. Country roads take the easiest way over the land: round lakes and steep hills, straight across rivers, right through the settlement. A `no roads` prompt keeps the network at none.
+- Villages: houses stand round a green and along the road, each with its front to it. Homes get a fenced garden with vegetable beds and a path to the door, unless the prompt says "no fences" or "no gardens" (`buildings.gardens`). Beds and paths are `paths` in the preview and are worn into the ground.
+- Cities: blocks between streets that cross at right angles, a park next to the centre, and buildings that get lower away from it.
+- Ground: `layout.grade` fits the terrain to roads and plots. River beds, banks and shores stay as they are. Buildings that find no lot go wherever they fit near the settlement; steep sites are flagged and their bases extend to the lowest corner.
+- Props: streetlights and vehicles are placed along the roads from the centre outwards, benches round the green, the rest against buildings.
+- Vegetation: groves with clearings, close and tall inside, thin and low at the edge, plus street, park and garden trees in settlements. Trees avoid water, roads, plots and ground above the tree line.
+- Landmark: every preview names one (`landmark`): a village's great tree, a city's tallest tower, a summit, or a great tree on an open rise. `viewport/firstView.ts` frames it; summits use the landscape view.
 - Lighting: time-of-day and weather presets, fog, neon accents, rain flag, moon fill, light points.
 - Object budget: 320 preview objects; truncation is reported.
 
@@ -259,7 +265,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 
 - `App.tsx`: project state, SSE consumption, model actions, rebuild, error toast.
 - `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colours, water, rivers, lake discs, roads, merged detailed assets, light points, rain, selection, camera and stats. For low-rise coastal towns the reset view frames the densest building cluster from the water side; focusing a low-rise building looks at its front (+Z local axis) from a near-street angle.
-- `viewport/assets.ts`: detailed builders for all 20 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
+- `viewport/assets.ts`: detailed builders for all 24 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
 - `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.

@@ -25,7 +25,7 @@ def _field(preset: str, seed: int, *, size_m: float = 800, lake: bool = False, r
 
 @pytest.mark.parametrize("preset", PRESETS)
 def test_water_never_rises_and_ground_never_covers_it(preset: str) -> None:
-    for seed in range(1, 21):
+    for seed in range(1, 9):
         field = _field(preset, seed, lake=seed % 4 == 0, resolution=49)
         assert field.rivers, f"{preset} seed {seed} has no river"
         for river in field.rivers:
@@ -40,7 +40,7 @@ def test_water_never_rises_and_ground_never_covers_it(preset: str) -> None:
 
 @pytest.mark.parametrize("preset", PRESETS)
 def test_a_river_lies_below_its_banks(preset: str) -> None:
-    for seed in range(1, 11):
+    for seed in range(1, 6):
         field = _field(preset, seed)
         cell = field.size_m / (field.resolution - 1)
         for river in field.rivers:

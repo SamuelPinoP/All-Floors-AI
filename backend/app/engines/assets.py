@@ -33,7 +33,6 @@ from app.schemas import EnvironmentBlueprint
 from app.services.materials import projected_uv, texture_bytes
 
 ASSET_ENGINE = "p2w-assets-v1"
-MAX_OBJECTS = 320
 
 # key -> (label, group, category)
 ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
@@ -63,6 +62,7 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "vending_machine": ("Vending machine", "prop", "Utility"),
     "dumpster": ("Waste dumpster", "prop", "Utility"),
     "antenna": ("Antenna mast", "prop", "Utility"),
+    "fence": ("Picket fence", "prop", "Garden"),
 }
 
 PALETTE_MODIFIERS: dict[str, tuple[float, float, float]] = {
@@ -330,6 +330,7 @@ def _prop_recipe(
         "vending_machine": "vending_machine",
         "dumpster": "dumpster",
         "antenna": "antenna",
+        "fence": "fence",
         "prop": "crate",
     }.get(kind, "crate")
     seed = rng.randrange(100000)
@@ -370,6 +371,10 @@ def _prop_recipe(
     elif archetype == "antenna":
         params["crossbars"] = 3
         detail = "lattice mast · crossbars · dish"
+    elif archetype == "fence":
+        params["pickets"] = max(2, round(float(obj["size"][0]) / 0.42))
+        trim = body  # painted wood, not the scene's accent
+        detail = "posts · two rails · pickets"
     else:
         detail = "detailed street furniture"
     obj["color"] = body

@@ -1,0 +1,128 @@
+"""Places are laid out: villages round a green, cities in blocks, woods in groves (#164)."""
+
+from __future__ import annotations
+
+import math
+from itertools import pairwise
+from typing import Any
+
+import pytest
+
+from app.engines import layout
+from app.engines.blockout import build_preview
+from app.engines.terrain import Heightfield
+from app.orchestrator.heuristic import heuristic_blueprint
+from app.schemas import EnvironmentBlueprint
+
+VILLAGE = "Create a small village in green hills on a clear day with 8 cottages, a forest, a lake, benches and a road."
+CITY = "Create a modern city with 24 buildings, roads, streetlights and trees."
+
+
+def _world(prompt: str, seed: int, **changes: dict[str, Any]) -> dict[str, Any]:
+    plan = heuristic_blueprint(prompt)
+    plan["terrain"]["seed"] = seed
+    for part, values in changes.items():
+        plan[part].update(values)
+    return build_preview(EnvironmentBlueprint.model_validate(plan))
+
+
+def _of(preview: dict[str, Any], category: str) -> list[dict[str, Any]]:
+    return [obj for obj in preview["objects"] if obj["category"] == category]
+
+
+def _flat(obj: dict[str, Any]) -> tuple[float, float]:
+    return obj["position"][0], obj["position"][2]
+
+
+def _rect(obj: dict[str, Any]) -> layout.Rect:
+    return layout.Rect(*_flat(obj), obj["size"][0], obj["size"][2], obj["rotation_y"])
+
+
+def _road_gap(preview: dict[str, Any], x: float, z: float) -> float:
+    return layout.Lanes(preview["roads"]).gap(x, z)
+
+
+@pytest.mark.parametrize("seed", [3, 11, 723455162])
+def test_a_village_gathers_round_its_green(seed: int) -> None:
+    preview = _world(VILLAGE, seed)
+    homes = _of(preview, "Buildings")
+    assert len(homes) == 8
+    great = preview["landmark"]
+    assert great["object_id"].startswith("tree_") and great["label"].startswith("Great")
+    middle = great["position"][0], great["position"][2]
+    away = sorted(math.dist(_flat(home), middle) for home in homes)
+    assert away[0] > 9  # the green itself stays open
+    assert away[-1] < 130  # and the last house is still in the village
+    assert len(_of(preview, "Gardens")) >= 24
+    assert {path["kind"] for path in preview["paths"]} == {"path", "bed"}
+    # A road reaches it.
+    assert min(_road_gap(preview, *_flat(home)) for home in homes) < 15
+    for fence in _of(preview, "Gardens"):
+        assert _road_gap(preview, *_flat(fence)) > 0
+
+
+def test_gardens_are_left_out_when_asked() -> None:
+    preview = _world(VILLAGE + " No fences.", 3)
+    assert _of(preview, "Gardens") == [] and len(_of(preview, "Buildings")) == 8
+
+
+@pytest.mark.parametrize("seed", [3, 11, 42])
+def test_a_city_has_blocks_a_centre_and_lower_edges(seed: int) -> None:
+    preview = _world(CITY, seed, terrain={"preset": "flat", "relief_m": 6}, water={"sea": False, "lake": False})
+    towers = _of(preview, "Buildings")
+    assert len(towers) == 24
+    # Every building stands square to the same street grid.
+    turns = {round(math.remainder(tower["rotation_y"], math.pi / 2), 2) for tower in towers}
+    assert len(turns) == 1
+    tallest = max(towers, key=lambda tower: tower["size"][1])
+    assert preview["landmark"]["object_id"] == tallest["id"]
+    ranked = sorted(towers, key=lambda tower: math.dist(_flat(tower), _flat(tallest)))
+    inner = [tower["size"][1] for tower in ranked[:8]]
+    outer = [tower["size"][1] for tower in ranked[-8:]]
+    assert sum(inner) > 1.4 * sum(outer)
+    for a in range(len(towers)):
+        for b in range(a):
+            assert not _rect(towers[a]).overlaps(_rect(towers[b]))
+
+
+@pytest.mark.parametrize("seed", [3, 11, 42])
+def test_woods_grow_in_groves(seed: int) -> None:
+    preview = _world("A green valley with a dense pine forest and no buildings or roads.", seed)
+    trees = _of(preview, "Vegetation")
+    assert len(trees) == 900
+    spots = [_flat(tree) for tree in trees]
+
+    def neighbours(at: tuple[float, float]) -> int:
+        return sum(math.dist(at, other) < 16 for other in spots) - 1
+
+    crowd = [neighbours(spot) for spot in spots]
+    size = preview["terrain"]["size_m"]
+    even = len(trees) * math.pi * 16**2 / size**2
+    # Far closer together than an even sprinkle, and the closest stand taller than the edge.
+    assert sum(crowd) / len(crowd) > 2.5 * even
+    order = sorted(range(len(trees)), key=lambda i: crowd[i])
+    height = [trees[i]["size"][1] for i in order]
+    third = len(height) // 3
+    assert sum(height[-third:]) > 1.12 * sum(height[:third])
+
+
+@pytest.mark.parametrize("seed", [3, 11, 723455162])
+def test_a_road_goes_round_the_lake_and_lies_on_the_ground(seed: int) -> None:
+    preview = _world(VILLAGE, seed)
+    lake = preview["water"]["bodies"][0]
+    terrain = preview["terrain"]
+    land = Heightfield(terrain["resolution"], terrain["size_m"], terrain["heights"], 0.0, False, 0)
+    assert len(preview["roads"]) == 1  # one road that no water cuts in two
+    for (ax, ay, az), (bx, by, bz) in pairwise(preview["roads"][0]["points"]):
+        assert abs(by - ay) / math.dist((ax, az), (bx, bz)) < 0.35
+        ground = land.height_at(ax, az)
+        assert -0.2 < ay - ground < 1.6
+        if math.dist((ax, az), lake["center"]) < lake["radius_m"]:
+            assert ay > lake["level_m"]
+
+
+def test_every_world_has_a_landmark() -> None:
+    for prompt in (VILLAGE, CITY, "A desert canyon.", "Steep mountains with no trees.",
+                   "A flat meadow with a few trees.", "A tropical island with palms and no buildings."):
+        mark = _world(prompt, 5)["landmark"]
+        assert mark["height_m"] > 5 and mark["label"]

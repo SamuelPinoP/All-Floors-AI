@@ -380,6 +380,7 @@ EXPECTED_PARAMS = {
     "neon_sign": {"bars"},
     "billboard": {"catwalk"},
     "bench": {"slats"},
+    "fence": {"pickets"},
     "planter": {"flowers"},
     "crate": {"braces"},
     "vending_machine": {"rows"},

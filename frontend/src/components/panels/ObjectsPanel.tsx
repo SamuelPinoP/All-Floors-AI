@@ -8,8 +8,8 @@ import { Empty } from "../../ui/Panel";
 import { ChevronDown, ChevronRight } from "../Icons";
 import "./ObjectsPanel.css";
 
-const ORDER = ["Buildings", "Props", "Vehicles", "Vegetation"];
-const CLOSED_AT_FIRST = new Set(["Vegetation"]);
+const ORDER = ["Buildings", "Props", "Vehicles", "Vegetation", "Gardens"];
+const CLOSED_AT_FIRST = new Set(["Vegetation", "Gardens"]);
 
 export function ObjectsPanel({ objects, selectedId, busy, edit, onSelect }: {
   objects: SceneObject[]; selectedId: string | null; busy: boolean; edit: EditScene; onSelect: (id: string) => void;

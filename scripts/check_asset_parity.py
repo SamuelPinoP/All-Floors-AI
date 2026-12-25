@@ -134,6 +134,8 @@ def direct_cases() -> list[dict[str, Any]]:
     add("vending_machine", {"rows": 3, "seed": 34}, (1.2, 2.0, 0.9))
     add("dumpster", {"wheels": 2, "seed": 35}, (2.0, 1.4, 1.2))
     add("antenna", {"crossbars": 3, "seed": 36}, (0.6, 7.0, 0.6))
+    add("fence", {"pickets": 24, "seed": 44}, (10.0, 1.15, 0.14))
+    add("fence", {"pickets": 9, "seed": 45, "detail_version": 3}, (3.6, 1.6, 0.14))
     add("tower_glass", {"floors": 4, "crown": "flat", "seed": 37}, (10.0, 16.0, 10.0))
     add("slab_residential", {"floors": 2, "roof": "gable", "wing": False, "seed": 38}, (12.0, 7.0, 10.0))
     add("slab_residential", {"floors": 12, "roof": "flat", "wing": False, "seed": 41, "detail_version": 3})

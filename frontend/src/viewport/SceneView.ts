@@ -12,6 +12,7 @@ import { Cast } from "./character/cast";
 import type { Person } from "./character/person";
 import { Forest } from "./forest";
 import { GroundCover, planting } from "./groundCover";
+import { firstView } from "./firstView";
 import { hasSeaSurface, waterLevelAt } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
@@ -335,6 +336,17 @@ export class SceneView {
 
   resetView() {
     const { size, relief } = this.bounds;
+    const first = this.preview && firstView(this.preview, (x, z) =>
+      groundHeight(this.preview!.terrain, x, z) < (waterLevelAt(this.preview!, x, z) ?? -Infinity));
+    if (first) {
+      this.controls.target.set(...first.target);
+      this.camera.position.set(...first.camera);
+      this.camera.near = Math.max(0.4, size * 0.0005);
+      this.camera.far = size * VIEW_REACH;
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+      return;
+    }
     const buildings = this.preview?.objects.filter((object) => object.kind === "building") ?? [];
     const tallest = buildings.reduce((best, object) => Math.max(best, object.size[1]), 0);
     const landscape = this.preview && ["mountains", "mountainous_island", "canyon", "valley", "island"]

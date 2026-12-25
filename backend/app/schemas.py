@@ -74,6 +74,8 @@ class BuildingSpec(StrictModel):
     footprint_m: float = Field(default=18, ge=6, le=60)
     footprint_depth_m: float | None = Field(default=None, ge=6, le=60)
     district: District = "core"
+    # Fences, vegetable beds and a path to the door, for homes in a village.
+    gardens: bool = True
 
     @model_validator(mode="after")
     def _order_heights(self) -> "BuildingSpec":
@@ -96,7 +98,7 @@ class PropSpec(StrictModel):
 
 class VegetationSpec(StrictModel):
     species: VegetationSpecies = "mixed"
-    count: int = Field(default=120, ge=0, le=400)
+    count: int = Field(default=120, ge=0, le=1200)
 
 
 class WaterSpec(StrictModel):
