@@ -7,6 +7,7 @@ const TONES: Record<Element, { light: string; body: string; shade: string; night
   fire: { light: "#fff0c2", body: "#ff9a3d", shade: "#c2361a", night: "#2b0f08" },
   lightning: { light: "#ffffff", body: "#a9b8ff", shade: "#5a4bd6", night: "#15102e" },
   dark: { light: "#d9cdf2", body: "#6f5f96", shade: "#2c2440", night: "#0a0811" },
+  ghost: { light: "#d6fff5", body: "#3f9d92", shade: "#1d5a5c", night: "#06181b" },
 };
 /** One crystal of the picture, standing on `x, y` and leaning by `turn` degrees. Its left side is in the light. */
 function Shard({ x, y, turn, tall, wide, tone }: { x: number; y: number; turn: number; tall: number; wide: number; tone: (typeof TONES)["ice"] }) {
@@ -28,6 +29,11 @@ function Drawing({ element }: { element: Element }) {
   if (element === "dark") return <>{[[15, 20, 0.95], [25, 16, 0.85], [35, 12, 0.8]].map(([x, y, thick]) => (
     <path key={x} d={`M${x} ${y + 6}L${x + 22} ${y}V${y + 38}L${x} ${y + 44}Z`} fill={tone.night} fillOpacity={thick} stroke={tone.light} strokeWidth="1.4" strokeLinejoin="round" />
   ))}<path d="M40 22L52 18.7V30L40 42Z" fill={tone.light} opacity="0.22" /></>;
+  if (element === "ghost") return <g stroke={tone.light} strokeWidth="1.4" strokeLinejoin="round">
+    <path d="M12 44c6 3 36 3 48-3-2 9-7 16-13 16H23c-6 0-10-6-11-13z" fill={tone.body} />
+    <path d="M36 10v33M22 17v26M49 17v24" fill="none" />
+    <path d="M27 15c6 3 13 3 18 0 2 7 2 14 0 21-6-3-12-3-18 0-2-7-2-14 0-21zM15 21c3 2 7 2 10 0v17c-3-2-7-2-10 0zM47 21c3 2 6 2 9 0v15c-3-2-6-2-9 0z" fill={tone.light} fillOpacity="0.55" />
+  </g>;
   return <>
     <Shard x={24} y={54} turn={-24} tall={25} wide={5} tone={tone} />
     <Shard x={48} y={54} turn={26} tall={28} wide={5.5} tone={tone} />

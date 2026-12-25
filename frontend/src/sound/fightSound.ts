@@ -30,12 +30,20 @@ export class FightSound {
         // Many small ones share the room that a single large one would take, and each has a voice of its own.
         const share = 1 / Math.max(1, bolts.length / 4) ** 0.62, own = 0.9 + bolt.seed * 0.22, { element } = spell;
         if (element === "dark") continue;
+        // An old hull groans as it comes, and everything breaks where it hits.
+        if (element === "ghost") {
+          if (event.what === "forms") at("ice-frost", x, z, 1, 0.42);
+          else if (event.what === "leaves") { at("golem-swing", x, z, 1, 0.55); at("golem-roar", x, z, 0.5, 0.5); }
+          else { at("golem-slam", x, z, 1.2, 0.8); at("ice-burst", x, z, 1, 0.6); }
+          continue;
+        }
         if (element === "lightning") { if (event.what === "lands") at("bolt-hit", x, z, 1.15 * share, own); }
         else if (event.what === "forms") at(`${element}-form`, x, z, 0.85 * share, element === "ice" ? own * 1.35 : own);
         else if (event.what === "leaves") at(`${element}-fly`, x, z, 0.95 * share, own * 1.25);
         else at(`${element}-hit`, x, z, 1.1 * share, own);
       } else if ("cast" in event) {
         const { cast: { bolts, goal, spell: { element } } } = event, much = Math.min(1.1, 0.5 + bolts.length / 34);
+        if (element === "ghost") continue;
         if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6, 0, 0.55); }
         else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55, 0, 1.2); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
