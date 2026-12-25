@@ -65,7 +65,8 @@ interface Props {
   busy: boolean;
   edit: EditScene;
   projectId: string | null;
-  onSelect: (id: string | null, add: boolean) => void;
+  onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
+  onFrame: (ids: string[], add: boolean) => void;
   onMenu: (spot: MenuSpot) => void;
   onStats: (stats: ViewportStats) => void;
   playing: boolean;
@@ -94,6 +95,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     edit,
     projectId,
     onSelect,
+    onFrame,
     onMenu,
     onStats,
     playing,
@@ -112,6 +114,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const pointer = useRef<[number, number] | null>(null);
   const viewRef = useRef<SceneView | null>(null);
   const selectRef = useRef(onSelect);
+  const frameRef = useRef(onFrame);
   const menuRef = useRef(onMenu);
   const statsRef = useRef(onStats);
   const playEndedRef = useRef(onPlayEnded);
@@ -138,6 +141,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const getView = useCallback(() => viewRef.current, []);
 
   selectRef.current = onSelect;
+  frameRef.current = onFrame;
   menuRef.current = onMenu;
   statsRef.current = onStats;
   playEndedRef.current = onPlayEnded;
@@ -165,7 +169,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     const host = hostRef.current;
     if (!host) return;
     const view = new SceneView(host, {
-      onSelect: (id, add) => selectRef.current(id, add),
+      onSelect: (id, add, alone) => selectRef.current(id, add, alone),
+      onFrame: (ids, add) => frameRef.current(ids, add),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
       onMenu: (spot) => menuRef.current(spot),

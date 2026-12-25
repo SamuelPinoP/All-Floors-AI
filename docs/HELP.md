@@ -58,6 +58,9 @@ It works like Unreal, Unity and other game engines.
 | Drag with the middle button | Move sideways, up and down |
 | Wheel | Come closer to what is under the pointer, or go away |
 | Hold the right button | Look around from where you are |
+| Click with **Ctrl** | Select one more thing, or let go of one |
+| Click with **Alt** | Select one thing of a named group; a click without it selects the group |
+| Drag with **Shift** | Select everything in the frame you draw; with **Ctrl** too, add to what is selected |
 | Right-click | See what you can do with a thing, or with the ground there |
 | Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
 

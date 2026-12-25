@@ -168,6 +168,14 @@ export const Orbit = (p: IconProps) => (
   </Svg>
 );
 
+/** Boxes against a line, side by side when `down` is false. */
+const Lined = ({ d, down, ...p }: IconProps & { d: string; down?: boolean }) => <Svg {...p}><path d={d} transform={down ? "rotate(90 12 12)" : undefined} /></Svg>;
+type LinedProps = IconProps & { down?: boolean };
+export const LineLow = (p: LinedProps) => <Lined {...p} d="M4 3.5v17M7 6.5h12v4H7zM7 13.5h7v4H7z" />;
+export const LineMiddle = (p: LinedProps) => <Lined {...p} d="M12 3.5v3M12 10.5v3M12 17.5v3M5 6.5h14v4H5zM8 13.5h8v4H8z" />;
+export const LineHigh = (p: LinedProps) => <Lined {...p} d="M20 3.5v17M5 6.5h12v4H5zM10 13.5h7v4h-7z" />;
+export const SpaceOut = (p: LinedProps) => <Lined {...p} d="M4 3.5v17M20 3.5v17M9.5 7h5v10h-5z" />;
+
 export const Gear = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="3.2" />
