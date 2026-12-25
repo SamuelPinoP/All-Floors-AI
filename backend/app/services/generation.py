@@ -1048,7 +1048,12 @@ class GenerationService:
             return {"project": await asyncio.to_thread(self.store.change_chat, project_id, turn_id, change)}
 
     def _another_round(
-        self, project: dict[str, Any], kept: dict[str, Any], recipe: designs.Recipe, like: str | None, answer: str | None
+        self,
+        project: dict[str, Any],
+        kept: dict[str, Any],
+        recipe: designs.Recipe,
+        like: str | None,
+        answer: str | None,
     ) -> dict[str, Any]:
         if len(kept["rounds"]) >= designs.MAX_ROUNDS:
             raise designs.NoDesign("That's a lot of designs. Pick one, or describe somebody new.")
@@ -1096,7 +1101,8 @@ class GenerationService:
         if wish is None:
             return None
         project_id, turn_id = project["id"], last["id"]
-        engine = self._chat_fallback_engine([], duration_ms=0, reason="A choice between designs, which needs no local AI.")
+        why = "A choice between designs, which needs no local AI."
+        engine = self._chat_fallback_engine([], duration_ms=0, reason=why)
         try:
             if wish.pick:
                 result, picked = await self._pick_unlocked(project_id, turn_id, wish.pick, looking_at)

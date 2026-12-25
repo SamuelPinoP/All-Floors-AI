@@ -143,7 +143,8 @@ def test_a_different_one_takes_the_same_place(client):
 
 
 def shown(*names: str) -> dict:
-    return {"rounds": [{"title": "First designs", "designs": [{"id": name.split()[0].lower(), "name": name} for name in names]}]}
+    made = [{"id": name.split()[0].lower(), "name": name} for name in names]
+    return {"rounds": [{"title": "First designs", "designs": made}]}
 
 
 @pytest.mark.parametrize(

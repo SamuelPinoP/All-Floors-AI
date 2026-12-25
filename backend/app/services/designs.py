@@ -318,7 +318,7 @@ class Wish:
 
 
 def read(message: str, kept: dict[str, Any]) -> Wish | None:
-    """"The second one", "others", "more like the lean one", "make them more realistic". None when it's about something else."""
+    """What "the second one", "others", "more like the lean one" or "more realistic" ask for. None for anything else."""
     words = re.sub(r"\s+", " ", re.sub(r"[^\w\s'.-]", " ", message.casefold())).strip(" .")
     words = re.sub(r"^(?:please|ok|okay|yes|no) |(?: please)$", "", words)
     shown = kept["rounds"][-1]["designs"]
