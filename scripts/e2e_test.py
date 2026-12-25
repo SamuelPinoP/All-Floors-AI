@@ -1161,19 +1161,23 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     return failure, detail
 
 
-# About how many seconds each test took on one of CI's machines, so that every part gets about as much to do.
-# One that isn't here counts as a minute.
-SECONDS = {"scene": 125, "home": 39, "handles": 84, "play": 45, "keyboard": 58, "accessibility": 24, "chat": 188,
-           "parts": 71, "materials": 123, "plants": 77, "water": 43, "atmosphere": 51, "objects": 113, "exports": 63,
-           "game": 62, "falling": 29, "local-ai": 63}
+# About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
+SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
+           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
+           "game": 90, "local-ai": 110}
 
 
-def part_of(names: list[str], index: int, count: int) -> list[str]:
-    """The tests of one part. The longest go out first, each to the part with the least to do so far."""
+def parts_of(names: list[str], count: int) -> list[list[str]]:
+    """The tests in parts that take about as long: the longest first, each to the part with the least to do."""
     parts: list[list[str]] = [[] for _ in range(count)]
-    for name in sorted(names, key=lambda name: -SECONDS.get(name, 60)):
-        min(parts, key=lambda part: sum(SECONDS.get(other, 60) for other in part)).append(name)
-    return [name for name in names if name in parts[index - 1]]
+    usual = sum(SECONDS.values()) / len(SECONDS)
+
+    def length(name: str) -> float:
+        return SECONDS.get(name, usual)
+
+    for name in sorted(names, key=length, reverse=True):
+        min(parts, key=lambda part: sum(map(length, part))).append(name)
+    return [sorted(part, key=names.index) for part in parts]
 
 
 def shard(text: str) -> tuple[int, int]:
@@ -1207,7 +1211,7 @@ def main() -> int:
     names = list(args.only or TESTS)
     if args.shard:
         index, count = args.shard
-        names = part_of(names, index, count)
+        names = parts_of(names, count)[index - 1]
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None
