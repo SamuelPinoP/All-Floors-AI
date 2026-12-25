@@ -61,6 +61,10 @@ export const api = {
     request<{ say: string; source: "local AI" | "rules"; project: Project | null }>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talk`, {
       method: "POST", body: JSON.stringify(said),
     }),
+  moreDesigns: (id: string, turn: string, wish: { like?: string; answer?: string }) =>
+    request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/more`, { method: "POST", body: JSON.stringify(wish) }),
+  pickDesign: (id: string, turn: string, design: string, lookingAt?: [number, number]) =>
+    request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/pick`, { method: "POST", body: JSON.stringify({ design, looking_at: lookingAt }) }),
   forget: (id: string, person: string) =>
     request<unknown>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talks`, { method: "DELETE" }),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),

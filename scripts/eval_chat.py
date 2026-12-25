@@ -42,6 +42,15 @@ def kind_of(obj: dict[str, Any]) -> str:
     return obj.get("prop_kind") or obj.get("kind", "")
 
 
+async def chat(generation: Any, project_id: str, message: str, **where: Any) -> dict[str, Any]:
+    """What a message comes to once somebody picked the first of the designs, when it was answered with some."""
+    result = await generation.chat_edit(project_id, message, **where)
+    if "designs" not in result:
+        return result
+    first = result["designs"]["rounds"][0]["designs"][0]
+    return result | await generation.pick_design(project_id, result["project"]["chat_messages"][-1]["id"], first["id"])
+
+
 def check_result(case: dict[str, Any], before: dict, after: dict) -> list[str]:
     """Return failed assertions. New objects are identified by ID, never by label."""
     old = {obj["id"]: obj for obj in before["preview"]["objects"]}
@@ -203,7 +212,7 @@ async def run(cases: list[dict], output: Path, machine: str | None = None) -> No
                     raise ValueError(f"Unknown selected object in {case['id']}")
                 started = time.perf_counter()
                 try:
-                    result = await service.chat_edit(project["id"], case["message"], selected_object_id=selected)
+                    result = await chat(service, project["id"], case["message"], selected_object_id=selected)
                     engine = result["engine"]
                     engine = engine.model_dump() if hasattr(engine, "model_dump") else engine
                     errors = check_result(case, project, result["project"])

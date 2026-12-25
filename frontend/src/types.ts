@@ -395,6 +395,13 @@ export interface ChatTurn {
   edited_at?: string | null;
   engine?: EngineInfo;
   error?: boolean;
+  /** What the message was answered with, to pick from. Every round stays. */
+  designs?: {
+    kind: "person";
+    rounds: Array<{ title: string; designs: Array<{ id: string; name: string; differs: string; person: PersonLook; height: number }> }>;
+    question: { text: string; answers: Array<{ id: string; label: string }> };
+    picked: string[];
+  };
 }
 
 export interface EditHistory {

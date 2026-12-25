@@ -21,6 +21,7 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj
+from app.services.designs import NoDesign
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.characters import answer, greeting, persona_of
@@ -591,6 +592,42 @@ async def interpret_chat_edit(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except GenerationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class MoreDesigns(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    like: str | None = Field(default=None, max_length=40)
+    answer: str | None = Field(default=None, max_length=40)
+
+
+class PickDesign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    design: str = Field(max_length=40)
+    looking_at: tuple[Coordinate, Coordinate] | None = None
+
+
+@router.post("/projects/{project_id}/designs/{turn_id}/more")
+async def more_designs(project_id: str, turn_id: str, body: MoreDesigns, request: Request) -> dict[str, Any]:
+    """Another round of designs: like one of them, as the answer says, or just others."""
+    try:
+        return await request.app.state.generation.more_designs(project_id, turn_id, body.like, body.answer)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except NoDesign as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/designs/{turn_id}/pick")
+async def pick_design(project_id: str, turn_id: str, body: PickDesign, request: Request) -> dict[str, Any]:
+    """Puts one design in the world. The others stay with the message they were made for."""
+    try:
+        return await request.app.state.generation.pick_design(project_id, turn_id, body.design, body.looking_at)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (NoDesign, SceneEditError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/projects/{project_id}/chat/stream")

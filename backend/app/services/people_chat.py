@@ -19,6 +19,7 @@ from typing import Any
 from app.engines import people
 from app.schemas import EnvironmentBlueprint
 from app.services.describe import COLORS, Looks, read_looks, wear
+from app.services.designs import Recipe
 from app.services.foliage import ground
 from app.services.scene_edits import AddPerson, DirectPerson, Ends, SceneEditBatch, SceneEditError
 
@@ -38,6 +39,10 @@ class Directed:
 
     batch: SceneEditBatch
     reply: str
+    # What several designs can be made from, when it's one new person.
+    recipe: Recipe | None = None
+    # Who the designs are of, and what of it can't be made yet.
+    about: str = ""
 
 
 # --- Who ---------------------------------------------------------------------------------------------
@@ -1333,7 +1338,13 @@ def _add(ask: AddPerson, world: _World, blueprint: EnvironmentBlueprint) -> Dire
         now = _now("walk" if ask.visit else ask.doing, routes, ask.ends, seat, many)
         reply += f" {'They' if many else f'The {role}' if role and not ask.name else names[0]} {now}."
     reply += _not_made(wish)
-    return Directed(SceneEditBatch.model_validate({"commands": commands}), reply)
+    recipe, about = None, ""
+    if not many:
+        noun = role or (who if who in _KINDS and who != "person" else str(look.body if age != "child" else "child"))
+        recipe = Recipe(commands[0], age=age, body=body, role=role, noun=noun, words=words, reply=reply)
+        about = ask.name or f"{'an' if noun[0] in 'aeiou' else 'a'} {noun}"
+        about += f"{f': {_listed(told)}' if told else ''}.{_not_made(wish)}"
+    return Directed(SceneEditBatch.model_validate({"commands": commands}), reply, recipe, about)
 
 
 def _somebody_else(look: people.Person, role: str, blueprint: EnvironmentBlueprint) -> tuple[people.Person, float]:
@@ -1443,4 +1454,44 @@ def _direct(ask: DirectPerson, world: _World, selected_id: str | None, blueprint
         said.append(f"{name} {now} to {company['label']}" if company else f"{name} {now}")
     elif place:
         said.append(f"{name} {'are' if many else 'is'} by {place.words} now")
-    return Directed(SceneEditBatch.model_validate({"commands": commands}), ". ".join(said) + "." + _not_made(wish))
+    recipe, reply, about = None, ". ".join(said) + "." + _not_made(wish), ""
+    if ask.again and not many and not (wish or ask.visit or ask.doing or ask.near or ask.name):
+        # Somebody else in the same place, from the same words.
+        look, role = people.Person.model_validate(who[0]["person"]), str(who[0].get("detail") or "").casefold()
+        command = {name: who[0][name] for name in ("person", "size")} | {
+            "type": "update_object", "object_id": who[0]["id"]
+        }  # fmt: skip
+        recipe = Recipe(
+            command,
+            age=look.age,
+            body=look.body,
+            role=role if role in _ROLES else None,
+            noun=role or str(look.body),
+            words=look.described,
+            reply=reply,
+        )
+        about = f"somebody else in the place of {name}."
+    return Directed(SceneEditBatch.model_validate({"commands": commands}), reply, recipe, about)
+
+
+def designed(recipe: Recipe, design: Object, project: Object, looking_at: tuple[float, float] | None = None) -> Object:
+    """The edit that puts a picked design in the world, where there is room for it now."""
+    command = dict(recipe.command)
+    kept = {name: command["person"].get(name) for name in ("doing", "route", "route_ends", "persona", "described")}
+    look = people.Person.model_validate(design["person"]).model_dump()
+    command["person"] = look | {name: value for name, value in kept.items() if value is not None}
+    command["size"] = [command["size"][0], float(design["height"]), command["size"][2]]
+    if command["type"] != "add_object":
+        if all(obj["id"] != command["object_id"] for obj in project["preview"]["objects"]):
+            raise CannotDirect("Whoever this was for isn't in the world any more.")
+        return command
+    world = _World(project, None, looking_at)
+    taken = {str(obj.get("label")) for obj in world.objects}
+    if command["label"] in taken:
+        name = command["label"]
+        command["label"] = next(f"{name} {n}" for n in range(2, 10_000) if f"{name} {n}" not in taken)
+    x, _, z = command["position"]
+    if any(math.dist((x, z), (obj["position"][0], obj["position"][2])) < 0.5 for obj in world.people):
+        x, z = world.beside(x, z)
+        command["position"] = [x, round(world.height(x, z), 2), z]
+    return command

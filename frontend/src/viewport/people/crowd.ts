@@ -377,6 +377,18 @@ export class Crowd {
     await this.tailor.pictures.ready();
   }
 
+  /** Somebody who needn't be in the world, standing at ease at the origin, with their pictures read. */
+  async alone(object: SceneObject): Promise<Worn[]> {
+    const outfit = await this.tailor.dress(orderOf(object, "middle")), person = new Person(outfit);
+    for (let i = 0; i < 12; i++) person.animate(0.1, { speed: 0, height: 0, doing: "stand" }, () => 0);
+    const pieces = person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material }));
+    person.dispose();
+    await this.tailor.pictures.ready();
+    // The surfaces painted for one person go with their first body, so it stays until this one is let go.
+    pieces[0]?.geometry.addEventListener("dispose", () => free(outfit));
+    return pieces;
+  }
+
   /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */
   async still(detail: Detail, only?: string): Promise<Map<string, Worn[]>> {
     await this.ready();

@@ -1,3 +1,4 @@
+import type { Stand } from "../lib/designs";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, Project, SceneObject } from "../types";
@@ -40,6 +41,8 @@ export interface ViewportHandle {
   portrait: (object: SceneObject) => string | null;
   /** Puts something on a stand to turn it around. Null when the 3D view is gone. */
   inspect: (object: SceneObject) => Promise<Turntable | null>;
+  /** Somebody who isn't in the world, on a stand. Null when the 3D view is gone. */
+  meet: (object: SceneObject) => Promise<Stand | null>;
   /** The files a game engine wants of something that needn't be in the world. */
   packThing: (object: SceneObject) => Promise<Blob>;
   /** Looks at what is selected, or at the world, from one side. */
@@ -296,6 +299,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     playStart: () => viewRef.current?.playStart() ?? null,
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
+    meet: async (object) => (await viewRef.current?.meet(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot) => viewRef.current?.goTo(spot),

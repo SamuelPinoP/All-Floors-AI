@@ -20,7 +20,7 @@ from app.services.people_chat import CannotDirect
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.eval_chat import seed_project  # noqa: E402
+from scripts.eval_chat import chat, seed_project  # noqa: E402
 
 STUDIO = (ROOT / "frontend" / "src" / "viewport" / "people" / "figure.ts").read_text(encoding="utf-8")
 
@@ -110,7 +110,7 @@ def say(client):
     base = asyncio.run(seed_project(state.generation, state.store))
 
     def speak(words: str, selected: str | None = None):
-        result = asyncio.run(state.generation.chat_edit(base["id"], words, selected_object_id=selected))
+        result = asyncio.run(chat(state.generation, base["id"], words, selected_object_id=selected))
         everyone = {obj["id"]: obj for obj in result["project"]["preview"]["objects"] if obj["kind"] == "person"}
         ids = [change["object_id"] for change in result["changes"]]
         return result["reply"], everyone.get(ids[0]) if ids else None

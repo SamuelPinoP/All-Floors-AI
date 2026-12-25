@@ -69,6 +69,7 @@ import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
+import { PersonStand } from "./stand";
 import type { Settings } from "../lib/settings";
 import { keyView, orbited } from "./keyView";
 import type { Facing } from "../lib/axisBall";
@@ -1243,6 +1244,13 @@ export class SceneView {
     await this.buildings.props.ready;
     if (this.disposed) return null;
     return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size);
+  }
+
+  /** Somebody who isn't in the world, to look at before they are picked. */
+  async meet(object: SceneObject): Promise<PersonStand | null> {
+    const worn = await this.crowd.alone(object);
+    if (this.disposed) return null;
+    return new PersonStand(this.renderer, personModel(object, worn), object.size[1]);
   }
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {

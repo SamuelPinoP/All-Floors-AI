@@ -79,5 +79,6 @@ class Figure(BaseModel):
     beardLength: Share | None = Field(None, description="1 reaches the chest.")
     beardColor: str | None = Field(None, description="When it isn't the colour of the hair.")
     marks: Marks | None = None
+    drawn: Share | None = Field(None, description="0 looks like a real person, 1 like a drawing.")
 
     _colors = field_validator("beardColor")(_color)
