@@ -89,7 +89,10 @@ export interface SceneObject {
 export interface PersonLook extends Look {
   age: "child" | "adult" | "elder";
   /** What they do while they stay where they are. */
-  doing?: "stand" | "talk" | "wave" | "sit";
+  doing?: "stand" | "talk" | "wave" | "sit" | "stroll" | "walk";
+  /** For "walk": places to go to in Play, x and z in metres, and what happens at the last one. */
+  route?: [number, number][];
+  route_ends?: "back" | "round" | "stop";
   /** Which face, out of a million. People saved before faces had numbers go by their id. */
   face?: number;
 }
