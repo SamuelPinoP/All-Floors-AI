@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any
 
-from app.engines import layout, rivers
+from app.engines import blockout, layout, rivers
 from app.engines.landforms import refine
 from app.engines.noise import clamp, noise_grid, smoothstep, value_noise
 from app.engines.seam import WANDER_M, Held, Place, Point, Seam, blend, foothills, lay_seam
@@ -37,6 +37,8 @@ CUT_M = 16.0
 SNOW_FADE_M = 62.0
 # How far from the line woods grow on a floor's foothills.
 WOODS_M = 190.0
+# How many trees of a floor's own kind they get at most.
+MOST_WOODS = 170
 # How far from its bank the land beside a river is kept from lying far below the water.
 SHOULDER_M = 60.0
 
@@ -762,7 +764,7 @@ def _thawed(x: float, z: float, side: float, snowy_floor: bool) -> float:
     return smoothstep(-4.0, SNOW_FADE_M, way) if snowy_floor else smoothstep(-SNOW_FADE_M, 4.0, way)
 
 
-def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
+def _grounds(land: Heightfield, before: list[float], floor: Heightfield, seam: Seam) -> None:
     """What covers the ground: the floor's own on its side, the master's on the other, faded into each other."""
     place, n = seam.place, floor.resolution
     names = [name for name in MASK_NAMES if name in land.masks]
@@ -802,6 +804,11 @@ def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
         under = height <= level + 0.05 or clearance <= 0
         near = 1.0 - smoothstep(60.0, 110.0, abs(seam.side[at]))
         rock = 0.0 if under else smoothstep(0.42, 1.05, slope) * 255
+        if not under and seam.side[at] < 20:
+            # Rubble comes down on the hills at a high floor's foot, in patches that thin out.
+            patch = value_noise(x / 29, z / 29, 83) * 0.7 + value_noise(x / 11, z / 11, 84) * 0.4
+            risen = smoothstep(4.0, 16.0, height - before[there]) * smoothstep(-95.0, -8.0, seam.side[at])
+            rock = max(rock, 215 * smoothstep(0.1, 0.45, patch) * risen)
         masks["rock"][there] = int(masks["rock"][there] + (rock - masks["rock"][there]) * near + 0.5)
         masks["water"][there] = 255 if under else 0
         above = height - level
@@ -931,38 +938,54 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
     homes = _held({"objects": [obj for obj in result["objects"] if obj["kind"] == "building"]})
     _join_rivers(result, land, before, content, own, floor, seam, lift, homes)
     _join_roads(result, land, before, content, floor, seam, lift, homes)
-    _grounds(land, own, seam)
+    _grounds(land, before, own, seam)
     _clear_the_way(result, land, seam)
-    _woods(result, land, before, seam, [obj for obj in moving if obj["kind"] == "tree"], homes, stood)
+    _woods(result, land, before, seam, floor.number, [obj for obj in moving if obj["kind"] == "tree"], homes, stood)
 
 
 def _woods(
-    result: dict[str, Any], land: Heightfield, before: list[float], seam: Seam, trees: list[dict[str, Any]],
-    homes: list[Held], stood: dict[str, float],
+    result: dict[str, Any], land: Heightfield, before: list[float], seam: Seam, number: int,
+    trees: list[dict[str, Any]], homes: list[Held], stood: dict[str, float],
 ) -> None:
-    """The master's trees that made room for a floor grow on its foothills, where the land rises towards it."""
+    """Woods on a floor's foothills: the master's trees that made room for it, and more of the floor's own kind."""
     n, size, half = land.resolution, land.size_m, seam.place.size_m / 2 + WOODS_M
-    lanes, rng = layout.Lanes(result.get("roads") or []), random.Random(f"{seam.place}:woods")
-    taken: list[Point] = []
-    for tree in trees:
-        for _ in range(24):
-            x, z = seam.place.x + rng.uniform(-half, half), seam.place.z + rng.uniform(-half, half)
-            if not -WOODS_M < seam.near(x, z) < -3 or max(abs(x), abs(z)) > size / 2 - 6:
-                continue
-            up = land.height_at(x, z)
-            # In groves, and only where the land went up.
-            if up - rivers.height_at(before, n, size, x, z) < 2.5 or value_noise(x / 58, z / 58, 91) < 0.05:
-                continue
-            steep = max(abs(land.height_at(x + 4, z) - up), abs(land.height_at(x, z + 4) - up)) / 4
-            if steep > 0.7 or not land.is_land(x, z, 1.0) or lanes.gap(x, z) < 3:
-                continue
-            if any(math.dist((x, z), spot) < 5.5 for spot in taken) or any(
-                    math.hypot(x - hx, z - hz) < radius + 4 for hx, hz, radius, _ in homes):
-                continue
-            taken.append((x, z))
-            stood[tree["id"]] = up
-            result["objects"].append(tree | {"position": [round(x, 3), round(up, 3), round(z, 3)]})
-            break
+    rng = random.Random(f"{seam.place}:woods")
+
+    def risen(x: float, z: float) -> float:
+        return land.height_at(x, z) - rivers.height_at(before, n, size, x, z)
+
+    spots = [(seam.place.x + rng.uniform(-half, half), seam.place.z + rng.uniform(-half, half)) for _ in range(4200)]
+    spots = [(x, z) for x, z in spots if max(abs(x), abs(z)) < size / 2 - 6 and -WOODS_M < seam.near(x, z) < 12]
+    # In groves, and only where the land went up: a floor in a plain gets none.
+    spots = [spot for spot in spots if risen(*spot) > 3 and value_noise(spot[0] / 58, spot[1] / 58, 91) > 0.04]
+    own = [obj for obj in result["objects"] if obj["kind"] == "tree" and obj["id"].startswith(f"f{number}_")]
+    room = min(MOST_WOODS, blockout.object_budget(size) - len(result["objects"]) - len(trees)) if own else 0
+    lanes, taken = layout.Lanes(result.get("roads") or []), dict[tuple[int, int], Point]()
+    for x, z in spots:
+        near = seam.near(x, z) > -80 - 40 * value_noise(x / 40, z / 40, 92)
+        if not (trees or room > 0 and near):
+            continue
+        up, cell = land.height_at(x, z), (math.floor(x / 6), math.floor(z / 6))
+        steep = max(abs(land.height_at(x + 4, z) - up), abs(land.height_at(x, z + 4) - up)) / 4
+        if steep > 0.75 or not land.is_land(x, z, 1.0) or lanes.gap(x, z) < 3:
+            continue
+        beside = (taken.get((cell[0] + dx, cell[1] + dz)) for dx in (-1, 0, 1) for dz in (-1, 0, 1))
+        if any(spot and math.dist((x, z), spot) < 4.8 for spot in beside) or any(
+                math.hypot(x - hx, z - hz) < radius + 4 for hx, hz, radius, _ in homes):
+            continue
+        if near and room > 0:
+            room -= 1
+            grown = rng.uniform(0.6, 1.05)
+            tree = rng.choice(own)
+            tree = tree | {"id": f"f{number}_wood_{room + 1}", "rotation_y": round(rng.uniform(0, math.tau), 3),
+                           "size": [round(value * grown, 2) for value in tree["size"]]}
+        elif trees:
+            tree = trees.pop()
+        else:
+            continue
+        taken[cell] = (x, z)
+        stood[tree["id"]] = up
+        result["objects"].append(tree | {"position": [round(x, 3), round(up, 3), round(z, 3)]})
 
 
 def _join_rivers(
