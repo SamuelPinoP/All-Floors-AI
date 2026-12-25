@@ -14,7 +14,8 @@ Studios don't make a whole world a little better at a time. They finish one smal
 4. **Compare side by side.** Put our picture beside the reference and write what still gives ours away. That list is the next work.
 5. **Someone else decides.** Whoever made it doesn't pass it. A second reviewer goes through the table below, and the owner has the last word.
 6. **Finish the showcase first.** A new look is finished in the showcase place before it spreads to whole worlds.
-7. **Give a choice.** Where the app makes something for you, it shows several designs, and every part stays editable.
+7. **Editable both ways.** Nothing the app makes is finished until people can change it with the AI, in words, and by hand in the studio.
+8. **Show only what passes.** Nobody is asked to choose between designs until each one holds up next to finished work from top games. Then the app shows several, never one.
 
 A thing passes when every line that applies to it says yes. "Better than before" is progress, not a pass.
 
@@ -31,6 +32,7 @@ A thing passes when every line that applies to it says yes. "Better than before"
 | **Movement** | What would move in reality moves, with weight: slow big parts, quick small ones, all pushed by the same wind |
 | **Light** | It looks right at dawn, noon, sunset, under clouds and at night. Shaded sides have colour and shape, never flat grey or black. Thin things let light through |
 | **Up close in play** | You can walk up to it, around it and into it where it promises to be open |
+| **Editing** | Every part can be changed by hand in the studio and in words with the AI, and undone |
 | **For a game maker** | It exports with its parts named, clean geometry, full material maps, lighter copies for the distance and a simple shape to bump into |
 
 ## What each kind must also pass
