@@ -40,6 +40,16 @@ def validate_blueprint(bp: EnvironmentBlueprint, repairs: list[str]) -> Validati
         )
     )
 
+    if bp.not_built:
+        checks.append(
+            ValidationCheck(
+                id="not_built",
+                label="Asked for, not built yet",
+                status="warn",
+                detail=f"All Floors AI can't build these yet, so the scene leaves them out: {', '.join(bp.not_built)}.",
+            )
+        )
+
     if bp.buildings.count > 0:
         if bp.roads.network == "none":
             checks.append(

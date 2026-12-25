@@ -45,8 +45,8 @@ def test_a_number_wins_over_the_village_default() -> None:
 
 
 def test_a_plural_without_a_number_is_not_a_single_building() -> None:
-    # "a lake with cabins" mustn't count as one cabin.
-    assert _blueprint("Create a lake with cabins and pine trees.").buildings.count == 0
+    # "a lake with cabins" asks for a few, not for one and not for none (#160).
+    assert _blueprint("Create a lake with cabins and pine trees.").buildings.count == 6
 
 
 def test_homes_are_small_residential_buildings() -> None:

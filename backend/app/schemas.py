@@ -42,7 +42,8 @@ PropKind = Literal[
     "antenna",
     "dumpster",
 ]
-VegetationSpecies = Literal["pine", "broadleaf", "palm", "mixed", "dead"]
+VegetationSpecies = Literal["pine", "broadleaf", "palm", "mixed", "dead", "dry"]
+SnowCover = Literal["auto", "none", "peaks", "covered"]
 TimeOfDay = Literal["dawn", "day", "dusk", "night"]
 Weather = Literal["clear", "overcast", "foggy", "rain"]
 District = Literal["core", "waterfront", "spread"]
@@ -61,6 +62,8 @@ class TerrainSpec(StrictModel):
     water_coverage: float = Field(default=0.35, ge=0, le=1)
     roughness: float = Field(default=0.55, ge=0, le=1)
     seed: int = Field(default=20261, ge=0, le=2_147_483_647)
+    # "auto" keeps snow to high mountains; "peaks" puts it on the heights of any land.
+    snow: SnowCover = "auto"
 
 
 class BuildingSpec(StrictModel):
@@ -142,6 +145,8 @@ class EnvironmentBlueprint(StrictModel):
     district_focus: str = Field(default="city center", max_length=80)
     key_landmarks: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
+    # What the prompt asked for that no engine builds yet, so it can be reported.
+    not_built: list[str] = Field(default_factory=list, max_length=24)
 
     @field_validator("name", "summary", "district_focus", mode="before")
     @classmethod

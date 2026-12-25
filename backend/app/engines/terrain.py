@@ -104,6 +104,13 @@ class Heightfield:
         dz = abs(self.height_at(x, z + d) - self.height_at(x, z - d)) / (2 * d)
         return math.hypot(dx, dz)
 
+    def mask_at(self, name: str, x: float, z: float) -> int:
+        """The nearest value, 0 to 255, of a surface mask such as "snow"."""
+        n = self.resolution
+        u = clamp(x / self.size_m + 0.5, 0.0, 1.0) * (n - 1)
+        v = clamp(z / self.size_m + 0.5, 0.0, 1.0) * (n - 1)
+        return self.masks[name][round(v) * n + round(u)]
+
     def normal_at(self, x: float, z: float) -> tuple[float, float, float]:
         n = self.resolution
         half = self.size_m / 2.0
@@ -354,6 +361,7 @@ def _analysis(
     lake: dict[str, Any] | None,
     has_water: bool,
     preset: str,
+    snow_cover: str,
 ) -> tuple[list[tuple[float, float, float]], list[float], dict[str, list[int]], dict[str, float]]:
     raw_normals, raw_curvature, raw_slopes = surface_maps(heights, n, size_m)
     normals: list[tuple[float, float, float]] = []
@@ -368,6 +376,14 @@ def _analysis(
     warm = preset in ("island", "coastal", "lake", "flat", "canyon", "plateau")
     snowline = 500.0 if warm else max(180.0, relief_m * 0.62)
     snow_end = snowline + max(60.0, relief_m * 0.18)
+    if snow_cover == "none":
+        snowline, snow_end = math.inf, math.inf
+    elif snow_cover != "auto":
+        # The prompt asked for snow: the top third of the land, or all of it down to the water.
+        lowest, highest = min(heights), max(heights)
+        share = 0.6 if snow_cover == "peaks" else -0.2
+        snowline = lowest + (highest - lowest) * share
+        snow_end = snowline + (highest - lowest) * 0.12
 
     for y in range(n):
         for x in range(n):
@@ -391,8 +407,10 @@ def _analysis(
                 else 0.0
             )
             sand = 0.0 if submerged or not has_water else shore * 220.0
-            snow = smoothstep(snowline, snow_end, height) * (
-                1.0 - smoothstep(1.5, 2.6, slope)
+            snow = (
+                smoothstep(snowline, snow_end, height) * (1.0 - smoothstep(1.5, 2.6, slope))
+                if height > snowline and not submerged
+                else 0.0
             )
             rock = clamp(smoothstep(0.42, 1.05, slope) * (0.0 if submerged else 1.0), 0.0, 1.0)
             grass = clamp((1.0 - rock) * (1.0 - snow) * smoothstep(0.2, 2.2, above), 0.0, 1.0)
@@ -524,6 +542,7 @@ def build_terrain(
         lake_body,
         water_visible,
         spec.preset,
+        spec.snow,
     )
     stage_ms["analysis"] = int((time.perf_counter() - tick) * 1000)
 

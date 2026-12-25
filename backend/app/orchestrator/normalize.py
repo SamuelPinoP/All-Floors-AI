@@ -7,10 +7,9 @@ crashing. Out-of-range lengths are left for schema validation to trigger a model
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from app.orchestrator import signals
+from app.orchestrator import request, signals
 from app.units import DEFAULT_STORY_HEIGHT_M, UnitParseError, parse_footprint, parse_length
 
 THEMES = ["cyberpunk", "coastal", "natural", "industrial", "fantasy", "modern", "post_apocalyptic"]
@@ -22,7 +21,8 @@ BUILDING_STYLES = ["futuristic", "cyberpunk", "industrial", "modular", "resident
 ROAD_NETWORKS = ["grid", "radial", "organic", "minimal", "none"]
 PROP_KINDS = ["streetlight", "vending_machine", "neon_sign", "billboard", "bench",
               "vehicle", "planter", "crate", "antenna", "dumpster"]
-SPECIES = ["pine", "broadleaf", "palm", "mixed", "dead"]
+SPECIES = ["pine", "broadleaf", "palm", "mixed", "dead", "dry"]
+SNOW = ["auto", "none", "peaks", "covered"]
 TIMES = ["dawn", "day", "dusk", "night"]
 WEATHERS = ["clear", "overcast", "foggy", "rain"]
 DISTRICTS = ["core", "waterfront", "spread"]
@@ -58,6 +58,7 @@ PROP_ALIASES = {
 SPECIES_ALIASES = {
     "pine": "pine", "conifer": "pine", "broadleaf": "broadleaf", "oak": "broadleaf",
     "palm": "palm", "mixed": "mixed", "dead": "dead", "bare": "dead",
+    "dry": "dry", "scrub": "dry", "shrub": "dry", "cact": "dry", "desert": "dry",
 }
 ART_ALIASES = {
     "film": "cinematic", "natural": "cinematic", "balanced": "cinematic",
@@ -184,22 +185,6 @@ def _string_list(value: Any, limit: int, repairs: list[str], field: str) -> list
     return [item[:90] for item in output]
 
 
-def _default_buildings(theme: str, text: str) -> int:
-    if theme in ("cyberpunk", "modern"):
-        return 18
-    if theme == "industrial":
-        return 12
-    if theme == "coastal":
-        return 10
-    if theme == "fantasy":
-        return 6
-    if theme == "post_apocalyptic":
-        return 4
-    if any(word in text for word in ["village", "town", "houses"]):
-        return 10
-    return 0
-
-
 def normalize_blueprint(
     raw: Any,
     prompt: str,
@@ -213,19 +198,21 @@ def normalize_blueprint(
         raw = raw["blueprint"]
         repairs.append("unwrapped nested 'blueprint' object")
 
-    text = signals.prepare(prompt)
-    theme = _pick(raw.get("theme"), THEMES, THEME_ALIASES, signals.infer_theme(prompt), "theme", repairs)
+    # What the prompt asks for, without the parts that rule something out.
+    wish = request.read_request(prompt)
+    text = wish.text
+    theme = _pick(raw.get("theme"), THEMES, THEME_ALIASES, signals.infer_theme(text), "theme", repairs)
     terrain_raw = raw.get("terrain") if isinstance(raw.get("terrain"), dict) else {}
     preset = _pick(
         terrain_raw.get("preset") or raw.get("terrain_type"),
         PRESETS,
         PRESET_ALIASES,
-        signals.infer_preset(prompt, theme),
+        signals.infer_preset(text, theme),
         "terrain.preset",
         repairs,
     )
 
-    default_size = signals.parse_size_m(prompt) or 800.0
+    default_size = signals.parse_size_m(text) or 800.0
     raw_size = next(
         (terrain_raw[key] for key in ("size_m", "size", "width_m") if terrain_raw.get(key) is not None),
         None,
@@ -257,7 +244,7 @@ def normalize_blueprint(
         building_raw = {"count": raw.get("buildings")}
     building_count = int(_number(
         building_raw.get("count") or building_raw.get("number"),
-        _default_buildings(theme, text),
+        request.building_count(wish, theme).count,
     ))
     style = _pick(
         building_raw.get("style") or raw.get("architecture"),
@@ -318,12 +305,11 @@ def normalize_blueprint(
         "roads.network",
         repairs,
     )
-    no_roads = re.search(r"\b(?:no|without|zero)\s+roads?\b", text) is not None
-    if no_roads:
+    if wish.leaves_out("roads"):
         if network != "none":
             repairs.append("roads.network: prompt requested no roads, cleared")
         network = "none"
-    elif network == "none" and building_count > 0 and "road" in text:
+    elif network == "none" and building_count > 0 and signals.mentions(text, r"roads?|streets?"):
         network = "grid"
         repairs.append("roads.network: prompt requested roads, restored 'grid'")
     main_roads = 0 if network == "none" else int(_number(
@@ -383,11 +369,7 @@ def normalize_blueprint(
         vegetation_raw.get("species") or vegetation_raw.get("type"),
         SPECIES,
         SPECIES_ALIASES,
-        "palm" if any(w in text for w in ["palm", "tropical", "beach"])
-        else "dead" if theme == "post_apocalyptic"
-        else "pine" if any(w in text for w in ["pine", "alpine", "evergreen", "forest", "mountain"])
-        else "palm" if "island" in text
-        else "mixed",
+        request.tree_species(wish, theme) or "mixed",
         "vegetation.species",
         repairs,
     )
@@ -397,12 +379,12 @@ def normalize_blueprint(
         kinds = {str(x).lower() for x in raw["water"]}
         water_raw = {"sea": "sea" in kinds or "ocean" in kinds, "river": "river" in kinds, "lake": "lake" in kinds}
     sea_default = preset in ("island", "mountainous_island", "coastal") or bool(
-        any(w in text for w in ["sea", "ocean", "harbor", "harbour", "beach", "coast"])
+        signals.mentions(text, r"seas?|oceans?|harbou?rs?|beach|beaches|coast|coasts|coastal")
     )
     water = {
         "sea": _bool(water_raw.get("sea"), sea_default),
-        "river": _bool(water_raw.get("river"), "river" in text),
-        "lake": _bool(water_raw.get("lake"), "lake" in text),
+        "river": _bool(water_raw.get("river"), signals.mentions(text, r"rivers?|streams?|creeks?|brooks?")),
+        "lake": _bool(water_raw.get("lake"), signals.mentions(text, r"lakes?|ponds?|lagoons?")),
     }
     if preset == "lake":
         water["lake"] = True
@@ -417,7 +399,7 @@ def normalize_blueprint(
         TIMES,
         {"night": "night", "sunset": "dusk", "evening": "dusk", "sunrise": "dawn",
          "morning": "dawn", "day": "day", "noon": "day"},
-        signals.infer_time_of_day(prompt, theme),
+        signals.infer_time_of_day(text, theme),
         "lighting.time_of_day",
         repairs,
     )
@@ -425,12 +407,12 @@ def normalize_blueprint(
         lighting_raw.get("weather"),
         WEATHERS,
         {"rain": "rain", "storm": "rain", "fog": "foggy", "mist": "foggy", "cloud": "overcast"},
-        signals.infer_weather(prompt),
+        signals.infer_weather(text),
         "lighting.weather",
         repairs,
     )
     fog = _number(lighting_raw.get("fog"), 0.45 if time_of_day == "night" else 0.2)
-    neon = _bool(lighting_raw.get("neon"), theme == "cyberpunk" or "neon" in text)
+    neon = _bool(lighting_raw.get("neon"), theme == "cyberpunk" or signals.mentions(text, r"neon"))
 
     default_palette, default_accent, default_secondary = DEFAULT_ART.get(
         theme, ("cinematic", "#7fe8ff", "#ffd9a1")
@@ -472,7 +454,8 @@ def normalize_blueprint(
         summary = f"A {theme.replace('_', ' ')} environment: {prompt.strip()[:220]}"
         repairs.append("summary: generated from the prompt")
 
-    return {
+    snow = terrain_raw.get("snow")
+    plan = {
         "name": name,
         "summary": summary,
         "theme": theme,
@@ -483,6 +466,7 @@ def normalize_blueprint(
             "water_coverage": coverage,
             "roughness": roughness,
             "seed": seed,
+            "snow": snow if snow in SNOW else "auto",
         },
         "buildings": {
             "count": building_count,
@@ -516,4 +500,7 @@ def normalize_blueprint(
         "district_focus": _text(raw.get("district_focus") or raw.get("district"))[:80] or "city center",
         "key_landmarks": _string_list(raw.get("key_landmarks") or raw.get("landmarks"), 8, repairs, "key_landmarks"),
         "assumptions": _string_list(raw.get("assumptions"), 8, repairs, "assumptions"),
-    }, repairs
+        "not_built": request.not_built(wish),
+    }
+    repairs.extend(request.hold_plan_to(plan, wish))
+    return plan, repairs
