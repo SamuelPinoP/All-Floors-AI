@@ -21,7 +21,7 @@ Read `AGENTS.md`, `CONTRIBUTING.md` and `docs/QUALITY.md` in the repository firs
 11. Free things only: CC0 models and textures and free open-source libraries, with their source and licence listed, and only licences that allow games that are sold.
 12. He wants plain, honest reports: what works, what doesn't, what nobody has tried.
 
-**His alone to decide or do:** deleting the old branches (list in `old-branches.txt`), signing the installer (#174), changing the AI model, repository settings, anything that costs money.
+**His alone to decide or do:** deleting the 57 old branches (he said yes on Dec 25; GitHub refuses it from a cloud session, so he does it on his PC, list in `old-branches.txt`), signing the installer (#174), changing the AI model, repository settings, anything that costs money.
 
 ## 3. Where everything is
 - **Open pull requests, in order, with the next step of each:** `open-pull-requests.md`. Take them from top to bottom.

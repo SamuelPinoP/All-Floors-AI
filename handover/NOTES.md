@@ -64,7 +64,7 @@ Repo: SamuelPinoP/All-Floors-AI. Read AGENTS.md and CONTRIBUTING.md first. These
 - Done: #179, #180. Built, with only GitHub settings left for the owner: #178, #182, #183. Settings can't be written from here (refused), so don't retry.
 - Pictures use one machine at a time (#241), so they come about 12 minutes after a push. Don't wait for them before merging.
 - The pictures of `main` are on the `look` branch (one commit, replaced each time; don't delete or branch from it).
-- `old-branches.txt` in this folder lists 57 old branches that are fully in `main`. Deleting them waits for the owner's yes.
+- `old-branches.txt` in this folder lists 57 old branches that are fully in `main`. The owner said yes to deleting them on Dec 25. GitHub refuses it from a cloud session (403), so he does it on his PC.
 - Dependabot: three.js 0.188 (#212) and React 19 (#214) are open. three.js needs the rendering helper's eye; React 19 fails its checks as proposed.
 
 ## World rendering (from the #148 to #159 thread)
