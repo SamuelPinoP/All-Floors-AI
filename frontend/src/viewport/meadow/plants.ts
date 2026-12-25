@@ -247,29 +247,26 @@ export const STALK = /* glsl */ `
   }
 `;
 
-/** A stem with a ring of petals and a round middle. `part`: 0 stem, 1 petal, 2 middle. */
+/** A flower from some steps away: a stem, seven petals and a round middle. `part`: 0 stem, 1 petal, 2 middle; `which` petal, from 0 to 1. */
 export function flower(): THREE.BufferGeometry {
   const position: number[] = [], part: number[] = [], index: number[] = [];
-  const add = (x: number, y: number, z: number, kind: number) => { position.push(x, y, z); part.push(kind); return part.length - 1; };
+  const add = (x: number, y: number, z: number, kind: number, which = 0) => { position.push(x, y, z); part.push(kind, which); return part.length / 2 - 1; };
   const stem = [add(-1, 0, 0, 0), add(1, 0, 0, 0), add(-1, 0.55, 0, 0), add(1, 0.55, 0, 0), add(0, 1, 0, 0)];
   index.push(stem[0], stem[1], stem[2], stem[1], stem[3], stem[2], stem[2], stem[3], stem[4]);
   for (let i = 0; i < 7; i++) {
-    const a = i / 7 * Math.PI * 2, wide = 0.34, reach = 1;
-    const at = (turn: number, r: number, y: number) => add(Math.cos(turn) * r, y, Math.sin(turn) * r, 1);
-    const near = at(a, 0.16, 0), left = at(a - wide, reach * 0.72, 0.16), right = at(a + wide, reach * 0.72, 0.16), tip = at(a, reach, 0.10);
+    const a = i / 7 * Math.PI * 2, wide = 0.40;
+    const at = (turn: number, r: number, y: number) => add(Math.cos(turn) * r, y, Math.sin(turn) * r, 1, i / 6);
+    const near = at(a, 0.16, 0), left = at(a - wide, 0.76, 0.16), right = at(a + wide, 0.76, 0.16), tip = at(a, 1, 0.10);
     index.push(near, right, left, left, right, tip);
   }
   const middle = add(0, 0.2, 0, 2), ring = Array.from({ length: 6 }, (_, i) => add(Math.cos(i / 3 * Math.PI) * 0.27, 0.06, Math.sin(i / 3 * Math.PI) * 0.27, 2));
   ring.forEach((point, i) => index.push(middle, ring[(i + 1) % 6], point));
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute("part", new THREE.Float32BufferAttribute(part, 1));
-  geometry.setIndex(index);
-  return geometry;
+  return shape(position, index).setAttribute("part", new THREE.Float32BufferAttribute(part, 2));
 }
 
+/** Stands where the modelled flowers stand (flowers.ts), and is as tall, wide and coloured as they are. */
 export const FLOWER = /* glsl */ `
-  attribute float part;
+  attribute vec2 part;
   uniform vec3 coverPetals[4];
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
@@ -277,27 +274,32 @@ export const FLOWER = /* glsl */ `
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
     vec4 dice = coverRandom(coverId * 2.3 + coverSalt * 1.9);
-    float turn = dice.x * 6.2831, height = mix(0.26, 0.50, dice.y) * grow;
+    int kind = int(coverKind.x + 0.5);
+    // Daisy, dandelion, poppy, bellflower, lavender: how tall the plant and how wide its flower is.
+    vec2 build = kind == 0 ? vec2(0.50, 0.040) : kind == 1 ? vec2(0.30, 0.034) : kind == 2 ? vec2(0.54, 0.052) : kind == 3 ? vec2(0.58, 0.022) : vec2(0.48, 0.017);
+    float turn = dice.x * 6.2831, grown = mix(0.78, 1.22, dice.y) * grow, height = build.x * grown, pressed;
     vec2 aim = vec2(cos(turn), sin(turn));
-    float pressed;
-    vec2 bend = aim * height * 0.22 + coverSway(height) * 0.8 + coverPush(coverRoot.xz, height, pressed);
+    vec2 bend = aim * height * 0.08 + coverSway(height) * 0.9 + coverPush(coverRoot.xz, height, pressed);
     height *= 1.0 - pressed * 0.5;
-    vec3 top = coverRoot + vec3(bend.x, height, bend.y);
-    if (part < 0.5) {
+    if (part.x < 0.5) {
       float t = position.y;
       vec2 look = normalize(coverEye.xz - coverRoot.xz + 0.001);
       point = coverRoot + vec3(bend.x * t * t, height * t, bend.y * t * t);
-      point.xz += vec2(-look.y, look.x) * position.x * max(0.006, coverAway * 0.0006);
+      point.xz += vec2(-look.y, look.x) * position.x * max(0.004, coverAway * 0.0005);
       facing = normalize(coverUp + coverSun * 0.4);
       vCover = vec3(0.10, 0.17, 0.045) * mix(0.4, 1.0, t);
     } else {
-      float size = max(mix(0.042, 0.072, dice.z), coverAway * 0.0011) * grow;
+      // Bells and lavender hang along the upper half of their stem.
+      float size = max(build.y * grown, coverAway * 0.0011), along = kind > 2 ? (kind == 3 ? mix(0.52, 1.0, part.y) : mix(0.76, 1.0, part.y)) : 1.0;
+      vec3 seat = coverRoot + vec3(bend.x * along * along, height * along, bend.y * along * along);
       vec3 axis = normalize(vec3(bend.x, height * 1.1, bend.y) + vec3(aim.x, 0.0, aim.y) * 0.25 * height);
       vec3 east = normalize(cross(axis, vec3(0.31, 0.12, 0.94))), north = cross(east, axis);
-      point = top + (east * position.x + north * position.z + axis * position.y) * size;
+      float cup = kind == 2 ? 3.2 : kind > 2 ? 4.0 : 1.0;
+      point = seat + (east * position.x + north * position.z + axis * position.y * cup) * size;
+      if (kind > 2 && part.x > 1.5) point = seat;
       facing = normalize(axis + coverSun * 0.35);
-      int kind = int(coverKind.x + 0.5);
-      vCover = part < 1.5 ? coverPetals[kind] * mix(0.7, 1.0, length(position.xz)) : (kind == 1 ? vec3(0.45, 0.20, 0.03) : vec3(0.80, 0.50, 0.04));
+      vec3 own = coverPetals[min(kind, 3)] * (0.86 + dice.w * 0.22);
+      vCover = part.x < 1.5 ? own * mix(0.7, 1.0, length(position.xz)) : kind == 2 ? vec3(0.05, 0.05, 0.04) : kind == 1 ? own * vec3(0.9, 0.75, 0.6) : vec3(0.80, 0.50, 0.04);
     }
   }
 `;

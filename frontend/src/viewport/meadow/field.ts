@@ -37,6 +37,8 @@ export interface Spread {
   amount: number;
   /** Tiles from one side of the square around you to the other. */
   tiles?: number;
+  /** Fields with the same salt and gap have their plants at the same places. */
+  salt?: number;
 }
 
 interface Tile {
