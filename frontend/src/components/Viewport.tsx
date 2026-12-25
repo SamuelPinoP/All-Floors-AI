@@ -267,7 +267,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       if (shown && shown !== preview) viewRef.current?.load(shown);
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
-    portrait: (object) => viewRef.current?.portrait(object) ?? null,
+    // The world comes first, and pictures of other things after it.
+    portrait: (object) => (drawn || !preview ? viewRef.current?.portrait(object) : null) ?? null,
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot) => viewRef.current?.goTo(spot),
     pointedAt: () => {
