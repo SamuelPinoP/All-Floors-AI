@@ -243,7 +243,7 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
     }
     picture = out;
     if (cut) out.set(await fillClear(out, width));
-    if (even) await flow(out, width, `${folder}-${item.id}-flow.webp`);
+    if (item.folder === "hair") await flow(out, width, `${folder}-${item.id}-flow.webp`);
     await save(cut ? out : Uint8Array.from({ length: width * width * 3 }, (_, i) => out[((i / 3) | 0) * 4 + (i % 3)]), width, width, cut ? 4 : 3, `${folder}-${item.id}.webp`, 78);
     if (material.normal) await save(await raw(material.normal, width / 2, 3), width / 2, width / 2, 3, `${folder}-${item.id}-normal.webp`, 86);
     item.slots = slots;
