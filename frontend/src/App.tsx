@@ -535,7 +535,8 @@ export default function App() {
         }
       });
       if (!finished) throw new Error("It stopped before the change was made. Try again.");
-      await refreshProjects();
+      // The change is made, so nobody waits for the home screen's list, and an Undo pressed right away counts.
+      refreshProjects().catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
     } finally {
