@@ -266,7 +266,6 @@ def add_placement_checks(
     asset_objects = [obj for obj in objects if obj.get("asset")]
     if objects:
         archetypes = {obj["asset"].get("archetype") for obj in asset_objects}
-        triangles = sum(int(obj["asset"].get("triangles", 0)) for obj in asset_objects)
         report.checks.append(
             ValidationCheck(
                 id="assets_detailed",
@@ -274,8 +273,7 @@ def add_placement_checks(
                 status="pass" if len(asset_objects) == len(objects) else "warn",
                 detail=(
                     f"{len(asset_objects)} of {len(objects)} objects carry M3 procedural recipes · "
-                    f"{len(archetypes)} archetypes · {triangles:,} triangles · "
-                    "OBJ export per object."
+                    f"{len(archetypes)} archetypes."
                 ),
             )
         )

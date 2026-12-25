@@ -758,7 +758,7 @@ def _apply_update(
         if "foliage" in changes:
             obj["foliage"] = copy.deepcopy(changes["foliage"])
         if size_change or "foliage" in changes:
-            obj["asset"] = foliage_asset(obj["foliage"], obj["size"], color)
+            obj["asset"] = foliage_asset(obj["foliage"], color)
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):
@@ -1023,7 +1023,6 @@ def _refresh_preview_stats(preview: dict[str, Any]) -> None:
     used: Counter[str] = Counter()
     groups: Counter[str] = Counter()
     unique_meshes: set[str] = set()
-    triangles = 0
     for obj in objects:
         if obj.get("kind") == "person":
             continue
@@ -1031,7 +1030,6 @@ def _refresh_preview_stats(preview: dict[str, Any]) -> None:
         archetype = str(asset.get("archetype") or "unknown")
         used[archetype] += 1
         groups[str(asset.get("group") or "prop")] += 1
-        triangles += int(asset.get("triangles", 0) or 0)
         params = asset.get("params") or {}
         geometry_params = {key: value for key, value in params.items() if key != "seed"}
         unique_meshes.add(
@@ -1047,12 +1045,10 @@ def _refresh_preview_stats(preview: dict[str, Any]) -> None:
         {
             "used_archetypes": len(used),
             "unique_meshes": len(unique_meshes),
-            "triangles": triangles,
             "counts": dict(sorted(used.items())),
             "categories": dict(sorted(groups.items())),
         }
     )
-    stats["asset_triangles"] = triangles
     stats["asset_archetypes"] = int(assets.get("archetypes", 0) or 0)
     stats["asset_unique_meshes"] = len(unique_meshes)
     stats["asset_categories"] = dict(sorted(groups.items()))

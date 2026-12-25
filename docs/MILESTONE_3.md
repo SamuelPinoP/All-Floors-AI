@@ -43,7 +43,7 @@ local AI blueprint (art_direction + environment spec)
   → backend: same recipe → Python mesh builder → OBJ + MTL + metadata ZIP
 ```
 
-The recipe is the shared contract. `backend/app/engines/asset_mesh.py` is a one-to-one Python twin of the TypeScript builders in `frontend/src/viewport/assets.ts`: the same archetypes, construction steps, shading rule (rounded sRGB channel multiply) and vertex colours. `scripts/check_asset_parity.py` builds direct cases plus every object in the saved samples with both builders and compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. Current CI checks 588 objects / 1,176 meshes across 20 archetypes after the parametric building recipe was added during Milestone 4.
+The recipe is the shared contract. (The Python twin described here was deleted in #234, once the studio made every export and picture itself.) `backend/app/engines/asset_mesh.py` is a one-to-one Python twin of the TypeScript builders in `frontend/src/viewport/assets.ts`: the same archetypes, construction steps, shading rule (rounded sRGB channel multiply) and vertex colours. `scripts/check_asset_parity.py` builds direct cases plus every object in the saved samples with both builders and compares triangle counts, 1 mm-quantised positions and sRGB vertex colours. Current CI checks 588 objects / 1,176 meshes across 20 archetypes after the parametric building recipe was added during Milestone 4.
 
 ### Asset catalog
 

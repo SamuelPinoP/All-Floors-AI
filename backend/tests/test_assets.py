@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 import json
-import math
 import random
-import zipfile
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from app.engines.asset_mesh import build_asset_parts, shade_color
 from app.engines.assets import (
     ASSET_ARCHETYPES,
     ASSET_ENGINE,
-    build_asset_mesh,
     decorate_assets,
     _building_recipe,
 )
@@ -48,52 +43,6 @@ def test_coastal_low_rise_uses_residential_architecture() -> None:
     assert materials["body"] != materials["glass"]
 
 
-def test_new_building_details_preserve_saved_recipes_and_requested_bounds() -> None:
-    recipe = {
-        "archetype": "parametric_building",
-        "params": {"style": "modern", "floors": 3, "window_columns": 4, "window_rows": 3,
-                   "wall_material": "concrete", "roof": "flat", "door": True},
-        "materials": {"body": "#f5f2e9", "trim": "#52677d", "glass": "#17263a", "glow": "#50ddff"},
-    }
-    old = build_asset_mesh(recipe, (12, 12, 10))
-    recipe["params"]["detail_version"] = 2
-    new = build_asset_mesh(recipe, (12, 12, 10))
-    assert len(new.triangles) > len(old.triangles)
-    points = [point for a, b, c, _color, _role in new.triangles for point in (a, b, c)]
-    assert all(abs(p[0]) <= 6.11 and 0 <= p[1] <= 12 and abs(p[2]) <= 5.11 for p in points)
-
-
-@pytest.mark.parametrize("roof,wing", [("flat", False), ("gable", True)])
-def test_residential_v3_has_selective_lighting_and_bounded_roof(roof, wing):
-    recipe = {
-        "archetype": "slab_residential",
-        "params": {"floors": 8, "roof": roof, "wing": wing, "seed": 5},
-        "materials": {"body": "#d1c6b4", "trim": "#998c80", "glass": "#22374a", "glow": "#ffd499"},
-    }
-    old_solid, old_glow = build_asset_parts(recipe, (24, 28, 18))
-    recipe["params"]["detail_version"] = 3
-    solid, glow = build_asset_parts(recipe, (24, 28, 18))
-    assert len(solid.triangles) > len(old_solid.triangles)
-    assert 0 < len(glow.triangles) < len(old_glow.triangles)
-    assert max(p[1] for a, b, c, _, _ in solid.triangles for p in (a, b, c)) <= 28.001
-    assert (solid.triangles, glow.triangles) == tuple(
-        part.triangles for part in build_asset_parts(recipe, (24, 28, 18))
-    )
-
-
-def test_vehicle_v3_has_separate_headlights_and_grille():
-    recipe = {
-        "archetype": "vehicle", "params": {"type": "car"},
-        "materials": {"body": "#446688", "trim": "#aabbcc", "glass": "#17263a", "glow": "#ffd499"},
-    }
-    original, old_lights = build_asset_parts(recipe, (2.2, 1.7, 4.8))
-    recipe["params"]["detail_version"] = 3
-    updated, lights = build_asset_parts(recipe, (2.2, 1.7, 4.8))
-    assert len(updated.triangles) > len(original.triangles)
-    assert len(lights.triangles) > len(old_lights.triangles)
-    assert build_asset_parts(recipe, (2.2, 1.7, 4.8))[0].triangles == updated.triangles
-
-
 def test_asset_catalog_has_more_than_ten_categories():
     assert len(ASSET_ARCHETYPES) >= 10
     keys = set(ASSET_ARCHETYPES)
@@ -115,7 +64,6 @@ def test_every_object_gets_a_detailed_asset_recipe():
         assert asset["engine"] == ASSET_ENGINE
         assert asset["archetype"] in ASSET_ARCHETYPES
         assert asset["group"] in ("building", "vegetation", "prop")
-        assert asset["triangles"] > 0
         assert asset["params"]
         for key in ("body", "trim", "glass", "glow"):
             colour = asset["materials"][key]
@@ -138,18 +86,10 @@ def test_asset_recipes_and_stats_are_deterministic():
 def test_asset_stats_match_objects():
     preview = _preview()
     objects = preview["objects"]
-    signatures: set[str] = set()
-    for obj in objects:
-        recipe = obj["asset"]
-        size = tuple(float(value) for value in obj["size"])
-        mesh = build_asset_mesh(recipe, size)  # type: ignore[arg-type]
-        assert recipe["triangles"] == len(mesh.triangles), obj["id"]
-        signatures.add(repr(mesh.triangles))
-    expected = sum(obj["asset"]["triangles"] for obj in objects)
-    assert preview["assets"]["triangles"] == expected
-    assert preview["stats"]["asset_triangles"] == expected
-    assert preview["assets"]["unique_meshes"] == len(signatures)
-    assert preview["assets"]["unique_meshes"] <= len(objects)
+    # Only the studio knows how many triangles a thing is drawn with, so no world claims a number.
+    assert all("triangles" not in obj["asset"] for obj in objects)
+    assert "asset_triangles" not in preview["stats"]
+    assert 1 < preview["assets"]["unique_meshes"] <= len(objects)
     assert preview["assets"]["used_archetypes"] >= 4
     assert sum(preview["assets"]["categories"].values()) == len(objects)
 
@@ -185,44 +125,6 @@ def test_different_art_palettes_change_materials():
     assert vivid_colours != noir_colours
     assert vivid["art"]["palette"] == "vivid"
     assert noir["art"]["palette"] == "noir"
-
-
-def test_all_archetypes_build_valid_mesh_geometry():
-    params = {
-        "floors": 8,
-        "tiers": 2,
-        "segments": 10,
-        "bays": 4,
-        "crown": "spire",
-        "layers": 4,
-        "canopy": 5,
-        "branches": 5,
-        "fronds": 8,
-        "lean": 0.1,
-        "type": "car",
-        "rows": 3,
-        "bars": 3,
-        "slats": 4,
-        "flowers": 5,
-        "crossbars": 3,
-        "wheels": 4,
-        "vents": 2,
-        "chimney": True,
-        "porch": True,
-        "balconies": True,
-        "wing": False,
-        "roof": "gable",
-        "seed": 42,
-    }
-    materials = {"body": "#445566", "trim": "#88ccff", "glass": "#101722", "glow": "#88ccff"}
-    for archetype in ASSET_ARCHETYPES:
-        recipe = {"archetype": archetype, "params": dict(params), "materials": materials}
-        mesh = build_asset_mesh(recipe, (12.0, 26.0, 12.0))
-        assert mesh.triangles, archetype
-        assert len(mesh.triangles) >= 20, archetype
-        for triangle in mesh.triangles[:200]:
-            for point in triangle[:3]:
-                assert all(math.isfinite(value) for value in point)
 
 
 def test_detailed_mesh_operation_is_executable():
@@ -268,13 +170,6 @@ def test_normalize_repairs_art_direction():
     assert normalized["art_direction"]["secondary_color"].startswith("#")
     assert any("accent_color" in repair for repair in repairs)
     assert any("secondary_color" in repair for repair in repairs)
-
-
-def test_shade_color_matches_the_browser_rounding_rule():
-    assert shade_color("#88ccff", 0.72) == "#6293b8"
-    assert shade_color("#808080", 1.5) == "#c0c0c0"
-    assert shade_color("#ffffff", 2.0) == "#ffffff"
-    assert shade_color("#000000", 0.5) == "#000000"
 
 
 def test_recipe_variant_matches_its_seed_for_every_object():
@@ -326,44 +221,6 @@ def test_builders_emit_only_parameters_they_use():
         assert set(asset["params"]) == EXPECTED_PARAMS[archetype] | metadata, (obj["id"], archetype)
 
 
-@pytest.mark.parametrize(
-    ("style", "wall_material", "roof", "door"),
-    [
-        ("modern", "concrete", "flat", True),
-        ("classic", "brick", "gable", True),
-        ("industrial", "metal", "shed", True),
-        ("futuristic", "glass", "hip", False),
-        ("modern", "timber", "flat", False),
-    ],
-)
-def test_parametric_buildings_vary_style_and_stay_within_size(style, wall_material, roof, door):
-    size = (14.0, 18.0, 12.0)
-    recipe = {
-        "archetype": "parametric_building",
-        "params": {
-            "style": style,
-            "floors": 5,
-            "window_columns": 4,
-            "window_rows": 3,
-            "wall_material": wall_material,
-            "roof": roof,
-            "door": door,
-            "seed": 7,
-        },
-        "materials": {"body": "#f5f2e9", "trim": "#52677d", "glass": "#17263a", "glow": "#50ddff"},
-    }
-    mesh = build_asset_mesh(recipe, size)
-    assert mesh.triangles
-    assert mesh.used
-    points = [point for a, b, c, _colour, _role in mesh.triangles for point in (a, b, c)]
-    assert min(point[0] for point in points) >= -size[0] / 2 - 0.11
-    assert max(point[0] for point in points) <= size[0] / 2 + 0.11
-    assert min(point[1] for point in points) >= 0
-    assert max(point[1] for point in points) <= size[1]
-    assert min(point[2] for point in points) >= -size[2] / 2 - 0.11
-    assert max(point[2] for point in points) <= size[2] / 2 + 0.11
-
-
 def test_near_white_accent_lightens_building_walls():
     def mean(hex_colour: str) -> float:
         red, green, blue = (int(hex_colour[index : index + 2], 16) for index in (1, 3, 5))
@@ -383,28 +240,6 @@ def test_near_white_accent_lightens_building_walls():
         mean(light_colour) > mean(dark_colour)
         for light_colour, dark_colour in zip(light_walls, dark_walls, strict=True)
     )
-
-
-def test_gable_roof_ridge_reaches_both_x_ends():
-    size = (12.0, 26.0, 12.0)
-    recipe = {
-        "archetype": "slab_residential",
-        "params": {"floors": 2, "roof": "gable", "wing": False, "seed": 4},
-        "materials": {"body": "#445566", "trim": "#88ccff", "glass": "#101722", "glow": "#88ccff"},
-    }
-    solid, _glow = build_asset_parts(recipe, size)
-    ridge_y = size[1] * 1.1
-    ridge_x = sorted(
-        {
-            round(point[0], 4)
-            for triangle in solid.triangles
-            for point in triangle[:3]
-            if abs(point[1] - ridge_y) < 1e-6
-        }
-    )
-    centre = -size[0] * 0.05
-    half = size[0] * 0.9 * 1.1 / 2
-    assert ridge_x == [round(centre - half, 4), round(centre + half, 4)]
 
 
 def test_steep_site_flag_survives_asset_recipes_and_is_reported():
@@ -436,7 +271,7 @@ def test_steep_site_flag_survives_asset_recipes_and_is_reported():
     assert "1 building sits" in steep.detail
 
 
-def test_asset_check_reports_triangles():
+def test_asset_check_reports_archetypes():
     blueprint = _blueprint()
     preview = _preview()
     report = add_placement_checks(
@@ -444,47 +279,6 @@ def test_asset_check_reports_triangles():
     )
     asset_check = next(check for check in report.checks if check.id == "assets_detailed")
     assert asset_check.status == "pass"
-    assert f"{preview['assets']['triangles']:,} triangles" in asset_check.detail
     assert f"{preview['assets']['used_archetypes']} archetypes" in asset_check.detail
 
 
-def test_saved_m3_samples_match_the_current_asset_builder():
-    folder = Path(__file__).resolve().parents[2] / "portfolio" / "sample_projects"
-    projects = sorted(folder.glob("m3-*.json"))
-    assert [path.name for path in projects] == [
-        "m3-alpine-observatory.json",
-        "m3-harbor-terraces.json",
-        "m3-neon-vertigo.json",
-    ]
-    assert len(list(folder.glob("m3-*-asset-*.zip"))) == 9
-    for path in projects:
-        project = json.loads(path.read_text(encoding="utf-8"))
-        engine = project["engine"]
-        assert engine["kind"] == "llm" and engine["ai"] is True and engine["local"] is True
-        assert engine["attempts"] == 1 and engine["fallback_reason"] is None
-        preview = project["preview"]
-        assert preview["version"] == 3
-        total = 0
-        signatures: set[str] = set()
-        for obj in preview["objects"]:
-            recipe = obj["asset"]
-            mesh = build_asset_mesh(recipe, tuple(obj["size"]))
-            assert recipe["triangles"] == len(mesh.triangles), (path.name, obj["id"])
-            total += recipe["triangles"]
-            signatures.add(repr(mesh.triangles))
-        assert preview["assets"]["triangles"] == preview["stats"]["asset_triangles"] == total
-        assert preview["assets"]["unique_meshes"] == len(signatures), path.name
-        assert sum(preview["stats"]["by_category"].values()) == len(preview["objects"])
-        for zip_path in sorted(folder.glob(f"{path.stem}-asset-*.zip")):
-            with zipfile.ZipFile(zip_path) as archive:
-                metadata = json.loads(archive.read("metadata.json").decode("utf-8"))
-                obj_text = archive.read("asset.obj").decode("utf-8")
-                mtl_text = archive.read("asset.mtl").decode("utf-8")
-            obj = next(item for item in preview["objects"] if item["id"] == metadata["object_id"])
-            assert metadata["archetype"] == obj["asset"]["archetype"]
-            assert metadata["triangles"] == obj["asset"]["triangles"]
-            faces = [line for line in obj_text.splitlines() if line.startswith("f ")]
-            assert len(faces) == metadata["triangles"], zip_path.name
-            used = {line.split()[1] for line in obj_text.splitlines() if line.startswith("usemtl ")}
-            defined = {line.split()[1] for line in mtl_text.splitlines() if line.startswith("newmtl ")}
-            assert used == defined == set(metadata["groups"]), zip_path.name

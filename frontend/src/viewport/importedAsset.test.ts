@@ -10,7 +10,7 @@ describe("imported asset geometry", () => {
       color: "#aab3c2", accent: "#78879b", emissive: 0,
       asset: {
         engine: "p2w-imported-obj", archetype: "imported_mesh", label: "Triangle",
-        group: "prop", category: "Imported", variant: 0, params: {}, triangles: 1,
+        group: "prop", category: "Imported", variant: 0, params: {},
         materials: { body: "#aab3c2", trim: "#78879b", glass: "#34485e", glow: "#ffffff" },
         custom_mesh: { vertices: [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0, 1, 0.5]], faces: [[0, 1, 2]] },
       },

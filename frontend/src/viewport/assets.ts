@@ -25,7 +25,7 @@ const text = (params: Params, key: string, fallback: string): string =>
 const flag = (params: Params, key: string): boolean => params[key] === true;
 
 function shade(color: THREE.Color, factor: number): THREE.Color {
-  // Multiply the sRGB hex channels, rounding like Python's asset_mesh.shade_color.
+  // Multiply the sRGB hex channels.
   const hex = color.getHexString();
   let shaded = "#";
   for (let index = 0; index < 6; index += 2) {
@@ -245,7 +245,6 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
       variant: 0,
       params: { floors: Math.max(2, Math.round(object.size[1] / 3.2)), roof: "flat", wing: false },
       materials,
-      triangles: 0,
     };
   }
   if (object.kind === "tree") {
@@ -267,7 +266,6 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
               ? { fronds: 9, lean: 0.05 }
               : { branches: 5 },
       materials: { ...materials, trim: object.accent },
-      triangles: 0,
     };
   }
   const propKind = object.prop_kind ?? object.kind;
@@ -323,7 +321,6 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
     variant: 0,
     params: propParams,
     materials,
-    triangles: 0,
   };
 }
 

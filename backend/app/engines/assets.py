@@ -3,12 +3,9 @@
 The validated blueprint still decides *what* exists and where. This module gives
 every scene object a compact asset recipe: an archetype, a variant, parametric
 detail (floors, bays, canopy layers, wheels, fronds) and a material palette.
-The studio builds what you see, and what you export, from that recipe. The
-backend has a builder of its own (asset_mesh.py) for triangle counts and the
-pictures in the library.
+The studio builds what you see, and what you export, from that recipe.
 
-No image models and no external mesh libraries are used. Geometry is generated
-from primitives with pure Python and is deterministic for the object seed.
+No image models are used. Recipes are deterministic for the object seed.
 """
 
 from __future__ import annotations
@@ -18,16 +15,39 @@ import json
 import random
 from typing import Any
 
-from app.engines.asset_mesh import (
-    build_asset_mesh,
-    clamp,
-    hex_to_rgb,
-    mix_color,
-    rgb_to_hex,
-)
 from app.schemas import EnvironmentBlueprint
 
 ASSET_ENGINE = "p2w-assets-v1"
+
+
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _rgb_ints(value: str, fallback: str = "#808080") -> tuple[int, int, int]:
+    text = str(value).strip().lstrip("#")
+    if len(text) == 3 and all(char in "0123456789abcdefABCDEF" for char in text):
+        text = "".join(char * 2 for char in text)
+    if len(text) != 6 or any(char not in "0123456789abcdefABCDEF" for char in text):
+        text = fallback.lstrip("#")
+    return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
+
+
+def hex_to_rgb(value: str, fallback: str = "#808080") -> tuple[float, float, float]:
+    red, green, blue = _rgb_ints(value, fallback)
+    return red / 255.0, green / 255.0, blue / 255.0
+
+
+def rgb_to_hex(rgb: tuple[float, float, float]) -> str:
+    return "#" + "".join(f"{int(round(clamp(channel, 0.0, 1.0) * 255)):02x}" for channel in rgb)
+
+
+def mix_color(a: str, b: str, ratio: float) -> str:
+    ar, ag, ab = hex_to_rgb(a)
+    br, bg, bb = hex_to_rgb(b)
+    t = clamp(ratio, 0.0, 1.0)
+    return rgb_to_hex((ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t))
+
 
 # key -> (label, group, category)
 ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
@@ -394,7 +414,6 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
     """Attach a deterministic detailed-asset recipe to every scene object."""
     art = _art_dict(bp)
     used: dict[str, int] = {}
-    total = 0
     unique: set[str] = set()
     for obj in objects:
         rng = _rng(int(bp.terrain.seed), f"asset:{obj['id']}")
@@ -417,10 +436,6 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
             params["detail_version"] = 2
         if steep_note and "steep site" not in str(obj.get("detail") or ""):
             obj["detail"] = f"{obj.get('detail', '')} · steep site, base extended"
-        size = (float(obj["size"][0]), float(obj["size"][1]), float(obj["size"][2]))
-        triangles = len(
-            build_asset_mesh({"archetype": archetype, "params": params, "materials": materials}, size).triangles
-        )
         obj["asset"] = {
             "engine": ASSET_ENGINE,
             "archetype": archetype,
@@ -430,10 +445,8 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
             "variant": int(params.get("seed", 0)) % 3,
             "params": params,
             "materials": materials,
-            "triangles": triangles,
         }
         used[archetype] = used.get(archetype, 0) + 1
-        total += triangles
         geometry_params = {key: value for key, value in params.items() if key != "seed"}
         unique.add(
             json.dumps(
@@ -450,7 +463,6 @@ def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> 
         "archetypes": len(ASSET_ARCHETYPES),
         "used_archetypes": len(used),
         "unique_meshes": len(unique),
-        "triangles": total,
         "categories": categories,
         "counts": dict(sorted(used.items())),
         "render": "merged vertex-colour geometry with a glow pass",

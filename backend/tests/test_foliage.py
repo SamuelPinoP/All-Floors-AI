@@ -30,12 +30,11 @@ def test_seeded_scatter_respects_masks_slopes_and_buildings():
     assert not scatter(steep, [], settings)
 
 
-def test_species_recipes_are_editable_and_have_geometry():
+def test_species_recipes_are_editable():
     for species, archetype in [("pine", "pine_tree"), ("broadleaf", "broadleaf_tree"),
                                ("shrub", "shrub"), ("grass", "grass_tuft"), ("moss", "moss_patch")]:
-        recipe = foliage_asset({"species": species, "seed": 42, "detail": 12}, [2, 3, 2], "#598342")
+        recipe = foliage_asset({"species": species, "seed": 42, "detail": 12}, "#598342")
         assert recipe["archetype"] == archetype
-        assert recipe["triangles"] > 0
 
 
 def test_foliage_edits_replay_and_erase():

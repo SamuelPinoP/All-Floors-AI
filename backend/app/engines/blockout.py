@@ -1064,7 +1064,6 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
             "object_budget": MAX_OBJECTS,
             "terrain_triangles": (hf.resolution - 1) ** 2 * 2,
             "asset_engine": ASSET_ENGINE,
-            "asset_triangles": assets["triangles"],
             "asset_archetypes": assets["archetypes"],
             "asset_unique_meshes": assets["unique_meshes"],
             "asset_categories": assets["categories"],

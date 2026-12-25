@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.engines.asset_mesh import build_asset_mesh
 
 Species = Literal["pine", "broadleaf", "shrub", "grass", "moss"]
 Biome = Literal["any", "grass", "rock", "sand", "snow"]
@@ -60,7 +59,7 @@ def ground(terrain: dict, x: float, z: float) -> tuple[float, float, int]:
     return height, slope, round(gz) * n + round(gx)
 
 
-def foliage_asset(spec: dict[str, Any], size: list[float], color: str) -> dict[str, Any]:
+def foliage_asset(spec: dict[str, Any], color: str) -> dict[str, Any]:
     species, seed, detail = spec["species"], spec["seed"], spec["detail"]
     archetype = {"pine": "pine_tree", "broadleaf": "broadleaf_tree", "shrub": "shrub",
                  "grass": "grass_tuft", "moss": "moss_patch"}[species]
@@ -70,11 +69,9 @@ def foliage_asset(spec: dict[str, Any], size: list[float], color: str) -> dict[s
     elif species == "broadleaf":
         params.update(branches=3 + detail // 6, canopy=4 + detail // 3)
     materials = {"body": "#4a3628", "trim": color, "glass": color, "glow": color}
-    recipe = {"engine": "p2w-assets-v1", "archetype": archetype, "label": species.title(),
+    return {"engine": "p2w-assets-v1", "archetype": archetype, "label": species.title(),
               "group": "vegetation", "category": "Vegetation", "variant": seed % 3,
               "params": params, "materials": materials}
-    recipe["triangles"] = len(build_asset_mesh(recipe, tuple(size)).triangles)
-    return recipe
 
 
 def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings,
@@ -119,6 +116,6 @@ def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings,
                        "kind": "tree", "category": "Vegetation", "species": settings.species,
                        "position": [round(x, 3), round(y, 3), round(z, 3)], "size": size,
                        "rotation_y": rng.random() * math.tau, "color": settings.color, "accent": settings.color,
-                       "emissive": 0, "foliage": spec, "asset": foliage_asset(spec, size, settings.color),
+                       "emissive": 0, "foliage": spec, "asset": foliage_asset(spec, settings.color),
                        "detail": "Seeded foliage placement."})
     return placed

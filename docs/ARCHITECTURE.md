@@ -84,7 +84,6 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river tracing |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
 | `app/engines/game_export.py` | A finished game: the player from the studio's build, one world and a page, as a ZIP |
-| `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts |
 | `app/services/starters.py` | The things the Add panel offers in every world. One line each: a name, a group and what `add_object` would take. `viewport/portrait.ts` draws their pictures from the same models that land in the world |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
@@ -189,9 +188,9 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 ### Asset engine (M3)
 
 - **Catalog:** the M3 base contains 19 archetypes in 12 category labels. Issue #23 adds a parametric building recipe with modern, classic, industrial and futuristic styles, adjustable floors and footprint, wall color and material, window grid, roof and door. Vegetation: pine, broadleaf, palm, dead tree. Props: streetlight, vehicle, neon sign, billboard, bench, planter, crate, vending machine, dumpster, antenna.
-- **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the studio and the Python builder use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
-- **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
-- **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. `backend/app/engines/asset_mesh.py` is an older Python builder of the same recipes. Only the triangle counts use it, so a new look needs no second version there.
+- **Recipe:** every object carries its archetype, parameters, variant, seed and materials. Recipes include only parameters the builder reads, plus the seed that sets `variant`. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
+- **Materials:** recipe materials are body, trim, glass and glow; the builder also emits a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Shades are a rounded sRGB channel multiply.
+- **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. The backend only writes recipes. `viewport/portrait.ts` draws the pictures in the Add panel from the same models.
 - **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
 - **Export:** the studio makes the file, see [Exports](#exports).
 - **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.

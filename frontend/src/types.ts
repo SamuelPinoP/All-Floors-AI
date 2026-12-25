@@ -57,7 +57,6 @@ export interface AssetRecipe {
   variant: number;
   params: Record<string, number | string | boolean>;
   materials: AssetMaterials;
-  triangles: number;
   custom_mesh?: { vertices: [number, number, number][]; faces: [number, number, number][] };
 }
 
@@ -211,7 +210,6 @@ export interface AssetSummary {
   archetypes: number;
   used_archetypes: number;
   unique_meshes: number;
-  triangles: number;
   categories: Record<string, number>;
   counts: Record<string, number>;
   export: string;
@@ -279,7 +277,6 @@ export interface Preview {
     object_budget: number;
     terrain_triangles: number;
     asset_engine?: string;
-    asset_triangles?: number;
     asset_archetypes?: number;
     asset_unique_meshes?: number;
     asset_categories?: Record<string, number>;
