@@ -1,8 +1,11 @@
 import base64
 from copy import deepcopy
 
+import pytest
+from pydantic import ValidationError
+
 from app.services.foliage import ScatterSettings, foliage_asset, ground, scatter
-from app.services.scene_edits import SceneEditBatch, apply_object_commands, apply_scene_edit_log
+from app.services.scene_edits import ScatterFoliage, SceneEditBatch, apply_object_commands, apply_scene_edit_log
 from app.schemas import EnvironmentBlueprint
 
 
@@ -60,3 +63,47 @@ def test_scatter_stays_out_of_a_lake_above_the_sea():
     lake = {**terrain(), "masks": {"water": base64.b64encode(bytes([255] * 9)).decode("ascii")}}
     settings = ScatterSettings(center=(0, 0), radius=20, count=8, mask="any", seed=42)
     assert not scatter(lake, [], settings)
+
+
+def test_a_brush_stroke_is_one_change_and_skips_ground_that_does_not_fit(client):
+    project = client.post("/api/projects", json={"name": "Meadow"}).json()
+    path = f"/api/projects/{project['id']}"
+    world = client.post(f"{path}/blueprint", json={"prompt": "A 200 m meadow at noon with 2 cottages."}).json()
+    settings = {"species": "shrub", "center": [-60, -60], "radius": 8, "count": 4,
+                "height": 1, "width": 1, "mask": "any"}
+
+    # The last touch is outside the terrain, so nothing can grow there.
+    stroke = {"type": "scatter_foliage", "settings": settings, "path": [[-45, -60], [-30, -60], [500, 500]]}
+    planted = client.post(f"{path}/edits", json={"commands": [stroke]})
+    assert planted.status_code == 200, planted.text
+    ids = planted.json()["changes"][0]["object_ids"]
+    assert 8 <= len(ids) <= 12
+    objects = {item["id"]: item for item in planted.json()["project"]["preview"]["objects"]}
+    assert len({tuple(objects[item]["position"]) for item in ids}) == len(ids)
+    assert max(objects[item]["position"][0] for item in ids) > -40
+
+    erase = {"type": "erase_foliage", "center": [-60, -60], "radius": 9, "path": [[-45, -60], [-30, -60]]}
+    erased = client.post(f"{path}/edits", json={"commands": [erase]}).json()
+    assert set(ids) <= set(erased["changes"][0]["object_ids"])
+
+    undone = client.post(f"{path}/edits/history/1").json()
+    assert set(ids) <= {item["id"] for item in undone["preview"]["objects"]}
+    assert client.post(f"{path}/edits/history/0").json()["preview"]["objects"] == world["preview"]["objects"]
+
+
+def test_a_brush_stroke_has_a_limit():
+    with pytest.raises(ValidationError):
+        ScatterFoliage(type="scatter_foliage", settings={"center": [0, 0]}, path=[[0, 0]] * 41)
+
+
+def test_a_meadow_can_be_planted_by_hand(client):
+    project = client.post("/api/projects", json={"name": "Meadow"}).json()
+    path = f"/api/projects/{project['id']}"
+    client.post(f"{path}/blueprint", json={"prompt": "A 400 m meadow at noon with 2 cottages."})
+    settings = {"species": "grass", "radius": 14, "count": 40, "height": 0.6, "width": 0.4, "mask": "any"}
+    for row in range(3):
+        stroke = {"type": "scatter_foliage", "settings": {**settings, "center": [-150, row * 40 - 40]},
+                  "path": [[x, row * 40 - 40] for x in range(-120, 60, 30)]}
+        planted = client.post(f"{path}/edits", json={"commands": [stroke]})
+        assert planted.status_code == 200, planted.text
+    assert planted.json()["project"]["preview"]["stats"]["object_count"] > 600

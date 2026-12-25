@@ -1,4 +1,4 @@
 # What the browser end-to-end test needs: the app plus Playwright for Python.
 # After installing, download its Chromium once: python -m playwright install chromium --only-shell
 -r requirements.txt
-playwright==1.66.0
+playwright==1.66.1

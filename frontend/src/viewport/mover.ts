@@ -46,6 +46,11 @@ export class Mover {
     }
   }
 
+  /** Takes an object out of sight, while something else stands in for it. */
+  hide(id: string) {
+    for (const part of this.partsOf(id)) this.write(part, new THREE.Matrix4().makeScale(0, 0, 0));
+  }
+
   /** Puts everything back where it is saved. */
   reset() {
     for (const parts of this.parts.values()) for (const part of parts) this.write(part, null);
@@ -79,7 +84,7 @@ export class Mover {
         point.set(saved[i], saved[i + 1], saved[i + 2]);
         if (change && turn) {
           if (name === "position") point.applyMatrix4(change);
-          else point.applyMatrix3(turn).normalize();
+          else if (change.determinant()) point.applyMatrix3(turn).normalize();
         }
         point.toArray(array, first + i);
       }

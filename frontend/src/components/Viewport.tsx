@@ -5,6 +5,7 @@ import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSe
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
+import type { BrushTool, GroundSpot } from "../viewport/brush";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { TransformBar } from "./TransformBar";
 import { Button, IconButton } from "../ui/Button";
@@ -19,6 +20,16 @@ export interface ViewportHandle {
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
+  /** Shows changes that aren't saved yet. Null goes back to what is saved. */
+  tryOut: (change: Partial<Preview> | null) => void;
+  /** The same for the look of one object. */
+  tryObject: (object: SceneObject | null) => void;
+  /** Takes a brush out over the ground, or puts it away with null. */
+  setBrush: (brush: WorldBrush | null) => void;
+}
+
+export interface WorldBrush extends BrushTool {
+  onStroke: (path: GroundSpot[]) => void;
 }
 
 interface Props {
@@ -71,6 +82,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const [mode, setMode] = useState<HandleMode>("move");
   const [snap, setSnap] = useState(true);
   const [note, setNote] = useState<string | null>(null);
+  const brushRef = useRef<WorldBrush | null>(null);
   const posedRef = useRef<(from: Pose[], to: Pose[]) => void>(() => {});
 
   selectRef.current = onSelect;
@@ -137,6 +149,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       onSelect: (id, add) => selectRef.current(id, add),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
+      onStroke: (path) => brushRef.current?.onStroke(path),
       onStats: (value) => {
         statsRef.current(value);
         setDrawn(value.triangles > 0);
@@ -195,6 +208,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     },
     stopPlay: () => viewRef.current?.stopPlay(),
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
+    tryOut: (change) => viewRef.current?.tryOut(change),
+    tryObject: (object) => viewRef.current?.tryObject(object),
+    setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },
   }));
 
   const toggleWireframe = () => {

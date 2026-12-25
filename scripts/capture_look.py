@@ -64,6 +64,20 @@ canvas { visibility: visible !important; }
 PIXEL_CHANGE = 24
 PICTURE_CHANGE = 0.02
 
+# Lets a picture be taken of a still page: the 3D view draws a new frame whenever
+# it can, each takes a processor seconds, and a picture waits for them.
+HOLD_FRAMES = """
+(() => {
+  const next = window.requestAnimationFrame.bind(window);
+  let held = null;
+  window.requestAnimationFrame = (callback) => held ? held.push(callback) : next(callback);
+  window.holdFrames = (hold) => {
+    if (hold) held = held ?? [];
+    else { const waiting = held ?? []; held = null; waiting.forEach((callback) => next(callback)); }
+  };
+})();
+"""
+
 COMPARE = """
 async ([before, after, limit]) => {
   const pixels = async (b64) => {
@@ -104,7 +118,7 @@ class Camera:
 
     @contextmanager
     def studio(self, size: dict[str, int], prompt: str | None) -> Iterator[Page]:
-        """A fresh page of the studio, on a new world when there is a prompt and on the home screen when there is none."""
+        """A fresh page of the studio, on a new world when there is a prompt, else on the home screen."""
         self.notes, self.started = [], time.perf_counter()
         project = httpx.post(f"{self.base}/api/projects", json={"name": "Look"}, timeout=10).json()
         if prompt:
@@ -114,6 +128,7 @@ class Camera:
         try:
             # A processor would get the lowest quality; show what a common graphics card gets.
             context.add_init_script("localStorage.setItem('p2w-quality', 'medium')")
+            context.add_init_script(HOLD_FRAMES)
             page = context.new_page()
             page.set_default_timeout(SLOW_MS)
             page.on("pageerror", lambda error: self.note(f"page error: {error}"))
@@ -153,7 +168,11 @@ class Camera:
         page.wait_for_timeout(2000)
 
     def shot(self, page: Page, name: str) -> None:
+        # Two frames, so the view has drawn whatever changed last.
+        page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        page.evaluate("window.holdFrames(true)")
         page.screenshot(path=str(self.out / f"{name}.jpg"), type="jpeg", quality=JPEG_QUALITY, timeout=SLOW_MS)
+        page.evaluate("window.holdFrames(false)")
         self.note(f"took {name}")
 
 

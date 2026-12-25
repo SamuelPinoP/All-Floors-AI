@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { defaultMaterial } from "../components/MaterialEditor";
+import { defaultMaterial } from "../lib/surfaces";
 import { projectGeometry, projectedUV, projectTerrainUV, transformUV } from "./pbr";
 
 describe("material UV projection", () => {

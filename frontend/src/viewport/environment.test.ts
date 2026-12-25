@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../types";
-import { sameEnvironment } from "./environment";
-import { defaultMaterial } from "../components/MaterialEditor";
+import { changedParts } from "./environment";
+import { defaultMaterial } from "../lib/surfaces";
 import { atmosphereFromLighting } from "./atmosphere";
 
 function preview(): Preview {
@@ -12,35 +12,32 @@ function preview(): Preview {
     roads: [], rivers: [], lighting: { time_of_day: "day", direction: [0.4, 0.8, 0.3] }, objects: [],
   } as unknown as Preview;
 }
+const changed = (change: (next: Preview) => void) => {
+  const next = preview();
+  change(next);
+  return [...changedParts(preview(), next)];
+};
 
-describe("scene environment comparison", () => {
-  it("keeps the environment when only objects or timings change", () => {
-    const a = preview();
-    const b = preview();
-    b.objects = [{ id: "new" } as Preview["objects"][number]];
-    b.total_ms = 42;
-    expect(sameEnvironment(a, b)).toBe(true);
+describe("what has to be drawn again", () => {
+  it("is nothing when only timings change", () => {
+    expect(changed((next) => { next.total_ms = 42; })).toEqual([]);
   });
 
-  it("rebuilds when terrain or lighting changes", () => {
-    const a = preview();
-    const b = preview();
-    b.terrain.heights[0] = 5;
-    expect(sameEnvironment(a, b)).toBe(false);
-    b.terrain.heights[0] = 0;
-    b.lighting.time_of_day = "night";
-    expect(sameEnvironment(a, b)).toBe(false);
+  it("is the whole world for the terrain, roads or lighting", () => {
+    expect(changed((next) => { next.terrain.heights[0] = 5; })).toEqual(["world"]);
+    expect(changed((next) => { next.lighting.time_of_day = "night"; })).toEqual(["world"]);
   });
 
-  it("rebuilds when the terrain material changes", () => {
-    const a = preview(), b = preview();
-    b.terrain_material = { ...defaultMaterial(), roughness: 0.1 };
-    expect(sameEnvironment(a, b)).toBe(false);
+  it("is one part for the ground, water, sky or objects", () => {
+    expect(changed((next) => { next.terrain_material = { ...defaultMaterial(), roughness: 0.1 }; })).toEqual(["ground"]);
+    expect(changed((next) => { next.hidden_water_ids = ["river-1"]; })).toEqual(["water"]);
+    expect(changed((next) => { next.objects = [{ id: "new" } as Preview["objects"][number]]; })).toEqual(["objects"]);
+    expect(changed((next) => {
+      next.atmosphere = { settings: atmosphereFromLighting(next.lighting), keyframes: [], duration: 60, cursor: 0, playing: false };
+    })).toEqual(["sky"]);
   });
 
-  it("rebuilds when atmosphere settings change", () => {
-    const a = preview(), b = preview();
-    b.atmosphere = { settings: atmosphereFromLighting(b.lighting), keyframes: [], duration: 60, cursor: 0, playing: false };
-    expect(sameEnvironment(a, b)).toBe(false);
+  it("treats a missing setting and an empty one as the same", () => {
+    expect(changed((next) => { next.terrain_material = null; next.water_features = []; })).toEqual([]);
   });
 });
