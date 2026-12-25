@@ -39,6 +39,16 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS talks (
+    number INTEGER PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    you TEXT NOT NULL,
+    they TEXT NOT NULL,
+    source TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS talks_of ON talks (project_id, person_id);
 """
 
 
@@ -123,6 +133,7 @@ class Store:
                     con.execute(f"ALTER TABLE projects ADD COLUMN {column} {kind}")
             # A deleted project can be brought back until the app starts again.
             con.execute("DELETE FROM projects WHERE deleted_at IS NOT NULL")
+            con.execute("DELETE FROM talks WHERE project_id NOT IN (SELECT id FROM projects)")
             con.execute(f"PRAGMA user_version = {DATA_VERSION}")
 
     def count(self) -> int:
@@ -293,6 +304,22 @@ class Store:
                         (json.dumps(messages), _now(), project_id))
         return self.get(project_id)
 
+    def talks(self, project_id: str, person_id: str, last: int = 60) -> list[dict[str, Any]]:
+        """What somebody in a world remembers of you, oldest first."""
+        with self._connect() as con:
+            rows = con.execute("SELECT at, you, they, source FROM talks WHERE project_id=? AND person_id=? "
+                               "ORDER BY number DESC LIMIT ?", (project_id, person_id, last)).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+    def remember(self, project_id: str, person_id: str, you: str, they: str, source: str) -> None:
+        with self._connect() as con:
+            con.execute("INSERT INTO talks (project_id, person_id, at, you, they, source) VALUES (?, ?, ?, ?, ?, ?)",
+                        (project_id, person_id, _now(), you, they, source))
+
+    def forget(self, project_id: str, person_id: str) -> int:
+        with self._connect() as con:
+            return con.execute("DELETE FROM talks WHERE project_id=? AND person_id=?", (project_id, person_id)).rowcount
+
     def delete(self, project_id: str) -> bool:
         """Hide a project. restore() brings it back; the next start removes it for good."""
         with self._connect() as con:
@@ -317,6 +344,9 @@ class Store:
                 f"INSERT INTO projects ({', '.join(copied)}) VALUES ({', '.join('?' * len(copied))})",
                 tuple(copied.values()),
             )
+            con.execute("INSERT INTO talks (project_id, person_id, at, you, they, source) "
+                        "SELECT ?, person_id, at, you, they, source FROM talks WHERE project_id=? ORDER BY number",
+                        (copy_id, project_id))
         return self.get(copy_id)
 
     def save_picture(self, project_id: str, picture: bytes) -> str | None:

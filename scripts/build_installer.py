@@ -15,6 +15,7 @@ from release import app_version, file_version
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packaging" / "windows" / "installer"
+GAME_SOURCE = ROOT / "packaging" / "windows" / "game"
 SETUP = "All-Floors-AI-Setup.exe"
 LAUNCHER = "All Floors AI.exe"
 WEBVIEW_VERSION = "1.0.4402.50"
@@ -73,6 +74,28 @@ def webview_sdk(staging: Path, supplied: Path | None) -> Path:
     return directory
 
 
+def libraries(sdk: Path) -> tuple[Path, ...]:
+    return tuple(sdk / "lib" / "net462" / name for name in (
+        "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
+    ))
+
+
+def build_game_app(csc: Path, sdk: Path, target: Path) -> None:
+    """The window for games that are exported as a Windows app. The studio copies it into each one."""
+    target.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        str(csc), "/nologo", "/target:winexe", "/optimize+", f"/out:{target / 'Game.exe'}",
+        f"/win32icon:{SOURCE / 'tower.ico'}", f"/win32manifest:{GAME_SOURCE / 'game.manifest'}",
+        "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
+        # Inside the program too, so that a player sees one file.
+        *(option for path in libraries(sdk) for option in (f"/reference:{path}", f"/resource:{path},{path.name}")),
+        str(GAME_SOURCE / "GameWindow.cs"),
+    ], check=True)
+    shutil.copy2(sdk / "runtimes" / "win-x64" / "native" / "WebView2Loader.dll", target)
+    shutil.copy2(sdk / "LICENSE.txt", target / "WebView2 LICENSE.txt")
+    shutil.copy2(GAME_SOURCE / "WebView2-notice.txt", target / "WebView2 notice.txt")
+
+
 def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
     csc = compiler()
     for required in ("start.bat", "start.ps1", "python/python.exe", "frontend/dist/index.html"):
@@ -86,10 +109,7 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
         staging = Path(temporary)
         sdk = webview_sdk(staging, sdk)
         version = version_source(app_version(package), staging)
-        managed = sdk / "lib" / "net462"
-        references = tuple(managed / name for name in (
-            "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
-        ))
+        references = libraries(sdk)
         launcher = staging / LAUNCHER
         tower = f"/resource:{SOURCE / 'tower.png'},tower.png"
         compile_exe(csc, "Launcher.cs", launcher, version, (
@@ -100,6 +120,7 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)
         shutil.copy2(launcher, payload / LAUNCHER)
+        build_game_app(csc, sdk, payload / "frontend" / "dist" / "game-windows")
         for reference in references:
             shutil.copy2(reference, payload / reference.name)
         shutil.copy2(sdk / "runtimes" / "win-x64" / "native" / "WebView2Loader.dll", payload)
@@ -120,10 +141,20 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path, help="Extracted All-Floors-AI portable folder.")
+    parser.add_argument("package", type=Path, nargs="?", help="Extracted All-Floors-AI portable folder.")
+    parser.add_argument("--game-app", action="store_true",
+                        help="Only build the window for exported games, into this checkout's studio build.")
     parser.add_argument("--output", type=Path, default=ROOT / ".runtime" / "installer")
     parser.add_argument("--webview2-sdk", type=Path, help="Use an extracted copy of the pinned WebView2 SDK.")
     args = parser.parse_args()
+    if args.game_app:
+        target = ROOT / "frontend" / "dist" / "game-windows"
+        with tempfile.TemporaryDirectory(prefix="all-floors-game-app-") as temporary:
+            build_game_app(compiler(), webview_sdk(Path(temporary), args.webview2_sdk), target)
+        print(f"Window for exported games: {target}")
+        return
+    if args.package is None:
+        parser.error("Name the extracted portable folder.")
     print(f"Windows installer: {build(args.package.resolve(), args.output.resolve(), args.webview2_sdk)}")
 
 
