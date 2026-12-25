@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -28,7 +27,7 @@ internal sealed class SetupWindow : StudioDialog
         options.SetBounds(Px(18), Height - Px(56), Px(84), Px(34));
         folder.AccessibleName = "Installation folder";
         folder.BorderStyle = BorderStyle.FixedSingle;
-        folder.BackColor = Color.FromArgb(36, 38, 41);
+        folder.BackColor = StudioLook.Raised;
         folder.ForeColor = Bright;
         folder.Visible = false;
         folder.SetBounds(Px(32), Px(208), Px(410), Px(28));

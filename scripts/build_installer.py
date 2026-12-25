@@ -92,8 +92,10 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
         ))
         launcher = staging / LAUNCHER
         tower = f"/resource:{SOURCE / 'tower.png'},tower.png"
-        compile_exe(csc, "Launcher.cs", launcher, version, (tower,), references=references, extra_sources=(
-            "StudioWindow.cs", "StudioChrome.cs", "StudioDialog.cs", "LocalModelSetup.cs",
+        compile_exe(csc, "Launcher.cs", launcher, version, (
+            tower, f"/win32manifest:{SOURCE / 'studio.manifest'}",
+        ), references=references, extra_sources=(
+            "StudioWindow.cs", "StudioChrome.cs", "StudioDialog.cs",
             "InstalledStudio.cs", "UninstallWindow.cs", "UpdateWindow.cs"))
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)

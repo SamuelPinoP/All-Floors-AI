@@ -7,19 +7,62 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
+// The colors and the picture that setup, the studio's frame and its dialogs share.
+// The colors are the studio's own, from frontend/src/styles/tokens.css.
+internal static class StudioLook
+{
+    internal static readonly Color Graphite = Color.FromArgb(26, 26, 29);
+    internal static readonly Color Raised = Color.FromArgb(35, 35, 39);
+    internal static readonly Color Edge = Color.FromArgb(76, 76, 83);
+    internal static readonly Color Bright = Color.FromArgb(243, 241, 237);
+    internal static readonly Color Quiet = Color.FromArgb(194, 191, 184);
+    internal static readonly Color Gold = Color.FromArgb(233, 183, 107);
+
+    internal static Image Tower()
+    {
+        using (Stream picture = Assembly.GetExecutingAssembly().GetManifestResourceStream("tower.png")) return new Bitmap(picture);
+    }
+
+    internal static void Glow(Graphics g, RectangleF area)
+    {
+        using (GraphicsPath path = new GraphicsPath())
+        {
+            path.AddEllipse(area);
+            using (PathGradientBrush light = new PathGradientBrush(path))
+            {
+                light.CenterPoint = new PointF(area.X + area.Width / 2, area.Y + area.Height / 2);
+                light.CenterColor = Color.FromArgb(46, Gold);
+                light.SurroundColors = new Color[] { Color.FromArgb(0, Gold) };
+                g.FillPath(light, path);
+            }
+        }
+    }
+
+    internal static void Bar(Graphics g, Color color, float x, float y, float width, float height)
+    {
+        using (GraphicsPath path = new GraphicsPath())
+        using (SolidBrush brush = new SolidBrush(color))
+        {
+            path.AddArc(x, y, height, height, 90, 180);
+            path.AddArc(x + width - height, y, height, height, 270, 180);
+            path.CloseFigure();
+            g.FillPath(brush, path);
+        }
+    }
+}
+
 // The small dark window that setup, updates and uninstalling share: the tower, one
 // heading, one line of text, a progress bar when there is work and two buttons at most.
 internal abstract class StudioDialog : Form
 {
-    // The studio's own palette, from frontend/src/styles/tokens.css.
-    protected static readonly Color Graphite = Color.FromArgb(26, 26, 29);
-    protected static readonly Color Edge = Color.FromArgb(76, 76, 83);
-    protected static readonly Color Bright = Color.FromArgb(243, 241, 237);
-    protected static readonly Color Quiet = Color.FromArgb(194, 191, 184);
-    protected static readonly Color Gold = Color.FromArgb(233, 183, 107);
+    protected static readonly Color Graphite = StudioLook.Graphite;
+    protected static readonly Color Edge = StudioLook.Edge;
+    protected static readonly Color Bright = StudioLook.Bright;
+    protected static readonly Color Quiet = StudioLook.Quiet;
+    protected static readonly Color Gold = StudioLook.Gold;
 
     private readonly float scale;
-    private readonly Image tower;
+    private readonly Image tower = StudioLook.Tower();
     private readonly Font headingFont = new Font("Segoe UI Semibold", 19);
     private readonly Font textFont = new Font("Segoe UI", 10.5f);
     private readonly Font closeFont = new Font("Segoe UI", 15);
@@ -41,7 +84,6 @@ internal abstract class StudioDialog : Form
     protected StudioDialog(string title)
     {
         using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) scale = screen.DpiX / 96f;
-        using (Stream picture = Assembly.GetExecutingAssembly().GetManifestResourceStream("tower.png")) tower = new Bitmap(picture);
         Text = title;
         Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         AutoScaleMode = AutoScaleMode.None;
@@ -162,16 +204,7 @@ internal abstract class StudioDialog : Form
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        using (GraphicsPath glow = new GraphicsPath())
-        {
-            glow.AddEllipse(Px(-150), Px(-190), Px(520), Px(460));
-            using (PathGradientBrush light = new PathGradientBrush(glow))
-            {
-                light.CenterColor = Color.FromArgb(46, Gold);
-                light.SurroundColors = new Color[] { Color.FromArgb(0, Gold) };
-                g.FillPath(light, glow);
-            }
-        }
+        StudioLook.Glow(g, new RectangleF(Px(-150), Px(-190), Px(520), Px(460)));
         g.DrawImage(tower, new Rectangle(Px(32), Px(30), Px(76), Px(76)));
         TextRenderer.DrawText(g, heading, headingFont, new Rectangle(Px(30), Px(122), Px(540), Px(42)), Bright,
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
@@ -180,23 +213,12 @@ internal abstract class StudioDialog : Form
         if (drawn >= 0)
         {
             float width = Px(536), top = Px(222), height = Px(6);
-            using (SolidBrush track = new SolidBrush(Edge)) FillBar(g, track, Px(32), top, width, height);
-            using (SolidBrush bar = new SolidBrush(Gold)) FillBar(g, bar, Px(32), top, Math.Max(height, width * drawn), height);
+            StudioLook.Bar(g, Edge, Px(32), top, width, height);
+            StudioLook.Bar(g, Gold, Px(32), top, Math.Max(height, width * drawn), height);
             TextRenderer.DrawText(g, (int)(drawn * 100 + 0.5f) + "%", textFont, new Rectangle(Px(468), Px(234), Px(100), Px(26)), Quiet,
                 TextFormatFlags.Right | TextFormatFlags.NoPadding);
         }
         using (Pen edge = new Pen(Edge)) g.DrawRectangle(edge, 0, 0, Width - 1, Height - 1);
-    }
-
-    private static void FillBar(Graphics g, Brush brush, float x, float y, float width, float height)
-    {
-        using (GraphicsPath path = new GraphicsPath())
-        {
-            path.AddArc(x, y, height, height, 90, 180);
-            path.AddArc(x + width - height, y, height, height, 270, 180);
-            path.CloseFigure();
-            g.FillPath(brush, path);
-        }
     }
 
     // Pictures of each state, for the tests on CI and for pull requests.

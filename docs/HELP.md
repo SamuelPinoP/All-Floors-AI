@@ -15,7 +15,7 @@ You need Windows 11 and nothing else: Python and everything the studio needs are
 
 ### Local AI
 
-The studio works without it: a built-in planner reads the prompt with fixed rules, and the studio says **Built without AI**. The local model (Qwen3-VL 8B, more than 6 GB) understands much more. It needs an NVIDIA card with 8 GB of memory. The studio offers to download it, and **Details > AI** shows its state.
+The studio works without it: a built-in planner reads the prompt with fixed rules, and the studio says **Built without AI**. The local model (Qwen3-VL 8B, more than 6 GB) understands much more. It needs an NVIDIA card with 8 GB of memory. On a PC with such a card, the studio offers the download after your first world. You can pause it and carry on later. **Local AI** in the window's menu opens the offer again, and **Details > AI** shows its state.
 
 ### From the source code
 

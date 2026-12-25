@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import hashlib
-import os
+import logging
 import shutil
-import sys
 import tempfile
 import threading
+import urllib.error
 import uuid
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.config import ROOT, Settings
 from app.model_transfer import stage
+
+log = logging.getLogger("prompt2world.setup")
 
 LLAMA = "https://github.com/ggml-org/llama.cpp/releases/download/b13171"
 MODEL = "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96"
@@ -39,6 +42,8 @@ MODELS = (
     File("mmproj-Qwen3VL-8B-Instruct-F16.gguf", f"{MODEL}/mmproj-Qwen3VL-8B-Instruct-F16.gguf",
          "ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38"),
 )
+STEPS = len(ARCHIVES) + len(MODELS)
+SPACE_GB = 10
 
 
 def install(
@@ -51,6 +56,7 @@ def install(
     staging = runtime / "model-setup"
 
     def fetch(file: File) -> Path:
+        step = [entry.name for entry in (*ARCHIVES, *MODELS)].index(file.name) + 1
         target = staging / file.name
         last_bucket = -1
 
@@ -61,13 +67,13 @@ def install(
             done, total = value
             bucket = done // (16 * 1024 * 1024)
             if bucket != last_bucket or done == total:
-                report({"message": f"Downloading {file.name}", "done": done, "total": total})
+                report({"message": "Downloading local AI", "done": done, "total": total, "step": step})
                 last_bucket = bucket
 
         transfer(file.url, target, progress)
         if cancelled():
             raise InterruptedError("Download paused. Run setup again to resume.")
-        report({"message": f"Checking {file.name}", "done": 0, "total": None})
+        report({"message": "Checking the download", "done": 0, "total": None, "step": step})
         with target.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
         if digest != file.digest:
@@ -83,7 +89,7 @@ def install(
         staging.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="runtime-", dir=staging) as temporary:
             unpacked = Path(temporary)
-            report({"message": "Preparing the local runtime", "done": 0, "total": None})
+            report({"message": "Unpacking local AI", "done": 0, "total": None, "step": len(ARCHIVES)})
             for archive in archives:
                 with zipfile.ZipFile(archive) as source:
                     source.extractall(unpacked)
@@ -103,31 +109,68 @@ def install(
         source = fetch(file)
         destination.parent.mkdir(parents=True, exist_ok=True)
         source.rename(destination)
-    report({"message": "Local AI is ready", "done": 1, "total": 1})
+    report({"message": "Local AI is ready", "done": 1, "total": 1, "step": STEPS})
 
 
-def main() -> int:
-    stop = threading.Event()
+class LocalAiSetup:
+    """One download at a time, in its own thread, that the studio can start, pause and watch."""
 
-    def watch_input() -> None:
-        os.read(sys.stdin.fileno(), 1)
-        stop.set()
+    def __init__(self, settings: Settings, run: Callable[..., None] = install) -> None:
+        self.settings = settings
+        self._run = run
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._state = "idle"
+        self._event: dict = {"message": "", "done": 0, "total": None, "step": 0}
 
-    threading.Thread(target=watch_input, daemon=True).start()
+    def status(self) -> dict:
+        with self._lock:
+            started = (ROOT / ".runtime" / "model-setup").is_dir()
+            state = "installed" if self.settings.model_configured else self._state
+            if state == "idle" and started:
+                state = "paused"
+            return {"state": state, "steps": STEPS, "space_gb": SPACE_GB, **self._event}
 
-    def report(event: dict) -> None:
-        if "error" in event:
-            print("error\t" + event["error"].replace("\n", " "), flush=True)
-        else:
-            print(f"progress\t{event['done']}\t{event['total'] or 0}\t{event['message']}", flush=True)
+    def start(self) -> dict:
+        with self._lock:
+            if not self.settings.model_configured and (self._thread is None or not self._thread.is_alive()):
+                self._stop.clear()
+                self._state = "downloading"
+                self._event = {"message": "Starting the download", "done": 0, "total": None, "step": 0}
+                self._thread = threading.Thread(target=self._work, name="local-ai-setup", daemon=True)
+                self._thread.start()
+        return self.status()
 
-    try:
-        install(Path.cwd(), report, stop.is_set)
-        return 0
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
-        report({"error": str(error)})
-        return 2 if isinstance(error, InterruptedError) else 1
+    def pause(self, wait_s: float = 0) -> dict:
+        """Partial files stay, so the next start continues where this one stopped."""
+        self._stop.set()
+        with self._lock:
+            thread = self._thread
+            if self._state == "downloading":
+                self._state = "pausing"
+        if thread is not None and wait_s:
+            thread.join(wait_s)
+        return self.status()
 
+    def _report(self, event: dict) -> None:
+        with self._lock:
+            self._event = {"step": self._event["step"], **event}
 
-if __name__ == "__main__":
-    sys.exit(main())
+    def _work(self) -> None:
+        try:
+            free = shutil.disk_usage(ROOT).free
+            if free < SPACE_GB * 1024**3 and not (ROOT / ".runtime" / "model-setup").is_dir():
+                raise OSError(f"Local AI needs {SPACE_GB} GB, and this drive has {free // 1024**3} GB free.")
+            self._run(ROOT, self._report, self._stop.is_set)
+            state, message = "installed", "Local AI is ready"
+        except InterruptedError:
+            state, message = "paused", ""
+        except urllib.error.URLError:
+            state, message = "failed", "The download stopped. Check your connection and resume it."
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            log.warning("Local AI setup failed: %s", error)
+            state, message = "failed", str(error)
+        with self._lock:
+            self._state = state
+            self._event = {**self._event, "message": message}

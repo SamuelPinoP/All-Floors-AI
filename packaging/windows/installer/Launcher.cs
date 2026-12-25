@@ -54,18 +54,6 @@ internal static class Launcher
                     return 0;
                 }
                 Updater.RemoveDownloads(folder);
-                if (result == null)
-                {
-                    string marker = Path.Combine(folder, ".runtime", "webview2-notice-shown");
-                    if (!File.Exists(marker))
-                    {
-                        string notice = Path.Combine(folder, "licenses", "webview2", "WebView2-notice.txt");
-                        MessageBox.Show(File.ReadAllText(notice), "All Floors AI · Third-party notices",
-                            MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        Directory.CreateDirectory(Path.GetDirectoryName(marker));
-                        File.WriteAllText(marker, "shown");
-                    }
-                }
                 using (StudioWindow window = new StudioWindow(folder, port, result, screenshot, activate))
                     Application.Run(window);
                 return result == null || (File.Exists(result) && File.ReadAllText(result) == "ok") ? 0 : 1;

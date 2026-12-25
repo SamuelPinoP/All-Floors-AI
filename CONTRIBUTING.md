@@ -33,9 +33,9 @@ The local model runtime and weights (more than 6 GB from the official llama.cpp 
 For download development, `python scripts/stage_local_model.py` stages the
 same files in `.runtime/model-staging`. Run it again after an interruption to
 resume. It leaves files in staging and does not install or activate the model.
-The desktop studio offers the optional local model on first launch. It can also
-be set up later from **Studio help → Set up local AI**. The staging command above
-does not install or activate the downloaded files.
+The studio offers the optional local model after the first world, on a PC with an
+8 GB NVIDIA card. The window's menu opens the same card at any time. The staging
+command above does not install or activate the downloaded files.
 
 ## Build the portable Windows package
 

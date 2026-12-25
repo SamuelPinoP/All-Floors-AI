@@ -7,6 +7,8 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -18,17 +20,19 @@ internal sealed class StudioWindow : Form
     private readonly string folder;
     private readonly string result;
     private readonly string screenshot;
-    private readonly EventWaitHandle activate;
     private readonly WebView2 view = new WebView2();
     private readonly StudioLoadingScreen loading = new StudioLoadingScreen();
     private readonly StudioTitleBar titleBar;
     private readonly System.Windows.Forms.Timer activationTimer = new System.Windows.Forms.Timer();
     private readonly CancellationTokenSource stopping = new CancellationTokenSource();
     private readonly object logLock = new object();
+    private readonly TaskCompletionSource<bool> listening = new TaskCompletionSource<bool>();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
     private Process backend;
     private bool closing;
     private bool allowClose;
     private bool checkedPage;
+    private bool opensWorld;
     private int port;
 
     internal StudioWindow(string folder, int requestedPort, string result, string screenshot, EventWaitHandle activate)
@@ -36,7 +40,6 @@ internal sealed class StudioWindow : Form
         this.folder = folder;
         this.result = result;
         this.screenshot = screenshot;
-        this.activate = activate;
         port = requestedPort;
         Text = "All Floors AI";
         FormBorderStyle = FormBorderStyle.None;
@@ -45,21 +48,19 @@ internal sealed class StudioWindow : Form
         ClientSize = new Size(1440, 900);
         WindowState = FormWindowState.Maximized;
         MinimumSize = new Size(900, 600);
-        BackColor = Color.FromArgb(25, 38, 58);
-        MaximizedBounds = Screen.FromPoint(Cursor.Position).WorkingArea;
+        BackColor = StudioLook.Graphite;
         view.Dock = DockStyle.Fill;
-        view.Visible = false;
         Controls.Add(view);
         view.BringToFront();
         Controls.Add(loading);
         loading.BringToFront();
-        titleBar = new StudioTitleBar(this, ShowNotices, ShowModelSetup);
+        titleBar = new StudioTitleBar(this, ShowNotices, OpenLocalAi);
         Controls.Add(titleBar);
-        titleBar.BringToFront();
+        // At the back of the stack the title bar is placed first, and the page gets the room below it.
+        titleBar.SendToBack();
         Resize += delegate
         {
             Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(5);
-            titleBar.BringToFront();
         };
         Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(5);
         activationTimer.Interval = 300;
@@ -82,31 +83,15 @@ internal sealed class StudioWindow : Form
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    private void ShowModelSetup()
+    // The page offers local AI itself. The menu only opens that card.
+    private async void OpenLocalAi()
     {
-        using (LocalModelSetup setup = new LocalModelSetup(folder))
-            setup.ShowDialog(this);
+        if (view.CoreWebView2 != null) await view.ExecuteScriptAsync("window.dispatchEvent(new Event('open-local-ai'))");
     }
 
     private void ShowUpdate()
     {
         using (UpdateWindow update = new UpdateWindow(folder)) update.ShowDialog(this);
-    }
-
-    private void OfferModelSetup()
-    {
-        string runtime = Path.Combine(folder, ".runtime");
-        string marker = Path.Combine(runtime, "local-model-offer-dismissed");
-        if (File.Exists(marker) || (File.Exists(Path.Combine(runtime, "llama", "llama-server.exe")) &&
-            File.Exists(Path.Combine(runtime, "models", "Qwen3VL-8B-Instruct-Q4_K_M.gguf")))) return;
-        using (LocalModelSetup setup = new LocalModelSetup(folder))
-        {
-            if (setup.ShowDialog(this) != DialogResult.OK)
-            {
-                Directory.CreateDirectory(runtime);
-                File.WriteAllText(marker, "Local AI setup can be opened from Studio help.");
-            }
-        }
     }
 
     private static int AvailablePort()
@@ -153,10 +138,21 @@ internal sealed class StudioWindow : Form
         backend = new Process();
         backend.StartInfo = start;
         backend.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { Log(e.Data); };
-        backend.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { Log(e.Data); };
+        backend.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+        {
+            Log(e.Data);
+            if (e.Data != null && e.Data.Contains("Uvicorn running on")) listening.TrySetResult(true);
+        };
         backend.Start();
         backend.BeginOutputReadLine();
         backend.BeginErrorReadLine();
+    }
+
+    private async Task PrepareView(string profile, CoreWebView2EnvironmentOptions options)
+    {
+        CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, profile, options);
+        await view.EnsureCoreWebView2Async(environment);
+        Log("Window ready after " + clock.ElapsedMilliseconds + " ms");
     }
 
     private async void StartStudio(object sender, EventArgs e)
@@ -164,16 +160,26 @@ internal sealed class StudioWindow : Form
         activationTimer.Start();
         try
         {
-            if (result == null) OfferModelSetup();
             if (port == 0) port = AvailablePort();
             StartBackend();
-            loading.SetStage(1, "Starting the local studio service");
-            string address = "http://127.0.0.1:" + port;
-            using (HttpClient client = new HttpClient())
+            loading.SetStage(0.15f, "Starting the studio");
+            // The page's window takes about as long to start as the service, so they start together.
+            string profile = Path.Combine(folder, ".runtime", "webview2");
+            // The very first start shows the finished sample world. Later ones open the home screen.
+            opensWorld = result != null || !Directory.Exists(profile);
+            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
+            options.IsCustomCrashReportingEnabled = true;
+            Task prepared = PrepareView(profile, options);
+            string address = "http://127.0.0.1:" + port, first = "/";
+            // The service says when it listens. Asking earlier costs two seconds a time, because
+            // Windows keeps trying a port that nothing answers on.
+            for (int i = 0; i < 600 && !listening.Task.IsCompleted && !backend.HasExited && !stopping.IsCancellationRequested; i++)
+                await Task.WhenAny(listening.Task, Task.Delay(100));
+            using (HttpClient client = new HttpClient(new HttpClientHandler { UseProxy = false }))
             {
                 client.Timeout = TimeSpan.FromSeconds(2);
                 bool ready = false;
-                for (int i = 0; i < 180 && !stopping.IsCancellationRequested; i++)
+                for (int i = 0; i < 1200 && !stopping.IsCancellationRequested; i++)
                 {
                     if (backend.HasExited) throw new InvalidOperationException("The studio service exited. See the local desktop log.");
                     try
@@ -184,18 +190,21 @@ internal sealed class StudioWindow : Form
                     catch (HttpRequestException) { }
                     catch (TaskCanceledException) { }
                     if (ready) break;
-                    await Task.Delay(300, stopping.Token);
+                    await Task.Delay(50, stopping.Token);
                 }
                 if (!ready) throw new TimeoutException("The studio service did not start in time.");
+                if (opensWorld)
+                {
+                    Match world = Regex.Match(await client.GetStringAsync(address + "/api/projects"), "\"id\":\\s*\"(p_\\w+)\"");
+                    if (world.Success) first = "/#/world/" + world.Groups[1].Value;
+                    else opensWorld = false;
+                }
             }
-            loading.SetStage(2, "Preparing the desktop renderer");
-            string profile = Path.Combine(folder, ".runtime", "webview2");
-            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
-            options.IsCustomCrashReportingEnabled = true;
-            CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, profile, options);
-            await view.EnsureCoreWebView2Async(environment);
+            Log("Service ready after " + clock.ElapsedMilliseconds + " ms");
+            loading.SetStage(0.6f, "Opening your worlds");
+            await prepared;
             if (stopping.IsCancellationRequested) return;
-            loading.SetStage(3, "Opening your workspace");
+            loading.SetStage(0.8f, "Opening your worlds");
             // The studio's Update button. Only the studio's own page is listened to.
             view.CoreWebView2.WebMessageReceived += delegate(object page, CoreWebView2WebMessageReceivedEventArgs message)
             {
@@ -210,7 +219,7 @@ internal sealed class StudioWindow : Form
                     using (Process.Start(new ProcessStartInfo(link.Uri) { UseShellExecute = true })) { }
             };
             view.NavigationCompleted += PageLoaded;
-            view.Source = new Uri(address);
+            view.Source = new Uri(address + first);
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -227,21 +236,23 @@ internal sealed class StudioWindow : Form
         {
             if (!e.IsSuccess) throw new InvalidOperationException("The studio page could not be opened.");
             checkedPage = true;
-            for (int i = 0; i < 80 && !stopping.IsCancellationRequested; i++)
+            Log("Page ready after " + clock.ElapsedMilliseconds + " ms");
+            // The start screen covers the page until the home screen or, on the first start, the first
+            // world is drawn. A PC that needs over ten seconds for that sees the studio around it meanwhile.
+            for (int i = 0; i < 1200 && !stopping.IsCancellationRequested; i++)
             {
-                // The home screen has no 3D canvas, so the box to describe a world is the sign that the studio is drawn.
-                string rendered = await view.ExecuteScriptAsync("!!document.querySelector('main textarea')");
+                string rendered = await view.ExecuteScriptAsync(opensWorld && i < 200
+                    ? "!!document.querySelector('.viewport[data-drawn=true]')"
+                    : "!!document.querySelector('main textarea')");
                 if (rendered == "true")
                 {
-                    loading.SetStage(4, "Workspace ready");
+                    Log("Studio ready after " + clock.ElapsedMilliseconds + " ms");
                     loading.Visible = false;
-                    view.Visible = true;
-                    view.BringToFront();
-                    titleBar.BringToFront();
                     view.Focus();
                     if (result != null)
                     {
                         titleBar.CheckWindowControls();
+                        if (view.Top < titleBar.Bottom) throw new InvalidOperationException("The title bar covers the studio's page.");
                         if (screenshot != null)
                         {
                             await Task.Delay(1200, stopping.Token);
@@ -266,7 +277,7 @@ internal sealed class StudioWindow : Form
                     }
                     return;
                 }
-                await Task.Delay(250, stopping.Token);
+                await Task.Delay(50, stopping.Token);
             }
             throw new TimeoutException("The studio interface did not render.");
         }
@@ -281,8 +292,36 @@ internal sealed class StudioWindow : Form
         Close();
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowLimits { internal Point Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Sides { internal int Left, Top, Right, Bottom; }
+
     protected override void WndProc(ref Message message)
     {
+        const int minMaxInfo = 0x0024, dpiChanged = 0x02E0;
+        if (message.Msg == minMaxInfo)
+        {
+            // Maximized, the window fills the screen it is on and leaves the taskbar visible.
+            base.WndProc(ref message);
+            Screen screen = Screen.FromHandle(Handle);
+            WindowLimits limits = (WindowLimits)Marshal.PtrToStructure(message.LParam, typeof(WindowLimits));
+            limits.MaxPosition = new Point(screen.WorkingArea.X - screen.Bounds.X, screen.WorkingArea.Y - screen.Bounds.Y);
+            limits.MaxSize = new Point(screen.WorkingArea.Width, screen.WorkingArea.Height);
+            Marshal.StructureToPtr(limits, message.LParam, false);
+            return;
+        }
+        if (message.Msg == dpiChanged)
+        {
+            // The window moved to a screen with another scale: keep its text sharp and its size alike.
+            float scale = (message.WParam.ToInt64() & 0xFFFF) / 96f;
+            titleBar.SetScale(scale);
+            loading.SetScale(scale);
+            Sides to = (Sides)Marshal.PtrToStructure(message.LParam, typeof(Sides));
+            if (WindowState == FormWindowState.Normal) SetBounds(to.Left, to.Top, to.Right - to.Left, to.Bottom - to.Top);
+            return;
+        }
         const int hitTest = 0x0084;
         if (message.Msg == hitTest && WindowState == FormWindowState.Normal)
         {
