@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Select, Slider, Switch } from "../ui/Field";
+import type { Spell } from "../engine/spells";
 import type { GameSettings } from "./session";
 
 const QUALITIES = [
@@ -43,13 +44,18 @@ const CONTROLS: [string, string, string][] = [
   ["Use or talk", "E", "X"], ["Change view", "V", "Y"], ["Menu", "Esc", "Start"],
 ];
 
-export function ControlsDialog({ onClose }: { onClose: () => void }) {
+/** The buttons that cast on a gamepad, for the first spells. The others have only their key. */
+const CAST_WITH = ["Right bumper", "B"];
+
+export function ControlsDialog({ spells, onClose }: { spells: readonly Spell[]; onClose: () => void }) {
+  const controls = [...CONTROLS, ...spells.map((spell, at): [string, string, string] => [spell.name, spell.key.toUpperCase(), CAST_WITH[at] ?? ""]),
+    ...(spells.length ? [["Next enemy", "Tab", "Left bumper"] as [string, string, string]] : [])];
   return (
     <Dialog title="Controls" onClose={onClose} actions={<Button kind="main" onClick={onClose}>Done</Button>}>
       <table className="game__controls">
         <thead><tr><th scope="col">To</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead>
-        <tbody>{CONTROLS.map(([act, key, pad]) => (
-          <tr key={act}><th scope="row">{act}</th><td><kbd className="play__key">{key}</kbd></td><td><kbd className="play__key">{pad}</kbd></td></tr>
+        <tbody>{controls.map(([act, key, pad]) => (
+          <tr key={act}><th scope="row">{act}</th><td><kbd className="play__key">{key}</kbd></td><td>{pad && <kbd className="play__key">{pad}</kbd>}</td></tr>
         ))}</tbody>
       </table>
       <p className="game__note">On a touch screen, push the stick to walk and drag anywhere else to look around.</p>

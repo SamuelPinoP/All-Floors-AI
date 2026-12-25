@@ -1,4 +1,5 @@
 import type { SceneObject } from "../types";
+import { Foe } from "./foes";
 import { poseAt } from "./motion";
 import type { Parts, Rule } from "./parts";
 import { moved, poseOf } from "./tumble";
@@ -97,6 +98,12 @@ const body: Runner<"body"> = (_part, me) => ({
   },
 });
 
+/** Walking and striking are in fight.ts, which knows them all. This keeps how it was. */
+const foe: Runner<"foe"> = (part, me) => {
+  const one = me.foe = new Foe(part, me.home);
+  return { save: () => one.save(), load(saved) { one.load(saved); me.place([one.x, one.y, one.z], one.turn); } };
+};
+
 const rules: Runner<"rules"> = (list, me, world) => {
   // For each rule: whether it was true the last time, how often it ran, and how long since.
   const states = list.map(() => ({ inside: false, ran: 0, since: 0 }));
@@ -158,4 +165,4 @@ const rules: Runner<"rules"> = (list, me, world) => {
 };
 
 /** Every kind of part, in the order they run each frame: rules before things are picked up, so a coin can still say something. A new kind is one more line here. */
-export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, body, rules, item };
+export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, body, foe, rules, item };

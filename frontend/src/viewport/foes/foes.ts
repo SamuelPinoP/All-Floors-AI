@@ -1,0 +1,51 @@
+import * as THREE from "three";
+import type { Thud } from "../magic/earth";
+import type { Foe } from "../../engine/foes";
+import type { Fight } from "../../engine/fight";
+import { openModel } from "../models/library";
+import type { Bodies } from "../magic/magic";
+import { Golem } from "./golem";
+
+/** The enemies of a world while it's played. */
+export class Foes extends THREE.Group implements Bodies {
+  private golems = new Map<Foe, Golem>();
+  private gone = false;
+  /** Settles once their models are here, or couldn't come. */
+  readonly ready: Promise<void>;
+
+  constructor(private fight: Fight, private plain: boolean, private ground: (x: number, z: number) => number, trouble: (text: string) => void) {
+    super();
+    this.name = "Enemies";
+    this.ready = openModel("props", "stone_golem").then((model) => {
+      if (this.gone) return;
+      for (const { foe } of fight.foes) {
+        const golem = new Golem(model, foe);
+        this.golems.set(foe, golem);
+        this.add(...golem.all);
+      }
+      this.update(0, new THREE.Vector3());
+    }).catch((reason) => trouble(`The enemies can't be shown: ${reason instanceof Error ? reason.message : String(reason)}`));
+  }
+
+  /** Everything where it is now. Gives what came down hard, such as a foot. */
+  update(delta: number, eye: THREE.Vector3): Thud[] {
+    const thuds: Thud[] = [];
+    for (const { live, foe } of this.fight.foes) {
+      const golem = this.golems.get(foe);
+      if (!golem) continue;
+      if (!live.shown) { golem.dispose(); this.golems.delete(foe); continue; }
+      golem.update(delta, eye, this.ground, this.plain ? 1 : 0);
+      thuds.push(...golem.thuds);
+    }
+    return thuds;
+  }
+
+  boneAt(foe: Foe, at: THREE.Vector3): THREE.Object3D | null { return this.golems.get(foe)?.nearest(at) ?? null; }
+
+  dispose() {
+    this.gone = true;
+    this.removeFromParent();
+    for (const golem of this.golems.values()) golem.dispose();
+    this.golems.clear();
+  }
+}

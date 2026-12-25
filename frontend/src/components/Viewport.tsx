@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
+import type { Costs } from "../viewport/costs";
 import type { SpeedResult } from "../viewport/speedTest";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
@@ -30,6 +31,8 @@ export interface ViewportHandle {
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
+  /** Where Play begins and the way the player looks then: x, z and the turn. */
+  playStart: () => [number, number, number] | null;
   /** A picture of something, as it would look in the world. Null while it can't be drawn. */
   portrait: (object: SceneObject) => string | null;
   /** Looks at what is selected, or at the world, from one side. */
@@ -44,6 +47,8 @@ export interface ViewportHandle {
   tryObject: (object: SceneObject | null) => void;
   /** Flies through the world once and says how fast it draws, or null when it was interrupted. */
   measure: () => Promise<SpeedResult | null>;
+  /** Says what each part of the picture on screen costs, or null when that wasn't possible. */
+  findCosts: () => Promise<Costs | null>;
   /** Takes a brush out over the ground, or puts it away with null. */
   setBrush: (brush: WorldBrush | null) => void;
   /** The whole world, or one object, as a binary glTF file. */
@@ -267,6 +272,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       if (shown && shown !== preview) viewRef.current?.load(shown);
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
+    playStart: () => viewRef.current?.playStart() ?? null,
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot) => viewRef.current?.goTo(spot),
@@ -281,6 +287,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     tryOut: (change) => viewRef.current?.tryOut(change),
     tryObject: (object) => viewRef.current?.tryObject(object),
     measure: () => viewRef.current?.measure() ?? Promise.resolve(null),
+    findCosts: () => viewRef.current?.findCosts() ?? Promise.resolve(null),
     setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },
   }));
 
