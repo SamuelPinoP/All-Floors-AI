@@ -55,7 +55,9 @@ def version_source(version: str, staging: Path) -> Path:
         "using System.Reflection;\n"
         f'[assembly: AssemblyVersion("{file_version(version)}")]\n'
         f'[assembly: AssemblyFileVersion("{file_version(version)}")]\n'
-        f'[assembly: AssemblyInformationalVersion("{version}")]\n', encoding="utf-8")
+        f'[assembly: AssemblyInformationalVersion("{version}")]\n'
+        # Without it, .NET runs the programs with the rules of its 2010 version: no TLS 1.2 by default.
+        '[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]\n', encoding="utf-8")
     return source
 
 
@@ -89,8 +91,10 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
             "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
         ))
         launcher = staging / LAUNCHER
-        compile_exe(csc, "Launcher.cs", launcher, version, references=references,
-                    extra_sources=("StudioWindow.cs", "StudioChrome.cs", "LocalModelSetup.cs"))
+        tower = f"/resource:{SOURCE / 'tower.png'},tower.png"
+        compile_exe(csc, "Launcher.cs", launcher, version, (tower,), references=references, extra_sources=(
+            "StudioWindow.cs", "StudioChrome.cs", "StudioDialog.cs", "LocalModelSetup.cs",
+            "InstalledStudio.cs", "UninstallWindow.cs", "UpdateWindow.cs"))
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)
         shutil.copy2(launcher, payload / LAUNCHER)
@@ -105,9 +109,9 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
         setup = staging / SETUP
         compile_exe(csc, "Installer.cs", setup, version, (
             f"/resource:{archive},AllFloorsPayload.zip",
-            f"/resource:{SOURCE / 'tower.png'},tower.png",
+            tower,
             f"/win32manifest:{SOURCE / 'setup.manifest'}",
-        ), ("InstallEngine.cs", "SetupWindow.cs"))
+        ), ("InstallEngine.cs", "InstalledStudio.cs", "StudioDialog.cs", "SetupWindow.cs"))
         shutil.move(str(setup), target)
     return target
 

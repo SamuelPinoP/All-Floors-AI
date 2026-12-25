@@ -12,6 +12,12 @@ describe("release versions", () => {
     expect(isNewerRelease("v0.3.9", "0.4.0")).toBe(false);
   });
 
+  it("puts a preview before the finished version with the same number", () => {
+    expect(isNewerRelease("v0.6.0", "0.6.0-preview.3")).toBe(true);
+    expect(isNewerRelease("v0.5.9", "0.6.0-preview.3")).toBe(false);
+    expect(isNewerRelease("v0.6.0-preview.3", "0.6.0")).toBe(false);
+  });
+
   it("ignores unrecognized and prerelease tags", () => {
     expect(isNewerRelease("v0.5.0-rc.1", "0.4.0")).toBe(false);
     expect(isNewerRelease("latest", "0.4.0")).toBe(false);

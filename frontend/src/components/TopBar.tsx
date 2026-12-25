@@ -1,10 +1,10 @@
 import type { Project, SystemInfo } from "../types";
 import type { DetailsTab } from "../lib/panels";
-import { RELEASES_URL } from "../lib/releases";
-import { Button, ButtonLink } from "../ui/Button";
+import { Button } from "../ui/Button";
 import { Menu } from "../ui/Menu";
 import { EditHistoryControls } from "./EditHistory";
 import { ChevronDown, Download, Play, Plus, Tower, X } from "./Icons";
+import { UpdateButton } from "./UpdateButton";
 import "./TopBar.css";
 
 interface Props {
@@ -50,7 +50,7 @@ export function TopBar({ system, project, newRelease, playing, busy, onPlay, onN
         {playing ? "Exit play" : "Play world"}
       </Button>
       <div className="topbar__side topbar__side--end">
-        {newRelease && <ButtonLink href={RELEASES_URL} target="_blank" rel="noreferrer">Update to {newRelease}</ButtonLink>}
+        {newRelease && <UpdateButton release={newRelease} />}
         {ai && (
           <Button kind="quiet" disabled={playing} onClick={() => onDetails("ai")}>
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}

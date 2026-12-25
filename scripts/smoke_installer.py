@@ -11,11 +11,15 @@ should use it, and it refuses to start when the studio is already installed.
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
+import http.server
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 from collections.abc import Callable
@@ -29,14 +33,16 @@ SHORTCUT = "All Floors AI.lnk"
 SENTINEL = "backend/data/existing-project-test.txt"
 OLDER = "v0.5.0-preview.6"
 OLDER_URL = f"https://github.com/SamuelPinoP/All-Floors-AI/releases/download/{OLDER}/All-Floors-AI-Setup.exe"
-SETUP_PICTURES = ("installing", "running", "folder", "no-icon", "problem")
+PICTURES = ("setup-installing", "setup-running", "setup-folder", "setup-no-icon", "setup-problem",
+            "update-downloading", "update-problem", "uninstall", "uninstall-worlds")
+APP_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AllFloorsAI"
 
 PRESS_BUTTON = """
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $type = [Windows.Automation.AutomationElement]
 $condition = [Windows.Automation.PropertyCondition]
 $window = $type::RootElement.FindFirst('Children',
-    $condition::new($type::ProcessIdProperty, [int]$env:TEST_PROCESS))
+    $condition::new($type::NameProperty, $env:TEST_WINDOW))
 if ($window) {
     $button = $window.FindFirst('Descendants', $condition::new($type::NameProperty, $env:TEST_BUTTON))
 }
@@ -85,6 +91,18 @@ def setup(installer: Path, *options: object, expect: int = 0) -> None:
     need(result.returncode == expect, f"Setup returned {result.returncode} instead of {expect} for {options}.")
 
 
+def press(window: str, button: str) -> None:
+    wait_for(f"The button {button!r}", lambda: powershell(PRESS_BUTTON, TEST_WINDOW=window, TEST_BUTTON=button), 60)
+
+
+def installed_app() -> dict | None:
+    """What Settings > Apps > Installed apps lists for the studio."""
+    listed = powershell("if (Test-Path $env:TEST_KEY) { Get-ItemProperty $env:TEST_KEY | Select-Object DisplayName, "
+                        "DisplayVersion, DisplayIcon, EstimatedSize, InstallLocation, UninstallString, "
+                        "QuietUninstallString | ConvertTo-Json -Compress }", TEST_KEY=APP_KEY)
+    return json.loads(listed) if listed else None
+
+
 def studio_processes(folder: Path) -> list[int]:
     found = powershell(
         "$prefix = $env:TEST_FILE + '\\'; Get-Process | Where-Object { $_.Path -and "
@@ -127,10 +145,11 @@ def check_installed(installer: Path, folder: Path, desktop: Path, start_menu: Pa
     need(not left, f"Setup left temporary folders behind: {left}")
 
 
-def check_folders(installer: Path, root: Path, screenshot: Path | None) -> None:
+def check_folders(installer: Path, root: Path, screenshot: Path | None, pictures: Path) -> None:
     """Install, repair and fail in folders of our own, then open the studio."""
     folder, desktop, start_menu = root / "Installed studio", root / "Desktop", root / "Start Menu"
-    options = ("--install-dir", folder, "--desktop-dir", desktop, "--start-menu-dir", start_menu, "--no-launch")
+    options = ("--install-dir", folder, "--desktop-dir", desktop, "--start-menu-dir", start_menu,
+               "--no-launch", "--no-register")
     setup(installer, *options)
     check_installed(installer, folder, desktop, start_menu)
     notice = (folder / "licenses" / "webview2" / "WebView2-notice.txt").read_text(encoding="utf-8")
@@ -167,7 +186,47 @@ def check_folders(installer: Path, root: Path, screenshot: Path | None) -> None:
     need((documents / "letter.txt").is_file() and (documents / "All Floors AI" / LAUNCHER).is_file(),
          "Setup did not make its own folder inside a used one.")
 
+    for options in (("--pictures", pictures), ("--uninstall", "--pictures", pictures)):
+        subprocess.run([str(folder / LAUNCHER), *map(str, options)], check=True, timeout=60)
+    check_updates(installer, folder, root)
     check_desktop(folder, root, screenshot)
+
+    # Uninstalling takes the studio and leaves the worlds and anything that isn't the studio's.
+    (folder / "my notes.txt").write_text("mine", encoding="utf-8")
+    subprocess.run([str(folder / LAUNCHER), "--uninstall", "--quiet"], check=True, timeout=60)
+    wait_for("Uninstalling", lambda: not (folder / LAUNCHER).exists() and not (folder / ".runtime").exists(), 60)
+    left = sorted(path.name for path in folder.iterdir())
+    need(left == ["backend", "my notes.txt"], f"Uninstalling left {left}.")
+    need([path.name for path in (folder / "backend").iterdir()] == ["data"] and sentinel.is_file(),
+         "Uninstalling did not keep the worlds.")
+
+
+def check_updates(installer: Path, folder: Path, root: Path) -> None:
+    """The Update button's download, from a server on this PC."""
+    release = root / "release"
+    release.mkdir()
+    shutil.copy2(installer, release / installer.name)
+    checksum = release / f"{installer.name}.sha256"
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(release))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def offered(address: str) -> str:
+            result = root / "update-check.txt"
+            subprocess.run([str(folder / LAUNCHER), "--check-update", address, "--result", str(result)],
+                           check=False, timeout=120)
+            return result.read_text(encoding="utf-8-sig")
+
+        local = f"http://127.0.0.1:{server.server_port}/"
+        checksum.write_text(f"{'0' * 64}  {installer.name}\n", encoding="utf-8", newline="\n")
+        need("damaged" in offered(local), "A download with the wrong checksum was accepted.")
+        need(not (folder / ".runtime" / "updates" / installer.name).exists(), "The damaged download was kept.")
+        digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+        checksum.write_text(f"{digest}  {installer.name}\n", encoding="utf-8", newline="\n")
+        answer = offered(local)
+        need("You already have the newest version" in answer, f"The same version was offered as an update: {answer}")
+        need("only reads from this PC" in offered("https://example.com/"), "The update check left this PC.")
+        server.shutdown()
 
 
 def check_desktop(folder: Path, root: Path, screenshot: Path | None) -> None:
@@ -214,15 +273,14 @@ def saved_worlds(folder: Path, add: str | None = None) -> list[str]:
         process.wait(timeout=20)
 
 
-def double_click(installer: Path, folder: Path, press: str | None = None) -> float:
-    """Open setup with no options and return the seconds until the studio shows its window."""
+def double_click(installer: Path, folder: Path, button: str | None = None, options: tuple[str, ...] = ()) -> float:
+    """Open setup's window and return the seconds until the studio shows its own."""
     started = time.monotonic()
     before = studio_window(folder)
-    process = subprocess.Popen([str(installer)])
+    process = subprocess.Popen([str(installer), *options])
     try:
-        if press:
-            wait_for(f"The button {press!r}", lambda: powershell(
-                PRESS_BUTTON, TEST_PROCESS=process.pid, TEST_BUTTON=press), 30)
+        if button:
+            press("All Floors AI Setup", button)
         wait_for("Opening the studio after setup", lambda: studio_window(folder) not in (0, before), 120)
         elapsed = time.monotonic() - started
         need(process.wait(timeout=30) == 0, "Setup did not end well.")
@@ -241,11 +299,19 @@ def check_one_click(installer: Path, root: Path) -> None:
     try:
         seconds = double_click(installer, folder)
         check_installed(installer, folder, desktop, start_menu)
-        print(f"One click on a clean profile: the studio opened after {seconds:.1f} s, with both icons.")
+        app = installed_app()
+        need(app and app["DisplayName"] == "All Floors AI" and app["DisplayVersion"] == app_version(folder)
+             and app["EstimatedSize"] > 1024 and Path(app["InstallLocation"]) == folder
+             and app["UninstallString"] == f'"{folder / LAUNCHER}" --uninstall', f"Installed apps shows {app}.")
+        print(f"One click on a clean profile: the studio opened after {seconds:.1f} s, with both icons. "
+              f"Installed apps lists version {app['DisplayVersion']}, {app['EstimatedSize'] / 1024:.0f} MB.")
 
-        seconds = double_click(installer, folder, press="Close and update")
+        seconds = double_click(installer, folder, "Close and update")
         check_installed(installer, folder, desktop, start_menu)
         print(f"With the studio open: closed, updated and opened again after {seconds:.1f} s.")
+
+        seconds = double_click(installer, folder, options=("--update", "--install-dir", str(folder)))
+        print(f"From the studio's Update button: updated without a question after {seconds:.1f} s.")
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
         shutil.rmtree(folder)
@@ -263,7 +329,20 @@ def check_one_click(installer: Path, root: Path) -> None:
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
         need("Saved before the update" in saved_worlds(folder), "The world saved in the older version is gone.")
-        print(f"Over {OLDER}: the studio opened after {seconds:.1f} s, with its world and the icon it replaced.")
+
+        # Settings > Apps > Uninstall, keeping the worlds, then a new installation that finds them.
+        subprocess.run(installed_app()["UninstallString"], check=True, timeout=60)
+        press("Uninstall All Floors AI", "Remove, keep my worlds")
+        press("Uninstall All Floors AI", "Close")
+        need(installed_app() is None and not (desktop / SHORTCUT).exists() and not (start_menu / SHORTCUT).exists(),
+             "Uninstalling left an icon or the entry in Installed apps.")
+        need([path.name for path in folder.iterdir()] == ["backend"], "Uninstalling left more than the worlds.")
+        double_click(installer, folder)
+        end_studio(folder)
+        wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
+        need("Saved before the update" in saved_worlds(folder), "A new installation did not find the kept worlds.")
+        print(f"Over {OLDER}: the studio opened after {seconds:.1f} s, with its world and the icon it replaced. "
+              "Uninstalling kept the world, and installing again found it.")
     finally:
         end_studio(folder)
 
@@ -274,9 +353,9 @@ def run(installer: Path, screenshot: Path | None = None, pictures: Path | None =
         root = Path(temporary)
         pictures = pictures or root / "pictures"
         setup(installer, "--pictures", pictures)
-        for name in SETUP_PICTURES:
-            need((pictures / f"setup-{name}.png").is_file(), f"Setup did not draw its {name} state.")
-        check_folders(installer, root, screenshot)
+        check_folders(installer, root, screenshot, pictures)
+        for name in PICTURES:
+            need((pictures / f"{name}.png").is_file(), f"The window did not draw its {name} state.")
         print("Folders: installed, repaired, survived a failed update, drew the studio and stopped its service.")
         if one_click:
             check_one_click(installer, root)

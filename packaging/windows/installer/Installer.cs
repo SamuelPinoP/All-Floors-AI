@@ -19,6 +19,9 @@ internal static class Installer
         string pictures = null;
         bool launch = true;
         bool closeRunning = false;
+        bool register = true;
+        bool window = args.Length == 0;
+        bool update = false;
         try
         {
             for (int i = 0; i < args.Length; i++)
@@ -29,7 +32,9 @@ internal static class Installer
                 else if (args[i] == "--start-menu-dir" && hasValue) target.StartMenu = Path.GetFullPath(args[++i]);
                 else if (args[i] == "--pictures" && hasValue) pictures = Path.GetFullPath(args[++i]);
                 else if (args[i] == "--no-launch") launch = false;
+                else if (args[i] == "--no-register") register = false;
                 else if (args[i] == "--close-running") closeRunning = true;
+                else if (args[i] == "--update") window = update = true; // The studio's own Update button.
                 else throw new ArgumentException("Unknown setup option: " + args[i]);
             }
             Application.EnableVisualStyles();
@@ -40,12 +45,12 @@ internal static class Installer
             using (Mutex single = new Mutex(true, "Local\\AllFloorsAISetup", out first))
             {
                 if (!first) throw new InvalidOperationException("Setup is already open.");
-                if (args.Length == 0)
+                if (window)
                 {
-                    using (SetupWindow window = new SetupWindow(target))
+                    using (SetupWindow setup = new SetupWindow(target, update))
                     {
-                        Application.Run(window);
-                        return window.Installed ? 0 : 1;
+                        Application.Run(setup);
+                        return setup.Installed ? 0 : 1;
                     }
                 }
                 if (RunningStudio.IsOpen(target.Folder))
@@ -55,6 +60,7 @@ internal static class Installer
                 }
                 new InstallEngine(target).Run(null);
                 Exception shortcuts = target.CreateShortcuts();
+                if (register) target.Register();
                 if (shortcuts != null) throw shortcuts;
                 if (launch) using (target.Launch()) { }
                 return 0;
@@ -62,7 +68,7 @@ internal static class Installer
         }
         catch (Exception error)
         {
-            if (args.Length == 0) MessageBox.Show(error.Message, "All Floors AI Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (window) MessageBox.Show(error.Message, "All Floors AI Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
             else Console.Error.WriteLine(error.Message);
             return 1;
         }

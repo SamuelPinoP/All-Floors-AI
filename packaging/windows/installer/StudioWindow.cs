@@ -88,6 +88,11 @@ internal sealed class StudioWindow : Form
             setup.ShowDialog(this);
     }
 
+    private void ShowUpdate()
+    {
+        using (UpdateWindow update = new UpdateWindow(folder)) update.ShowDialog(this);
+    }
+
     private void OfferModelSetup()
     {
         string runtime = Path.Combine(folder, ".runtime");
@@ -191,6 +196,19 @@ internal sealed class StudioWindow : Form
             await view.EnsureCoreWebView2Async(environment);
             if (stopping.IsCancellationRequested) return;
             loading.SetStage(3, "Opening your workspace");
+            // The studio's Update button. Only the studio's own page is listened to.
+            view.CoreWebView2.WebMessageReceived += delegate(object page, CoreWebView2WebMessageReceivedEventArgs message)
+            {
+                if (message.Source.StartsWith(address + "/", StringComparison.Ordinal) && message.TryGetWebMessageAsString() == "update")
+                    BeginInvoke((Action)ShowUpdate);
+            };
+            // Links to other sites open in the person's browser.
+            view.CoreWebView2.NewWindowRequested += delegate(object page, CoreWebView2NewWindowRequestedEventArgs link)
+            {
+                link.Handled = true;
+                if (link.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    using (Process.Start(new ProcessStartInfo(link.Uri) { UseShellExecute = true })) { }
+            };
             view.NavigationCompleted += PageLoaded;
             view.Source = new Uri(address);
         }

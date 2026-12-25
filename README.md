@@ -33,8 +33,12 @@ The first launch displays the WebView2 notice. It remains available in
 `licenses/webview2` and under **Help → Third-party notices**.
 
 Opening a newer setup file updates the studio and keeps its projects and local AI. If the studio is open, setup
-asks before closing it.
-It does not bundle the optional local model. The earlier
+asks before closing it. The studio also offers an **Update** button when a newer version is out. It checks the
+download against its published checksum before using it.
+
+To remove the studio, open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
+
+The installer does not include the optional local model. The earlier
 [portable ZIP preview](https://github.com/SamuelPinoP/All-Floors-AI/releases/tag/v0.5.0-preview.1)
 remains available.
 
