@@ -100,15 +100,16 @@ export function floorOf(object: SceneObject, land: (x: number, z: number) => num
     const river = nearestEdge(rivers, ...spot, 0.5);
     if (river.away < 0.5) water = Math.max(water, river.y);
   }
-  const top = Math.max(high, water + DRY);
-  if (y > top + LIFTED) return null;
+  const wet = water + DRY;
   // A road stays where it is, so a door beside one opens near its height. Further away there is room for a slope.
-  const street = nearestEdge(ways, ...at(0, d / 2), NEAR), rise = Math.max(0, street.away - 1.5) * 0.3;
-  const byStreet = (floor: number) => street.away < NEAR ? Math.max(water + DRY, Math.min(street.y + 0.4 + rise, Math.max(street.y - rise, floor))) : floor;
-  if (y >= Math.max(low + 0.15, water + DRY)) return byStreet(y);
+  const street = nearestEdge(ways, ...at(0, d / 2), NEAR), beside = street.away < NEAR, rise = Math.max(0, street.away - 1.5) * 0.3, least = street.y - rise, most = street.y + 0.4 + rise;
+  if (y > Math.max(high, wet, beside ? least : -Infinity) + LIFTED) return null;
+  const byStreet = (floor: number) => beside ? Math.max(wet, Math.min(most, Math.max(least, floor))) : floor;
+  // What is given here is kept when it's asked about again, so a building stays put however often its world is shown.
+  if (y >= Math.min(Math.max(low + 0.15, wet), beside ? Math.max(wet, most) : Infinity)) return byStreet(y);
   // Between the middle of its own ground and the ground in front of its door.
   const front = [-1.5, 0, 1.5].reduce((all, u) => all + land(...at(u, d / 2 + FORECOURT)) / 3, 0);
-  return byStreet(Math.max(water + DRY, Math.min(high, Math.max(low, (sum / count + front) / 2)) + UNDER));
+  return byStreet(Math.max(wet, Math.min(high, Math.max(low, (sum / count + front) / 2)) + UNDER));
 }
 
 /** The level ground of every building that stands on the land. */
