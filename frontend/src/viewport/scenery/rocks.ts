@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
+import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
 import type { Quality } from "../quality";
 import { GROUND_SURFACES, type TerrainSurface } from "../terrainSurface";
@@ -7,8 +8,6 @@ import { rocksOf, type Rock, type RockModel } from "./rockPlaces";
 
 /** How many times its own size away a rock changes to a lighter copy, and where it is too small to see. */
 const REACH = [15, 60, 300];
-
-interface Batch { model: Model; levels: THREE.InstancedMesh[] }
 
 /**
  * The sculpted rock, with what the ground around it does to it: the same grain as the cliffs up
@@ -93,8 +92,8 @@ export class Rocks extends THREE.Group {
   ready: Promise<void> = Promise.resolve();
   /** Whether models are still on their way. */
   waiting = 0;
-  private batches = new Map<RockModel, Batch>();
-  private groups = new Map<RockModel, Rock[]>();
+  private batches = new Map<RockModel, Copies>();
+  private groups = new Map<RockModel, Copy[]>();
   private asked = new Set<RockModel>();
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private camera = new THREE.Vector3();
@@ -114,7 +113,8 @@ export class Rocks extends THREE.Group {
     for (const rock of rocksOf(preview)) {
       if (this.plain && rock.size < 0.5) continue;
       const group = this.groups.get(rock.model);
-      if (group) group.push(rock); else this.groups.set(rock.model, [rock]);
+      const copy = { matrix: poseOf(rock, new THREE.Matrix4()), size: rock.size };
+      if (group) group.push(copy); else this.groups.set(rock.model, [copy]);
     }
     const missing = [...this.groups.keys()].filter((name) => !this.asked.has(name));
     if (missing.length) {
@@ -135,17 +135,10 @@ export class Rocks extends THREE.Group {
     const model = await openModel("rocks", name);
     if (this.gone) return;
     const material = this.plain ? model.material : rockMaterial(model, this.surface, this.quality.detailedGround);
-    const levels = model.levels.map((geometry) => {
-      const mesh = new THREE.InstancedMesh(geometry, material, 1);
-      mesh.count = 0;
-      mesh.name = name;
-      mesh.frustumCulled = false;
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.raycast = () => {};
-      this.add(mesh);
-      return mesh;
-    });
-    this.batches.set(name, { model, levels });
+    const copies = new Copies(model, material, REACH, this.plain ? 1 : 0);
+    for (const mesh of copies.meshes) mesh.raycast = () => {};
+    this.batches.set(name, copies);
+    this.add(...copies.meshes);
   }
 
   /** Call once per frame. Returns true when rocks changed their detail. */
@@ -158,36 +151,16 @@ export class Rocks extends THREE.Group {
 
   private fill() {
     this.seenFrom.copy(this.camera);
-    const matrix = new THREE.Matrix4();
-    for (const [name, { levels }] of this.batches) {
-      const rocks = this.groups.get(name) ?? [], shown: Rock[][] = levels.map(() => []);
-      for (const rock of rocks) {
-        const away = Math.hypot(rock.x - this.camera.x, rock.y - this.camera.y, rock.z - this.camera.z) / rock.size;
-        const level = REACH.findIndex((reach) => away < reach);
-        if (level >= 0) shown[Math.min(levels.length - 1, this.plain ? level + 1 : level)].push(rock);
-      }
-      levels.forEach((mesh, level) => {
-        const list = shown[level];
-        if (mesh.instanceMatrix.count < list.length) {
-          mesh.dispose();
-          mesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(Math.ceil(list.length * 1.4 + 4) * 16), 16);
-          mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        }
-        list.forEach((rock, i) => mesh.setMatrixAt(i, poseOf(rock, matrix)));
-        mesh.count = list.length;
-        mesh.visible = list.length > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-      });
-    }
+    for (const [name, copies] of this.batches) copies.fill(this.groups.get(name) ?? [], this.camera);
   }
 
   /** One node for each rock, all sharing the finest model of their kind, for programs that open an exported world. */
   copies(): THREE.Mesh[] {
     const out: THREE.Mesh[] = [];
-    for (const [name, { model }] of this.batches) for (const [i, rock] of (this.groups.get(name) ?? []).entries()) {
+    for (const [name, { model }] of this.batches) for (const [i, { matrix }] of (this.groups.get(name) ?? []).entries()) {
       const mesh = new THREE.Mesh(model.levels[0], model.material);
       mesh.name = `${name}_${i + 1}`;
-      poseOf(rock, mesh.matrix).decompose(mesh.position, mesh.quaternion, mesh.scale);
+      matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
       mesh.updateMatrixWorld(true);
       out.push(mesh);
     }
@@ -198,9 +171,9 @@ export class Rocks extends THREE.Group {
   dispose() {
     this.gone = true;
     this.removeFromParent();
-    for (const { levels } of this.batches.values()) {
-      if (!this.plain) (levels[0].material as THREE.Material).dispose();
-      for (const mesh of levels) mesh.dispose();
+    for (const copies of this.batches.values()) {
+      if (!this.plain) copies.material.dispose();
+      copies.dispose();
     }
     this.batches.clear();
   }

@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
-import { Buildings } from "./buildings/buildings";
+import { Buildings, ironLamps } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
@@ -36,6 +36,7 @@ import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, groundHeight } from "./playWorld";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
+import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
@@ -286,7 +287,10 @@ export class SceneView {
     this.tailor = new Tailor(undefined, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     this.cast = new Cast(this.tailor, this.quality.figureDetail);
     this.crowd = new Crowd(this.tailor, this.quality.figureDetail, this.quality.figureReach);
-    this.buildings = new Buildings(this.renderer, this.quality);
+    this.buildings = new Buildings(this.renderer, this.quality, (missing) => {
+      if (missing && this.preview) { this.clearObjects(); this.buildObjects(this.preview.objects, this.preview); }
+      this.rig.invalidate();
+    });
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
     this.lampLight = new LampLight(this.quality.level === "low");
@@ -384,7 +388,7 @@ export class SceneView {
   }
 
   isArriving(): boolean {
-    return this.arrival.active || Boolean(this.rocks?.waiting);
+    return this.arrival.active || Boolean(this.rocks?.waiting || this.buildings.props.waiting);
   }
 
   /** The world with the light of its own sky, where it has one. */
@@ -437,10 +441,12 @@ export class SceneView {
     if (!object || !saved) {
       if (saved) this.forest.show(saved);
       this.mover.reset();
+      this.buildings.props.reset();
       this.rig.invalidate();
       return;
     }
     this.mover.hide(id);
+    this.buildings.props.hide(id);
     const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
     this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material };
     if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
@@ -594,6 +600,7 @@ export class SceneView {
   /** Puts dragged objects back where they are saved. */
   resetPoses() {
     this.mover.reset();
+    this.buildings.props.reset();
     for (const id of this.selected) {
       const object = this.objectsById.get(id);
       if (object && !this.crowd.move(poseOf(object))) this.forest.show(object);
@@ -622,6 +629,7 @@ export class SceneView {
       return !object || (!this.crowd.move(pose) && !this.forest.show({ ...object, ...pose }));
     });
     this.mover.show(solid);
+    for (const pose of solid) this.buildings.props.move(pose.id, pose);
     if (performance.now() < this.shadowsDue) return;
     this.rig.invalidate();
     this.shadowsDue = performance.now() + 90;
@@ -967,7 +975,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, rocks: this.rocks?.copies(), objects: preview.objects, people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects, people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -991,7 +999,7 @@ export class SceneView {
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
-    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old).model(placed, this.ownSurfaces().get(id)));
+    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** A picture of something that needn't be in the world, as it would stand there. */
@@ -1004,7 +1012,7 @@ export class SceneView {
 
   /** A small JPEG of the world as it looks now. */
   async picture(): Promise<Blob | null> {
-    await Promise.all([this.arrival.settled(), this.rocks?.ready]);
+    await Promise.all([this.arrival.settled(), this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview || this.disposed) return null;
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
@@ -1616,7 +1624,8 @@ export class SceneView {
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
     const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
-      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null);
+      ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
+      clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);
     if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
@@ -1956,8 +1965,8 @@ export class SceneView {
   /** The nearest object or water under the pointer, and where the pointer touches it. */
   private pick(event: { clientX: number; clientY: number }): { id: string; point: THREE.Vector3 } | null {
     this.aim(event.clientX, event.clientY);
-    const pickable = [...this.objectGroup.children, ...this.buildings.children, ...this.crowd.targets, ...this.waters.children].filter((child) =>
-      child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
+    const pickable = [...this.objectGroup.children, ...this.buildings.children, ...this.buildings.props.children, ...this.crowd.targets, ...this.waters.children].filter((child) =>
+      child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.ids?.length || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
     for (const hit of hits) {
       if (hit.object === this.forest) {
@@ -1971,7 +1980,7 @@ export class SceneView {
         );
         if (range) return { id: range.id, point: hit.point };
       }
-      const id = (hit.object.userData.objectId ?? hit.object.userData.waterId) as string | undefined;
+      const id = (hit.object.userData.ids?.[hit.instanceId!] ?? hit.object.userData.objectId ?? hit.object.userData.waterId) as string | undefined;
       if (id) return { id, point: hit.point };
     }
     return null;
@@ -2039,7 +2048,7 @@ export class SceneView {
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
-    const { position } = this.camera, moved = [this.forest.update(position), this.wild.update(position), this.rocks?.update(position), this.crowd.update(delta, position, this.walker?.position ?? null)];
+    const { position } = this.camera, moved = [this.forest.update(position), this.wild.update(position), this.rocks?.update(position), this.buildings.props.update(position), this.crowd.update(delta, position, this.walker?.position ?? null)];
     if (moved.includes(true)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;

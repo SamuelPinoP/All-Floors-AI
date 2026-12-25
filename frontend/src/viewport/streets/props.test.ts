@@ -1,0 +1,78 @@
+import * as THREE from "three";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SceneObject } from "../../types";
+import { quality } from "../quality";
+import { propModel, Props, propScale } from "./props";
+
+const files = vi.hoisted(() => ({ missing: new Set<string>() }));
+vi.mock("../models/library", () => ({
+  openModel: async (_group: string, name: string) => {
+    if (files.missing.has(name)) throw new Error("no file");
+    const levels = [3, 2, 1].map((n) => {
+      const box = new THREE.BoxGeometry(1, 1, 1, n, n, n);
+      box.setAttribute("_paint", new THREE.BufferAttribute(new Float32Array(box.getAttribute("position").count).fill(1), 1));
+      return box;
+    });
+    return { name, levels, material: new THREE.MeshStandardMaterial() };
+  },
+}));
+
+const thing = (prop_kind: string, x = 0, size: [number, number, number] = [1.2, 1.2, 1.2], more: Partial<SceneObject> = {}) =>
+  ({ id: `${prop_kind}${x}`, label: prop_kind, kind: prop_kind === "streetlight" ? "streetlight" : "prop", prop_kind, category: "Props", position: [x, 0, 0], size, rotation_y: 0, color: "#b8323c", accent: "#ffd9a1", emissive: 0, ...more }) as unknown as SceneObject;
+const shown = (props: Props) => (props.children as THREE.InstancedMesh[]).map(({ count }) => count);
+
+describe("street things from finished models", () => {
+  beforeEach(() => files.missing.clear());
+
+  it("knows which model draws what, and leaves things with a surface of their own alone", () => {
+    expect(propModel(thing("bench"), true)).toBe("bench");
+    expect(propModel(thing("streetlight"), true)).toBe("streetlight_old");
+    expect(propModel(thing("streetlight"), false)).toBe("streetlight_modern");
+    expect(propModel(thing("billboard"), false)).toBeNull();
+    expect(propModel(thing("crate", 0, [1, 1, 1], { material: {} as SceneObject["material"] }), false)).toBeNull();
+  });
+  it("makes a thing as large as it was asked to be", () => {
+    expect(propScale("streetlight_old", [0.45, 4, 0.45]).toArray()).toEqual([0.5, 0.5, 0.5]);
+    const small = propScale("crate", [1, 1, 1]), large = propScale("crate", [2, 1, 1]);
+    expect(large.x).toBeCloseTo(small.x * 2);
+    expect(large.y).toBeCloseTo(small.y);
+  });
+  it("draws near things finer than far ones and can say which one was picked", async () => {
+    const props = new Props(quality("high"), () => {}), near = thing("crate", 1), far = thing("crate", 60);
+    props.place([near, far].map((object) => ({ object, name: "crate" as const, y: 0 })));
+    expect(props.waiting).toBe(1);
+    await props.ready;
+    props.update(new THREE.Vector3(0, 1, 0));
+    expect(props.waiting).toBe(0);
+    expect(shown(props)).toEqual([1, 0, 1]);
+    expect(props.children[0].userData.ids).toEqual([near.id]);
+    const ray = new THREE.Raycaster(new THREE.Vector3(1, 0.2, 5), new THREE.Vector3(0, 0, -1)), [hit] = ray.intersectObjects(props.children);
+    expect(hit.object.userData.ids[hit.instanceId!]).toBe(near.id);
+  });
+  it("moves, hides and puts back one thing", async () => {
+    const props = new Props(quality("high"), () => {}), crate = thing("crate");
+    props.place([{ object: crate, name: "crate", y: 0 }]);
+    await props.ready;
+    const at = () => { const m = new THREE.Matrix4(); (props.children[0] as THREE.InstancedMesh).getMatrixAt(0, m); return new THREE.Vector3().setFromMatrixPosition(m).x; };
+    props.move(crate.id, { ...crate, position: [3, 0, 0] });
+    expect(at()).toBe(3);
+    props.reset();
+    expect(at()).toBe(0);
+  });
+  it("says so when a model couldn't be opened, so the thing is drawn another way", async () => {
+    files.missing.add("bench");
+    const changed = vi.fn(), props = new Props(quality("high"), changed), bench = thing("bench");
+    props.place([{ object: bench, name: "bench", y: 0 }]);
+    await props.ready;
+    expect(changed).toHaveBeenCalledWith(true);
+    expect(props.modelOf(bench, true)).toBeNull();
+  });
+  it("exports a thing by itself with its paint in its colour", async () => {
+    const props = new Props(quality("high"), () => {}), machine = thing("vending_machine");
+    props.place([{ object: machine, name: "vending_machine", y: 0 }]);
+    await props.ready;
+    const mesh = props.alone(machine, false)!, colour = mesh.geometry.getAttribute("color");
+    expect(colour.getX(0)).toBeGreaterThan(colour.getY(0) * 2);
+    expect(mesh.geometry.hasAttribute("_paint")).toBe(false);
+  });
+});

@@ -99,13 +99,14 @@ export class BuildingModels {
   private clear = new THREE.MeshStandardMaterial({ name: "Glass", color: "#cfe0dd", roughness: 0.05, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  constructor(private surfaces: PlainWalls, private fine = 2, private old = false) {}
+  /** `body` gives the finished model of a street thing that has one. */
+  constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh | null) {}
 
   /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls. */
   parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
-    const shape = new Shape();
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old);
-    const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = [];
+    const shape = new Shape(), body = this.body?.(object);
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, Boolean(body));
+    const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = body ? [body] : [];
     const add = (name: string, geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
       if (!geometry?.index?.count) return;
       const mesh = new THREE.Mesh(geometry, material);
