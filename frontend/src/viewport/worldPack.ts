@@ -5,7 +5,7 @@ import { PlainWalls } from "./buildings/models";
 import { exportTrees, treeKind, treeModel } from "./forest";
 import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, type PackFile, type Placement } from "./gamePack";
 import catalog from "./models/catalog.json";
-import { modelUrl } from "./models/library";
+import { readModel } from "./models/files";
 import { ObjectModels, toGlb } from "./worldExport";
 
 export interface PackSource {
@@ -13,10 +13,14 @@ export interface PackSource {
   buildings: Buildings;
   /** Surfaces that people made for single objects, by object id. */
   surfaces: Map<string, THREE.Material>;
+  /** Bins, barrels and the like around its streets, from the finest level to the lightest. */
+  small: THREE.Mesh[][];
   /** Rocks that nature left there, one mesh each, named after their model. */
   rocks: THREE.Mesh[];
   /** The road under a spot, or null beside the roads. */
   height: (x: number, z: number) => number | null;
+  /** A small PNG of a model, to find it by. */
+  picture: (model: THREE.Object3D) => Promise<Uint8Array>;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -27,14 +31,20 @@ function treeParts(object: SceneObject, detail: 0 | 1 | 2): THREE.Mesh[] {
   return (tree.children as THREE.Mesh[]).map((part) => { part.scale.copy(tree.scale); return part; });
 }
 
+/** What a model looks like up close, by itself. */
+const finest = (model: THREE.Group) => {
+  const [first] = model.children as THREE.Mesh[];
+  return new THREE.Mesh(first.geometry, first.material);
+};
+
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
-export async function worldPack(world: string, { objects, buildings, surfaces, rocks, height }: PackSource): Promise<Blob> {
+export async function worldPack(world: string, { objects, buildings, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
   const { props, old } = buildings, walls = new PlainWalls(buildings.pictures), names = new PackNames();
   const makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
   const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][]) => {
     const model = { name: names.take(label), size }, group = packScene({ name: model.name, levels });
-    files.push({ name: model.name, bytes: new Uint8Array(await (await toGlb(group)).arrayBuffer()) });
+    files.push({ name: model.name, bytes: new Uint8Array(await (await toGlb(group)).arrayBuffer()), picture: await picture(finest(group)) });
     lines.push(`  ${model.name}: ${trianglesOf(group).join(" / ")} triangles`);
     known.set(key, model);
     return model;
@@ -45,7 +55,7 @@ export async function worldPack(world: string, { objects, buildings, surfaces, r
     let model = known.get(key);
     if (!model) {
       const alone = { ...object, position: [0, 0, 0] as SceneObject["position"], rotation_y: 0 }, own = surfaces.get(object.id);
-      model = await add(key, tree ? `${tree} tree` : object.label.replace(/[ _-]*\d+$/, ""), object.size,
+      model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size,
         tree ? ([0, 1, 2] as const).map((detail) => treeParts(alone, detail)) : (stands ? makers : makers.slice(0, 1)).map((maker) => maker.parts(alone, own)));
     }
     const [x, y, z] = object.position, wide = tree ? Math.max(object.size[0], object.size[2]) / Math.max(model.size[0], model.size[2]) : 1;
@@ -53,8 +63,7 @@ export async function worldPack(world: string, { objects, buildings, surfaces, r
       new THREE.Vector3(x, (stands && object.kind !== "building" ? height(x, z) : null) ?? y, z), new THREE.Quaternion().setFromAxisAngle(UP, object.rotation_y),
       new THREE.Vector3(wide, tree ? object.size[1] / model.size[1] : 1, wide))));
   }
-  const small = [0, 1, 2].map((level) => props.scattered(level));
-  for (const [i, thing] of small[0].entries()) {
+  for (const [i, thing] of (small[0] ?? []).entries()) {
     const key = thing.geometry.uuid, model = known.get(key)
       ?? await add(key, thing.name.replace(/_\d+$/, ""), [1, 1, 1], small.map((level) => [new THREE.Mesh(level[i].geometry, level[i].material)]));
     placements.push(placementOf(model.name, thing.name, thing.matrixWorld));
@@ -62,9 +71,7 @@ export async function worldPack(world: string, { objects, buildings, surfaces, r
   for (const rock of rocks) {
     const key = rock.name.replace(/_\d+$/, ""), name = `SM_${key}`;
     if (!known.has(key)) {
-      const reply = await fetch(modelUrl("rocks", key));
-      if (!reply.ok) throw new Error("A rock's model could not be read. Try again.");
-      files.push({ name, bytes: new Uint8Array(await reply.arrayBuffer()) });
+      files.push({ name, bytes: new Uint8Array(await readModel(`rocks/${key}.glb`)), picture: await picture(new THREE.Mesh(rock.geometry, rock.material)) });
       lines.push(`  ${name}: ${catalog.rocks[key as keyof typeof catalog.rocks].triangles.join(" / ")} triangles`);
       known.set(key, { name, size: [1, 1, 1] });
     }

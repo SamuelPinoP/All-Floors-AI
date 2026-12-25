@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import zipfile
@@ -16,7 +17,25 @@ def player(settings):
     (folder / "page.html").write_text("<title>{{title}}</title><meta content=\"{{description}}\">", encoding="utf-8")
     for name in ("game.js", "game.css", "LICENSES.txt"):
         (folder / name).write_text(name, encoding="utf-8")
+    people = settings.frontend_dist / "people"
+    people.mkdir()
+    for name in ("body.bin", "hair-bun.bin", "hair-bun.webp", "LICENSE.txt"):
+        (people / name).write_text(name, encoding="utf-8")
+    for name in ("rocks/river_stone_a.glb", "props/bench.glb"):
+        path = settings.frontend_dist / "models" / name
+        path.parent.mkdir(parents=True)
+        path.write_text(name, encoding="utf-8")
     return folder
+
+
+def shelf_in(files: dict[str, bytes], what: str) -> dict[str, str]:
+    script, head = files[f"{what}.js"].decode("ascii"), f"window.ALL_FLOORS_{what.upper()} = "
+    assert script.startswith(head) and script.endswith(";\n")
+    return {name: base64.b64decode(value).decode() for name, value in json.loads(script[len(head):-2]).items()}
+
+
+def people_in(files: dict[str, bytes]) -> dict[str, str]:
+    return shelf_in(files, "people")
 
 
 def unpacked(content: bytes) -> dict[str, bytes]:
@@ -38,7 +57,11 @@ def test_a_game_holds_a_page_the_player_and_the_world(client, player):
         "title": "  Lost & Found ", "author": "Ana", "about": "Find the cabin.", "goal": goal["id"]})
     assert made.status_code == 200, made.text
     files = unpacked(made.content)
-    assert set(files) == {"index.html", "game.js", "game.css", "LICENSES.txt", "world.js", "picture.jpg", "READ ME.txt"}
+    assert set(files) == {"index.html", "game.js", "game.css", "LICENSES.txt", "world.js", "people.js", "models.js",
+                          "PEOPLE LICENSE.txt", "picture.jpg", "READ ME.txt"}
+    # Nobody said who is in it, so everybody goes along.
+    assert people_in(files) == {name: name for name in ("body.bin", "hair-bun.bin", "hair-bun.webp")}
+    assert shelf_in(files, "models") == {name: name for name in ("props/bench.glb", "rocks/river_stone_a.glb")}
     assert files["picture.jpg"] == NO_PICTURE
     assert b"<title>Lost &amp; Found</title>" in files["index.html"] and b"{{" not in files["index.html"]
     assert b"double-click index.html" in files["READ ME.txt"]
@@ -58,6 +81,27 @@ def test_a_game_tells_nobody_how_its_world_was_made(client):
     assert world["prompt"] not in text
     for word in ("stage_ms", "erosion", "generator", "chat"):
         assert f'"{word}"' not in text
+
+
+def test_a_game_takes_only_the_people_it_shows(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    ask = lambda *people: client.post(  # noqa: E731
+        f"/api/projects/{project}/export/game", json={"title": "Valley", "people": people})
+    assert set(people_in(unpacked(ask("body.bin").content))) == {"body.bin"}
+    assert ask("../game/game.js").status_code == 422
+    missing = ask("body.bin", "hair-mohawk.bin")
+    assert missing.status_code == 503 and "Run setup again" in missing.json()["detail"]
+
+
+def test_a_game_takes_only_the_models_it_shows(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    ask = lambda *models: client.post(  # noqa: E731
+        f"/api/projects/{project}/export/game", json={"title": "Valley", "models": models})
+    assert shelf_in(unpacked(ask("props/bench.glb").content), "models") == {"props/bench.glb": "props/bench.glb"}
+    assert shelf_in(unpacked(ask().content), "models") == {}
+    for wrong in ("../game/game.js", "props/../../game/game.js", "people/body.bin"):
+        assert ask(wrong).status_code == 422
+    assert ask("props/ship.glb").status_code == 503
 
 
 def test_the_studios_picture_of_the_world_goes_along(client, player):

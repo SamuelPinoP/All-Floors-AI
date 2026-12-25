@@ -48,6 +48,7 @@ WORLDS = {
 WORLD_SIZE = {"width": 960, "height": 540}
 SCREEN_SIZE = {"width": 1440, "height": 900}
 PHONE_SIZE = {"width": 390, "height": 844}
+WIDE_SIZE = {"width": 1920, "height": 900}  # behind the prompt on the home screen
 JPEG_QUALITY = 72
 SLOW_MS = 120_000  # one frame drawn by a processor can take seconds
 # Shows only the 3D view, whatever the studio puts over it.
@@ -182,6 +183,13 @@ def world(camera: Camera, name: str) -> None:
         camera.shot(page, f"{name}-play")
 
 
+def wide(camera: Camera) -> None:
+    with camera.studio(WIDE_SIZE, WORLDS["village"]) as page:
+        page.add_style_tag(content=ONLY_THE_WORLD)
+        page.wait_for_timeout(1000)
+        camera.shot(page, "village-wide")
+
+
 def studio(camera: Camera) -> None:
     with camera.studio(SCREEN_SIZE, WORLDS["village"]) as page:
         camera.shot(page, "screen-studio")
@@ -203,6 +211,10 @@ def studio(camera: Camera) -> None:
         camera.until(page, "document.querySelector('.prompt__link') !== null", "the answer is there")
         page.wait_for_timeout(1500)
         camera.shot(page, "screen-answer")
+        camera.press(page, "Add")
+        camera.until(page, "document.querySelectorAll('.library__image').length >= 12", "the Add panel has its pictures")
+        camera.shot(page, "screen-add")
+        camera.press(page, "Add")
         page.keyboard.press("Control+Comma")
         page.wait_for_timeout(300)
         camera.shot(page, "screen-settings")
@@ -227,11 +239,12 @@ def phone(camera: Camera) -> None:
 # In this order the slow ones, which open play mode, spread over the parts.
 SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     **{name: ((f"{name}-edit", f"{name}-play"), lambda camera, name=name: world(camera, name)) for name in WORLDS},
-    "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-menu", "screen-answer",
+    "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-menu", "screen-answer", "screen-add",
                 "screen-settings"), studio),
     "play": (("screen-play",), play),
     "new-world": (("screen-new-world",), new_world),
     "phone": (("screen-phone",), phone),
+    "wide": (("village-wide",), wide),
 }
 
 

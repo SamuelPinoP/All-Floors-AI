@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 from contextlib import suppress
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -20,10 +20,12 @@ from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
-from app.services.asset_library import import_obj, thumbnail
+from app.services.asset_library import import_obj
+from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
+from app.services.starters import starters
 from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, write_world
 
 log = logging.getLogger("prompt2world.api")
@@ -68,6 +70,12 @@ class GameRequest(BaseModel):
     author: str = Field(default="", max_length=60)
     about: str = Field(default="", max_length=240)
     goal: str | None = Field(default=None, min_length=1, max_length=80)
+    # The files its people are made from. The studio knows which; without them, all go along.
+    people: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}\.(bin|webp)$")]] | None = Field(
+        default=None, max_length=300)
+    # The finished models it shows, in the same way.
+    models: list[Annotated[str, Field(pattern=r"^(rocks|props)/[a-z0-9_]{1,60}\.glb$")]] | None = Field(
+        default=None, max_length=300)
 
 
 class ImportAssetRequest(BaseModel):
@@ -81,6 +89,8 @@ class ChatEditRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=1200)
     selected_object_id: str | None = Field(default=None, min_length=1, max_length=80)
+    # The ground in the middle of the view, as x and z. New things go near it.
+    looking_at: tuple[Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -362,9 +372,13 @@ async def export_terrain(project_id: str, request: Request) -> Response:
 
 
 def _asset_summary(entry: dict[str, Any]) -> dict[str, Any]:
-    return {key: entry[key] for key in ("id", "label", "source", "license", "size", "category")} | {
-        "triangles": entry["recipe"].get("triangles", 0)
-    }
+    return {key: entry[key] for key in ("id", "label", "source", "license", "size", "kind", "category", "recipe")}
+
+
+@router.get("/starters")
+async def list_starters() -> dict[str, Any]:
+    """What the Add panel offers in every world, with the recipes their pictures are drawn from."""
+    return {"starters": list((await asyncio.to_thread(starters)).values())}
 
 
 @router.get("/projects/{project_id}/assets")
@@ -387,16 +401,6 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
-
-
-@router.get("/projects/{project_id}/assets/{asset_id}/thumbnail")
-async def asset_thumbnail(project_id: str, asset_id: str, request: Request) -> Response:
-    project = await asyncio.to_thread(request.app.state.store.get, project_id)
-    entry = (project or {}).get("asset_library", {}).get(asset_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Asset not found.")
-    svg = await asyncio.to_thread(thumbnail, entry)
-    return Response(content=svg, media_type="image/svg+xml")
 
 
 @router.post("/projects/{project_id}/blueprint")
@@ -513,6 +517,7 @@ async def interpret_chat_edit(
             project_id,
             body.message,
             selected_object_id=body.selected_object_id,
+            looking_at=body.looking_at,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -548,7 +553,8 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
                 result = {"project": saved, "reply": reply, "changes": [], "engine": generated.get("engine")}
             else:
                 result = await service.chat_edit(
-                    project_id, body.message, selected_object_id=body.selected_object_id, emit=emit
+                    project_id, body.message, selected_object_id=body.selected_object_id,
+                    looking_at=body.looking_at, emit=emit
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:

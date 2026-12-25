@@ -397,7 +397,7 @@ def chat_and_undo(studio: Studio) -> str:
     prompt.press("Enter")
     link = page.locator(".prompt__link", has_text="Modern building")
     link.wait_for(timeout=GENERATION_TIMEOUT_MS)
-    expect(page.locator(".prompt__answer")).to_have_text("Added Modern building.")
+    expect(page.locator(".prompt__answer")).to_have_text("Added a modern building.")
     # The new building is looked at right away, so it is what a click in the middle selects.
     world = page.locator(".viewport canvas").first.bounding_box()
     page.mouse.click(world["x"] + world["width"] / 2, world["y"] + world["height"] * 0.47)
@@ -571,11 +571,13 @@ def handles(studio: Studio) -> str:
     expect(studio.button("Move")).to_have_attribute("aria-pressed", "true")
 
     studio.button("Add").click()
-    card = page.locator(".library__card").first
+    card = page.get_by_role("button", name="Add Cottage", exact=True)
+    expect(card.locator("img")).to_have_js_property("complete", True, timeout=60_000)
+    assert card.locator("img").evaluate("img => img.naturalWidth") == 320, "the cottage has no picture"
     with page.expect_response(lambda response: response.url.endswith("/edits")) as dropped:
         card.drag_to(page.locator(".viewport"), target_position={"x": box["width"] / 2, "y": box["height"] * 0.6})
     assert dropped.value.ok, f"the dropped thing was not added (HTTP {dropped.value.status})"
-    assert dropped.value.request.post_data_json["commands"][0]["type"] == "add_asset_instance"
+    assert dropped.value.request.post_data_json["commands"][0]["asset_id"] == "starter_cottage"
 
     before = world["preview"]["objects"]
     for _ in range(2):
@@ -634,7 +636,7 @@ def object_list(studio: Studio) -> str:
 
 
 def exports(studio: Studio) -> str:
-    """Download the world and one object as 3D models, a Godot project and a world file, and open that again."""
+    """Download the world and one object, plain and for games, a Godot project and a world file, and open that again."""
     page = studio.page
     world = studio.open_world()
 
@@ -658,6 +660,23 @@ def exports(studio: Studio) -> str:
     for item in world["preview"]["objects"]:
         assert item["label"] in names, f"{item['label']} is missing from the 3D model"
 
+    def pack(click: Callable[[], None]) -> dict[str, list[str]]:
+        """The names inside each model of a pack for game engines."""
+        name, content = download(click)
+        assert name.endswith("-models.zip"), name
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            models = {Path(file).stem: nodes(archive.read(file)) for file in archive.namelist() if file.endswith(".glb")}
+            placed = json.loads(archive.read("placements.json"))["placements"]
+            for model in models:
+                assert archive.read(f"Pictures/{model}.png")[:4] == b"\x89PNG", f"{model} has no picture"
+        assert {place["model"] for place in placed} == set(models), "a model has no place, or a place has no model"
+        for model, inside in models.items():
+            assert f"{model}_LOD0" in inside and f"UCX_{model}_01" in inside, f"{model} holds {inside}"
+        return models
+
+    models = pack(studio.button("Download Game-ready models").click)
+    assert any(f"{model}_LOD2" in inside for model, inside in models.items()), "no model has lighter copies"
+
     name, project = download(studio.button("Download Godot project").click)
     with zipfile.ZipFile(io.BytesIO(project)) as archive:
         assert set(nodes(archive.read("world.glb"))) == set(names), "the Godot project holds another world"
@@ -670,6 +689,7 @@ def exports(studio: Studio) -> str:
     page.locator(".objects__row", has_text=building["label"]).first.click()
     _, single = download(studio.button("GLB").click)
     assert building["label"] in nodes(single)
+    assert len(pack(studio.button("For games").click)) == 1
 
     first = page.url
     studio.button("Home").click()
@@ -680,7 +700,8 @@ def exports(studio: Studio) -> str:
     assert page.url != first, "the world file replaced the world it came from"
     again = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
     assert again["preview"] == world["preview"], "the world changed on its way through the file"
-    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, one building, and a world file"
+    return (f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, {len(models)} models for game engines, "
+            "the same world in Godot's, one building, and a world file")
 
 
 def a_game(studio: Studio) -> str:
@@ -711,7 +732,9 @@ def a_game(studio: Studio) -> str:
         page = context.new_page()
         errors: list[str] = []
         asked: list[str] = []
+        warnings: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda line: warnings.append(line.text) if "People could not" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
         address = (folder / "index.html").as_uri()
 
@@ -722,6 +745,14 @@ def a_game(studio: Studio) -> str:
         stage("title")
         expect(page.get_by_role("heading", name="The Lost Cottage")).to_be_visible()
         save_screenshot(page, studio.out / "game-title.png")
+        # A page from the disk can't fetch the files that people are made from, so they come in a script.
+        page.wait_for_function("document.querySelector('script[src=\"people.js\"]') && window.ALL_FLOORS_PEOPLE"
+                               " && !window.ALL_FLOORS_PEOPLE['body.bin']", timeout=60_000)
+        # The finished models come the same way, and each leaves the script once it is opened.
+        packed = (folder / "models.js").read_text(encoding="ascii").count(".glb")
+        if packed:
+            page.wait_for_function("(all) => window.ALL_FLOORS_MODELS && Object.keys(window.ALL_FLOORS_MODELS).length < all",
+                                   arg=packed, timeout=60_000)
         page.get_by_role("button", name="Play", exact=True).click()
         stage("playing")
         expect(page.get_by_text("Someone left a light on.")).to_be_visible(timeout=20_000)
@@ -752,6 +783,7 @@ def a_game(studio: Studio) -> str:
         save_screenshot(page, studio.out / "game-ending.png")
         page.get_by_role("button", name="Keep exploring").click()
         assert not errors, f"uncaught errors in the game: {errors}"
+        assert not warnings, f"warnings in the game: {warnings}"
         outside = [url for url in asked if not url.startswith(("file:", "blob:", "data:"))]
         assert not outside, f"the game asked for {outside}"
     finally:

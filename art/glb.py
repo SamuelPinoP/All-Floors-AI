@@ -46,6 +46,8 @@ class Glb:
         return len(self.json["accessors"]) - 1
 
     def _texture(self, pixels: np.ndarray, name: str, quality: int) -> dict:
+        # Twice the pixels hide twice the blur, and these files ship with the app.
+        quality -= 9 if len(pixels) >= 2048 else 0
         raw, mime = picture(pixels, quality)
         images, textures = self.json.setdefault("images", []), self.json.setdefault("textures", [])
         self.json.setdefault("samplers", [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}])

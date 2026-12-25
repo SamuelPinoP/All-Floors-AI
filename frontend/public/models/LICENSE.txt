@@ -1,0 +1,5 @@
+The models and pictures in this folder are free for any use: they are in the
+public domain under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+Nobody has to be named when a game or a film uses them.
+
+They were made for All Floors AI with the scripts in its `art` folder.

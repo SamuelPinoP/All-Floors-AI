@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
-import { Buildings } from "./buildings/buildings";
+import { Buildings, ironLamps } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
@@ -45,6 +45,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
@@ -164,6 +165,8 @@ export class SceneView {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private steering: Steering;
+  /** Makes things for their pictures in the Add panel. */
+  private pictured: ObjectModels | null = null;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -994,15 +997,30 @@ export class SceneView {
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 
-  /** The models of this world as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
-  async exportPack(world: string): Promise<Blob> {
+  /** The models of this world, or of one object in it, as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
+  async exportPack(title: string, only?: string): Promise<Blob> {
     this.settle();
     await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
-    return worldPack(world, {
-      objects: this.preview.objects, buildings: this.buildings, surfaces: this.ownSurfaces(), rocks: this.rocks?.copies() ?? [],
+    const { objects } = this.preview, { buildings } = this;
+    return worldPack(title, {
+      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, surfaces: this.ownSurfaces(),
+      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
+      picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
+        portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
     });
+  }
+
+  /** A picture of something that needn't be in the world, as it would stand there. */
+  portrait(object: SceneObject): string | null {
+    if (this.disposed || this.walker) return null;
+    const { props, old } = this.buildings;
+    // Whoever asks comes back for it later.
+    if (!props.has(object, old)) return null;
+    this.pictured ??= new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old));
+    const thing = treeKind(object) ? exportTrees([object])[0] : this.pictured.model(object);
+    return portrait(this.renderer, thing).toDataURL("image/png");
   }
 
   /** A small JPEG of the world as it looks now. */
@@ -1614,7 +1632,7 @@ export class SceneView {
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
     const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
-      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null,
+      ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
       clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);

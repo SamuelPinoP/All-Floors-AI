@@ -353,6 +353,8 @@ SceneEditCommand = Annotated[
 
 class SceneEditBatch(EditModel):
     commands: list[SceneEditCommand] = Field(min_length=1, max_length=MAX_COMMANDS_PER_BATCH)
+    # Finds a sensible place near this x and z for what the commands add, instead of their positions.
+    near: tuple[Coordinate, Coordinate] | None = None
 
 
 class ChatEditProposal(EditModel):
@@ -557,7 +559,10 @@ def _new_person(blueprint: EnvironmentBlueprint, command: AddObject, taken: set[
     return obj
 
 
-def _new_object(blueprint: EnvironmentBlueprint, command: AddObject, objects: list[dict[str, Any]]) -> dict[str, Any]:
+def new_object(
+    blueprint: EnvironmentBlueprint, command: AddObject, objects: list[dict[str, Any]], object_id: str = ""
+) -> dict[str, Any]:
+    """The object a command asks for. Its look follows from ``object_id``, which is a new one unless given."""
     if command.kind == "person":
         if sum(obj.get("kind") == "person" for obj in objects) >= MAX_PEOPLE:
             raise SceneEditError(f"A world can hold {MAX_PEOPLE} people.")
@@ -572,7 +577,7 @@ def _new_object(blueprint: EnvironmentBlueprint, command: AddObject, objects: li
     )
     object_kind = kind if kind in ("building", "tree", "streetlight", "vehicle") else "prop"
     obj: dict[str, Any] = {
-        "id": f"edit_{uuid.uuid4().hex[:12]}",
+        "id": object_id or f"edit_{uuid.uuid4().hex[:12]}",
         "label": command.label,
         "kind": object_kind,
         "category": category,
@@ -920,7 +925,7 @@ def apply_object_commands(
         elif isinstance(command, AddObject):
             if len(objects) >= MAX_SCENE_OBJECTS:
                 raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
-            obj = _new_object(blueprint, command, objects)
+            obj = new_object(blueprint, command, objects)
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": obj["id"], "label": obj["label"]})

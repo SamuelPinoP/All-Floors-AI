@@ -28,7 +28,7 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
   object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
   /** Goes to the name, ready to type another, and says so. */
   naming: boolean; onNaming: () => void;
-  onDuplicate: () => void; onDelete: () => void; onDownload: () => Promise<void>;
+  onDuplicate: () => void; onDelete: () => void; onDownload: (forGames: boolean) => Promise<void>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
 }) {
@@ -39,7 +39,7 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
     (value) => edit({ type: "update_object", object_id: object.id, color: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
   const panel = useRef<HTMLDivElement>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"GLB" | "game" | null>(null);
   const [name, setName] = useState(object.label);
   // Undo, a chat message or the list can change the name too.
   const [named, setNamed] = useState(object.label);
@@ -51,9 +51,9 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
     onNaming();
   }, [naming, onNaming]);
 
-  async function download() {
-    setSaving(true);
-    try { await onDownload(); } finally { setSaving(false); }
+  async function download(what: "GLB" | "game") {
+    setSaving(what);
+    try { await onDownload(what === "game"); } finally { setSaving(null); }
   }
 
   function rename() {
@@ -81,8 +81,13 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
         <IconButton label="Duplicate" keys={KEYS.duplicate} disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
         <IconButton label="Delete" keys={KEYS.remove} disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
         {(object.asset || object.person) && (
-          <Button kind="quiet" disabled={saving} title="Download this object as a GLB file" onClick={() => void download()}>
-            {saving ? <Spinner /> : <Download size={16} />} GLB
+          <Button kind="quiet" disabled={saving !== null} title="Download this object as a GLB file" onClick={() => void download("GLB")}>
+            {saving === "GLB" ? <Spinner /> : <Download size={16} />} GLB
+          </Button>
+        )}
+        {object.asset && (
+          <Button kind="quiet" disabled={saving !== null} title="Download this object for a game engine: lighter copies for further away and a shape to collide with" onClick={() => void download("game")}>
+            {saving === "game" ? <Spinner /> : <Download size={16} />} For games
           </Button>
         )}
       </div>

@@ -9,9 +9,9 @@ export interface PackModel { name: string; levels: THREE.Mesh[][] }
 /** Where a copy of a model stands: metres, y up, turned around y in radians. */
 export interface Placement { model: string; name: string; position: number[]; rotation: number[]; scale: number[] }
 /** A model file that was finished ahead of time and goes in as it is. */
-export interface PackFile { name: string; bytes: Uint8Array }
+export interface PackFile { name: string; bytes: Uint8Array; picture?: Uint8Array }
 
-const plainName = (label: string) => label.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Model";
+const plainName = (label: string) => label.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Model";
 
 /** Names in plain English letters, each used once, with the SM_ that Unreal users expect of a static mesh. */
 export class PackNames {
@@ -95,7 +95,8 @@ const README = (world: string, lines: string[]) => `${world}: models for games
 Made with All Floors AI. The models are yours to use in any game, sold or free.
 
 What is in this ZIP
-  Models/        one GLB file for each model
+  Models/          one GLB file for each model
+  Pictures/        what each one looks like
   placements.json  where every copy stands in the world
 
 Every model
@@ -122,8 +123,11 @@ ${lines.join("\n")}
 /** Everything in one ZIP file. */
 export function packZip(world: string, files: PackFile[], lines: string[], placements: Placement[]): Blob {
   const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = { "README.txt": [strToU8(README(world, lines)), { level: 6 }], "placements.json": [strToU8(JSON.stringify({ units: "metres", up: "y", rotation: "quaternion x y z w", placements }, null, 1)), { level: 6 }] };
-  // GLB files hold JPEGs already, so packing them again only takes time.
-  for (const { name, bytes } of files) entries[`Models/${name}.glb`] = [bytes, { level: 0 }];
+  // These hold packed pictures already, so packing them again only takes time.
+  for (const { name, bytes, picture } of files) {
+    entries[`Models/${name}.glb`] = [bytes, { level: 0 }];
+    if (picture) entries[`Pictures/${name}.png`] = [picture, { level: 0 }];
+  }
   return new Blob([zipSync(entries) as BlobPart], { type: "application/zip" });
 }
 

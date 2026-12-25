@@ -2,7 +2,7 @@ import type { Outfit, Tailor } from "../people/tailor";
 import { EXPLORER, GUIDE } from "./look";
 import { Person } from "./person";
 
-const ROLES = { explorer: { look: EXPLORER, height: 1.80, face: "explorer" }, guide: { look: GUIDE, height: 1.70, face: "guide" } };
+export const ROLES = { explorer: { look: EXPLORER, height: 1.80, face: "explorer" }, guide: { look: GUIDE, height: 1.70, face: "guide" } };
 export type Role = keyof typeof ROLES;
 
 /** The people of Play. Each is made once and kept until the studio closes. */
