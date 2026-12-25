@@ -25,8 +25,8 @@ export interface WorldParts {
   water: THREE.Object3D;
   /** Paving, kerbs and shrubs that the studio adds around buildings. */
   dressing: THREE.Object3D[];
-  /** Rocks that nature left there and the small things of its streets, one mesh each. */
-  rocks?: THREE.Mesh[];
+  /** Rocks, trunks, cacti and bushes that nature left there and the small things of its streets, one node each. */
+  scattered?: THREE.Object3D[];
   objects: SceneObject[];
   /** Somebody's body in the pose they have now. */
   people?: Map<string, Worn[]>;
@@ -257,7 +257,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   if (parts.roads.length) scene.add(...roadModels(parts.roads, walls));
   copied(parts.water.children, "Water");
   copied(parts.dressing, "Paving");
-  if (parts.rocks?.length) scene.add(...parts.rocks);
+  if (parts.scattered?.length) scene.add(...parts.scattered);
 
   // Many buildings are looked at from further away, so they need fewer small parts each.
   const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old, parts.body);

@@ -6,7 +6,7 @@ import type { SceneObject } from "../types";
 import { sharePictures } from "./sharedPictures";
 
 /** One model of a pack, from the finest level to the lightest. Each level is a list of parts with a surface each. */
-export interface PackModel { name: string; levels: THREE.Mesh[][] }
+export interface PackModel { name: string; levels: THREE.Mesh[][]; /** False for what people walk through. */ solid?: boolean }
 /** Where a copy of a model stands: metres, y up, turned around y in radians. */
 export interface Placement { model: string; name: string; position: number[]; rotation: number[]; scale: number[] }
 /** A model file that was finished ahead of time and goes in as it is. */
@@ -77,7 +77,7 @@ export function hullOf(mesh: THREE.Mesh): THREE.BufferGeometry | null {
 const SOLID = new THREE.MeshBasicMaterial({ name: "Collision", color: "#5aa9e6", transparent: true, opacity: 0.25 });
 
 /** A model as a game engine wants it: `_LOD0` and on for Unity and Unreal, and a `UCX_` shape to collide with for Unreal. */
-export function packScene({ name, levels }: PackModel): THREE.Group {
+export function packScene({ name, levels, solid = true }: PackModel): THREE.Group {
   const group = new THREE.Group();
   group.name = name;
   const meshes = levels.filter((parts) => parts.length).map((parts) => {
@@ -98,11 +98,11 @@ export function packScene({ name, levels }: PackModel): THREE.Group {
     for (const part of mesh.children) part.name = `${name}_${part.name}_LOD${i}`;
   });
   group.add(...useful);
-  const hull = useful.length ? hullOf(useful[useful.length - 1]) : null;
+  const hull = solid && useful.length ? hullOf(useful[useful.length - 1]) : null;
   if (hull) {
-    const solid = new THREE.Mesh(hull, SOLID);
-    solid.name = `UCX_${name}_01`;
-    group.add(solid);
+    const block = new THREE.Mesh(hull, SOLID);
+    block.name = `UCX_${name}_01`;
+    group.add(block);
   }
   return group;
 }

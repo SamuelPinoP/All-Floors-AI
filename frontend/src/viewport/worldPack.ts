@@ -7,6 +7,7 @@ import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, typ
 import catalog from "./models/catalog.json";
 import { dressed } from "./models/dress";
 import { readModel } from "./models/files";
+import type { WildModel } from "./wild/wildModels";
 import { ObjectModels, toGlb } from "./worldExport";
 
 export interface PackSource {
@@ -20,8 +21,10 @@ export interface PackSource {
   surfaces: Map<string, THREE.Material>;
   /** Bins, barrels and the like around its streets, from the finest level to the lightest. */
   small: THREE.Mesh[][];
-  /** Rocks that nature left there, one mesh each, named after their model. */
+  /** Sculpted rocks and fallen wood that nature left there, one mesh each. */
   rocks: THREE.Mesh[];
+  /** Cacti, bushes and other wild things. */
+  wild: WildModel[];
   /** The road under a spot, or null beside the roads. */
   height: (x: number, z: number) => number | null;
   /** A small PNG of a model, to find it by. */
@@ -40,12 +43,12 @@ function treeParts(object: SceneObject, looks: TreeLooks, detail: 0 | 1 | 2): TH
 const finest = (model: THREE.Group) => model.children[0].clone();
 
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
-export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
+export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, wild, height, picture }: PackSource): Promise<Blob> {
   const { props, old } = buildings, walls = new PlainWalls(buildings.pictures(side)), names = new PackNames();
   const makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
-  const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][]) => {
-    const model = { name: names.take(label), size }, group = packScene({ name: model.name, levels });
+  const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][], solid = true) => {
+    const model = { name: names.take(label), size }, group = packScene({ name: model.name, levels, solid });
     files.push({ name: model.name, bytes: new Uint8Array(await (await toGlb(group)).arrayBuffer()), picture: await picture(finest(group)) });
     lines.push(`  ${model.name}: ${trianglesOf(group).join(" / ")} triangles`);
     known.set(key, model);
@@ -85,13 +88,18 @@ export async function worldPack(world: string, { objects, buildings, side, bark,
     placements.push(placementOf(model.name, thing.name, thing.matrixWorld));
   }
   for (const rock of rocks) {
-    const key = rock.name.replace(/_\d+$/, ""), name = `SM_${key}`;
+    const [folder, key] = rock.userData.model as ["rocks" | "wood", string], name = `SM_${key}`;
     if (!known.has(key)) {
-      files.push({ name, bytes: new Uint8Array(await readModel(`rocks/${key}.glb`)), picture: await picture(new THREE.Mesh(rock.geometry, rock.material)) });
-      lines.push(`  ${name}: ${catalog.rocks[key as keyof typeof catalog.rocks].triangles.join(" / ")} triangles`);
+      files.push({ name, bytes: new Uint8Array(await readModel(`${folder}/${key}.glb`)), picture: await picture(new THREE.Mesh(rock.geometry, rock.material)) });
+      lines.push(`  ${name}: ${(catalog[folder] as Record<string, { triangles: number[] }>)[key].triangles.join(" / ")} triangles`);
       known.set(key, { name, size: [1, 1, 1] });
     }
     placements.push(placementOf(name, rock.name, rock.matrixWorld));
+  }
+  for (const [i, { key, name, at, turn, scale, parts, solid }] of wild.entries()) {
+    const sized = (mesh: THREE.Mesh) => { mesh.scale.copy(scale); return mesh; };
+    const model = known.get(key) ?? await add(key, name, scale.toArray(), ([0, 1, 2] as const).map((detail) => parts(detail).map(sized)), solid);
+    placements.push(placementOf(model.name, `${name} ${i + 1}`, new THREE.Matrix4().compose(at, turn, scale.clone().divide(new THREE.Vector3(...model.size)))));
   }
   if (!files.length) throw new Error("This world has no models to save. Add a building or a tree first.");
   return packZip(world, files, lines, placements);

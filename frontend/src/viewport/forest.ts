@@ -20,7 +20,9 @@ export function treeKind(object: Pick<SceneObject, "kind" | "asset" | "material"
 }
 
 /** Which of its kind's few shapes a tree has, so that alike trees can share one model. */
-export const treeModel = (object: SceneObject, kind: TreeKind) => `${kind}-${treeOf(object, kind).shape % SHAPES[1]}`;
+export const treeModel = (object: SceneObject, kind: TreeKind) => `${kind}-${growingShape(treeOf(object, kind))}`;
+/** Which of its kind's shapes something that grows has. */
+export const growingShape = ({ shape }: Pick<Growing, "shape">, detail: TreeDetail = 1) => shape % SHAPES[detail];
 
 /** Something with bark or leaves that stands in the world without being one of its objects. */
 export interface Growing {
@@ -429,7 +431,8 @@ function leafPicture(kind: LeafKind): THREE.Texture {
 }
 
 /** Metres of a limb that one picture of bark covers, how bright a kind's brightest bark is, and how far its bumps stand out. */
-const BARK_LONG = 2, BARK_PEAK: Record<BarkKind, number> = { pine: 1.4, broadleaf: 1.58, palm: 2.15, dead: 2.6 }, BARK_DEEP = 0.03;
+export const BARK_LONG = 2;
+const BARK_PEAK: Record<BarkKind, number> = { pine: 1.4, broadleaf: 1.58, palm: 2.15, dead: 2.6 }, BARK_DEEP = 0.03;
 
 /** A kind's bark in pictures that fit round any limb and on top of each other. */
 export const barkPictures = (renderer: THREE.WebGLRenderer, kind: BarkKind, side: number) => drawPictures(renderer, side, `
@@ -486,11 +489,19 @@ export class TreeLooks {
 
 /** Trees for a model file: one node each, all copies of the studio's own shapes, so a forest stays a small file. */
 export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), detail: TreeDetail = 1): THREE.Object3D[] {
-  const shapes = new Map<string, ReturnType<typeof treeShape>>();
-  return objects.flatMap((object) => {
+  return exportGrowing(objects.flatMap((object) => {
     const kind = treeKind(object);
-    if (!kind) return [];
-    const tree = treeOf(object, kind), shape = tree.shape % SHAPES[detail], key = `${kind}-${shape}`;
+    return kind ? [{ ...treeOf(object, kind), name: object.label }] : [];
+  }), looks, detail);
+}
+
+/** Shapes that were made for a file, to share them. */
+export type GrownShapes = Map<string, ReturnType<typeof treeShape>>;
+
+/** The same for what grows without being an object, like bushes. */
+export function exportGrowing(trees: (Growing & { name: string })[], looks: TreeLooks, detail: TreeDetail, shapes: GrownShapes = new Map()): THREE.Group[] {
+  return trees.map((tree) => {
+    const { kind } = tree, shape = growingShape(tree, detail), key = `${kind}-${shape}-${detail}`;
     if (!shapes.has(key)) {
       const made = treeShape(kind, shape, detail), { uv } = made.wood.attributes, lit = made.leaves?.getAttribute("color");
       for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / BARK_LONG);
@@ -499,7 +510,7 @@ export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), det
       shapes.set(key, made);
     }
     const parts = shapes.get(key)!, group = new THREE.Group(), leafy = LEAF_OF[kind];
-    group.name = object.label;
+    group.name = tree.name;
     group.position.copy(tree.at);
     group.rotation.y = tree.turn;
     group.scale.set(tree.width, tree.height, tree.width);
@@ -511,6 +522,6 @@ export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), det
       leaves.name = "Leaves";
       group.add(leaves);
     }
-    return [group];
+    return group;
   });
 }

@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
-import { barkGrain, type Growing } from "../forest";
+import { barkGrain, type Growing, type TreeLooks } from "../forest";
 import type { Quality } from "../quality";
 import { GROUND_SURFACES, type TerrainSurface } from "../terrainSurface";
 import type { BarkKind, TreeDetail, TreeKind } from "../treeShapes";
 import type { Copy } from "../models/copies";
 import { Sculpted } from "../scenery/rocks";
 import { fallenCopy, fallenModel, type FallenModel } from "./fallen";
+import { WildModels, wildNodes, type WildModel } from "./wildModels";
 import { LYING, WildBlocks, wildThings, type WildThing } from "./places";
 import { LOG, RIBS, wildShape } from "./shapes";
 
@@ -209,6 +210,21 @@ export class Wild extends THREE.Object3D {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
+
+  /** Everything that is drawn here and in the forest without a sculpted model, for a file. */
+  models(looks: TreeLooks): WildModel[] {
+    const made = new WildModels(looks);
+    return [
+      ...this.items.filter(({ sculpted }) => !sculpted || !this.fallen?.has(sculpted.model)).map((item) => made.thing(item)),
+      ...this.growing.map((bush) => made.bush(bush)),
+    ];
+  }
+
+  /** Sculpted trunks, stumps and branches for a file, one node each. */
+  sculpted(): THREE.Mesh[] { return this.fallen?.copies() ?? []; }
+
+  /** Everything wild for a file that holds a whole world. */
+  nodes(looks: TreeLooks): THREE.Object3D[] { return [...this.sculpted(), ...wildNodes(this.models(looks))]; }
 
   /** Call once per frame. Returns true when things changed their detail. */
   update(camera: THREE.Vector3): boolean {
