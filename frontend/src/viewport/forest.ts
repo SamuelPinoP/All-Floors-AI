@@ -129,6 +129,10 @@ export class Forest extends THREE.Object3D {
     return drawn;
   }
 
+  has(id: string): boolean {
+    return this.trees.some((tree) => tree.id === id);
+  }
+
   /** Shows one tree as this object describes it. Returns false when the object isn't a tree drawn here. */
   show(object: SceneObject): boolean {
     const index = this.trees.findIndex((tree) => tree.id === object.id), kind = treeKind(object);

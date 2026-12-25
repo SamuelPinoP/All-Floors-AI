@@ -5,10 +5,10 @@ import copy
 import pytest
 from pydantic import ValidationError
 
-from app.engines.blockout import MAX_OBJECTS
 from app.services.scene_edits import (
     MAX_COMMANDS_PER_BATCH,
     MAX_PERSISTED_OBJECT_EDITS,
+    MAX_SCENE_OBJECTS,
     MAX_SELECTED_OBJECTS,
     SceneEditBatch,
     SceneEditError,
@@ -374,7 +374,7 @@ def test_scene_object_budget_returns_422_without_saving(client):
             "kind": "building",
             "category": "Buildings",
         }
-        for index in range(MAX_OBJECTS)
+        for index in range(MAX_SCENE_OBJECTS)
     ]
     store = client.app.state.store
     store.save_generation(
@@ -414,7 +414,7 @@ def test_scene_object_budget_returns_422_without_saving(client):
     )
 
     assert response.status_code == 422
-    assert str(MAX_OBJECTS) in response.json()["detail"]
+    assert str(MAX_SCENE_OBJECTS) in response.json()["detail"]
     after = client.get(f"/api/projects/{project['id']}").json()
     assert after["preview"] == before["preview"]
 

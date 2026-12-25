@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, River, Road, SceneObject, WaterFeature } from "../types";
 import { buildAssetGeometry } from "./assets";
-import { sameEnvironment } from "./environment";
+import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
 import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
@@ -17,7 +17,7 @@ import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
 import { LightRig } from "./lightRig";
 import { Finish } from "./postprocess";
-import type { AtmosphereSettings } from "../types";
+import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
 import { contactShadowVertices } from "./contactShadows";
 import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
@@ -26,6 +26,8 @@ import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
+import { Brush, type BrushTool, type GroundSpot } from "./brush";
+import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
 
 export interface ViewportStats {
@@ -42,6 +44,8 @@ interface Callbacks {
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
   onNote: (note: string | null) => void;
+  /** The brush touched the ground, once or along a stroke. */
+  onStroke: (path: GroundSpot[]) => void;
   onStats: (stats: ViewportStats) => void;
   onInteract?: (object: SceneObject) => void;
 }
@@ -102,7 +106,15 @@ export class SceneView {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
+  /** What is on screen. It differs from `saved` while a change is being tried out. */
   private preview: Preview | null = null;
+  private saved: Preview | null = null;
+  private trial: { id: string; mesh: THREE.Mesh | null; dressed: boolean; material: LiveMaterial } | null = null;
+  private brush: Brush;
+  private groundMesh: THREE.Mesh | null = null;
+  private groundUV: THREE.BufferAttribute | null = null;
+  private groundMaterial = new LiveMaterial();
+  private waterItems: Array<{ dispose: () => void }> = [];
   private selected: string[] = [];
   private selectionHelper: THREE.Box3Helper | null = null;
   private handles: Handles;
@@ -214,6 +226,11 @@ export class SceneView {
       onCancel: () => this.resetPoses(),
       onNote: (note) => this.callbacks.onNote(note),
     });
+    this.brush = new Brush(container, (x, y) => this.groundAt(x, y, false), this.ground,
+      (path) => this.callbacks.onStroke(path), (held) => {
+        this.controls.mouseButtons = held ? { MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+          : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      });
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
@@ -232,22 +249,91 @@ export class SceneView {
     const atmosphere = preview.atmosphere ? sampleAtmosphere(preview.atmosphere, preview.atmosphere.cursor) : null;
     const display = atmosphere ? { ...preview, lighting: resolvedLighting(preview.lighting, atmosphere) } : preview;
     if (this.preview?.wind?.time !== preview.wind?.time) this.foliageWind.time.value = preview.wind?.time ?? 0;
-    if (this.preview && sameEnvironment(this.preview, preview)) {
-      this.preview = preview;
+    this.saved = preview;
+    this.show(preview, display);
+  }
+
+  /** Shows changes that aren't saved yet. Null goes back to what is saved. */
+  tryOut(change: Partial<Preview> | null) {
+    if (!this.saved || this.walker) return;
+    this.show(change ? { ...this.saved, ...change } : this.saved);
+  }
+
+  /** Shows one object with another look before it is saved. Null goes back. */
+  tryObject(object: SceneObject | null) {
+    const id = object?.id ?? this.trial?.id;
+    if (!id) return;
+    const saved = this.objectsById.get(id);
+    if (object && saved && this.forest.has(id)) {
+      this.forest.show(object);
+      this.trial ??= { id, mesh: null, dressed: false, material: new LiveMaterial() };
+      return;
+    }
+    if (object?.material && this.trial?.id === id && this.trial.mesh && this.trial.dressed) {
+      projectGeometry(this.trial.mesh.geometry, object.size, object.material);
+      this.trial.mesh.material = this.trial.material.set(object.material);
+      return;
+    }
+    this.dropTrial();
+    if (!object || !saved) {
+      if (saved) this.forest.show(saved);
+      this.mover.reset();
+      this.rig.invalidate();
+      return;
+    }
+    this.mover.hide(id);
+    const built = buildAssetGeometry(object), material = new LiveMaterial();
+    this.trial = { id, mesh: null, dressed: Boolean(object.material), material };
+    if (!built.solid) return;
+    if (object.material) projectGeometry(built.solid, object.size, object.material);
+    const mesh = new THREE.Mesh(built.solid, object.material ? material.set(object.material)
+      : this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
+    mesh.position.set(...object.position);
+    mesh.rotation.y = object.rotation_y;
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.trial.mesh = mesh;
+    this.scene.add(mesh);
+    this.rig.invalidate();
+  }
+
+  private dropTrial() {
+    if (!this.trial) return;
+    this.trial.mesh?.removeFromParent();
+    this.trial.mesh?.geometry.dispose();
+    this.trial.material.dispose();
+    this.trial = null;
+  }
+
+  /** Takes the brush out, or puts it away with null. */
+  setBrush(tool: BrushTool | null) {
+    this.brush.use(tool);
+  }
+
+  private show(preview: Preview, display = preview) {
+    const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
+    this.preview = preview;
+    if (changed.has("world")) {
+      this.build(preview, display, before);
+      return;
+    }
+    if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
+    if (changed.has("water")) this.fillWater(preview);
+    if (changed.has("objects")) {
       this.terrainSurface?.update(preview);
       this.clearObjects();
       this.buildObjects(preview.objects, preview);
-      this.buildWeather(display);
-      this.applyAtmosphere();
-      this.rig.invalidate();
-      this.setSelection(this.selected);
-      return;
     }
-    const keepView = this.preview &&
-      sameEnvironment({ ...this.preview, terrain_material: preview.terrain_material, lighting: preview.lighting,
-        atmosphere: preview.atmosphere, water_features: preview.water_features, hidden_water_ids: preview.hidden_water_ids }, preview);
+    if (!this.rain) this.buildWeather(display);
+    this.applyAtmosphere();
+    if (changed.has("objects") || changed.has("ground")) this.rig.invalidate();
+    // A change that is only being tried out keeps the handles as they are.
+    if (preview === this.saved) this.setSelection(this.selected);
+  }
+
+  private build(preview: Preview, display: Preview, before: Preview | null) {
+    const { terrain: ground } = preview, keepView = before && before.terrain.size_m === ground.size_m &&
+      JSON.stringify(before.terrain.heights) === JSON.stringify(ground.heights);
     const view = keepView ? { position: this.camera.position.clone(), target: this.controls.target.clone() } : null;
-    this.preview = preview;
     this.clearScene();
     this.bounds = {
       size: preview.terrain.size_m,
@@ -260,10 +346,8 @@ export class SceneView {
     this.rig.setWorld(terrain.size_m, highest - Math.min(0, terrain.min_height_m ?? 0));
     this.applyAtmosphere();
     this.buildTerrain(preview);
-    this.buildWater(preview);
     this.buildRoads(preview.roads, preview);
-    this.buildRivers(preview.rivers);
-    this.buildWaterFeatures(preview);
+    this.fillWater(preview);
     this.buildObjects(preview.objects, preview);
     this.buildWeather(display);
     this.resetView();
@@ -278,7 +362,7 @@ export class SceneView {
 
   clear() {
     this.stopPlay();
-    this.preview = null;
+    this.preview = this.saved = null;
     this.setSelection([]);
     this.clearScene();
     this.rig.hide();
@@ -862,6 +946,7 @@ export class SceneView {
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.handles.dispose();
+    this.brush.dispose();
     this.clearScene();
     this.forest.dispose();
     this.finish?.dispose();
@@ -875,6 +960,8 @@ export class SceneView {
   // ------------------------------------------------------------------ build
   private clearObjects() {
     this.mover.clear();
+    this.dropTrial();
+    this.brush.clear();
     const released = new Set<{ dispose: () => void }>();
     for (const child of this.objectGroup.children) {
       if (child instanceof THREE.Mesh || child instanceof THREE.Points) {
@@ -912,6 +999,12 @@ export class SceneView {
       this.selectionHelper = null;
     }
     this.mover.clear();
+    this.dropTrial();
+    this.brush.clear();
+    this.groundMaterial.dispose();
+    this.groundMesh = this.groundUV = null;
+    for (const item of this.waterItems) item.dispose();
+    this.waterItems = [];
     this.objectsById.clear();
     this.pickRanges.clear();
     this.waterNormal = null;
@@ -972,7 +1065,6 @@ export class SceneView {
     const position = geometry.attributes.position;
     for (let i = 0; i < position.count; i++) position.setY(i, heights[i] ?? 0);
     geometry.computeVertexNormals();
-    if (preview.terrain_material) projectTerrainUV(geometry, preview.terrain_material);
     this.groundTextures ??= createGroundTextures(this.renderer, this.quality.surfaceSize);
     const masks = preview.terrain.masks;
     const surface = this.track(createTerrainSurface(preview, {
@@ -980,17 +1072,42 @@ export class SceneView {
       rock: decodeMask(masks?.rock), snow: decodeMask(masks?.snow),
     }, this.groundTextures, this.quality));
     this.terrainSurface = surface;
-    const mesh = new THREE.Mesh(geometry, preview.terrain_material
-      ? pbrMaterial(preview.terrain_material, (item) => this.track(item)) : surface.material);
+    const mesh = new THREE.Mesh(geometry, surface.material);
+    this.groundMesh = mesh;
+    this.groundUV = geometry.getAttribute("uv").clone() as THREE.BufferAttribute;
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     this.terrainGroup.add(mesh);
     const outside = this.buildSurroundings(preview, geometry, surface.material);
-    const plants = preview.terrain_material ? null : planting(preview.theme, preview.terrain.preset);
+    const plants = planting(preview.theme, preview.terrain.preset);
     if (plants) {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
       this.terrainGroup.add(this.groundCover.group);
     }
+    this.dressGround(preview.terrain_material ?? null);
+  }
+
+  /** Covers the ground with a chosen material, or shows the natural ground and its plants. */
+  private dressGround(settings: MaterialSettings | null) {
+    if (!this.groundMesh || !this.groundUV || !this.terrainSurface) return;
+    if (settings) projectTerrainUV(this.groundMesh.geometry, settings, this.groundUV);
+    this.groundMesh.material = settings ? this.groundMaterial.set(settings) : this.terrainSurface.material;
+    if (this.groundCover) this.groundCover.group.visible = !settings;
+  }
+
+  /** Draws all water again. The old water goes last, so its shaders are still there for the new. */
+  private fillWater(preview: Preview) {
+    this.waterNormalTexture();
+    const old = this.waterItems, others = this.disposables;
+    for (const key of [...this.materialCache.keys()]) if (key.startsWith("water-")) this.materialCache.delete(key);
+    this.waterGroup.clear();
+    this.waterEffects = [];
+    this.disposables = this.waterItems = [];
+    this.buildWater(preview);
+    this.buildRivers(preview.rivers);
+    this.buildWaterFeatures(preview);
+    this.disposables = others;
+    for (const item of old) item.dispose();
   }
 
   /** Hills, mountains or sea bed from the terrain's edge out into the haze. */
@@ -1874,7 +1991,10 @@ export class SceneView {
     this.renderer.info.reset();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
-    if (!this.walker) this.handles.render(this.renderer);
+    if (!this.walker) {
+      this.handles.render(this.renderer);
+      this.brush.render(this.renderer, this.camera);
+    }
     this.frames += 1;
     const now = performance.now();
     if (now - this.lastStats > 700) {
