@@ -174,6 +174,8 @@ class UpdateObject(EditModel):
     color: str | None = None
     material: MaterialSettings | None = None
     clear_material: bool | None = None
+    # What `material` and `clear_material` are about. Only a building has a roof of its own.
+    material_on: Literal["walls", "roof"] | None = None
     foliage: SpeciesSettings | None = None
     person: people.Person | None = None
 
@@ -211,6 +213,8 @@ class UpdateObject(EditModel):
             raise ValueError("Use size or height/footprint, not both formats.")
         if self.material is not None and self.clear_material:
             raise ValueError("Choose a material or clear it, not both.")
+        if self.material_on is not None and self.material is None and not self.clear_material:
+            raise ValueError("Say which material goes there, or clear it.")
         return self
 
 
@@ -842,10 +846,13 @@ def _apply_update(
     size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
+    if changes.get("material_on") == "roof" and obj.get("kind") != "building":
+        raise SceneEditError("Only a building has a roof to cover.")
+    covered = "roof_material" if changes.get("material_on") == "roof" else "material"
     if changes.get("clear_material"):
-        obj.pop("material", None)
+        obj.pop(covered, None)
     elif changes.get("material") is not None:
-        obj["material"] = copy.deepcopy(changes["material"])
+        obj[covered] = copy.deepcopy(changes["material"])
     for key in ("label", "position", "rotation_y"):
         if key in changes:
             obj[key] = list(changes[key]) if key == "position" else changes[key]

@@ -22,6 +22,7 @@ Allowed command objects:
   footprint, floors, style, wall_material, window_grid, roof, door, rotation_y, color.
 - To edit a surface, update_object may include material with base_color, roughness,
   metalness and opacity. Set clear_material to true to restore the original surface.
+  Either goes on the walls; set material_on to "roof" to change a building's roof instead.
 - set_terrain_material: type and material with the same values, or null to restore terrain.
 - scatter_foliage: type and settings with center [x,z], species (pine, broadleaf, shrub, grass, moss),
   seed, detail, radius, count, height, width, variation, max_slope, mask and color.

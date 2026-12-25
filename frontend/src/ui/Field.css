@@ -143,6 +143,29 @@
   -moz-appearance: textfield;
 }
 
+/* The browser's own clock button would push the time away from the edge. */
+.field__number--time {
+  width: auto;
+}
+
+.field__number--time::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+/* The sign belongs to the number, so it stands at the right edge like the others. */
+.field__share {
+  display: flex;
+  align-items: center;
+  padding-right: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--type-s);
+}
+
+.field__share .field__number {
+  width: 3rem;
+  padding-right: 1px;
+}
+
 .field__number::-webkit-inner-spin-button {
   appearance: none;
 }

@@ -58,7 +58,7 @@ def _metres(value: float) -> str:
 def _updated(change: dict[str, Any], label: str, obj: dict[str, Any]) -> str:
     values = {key for key, value in (change.get("values") or {}).items() if value is not None}
     if values & {"material", "clear_material"}:
-        return f"gave {label} a new surface"
+        return f"gave {label} a new {'roof' if change['values'].get('material_on') == 'roof' else 'surface'}"
     if values == {"color"}:
         return f"changed the color of {label}"
     if values <= {"position", "rotation_y"} and values:

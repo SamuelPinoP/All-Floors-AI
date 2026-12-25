@@ -244,17 +244,6 @@ export const Tree = (p: IconProps) => (
   </Svg>
 );
 
-/** A box with the face that is looked at filled in. */
-const BoxView = ({ face, ...p }: IconProps & { face: string }) => (
-  <Svg {...p}>
-    <path d={face} fill="currentColor" stroke="none" opacity="0.5" />
-    <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />
-  </Svg>
-);
-export const AboveView = (p: IconProps) => <BoxView {...p} face="M12 3l8 4.5-8 4.5-8-4.5z" />;
-export const FrontView = (p: IconProps) => <BoxView {...p} face="M4 7.5l8 4.5v9l-8-4.5z" />;
-export const SideView = (p: IconProps) => <BoxView {...p} face="M20 7.5L12 12v9l8-4.5z" />;
-
 export const Wireframe = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="8.5" />
