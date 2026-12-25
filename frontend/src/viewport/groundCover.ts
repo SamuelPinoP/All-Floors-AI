@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
-import { CLOVER, clover, FERN, fern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
+import { CLOVER, clover, FERN, fern, leafyFern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
 import { Field, type Spread } from "./meadow/field";
 import { BLOOM, BLOOM_COLOUR, BLOOMS } from "./meadow/flowers";
 import { Places, type Plant } from "./meadow/places";
 import type { Quality } from "./quality";
+import { treeKind } from "./forest";
+import type { TreeKind } from "./treeShapes";
+import { CONE, FLOOR, LEAF, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
 import { GROUND_RULES, type TerrainSurface } from "./terrainSurface";
 import type { Wind } from "./wind";
 
@@ -113,8 +116,23 @@ export class GroundCover {
         add(kind, { ...spread, reach: near }, [BLOOMS[kind]()], BLOOM, { ...green, coverPetal: { value: petals[BLOOM_COLOUR[kind]] } });
       }
     }
-    if (plants.ferns) add("fern", { reach: 42, gap: 1.15, amount: plants.ferns }, [fern(7)], FERN, { ...green, coverFronds: { value: 7 } });
+    if (plants.ferns) add("fern", { reach: 42, gap: 1.15, amount: plants.ferns }, fine ? [leafyFern(7, 17), fern(7)] : [fern(7)], FERN, { ...green, coverFronds: { value: 7 } });
     if (plants.reeds) add("reed", { reach: 95, gap: 0.62, amount: plants.reeds * 1.5 }, [tuft(6, fine ? 6 : 3), tuft(6, 3)], REED, green);
+    // Fallen leaves under broad trees, needles and cones under firs, and twigs under both.
+    const trees = fine ? preview.objects.map(treeKind) : [], share = (kind: TreeKind) => trees.filter((own) => own === kind).length / Math.max(1, trees.filter(Boolean).length);
+    const own = share("broadleaf"), firs = share("pine");
+    if (own + firs > 0) {
+      if (own) {
+        add("leaf", { reach: 7, gap: 0.075, amount: own * 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF, {});
+        add("seedling", { reach: 26, gap: 0.55, amount: own * 0.9 }, [FLOOR.seedling(true), FLOOR.seedling(false)], SEEDLING, green);
+        add("leaf", { reach: 20, gap: 0.12, amount: own * 1.8, from: 5.5 }, [FLOOR.leaf(false)], LEAF, {});
+      }
+      if (firs) {
+        add("needles", { reach: 9, gap: 0.10, amount: firs * 1.4 }, [FLOOR.needles()], NEEDLES, {});
+        add("cone", { reach: 14, gap: 0.62, amount: firs * 0.5 }, [FLOOR.cone()], CONE, {}, false);
+      }
+      add("twig", { reach: 15, gap: 0.52, amount: 0.55 }, [FLOOR.twig()], TWIG, {}, false);
+    }
     if (plants.mushrooms && fine) add("mushroom", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM, green);
     if (plants.shells && fine) add("shell", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL, green);
     if (plants.stones) {
