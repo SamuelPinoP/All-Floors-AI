@@ -23,7 +23,8 @@ import { Ground } from "./people/ground";
 import { Tailor } from "./people/tailor";
 import { Trail } from "./people/trail";
 import type { Person } from "./character/person";
-import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest";
+import { exportTrees, Forest, treeKind, TreeLooks } from "./forest";
+import { barkPictures } from "./treeBark";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { PICTURE_SIDE } from "../lib/exportPictures";
@@ -345,7 +346,7 @@ export class SceneView {
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
-    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);

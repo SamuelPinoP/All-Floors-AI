@@ -23,22 +23,22 @@ const TILES: Record<BarkKind, string> = {
     tone = mix(vec3(0.24, 0.19, 0.17), face * (0.72 + 0.34 * step2 + 0.24 * grain), furrow * (0.55 + 0.45 * lip));`,
   // Ridges that split and join on their way up, cracked across, with lichen on the crowns.
   broadleaf: `
-    vec2 sway = vec2(clouds(at, vec2(3.0, 2.0)) - 0.5, clouds(at + 0.4, vec2(3.0, 2.0)) - 0.5);
-    vec3 ridge = cells(at * vec2(9.0, 2.0) + sway * vec2(3.4, 0.9), vec2(9.0, 2.0));
-    vec3 split = cells(at * vec2(16.0, 5.0) + sway * vec2(5.0, 1.8) + 0.31, vec2(16.0, 5.0));
-    float torn = clouds(at, vec2(26.0, 9.0)) - 0.5, deep = smoothstep(0.0, 0.40, ridge.x + torn * 0.20), fine = smoothstep(0.0, 0.22, split.x + torn * 0.14);
-    float grain = clouds(at, vec2(48.0, 14.0)), high = deep * (0.50 + 0.28 * fine + 0.10 * split.z) + 0.14 * grain * deep + 0.05 * grain;
-    float lichen = smoothstep(0.56, 0.74, clouds(at + 0.71, vec2(4.0, 3.0)) * 0.72 + clouds(at, vec2(30.0, 30.0)) * 0.28) * deep;
-    tone = mix(vec3(0.20, 0.17, 0.15), mix(vec3(0.92, 0.86, 0.80), vec3(1.26, 1.24, 1.20), fine * 0.6 + split.z * 0.5) * (0.70 + 0.46 * grain), deep * (0.62 + 0.38 * fine));
-    tone = mix(tone, vec3(1.18, 1.38, 1.02) * (0.72 + 0.5 * grain), lichen * 0.55);`,
+    vec2 sway = vec2(clouds(at, vec2(3.0, 3.0)) - 0.5, clouds(at + 0.4, vec2(3.0, 3.0)) - 0.5), stir = vec2(clouds(at, vec2(11.0, 7.0)) - 0.5, clouds(at + 0.6, vec2(11.0, 7.0)) - 0.5);
+    vec3 ridge = cells(at * vec2(9.0, 3.0) + sway * vec2(1.5, 0.6) + stir * vec2(0.9, 0.5), vec2(9.0, 3.0));
+    vec3 split = cells(at * vec2(15.0, 9.0) + sway * vec2(2.5, 1.8) + stir * vec2(1.6, 1.4), vec2(15.0, 9.0));
+    float torn = clouds(at, vec2(30.0, 12.0)) - 0.5, deep = smoothstep(0.015, 0.27, ridge.x + torn * 0.13), fine = smoothstep(0.0, 0.16, split.x + torn * 0.10);
+    float grain = clouds(at, vec2(52.0, 16.0)), high = deep * (0.52 + 0.24 * fine + 0.14 * split.z) + 0.12 * grain * deep + 0.05 * grain;
+    float lichen = smoothstep(0.55, 0.70, clouds(at + 0.71, vec2(4.0, 3.0)) * 0.66 + clouds(at, vec2(30.0, 30.0)) * 0.34) * deep;
+    tone = mix(vec3(0.19, 0.16, 0.14), mix(vec3(0.94, 0.84, 0.75), vec3(1.24, 1.22, 1.20), split.z * 0.7 + ridge.z * 0.3) * (0.66 + 0.52 * grain), deep * (0.55 + 0.45 * fine));
+    tone = mix(tone, vec3(1.12, 1.32, 0.98) * (0.70 + 0.55 * grain), lichen * 0.5);`,
   // The scars of old fronds, one ring above the other, with fibres hanging between them.
   palm: `
     float wavy = (clouds(at, vec2(4.0, 6.0)) - 0.5) * 0.34 + (clouds(at, vec2(18.0, 6.0)) - 0.5) * 0.12;
-    float up = at.y * 7.0 + wavy, row = mod(floor(up), 7.0), t = fract(up), each = hash(vec2(row, 3.0));
+    float up = at.y * 8.0 + wavy, row = mod(floor(up), 8.0), t = fract(up), each = hash(vec2(row, 3.0));
     float lip = smoothstep(0.0, 0.10 + each * 0.08, t) * smoothstep(1.0, 0.86, t), fibre = clouds(at, vec2(64.0, 7.0)), pits = clouds(at, vec2(20.0, 28.0));
     float crack = smoothstep(0.60, 0.72, clouds(at + 0.27, vec2(26.0, 3.0)));
     float high = lip * (0.80 - 0.34 * t) + 0.16 * fibre - 0.30 * crack * lip + 0.06;
-    tone = mix(vec3(0.34, 0.28, 0.23), mix(vec3(1.02, 0.98, 0.93), vec3(1.26, 1.24, 1.20), each) * (0.72 + 0.34 * fibre + 0.16 * pits), lip) * mix(1.0, 0.42, crack);`,
+    tone = mix(vec3(0.34, 0.28, 0.23), mix(vec3(1.02, 0.98, 0.93), vec3(1.26, 1.24, 1.20), each) * (0.72 + 0.34 * fibre + 0.16 * pits), lip) * mix(1.0, 0.62, crack * (0.5 + pits)) * mix(0.82, 1.08, smoothstep(0.1, 0.9, t));`,
   // Bare wood gone silver: long grain, splits, and a little bark that hasn't fallen yet.
   dead: `
     float drift = (clouds(at, vec2(3.0, 2.0)) - 0.5) * 0.30, grain = clouds(vec2(at.x + drift * 0.2, at.y), vec2(56.0, 3.0));
