@@ -99,7 +99,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
 | **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |
 | **H** | Hide what is selected while you work. **Show all** is at the bottom of Objects; Play and exports still have it |
-| **W**, **E**, **R** | Move, turn or resize what is selected, with handles; its panel takes exact numbers |
+| **W**, **E**, **R** | Move, turn or resize what is selected, with handles; its panel takes exact numbers, typed or pulled sideways by the letter beside them (**Shift** is slower, **Ctrl** faster) |
 | **F**, **F2**, **Ctrl D**, **Delete** | Look at it, name it, copy it beside itself, delete it |
 | **Ctrl C**, **Ctrl V** | Copy it, and paste where the pointer is, also in another world |
 | **Menu** key, **Shift F10** | Open the right-click menu |

@@ -957,7 +957,8 @@ export default function App() {
               objects={project.preview?.objects ?? []} busy={busy}
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
-              terrain={preview.terrain} onBrush={setBrush} onTry={(object) => viewportRef.current?.tryObject(object)} />
+              terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
+              onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
       </main>

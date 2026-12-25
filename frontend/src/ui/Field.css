@@ -75,7 +75,26 @@
   color: var(--text-3);
   font-size: var(--type-xs);
   font-weight: var(--weight-strong);
-  pointer-events: none;
+}
+
+/* Pull it sideways to change the number. The letter's room to grab is as tall as its field. */
+[data-scrub] {
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+[data-scrub]:hover {
+  color: var(--accent);
+}
+
+.field__label {
+  justify-self: start;
+}
+
+.field__axis[data-scrub] {
+  left: 0;
+  padding: var(--space-2);
 }
 
 .field__vector {
