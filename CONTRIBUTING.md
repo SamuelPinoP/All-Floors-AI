@@ -1,6 +1,6 @@
 # Contributing
 
-How to set up, run and check the project. The rules for people and agents are in [AGENTS.md](AGENTS.md); what the app does and why is in the [README](README.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+How to set up, run and check the project. The rules for people and agents are in [AGENTS.md](AGENTS.md); what the app does is in the [README](README.md) and [docs/HELP.md](docs/HELP.md), and how it works in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Requirements
 
@@ -129,7 +129,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Local-only and zero-cost guard | No paid AI package or API host, and no server listening beyond 127.0.0.1. Its hygiene step also fails on tracked build output, home-folder paths or personal email addresses, a non-ASCII character in a `.ps1` or `.bat` script, a workflow action that isn't pinned to a commit, a pull request whose base isn't `main`, and commits whose email isn't a GitHub `noreply` one |
 | Lint, unit-test and build the studio | The studio passes ESLint with no warning (typescript-eslint and the React hooks rules) and its Vitest unit tests, type-checks and builds. The browser test runs this build |
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
-| Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
+| Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python docs/HELP.md promises |
 | Build the studio and smoke-test the app | On Windows, `setup.ps1` installs and builds from nothing, `start.ps1` starts the app and closing it frees the port, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |
 | Browser end-to-end test (three parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
 | All checks passed | Every job above succeeded. A failed, skipped or cancelled job fails it |

@@ -1,7 +1,7 @@
-"""Check that the README roadmap matches the milestones and epics on GitHub (#43).
+"""Check that docs/ROADMAP.md matches the milestones and epics on GitHub (#43).
 
-The roadmap board is the plan. The README mirrors its milestones, and docs/ROADMAP.md
-keeps records only of finished work. Freebuff's own milestone plan stayed in the docs
+The roadmap board is the plan. The table in docs/ROADMAP.md mirrors its milestones, and
+the rest of that file keeps records only of finished work. Freebuff's own milestone plan stayed in the docs
 and the studio after the board replaced it, so the studio promised chat editing in the
 wrong milestone. This check fails when the copy and GitHub disagree.
 
@@ -30,17 +30,17 @@ HEADING = re.compile(r"^## (M\d+(?:\.\d+)?)\b", re.MULTILINE)
 BEFORE_THE_BOARD = 3
 
 
-def roadmap_rows(readme: str) -> list[tuple[str, str, int | None]]:
-    """(milestone, title, epic) for each row of the README's roadmap table."""
-    parts = re.split(r"^## Roadmap\s*$", readme, maxsplit=1, flags=re.MULTILINE)
+def roadmap_rows(roadmap: str) -> list[tuple[str, str, int | None]]:
+    """(milestone, title, epic) for each row of the Milestones table."""
+    parts = re.split(r"^## Milestones\s*$", roadmap, maxsplit=1, flags=re.MULTILINE)
     if len(parts) < 2:
-        raise ValueError("README.md has no '## Roadmap' section")
+        raise ValueError("docs/ROADMAP.md has no '## Milestones' section")
     section = re.split(r"^## ", parts[1], maxsplit=1, flags=re.MULTILINE)[0]
     rows: list[tuple[str, str, int | None]] = []
     for match in ROW.finditer(section):
         shown, linked = match.group(3), match.group(4)
         if shown != linked:
-            raise ValueError(f"README row {match.group(1)} shows #{shown} but links issue {linked}")
+            raise ValueError(f"Roadmap row {match.group(1)} shows #{shown} but links issue {linked}")
         rows.append((match.group(1), match.group(2).strip(), int(shown) if shown else None))
     return rows
 
@@ -50,7 +50,7 @@ def compare(
     milestones: dict[str, tuple[str, bool]],
     epics: dict[int, str],
 ) -> list[str]:
-    """Problems between the README rows and GitHub.
+    """Problems between the table's rows and GitHub.
 
     `milestones` maps an id such as "M4" to (title, closed); `epics` maps an epic's
     issue number to its milestone id.
@@ -59,22 +59,22 @@ def compare(
     listed: set[str] = set()
     for key, title, epic in rows:
         if key in listed:
-            problems.append(f"The README roadmap lists {key} twice.")
+            problems.append(f"The roadmap table lists {key} twice.")
         listed.add(key)
         if key not in milestones:
             if epic is not None:
-                problems.append(f"The README roadmap links {key} to #{epic}, but GitHub has no milestone {key}.")
+                problems.append(f"The roadmap table links {key} to #{epic}, but GitHub has no milestone {key}.")
             continue
         github_title = milestones[key][0]
         if title != github_title:
-            problems.append(f'The README roadmap calls {key} "{title}"; GitHub calls it "{github_title}".')
+            problems.append(f'The roadmap table calls {key} "{title}"; GitHub calls it "{github_title}".')
         if epic is None:
-            problems.append(f"The README roadmap row for {key} doesn't link its epic.")
+            problems.append(f"The roadmap table row for {key} doesn't link its epic.")
         elif epics.get(epic) != key:
-            problems.append(f"The README roadmap links {key} to #{epic}, which isn't {key}'s epic on GitHub.")
+            problems.append(f"The roadmap table links {key} to #{epic}, which isn't {key}'s epic on GitHub.")
     for key, (title, _closed) in milestones.items():
         if key not in listed:
-            problems.append(f"GitHub milestone {key} {title} is missing from the README roadmap.")
+            problems.append(f"GitHub milestone {key} {title} is missing from the roadmap table.")
     return problems
 
 
@@ -121,17 +121,16 @@ def main() -> int:
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Roadmap check could not read GitHub with the GitHub CLI: {exc}", file=sys.stderr)
         return 2
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     roadmap = (ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
-    problems = compare(roadmap_rows(readme), milestones, epics) + plan_copies(roadmap, milestones)
+    problems = compare(roadmap_rows(roadmap), milestones, epics) + plan_copies(roadmap, milestones)
     if problems:
         print("Roadmap check failed. The roadmap board is the plan (AGENTS.md, mistake 11):")
         for problem in problems:
             print(f"- {problem}")
         return 1
     print(
-        f"Roadmap check passed: the README lists all {len(milestones)} GitHub milestones "
-        "with their titles and epics, and docs/ROADMAP.md keeps no copy of the plan."
+        f"Roadmap check passed: docs/ROADMAP.md lists all {len(milestones)} GitHub milestones "
+        "with their titles and epics, and keeps no other copy of the plan."
     )
     return 0
 
