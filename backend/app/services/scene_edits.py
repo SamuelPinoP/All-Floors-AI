@@ -16,7 +16,9 @@ from app.engines import people
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
-from app.services.atmosphere import AtmosphereSettings, AtmosphereTrack, BUILTIN_PRESETS
+from app.services.atmosphere import (
+    BUILTIN_PRESETS, STORM_WIND, WEATHER_SKIES, AtmosphereSettings, AtmosphereTrack,
+)
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
 from app.services.water_features import WaterFeature
@@ -822,8 +824,9 @@ def apply_object_commands(
                         settings["hour"] = {"dawn": 6, "day": 12, "dusk": 18, "night": 0}[command.time_of_day]
                         settings["elevation"] = None
                     if command.weather is not None:
-                        settings["rain"] = 0.8 if command.weather == "rain" else 0
-                        settings["cloud"] = 0.9 if command.weather in ("rain", "overcast", "foggy") else 0.38
+                        settings.update(WEATHER_SKIES[command.weather])
+                        if command.weather == "storm":
+                            settings["wind"] = {**settings["wind"], "strength": STORM_WIND}
                     if command.fog is not None:
                         settings["fog"] = command.fog
                     if any(value is not None for value in (command.time_of_day, command.weather, command.fog)):

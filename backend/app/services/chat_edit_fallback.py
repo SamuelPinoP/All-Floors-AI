@@ -45,7 +45,8 @@ _SET_SKY = re.compile(
     r"(?:please\s+)?(?:make it|set (?:the )?(?:weather|lighting|light|time|sky) to)\s+([a-z]+)", re.I
 )
 _SKIES = {
-    **{word: ("weather", word) for word in ("clear", "overcast", "foggy", "rain")}, "rainy": ("weather", "rain"),
+    **{word: ("weather", word) for word in ("clear", "overcast", "foggy", "rain", "storm", "snow")},
+    "rainy": ("weather", "rain"), "stormy": ("weather", "storm"), "snowy": ("weather", "snow"),
     **{word: ("time_of_day", word) for word in ("dawn", "day", "dusk", "night")},
     "sunrise": ("time_of_day", "dawn"), "sunset": ("time_of_day", "dusk"),
 }

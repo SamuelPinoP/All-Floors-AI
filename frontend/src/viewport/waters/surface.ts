@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { MirrorUniforms } from "../reflections";
+import { RINGS_GLSL } from "../weather";
 import { BED_GLSL } from "./bed";
 
 export interface WaterLook {
@@ -17,9 +18,9 @@ export interface WaterLook {
 }
 
 /** What all water shares: the time, the ground below and the mirrored picture of what stands around it. */
-export function createWaterUniforms(mirror: MirrorUniforms) {
+export function createWaterUniforms(mirror: MirrorUniforms, weather = { rainfall: { value: 0 }, rainClock: { value: 0 } }) {
   return {
-    ...mirror,
+    ...mirror, rainfall: weather.rainfall, rainClock: weather.rainClock,
     waterTime: { value: 0 },
     wavePicture: { value: null as THREE.Texture | null },
     bedNear: { value: null as THREE.Texture | null },
@@ -54,8 +55,9 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
       varying float vRush;`).replace("#include <begin_vertex>", `#include <begin_vertex>
       vCourse = course; vRush = rush; vWaterUp = normal;
       vWaterAt = (modelMatrix * vec4(position, 1.0)).xyz;`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+    shader.fragmentShader = "#define OWN_WEATHER\n" + shader.fragmentShader.replace("#include <common>", `#include <common>
       ${BED_GLSL}
+      ${RINGS_GLSL}
       uniform float waterTime, waterRough;
       uniform vec4 waterStyle;
       uniform vec2 mirrorPlane;
@@ -102,6 +104,7 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
         #endif
         #endif
         waterSlope *= waterStyle.w * mix(0.35, 1.0, calm);
+        waterSlope += rainRings(vWaterAt.xz, waterAway);
         waterNormal = normalize(up - side * waterSlope.x - on * waterSlope.y);
 
         // Foam: a fringe that comes and goes along the shore, crests at sea, and white water in rapids.

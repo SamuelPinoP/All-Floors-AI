@@ -463,7 +463,8 @@ export class GroundCover {
       shader.vertexShader = PLACE + code + shader.vertexShader
         .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);")
         .replace("#include <begin_vertex>", "vec3 transformed = coverPoint;");
-      shader.fragmentShader = "varying vec3 vCover;\n" + shader.fragmentShader
+      // Blades are too thin to shine: wet grass is only darker.
+      shader.fragmentShader = "#define OWN_WET\nvarying vec3 vCover;\n" + shader.fragmentShader
         .replace("#include <map_fragment>", "diffuseColor.rgb = vCover;")
         // Thin leaves catch the light from both sides.
         .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;");
