@@ -36,12 +36,12 @@ function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStanda
         vec3 iceAt = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60) * vStone;
         iceAt += 0.16 * vec3(stoneNoise(iceAt * 4.7), stoneNoise(iceAt * 4.7 + 13.0), stoneNoise(iceAt * 4.7 + 29.0));
         float iceBroad = stoneNoise(iceAt * 3.1) * 0.6 + stoneNoise(iceAt * 8.3) * 0.4, iceFine = stoneNoise(iceAt * 27.0) * 0.6 + stoneNoise(iceAt * 61.0) * 0.4;
-        float iceLine = 1.0 - smoothstep(0.0, 0.07, abs(stoneNoise(iceAt * 7.0 + 40.0) * 0.7 + stoneNoise(iceAt * 17.0) * 0.3 - 0.5));
+        float iceLine = 1.0 - smoothstep(0.0, 0.05, abs(stoneNoise(iceAt * 7.0 + 40.0) * 0.7 + stoneNoise(iceAt * 17.0) * 0.3 - 0.5));
         stoneIced = foeFrost < 0.01 ? 0.0 : smoothstep(1.02 - foeFrost * 1.25, 1.22 - foeFrost * 1.05, iceBroad + 0.10 * iceFine + 0.12 * vStoneUp.y + 0.10 * iceLine);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.42, 0.62, 0.78), vec3(0.86, 0.94, 0.99), iceFine * 0.5 + iceLine * 0.5), stoneIced * 0.86);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.045, 0.145, 0.235), vec3(0.42, 0.62, 0.76), 0.22 * iceFine + 0.60 * iceLine * iceLine + 0.26 * smoothstep(0.45, 0.98, vStoneUp.y)), stoneIced * 0.90);
         float stoneBurnt = foeSoot * smoothstep(0.25, 0.75, iceBroad + 0.35 * foeSoot);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.16, 0.13, 0.12) + 0.14 * iceFine, stoneBurnt * (1.0 - stoneIced));`)
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.26 + 0.35 * iceFine, stoneIced);")
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.20 + 0.40 * iceFine, stoneIced);")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         totalEmissiveRadiance *= foeHeat * (1.0 - 0.88 * stoneIced) * (1.0 - 0.55 * foeFrost);
         totalEmissiveRadiance += vec3(0.05, 0.22, 0.38) * stoneIced * iceLine * 0.7;
