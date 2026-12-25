@@ -1,6 +1,6 @@
 import type { Preview, Road, SceneObject } from "../types";
 import catalog from "./models/catalog.json";
-import { canWalk, findSpawn, groundHeight } from "./playWorld";
+import { canWalk, findSpawn, groundHeight, type Blocked } from "./playWorld";
 import { hitsRock, rocksOf } from "./scenery/rockPlaces";
 import { inRiver, waterLevelAt } from "./water";
 
@@ -85,8 +85,8 @@ function spots(preview: Preview, rocks: Near[]): { x: number; z: number }[] {
  * Where Play begins, and which way it looks: a dry, level, open spot whose view has depth, a
  * skyline, water, rocks or buildings in it, lit from the side. `sun` is the direction of the light.
  */
-export function openingView(preview: Preview, outside: ((x: number, z: number) => number) | null = null, sun: readonly number[] = [0.6, 0.5, 0.6]): Opening | null {
-  const fallback = findSpawn(preview);
+export function openingView(preview: Preview, outside: ((x: number, z: number) => number) | null = null, sun: readonly number[] = [0.6, 0.5, 0.6], blocked?: Blocked): Opening | null {
+  const fallback = findSpawn(preview, blocked);
   const height = land(preview, outside), { terrain } = preview;
   const things: Near[] = preview.objects.filter((object: SceneObject) => !(object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)))
     .map(({ position, size, kind }) => ({ x: position[0], z: position[2], tall: size[1], wide: Math.max(size[0], size[2]) / 2, tree: kind === "tree", building: kind === "building", person: kind === "person" }));
@@ -99,7 +99,7 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
   const rocks = boulders(preview);
   let best: Opening | null = fallback && { ...fallback, yaw: 0 }, most = -Infinity;
   for (const spot of fallback ? [...spots(preview, rocks), fallback] : spots(preview, rocks)) {
-    if (!canWalk(spot, preview) || inRiver(preview, spot.x, spot.z)) continue;
+    if (!canWalk(spot, preview, blocked) || inRiver(preview, spot.x, spot.z)) continue;
     const here = height(spot.x, spot.z);
     const slope = Math.max(...[[4, 0], [-4, 0], [0, 4], [0, -4]].map(([dx, dz]) => Math.abs(height(spot.x + dx, spot.z + dz) - here))) / 4;
     if (slope > 0.22) continue;
