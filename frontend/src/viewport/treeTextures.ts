@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { TreeKind } from "./treeShapes";
+import type { LeafKind } from "./treeShapes";
 
 type Pen = { ink: (light: number, warm: number) => void; ctx: CanvasRenderingContext2D; size: number; random: () => number };
 
@@ -90,14 +90,14 @@ function frond({ ctx, size: S, random, ink }: Pen) {
   ctx.beginPath(); ctx.moveTo(S / 2 - S * 0.013, S); ctx.lineTo(S / 2 + S * 0.013, S); ctx.lineTo(S / 2, S * 0.03); ctx.closePath(); ctx.fill();
 }
 
-const DRAWINGS: Record<Exclude<TreeKind, "dead">, (pen: Pen) => void> = { pine: needles, broadleaf: leaves, palm: frond };
+const DRAWINGS: Record<LeafKind, (pen: Pen) => void> = { pine: needles, broadleaf: leaves, palm: frond };
 
 /**
  * One leafy picture, drawn in code. Its colours are only light and dark: the tree's own colour
  * is multiplied in, so recolouring works. The colour carries on where the picture is see-through,
  * or dark edges would show around every leaf.
  */
-export function leafTexture(kind: Exclude<TreeKind, "dead">, size: number, anisotropy: number): THREE.Texture {
+export function leafTexture(kind: LeafKind, size: number, anisotropy: number): THREE.Texture {
   const layer = (mask: boolean) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
