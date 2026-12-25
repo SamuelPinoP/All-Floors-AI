@@ -12,7 +12,7 @@ import html
 import io
 import json
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -53,8 +53,8 @@ class GameOptions:
     about: str = ""
     # The object a player has to find, by its id.
     goal: str | None = None
-    # Files of the studio's `people` folder.
-    people: list[str] = field(default_factory=list)
+    # The files its people are made from, or None for every file there is.
+    people: list[str] | None = None
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -79,16 +79,22 @@ def game_file(project: dict[str, Any], options: GameOptions) -> dict[str, Any]:
             "author": options.author, "about": options.about, "goal": options.goal, "preview": world}
 
 
+def people_script(folder: Path, names: list[str] | None) -> str:
+    """The files of people as one script, because a page opened from the disk may not read files beside it."""
+    paths = [folder / name for name in names] if names is not None else [
+        path for path in folder.glob("*.*") if path.suffix in (".bin", ".webp")]
+    files = {path.name: base64.b64encode(path.read_bytes()).decode("ascii") for path in sorted(set(paths))}
+    return f"window.ALL_FLOORS_PEOPLE = {json.dumps(files, separators=(',', ':'))};\n"
+
+
 def export_game(project: dict[str, Any], options: GameOptions, player: Path, picture: bytes | None) -> bytes:
     """Zip the player, the world and a page. index.html is at the top, where game sites look for it."""
     world = json.dumps(game_file(project, options), separators=(",", ":"))
     try:
         page = (player / "page.html").read_text(encoding="utf-8")
         files = {name: (player / name).read_bytes() for name in PLAYER}
-        folder = player.parent / "people"
-        people = {name: base64.b64encode((folder / name).read_bytes()).decode("ascii") for name in options.people}
-        if people:
-            files["LICENSES.txt"] += b"\n" + b"-" * 72 + b"\n\n" + (folder / "LICENSE.txt").read_bytes()
+        people = people_script(player.parent / "people", options.people)
+        files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:
         raise PlayerMissing("This studio was built without the game player. Run setup again, then try once more."
                             ) from exc
@@ -101,7 +107,7 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         for name, content in files.items():
             archive.writestr(name, content)
         archive.writestr("world.js", f"window.ALL_FLOORS_GAME = {world};\n")
-        archive.writestr("people.js", f"window.ALL_FLOORS_PEOPLE = {json.dumps(people)};\n")
+        archive.writestr("people.js", people)
         archive.writestr("picture.jpg", picture or NO_PICTURE, zipfile.ZIP_STORED)
         archive.writestr("READ ME.txt", READ_ME.format(title=options.title, line="=" * len(options.title)))
     return result.getvalue()

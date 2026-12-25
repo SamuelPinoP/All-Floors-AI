@@ -17,6 +17,7 @@ LAMPS = [_thing(f"l{n}", f"Streetlight {n}", "prop") for n in range(1, 4)]
 
 @pytest.mark.parametrize(("changes", "reply"), [
     ([{"type": "add_object", "object_id": "a"}], "Added Tower 1."),
+    ([{"type": "add_object", "object_id": "b"}], "Added an old hut."),
     ([{"type": "add_object", "object_id": lamp["id"]} for lamp in LAMPS], "Added 3 streetlights."),
     ([{"type": "move_object", "object_id": "b"}], "Moved Old hut."),
     ([{"type": "update_object", "object_id": "a", "values": {"height": 12}}], "Made Tower 1 12 m tall."),
@@ -55,7 +56,7 @@ def test_the_examples_it_suggests_work_without_the_ai(client):
     for message, reply in (
         ("Add three streetlights.", "Added 3 streetlights."),
         ("Set lighting to dusk", "It's dusk now."),
-        ("add a bench", "Added Bench."),
+        ("add a bench", "Added a bench."),
         ("Add 2 cars", "Added 2 cars."),
     ):
         result = client.post(f"/api/projects/{project_id}/chat/edits", json={"message": message}).json()

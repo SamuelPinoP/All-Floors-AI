@@ -3,6 +3,7 @@ import type { Preview } from "../types";
 import { groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
+import { rocksOf } from "./scenery/rockPlaces";
 import type { Quality } from "./quality";
 import { WET_GLSL, type MirrorUniforms } from "./reflections";
 import { hasSeaSurface } from "./water";
@@ -115,7 +116,8 @@ export const GROUND_RULES = /* glsl */ `
   }
 `;
 
-const HEAD = /* glsl */ `
+/** Colour, bumps and finish of every ground surface at any place in the world, for materials that lie on it. */
+export const GROUND_SURFACES = /* glsl */ `
   precision highp sampler2DArray;
   uniform sampler2DArray groundColour, groundShape;
   uniform vec3 groundTint[7];
@@ -250,7 +252,7 @@ export function createTerrainSurface(
     return texture;
   };
   const lake = preview.water.bodies?.find((body) => body.kind === "lake");
-  const maskMap = image(cover, n), wearMap = image(groundUse(preview), 512);
+  const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
     groundMasks: { value: maskMap }, groundWear: { value: wearMap },
@@ -273,7 +275,7 @@ export function createTerrainSurface(
     shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + HEAD + shader.fragmentShader
+    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
       .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
@@ -313,7 +315,7 @@ export function createTerrainSurface(
   return {
     material, uniforms, picture,
     update: (next) => {
-      (wearMap.image.data as Uint8Array).set(groundUse(next));
+      (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
     },
     dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); },

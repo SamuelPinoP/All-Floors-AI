@@ -152,3 +152,10 @@ def test_the_local_ai_can_answer_with_directions(client, scene, tmp_path):
     assert result["reply"] == "Added Rolf by the front door. Rolf walks to the tree and back in Play. Mara is waving."
     everyone = {obj["label"]: obj for obj in result["project"]["preview"]["objects"] if obj["kind"] == "person"}
     assert everyone["Rolf"]["person"]["route_ends"] == "back" and everyone["Mara"]["person"]["doing"] == "wave"
+
+
+def test_a_pine_keeps_people_out_of_its_branches():
+    """Its lowest branches hang at eye level, while other trees can be stood under."""
+    tree = {"size": [6.0, 14.0, 6.0]}
+    assert people.tree_width(tree | {"species": "pine"}) == pytest.approx(4.2)
+    assert people.tree_width(tree | {"species": "broadleaf"}) == pytest.approx(1.2)

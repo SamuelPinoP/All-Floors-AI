@@ -10,8 +10,8 @@ import "./ExportDialog.css";
 const SCENERY = "grass and flowers, which grow around you as you walk, and movement: water, wind and weather";
 
 /** Every way to take a world out of the studio, and what each file can't hold. */
-export function ExportDialog({ project, model, canReach, peopleFiles, onClose }: {
-  project: Project; model: () => Promise<Blob>; canReach: (id: string) => boolean; peopleFiles: () => Promise<string[]>; onClose: () => void;
+export function ExportDialog({ project, model, canReach, onClose }: {
+  project: Project; model: () => Promise<Blob>; canReach: (id: string) => boolean; onClose: () => void;
 }) {
   const [game, setGame] = useState(false);
   const [making, setMaking] = useState("");
@@ -29,7 +29,7 @@ export function ExportDialog({ project, model, canReach, peopleFiles, onClose }:
     finally { setMaking(""); }
   }
 
-  if (game) return <GameDialog project={project} canReach={canReach} peopleFiles={peopleFiles} onBack={() => setGame(false)} onClose={onClose} />;
+  if (game) return <GameDialog project={project} canReach={canReach} onBack={() => setGame(false)} onClose={onClose} />;
 
   const formats = [
     { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place.",

@@ -1,4 +1,5 @@
 /** The files that people are made from. docs/MODELS.md says where they come from. */
+import { download } from "./files";
 
 export interface Parts<Meta> { meta: Meta; arrays: Record<string, ArrayLike<number>> }
 export interface BodyMeta {
@@ -33,35 +34,6 @@ export function readParts<Meta>(buffer: ArrayBuffer): Parts<Meta> {
     meta: Meta; parts: { name: string; type: keyof typeof TYPES; offset: number; length: number }[];
   };
   return { meta, arrays: Object.fromEntries(parts.map(({ name, type, offset, length: count }) => [name, new TYPES[type](buffer, 4 + length + offset, count)])) };
-}
-
-/** The files that came with an exported game, as base64. A page opened from the disk may not read files beside it. */
-const packed = () => (globalThis as { ALL_FLOORS_PEOPLE?: Record<string, string> }).ALL_FLOORS_PEOPLE ?? null;
-
-/** Where a picture is. */
-export function pathOf(file: string): string {
-  const inside = packed()?.[file];
-  return inside ? `data:image/webp;base64,${inside}` : `${import.meta.env?.BASE_URL ?? "/"}people/${file}`;
-}
-
-/** The shapes that came with an exported game, to hand to a worker, or null in the studio. */
-export function carried(): Record<string, ArrayBuffer> | null {
-  const files = packed();
-  return files && Object.fromEntries(Object.entries(files).filter(([name]) => name.endsWith(".bin")).map(([name, text]) => {
-    const letters = atob(text), bytes = new Uint8Array(letters.length);
-    for (let i = 0; i < letters.length; i++) bytes[i] = letters.charCodeAt(i);
-    return [name, bytes.buffer];
-  }));
-}
-
-/** Reads from files that are here already. */
-export const readFrom = (files: Record<string, ArrayBuffer>) => (file: string) =>
-  files[file] ? Promise.resolve(files[file]) : Promise.reject(new Error(`${file} isn't in this game.`));
-
-async function download(file: string): Promise<ArrayBuffer> {
-  const answer = await fetch(pathOf(file));
-  if (!answer.ok) throw new Error(`Could not read ${file}.`);
-  return answer.arrayBuffer();
 }
 
 /** Reads each file once. Tests hand it their own way to read. */

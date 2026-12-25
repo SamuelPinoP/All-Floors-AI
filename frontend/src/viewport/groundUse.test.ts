@@ -30,6 +30,16 @@ describe("ground use", () => {
     expect(at(20, 0)).toEqual([0, 0, 0, 255]);
   });
 
+  it("bares the soil around a boulder and lets nothing grow under it, but not around a small stone", () => {
+    const rock = (x: number, size: number) => ({ model: "granite_boulder_a" as const, x, y: 0, z: 0, turn: 0, lean: [0, 0] as [number, number], size });
+    const data = groundUse({ objects: [], roads: [], terrain: { size_m: 100 } as Preview["terrain"] }, 101, [rock(-20, 2), rock(20, 0.3)]);
+    const at = (x: number) => Array.from(data.slice((50 * 101 + x + 50) * 4, (50 * 101 + x + 50) * 4 + 3));
+    expect(at(-20)[2]).toBe(255);
+    expect(at(-18)[1]).toBeGreaterThan(60);
+    expect(at(-15)).toEqual([0, 0, 0]);
+    expect(at(20)).toEqual([0, 0, 0]);
+  });
+
   it("wears a footpath into the ground", () => {
     const terrain = { size_m: 100 } as Preview["terrain"];
     const paths = [{ id: "p", kind: "path", width_m: 1.5, points: [[-20, 0, 0], [20, 0, 0]] }] as Preview["paths"];

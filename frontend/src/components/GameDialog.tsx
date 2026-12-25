@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../types";
 import { api } from "../api";
+import { peopleFiles } from "../lib/gamePeople";
 import { goalsOf } from "../lib/goals";
 import { fileName, saveFile } from "../lib/saveFile";
 import { Button, Spinner } from "../ui/Button";
@@ -13,8 +14,8 @@ const AUTHOR_KEY = "p2w-game-author";
 const TRIES = 6;
 
 /** Asks for the few things a game needs beside its world, and hands over the ZIP. */
-export function GameDialog({ project, canReach, peopleFiles, onBack, onClose }: {
-  project: Project; canReach: (id: string) => boolean; peopleFiles: () => Promise<string[]>; onBack: () => void; onClose: () => void;
+export function GameDialog({ project, canReach, onBack, onClose }: {
+  project: Project; canReach: (id: string) => boolean; onBack: () => void; onClose: () => void;
 }) {
   const goals = useMemo(() => (project.preview ? goalsOf(project.preview) : []), [project]);
   const [title, setTitle] = useState(project.name);
@@ -51,8 +52,8 @@ export function GameDialog({ project, canReach, peopleFiles, onBack, onClose }: 
     setProblem("");
     localStorage.setItem(AUTHOR_KEY, author.trim());
     try {
-      const file = await api.game(project.id, { title: title.trim(), author: author.trim(), about: about.trim(), goal: goal || null,
-        people: await peopleFiles() });
+      const people = await peopleFiles(project.preview!);
+      const file = await api.game(project.id, { people, title: title.trim(), author: author.trim(), about: about.trim(), goal: goal || null });
       saveFile(file, `${fileName(title, "game")}-game.zip`);
       setDone(true);
     } catch (error) {

@@ -133,14 +133,18 @@ export interface MaterialSettings {
   maps: Partial<Record<MaterialChannel, string>>;
 }
 
+/** Something that can be put in a world again: what it is made of, and whose it is. */
 export interface LibraryAsset {
   id: string;
   label: string;
   source: string;
   license: string;
-  size: [number, number, number];
+  /** Where the Add panel shows it. Only the things that every world has come with one. */
+  group?: string;
+  kind: SceneObject["kind"];
   category: string;
-  triangles: number;
+  size: [number, number, number];
+  recipe: AssetRecipe;
 }
 
 export interface Road {

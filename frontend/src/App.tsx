@@ -13,6 +13,7 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
+import { addCommand } from "./lib/starters";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
@@ -190,9 +191,10 @@ export default function App() {
   }, []);
   const measure = useCallback(() => viewportRef.current?.measure() ?? Promise.resolve(null), []);
 
+  const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
+  const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
-  const peopleFiles = useCallback(() => viewportRef.current?.peopleFiles() ?? Promise.reject(new Error("The 3D view isn't ready.")), []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
@@ -492,7 +494,7 @@ export default function App() {
     setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
     try {
-      await chatStream(project.id, message, selection, (event) => {
+      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
@@ -550,22 +552,25 @@ export default function App() {
     }
   }
 
-  /** Applies changes as one undo step and shows the result. */
-  const edit: EditScene = (...commands) => {
+  const queue = (commands: EditCommand[], near?: [number, number]) => {
     if (!project || (busy && !saving.current)) return Promise.resolve(null);
     // One after the other, so letting go of a slider while the last change is being saved loses nothing.
-    const next = editQueue.current.then(() => save(project.id, commands));
+    const next = editQueue.current.then(() => save(project.id, commands, near));
     editQueue.current = next;
     return next;
   };
+  /** Applies changes as one undo step and shows the result. */
+  const edit: EditScene = (...commands) => queue(commands);
+  /** Puts something new where it makes sense, near what the view looks at. */
+  const addThing = (id: string) => void queue([addCommand(id, [0, 0, 0])], lookedAt());
 
-  const save = async (projectId: string, commands: EditCommand[]) => {
+  const save = async (projectId: string, commands: EditCommand[], near?: [number, number]) => {
     saving.current = true;
     // Most changes are saved before anyone could notice, so the buttons only wait for slow ones.
     const slow = window.setTimeout(() => setBusy(true), 250);
     setError(null);
     try {
-      const result = await api.edit(projectId, commands);
+      const result = await api.edit(projectId, commands, near);
       setProject(result.project);
       const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
@@ -818,8 +823,8 @@ export default function App() {
             {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
-            : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy} edit={edit}
-              center={() => viewportRef.current?.lookedAt() ?? [0, 0]} />
+            : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy}
+              onAdd={addThing} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
@@ -894,7 +899,7 @@ export default function App() {
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
-        canReach={canReach} peopleFiles={peopleFiles} />}
+        canReach={canReach} />}
       {alert}
     </div>
   );

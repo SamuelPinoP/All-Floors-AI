@@ -64,7 +64,8 @@ Rules:
 - For non-buildings give size as [width, height, depth], including when only height
   was requested. Choose a reasonable width and depth when omitted.
 - For an explicit request to add an object, use a reasonable default footprint
-  and position if omitted. Positions are [x, y, z] in metres. Sizes are
+  if omitted. When the request doesn't say where, leave position at [0,0,0]: a free place
+  near the view is found for it. Positions are [x, y, z] in metres. Sizes are
   [width, height, depth] in metres, so the vertical dimension is the second value.
   Prefer height and footprint for buildings. For other objects, use size.
 - An explicit request to change time or weather uses set_lighting.

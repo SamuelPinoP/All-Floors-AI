@@ -627,7 +627,7 @@ _MIDDLE = {
 class _World:
     """Looks up places by the words people use for them."""
 
-    def __init__(self, project: Object, selected_id: str | None):
+    def __init__(self, project: Object, selected_id: str | None, looking_at: tuple[float, float] | None = None):
         self.preview = project["preview"]
         self.terrain = self.preview["terrain"]
         self.objects = _objects(project)
@@ -641,6 +641,7 @@ class _World:
             if obj.get("kind") != "person"
             and not (obj["kind"] == "tree" and (obj.get("foliage") or {}).get("species") in ("grass", "moss", "shrub"))
         ]
+        self.looking_at = looking_at
         self.taken: list[tuple[float, float]] = [(obj["position"][0], obj["position"][2]) for obj in self.people]
 
     def middle(self) -> tuple[float, float]:
@@ -686,7 +687,7 @@ class _World:
             ox, _, oz = obj["position"]
             w, _, d = obj["size"]
             if obj["kind"] == "tree":
-                w = d = max(0.5, w * 0.2)
+                w = d = max(0.5, people.tree_width(obj))
             dx, dz = x - ox, z - oz
             if math.hypot(dx, dz) > math.hypot(w, d) / 2 + 0.5:
                 continue
@@ -875,10 +876,12 @@ def _now(
     return f"{verb} {_DOES[doing or 'stand']}{where}"
 
 
-def carry_out(direction: Direction, project: Object, selected_id: str | None) -> Directed:
+def carry_out(
+    direction: Direction, project: Object, selected_id: str | None, looking_at: tuple[float, float] | None = None
+) -> Directed:
     """The edits for one direction. Raises CannotDirect with words for the person who asked."""
     blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
-    world = _World(project, selected_id)
+    world = _World(project, selected_id, looking_at)
     directed = (
         _add(direction, world, blueprint)
         if isinstance(direction, AddPerson)
@@ -887,18 +890,24 @@ def carry_out(direction: Direction, project: Object, selected_id: str | None) ->
     return directed
 
 
-def expand(commands: list[Any], project: Object, selected_id: str | None) -> tuple[SceneEditBatch, str | None]:
-    """The edits for what the local AI answered, and a sentence when all of it was about people."""
+def expand(
+    commands: list[Any], project: Object, selected_id: str | None, looking_at: tuple[float, float] | None = None
+) -> tuple[SceneEditBatch, str | None, list[Any]]:
+    """The edits for what the local AI answered, and a sentence when all of it was about people.
+
+    Last come the edits that already have the right place."""
     plain: list[Any] = []
     said: list[str] = []
+    placed: list[Any] = []
     for command in commands:
         if isinstance(command, (AddPerson, DirectPerson)):
-            directed = carry_out(command, project, selected_id)
+            directed = carry_out(command, project, selected_id, looking_at)
             plain += directed.batch.commands
+            placed += directed.batch.commands
             said.append(directed.reply)
         else:
             plain.append(command)
-    return SceneEditBatch(commands=plain), " ".join(said) if len(said) == len(commands) else None
+    return SceneEditBatch(commands=plain), " ".join(said) if len(said) == len(commands) else None, placed
 
 
 def _route(visit: list[str], world: _World, start: tuple[float, float], skip: str | None) -> list[Place]:
@@ -915,7 +924,8 @@ def _add(ask: AddPerson, world: _World, blueprint: EnvironmentBlueprint) -> Dire
         who = who.removesuffix("s")
     age, body = _KINDS.get(who, ("adult", None))
     role = who if who not in _KINDS else None
-    start = (world.selected["position"][0], world.selected["position"][2]) if world.selected else world.middle()
+    chosen = world.selected["position"] if world.selected else None
+    start = (chosen[0], chosen[2]) if chosen else world.looking_at or world.middle()
     sit = world.bench if ask.doing == "sit" else None
     if ask.near and not (sit and _bare(ask.near) in ("bench", "benches")):
         place = world.find(ask.near, start)
