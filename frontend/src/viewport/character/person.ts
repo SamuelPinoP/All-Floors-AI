@@ -114,9 +114,14 @@ export class Person {
     const along = at("middle3").sub(at("middle1")).normalize(), across = at("little1").sub(at("index1")).normalize();
     // Bending goes round the line across the knuckles, towards the palm.
     const axis = across.clone().multiplyScalar(side === "L" ? 1 : -1).addScaledVector(along, -across.dot(along) * (side === "L" ? 1 : -1)).normalize();
+    // The body was modelled with its fingers apart. At rest they lie beside each other, and the thumb beside them.
+    const palm = new THREE.Vector3().crossVectors(axis, along).normalize(), flat = (from: string, to: string) => at(to).sub(at(from)).projectOnPlane(palm).normalize();
+    const beside = (from: THREE.Vector3, share: number) => new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(from, along), share);
     ["index", "middle", "ring", "little"].forEach((finger, i) => [0.24, 0.34, 0.22].forEach((bend, k) => {
-      this.bones[`${finger}${k + 1}${side}`].quaternion.setFromAxisAngle(axis, bend * (0.8 + i * 0.22));
+      const turn = this.bones[`${finger}${k + 1}${side}`].quaternion.setFromAxisAngle(axis, bend * (0.8 + i * 0.22));
+      if (!k) turn.multiply(beside(flat(`${finger}1`, `${finger}3`), 0.75));
     }));
+    this.bones[`thumb1${side}`].quaternion.copy(beside(flat("thumb1", "thumb3"), 0.62));
     this.bones[`thumb2${side}`].quaternion.setFromAxisAngle(axis, 0.14);
     this.bones[`thumb3${side}`].quaternion.setFromAxisAngle(axis, 0.16);
   }
@@ -247,7 +252,7 @@ export class Person {
 
       // Arms swing against the legs, with bent elbows in a run.
       const arm = this.limbs[`arm${side}`], beat = -(front ? swing : -swing), reach = moving * beat * mix(0.42, 0.78, run) + moving * run * -0.10;
-      let out = mix(mix(0.13 + habit * 0.04, 0.13, moving) + run * 0.05 + breath * 0.006 * rest, front ? 0.85 : 0.95, air), inward = moving * mix(0.12, 0.42, run) * (1 - air) + rest * 0.10;
+      let out = mix(mix(0.095 + habit * 0.04, 0.10, moving) + run * 0.05 + breath * 0.006 * rest, front ? 0.85 : 0.95, air), inward = moving * mix(0.12, 0.42, run) * (1 - air) + rest * 0.10;
       let bend = mix(mix(0.20 + habit * 0.12, mix(0.32, 1.42, run) + beat * 0.28 * moving, moving), 0.7, air), forward = mix(reach, front ? 0.25 : 0.55, air) + rest * 0.03, turned = 0;
       // Some people hold their hands together in front of them.
       const folded = rest * (1 - Math.max(sit, wave)) * (habit > 0.72 ? 1 : 0) * ease(-0.2, 0.3, drift(time * 0.16, habit + 4)) * (1 - speak);
@@ -262,7 +267,7 @@ export class Person {
         turned = gesture * (0.7 + drift(time * 1.4, sign + 6) * 0.4);
       }
       // The shoulder sinks as the arm comes down from the pose it was modelled in, and lifts with it in the air.
-      const waves = front ? 0 : wave, drop = around(Z, -sign * mix(mix(0.15, -0.10, air), -0.22, waves));
+      const waves = front ? 0 : wave, drop = around(Z, -sign * mix(mix(0.24, -0.06, air), -0.18, waves));
       const upper = around(X, -forward).multiply(around(Z, sign * out)), lower = around(Y, -sign * inward).multiply(around(X, -bend)).multiply(around(Z, -sign * out * 0.5)).multiply(around(Y, sign * turned));
       if (waves) {
         const raised = around(X, -0.30).multiply(around(Z, sign * 1.45)), open = around(Z, sign * (2.72 + Math.sin(time * 9.5) * 0.30)).multiply(around(X, 0.12)).multiply(around(Y, sign * Math.PI / 2));

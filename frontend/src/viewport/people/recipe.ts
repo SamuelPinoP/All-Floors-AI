@@ -77,7 +77,7 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
     body("maxmuscle-averageweight", strong * (1 - aside));
     body("averagemuscle-averageweight", (1 - strong) * (1 - aside));
     body(heavy > 0 ? "averagemuscle-maxweight" : "averagemuscle-minweight", aside);
-    add(`${sex}-${years}-averagemuscle-averageweight-idealproportions`, share * (0.45 + roll() * 0.35));
+    add(`${sex}-${years}-averagemuscle-averageweight-idealproportions`, share * (0.05 + roll() * 0.30));
   }
   roll = about("face");
   add(one("head", HEADS), 0.25 + roll() * 0.5);
