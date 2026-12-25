@@ -35,7 +35,7 @@ export function propScale(name: PropModel, [w, h, d]: [number, number, number]):
 
 const DUMPSTER = new THREE.Color("#2f5d46"), PETALS = new THREE.Color("#ff6a88");
 
-/** Models are painted in light grey, so a colour laid over them would come out a little darker. */
+/** Models are painted in light grey, so a colour multiplied with them would come out a little darker. */
 const overPaint = (colour: THREE.Color) => colour.multiplyScalar(1.25);
 
 /** The colour of a thing's painted parts. */
@@ -61,7 +61,9 @@ function propMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMat
       #endif`);
     shader.fragmentShader = "varying float vPropPaint;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
       #ifdef USE_COLOR
-        diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, vPropPaint * smoothstep(0.24, 0.52, diffuseColor.g));
+        // How much paint is left here: chips, rust and dirt are darker than its light grey, and bare steel shines.
+        float paintLeft = vPropPaint * clamp((diffuseColor.g - 0.10) / 0.66, 0.0, 1.0) * (1.0 - texture2D(metalnessMap, vMetalnessMapUv).b);
+        diffuseColor.rgb = max(diffuseColor.rgb + (vColor.rgb - 1.0) * 0.76 * paintLeft, 0.0);
       #endif`);
   };
   material.customProgramCacheKey = () => "street-prop";
