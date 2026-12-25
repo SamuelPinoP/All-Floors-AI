@@ -9,8 +9,10 @@ Needs nothing but Python, so it also runs in CI.
 from __future__ import annotations
 
 import json
+import math
 import struct
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "frontend"
@@ -25,6 +27,13 @@ def read(path: Path) -> tuple[dict, bytes]:
         raise ValueError("isn't a binary glTF file")
     size = struct.unpack("<I", raw[12:16])[0]
     return json.loads(raw[20 : 20 + size]), raw[28 + size :]
+
+
+def vectors(file: dict, data: bytes, index: int) -> Iterator[tuple[float, float, float]]:
+    """The places or directions that an accessor holds."""
+    accessor = file["accessors"][index]
+    start = file["bufferViews"][accessor["bufferView"]].get("byteOffset", 0) + accessor.get("byteOffset", 0)
+    return struct.iter_unpack("<3f", data[start : start + accessor["count"] * 12])
 
 
 def describe(path: Path) -> tuple[dict, list[str]]:
@@ -51,6 +60,11 @@ def describe(path: Path) -> tuple[dict, list[str]]:
         material = file["materials"][primitive["material"]] if "material" in primitive else {}
         if not material.get("normalTexture") or not material.get("occlusionTexture") or not material.get("pbrMetallicRoughness", {}).get("baseColorTexture"):
             wrong.append("needs a base colour, a normal and an occlusion, roughness and metalness picture")
+    for name in levels:
+        crooked = sum(abs(math.hypot(*normal) - 1) > 0.001 for primitive in meshes[name] if "NORMAL" in primitive["attributes"]
+                      for normal in vectors(file, data, primitive["attributes"]["NORMAL"]))
+        if crooked:
+            wrong.append(f"has {crooked} normals in {name} that aren't one long, which game engines refuse or draw black")
     size = [round(b - a, 3) for a, b in zip(low, high)]
     if low[1] > 0.02 or high[1] < 0.02:
         wrong.append(f"must stand on its origin; it goes from {low[1]:.2f} to {high[1]:.2f} m")
