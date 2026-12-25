@@ -74,11 +74,13 @@ export const SHOES = file([
   { id: "brogues", from: "shoes01" }, { id: "hiking", from: "shoes02" }, { id: "slippers", from: "shoes03" }, { id: "trainers", from: "shoes06" }, { id: "white-trainers", from: "shoes05" },
 ].map((shoe) => ({ ...shoe, slot: () => /trainers/.test(shoe.id) ? "own" : "boots" })), "shoes");
 
+/** Haircuts whose strands are drawn anew, and how uneven their ends are, in tenths of a metre. */
+const ENDS = { long: 0.9, blunt: 0.22, "blunt-fringe": 0.22, curled: 0.28, ponytail: 0.5, bun: 0, side: 0 };
 export const HAIR = file([
-  ["afro", "afro01"], ["braid", "braid01"], ["swept", "culturalibre_hair_01"], ["cropped", "culturalibre_hair_02"], ["dreads", "culturalibre_hair_05"],
+  ["afro", "afro01"], ["braid", "braid01"], ["cropped", "culturalibre_hair_02"], ["dreads", "culturalibre_hair_05"],
   ["double-braid", "elvs_double_mh_braid"], ["braided-bun", "elvs_reverse_french_braid_bun"], ["long", "long01"], ["ponytail", "ponytail01"], ["bun", "rehmanpolanski_hair_bun_brown"],
   ["short", "short01"], ["buzz", "short02"], ["side", "short04"], ["blunt", "toigo_blunt_bob"], ["blunt-fringe", "toigo_blunt_bob_with_bangs"], ["curled", "toigo_curled_under_bob"],
-].map(([id, from]) => ({ id, from, wide: ["short", "side", "ponytail", "long"].includes(id) ? 2048 : 1024 })), "hair");
+].map(([id, from]) => ({ id, from, wide: ["short", "side", "ponytail", "long", "blunt", "blunt-fringe", "curled", "bun"].includes(id) ? 2048 : 1024, ends: ENDS[id] })), "hair");
 export const BROWS = file(["eyebrow001", "eyebrow004", "eyebrow008", "eyebrow009", "eyebrow002"].map((from, i) => ({ id: `${i + 1}`, from })), "brows");
 export const LASHES = file([{ id: "1", from: "eyelashes01" }, { id: "2", from: "eyelashes02" }], "lashes");
 export const EYES = ["blue", "brown", "darkbrown", "blackbrown", "brownlight", "green", "grey"];
