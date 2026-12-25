@@ -11,7 +11,7 @@ TRY = "\"Add three streetlights\" or \"Set lighting to dusk\""
 _TIMES = {"dawn": "dawn", "day": "daytime", "dusk": "dusk", "night": "night"}
 _WEATHER = {
     "clear": "The sky is clear now", "rain": "It's raining now", "overcast": "The sky is overcast now",
-    "foggy": "It's foggy now",
+    "foggy": "It's foggy now", "storm": "A storm is raging now", "snow": "It's snowing now",
 }
 _PLURALS = {"tree": "trees", "building": "buildings", "vehicle": "vehicles", "person": "people", "prop": "things"}
 

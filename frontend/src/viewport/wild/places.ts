@@ -180,6 +180,9 @@ export class WildBlocks {
     this.cells.set(key, [...this.cells.get(key) ?? [], post]);
   }
 
+  /** Every post there is. */
+  posts(): Post[] { return [...this.cells.values()].flat(); }
+
   /** Whether someone `radius` metres wide can't stand here. */
   at({ x, z }: { x: number; z: number }, radius = 0.38): boolean {
     const cell = WildBlocks.CELL, cx = Math.floor(x / cell), cz = Math.floor(z / cell);

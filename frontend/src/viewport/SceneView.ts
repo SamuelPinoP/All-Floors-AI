@@ -19,7 +19,9 @@ import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import { Crowd } from "./people/crowd";
+import { Ground } from "./people/ground";
 import { Tailor } from "./people/tailor";
+import { Trail } from "./people/trail";
 import type { Person } from "./character/person";
 import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest";
 import { GroundCover, planting } from "./groundCover";
@@ -38,6 +40,7 @@ import { canWalk, floorAt, groundHeight } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
+import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
 import { worldPack } from "./worldPack";
@@ -189,6 +192,9 @@ export class SceneView {
   /** An object that is being tried out: its meshes, the one with a chosen material first. */
   private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial } | null = null;
   private brush: Brush;
+  private trail = new Trail((x, z) => this.walkSurface(x, z));
+  /** Where people can walk in the world that is shown. */
+  private walkable: { world: Preview; ground: Ground } | null = null;
   private groundMesh: THREE.Mesh | null = null;
   private groundUV: THREE.BufferAttribute | null = null;
   private groundMaterial = new LiveMaterial();
@@ -227,8 +233,7 @@ export class SceneView {
     strength: { value: 0.35 },
     direction: { value: new THREE.Vector2(0.82, 0.57) },
   };
-  private rain: THREE.Points | null = null;
-  private rainSpan = 0;
+  private weather: Weather;
   private clock = new THREE.Clock();
 
   private frames = 0;
@@ -308,8 +313,9 @@ export class SceneView {
       this.rig.invalidate();
     });
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
-    this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
     this.lampLight = new LampLight(this.quality.level === "low");
+    this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
+    this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality);
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
@@ -328,6 +334,7 @@ export class SceneView {
       this.waters,
       this.roadGroup,
       this.lampLight.light,
+      this.weather.group,
       this.objectGroup,
     );
 
@@ -384,7 +391,7 @@ export class SceneView {
       part, seconds: 0.9, begin: () => {
         if (this.preview === bare) this.show(preview, this.resolved(preview));
         const isPlant = (item: THREE.Object3D) => item === this.forest || item.userData.kind === "foliage";
-        const all = this.objectGroup.children.filter((item) => item !== this.rain);
+        const all = this.objectGroup.children;
         const tallest = preview.objects.reduce((most, object) =>
           ((object.kind === "tree") === plants ? Math.max(most, object.size[1]) : most), 1);
         return { rise: all.filter((item) => isPlant(item) === plants), depth: tallest,
@@ -447,7 +454,10 @@ export class SceneView {
       this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial() };
       return;
     }
-    if (saved && this.crowd.preview(object ?? saved)) return;
+    if (saved && this.crowd.preview(object ?? saved)) {
+      this.trail.show(object ?? saved, this.streets);
+      return;
+    }
     if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed) {
       projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
       this.trial.meshes[0].material = this.trial.material.set(object.material);
@@ -529,9 +539,8 @@ export class SceneView {
       this.buildObjects(preview.objects, preview);
       this.rocks?.place(preview);
     }
-    if (!this.rain) this.buildWeather(display);
     this.applyAtmosphere();
-    if (changed.has("objects") || changed.has("ground")) this.rig.invalidate();
+    if (changed.has("objects") || changed.has("ground")) { this.rig.invalidate(); this.weather.stale(); }
     // A change that is only being tried out keeps the handles as they are.
     if (preview === this.saved) this.setSelection(this.selected);
   }
@@ -549,6 +558,7 @@ export class SceneView {
     const terrain = preview.terrain;
     const highest = preview.objects.reduce((best, object) => Math.max(best, object.position[1] + object.size[1]),
       terrain.max_height_m ?? terrain.relief_m);
+    this.weather.reset(isWinter(terrain));
     this.rig.setWorld(terrain.size_m, highest - Math.min(0, terrain.min_height_m ?? 0));
     this.applyAtmosphere();
     this.buildTerrain(preview);
@@ -556,7 +566,6 @@ export class SceneView {
     this.waters.fill(preview, this.outsideHeight);
     this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
-    this.buildWeather(display);
     this.resetView();
     if (view) {
       this.camera.position.copy(view.position);
@@ -591,6 +600,7 @@ export class SceneView {
       (this.selectionHelper.material as THREE.Material).dispose();
       this.selectionHelper = null;
     }
+    this.trail.show(objects.length === 1 ? objects[0] : null, this.streets);
     // Objects get handles. Water only gets a box around it.
     const box = ids.length === 1 && !objects.length ? this.selectionBox(ids[0]) : null;
     if (!box) return;
@@ -612,6 +622,12 @@ export class SceneView {
     if (camera) camera.fov = field;
     if (!this.walker) this.camera.updateProjectionMatrix();
   }
+
+  private streets = (): Ground => {
+    const world = this.preview!;
+    if (this.walkable?.world !== world) this.walkable = { world, ground: new Ground(world, this.wild.blocks.posts()) };
+    return this.walkable.ground;
+  };
 
   setHandleMode(mode: HandleMode) {
     this.handles.setMode(mode);
@@ -655,6 +671,12 @@ export class SceneView {
 
   /** Whether a trunk or a cactus stands at a spot. */
   private inTheWay = (point: { x: number; z: number }) => this.wild.blocks.at(point);
+  /** What the weather has to know about the world. */
+  private outdoors = {
+    scene: this.scene,
+    open: () => [this.rig.group, this.waters, this.selectionHelper, this.walker, this.guide, this.groundCover?.group].filter((item) => item !== null && item !== undefined) as THREE.Object3D[],
+    waterLevel: (x: number, z: number) => (this.preview && waterLevelAt(this.preview, x, z)) ?? -1e4,
+  };
   private ground = (x: number, z: number) => (this.preview ? groundHeight(this.preview.terrain, x, z) : 0);
 
   private showPoses(poses: Pose[]) {
@@ -1154,7 +1176,7 @@ export class SceneView {
   }
 
   getPlayTarget(): SceneObject | null {
-    return this.preview && this.walker ? nearbyObject(this.around.objects, this.walk.x, this.walk.z, this.walk.on) : null;
+    return this.preview && this.walker ? nearbyObject(this.crowd.now(this.around.objects), this.walk.x, this.walk.z, this.walk.on) : null;
   }
 
   /** Hear what happens in Play. Returns how to stop listening. */
@@ -1238,6 +1260,7 @@ export class SceneView {
       walker.add(person.group);
     });
     this.greet(spawn);
+    this.crowd.play(this.streets);
     this.camera.near = 0.1;
     this.camera.updateProjectionMatrix();
     window.addEventListener("keydown", this.onPlayKeyDown);
@@ -1321,6 +1344,7 @@ export class SceneView {
     this.guidePosition = null;
     this.walker = null;
     this.endStage();
+    this.crowd.play(null);
     this.applyAtmosphere();
     this.rig.invalidate();
     if (this.editorCamera) {
@@ -1349,7 +1373,7 @@ export class SceneView {
         rotation_y: 0, color: "#c08d50", accent: "#c08d50", emissive: 0 });
       return;
     }
-    const object = nearbyObject(this.around.objects, this.walk.x, this.walk.z, this.walk.on);
+    const object = nearbyObject(this.crowd.now(this.around.objects), this.walk.x, this.walk.z, this.walk.on);
     if (object) this.listener?.use(object);
   }
 
@@ -1423,6 +1447,17 @@ export class SceneView {
     ], [this.waters, this.roadGroup, ...(this.groundCover ? [this.groundCover.group] : [])]);
   }
 
+  /** Rain, snow and what they leave on the land. */
+  private drawWeather(delta: number) {
+    const { preview, weather } = this;
+    if (!preview) return;
+    weather.update(delta, this.camera, this.foliageWind, this.walker === null, this.outdoors);
+    const { lying, lightning } = weather;
+    // A city of neon has always just had rain.
+    this.wetness.value = Math.max(lying.wet, preview.lighting.neon ? 0.85 : 0) * (1 - lying.snow * 0.8);
+    this.rig.weather(lying, lightning);
+  }
+
   private walkSurface(x: number, z: number): number {
     if (!this.preview) return 0;
     const terrain = groundHeight(this.preview.terrain, x, z);
@@ -1444,7 +1479,8 @@ export class SceneView {
       this.walk = this.stage.update(delta, this.walk, this.walker.position.y);
       if (this.stage.objects.update(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around, this.inTheWay);
+    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around, this.inTheWay,
+      (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
     this.jumpAsked = false;
     if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
@@ -1458,7 +1494,7 @@ export class SceneView {
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, this.firstPerson,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
-    const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : nearbyObject(this.around.objects, x, z, this.walk.on)?.label ?? null);
+    const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : nearbyObject(this.crowd.now(this.around.objects), x, z, this.walk.on)?.label ?? null);
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
   }
 
@@ -1491,6 +1527,7 @@ export class SceneView {
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.handles.dispose();
     this.brush.dispose();
+    this.trail.dispose();
     this.clearScene();
     this.forest.dispose();
     this.wild.dispose();
@@ -1500,6 +1537,7 @@ export class SceneView {
     this.waters.dispose();
     this.reflections.dispose();
     this.lampLight.dispose();
+    this.weather.dispose();
     this.roadMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
@@ -1537,9 +1575,7 @@ export class SceneView {
     this.disposables = this.disposables.filter((item) => !released.has(item));
     this.objectsById.clear();
     this.pickRanges.clear();
-    this.rain = null;
     this.haloPoints = null;
-    this.rainSpan = 0;
   }
 
   private clearScene() {
@@ -1564,9 +1600,7 @@ export class SceneView {
     this.groundCover = null;
     this.rocks = null;
     this.lampGlow = null;
-    this.rain = null;
     this.haloPoints = null;
-    this.rainSpan = 0;
     this.aroundMesh = null;
     this.dressing = [];
     this.materialCache.clear();
@@ -1610,15 +1644,9 @@ export class SceneView {
       this.air?.apply(this.rig.state, settings);
       this.skyline?.light(this.rig.state);
       if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;
-      // A city of neon has always just had rain.
-      this.wetness.value = Math.max(this.rig.state.rain, preview.lighting.neon ? 0.85 : 0);
     }
     this.lampGlow?.color.setScalar(THREE.MathUtils.lerp(0.75, preview.lighting.neon ? 2.5 : 2.2, this.rig.state?.lamps ?? 0));
-    if (this.rain) {
-      this.rain.visible = settings.rain > 0.01;
-      (this.rain.material as THREE.PointsMaterial).opacity = settings.rain * 0.65;
-      this.rain.geometry.setDrawRange(0, Math.round(1800 * settings.rain));
-    }
+    if (this.rig.state) this.weather.apply(this.rig.state, settings);
   }
 
   private buildTerrain(preview: Preview) {
@@ -1633,7 +1661,7 @@ export class SceneView {
     const surface = this.track(createTerrainSurface(preview, {
       grass: decodeMask(masks?.grass), sand: decodeMask(masks?.sand),
       rock: decodeMask(masks?.rock), snow: decodeMask(masks?.snow),
-    }, this.groundTextures, this.quality, { film: this.wetness, mirror: this.reflections.uniforms }));
+    }, this.groundTextures, this.quality, { film: this.wetness, mirror: this.reflections.uniforms }, this.weather.uniforms));
     this.terrainSurface = surface;
     const mesh = new THREE.Mesh(geometry, surface.material);
     this.groundMesh = mesh;
@@ -2012,43 +2040,6 @@ export class SceneView {
     this.objectGroup.add(points);
   }
 
-  private buildWeather(preview: Preview) {
-    if (!preview.lighting.rain && !preview.atmosphere) return;
-    const size = preview.terrain.size_m;
-    const count = 1800;
-    const positions = new Float32Array(count * 3);
-    const rand = mulberry32(preview.terrain.seed + 71);
-    for (let index = 0; index < count; index++) {
-      positions[index * 3] = (rand() - 0.5) * size * 1.3;
-      positions[index * 3 + 1] = rand() * size * 0.5;
-      positions[index * 3 + 2] = (rand() - 0.5) * size * 1.3;
-    }
-    const geometry = this.track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    const material = this.track(
-      new THREE.PointsMaterial({
-        color: 0xb8d4e8,
-        size: Math.max(1.5, size * 0.003),
-        transparent: true,
-        opacity: 0.42,
-        depthWrite: false,
-        sizeAttenuation: true,
-      }),
-    );
-    material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace("#include <map_particle_fragment>", `
-        #include <map_particle_fragment>
-        vec2 streak = gl_PointCoord - vec2(0.5);
-        diffuseColor.a *= (1.0 - smoothstep(0.03, 0.16, abs(streak.x + streak.y * 0.16)))
-          * (1.0 - smoothstep(0.25, 0.5, abs(streak.y)));
-      `);
-    };
-    this.rain = new THREE.Points(geometry, material);
-    this.rain.frustumCulled = false;
-    this.rainSpan = size * 0.5;
-    this.objectGroup.add(this.rain);
-  }
-
   private glowTexture(): THREE.Texture {
     const existing = this.materialCache.get("glow-texture");
     if (existing) return existing as unknown as THREE.Texture;
@@ -2146,20 +2137,6 @@ export class SceneView {
     this.foliageWind.strength.value = wind?.strength ?? 0.35;
     const windAngle = (wind?.direction ?? 35) * Math.PI / 180;
     this.foliageWind.direction.value.set(Math.cos(windAngle), Math.sin(windAngle));
-    if (this.rain && this.rainSpan > 0) {
-      const attribute = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
-      const array = attribute.array as Float32Array;
-      const drift = (wind?.strength ?? 0.35) * Math.cos((wind?.direction ?? 35) * Math.PI / 180);
-      for (let index = 0; index < array.length; index += 3) {
-        array[index] += delta * this.rainSpan * drift * 0.12;
-        array[index + 1] -= delta * this.rainSpan * 0.9;
-        if (array[index + 1] < 0) array[index + 1] += this.rainSpan;
-        const limit = this.bounds.size * 0.65;
-        if (array[index] > limit) array[index] -= limit * 2;
-        if (array[index] < -limit) array[index] += limit * 2;
-      }
-      attribute.needsUpdate = true;
-    }
     if (this.walker) {
       if (this.cycleTime) this.playTime = (this.playTime + delta / PLAY_DAY_SECONDS) % 1;
       this.updateWalker(delta);
@@ -2172,11 +2149,19 @@ export class SceneView {
       this.controls.update();
       this.keepCameraAboveGround();
     }
+    this.drawWeather(delta);
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
-    const { position } = this.camera, moved = [this.forest.update(position), this.wild.update(position), this.rocks?.update(position), this.buildings.props.update(position), this.crowd.update(delta, position, this.walker?.position ?? null)];
+    const { position } = this.camera, player = this.walker?.position ?? null;
+    const moved = [
+      this.forest.update(position),
+      this.wild.update(position),
+      this.rocks?.update(position),
+      this.buildings.props.update(position),
+      this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
+    ];
     if (moved.includes(true)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
@@ -2189,6 +2174,7 @@ export class SceneView {
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
     if (!this.walker) {
+      this.trail.render(this.renderer, this.camera);
       this.handles.render(this.renderer);
       this.brush.render(this.renderer, this.camera);
     }

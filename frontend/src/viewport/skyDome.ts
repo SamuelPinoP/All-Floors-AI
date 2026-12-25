@@ -9,7 +9,7 @@ export function createSkyUniforms() {
   return {
     zenith: colour(), horizon: colour(), glow: colour(), haze: colour(), light: colour(), sunlight: colour(),
     sunDirection: colour(), moonDirection: colour(), lightDirection: colour(),
-    night: { value: 0 }, cloud: { value: 0.3 }, rain: { value: 0 },
+    night: { value: 0 }, cloud: { value: 0.3 }, rain: { value: 0 }, flash: { value: 0 },
     cloudTime: { value: 0 }, cloudWind: { value: new THREE.Vector2(0.82, 0.57) },
     ...createCloudUniforms(),
   };
@@ -40,7 +40,7 @@ export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean, 
       }`,
     fragmentShader: `
       uniform vec3 zenith, horizon, glow, haze, light, sunlight, sunDirection, moonDirection, lightDirection;
-      uniform float night, cloud, rain, cloudTime;
+      uniform float night, cloud, rain, cloudTime, flash;
       uniform vec2 cloudWind;
       varying vec3 skyRay;
       #ifdef DEEP_CLOUDS
@@ -140,6 +140,8 @@ export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean, 
         // The same haze that covers far ground, so the two meet without a line.
         vec3 far = haze + sunlight * pow(max(dot(ray, lightDirection), 0.0), 4.0) * HAZE_SUN;
         sky = mix(far, sky, smoothstep(-0.01, 0.085, ray.y));
+        // Lightning lights the clouds from inside, brighter in some than in others.
+        sky += vec3(0.62, 0.70, 0.95) * flash * (0.22 + 0.85 * noise(ray.xz * 2.2 + 3.0) * smoothstep(0.0, 0.3, ray.y));
         gl_FragColor = vec4(sky, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

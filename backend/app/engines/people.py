@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable, Iterator
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -28,7 +28,8 @@ Carries = Literal["nothing", "pack", "scarf"]
 COLORS = ("skin", "lips", "hair", "eyes", "jacket", "trim", "shirt", "trousers", "boots", "pack", "hatColor")
 
 
-Doing = Literal["stand", "talk", "wave", "sit"]
+Doing = Literal["stand", "talk", "wave", "sit", "stroll", "walk"]
+Coordinate = Annotated[float, Field(ge=-20_000, le=20_000, allow_inf_nan=False)]
 
 
 class Person(BaseModel):
@@ -56,7 +57,11 @@ class Person(BaseModel):
     boots: str
     pack: str = "#8a6236"
     hatColor: str = "#8a6236"
-    doing: Doing = Field("stand", description="What they do while they stay where they are.")
+    doing: Doing = Field("stand", description="What they do. Those who stroll or walk set off in Play.")
+    route: list[tuple[Coordinate, Coordinate]] = Field(
+        default_factory=list, max_length=24, description="For walk: where they go from home, x and z in metres."
+    )
+    route_ends: Literal["back", "round", "stop"] = Field("back", description="What they do at the last stop.")
     face: int = Field(0, ge=0, le=999_999, description="Which face. 0 goes by the object's id.")
 
     @field_validator(*COLORS)
@@ -407,7 +412,8 @@ def settle(
         together = min(left, rng.choices((1, 2, 3), weights=(5, 4, 1))[0])
         if together == 1:
             if open_at(x, z):
-                join(x, z, turn)
+                # Most of those who are alone are on their way somewhere.
+                join(x, z, turn, "stroll" if rng.random() < 0.65 else "stand")
             continue
         around = [
             (x + math.sin(angle) * 0.68, z + math.cos(angle) * 0.68, angle + math.pi)

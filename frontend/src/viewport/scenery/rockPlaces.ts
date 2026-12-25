@@ -228,6 +228,9 @@ function find(preview: Preview): Found {
 /** Every rock that nature left in a world. The same world always has the same ones, and they make room for what people build. */
 export const rocksOf = (preview: Preview): Rock[] => find(preview).rocks;
 
+/** Metres from the middle of each model, at its own size, to its furthest side. */
+export const ROCK_REACH = Object.fromEntries(Object.entries(catalog.rocks).map(([model, { size: [w, , d] }]) => [model, Math.hypot(w, d) * 0.43])) as Record<RockModel, number>;
+
 /** Whether a body of this radius would be inside a rock. */
 export function hitsRock({ x, z }: { x: number; z: number }, preview: Preview, radius = 0.38): boolean {
   for (const rock of find(preview).near.get(`${Math.floor(x / NEAR)},${Math.floor(z / NEAR)}`) ?? []) {

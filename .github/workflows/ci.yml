@@ -19,6 +19,13 @@ concurrency:
 permissions:
   contents: read
 
+# GitHub's own download of the repository sometimes stands still until the job
+# runs out of time (twice on #300). This makes git give up after 20 seconds
+# without data, and the checkout step then tries again by itself.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 # If a ruleset requires these checks before merging, it matches them by job
 # name. Renaming a job means updating the ruleset too, or pull requests wait
 # for a check that never reports.

@@ -33,7 +33,9 @@ function open(preview: Preview, x: number, z: number, toX: number, toZ: number, 
  * Move a body for one frame. It speeds up and slows down instead of starting at full speed,
  * slides along walls, stops below cliffs and falls off edges.
  */
-export function advance(walker: Walker, wishX: number, wishZ: number, jump: boolean, delta: number, preview: Preview, blocked?: Blocked): Walker {
+export function advance(walker: Walker, wishX: number, wishZ: number, jump: boolean, delta: number, preview: Preview, blocked?: Blocked,
+  /** Whether nobody is in the way of a step. */
+  passes: (x: number, z: number, toX: number, toZ: number) => boolean = () => true): Walker {
   const dt = Math.min(delta, 0.1), flying = walker.jump.height > 0;
   const wishing = wishX !== 0 || wishZ !== 0, follow = 1 - Math.exp(-dt * (flying ? 1.6 : wishing ? 9 : 13));
   let { x, z, vx, vz } = walker, motion = jump ? beginJump(walker.jump) : walker.jump;
@@ -48,9 +50,9 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   const steps = Math.max(1, Math.ceil(Math.hypot(vx, vz) * dt / 0.2));
   for (let i = 0; i < steps; i++) {
     const nextX = x + vx * dt / steps;
-    if (open(preview, x, z, nextX, z, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked)) x = nextX;
+    if (open(preview, x, z, nextX, z, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked) && passes(x, z, nextX, z)) x = nextX;
     const nextZ = z + vz * dt / steps;
-    if (open(preview, x, z, x, nextZ, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked)) z = nextZ;
+    if (open(preview, x, z, x, nextZ, Math.max(feet, groundHeight(preview.terrain, x, z)), blocked) && passes(x, z, x, nextZ)) z = nextZ;
   }
   if (dt > 0) {
     // What a wall took away is gone; the body doesn't push on when it ends.
