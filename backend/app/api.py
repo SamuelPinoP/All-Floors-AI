@@ -152,6 +152,22 @@ async def unload_model(request: Request) -> dict[str, Any]:
     return status.to_dict()
 
 
+@router.get("/local-ai")
+def local_ai(request: Request) -> dict[str, Any]:
+    """Where the optional local AI download stands."""
+    return request.app.state.local_ai.status()
+
+
+@router.post("/local-ai/start")
+def start_local_ai(request: Request) -> dict[str, Any]:
+    return request.app.state.local_ai.start()
+
+
+@router.post("/local-ai/pause")
+def pause_local_ai(request: Request) -> dict[str, Any]:
+    return request.app.state.local_ai.pause()
+
+
 @router.get("/projects")
 async def list_projects(request: Request) -> dict[str, Any]:
     store = request.app.state.store

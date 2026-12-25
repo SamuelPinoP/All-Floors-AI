@@ -1,4 +1,5 @@
 import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { LocalAi } from "./lib/localAi";
 import type { PlayQuest } from "./viewport/playSession";
 
 /** `fetch`, with words a person can use when the local server isn't there. */
@@ -66,6 +67,9 @@ export const api = {
     method: "POST", body: JSON.stringify({ object_id: objectId }),
   }),
   loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
+  localAi: () => request<LocalAi>("/api/local-ai"),
+  startLocalAi: () => request<LocalAi>("/api/local-ai/start", { method: "POST" }),
+  pauseLocalAi: () => request<LocalAi>("/api/local-ai/pause", { method: "POST" }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };
 

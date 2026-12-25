@@ -28,11 +28,10 @@ export function Model({ system, busy, modelBusy, onLoad, onUnload }: Props) {
           The local AI model isn't installed. The studio still builds worlds with its built-in planner, without AI.
         </Notice>
         <Section title="Add the model">
-          <p className="details__lead">
-            It's free, about 7 GB, and runs only on this PC. In the desktop app, open Studio help and choose
-            Set up local AI. From the source folder, run:
-          </p>
-          <pre className="details__code">bash scripts/setup-local-model.sh</pre>
+          <p className="details__lead">It's free and runs only on this PC. The download goes on while you build.</p>
+          <div className="details__actions">
+            <Button kind="main" onClick={() => window.dispatchEvent(new Event("open-local-ai"))}>Add local AI</Button>
+          </div>
         </Section>
       </div>
     );

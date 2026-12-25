@@ -1,0 +1,76 @@
+/* The optional local AI offer. It sits in the world's top left corner, clear of the
+   tools, the panels and the prompt, and in the bottom left corner of the home screen. */
+.local-ai {
+  position: absolute;
+  z-index: 6;
+  top: var(--space-4);
+  left: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  width: min(22.5rem, calc(100% - var(--space-6)));
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+  color: var(--text-2);
+  font-size: var(--type-s);
+  line-height: 1.5;
+}
+
+.local-ai--home {
+  position: fixed;
+  top: auto;
+  bottom: var(--space-4);
+}
+
+.local-ai p {
+  margin: 0;
+}
+
+.local-ai__title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--type-l);
+  font-weight: var(--weight-strong);
+  line-height: 1.35;
+}
+
+.local-ai__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--surface-3);
+}
+
+.local-ai__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--motion);
+}
+
+.local-ai__bar .local-ai__waiting {
+  width: 30%;
+  animation: local-ai-wait 1.4s var(--ease) infinite alternate;
+}
+
+.local-ai__progress {
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.local-ai__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@keyframes local-ai-wait {
+  to { transform: translateX(233%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local-ai__bar .local-ai__waiting { animation: none; }
+}

@@ -9,9 +9,9 @@ permits redistribution with copyright and license notices. There is no API fee
 or per-user VRAM reservation. The [Evergreen runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 is normally included with Windows 11. Runtime distribution has separate terms.
 Microsoft documents [required diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy);
-the app must provide the applicable end-user notices. The first launch and
-Help menu display the Microsoft Defender SmartScreen disclosure and privacy
-links. Local inference and project files remain on the PC.
+the app must provide the applicable end-user notices. The studio window's
+menu shows the Microsoft Defender SmartScreen disclosure and privacy links, and
+setup installs them in `licenses/webview2`. Local inference and project files remain on the PC.
 
 ## Windows installer build tools
 
@@ -78,7 +78,7 @@ These hashes match the [pinned Hugging Face file metadata](https://huggingface.c
 
 ## 4. Setup
 
-The desktop studio offers an optional local AI download on first launch. It shows transfer progress, keeps partial downloads for resuming, and checks completed files before installation. Allow about 10 GB of free disk space. Choose **Use studio without AI** to open the deterministic fallback, or reopen setup later from **Studio help → Set up local AI**. If setup is run while the studio is already open, use **Load model** in the studio to start it.
+The studio offers the optional local AI download after the first world, on a PC with an 8 GB NVIDIA card. The download runs in the background with its progress on a card, can be paused, keeps partial files for resuming, and checks completed files before installation. Allow about 10 GB of free disk space. **Not now** puts the card away; the window's menu (**Local AI**) opens it again. The model loads with the next world.
 
 `setup.ps1` offers to download the model (`powershell -ExecutionPolicy Bypass -File setup.ps1 -Model` downloads it without asking). It runs this script with Git Bash, which you can also run yourself:
 
