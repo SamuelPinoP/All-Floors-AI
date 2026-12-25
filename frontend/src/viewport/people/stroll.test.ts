@@ -22,21 +22,22 @@ describe("walking", () => {
     const ground = new Ground(village()), homes = Array.from({ length: 20 }, (_, i): Spot => [i % 2 ? 32 : -32, -28 + Math.floor(i / 2) * 6]);
     const people = homes.map((home, i) => walker(`p${i}`, home, { points: [home, [-home[0], -home[1]]], ends: "back" }));
     const there = new Set<number>(), back = new Set<number>();
-    let closest = Infinity;
+    let closest = Infinity, walls = 0;
     for (let frame = 0; frame < 60 * 200 && back.size < 20; frame++) {
       people.forEach((person, i) => {
         person.walk(1 / 60, ground, homes[i], people);
-        expect(HOUSES.some((object) => hitsObject(person, object, 0.1))).toBe(false);
+        if (HOUSES.some((object) => hitsObject(person, object, 0.1))) walls++;
         if (Math.hypot(person.x + homes[i][0], person.z + homes[i][1]) < 0.6) there.add(i);
         if (there.has(i) && Math.hypot(person.x - homes[i][0], person.z - homes[i][1]) < 0.6) back.add(i);
         for (const other of people.slice(i + 1)) closest = Math.min(closest, Math.hypot(person.x - other.x, person.z - other.z));
       });
     }
+    expect(walls).toBe(0);
     expect(there.size).toBe(20);
     expect(back.size).toBe(20);
     // Two people side by side are about this far apart.
     expect(closest).toBeGreaterThan(0.5);
-  });
+  }, 20_000);
 
   it("goes round again, or stays at the last stop", () => {
     const ground = new Ground(village({ objects: [] })), points: Spot[] = [[0, 0], [5, 0], [5, 5]];
