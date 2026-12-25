@@ -1,4 +1,5 @@
 import type { Preview } from "../../types";
+import type { Lane } from "../streets/roads";
 import { waterLevelAt } from "../water";
 
 type Grid = Pick<Preview["terrain"], "resolution" | "size_m" | "heights">;
@@ -14,6 +15,9 @@ export interface GroundShape {
   natural?: Float32Array;
   levelled?: number[];
   laid?: string;
+  /** The land before roads were laid into it (roadbeds.ts), and the way each of them runs. */
+  bare?: Float32Array;
+  roads?: { of: string; lanes: Lane[] };
   /** Points that moved since whoever draws this ground last looked. */
   moved: number[];
 }
@@ -38,16 +42,19 @@ export function gridHeight(heights: ArrayLike<number>, n: number, size: number, 
 }
 
 /** An object that stands on the ground, moved with the finer ground under it. */
-export function seated<T extends { position: [number, number, number] }>(object: T, terrain: Grid): T {
-  const saved = (BEFORE.get(object) ?? object) as T, placed = seat(saved, terrain);
+export const seated = <T extends { position: [number, number, number] }>(object: T, terrain: Grid): T => again(object, (saved) => seat(saved, terrain));
+
+/** What a thing was before it was put on the ground, so that putting it there again starts from what was saved. */
+const BEFORE = new WeakMap<object, object>();
+
+/** Puts a thing in its place. One that is there already comes back as it is, however often it's asked for. */
+export function again<T extends { position: [number, number, number]; feet?: number[] }>(object: T, place: (saved: T) => T): T {
+  const saved = (BEFORE.get(object) ?? object) as T, placed = place(saved);
   if (placed === saved) return saved;
-  if (placed.position[1] === object.position[1]) return object;
+  if (placed.position[1] === object.position[1] && placed.feet?.join() === object.feet?.join()) return object;
   BEFORE.set(placed, saved);
   return placed;
 }
-
-/** What a thing was before it was put on the ground, so that putting it there again starts from the height that was saved. */
-const BEFORE = new WeakMap<object, object>();
 
 function seat<T extends { position: [number, number, number] }>(object: T, terrain: Grid): T {
   const shape = shapeOf(terrain), [x, y, z] = object.position;

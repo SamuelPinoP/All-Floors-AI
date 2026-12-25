@@ -34,6 +34,11 @@ describe("a game-ready pack", () => {
     hull.computeBoundingBox();
     expect(hull.boundingBox!.max.x).toBeCloseTo(4, 1);
   });
+  it("collides with the walls of a building instead of with all of it, so people can walk in", () => {
+    const solids = [new THREE.BoxGeometry(1, 1, 1), new THREE.BoxGeometry(2, 1, 1)], group = packScene({ name: "SM_House", levels: [[ball(12)]], solids });
+    expect(group.children.map(({ name }) => name)).toEqual(["SM_House_LOD0", "UCX_SM_House_01", "UCX_SM_House_02"]);
+    expect((group.children[2] as THREE.Mesh).geometry).toBe(solids[1]);
+  });
   it("leaves out a level that is no lighter than the one before", () => {
     const group = packScene({ name: "SM_Box", levels: [[ball(8)], [ball(8)], [ball(4)]] });
     expect(group.children.map(({ name }) => name)).toEqual(["SM_Box_LOD0", "SM_Box_LOD1", "UCX_SM_Box_01"]);

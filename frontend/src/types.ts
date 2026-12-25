@@ -89,6 +89,8 @@ export interface SceneObject {
   /** What it does in Play. */
   parts?: Parts;
   person?: PersonLook;
+  /** For a fence that follows the land: how far the ground at each of its posts is over `position`. The studio works it out, and it isn't saved. */
+  feet?: number[];
 }
 
 /** What someone in the world looks like. The backend checks it (backend/app/engines/people.py). */
@@ -358,6 +360,8 @@ export interface Preview {
   total_ms: number;
   /** In Play, the world as it was drawn: rocks and street clutter stay where they lay when things move or go. Never saved. */
   drawn?: Preview;
+  /** In Play, how high a street lies at a spot, or null beside the streets. Never saved. */
+  street?: (x: number, z: number) => number | null;
 }
 
 export interface PlanTask {

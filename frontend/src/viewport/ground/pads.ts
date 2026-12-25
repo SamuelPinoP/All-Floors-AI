@@ -1,8 +1,10 @@
 import type { Preview, SceneObject } from "../../types";
 import { planOf } from "../buildings/plan";
 import { KERB, lanesOf, WALK } from "../streets/roads";
+import { stretchesOf } from "../streets/furniture";
 import { waterLevelAt } from "../water";
-import { gridHeight, seated, shapeGround, type GroundShape } from "./shape";
+import { layRoads } from "./roadbeds";
+import { again, gridHeight, seated, shapeGround, shapeOf, type GroundShape } from "./shape";
 
 /** The level ground that one building stands on. */
 export interface Pad {
@@ -144,7 +146,7 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
     for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
       const px = ix * cell - half, pz = iz * cell - half, dx = px - x, dz = pz - z, u = cos * dx - sin * dz, v = sin * dx + cos * dz;
       // Further out in front, where people step out of the door.
-      const away = Math.hypot(Math.max(0, Math.abs(u) - w), Math.max(0, v > 0 ? v - d : -v - d)), flat = v > d && Math.abs(u) < w + 0.5 ? Math.max(room, FORECOURT) : room;
+      const away = Math.hypot(Math.max(0, Math.abs(u) - w), Math.max(0, v > 0 ? v - d : -v - d)), front = v > d && Math.abs(u) < w + 0.5, flat = front ? Math.max(room, FORECOURT) : room;
       const index = iz * side + ix, step = Math.abs(natural[index] - foot), run = Math.min(12, Math.max(2, step * SLOPE));
       let share = 1 - ease(away, Math.max(exact, flat), Math.max(exact, flat) + run), to = foot;
       if (share <= 0) continue;
@@ -152,7 +154,7 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
         if (ways.length) {
           // Up to the road and under its edge, at its height. One that runs much higher or lower keeps its own slope.
           const road = nearestEdge(ways, px, pz, 5), step = road.y - UNDER - foot, near = Math.abs(step) < 0.8;
-          share *= near ? ease(road.away, -1.7, -0.7) : ease(road.away, 0, 2);
+          share *= near ? ease(road.away, -1.7, -0.7) : ease(road.away, 0, front && away < 1.6 ? 0.5 : 2);
           if (near) to += step * (1 - ease(road.away, 0, 2.5)) - UNDER * ease(-road.away, 0, 0.3);
         }
         if (beds.length) share *= ease(nearestEdge(beds, px, pz, 5).away, 0.5, 4);
@@ -175,7 +177,9 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
  * stands around them moved along with the land. A world that already stands comes back as it is.
  */
 export function onSolidGround(preview: Preview): Preview {
-  const shape = shapeGround(preview), pads = padsOf(preview, shape);
+  const shape = shapeGround(preview);
+  layRoads(shape, preview);
+  const pads = padsOf(preview, shape);
   layPads(shape, preview, pads);
   const objects = seats(preview, pads);
   return objects.every((object, i) => object === preview.objects[i]) ? preview : { ...preview, objects };
@@ -188,7 +192,7 @@ function seats({ objects, terrain }: Preview, pads: Pad[]): SceneObject[] {
   return objects.map((object) => {
     const [x, y, z] = object.position;
     if (object.kind === "building") return lifts.get(object.id)?.by ? { ...object, position: [x, y + lifts.get(object.id)!.by, z] } : object;
-    const placed = seated(object, terrain);
+    const placed = object.prop_kind === "fence" ? again(object, (saved) => alongTheLand(saved, terrain)) : seated(object, terrain);
     if (placed !== object) return placed;
     // A sign on a wall or an antenna on a roof goes where its building goes.
     const on = raised.find(({ pad }) => {
@@ -197,4 +201,20 @@ function seats({ objects, terrain }: Preview, pads: Pad[]): SceneObject[] {
     });
     return on ? { ...object, position: [x, y + on.by, z] } : object;
   });
+}
+
+/** How tall a garden's fence is, in metres. It was saved as tall as its highest end stands over its lowest. */
+const PICKETS = 1.15;
+
+/** A fence whose posts all stand on the ground, wherever it goes up or down. One that was put into the air stays there. */
+function alongTheLand(object: SceneObject, terrain: Preview["terrain"]): SceneObject {
+  const shape = shapeOf(terrain), { position: [x, y, z], size: [w, h, d], rotation_y, feet: known } = object;
+  if (!shape) return object;
+  const cos = Math.cos(rotation_y), sin = Math.sin(rotation_y), spans = stretchesOf(w);
+  const under = (heights: ArrayLike<number>, side: number, count: number) => Array.from({ length: count + 1 }, (_, i) => gridHeight(heights, side, terrain.size_m, x + (i / count - 0.5) * w * cos, z - (i / count - 0.5) * w * sin));
+  const now = under(shape.heights, shape.side, spans), saved = under(terrain.heights, terrain.resolution, 2), low = Math.min(...now), was = Math.min(...saved);
+  if (Math.min(Math.abs(y - low), Math.abs(y - was)) > 0.7) return object;
+  const own = h - (known ? Math.max(...known) : Math.max(...saved) - was), tall = Math.abs(own - PICKETS) < 0.35 ? PICKETS : Math.max(0.4, own);
+  const feet = now.map((height) => Math.round((height - low) * 1000) / 1000), next = { position: [x, Math.round(low * 1000) / 1000, z], size: [w, tall + Math.max(...feet), d], feet };
+  return JSON.stringify(next) === JSON.stringify({ position: object.position, size: object.size, feet: known }) ? object : { ...object, ...next } as SceneObject;
 }

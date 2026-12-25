@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GROUND_RULES, KINDS } from "../terrainSurface";
+import { GROUND_RULES } from "../terrainSurface";
 
 /** What can grow or lie on the ground. The number picks its rule below. */
 export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9 } as const;

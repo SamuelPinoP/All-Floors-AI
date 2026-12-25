@@ -1,14 +1,26 @@
 import * as THREE from "three";
 import type { SceneObject } from "../types";
+import { insideOf, type Block } from "./buildings/rooms";
 
 interface Wall { x: number; y: number; z: number; cos: number; sin: number; half: THREE.Vector3 }
 
+/** A box that belongs to an object, a little larger than it is, so the camera never touches it. */
+function wallAt({ position: [x, y, z], rotation_y }: SceneObject, { x0, y0, z0, x1, y1, z1 }: Block): Wall {
+  const cos = Math.cos(rotation_y), sin = Math.sin(rotation_y), ax = (x0 + x1) / 2, az = (z0 + z1) / 2;
+  return { x: x + cos * ax + sin * az, y: y + (y0 + y1) / 2, z: z - sin * ax + cos * az, cos, sin, half: new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0).multiplyScalar(0.5).addScalar(0.18) };
+}
+
 const FIELD = 58;
 const EYES = 1.62;
+/** A lamp close by fills the whole view, so the camera stays this far below them, in metres. */
+const UNDER_LAMPS = 0.55;
 
 /** The camera of Play: behind the player's shoulder, or in their eyes. Never in the ground or a wall. */
 export class FollowCamera {
   private walls: Wall[] = [];
+  private doors: Wall[] = [];
+  /** Rooms, up to where their lamps hang. */
+  private rooms: Wall[] = [];
   private distance = 4.4;
   private height: number | null = null;
   private speed = 0;
@@ -19,11 +31,19 @@ export class FollowCamera {
 
   /** Trees don't count: you can look through leaves, and trunks are thin. */
   setWalls(objects: SceneObject[]) {
-    this.walls = objects.filter((object) => object.kind !== "tree" && object.size[1] > 1.2 && Math.max(object.size[0], object.size[2]) > 1).map((object) => ({
-      x: object.position[0], y: object.position[1] + object.size[1] / 2, z: object.position[2],
-      cos: Math.cos(object.rotation_y), sin: Math.sin(object.rotation_y), half: new THREE.Vector3(...object.size).multiplyScalar(0.5).addScalar(0.18),
-    }));
+    this.walls = objects.filter((object) => object.kind !== "tree" && object.size[1] > 1.2 && Math.max(object.size[0], object.size[2]) > 1).flatMap((object) => {
+      const { size: [w, h, d] } = object, inside = insideOf(object);
+      // A building that can be walked into is its walls, what is over them, and tall furniture.
+      return inside ? inside.blocks.filter(({ y0, y1 }) => y1 - y0 > 1.2 || y0 > 1.5).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
+    });
+    this.rooms = objects.flatMap((object) => (insideOf(object)?.rooms ?? []).map(({ x0, z0, x1, z1, lamps }) =>
+      wallAt(object, { x0, z0, x1, z1, y0: 0, y1: Math.min(...lamps.map(([, y]) => y)) - UNDER_LAMPS })));
     this.height = null;
+  }
+
+  /** The doors that are closed. The camera follows through an open one. */
+  setDoors(doors: SceneObject[]) {
+    this.doors = doors.map((door) => { const [w, h, d] = door.size; return wallAt(door, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 }); });
   }
 
   /** The player is somewhere else at once, so the camera doesn't glide there. */
@@ -32,7 +52,7 @@ export class FollowCamera {
   /** Metres along a ray to the first wall, or `far`. */
   private clear(from: THREE.Vector3, way: THREE.Vector3, far: number): number {
     let nearest = far;
-    for (const wall of this.walls) {
+    for (const list of [this.walls, this.doors]) for (const wall of list) {
       const dx = from.x - wall.x, dz = from.z - wall.z;
       if (Math.hypot(dx, dz) > wall.half.length() + far) continue;
       const at = [wall.cos * dx - wall.sin * dz, from.y - wall.y, wall.sin * dx + wall.cos * dz];
@@ -81,6 +101,10 @@ export class FollowCamera {
     this.distance = room < this.distance ? room : this.distance + (room - this.distance) * follow(3.2);
     camera.position.copy(shoulder).addScaledVector(back, this.distance);
     camera.position.y = Math.max(camera.position.y, surface(camera.position.x, camera.position.z) + 0.3);
+    for (const { x, y, z, cos: c, sin: s, half } of this.rooms) {
+      const dx = camera.position.x - x, dz = camera.position.z - z, over = camera.position.y - (y + half.y);
+      if (over > 0 && over < 3 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
+    }
     camera.lookAt(shoulder);
   }
 }

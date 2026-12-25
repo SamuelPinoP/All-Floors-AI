@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Preview, Road } from "../../types";
+import { shapeOf } from "../ground/shape";
 import { groundHeight } from "../playWorld";
 import { WALL_METRES, WALLS } from "../buildings/wallSurfaces";
 import { WET_GLSL, type MirrorUniforms } from "../reflections";
@@ -18,8 +19,8 @@ export interface Lane { road: Road; half: number; /** Kerbs and pavements, or a 
 /** Roads without a pavement: the backend calls them trails, tracks or lanes. */
 const COUNTRY = /trail|track|lane|path/i;
 
-/** The way a road runs: points every two metres on a smooth line, above the ground all the way across. */
-export function laneOf(road: Road, terrain: Preview["terrain"]): Lane {
+/** The way a road runs: points every two metres on a smooth line. */
+export function pathOf(road: Road): Lane {
   const curve = new THREE.CatmullRomCurve3(road.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, "centripetal");
   const length = road.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - road.points[i][0], p[2] - road.points[i][2]), 0);
   const count = Math.max(2, Math.round(length / STEP)), half = road.width_m / 2, sections: Section[] = [];
@@ -30,17 +31,24 @@ export function laneOf(road: Road, terrain: Preview["terrain"]): Lane {
     if (i) along += Math.hypot(p.x - sections[i - 1].x, p.z - sections[i - 1].z);
     sections.push({ x: p.x, y: p.y, z: p.z, rx: -way.z / flat, rz: way.x / flat, along });
   }
+  return { road, half, town: !COUNTRY.test(road.label), sections };
+}
+
+/** Raise a road above the ground, all the way across. One that was laid into the land rarely needs it. */
+function above({ road, half, town, sections: path }: Lane, terrain: Preview["terrain"], laid: boolean): Lane {
+  const sections = path.map((s) => ({ ...s })), wide = laid ? 0.75 : 1;
   const lift = sections.map((s) => {
     let highest = 0;
-    for (let across = -1; across <= 1; across += 0.25) highest = Math.max(highest, groundHeight(terrain, s.x + s.rx * half * across, s.z + s.rz * half * across) - s.y);
+    for (let across = -wide; across <= wide; across += 0.25) highest = Math.max(highest, groundHeight(terrain, s.x + s.rx * half * across, s.z + s.rz * half * across) - s.y);
     return highest;
   });
+  if (laid && !lift.some((value) => value > 0.3)) return { road, half, town, sections };
   const over = lift.map((_, i) => Math.max(...lift.slice(Math.max(0, i - 3), i + 4)));
   sections.forEach((s, i) => {
     const near = over.slice(Math.max(0, i - 3), i + 4);
     s.y += 0.06 + near.reduce((sum, value) => sum + value, 0) / near.length;
   });
-  return { road, half, town: !COUNTRY.test(road.label), sections };
+  return { road, half, town, sections };
 }
 
 /** Metres over which a road climbs to meet one it crosses. */
@@ -48,14 +56,17 @@ const MEET = 18;
 
 /** Every road's way, brought to one height where two of them cross. */
 export function lanesOf(roads: Road[], terrain: Preview["terrain"]): Lane[] {
-  const lanes = roads.filter((road) => road.points.length > 1).map((road) => laneOf(road, terrain));
+  const ways = roads.filter((road) => road.points.length > 1), laid = shapeOf(terrain)?.roads?.lanes, known = laid && JSON.stringify(laid.map(({ road }) => road)) === JSON.stringify(ways);
+  const lanes = (known ? laid : ways.map(pathOf)).map((lane) => above(lane, terrain, Boolean(known)));
+  // Those that were laid into the land already meet at one height.
+  if (known) return lanes;
   // Twice, because raising one crossing can lift a road at the next one.
   for (let pass = 0; pass < 2; pass++) lanes.forEach((one, i) => { for (const other of lanes.slice(i + 1)) for (const spot of crossings(one, other)) level(one, other, spot); });
   return lanes;
 }
 
 /** Where two roads meet: the closest spot of every stretch on which they overlap. */
-function crossings(one: Lane, other: Lane): { x: number; z: number }[] {
+export function crossings(one: Lane, other: Lane): { x: number; z: number }[] {
   const found: { x: number; z: number }[] = [];
   let best: { x: number; z: number; away: number } | null = null;
   for (const { x, z } of other.sections) {
