@@ -119,9 +119,9 @@ export const GROUND_RULES = /* glsl */ `
         if (i >= groundFloorCount) break;
         vec2 gap = groundFloors[i].z - abs(at - groundFloors[i].xy);
         int kind = int(groundFloors[i].w);
-        // Sand runs out further over the land around it than grass does.
+        // Sand runs out further over the land around it than grass does, here more and there less.
         float drift = 0.0;
-        for (int k = 1; k < KINDS; k++) if (k == kind && groundKinds[k].w > 2.5 && groundKinds[k].w < 3.5) drift = 38.0;
+        for (int k = 1; k < KINDS; k++) if (k == kind && groundKinds[k].w > 2.5 && groundKinds[k].w < 3.5) drift = 34.0 + (groundNoise(at * 0.009 + 23.0) - 0.5) * 100.0;
         float share = left * smoothstep(-13.0, 13.0, min(gap.x, gap.y) - (${SEAM_M.toFixed(1)}) + wander + slope + drift);
         for (int k = 1; k < KINDS; k++) if (k == kind) groundShares[k] += share;
         left -= share;
