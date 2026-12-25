@@ -25,6 +25,7 @@ import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
+import { pictureOf } from "./picture";
 
 export interface ViewportStats {
   fps: number;
@@ -554,6 +555,14 @@ export class SceneView {
     this.firstPerson = firstPerson;
     this.cycleTime = cycle;
     this.updateWalker(0);
+  }
+
+  /** A small JPEG of the world as it looks now. */
+  picture(): Promise<Blob | null> {
+    if (!this.preview) return Promise.resolve(null);
+    if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
+    else this.renderer.render(this.scene, this.camera);
+    return pictureOf(this.renderer.domElement);
   }
 
   /** The ground point at the middle of the view, as x and z. */

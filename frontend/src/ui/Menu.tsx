@@ -10,8 +10,8 @@ export interface MenuItem {
 }
 
 /** A button that opens a short list. Arrow keys move, Escape closes. */
-export function Menu({ label, items, disabled, children }: {
-  label: string; items: MenuItem[]; disabled?: boolean; children: ReactNode;
+export function Menu({ label, items, disabled, up, children }: {
+  label: string; items: MenuItem[]; disabled?: boolean; up?: boolean; children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -43,11 +43,11 @@ export function Menu({ label, items, disabled, children }: {
 
   return (
     <div className="menu" ref={root} onKeyDown={onKeyDown}>
-      <Button kind="quiet" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+      <Button kind="quiet" aria-haspopup="menu" aria-expanded={open} aria-label={up ? label : undefined} disabled={disabled} onClick={() => setOpen(!open)}>
         {children}
       </Button>
       {open && (
-        <div className="menu__list" role="menu" aria-label={label}>
+        <div className={`menu__list ${up ? "menu__list--up" : ""}`} role="menu" aria-label={label}>
           {items.map((item) => {
             const body = <>{item.label}{item.note && <span className="menu__note">{item.note}</span>}</>;
             const pick = () => { setOpen(false); item.onSelect?.(); };

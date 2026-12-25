@@ -259,6 +259,12 @@ export const Sliders = (p: IconProps) => (
   </Svg>
 );
 
+export const More = (p: IconProps) => (
+  <Svg {...p} strokeWidth={2.6}>
+    <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" />
+  </Svg>
+);
+
 /** The studio's mark: the stepped tower from the app icon. */
 export const Tower = ({ size = 22 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

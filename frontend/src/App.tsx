@@ -7,6 +7,7 @@ import { initialStages, mergeStage } from "./lib/stages";
 import type { Project, ProjectSummary, StageRow, SystemInfo } from "./types";
 import type { EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
+import { readRoute, routeHash, type Route } from "./lib/route";
 import { sceneHas } from "./lib/sceneObjects";
 import type { ViewportStats } from "./viewport/SceneView";
 import type { ViewportHandle } from "./components/Viewport";
@@ -14,7 +15,8 @@ import { Dock } from "./components/Dock";
 import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
 import { MaterialEditor, defaultMaterial } from "./components/MaterialEditor";
-import { PromptBar, type PendingChat, type PromptMode } from "./components/PromptBar";
+import { Home } from "./components/home/Home";
+import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
@@ -24,8 +26,7 @@ import { PlantsPanel } from "./components/panels/PlantsPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
-import { WorldsPanel } from "./components/panels/WorldsPanel";
-import { IconButton } from "./ui/Button";
+import { Button, IconButton } from "./ui/Button";
 import "./App.css";
 
 // three.js and the viewport load in their own chunk, so the studio's first
@@ -41,12 +42,11 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [selection, setSelection] = useState<string | null>(null);
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
-  const [mode, setMode] = useState<PromptMode>("change");
+  const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
+  const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
   const [modelBusy, setModelBusy] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -76,9 +76,9 @@ export default function App() {
   // A notice says what just happened, then gets out of the way.
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(""), 6000);
+    const timer = window.setTimeout(() => { setNotice(""); setUndo(null); }, undo ? 10_000 : 6000);
     return () => window.clearTimeout(timer);
-  }, [notice]);
+  }, [notice, undo]);
 
   const show = useCallback((change: Partial<Panels>) => {
     setPanels((current) => {
@@ -96,7 +96,6 @@ export default function App() {
   const restoreEditHistory = useCallback(async (cursor: number) => {
     if (!project || busy) return;
     setBusy(true);
-    setRestoring(true);
     setError(null);
     setNotice("");
     try {
@@ -110,7 +109,6 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Could not restore the scene.");
     } finally {
       setBusy(false);
-      setRestoring(false);
     }
   }, [project, busy]);
 
@@ -138,18 +136,41 @@ export default function App() {
     return list.projects;
   };
 
-  const openProject = async (id: string) => {
-    if (busy) return;
-    try {
-      const loaded = await api.project(id);
-      setProject(loaded);
-      setSelection(null);
-      setPrompt("");
-      setMode("change");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not open the project.");
-    }
+  const go = (next: Route) => {
+    if (window.location.hash !== routeHash(next)) window.location.hash = routeHash(next);
+    setRoute(next);
   };
+
+  const openWorld = useCallback(async (id: string) => {
+    setSelection(null);
+    setPrompt("");
+    setNotice("");
+    try {
+      setProject(await api.project(id));
+    } catch (cause) {
+      setProject(null);
+      window.location.hash = routeHash({ view: "home" });
+      setError(cause instanceof Error ? cause.message : "Could not open the world.");
+    }
+  }, []);
+
+  // The address decides what's open, so Back, Forward and reload all work.
+  useEffect(() => {
+    const onHash = () => {
+      viewportRef.current?.stopPlay();
+      setPlaying(false);
+      setRoute(readRoute(window.location.hash));
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const wanted = route.view === "world" ? route.id : null;
+  const opened = project?.id ?? null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading follows the address
+    if (wanted && wanted !== opened) void openWorld(wanted);
+  }, [wanted, opened, openWorld]);
 
   useEffect(() => {
     let active = true;
@@ -160,11 +181,6 @@ export default function App() {
         setSystem(sys);
         setProjects(list.projects);
         setConnected(true);
-        if (list.projects[0]) {
-          const first = await api.project(list.projects[0].id);
-          if (!active) return;
-          setProject(first);
-        }
       } catch (cause) {
         if (!active) return;
         setConnected(false);
@@ -222,8 +238,8 @@ export default function App() {
   }, [system]);
 
   useEffect(() => {
-    document.title = project ? `${project.name} · All Floors AI` : "All Floors AI";
-  }, [project]);
+    document.title = project && route.view === "world" ? `${project.name} · All Floors AI` : "All Floors AI";
+  }, [project, route]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -247,36 +263,50 @@ export default function App() {
     [],
   );
 
-  /** Clears the prompt for a new world. The open world stays saved as it is. */
-  function startNewWorld() {
-    setMode("create");
-    setPrompt("");
-    setSelection(null);
-    document.querySelector<HTMLTextAreaElement>(".prompt__input")?.focus();
-  }
-
   async function deleteProject(id: string) {
-    if (busy) return;
-    const target = projects.find((item) => item.id === id);
-    if (!target) return;
+    const name = projects.find((item) => item.id === id)?.name ?? "the world";
     try {
       await api.deleteProject(id);
-      const remaining = await refreshProjects();
-      if (project?.id === id) {
-        setSelection(null);
-        if (remaining[0]) await openProject(remaining[0].id);
-        else {
-          setProject(null);
-          setPrompt("");
-        }
-      }
-      setNotice(`Deleted ${target.name}.`);
+      if (project?.id === id) setProject(null);
+      await refreshProjects();
+      setNotice(`Deleted ${name}.`);
+      setUndo({ label: "Undo", run: async () => {
+        await api.restoreProject(id);
+        await refreshProjects();
+        setNotice(`${name} is back.`);
+      } });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not delete the project.");
+      setError(cause instanceof Error ? cause.message : "Could not delete the world.");
     }
   }
 
-  async function runGeneration(active: Project, text: string) {
+  async function renameProject(id: string, name: string) {
+    try {
+      const renamed = await api.renameProject(id, name);
+      setProject((current) => (current?.id === id ? renamed : current));
+      await refreshProjects();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not rename the world.");
+    }
+  }
+
+  async function duplicateProject(id: string) {
+    try {
+      const copy = await api.duplicateProject(id);
+      await refreshProjects();
+      setNotice(`Made ${copy.name}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not copy the world.");
+    }
+  }
+
+  const savePicture = useCallback((id: string, picture: Blob) => {
+    // Only the home screen shows it, so a failed save is not worth a message.
+    api.savePicture(id, picture).then(({ picture_at }) => setProjects((current) =>
+      current.map((item) => (item.id === id ? { ...item, picture_at } : item)))).catch(() => undefined);
+  }, []);
+
+  async function runGeneration(active: Project, text: string): Promise<boolean> {
     setBusy(true);
     setError(null);
     setStages(initialStages());
@@ -299,7 +329,7 @@ export default function App() {
             setProject(event.project);
             setSelection(null);
             setPrompt("");
-            setMode("change");
+            go({ view: "world", id: event.project.id });
             setNotice(`Your world is ready: ${number(event.project.preview?.stats.object_count ?? 0)} objects.`);
           } else {
             outcome.failed = true;
@@ -322,28 +352,29 @@ export default function App() {
       abortRef.current = null;
       api.system().then(setSystem).catch(() => undefined);
     }
+    return outcome.project !== null;
   }
 
-  async function handleGenerate() {
+  /** Makes a world in a project of its own, so nothing saved is ever overwritten. */
+  async function generate(request: string) {
+    const text = request.trim();
     if (busy) return;
-    const text = prompt.trim();
     if (text.length < 8) {
       setError("Say a little more about the world, in at least a few words.");
       return;
     }
-    // A new world gets a project of its own, so the open one is never overwritten.
-    let active = project;
-    if (!active || active.preview) {
-      try {
-        active = await api.createProject();
-        setProject(active);
-        setSelection(null);
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not create a project.");
-        return;
-      }
+    let made: Project;
+    try {
+      made = await api.createProject();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create a project.");
+      return;
     }
-    await runGeneration(active, text);
+    if (!await runGeneration(made, text)) {
+      // Leave no empty world behind, and keep the words so they can try again.
+      setPrompt(text);
+      await api.deleteProject(made.id).catch(() => undefined);
+    }
   }
 
   async function handleRebuild() {
@@ -430,7 +461,6 @@ export default function App() {
   const edit: EditScene = async (...commands) => {
     if (!project || busy) return null;
     setBusy(true);
-    setEditing(true);
     setError(null);
     try {
       const result = await api.edit(project.id, commands);
@@ -445,16 +475,13 @@ export default function App() {
       return null;
     } finally {
       setBusy(false);
-      setEditing(false);
     }
   };
 
-  function submitPrompt() {
-    if (mode === "change" && project?.preview) {
-      const message = prompt.trim();
-      setPrompt("");
-      void handleChat(message);
-    } else void handleGenerate();
+  function change() {
+    const message = prompt.trim();
+    setPrompt("");
+    void handleChat(message);
   }
 
   function select(id: string | null) {
@@ -488,14 +515,46 @@ export default function App() {
     );
   }
 
-  const preview = project?.preview ?? null;
-  const building = busy && !pendingChat && !restoring && !editing;
+  const alert = (error || !connected) && (
+    <div className="toast" role="alert">
+      <Alert size={16} className="toast__mark" />
+      {error ?? "The studio lost its local server. Start All Floors AI again."}
+      {error && <IconButton label="Dismiss" tip="left" onClick={() => setError(null)}><X size={14} /></IconButton>}
+    </div>
+  );
+  const topBar = (
+    <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
+      onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} />
+  );
+
+  if (route.view === "home") {
+    return (
+      <div className="app">
+        {topBar}
+        <Home projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
+          onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject}
+          prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
+            : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
+              onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
+        <div role="status">
+          {notice && (
+            <div className="toast toast--low">
+              {notice}
+              {undo && <Button kind="quiet" onClick={() => { const { run } = undo; setUndo(null); void run(); }}>{undo.label}</Button>}
+            </div>
+          )}
+        </div>
+        {alert}
+      </div>
+    );
+  }
+
+  const preview = project && project.id === route.id ? project.preview : null;
   const panelKey = `${project?.id}-${project?.edit_history?.cursor ?? 0}-${project?.updated_at}`;
   return (
     <div className={playing ? "app app--play" : "app"}>
-      {!playing && <TopBar system={system} project={project} newRelease={newRelease} busy={busy}
-        onPlay={togglePlay} onNewWorld={startNewWorld} onRestore={restoreEditHistory}
-        onDetails={(detailsTab) => show({ details: true, detailsTab })} />}
+      {!playing && topBar}
 
       <main className="workspace">
         {!playing && (
@@ -503,12 +562,9 @@ export default function App() {
             onTool={(tool) => show({ tool: panels.tool === tool ? null : tool })}
             onDetails={() => show({ details: !panels.details })} />
         )}
-        {!playing && panels.tool && (preview || panels.tool === "worlds") && (
+        {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
-            {panels.tool === "worlds" ? <WorldsPanel projects={projects} currentId={project?.id ?? null} busy={busy}
-              onOpen={openProject} onDelete={deleteProject} />
-            : !preview || !project ? null
-            : panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selectedId={selection}
+            {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selectedId={selection}
               busy={busy} edit={edit} onSelect={selectAndLook} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy} edit={edit}
               center={() => viewportRef.current?.lookedAt() ?? [0, 0]} />
@@ -527,23 +583,19 @@ export default function App() {
               ref={viewportRef}
               preview={preview}
               selectedId={selection}
-              busy={building}
               projectId={project?.id ?? null}
-              presets={PRESETS}
               onSelect={select}
               onStats={setStats}
-              onUsePrompt={setPrompt}
               playing={playing}
               onPlayEnded={() => setPlaying(false)}
               onExitPlay={togglePlay}
+              onPicture={savePicture}
             />
           </Suspense>
           {!playing && (
             <div className="stage__dock">
-              {building && <GenerationProgress stages={stages} headline={headline} />}
-              <PromptBar project={project} mode={preview ? mode : "create"} value={prompt} presets={PRESETS}
-                selected={selectedObject} pending={pendingChat} busy={busy} notice={building ? "" : notice}
-                onMode={setMode} onChange={setPrompt} onSubmit={submitPrompt} onSelect={selectAndLook}
+              <PromptBar key={project?.id} project={project} value={prompt} selected={selectedObject} pending={pendingChat}
+                busy={busy || !preview} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectAndLook}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}
@@ -563,13 +615,7 @@ export default function App() {
         ))}
       </main>
 
-      {(error || !connected) && (
-        <div className="toast" role="alert">
-          <Alert size={16} className="toast__mark" />
-          {error ?? "The studio lost its local server. Start All Floors AI again."}
-          {error && <IconButton label="Dismiss" tip="left" onClick={() => setError(null)}><X size={14} /></IconButton>}
-        </div>
-      )}
+      {alert}
     </div>
   );
 }

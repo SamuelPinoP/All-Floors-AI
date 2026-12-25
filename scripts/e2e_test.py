@@ -176,12 +176,12 @@ class Studio:
         return self.page.get_by_role("button", name=name, exact=True)
 
     def open_world(self, prompt: str = SMALL_WORLD) -> dict:
-        """Make a world through the API and open the studio, which shows the newest project."""
+        """Make a world through the API and open the studio on it."""
         projects = f"{self.base}/api/projects"
         project = httpx.post(projects, json={"name": "Browser test"}, timeout=10).json()
         response = httpx.post(f"{projects}/{project['id']}/blueprint", json={"prompt": prompt}, timeout=60)
         response.raise_for_status()
-        self.page.goto(self.base)
+        self.page.goto(f"{self.base}/#/world/{project['id']}")
         self.wait_until_drawn()
         return response.json()
 
@@ -207,19 +207,17 @@ def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
     before = project_ids(base)
-    studio.button("New world").click()
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=30_000)
+    studio.shot("home")
     page.get_by_label("Describe a world").fill(PROMPT)
     studio.button("Generate").click()
-    done = page.get_by_text(re.compile(r"Your world is ready: [\d,]+ objects"))
-    done.wait_for(timeout=GENERATION_TIMEOUT_MS)
-    shown = number(re.search(r"([\d,]+) objects", done.first.inner_text()).group(1))
+    page.wait_for_url(re.compile(r"#/world/"), timeout=GENERATION_TIMEOUT_MS)
 
     created = project_ids(base) - before
     assert len(created) == 1, f"expected one new project, found {len(created)}"
     project = httpx.get(f"{base}/api/projects/{created.pop()}", timeout=10).json()
     reported = project["preview"]["stats"]["object_count"]
     assert reported > 0, "the API reports an empty scene"
-    assert shown == reported, f"the studio shows {shown} objects, the API reports {reported}"
     # No model runs in this test, and the studio says so beside the world's name.
     studio.button("Built without AI").wait_for(timeout=10_000)
 
@@ -227,6 +225,10 @@ def prompt_to_scene(studio: Studio) -> str:
     studio.wait_until_drawn()
     page.wait_for_timeout(2000)
     studio.button("Details").click()
+    studio.tab("World").click()
+    overview = page.get_by_role("tabpanel", name="World").inner_text()
+    shown = re.search(r"([\d,]+)\s*objects in the world", overview)
+    assert shown and number(shown.group(1)) == reported, f"the API reports {reported} objects: {overview!r}"
     studio.tab("Speed").click()
     perf = page.get_by_role("tabpanel", name="Speed").inner_text()
     triangles = re.search(r"([\d,]+)\s*triangles", perf)
@@ -245,6 +247,41 @@ def prompt_to_scene(studio: Studio) -> str:
         f"{reported:,} objects in the studio and the API, {triangles.group(1)} triangles, "
         f"{draw_calls.group(1)} draw calls, {stats['colours']} colours on the canvas"
     )
+
+
+def home_screen(studio: Studio) -> str:
+    page = studio.page
+    with page.expect_response(lambda response: response.url.endswith("/picture"), timeout=60_000) as pictured:
+        world = studio.open_world()
+    assert pictured.value.ok, f"the world's picture was not saved (HTTP {pictured.value.status})"
+    studio.button("Home").click()
+    worlds = page.get_by_role("region", name="Your worlds")
+    cards = worlds.locator(".world-card")
+    first = cards.first
+    expect(first.locator("img")).to_have_js_property("complete", True, timeout=15_000)
+    assert first.locator("img").evaluate("img => img.naturalWidth") == 640, "the picture didn't load"
+    before = cards.count()
+
+    options = page.get_by_role("button", name=f"{world['name']} options", exact=True).first
+    options.click()
+    page.get_by_role("menuitem", name="Duplicate").click()
+    expect(cards).to_have_count(before + 1, timeout=15_000)
+    studio.button(f"{world['name']} copy options").click()
+    page.get_by_role("menuitem", name="Rename").click()
+    page.get_by_label("Name", exact=True).fill("Second meadow")
+    studio.button("Rename").click()
+    worlds.get_by_text("Second meadow", exact=True).wait_for(timeout=15_000)
+    studio.button("Second meadow options").click()
+    page.get_by_role("menuitem", name="Delete").click()
+    expect(cards).to_have_count(before, timeout=15_000)
+    studio.button("Undo").click()
+    expect(cards).to_have_count(before + 1, timeout=15_000)
+    studio.shot("home-worlds")
+    first.get_by_role("button").first.click()
+    studio.wait_until_drawn()
+    page.go_back()
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=15_000)
+    return "a picture of the world, a copy, a new name, a delete undone, and Back"
 
 
 def play_the_world(studio: Studio) -> str:
@@ -361,6 +398,7 @@ def atmosphere(studio: Studio) -> str:
 
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
+    "home": ("Home screen", home_screen),
     "play": ("Play the world", play_the_world),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
     "materials": ("Surface materials", surface_materials),

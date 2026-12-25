@@ -82,6 +82,11 @@
   box-shadow: var(--shadow-2);
 }
 
+.toast--low {
+  top: auto;
+  bottom: var(--space-5);
+}
+
 .toast__mark {
   flex: none;
   color: var(--bad);

@@ -41,6 +41,14 @@ export const api = {
     }),
   deleteProject: (id: string) =>
     request<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
+  renameProject: (id: string, name: string) =>
+    request<Project>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  duplicateProject: (id: string) => request<Project>(`/api/projects/${id}/duplicate`, { method: "POST" }),
+  restoreProject: (id: string) => request<Project>(`/api/projects/${id}/restore`, { method: "POST" }),
+  savePicture: (id: string, picture: Blob) =>
+    request<{ picture_at: string }>(`/api/projects/${id}/picture`, {
+      method: "PUT", body: picture, headers: { "Content-Type": "image/jpeg" },
+    }),
   rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
   restoreEditHistory: (id: string, cursor: number) =>
     request<Project>(`/api/projects/${id}/edits/history/${cursor}`, { method: "POST" }),
@@ -50,6 +58,11 @@ export const api = {
   loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };
+
+/** The address of a world's picture. The time makes the browser fetch a new one after a change. */
+export function pictureUrl(project: ProjectSummary): string | null {
+  return project.picture_at && `/api/projects/${project.id}/picture?at=${encodeURIComponent(project.picture_at)}`;
+}
 
 /** Stream generation progress over POST + server-sent events. */
 export async function generateStream(
