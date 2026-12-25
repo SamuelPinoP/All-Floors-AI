@@ -55,8 +55,10 @@ export function glasses(kind: Figure["glasses"], { joints, bones, places, ground
     if (Math.abs(high) < 0.012 && z > joints.eyeL[2] - 0.050 * unitOf && z < joints.eyeL[2] - 0.028 * unitOf) side = Math.max(side, x);
     if (high > 0.002 && high < 0.022 && x > ear[0]) ear = [x, y, z];
   }
+  /** How wide the head is at eye height, this far back. */
+  const wideAt = (z: number) => { let most = 0; for (let i = 0; i < arrays.from.length; i++) { const [x, y, at] = put(arrays.from[i]); if (Math.abs(at - z) < 0.007 * unitOf && Math.abs(y - ey - 0.006 * unitOf) < 0.012 * unitOf) most = Math.max(most, x); } return most; };
   const wire = new Wire(), panes = new Wire(), sun = kind === "sun", round = kind === "round", tone: Tone = round ? [0.34, 0.24, 0.09] : [0.012, 0.011, 0.012], thick = (round ? 0.0009 : 0.0017) * unitOf;
-  const wide = (sun ? 0.0275 : round ? 0.0215 : 0.0255) * unitOf, tall = (sun ? 0.0215 : round ? 0.0205 : 0.0175) * unitOf, power = round ? 2 : sun ? 2.9 : 3.6, z = Math.max(front + 0.0035 * unitOf, bridge + 0.001), y = ey - 0.002 * unitOf, hinge: V3[] = [];
+  const wide = (sun ? 0.0275 : round ? 0.0235 : 0.0255) * unitOf, tall = (sun ? 0.0215 : round ? 0.0225 : 0.0175) * unitOf, power = round ? 2 : sun ? 2.9 : 3.6, z = Math.max(front + 0.0035 * unitOf, bridge + 0.001), y = ey - 0.002 * unitOf, hinge: V3[] = [];
   for (const sign of [1, -1]) {
     const x = ex * sign * (round ? 1 : 1.02), rim = Array.from({ length: 40 }, (_, i): V3 => {
       const turn = (i / 40) * Math.PI * 2, c = Math.cos(turn), s = Math.sin(turn), out = (Math.abs(c) ** power + Math.abs(s) ** power) ** (-1 / power), dx = c * out * wide;
@@ -69,7 +71,9 @@ export function glasses(kind: Figure["glasses"], { joints, bones, places, ground
     const outer: V3 = [x + sign * wide, y + tall * 0.42, z - ((x + sign * wide) / unitOf) ** 2 * 2.4 * unitOf], reach = Math.max(side + 0.0025 * unitOf, Math.abs(outer[0]) * 0.94);
     hinge.push([x - sign * wide, y + tall * 0.28, z - ((x - sign * wide) / unitOf) ** 2 * 2.4 * unitOf]);
     const back: V3 = [Math.min(ear[0] - 0.006 * unitOf, reach) * sign, Math.max(ear[1], y + tall * 0.42), ear[2] + 0.004 * unitOf];
-    wire.bar([outer, [sign * reach, outer[1] + 0.0005, outer[2] - 0.012 * unitOf], [sign * reach, (outer[1] + back[1]) / 2, (outer[2] + back[2]) / 2], back, [back[0] * 0.985, back[1] - 0.010 * unitOf, back[2] - 0.012 * unitOf], [back[0] * 0.95, back[1] - 0.028 * unitOf, back[2] - 0.017 * unitOf]], thick * (round ? 0.9 : 1.15), tone, false, 1);
+    // The arms lie along the head on their way to the ears.
+    const arm = [0.12, 0.3, 0.5, 0.75].map((t): V3 => { const at = outer[2] + (back[2] - outer[2]) * t; return [sign * Math.max(Math.abs(outer[0]) + (Math.abs(back[0]) - Math.abs(outer[0])) * t, wideAt(at) + 0.002 * unitOf), outer[1] + (back[1] - outer[1]) * t, at]; });
+    wire.bar([outer, ...arm, back, [back[0] * 0.985, back[1] - 0.010 * unitOf, back[2] - 0.012 * unitOf], [back[0] * 0.95, back[1] - 0.028 * unitOf, back[2] - 0.017 * unitOf]], thick * (round ? 0.9 : 1.15), tone, false, 1);
   }
   const [a, b] = hinge;
   wire.bar([a, [a[0] * 0.5, a[1] + 0.0035 * unitOf, Math.max(a[2], bridge) + 0.0015 * unitOf], [0, a[1] + 0.0045 * unitOf, Math.max(a[2], bridge) + 0.0022 * unitOf], [b[0] * 0.5, b[1] + 0.0035 * unitOf, Math.max(b[2], bridge) + 0.0015 * unitOf], b], thick, tone);

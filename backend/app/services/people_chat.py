@@ -250,8 +250,8 @@ def _body_of(words: str) -> people.Body | None:
 def _without_nouns(words: str) -> str:
     """A description without the word for who it is about, which the rest of this file knows already."""
     words = re.sub(
-        r"\b(black|brown|white) "
-        r"(?=(?:man|men|woman|women|guy|lady|person|people|boy|girl|kid|child|teenager|gentleman)\b)",
+        # "A black blacksmith" too, but a white wizard wears white.
+        rf"\b(black|brown|white) (?=(?:{_NOUN})\b)(?!wizard|witch|knight|elf|ninja|king|queen)",
         r"\1 skin, ",
         words,
         flags=re.I,
@@ -1241,8 +1241,8 @@ def _made(
     look, height = people.new_person(rng, clothes, age, body)
     face = str(look.face)
     if wish:
-        # Nobody asked for the hat, or the backpack, that the dice would put on them.
-        look = look.model_copy(update={"hat": "none", "carries": "nothing"})
+        # Nobody asked for the hat, the backpack or the moustache that the dice would give them.
+        look = look.model_copy(update={"hat": "none", "carries": "nothing", "beard": "none"})
     if role in _ROLES:
         usual = read_looks(_ROLES[role])
         look, height = wear(look, height, usual, face)

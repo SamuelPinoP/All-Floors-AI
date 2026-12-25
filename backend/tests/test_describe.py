@@ -165,6 +165,12 @@ def test_what_cannot_be_made_is_said(say, words, reply):
     assert reply in say(words)[0]
 
 
+def test_a_black_blacksmith_is_not_dressed_in_black(say):
+    reply, made = say("Create a muscular black blacksmith with a scar on his cheek")
+    assert "black skin" in reply and "understand" not in reply
+    assert (made["person"]["skin"], made["person"]["beard"]) == (read_looks("black skin").change["skin"], "none")
+
+
 def test_sentences_about_other_things_are_left_alone(say):
     for words in ("make the house taller", "Add a lighthouse", "make a sound of a man walking", "Add a man's statue"):
         project = say.state.store.get(say.id)

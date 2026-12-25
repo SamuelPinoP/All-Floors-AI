@@ -165,7 +165,7 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   const lay = (sheets: Sheet[], plain = false) => portion(sheets, plain, ground, size);
   const clothes = lay([outfit], far), hair = names.hair ? lay([sheet(names.hair)], far) : null, { wearing } = recipe;
   const fitting: Fitting = { bones: body.meta.bones.map(({ name }) => name), ...skullOf(body, places, ground, size), neck: joints.neck, girth: recipe.height / 1.785, chest: clothes, spine: joints.chest };
-  if (hair) underHat(wearing.hat, fitting, hair.position);
+  if (hair) hair.index = underHat(wearing.hat, fitting, hair.position, hair.index);
   const worn = extras(wearing, fitting, { near: 1, middle: 1.6, far: 3.2 }[detail], far), rig = { joints, bones: body.meta.bones, height: recipe.height, head: recipe.head };
   if (far) return { ...rig, portions: [together([lay([skin], true), clothes, lay([shoes, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...names.hat ? [lay([sheet(names.hat)], true)] : [], ...worn])] };
   const beard = names.beard ? sheet(names.beard, "beard", recipe.colours.beard) : null;

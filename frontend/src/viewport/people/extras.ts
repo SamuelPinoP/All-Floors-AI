@@ -172,13 +172,13 @@ export function extras(look: Wearing, fitting: Fitting, coarse: number, plain: b
 const HATS: Record<Exclude<Look["hat"], "none">, { edge: number; size: V3; middle: V3 }> = {
   straw: { edge: 1.722, size: [0.092, 0.086, 0.100], middle: [0, 1.738, -0.012] },
   beanie: { edge: 1.70, size: [0.093, 0.108, 0.107], middle: [0, 1.712, -0.016] },
-  fedora: { edge: 1.735, size: [0.090, 0.090, 0.103], middle: [0, 1.74, -0.012] },
+  fedora: { edge: 1.73, size: [0.088, 0.090, 0.101], middle: [0, 1.738, -0.012] },
   cap: { edge: 1.70, size: [0.090, 0.090, 0.103], middle: [0, 1.716, -0.014] },
 };
 
-/** Presses hair flat under a hat. Places are in metres and are changed in place. */
-export function underHat(hat: Look["hat"], { crown, skull }: Pick<Fitting, "crown" | "skull">, position: Float32Array) {
-  if (hat === "none") return;
+/** Presses hair flat under a hat. Places are in metres and are changed in place. Answers with the triangles that still show. */
+export function underHat(hat: Look["hat"], { crown, skull }: Pick<Fitting, "crown" | "skull">, position: Float32Array, index: Uint32Array): Uint32Array {
+  if (hat === "none") return index;
   const { edge, size, middle } = HATS[hat], to = moved(CROWN, crown, skull), [cx, cy, cz] = to(...middle), rim = to(0, edge, 0)[1];
   for (let v = 0; v < position.length; v += 3) {
     const above = ease(rim - 0.045, rim + 0.005, position[v + 1]);
@@ -186,4 +186,9 @@ export function underHat(hat: Look["hat"], { crown, skull }: Pick<Fitting, "crow
     const x = position[v] - cx, y = position[v + 1] - cy, z = position[v + 2] - cz, out = Math.hypot(x / size[0], y / size[1], z / size[2]) / skull, in_ = out > 0.97 ? 1 + (0.97 / out - 1) * above : 1;
     position[v] = cx + x * in_; position[v + 1] = cy + y * in_; position[v + 2] = cz + z * in_;
   }
+  if (hat !== "fedora") return index;
+  // Felt is pinched at the top, where even flat hair would come through, so what is inside goes.
+  const inside = (v: number) => position[v * 3 + 1] > rim - 0.003 && Math.hypot((position[v * 3] - cx) / size[0], (position[v * 3 + 2] - cz) / size[2]) < skull * 1.12, out: number[] = [];
+  for (let t = 0; t < index.length; t += 3) if (!inside(index[t]) && !inside(index[t + 1]) && !inside(index[t + 2])) out.push(index[t], index[t + 1], index[t + 2]);
+  return Uint32Array.from(out);
 }
