@@ -89,6 +89,8 @@ export interface SceneObject {
   /** What it does in Play. */
   parts?: Parts;
   person?: PersonLook;
+  /** For a fence that follows the land: how far the ground at each of its posts is over `position`. The studio works it out, and it isn't saved. */
+  feet?: number[];
 }
 
 /** What someone in the world looks like. The backend checks it (backend/app/engines/people.py). */
@@ -186,11 +188,64 @@ export interface WaterFeature {
   roughness: number;
 }
 
+type Rectangle = [west: number, north: number, east: number, south: number];
+
 export interface WaterBody {
   kind: string;
   level_m: number;
   center: [number, number];
   radius_m: number;
+  /** Where floors meet the water of a master: it lies only in the area, and not in the parts taken out of it. */
+  area?: Rectangle;
+  apart?: Rectangle[];
+  /** The sea of a floor whose master has none. */
+  was_sea?: boolean;
+}
+
+/** Where a floor lies on its master: its middle and its size in metres, and how many quarters it is turned. */
+export interface Place {
+  x: number;
+  z: number;
+  size_m: number;
+  turn: number;
+}
+
+/** A floor that is in this world, with what its ground looks like. */
+export interface JoinedFloor extends Place {
+  number: number;
+  name: string;
+  theme: Theme;
+  preset: string;
+  seed: number;
+  relief_m?: number;
+  material?: MaterialSettings | null;
+}
+
+export interface FloorInfo {
+  /** Null once its own world was deleted, while what it brought is still in the master. */
+  id: string | null;
+  number: number;
+  name: string;
+  place: Place & { number: number };
+  /** Without a world yet, not in the master, in it, changed since, or in it without a world of its own. */
+  state: "empty" | "new" | "in" | "changed" | "kept";
+  picture_at: string | null;
+  updated_at: string;
+  object_count: number;
+}
+
+/** A master and the floors under it. */
+/** Saved worlds to join in a new master, where each comes to lie, and the words that its own land is made from. */
+export interface Together {
+  name: string;
+  words: string;
+  size_m: number;
+  worlds: Array<{ id: string; x: number; z: number; turn: number }>;
+}
+
+export interface Maps {
+  master: { id: string; name: string; updated_at: string; size_m: number | null };
+  floors: FloorInfo[];
 }
 
 export interface TerrainErosion {
@@ -258,6 +313,8 @@ export interface Preview {
   rivers: River[];
   /** Footpaths and vegetable beds worn into the ground. */
   paths?: { id: string; kind: string; width_m: number; points: [number, number, number][] }[];
+  /** The floors that are in this world. */
+  floors?: JoinedFloor[];
   /** The one thing the first view shows. */
   landmark?: { label: string; object_id: string | null; height_m: number; position: [number, number, number]; reach_m: number };
   objects: SceneObject[];
@@ -303,6 +360,8 @@ export interface Preview {
   total_ms: number;
   /** In Play, the world as it was drawn: rocks and street clutter stay where they lay when things move or go. Never saved. */
   drawn?: Preview;
+  /** In Play, how high a street lies at a spot, or null beside the streets. Never saved. */
+  street?: (x: number, z: number) => number | null;
 }
 
 export interface PlanTask {
@@ -376,6 +435,8 @@ export interface ChatChange {
   object_id?: string;
   object_ids?: string[];
   label?: string;
+  /** The number of the floor that came in or went. */
+  floor?: number;
 }
 
 export interface ChatTurn {
@@ -409,6 +470,9 @@ export interface Project {
   history: HistoryEntry[];
   chat_messages?: ChatTurn[];
   edit_history?: EditHistory;
+  /** The bigger world that this one is a floor of. */
+  master_id?: string | null;
+  place?: (Place & { number: number }) | null;
   created_at: string;
   updated_at: string;
 }
@@ -428,6 +492,11 @@ export interface ProjectSummary {
   has_preview: boolean;
   /** When its picture was last taken, or null without one. */
   picture_at: string | null;
+  /** The world it is a floor of, and where it lies there. */
+  master_id?: string | null;
+  place?: (Place & { number: number }) | null;
+  /** How wide its land is, in metres. */
+  size_m?: number | null;
 }
 
 export interface ModelStatus {

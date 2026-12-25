@@ -156,9 +156,9 @@ class Lanes:
 class Routes:
     """The easiest ways over the land: round lakes and hills, and straight across a river."""
 
-    def __init__(self, hf: Heightfield) -> None:
+    def __init__(self, hf: Heightfield, points: int = 65) -> None:
         self.hf = hf
-        self.n = 65
+        self.n = points
         self.cell = hf.size_m / (self.n - 1)
         self.half = hf.size_m / 2
         spots = [(i % self.n * self.cell - self.half, i // self.n * self.cell - self.half) for i in range(self.n**2)]
@@ -166,6 +166,8 @@ class Routes:
         self.dry = [hf.is_land(x, z, 1.0, over_rivers=True) for x, z in spots]
         self.river = [hf.nearest_river(x, z)[0] < self.cell * 0.4 for x, z in spots]
         self.used: set[int] = set()
+        # Places a road would rather go round, and how many times more they cost.
+        self.dear: dict[int, float] = {}
 
     def index(self, x: float, z: float) -> int:
         column = round(clamp((x + self.half) / self.cell, 0, self.n - 1))
@@ -173,6 +175,15 @@ class Routes:
 
     def spot(self, index: int) -> Point:
         return index % self.n * self.cell - self.half, index // self.n * self.cell - self.half
+
+    def around(self, x: float, z: float, reach: float) -> Iterator[int]:
+        """The places within ``reach`` metres of a spot."""
+        first, last = ([round(clamp((v + way * reach + self.half) / self.cell, 0, self.n - 1)) for v in (x, z)]
+                       for way in (-1, 1))
+        for iz in range(first[1], last[1] + 1):
+            for ix in range(first[0], last[0] + 1):
+                if math.hypot(ix * self.cell - self.half - x, iz * self.cell - self.half - z) <= reach:
+                    yield iz * self.n + ix
 
     def spread(self, start: int, reuse: float = 1.0) -> tuple[dict[int, float], dict[int, int]]:
         """What it costs to reach every place from ``start``, and the step before each one.
@@ -201,6 +212,8 @@ class Routes:
                     step += self.cell * 5
                 if to in self.used:
                     step *= reuse
+                if to in self.dear:
+                    step *= self.dear[to]
                 if spent + step < cost.get(to, math.inf):
                     cost[to] = spent + step
                     came[to] = at
@@ -384,8 +397,10 @@ def grade(
         dx, dz = b[0] - a[0], b[2] - a[2]
         t = clamp(((x - a[0]) * dx + (z - a[2]) * dz) / max(1e-9, dx * dx + dz * dz), 0.0, 1.0)
         aside = math.hypot(x - a[0] - t * dx, z - a[2] - t * dz)
-        # A little more than a plot asks for, so that a road wins where they meet.
-        return 1.01 * (1.0 - smoothstep(flat, flat + slope_m, aside)), a[1] + (b[1] - a[1]) * t - ROAD_LIFT_M
+        # A little more than a plot asks for, so that a road wins where they meet. Where two stretches of a road
+        # ask for the same spot the nearer one has it, or a steep road would climb in steps.
+        share = 1.01 * (1.0 - smoothstep(flat, flat + slope_m, aside)) - aside * 1e-4
+        return share, a[1] + (b[1] - a[1]) * t - ROAD_LIFT_M
 
     for points, width in strips:
         flat = width / 2 + cell * 0.75
@@ -443,6 +458,8 @@ def groves(
     steps = max(4, int(2 * half / spacing))
     found: list[tuple[float, float, float]] = []
     offset = seed % 997 * 0.37
+    # On a land of more than a kilometre the woods lie all over it, not round one spot.
+    pull = 1.1 * min(1.0, 1000 / hf.size_m) ** 2
     for iz in range(steps):
         for ix in range(steps):
             # Every other row is shifted, and every tree a little off its place.
@@ -454,7 +471,7 @@ def groves(
             grove += 0.35 * perlin(x / 41 - offset, z / 41 + offset, seed + 72)
             clearing = perlin(x / 63 + offset, z / 63 + offset, seed + 73)
             grove -= 1.2 * max(0.0, clearing - 0.24)
-            grove -= 1.1 * math.dist((x, z), focus) / hf.size_m
+            grove -= pull * math.dist((x, z), focus) / hf.size_m
             found.append((grove + liking(x, z), x, z))
     found.sort(reverse=True)
     # The best ground, a little more of it than there are trees, so that the edge can thin out.

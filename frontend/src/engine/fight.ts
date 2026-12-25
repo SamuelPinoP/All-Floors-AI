@@ -1,4 +1,5 @@
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
+import { fallen, stands, within, type Field } from "./fields";
 import { ARM, BLOW, type Foe } from "./foes";
 import { layOut, moveBolt, TIMING, unit, type Bolt, type Caster, type Spell, type V3 } from "./spells";
 
@@ -35,7 +36,8 @@ export interface Cast {
 export type Happening =
   | { what: "cast" | "end"; cast: Cast }
   | { what: "forms" | "leaves" | "lands"; cast: Cast; bolt: Bolt }
-  | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "falls"; foe: Foe }
+  | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "blinds" | "sees" | "falls"; foe: Foe }
+  | { what: "opens" | "closes"; field: Field }
   | { what: "hurt" | "down" };
 
 /** Metres from which an enemy can be aimed at, and how far from the middle of the view, in radians. */
@@ -52,6 +54,8 @@ export const BURNS = 4;
 const BURN = 0.08;
 /** Seconds an enemy stands still after lightning. */
 export const STUNNED = 1.6;
+/** Seconds after darkness until an enemy sees again. */
+const SEES_AFTER = 0.6;
 /** Seconds a beaten enemy lies about before it's gone. */
 export const LIES = 7;
 /** Seconds without a hit before the player gets better, and how much a second. */
@@ -71,6 +75,8 @@ interface Walk { route: Spot[]; next: number; wait: number }
 export class Fight {
   readonly foes: { live: Live; foe: Foe }[] = [];
   readonly casts: Cast[] = [];
+  /** Spaces that spells fill for a while. */
+  readonly fields: Field[] = [];
   /** What happened in the last step. */
   happened: Happening[] = [];
   readonly player = { health: 100, full: 100, calm: Infinity };
@@ -96,6 +102,7 @@ export class Fight {
     this.at = player;
     const dt = Math.min(delta, 0.1);
     for (const [id, left] of this.waits) if (left > dt) this.waits.set(id, left - dt); else this.waits.delete(id);
+    this.darken(dt);
     for (const { live, foe } of this.foes) if (live.shown) this.live(foe, live, dt);
     this.aim(look);
     for (const cast of this.casts) this.fly(cast, dt);
@@ -105,6 +112,24 @@ export class Fight {
     this.thrown.z *= fade;
     this.player.calm += dt;
     if (this.player.calm > RECOVERS) this.player.health = Math.min(this.player.full, this.player.health + HEALS * dt);
+  }
+
+  /** Dark glass stands for a while, and whoever is an enemy can't see in it. */
+  private darken(dt: number) {
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const field = this.fields[i], stood = stands(field);
+      field.age += dt;
+      if (!stood && stands(field)) this.happened.push({ what: "opens", field });
+      if (stood && !stands(field)) this.happened.push({ what: "closes", field });
+      if (fallen(field) >= 1) this.fields.splice(i, 1);
+    }
+    for (const { live, foe } of this.foes) {
+      if (!live.shown || foe.beaten) continue;
+      const before = foe.blind;
+      foe.blind = this.fields.some((field) => field.shape.blinds && within(field, foe.x, foe.z)) ? SEES_AFTER : Math.max(0, before - dt);
+      if (foe.blind && !before) this.happened.push({ what: "blinds", foe });
+      if (before && !foe.blind) this.happened.push({ what: "sees", foe });
+    }
   }
 
   // ------------------------------------------------------------------ aiming
@@ -154,9 +179,11 @@ export class Fight {
     const { x, z } = this.at, near = this.target && Math.hypot(this.target.x - x, this.target.z - z) <= spell.reach ? this.target : null;
     const target = spell.aim === "enemy" ? near : null, goal: V3 = target ? [target.x, target.y, target.z] : this.looked(look, spell.reach);
     const [dx, , dz] = unit([goal[0] - x, 0, goal[2] - z]), id = ++this.made;
-    const cast: Cast = { id, spell, time: 0, bolts: layOut(spell, id), target, goal, ahead: dx || dz ? { x: dx, z: dz } : { x: look.way[0], z: look.way[2] }, ends: Infinity, ended: false };
+    const cast: Cast = { id, spell, time: 0, bolts: spell.field ? [] : layOut(spell, id), target, goal, ahead: dx || dz ? { x: dx, z: dz } : { x: look.way[0], z: look.way[2] }, ends: Infinity, ended: false };
     this.casts.push(cast);
     this.waits.set(spell.id, spell.cooldown);
+    // It begins a step ahead of the player and goes through whatever they aim at.
+    if (spell.field) this.fields.push({ id, shape: spell.field, x: x + cast.ahead.x * 1.2, z: z + cast.ahead.z * 1.2, ahead: cast.ahead, age: 0 });
     this.happened.push({ what: "cast", cast });
     return cast;
   }
@@ -279,6 +306,7 @@ export class Fight {
       foe.pace = 0;
       return this.put(foe, live);
     }
+    if (foe.blind && foe.doing !== "strike") return this.grope(foe, live, dt);
     const slow = 1 - foe.chill * 0.65, { x, y, z } = this.at, dx = x - foe.x, dz = z - foe.z, away = Math.hypot(dx, dz), level = Math.abs(y - foe.y) < 6;
     if (!foe.awake && away < foe.notice && level) { foe.awake = true; this.happened.push({ what: "notices", foe }); foe.rests = 0.7; }
     if (foe.awake && away > foe.notice * 2.6) foe.awake = false;
@@ -299,12 +327,29 @@ export class Fight {
     this.put(foe, live);
   }
 
+  /** In the dark it turns this way and that with short steps. It finds only what it bumps into, and strikes there. */
+  private grope(foe: Foe, live: Live, dt: number) {
+    const dx = this.at.x - foe.x, dz = this.at.z - foe.z, near = Math.hypot(dx, dz) < foe.wide * 0.5 + PLAYER_WIDE + 0.35 && Math.abs(this.at.y - foe.y) < 2;
+    foe.awake = false;
+    if (near) {
+      this.stand(foe, dt);
+      foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 2.2);
+      if (!foe.rests && Math.cos(foe.turn - Math.atan2(dx, dz)) > 0.8) { foe.begin("strike"); this.happened.push({ what: "swings", foe }); }
+      return this.put(foe, live);
+    }
+    if (foe.doing !== "walk") foe.begin("walk");
+    foe.turn += Math.sin(foe.since * 1.1 + foe.home.position[0]) * dt * 1.3;
+    foe.pace += (foe.speed * 0.3 * Math.max(0, Math.sin(foe.since * 0.9)) - foe.pace) * (1 - Math.exp(-dt * 4));
+    this.step(foe, Math.sin(foe.turn) * foe.pace * dt, Math.cos(foe.turn) * foe.pace * dt);
+    this.put(foe, live);
+  }
+
   private strike(foe: Foe, dt: number, slow: number, away: number, dx: number, dz: number) {
     this.stand(foe, dt);
     // Somebody cold is slow to strike too.
     foe.since -= dt * (1 - slow);
     const before = foe.since - dt * slow;
-    if (foe.since < BLOW.lands * 0.6) foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 1.6 * slow);
+    if (foe.since < BLOW.lands * 0.6 && !foe.blind) foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 1.6 * slow);
     if (before < BLOW.lands && foe.since >= BLOW.lands) {
       this.happened.push({ what: "slams", foe });
       const facing = Math.cos(foe.turn - Math.atan2(dx, dz));

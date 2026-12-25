@@ -156,7 +156,24 @@ def lay_river(
     for k in range(1, len(widths)):
         widths[k] = max(widths[k], widths[k - 1])
     levels = _water_levels(heights, n, size_m, course, widths, wet)
+    dig(heights, n, size_m, line, levels, widths, wet, flooded)
+    points = [[round(x, 2), round(level, 2), round(z, 2)] for (x, z), level in zip(line, levels, strict=True)]
+    # The water reaches into the banks, so the ground draws its edge.
+    return points, [round(width + cell * 0.9, 1) for width in widths]
 
+
+def dig(
+    heights: list[float],
+    n: int,
+    size_m: float,
+    line: list[tuple[float, float]],
+    levels: list[float],
+    widths: list[float],
+    wet: dict[int, float],
+    flooded: Collection[int] = (),
+) -> None:
+    """Give a river with these levels and widths its bed and its banks. See ``lay_river``."""
+    cell = size_m / (n - 1)
     nearest: dict[int, tuple[float, float, float, float]] = {}
     for k, (a, b) in enumerate(pairwise(line)):
         _claim_cells(nearest, n, size_m, a, b, (levels[k], levels[k + 1]), (widths[k], widths[k + 1]))
@@ -179,9 +196,6 @@ def lay_river(
         bed[index] = max(lowest, min(ground, highest))
     for index, height in bed.items():
         heights[index] = round(height, 2)
-    points = [[round(x, 2), round(level, 2), round(z, 2)] for (x, z), level in zip(line, levels, strict=True)]
-    # The water reaches into the banks, so the ground draws its edge.
-    return points, [round(width + cell * 0.9, 1) for width in widths]
 
 
 def _water_levels(
