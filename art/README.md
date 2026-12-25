@@ -1,10 +1,13 @@
 # Models
 
-The studio's rocks are sculpted here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
+The studio's rocks and street things are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
 
 | File | What it does |
 |---|---|
 | `rocks.py` | Sculpts each rock as a solid on a fine grid, paints it, and makes the game model |
+| `props.py` | Builds street and yard things out of parts: benches, crates, lamps, a drinks machine |
+| `kit.py` | The parts: blocks, turned shapes, tubes and plates with rounded edges, bolts and letters |
+| `surfaces.py` | What they are made of: paint that chips and rusts, wood, iron, plastic, concrete, leaves |
 | `noise.py` | Noise, cells and rough blocks on many points at once |
 | `studio.py` | Blender steps every model goes through: light copies, picture layout, baking, collision shape |
 | `glb.py` | Writes the binary glTF file |
@@ -15,8 +18,9 @@ A finished model is `frontend/public/models/<group>/<name>.glb`:
 
 - `SM_<name>_LOD0`, `_LOD1` and `_LOD2`: three levels of detail that share one material.
 - `UCX_SM_<name>_01`: a simple closed shape to collide with. Unreal reads this name by itself.
-- `T_<name>_BaseColor`, `_Normal` (OpenGL, green up) and `_ORM` (occlusion, roughness, metalness): 1024 pixels a side, `_ORM` 512.
-- One unit is a metre, y is up, and the origin is on the ground in the middle. Rocks go on a little way below it.
+- `T_<name>_BaseColor`, `_Normal` (OpenGL, green up) and `_ORM` (occlusion, roughness, metalness): 1024 pixels a side, or 2048 for things people walk right up to, and `_ORM` half that.
+- `_PAINT`, on some props: 1 on parts that take a colour, 0 on the others. Paint is baked in light grey, so multiplying it by a colour gives that colour.
+- One unit is a metre, y is up, the origin is on the ground in the middle, and the front looks along +z. Rocks go on a little way below it.
 
 ## Make or change a model
 
