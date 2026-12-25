@@ -36,7 +36,7 @@ function Words({ label, value, max = 240, disabled, onSave }: { label: string; v
 
 /** What an object does in Play: a ready-made behaviour, its numbers, and rules of one's own. */
 export function BehaviourEditor({ object, objects, busy, edit }: { object: SceneObject; objects: SceneObject[]; busy: boolean; edit: EditScene }) {
-  const parts: Parts = object.parts ?? {}, now = behaviourOf(object.parts), { motion, light, item, body, rules = [] } = parts;
+  const parts: Parts = object.parts ?? {}, now = behaviourOf(object.parts), { motion, light, item, body, foe, rules = [] } = parts;
   const [vector, setVector] = useState<string[] | null>(null);
   const [colour, setColour] = useState<string | null>(null);
   const others = objects.filter(({ id }) => id !== object.id);
@@ -45,6 +45,7 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
   const setLight = (change: Partial<NonNullable<Parts["light"]>>) => save({ ...parts, light: { ...light, ...change } });
   const setItem = (change: Partial<NonNullable<Parts["item"]>>) => save({ ...parts, item: { ...item, ...change } });
   const setBody = (change: Partial<NonNullable<Parts["body"]>>) => save({ ...parts, body: { ...body, ...change } });
+  const setFoe = (change: Partial<NonNullable<Parts["foe"]>>) => save({ ...parts, foe: { ...foe, ...change } });
   const setRules = (next: Rule[]) => save({ ...parts, rules: next.map(readyRule) });
 
   function choose(behaviour: Behaviour) {
@@ -90,6 +91,16 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
       </div>
       <Select label="Rolls like" value={body.shape ?? "box"} disabled={busy} onChange={(shape) => setBody({ shape })}
         options={[{ value: "box", label: "A box: it doesn't roll" }, { value: "barrel", label: "A barrel" }, { value: "ball", label: "A ball" }]} />
+    </>}
+    {foe && <>
+      <div className="rule__pair">
+        <Amount label="Health" value={foe.health ?? 300} min={1} max={100000} disabled={busy} onSave={(health) => setFoe({ health })} />
+        <Amount label="A blow takes" unit="%" value={foe.strength ?? 18} max={1000} disabled={busy} onSave={(strength) => setFoe({ strength })} />
+      </div>
+      <div className="rule__pair">
+        <Amount label="Walks" unit="m/s" value={foe.speed ?? 1.7} max={8} disabled={busy} onSave={(speed) => setFoe({ speed })} />
+        <Amount label="Notices you from" unit="m" value={foe.notice ?? 22} max={200} disabled={busy} onSave={(notice) => setFoe({ notice })} />
+      </div>
     </>}
     {item && (
       <div className="rule__pair">

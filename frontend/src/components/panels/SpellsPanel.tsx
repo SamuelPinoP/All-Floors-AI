@@ -1,0 +1,93 @@
+import { useState } from "react";
+import { ELEMENTS, type Element, type Spell } from "../../engine/spells";
+import type { EditScene } from "../../lib/edits";
+import { castsFor, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
+import { useDraft } from "../../lib/useDraft";
+import type { Preview } from "../../types";
+import { Button } from "../../ui/Button";
+import { FieldGroup, Select, Slider, TextField } from "../../ui/Field";
+import { Play, Trash } from "../Icons";
+import { SpellPicture } from "../SpellPicture";
+import "../Editor.css";
+import "./SpellsPanel.css";
+
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning" };
+const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment" };
+const MOST = 10;
+const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
+
+/** What the player can cast. Every spell is a card; the chosen one opens under the list. */
+export function SpellsPanel({ preview, busy, edit, onPlay }: { preview: Preview; busy: boolean; edit: EditScene; onPlay: () => void }) {
+  const spells = preview.spells ?? [], [chosen, setChosen] = useState<string | null>(null);
+  const saved = spells.find(({ id }) => id === chosen) ?? null, foe = preview.objects.find(({ parts }) => parts?.foe);
+  const draft = useDraft<Spell | null>(saved, () => {}, async (spell) => spell && edit({ type: "set_spell", spell })), spell = draft.value;
+  const change = (part: Partial<Spell>) => { if (spell) draft.change({ ...spell, ...part }); };
+  const choose = (part: Partial<Spell>) => { if (spell && !busy) void draft.choose({ ...spell, ...part }); };
+  const commit = () => void draft.commit();
+
+  async function add(element: Element) {
+    const id = newId();
+    if (await edit({ type: "set_spell", spell: { id, element } })) setChosen(id);
+  }
+
+  return <div className="editor editor--panel spells">
+    {spells.length > 0 && <ul className="spells__list" aria-label="Spells in this world">
+      {spells.map((item) => {
+        const shown = item.id === spell?.id ? spell : item;
+        return <li key={item.id}>
+          <button type="button" className="spells__card" aria-pressed={item.id === chosen} onClick={() => setChosen(item.id === chosen ? null : item.id)}>
+            <SpellPicture element={shown.element} className="spells__picture" />
+            <span className="spells__words"><span className="spells__name">{shown.name}</span><span className="spells__what">{inWords(shown)}</span></span>
+            <kbd className="spells__key">{shown.key.toUpperCase()}</kbd>
+          </button>
+        </li>;
+      })}
+    </ul>}
+
+    {spell && <>
+      <FieldGroup title="Key">
+        <div className="spells__keys" role="group" aria-label="Key">
+          {KEY_ROWS.map((row) => <div key={row} className="spells__row">
+            {[...row].map((key) => {
+              const taken = takenBy(key, spells, spell.id), said = key.toUpperCase();
+              return <button key={key} type="button" className="spells__cap" aria-pressed={spell.key === key} aria-disabled={Boolean(taken) || undefined}
+                aria-label={taken ? `${said}, taken: ${taken}` : said} title={taken ?? undefined} onClick={() => { if (!taken) choose({ key }); }}>{said}</button>;
+            })}
+          </div>)}
+        </div>
+      </FieldGroup>
+      <FieldGroup title="What it does">
+        <TextField label="Name" value={spell.name} maxLength={60} onChange={(name) => change({ name })} onBlur={() => { if (spell.name.trim()) commit(); else choose({ name: saved?.name ?? NAMES[spell.element] }); }} />
+        <Select label="Kind" value={spell.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => choose({ element })} />
+        <Select label="Comes" value={spell.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choose({ way })} />
+        <Select label="Goes for" value={spell.aim} options={[{ value: "enemy", label: "The enemy you aim at" }, { value: "look", label: "The spot you look at" }]} onChange={(aim) => choose({ aim })} />
+      </FieldGroup>
+      <FieldGroup title="Power" hint={power(spell, foe?.parts?.foe?.health ?? null)}>
+        <Slider label="How many" min={1} max={60} step={1} value={spell.count} onChange={(count) => change({ count })} onCommit={commit} />
+        <Slider label="Health each one takes" min={0.5} max={300} step={0.5} value={Math.min(300, spell.damage)} onChange={(damage) => change({ damage })} onCommit={commit} />
+        <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />
+        <Slider label="Wait between casts" unit="s" min={0} max={60} step={0.5} value={Math.min(60, spell.cooldown)} onChange={(cooldown) => change({ cooldown })} onCommit={commit} />
+      </FieldGroup>
+      <div className="editor__actions">
+        <Button kind="main" disabled={busy} onClick={onPlay}><Play size={14} /> Try it in Play</Button>
+        <Button kind="danger" disabled={busy} onClick={() => void edit({ type: "remove_spell", spell_id: spell.id }).then((ok) => { if (ok) setChosen(null); })}><Trash size={14} /> Remove</Button>
+      </div>
+      {!foe && <p className="editor__note">Nobody in this world can be fought yet. Add a stone golem from Add, under For games.</p>}
+    </>}
+
+    <FieldGroup title={spells.length ? "Add another" : "Add a spell"} hint={spells.length ? undefined : "Or say it in the chat: an ice spell that lands 20 shards on the enemy with Q."}>
+      <div className="spells__kinds">
+        {ELEMENTS.map((element) => <button key={element} type="button" className="spells__kind" disabled={busy || spells.length >= MOST} onClick={() => void add(element)}>
+          <SpellPicture element={element} className="spells__picture" />
+          <span className="spells__name">{NAMES[element]}</span>
+          <span className="spells__what">{WHAT[element]}</span>
+        </button>)}
+      </div>
+    </FieldGroup>
+  </div>;
+}
+
+function power(spell: Spell, enemy: number | null): string {
+  const health = enemy ?? 300, casts = castsFor(spell, health), all = `One cast takes ${Number((spell.count * spell.damage).toFixed(1))} health.`;
+  return casts === Infinity ? all : `${all} ${enemy === null ? "A stone golem" : "The enemy here"} has ${health}, so ${casts === 1 ? "one cast is" : `${casts} casts are`} enough.`;
+}
