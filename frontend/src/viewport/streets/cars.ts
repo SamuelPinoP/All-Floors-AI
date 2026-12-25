@@ -137,7 +137,7 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
   // Where lamps bend with the skin, from the corner along the side.
   const headlights = [0, 0.012, 0.025, 0.04, 0.055, 0.07, ...(style === "van" ? [0.085] : [0.09, 0.11])], tails = style === "van" ? [1, 0.992, 0.984] : [1, 0.992, 0.975, 0.955, 0.93, 0.905];
   for (const t of [...headlights, ...tails]) stations.add(t);
-  const steps = [2, 4, 6][fine];
+  const steps = [2, 6, 8][fine];
   for (const axle of body.axles) for (let i = -steps; i <= steps; i++) stations.add(axle + Math.sin(i / steps * Math.PI / 2) * (arch / long) * 0.9999);
   const sorted = [...stations].sort((a, b) => a - b).filter((t, i, all) => t >= 0 && t <= 1 && (i === 0 || t - all[i - 1] > 0.0012));
 
@@ -242,15 +242,20 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
   lamp(tail, -1, style === "van" ? 0.82 : 0.52, tails, style === "van" ? TALL : REAR, LENS, TAILLAMP, []);
 
   // Grille, number plates and the strip along the bottom, bent like the nose and the tail.
-  const strip = (edge: Point[], s: 1 | -1, reach: number, low: number, up: number, lift: number, what: Paint) => {
-    for (let i = 0; i < columns; i++) shape.face(patchOn(edge, s, (i / columns * 2 - 1) * reach, ((i + 1) / columns * 2 - 1) * reach, low, up, lift), what);
+  const strip = (edge: Point[], s: 1 | -1, reach: number, low: number, up: number, lift: number, what: Paint, slim = 0) => {
+    // A slim one narrows towards its ends, so it runs into the bodywork without a step.
+    const high = (x: number) => up - (up - low) * slim * Math.abs(x) ** 3;
+    for (let i = 0; i < columns; i++) {
+      const [x0, x1] = [i / columns * 2 - 1, (i + 1) / columns * 2 - 1], [a, b, c, d] = [face(edge, s, x0 * reach, low, lift), face(edge, s, x1 * reach, low, lift), face(edge, s, x1 * reach, high(x1), lift), face(edge, s, x0 * reach, high(x0), lift)];
+      shape.face(s > 0 ? [a, b, c, d] : [b, a, d, c], what);
+    }
   };
   strip(front, 1, 0.60, 1.12, 1.72, 0.004, TRIM);
   strip(front, 1, 0.50, 2.36, 2.90, 0.004, TRIM);
   if (fine) for (const k of [1.27, 1.42, 1.57, 2.52, 2.70]) strip(front, 1, k < 2 ? 0.58 : 0.48, k, k + 0.025, 0.009, CHROME);
-  strip(tail, -1, 0.72, 1.0, 1.35, 0.004, TRIM);
+  strip(tail, -1, 0.94, 1.0, 1.42, 0.004, TRIM, 1);
   const plate = (edge: Point[], s: 1 | -1, y: number) => {
-    const z = (s > 0 ? Math.max(edge[1][2], edge[2][2]) : Math.min(edge[1][2], edge[2][2])) + s * 0.09, [z0, z1] = s > 0 ? [z - 0.03, z] : [z, z + 0.03];
+    const z = (s > 0 ? Math.max(edge[1][2], edge[2][2]) : Math.min(edge[1][2], edge[2][2])) + s * 0.085, [z0, z1] = s > 0 ? [z - 0.014, z] : [z, z + 0.014];
     shape.box(-0.26, y, z0, 0.26, y + 0.11, z1, paint("plain", "#d9dbd6"), { bottom: true });
   };
   plate(front, 1, THREE.MathUtils.lerp(front[1][1], front[2][1], 0.80));
