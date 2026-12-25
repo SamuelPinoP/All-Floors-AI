@@ -1,0 +1,128 @@
+import type * as THREE from "three";
+import { drawSurfaces, type SurfaceTextures } from "../surfaceTextures";
+
+/** What buildings are made of, in the order the pictures are stored. */
+export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel"] as const;
+export type Wall = (typeof WALLS)[number];
+/** Metres one tile of each covers. */
+export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6] as const;
+
+// Colours are next to 1: the building's own colour is multiplied in later. A height under 0.2
+// is a joint, which keeps the colour of mortar.
+const LAYERS = /* glsl */ `
+  vec4 plain(vec2 uv) {
+    float grain = fbm(uv, 90, 3, 3);
+    return vec4(vec3(0.985 + grain * 0.03), 0.6 + grain * 0.05);
+  }
+  vec4 plaster(vec2 uv) {
+    float trowel = fbm(uv + vec2(fbm(uv, 5, 3, 5), fbm(uv, 5, 3, 7)) * 0.12, 9, 4, 11), grit = fbm(uv, 170, 2, 13);
+    float stain = fbm(uv, 3, 4, 17);
+    return vec4(vec3(0.90 + trowel * 0.12 + stain * 0.06) + (grit - 0.5) * 0.05, 0.45 + trowel * 0.35 + grit * 0.12);
+  }
+  vec4 brick(vec2 uv) {
+    vec2 p = uv * vec2(8.0, 24.0);
+    p.x += mod(floor(p.y), 2.0) * 0.5;
+    ivec2 id = ivec2(floor(p));
+    vec2 f = fract(p), h = hash2(ivec2(id.x % 8, id.y), 24, 23), k = hash2(ivec2(id.x % 8, id.y), 24, 29);
+    float chipped = (fbm(uv, 60, 3, 31) - 0.5) * 0.012;
+    vec2 edge = min(f, 1.0 - f) * vec2(0.225, 0.075) + chipped;
+    float face = smoothstep(0.004, 0.011, min(edge.x, edge.y));
+    float grain = fbm(uv, 70, 4, 37);
+    vec3 fired = mix(vec3(0.72, 0.66, 0.64), vec3(1.12, 1.06, 1.0), h.x);
+    fired = mix(fired, vec3(0.58, 0.56, 0.60), step(0.90, h.y) * 0.7);
+    fired *= 0.86 + grain * 0.28;
+    return vec4(mix(vec3(0.92 + grain * 0.16), fired, face), face * (0.62 + k.x * 0.16) + grain * 0.14);
+  }
+  vec4 siding(vec2 uv) {
+    float row = uv.y * 15.0, f = fract(row);
+    vec2 h = hash2(ivec2(0, int(floor(row))), 15, 41);
+    float seam = smoothstep(0.0, 0.0015, abs(fract(uv.x + h.x) - 0.5));
+    float grain = fbm(vec2(uv.x * 0.25, uv.y) + h.y, 60, 4, 43);
+    // Each board leans out over the one below it.
+    float lap = smoothstep(0.0, 0.10, f);
+    return vec4(vec3((0.93 + h.y * 0.08 + (grain - 0.5) * 0.10) * mix(0.62, 1.0, lap) * mix(0.8, 1.0, seam)), 0.25 + (1.0 - f) * 0.6 * lap + grain * 0.05);
+  }
+  vec4 stone(vec2 uv) {
+    vec2 warp = vec2(fbm(uv, 6, 3, 47), fbm(uv, 6, 3, 53)) - 0.5;
+    vec2 p = uv + warp * 0.05;
+    vec3 big = cells(p, 11, 59);
+    float joint = big.y - big.x, face = smoothstep(0.03, 0.10, joint);
+    float rough = fbm(uv, 40, 4, 61), broad = fbm(uv + big.z, 12, 3, 67);
+    vec3 col = mix(vec3(0.70, 0.69, 0.68), vec3(1.12, 1.07, 0.98), big.z * 0.7 + broad * 0.3);
+    col = mix(col, vec3(0.95, 0.82, 0.62), step(0.8, fract(big.z * 7.0)) * 0.5);
+    col *= 0.80 + rough * 0.4;
+    return vec4(mix(vec3(0.72 + rough * 0.2), col, face), face * (0.40 + smoothstep(0.05, 0.6, joint) * 0.28 + rough * 0.2) + rough * 0.06);
+  }
+  vec4 concrete(vec2 uv) {
+    vec2 p = uv * vec2(2.0, 2.0), f = fract(p), h = hash2(ivec2(floor(p)), 2, 71);
+    vec2 edge = min(f, 1.0 - f) * 1.8;
+    float joint = smoothstep(0.004, 0.014, min(edge.x, edge.y));
+    vec2 hole = (abs(f - 0.5) - vec2(0.28)) * 1.8;
+    float tie = smoothstep(0.012, 0.020, length(hole));
+    float cloud = fbm(uv, 5, 5, 73), pore = smoothstep(0.16, 0.08, cells(uv, 70, 79).x) * step(0.72, cells(uv, 70, 79).z);
+    float run = fbm(vec2(uv.x, uv.y * 0.12), 40, 3, 83);
+    float tone = 0.84 + cloud * 0.22 + (h.x - 0.5) * 0.06 - smoothstep(0.55, 0.8, run) * 0.06 - pore * 0.18;
+    return vec4(vec3(tone) * mix(0.7, 1.0, joint * tie), 0.25 + 0.4 * joint * tie - pore * 0.25 + cloud * 0.08);
+  }
+  vec4 tiles(vec2 uv) {
+    vec2 p = uv * vec2(8.0, 5.0);
+    ivec2 id = ivec2(floor(p));
+    vec2 f = fract(p), h = hash2(id, 40, 89);
+    float roll = sin(f.x * 3.14159), lap = 1.0 - f.y;
+    float valley = smoothstep(0.0, 0.16, min(f.x, 1.0 - f.x));
+    float grain = fbm(uv, 48, 4, 97), moss = smoothstep(0.60, 0.80, fbm(uv, 4, 4, 101));
+    vec3 col = mix(vec3(0.70, 0.66, 0.64), vec3(1.14, 1.08, 1.02), h.x) * (0.84 + grain * 0.3);
+    col *= mix(0.45, 1.0, valley) * mix(0.55, 1.0, smoothstep(0.0, 0.12, f.y));
+    col = mix(col, vec3(0.62, 0.66, 0.46), moss * 0.35);
+    return vec4(col, 0.22 + roll * 0.45 + lap * 0.22 + grain * 0.04);
+  }
+  vec4 slate(vec2 uv) {
+    vec2 p = uv * vec2(8.0, 10.0);
+    p.x += mod(floor(p.y), 2.0) * 0.5;
+    ivec2 id = ivec2(floor(p));
+    vec2 f = fract(p), h = hash2(ivec2(id.x % 8, id.y), 80, 103);
+    float gap = smoothstep(0.0, 0.045, min(f.x, 1.0 - f.x)), under = smoothstep(0.0, 0.16, f.y - h.y * 0.06);
+    float grain = fbm(uv, 40, 4, 107), moss = smoothstep(0.60, 0.80, fbm(uv, 3, 4, 109));
+    vec3 col = mix(vec3(0.70, 0.71, 0.74), vec3(1.14, 1.12, 1.10), h.x) * (0.82 + grain * 0.34);
+    col *= mix(0.45, 1.0, gap) * mix(0.5, 1.0, under);
+    col = mix(col, vec3(0.70, 0.74, 0.52), moss * 0.3);
+    return vec4(col, 0.22 + (1.0 - f.y) * 0.45 * gap + h.y * 0.12 + grain * 0.06);
+  }
+  vec4 seam(vec2 uv) {
+    float f = fract(uv.x * 5.0), rib = smoothstep(0.055, 0.03, abs(f - 0.5));
+    float panel = hash2(ivec2(int(floor(uv.x * 5.0 + 0.5)), 0), 5, 113).x, streak = fbm(vec2(uv.x, uv.y * 0.1), 30, 3, 127);
+    return vec4(vec3(0.93 + panel * 0.06 + streak * 0.05), 0.22 + rib * 0.7 + fbm(uv, 7, 3, 131) * 0.06);
+  }
+  vec4 planks(vec2 uv) {
+    float col = uv.x * 8.0, f = fract(col);
+    vec2 h = hash2(ivec2(int(floor(col)), 0), 8, 137);
+    float grain = fbm(vec2(uv.x, uv.y * 0.12) + h.x, 70, 4, 139), knot = smoothstep(0.14, 0.05, cells(uv * vec2(1.0, 0.5) + h, 9, 149).x) * step(0.8, cells(uv * vec2(1.0, 0.5) + h, 9, 149).z);
+    float gap = smoothstep(0.0, 0.06, min(f, 1.0 - f));
+    return vec4(vec3((0.78 + h.y * 0.22) * (0.80 + grain * 0.4) * mix(0.4, 1.0, gap) * (1.0 - knot * 0.35)), 0.2 + gap * 0.45 + grain * 0.2);
+  }
+  vec4 gravel(vec2 uv) {
+    vec3 pebble = cells(uv, 44, 151), small = cells(uv + 0.3, 90, 157);
+    float h = smoothstep(0.6, 0.1, pebble.x) * 0.6 + smoothstep(0.6, 0.1, small.x) * 0.25;
+    return vec4(vec3(0.62 + pebble.z * 0.42) * (0.65 + h * 0.5), h);
+  }
+  vec4 surface(int layer, vec2 uv) {
+    if (layer == 0) return plain(uv);
+    if (layer == 1) return plaster(uv);
+    if (layer == 2) return brick(uv);
+    if (layer == 3) return siding(uv);
+    if (layer == 4) return stone(uv);
+    if (layer == 5) return concrete(uv);
+    if (layer == 6) return tiles(uv);
+    if (layer == 7) return slate(uv);
+    if (layer == 8) return seam(uv);
+    if (layer == 9) return planks(uv);
+    return gravel(uv);
+  }
+`;
+
+const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05];
+const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98];
+
+export function createWallTextures(renderer: THREE.WebGLRenderer, size: number): SurfaceTextures {
+  return drawSurfaces(renderer, size, { layers: LAYERS, relief: RELIEF, roughness: ROUGHNESS });
+}

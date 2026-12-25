@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import type { SceneObject } from "../types";
 import { buildAssetGeometry, resolveAsset } from "./assets";
+import { BuildingModels } from "./buildings/models";
+import type { Wall } from "./buildings/wallSurfaces";
 import { exportTrees, treeKind } from "./forest";
 import { pbrMaterial, projectGeometry } from "./pbr";
 import type { SkyState } from "./skyModel";
@@ -20,6 +22,8 @@ export interface WorldParts {
   objects: SceneObject[];
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, THREE.Material>;
+  /** Pictures of what walls and roofs are made of. */
+  walls: ((wall: Wall) => HTMLCanvasElement) | null;
   sky: Pick<SkyState, "light" | "lightDirection" | "lightIntensity"> | null;
 }
 
@@ -103,7 +107,8 @@ function spread(mesh: THREE.InstancedMesh): THREE.Mesh {
 
 /** Builds objects as the viewport does, one node each, so that they can be picked and moved elsewhere. */
 export class ObjectModels {
-  private shapes = new Map<string, { mesh: THREE.BufferGeometry | null; glow: THREE.BufferGeometry | null; surface: THREE.Material }>();
+  private shapes = new Map<string, THREE.Mesh[]>();
+  private buildings: BuildingModels;
   private surfaces: Record<string, THREE.Material> = {
     structure: new THREE.MeshStandardMaterial({ name: "Structure", vertexColors: true, roughness: 0.48, metalness: 0.2 }),
     metal: new THREE.MeshStandardMaterial({ name: "Metal", vertexColors: true, roughness: 0.32, metalness: 0.55 }),
@@ -112,25 +117,31 @@ export class ObjectModels {
   };
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
+  constructor(walls: WorldParts["walls"], fine?: number) { this.buildings = new BuildingModels(walls, fine); }
+
   model(object: SceneObject, own?: THREE.Material): THREE.Group {
     const asset = resolveAsset(object);
-    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material]);
+    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, object.kind === "building" && [object.color, object.accent, object.emissive]]);
     let shape = this.shapes.get(key);
-    if (!shape) {
-      const built = buildAssetGeometry(object);
-      if (built.solid && object.material) projectGeometry(built.solid, object.size, object.material);
-      this.shapes.set(key, shape = {
-        mesh: built.solid, glow: built.glow,
-        surface: object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : this.surfaces[built.bucket] ?? this.surfaces.structure,
-      });
-    }
+    if (!shape) this.shapes.set(key, shape = this.parts(object, own));
     const group = new THREE.Group();
     group.name = object.label;
-    if (shape.mesh) group.add(named(object.label, shape.mesh, shape.surface));
-    if (shape.glow) group.add(named("Glow", shape.glow, this.light));
+    group.add(...shape.map((part) => part.clone()));
     group.position.set(...object.position);
     group.rotation.y = object.rotation_y;
     return group;
+  }
+
+  private parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
+    const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
+    if (object.kind === "building") return this.buildings.parts(object, custom);
+    const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];
+    if (built.solid) {
+      if (object.material) projectGeometry(built.solid, object.size, object.material);
+      parts.push(named(object.label, built.solid, custom ?? this.surfaces[built.bucket] ?? this.surfaces.structure));
+    }
+    if (built.glow) parts.push(named("Glow", built.glow, this.light));
+    return parts;
   }
 }
 
@@ -167,7 +178,8 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   copied(parts.water.children, "Water");
   copied(parts.dressing, "Paving");
 
-  const models = new ObjectModels();
+  // Many buildings are looked at from further away, so they need fewer small parts each.
+  const models = new ObjectModels(parts.walls, parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2);
   const trees = parts.objects.filter((object) => treeKind(object));
   for (const object of parts.objects) if (!treeKind(object)) scene.add(models.model(object, parts.surfaces.get(object.id)));
   if (trees.length) scene.add(...exportTrees(trees));

@@ -22,6 +22,17 @@ function placed({ position, rotation_y }: Pose | SceneObject, scale = new THREE.
   return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromAxisAngle(UP, rotation_y), scale);
 }
 
+/** Which numbers of a position list belong to a range of faces. */
+function span({ index }: THREE.BufferGeometry, { start, count }: PickRange): [number, number] {
+  if (!index) return [start * 9, (start + count) * 9];
+  let low = Infinity, high = -1;
+  for (let i = start * 3; i < (start + count) * 3; i++) {
+    low = Math.min(low, index.getX(i));
+    high = Math.max(high, index.getX(i));
+  }
+  return [low * 3, (high + 1) * 3];
+}
+
 /**
  * Shows objects somewhere else before the change is saved.
  *
@@ -68,8 +79,8 @@ export class Mover {
     const parts: Part[] = [];
     for (const [mesh, ranges] of this.ranges) for (const range of ranges) {
       if (range.id !== id) continue;
-      const first = range.start * 9, last = first + range.count * 9;
-      const copy = (name: string) => (mesh.geometry.getAttribute(name).array as Float32Array).slice(first, last);
+      const [first, last] = span(mesh.geometry, range);
+      const copy = (name: string) => (mesh.geometry.getAttribute(name)?.array as Float32Array | undefined ?? new Float32Array()).slice(first, last);
       parts.push({ mesh, first, positions: copy("position"), normals: copy("normal") });
     }
     this.parts.set(id, parts);
@@ -79,6 +90,7 @@ export class Mover {
   private write({ mesh, first, positions, normals }: Part, change: THREE.Matrix4 | null) {
     const turn = change && new THREE.Matrix3().getNormalMatrix(change), point = new THREE.Vector3();
     for (const [name, saved] of [["position", positions], ["normal", normals]] as const) {
+      if (!saved.length) continue;
       const attribute = mesh.geometry.getAttribute(name) as THREE.BufferAttribute, array = attribute.array as Float32Array;
       for (let i = 0; i < saved.length; i += 3) {
         point.set(saved[i], saved[i + 1], saved[i + 2]);

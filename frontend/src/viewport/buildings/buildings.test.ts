@@ -1,0 +1,96 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import type { SceneObject } from "../../types";
+import { raise } from "./buildings";
+import { planOf } from "./plan";
+import { Shape } from "./shape";
+import { WALLS } from "./wallSurfaces";
+
+function building(archetype: string, size: [number, number, number], params: Record<string, number | string | boolean>, body = "#e9e5dc"): SceneObject {
+  return {
+    id: "b", label: "b", kind: "building", category: "", position: [0, 0, 0], size, rotation_y: 0, color: body, accent: "#a6654d", emissive: 0.2,
+    asset: { engine: "p2w-assets-v1", archetype, label: "", group: "building", category: "", variant: 0, params, materials: { body, trim: "#a6654d", glass: "#537982", glow: "#ffd59a" }, triangles: 0 },
+  } as SceneObject;
+}
+const custom = (size: [number, number, number], params: Record<string, number | string | boolean>, body?: string) =>
+  building("parametric_building", size, { style: "modern", roof: "flat", wall_material: "concrete", door: true, ...params }, body);
+const drawn = (object: SceneObject, fine = 2) => {
+  const shape = new Shape();
+  raise(shape, object, fine);
+  return shape.build();
+};
+
+const EVERY: [string, SceneObject][] = [
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((seed): [string, SceneObject] => [`house ${seed}`, custom([12, 7.5, 10], { style: "classic", roof: seed % 3 ? "gable" : "hip", floors: 2, window_columns: 3, window_rows: 2, seed })]),
+  ["narrow house", custom([8, 11, 12.5], { style: "classic", roof: "gable", floors: 4, window_columns: 2, window_rows: 4, seed: 5 })],
+  ["brick house", custom([12, 7, 9], { style: "classic", roof: "gable", wall_material: "brick", floors: 2, window_columns: 3, window_rows: 2, seed: 1 })],
+  ["villa", custom([14, 6.4, 11], { floors: 2, window_columns: 4, window_rows: 2, seed: 3 })],
+  ["apartments", custom([18, 21, 15], { floors: 7, window_columns: 5, window_rows: 7, seed: 2 })],
+  ["old apartments", custom([18, 21, 15], { style: "classic", roof: "hip", floors: 7, window_columns: 4, window_rows: 7, seed: 2 })],
+  ["office", building("tower_glass", [22, 70, 20], { floors: 20, crown: "ring", seed: 1 })],
+  ["tower", building("tower_setback", [24, 90, 22], { floors: 26, tiers: 3, crown: "spire", seed: 1 })],
+  ["low tower", building("tower_setback", [22, 20, 22], { floors: 6, tiers: 2, crown: "flat", seed: 4 })],
+  ["hall", building("hall_industrial", [34, 13, 20], { bays: 4, vents: 3, chimney: true, seed: 3 })],
+  ["works", custom([18, 16, 12], { style: "industrial", roof: "shed", wall_material: "brick", floors: 4, window_columns: 5, window_rows: 3, seed: 3 })],
+  ["pavilion", building("pavilion", [10, 5, 8], { chimney: true, seed: 6 })],
+  ["old project", { ...building("x", [16, 40, 14], {}), asset: undefined } as SceneObject],
+];
+
+describe("buildings", () => {
+  it.each(EVERY)("%s stays in its plot and faces outwards", (_name, object) => {
+    for (const fine of [0, 2]) {
+      const parts = drawn(object, fine), [w, h, d] = object.size;
+      for (const geometry of [parts.walls!, parts.panes!]) {
+        const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal"), index = geometry.index!;
+        const box = new THREE.Box3().setFromBufferAttribute(position as THREE.BufferAttribute);
+        expect(Number.isFinite(box.min.x + box.max.y + box.max.z)).toBe(true);
+        expect(Math.max(-box.min.x, box.max.x)).toBeLessThan(w / 2 + 0.75);
+        expect(Math.max(-box.min.z, box.max.z)).toBeLessThan(d / 2 + 2.7);
+        expect(box.max.y).toBeLessThan(h + 3.6);
+        const [a, b, c, n, e] = Array.from({ length: 5 }, () => new THREE.Vector3());
+        let turned = 0;
+        for (let i = 0; i < index.count; i += 3) {
+          a.fromBufferAttribute(position, index.getX(i)); b.fromBufferAttribute(position, index.getX(i + 1)); c.fromBufferAttribute(position, index.getX(i + 2));
+          n.fromBufferAttribute(normal, index.getX(i));
+          e.crossVectors(b.sub(a), c.sub(a));
+          if (e.length() > 1e-6 && e.normalize().dot(n) < 0.2) turned++;
+        }
+        expect(turned).toBe(0);
+      }
+    }
+  });
+
+  it("builds the same thing every time", () => {
+    const [, object] = EVERY[2];
+    expect(drawn(object).walls!.getAttribute("position").array).toEqual(drawn(object).walls!.getAttribute("position").array);
+  });
+
+  it("keeps the height and the colour someone asked for", () => {
+    const object = custom([10, 3.048, 8], { floors: 1, window_columns: 3, window_rows: 1, seed: 9 }, "#ffffff"), { walls } = drawn(object);
+    const position = walls!.getAttribute("position"), paint = walls!.getAttribute("paint");
+    expect(new THREE.Box3().setFromBufferAttribute(position as THREE.BufferAttribute).max.y).toBeCloseTo(3.048, 2);
+    const plaster = Array.from({ length: paint.count }, (_, i) => i).filter((i) => paint.getW(i) === WALLS.indexOf("plaster"));
+    expect(plaster.length).toBeGreaterThan(20);
+    for (const i of plaster) expect([paint.getX(i), paint.getY(i), paint.getZ(i)]).toEqual([1, 1, 1]);
+  });
+
+  it("puts as many windows on the front as someone asked for", () => {
+    const { panes } = drawn(custom([15, 9, 10], { floors: 3, window_columns: 5, window_rows: 3, door: false, seed: 4 }));
+    const normal = panes!.getAttribute("normal");
+    let front = 0;
+    for (let i = 0; i < normal.count; i += 4) if (normal.getZ(i) > 0.9) front++;
+    expect(front).toBe(15);
+  });
+
+  it("uses the wall material someone asked for, in its own colour unless they chose one", () => {
+    const main = (wall: string, body?: string) => planOf(custom([12, 9, 10], { wall_material: wall }, body));
+    expect(main("brick", "#d8d6d1").body.getHexString()).toBe("a65b42");
+    expect(main("brick", "#ffffff").body.getHexString()).toBe("ffffff");
+    expect(main("timber").wall).toBe("siding");
+    expect(main("metal").wall).toBe("seam");
+  });
+
+  it("draws far fewer parts on slow computers", () => {
+    for (const [, object] of EVERY.slice(0, 3)) expect(drawn(object, 0).walls!.index!.count).toBeLessThan(drawn(object, 2).walls!.index!.count * 0.65);
+  });
+});
