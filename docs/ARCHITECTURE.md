@@ -166,12 +166,21 @@ Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The P
 - **Analysis:** slope, elevation, curvature, vertex normals and five 8-bit masks: water, sand, grass, rock and snow. When the prompt asks for snowy peaks, snow lies on the top of any land, but not on cliffs. The Terrain tab and export metadata report slope mean, curvature mean and mean absolute curvature. Snow requires high absolute elevation and is disabled for warm presets; canyon and plateau presets reduce grass.
 - **Mesh:** the viewport builds a terrain mesh from the heightfield and renders rivers and lake discs separately. River-only scenes do not show a sea plane.
 - **Ground surface:** `viewport/groundTextures.ts` draws seven tiling surfaces once on the graphics card (grass, soil, rock, sand, snow, fallen leaves and paving) with colour, height, normals, roughness and shade. `viewport/terrainSurface.ts` blends them per pixel from the biome masks, slope and height, projects rock from the side on cliffs, and wears soil beside roads and buildings (`viewport/groundUse.ts`). This is preview rendering: the terrain ZIP still exports the masks, not these surfaces.
-- **Quality level:** `viewport/quality.ts` picks low, medium or high from the graphics card's name. Software renderers get low.
+- **Quality level:** `viewport/quality.ts` picks low, medium or high from the graphics card's name; see [Speed](#speed).
 - **Placement contract:** `height_at(x, z)`, `slope(x, z)`, `is_land(x, z)` answer for the sea, every lake and every river. A bridge passes `over_rivers=True`.
 - **Export:** `GET /api/projects/{id}/terrain/export` creates a ZIP with `heightmap.png` (16-bit grayscale), `normal_map.png` (8-bit OpenGL-style tangent-space RGB), `masks/*.png` (8-bit grayscale), `terrain.obj` (vertices, UVs, vertex normals and triangles) and `metadata.json` (settings, water, erosion, hydrology, rivers and counts, including normal-map space). The handler runs the export in a worker thread.
 - **Performance:** pure Python. On one Linux machine, `scripts/benchmark_terrain.py` took 1.6–2.8 s for 129×129 points before the landform rework (#163), and 0.7–1.2 s after it. 193×193 takes 1.1–1.4 s and 257×257 takes 1.5–1.7 s. `portfolio/benchmarks/m2-terrain.md` has the older numbers from the owner's PC.
 
 The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, erosion and hydrology; water bodies and rivers are top-level preview data. It also stores per-object asset recipes and asset statistics. Normals and curvature stay in the `Heightfield` for placement and display. The export regenerates normals and the normal map from the saved heights. Rebuilds use the saved blueprint and seed.
+
+### Speed
+
+**Budget:** 60 frames per second on average at 1920 × 1080, on High, on the owner's RTX 4070 Laptop, in each of the six worlds of the quality audit (`portfolio/audit`). A change that breaks it is not done.
+
+- **Levels:** Low, Medium, High and Ultra in `viewport/quality.ts` say how much a frame may cost: pixels, shadow maps, grass, trees, reflections and detail. *Automatic* picks one from the graphics card's name. Someone can pick another in the studio under Details, Speed, and the PC remembers it.
+- **When it's too slow:** on Automatic, `Pace` watches the frame rate. Below 24 frames per second for about three seconds, the picture gets a little softer, twice at most. If that isn't enough, the world goes one level down. That redraws everything, so it waits until Play ends, and the studio says it did.
+- **Speed test:** *Test this world* under Details, Speed flies once around the world and looks around at eye height (`viewport/speedTest.ts`). It's the same flight every time. It tells the average, the slowest hundredth of the frames, and how long the graphics card worked on each, where the browser tells.
+- **Benchmark:** `scripts/benchmark_viewport.py` runs that test in the six worlds in a 1920 × 1080 window and writes `portfolio/benchmarks/viewport.md`. It needs a PC with a graphics card. CI draws on a processor, so its tests prove that the speed test runs and nothing about speed.
 
 ### Asset engine (M3)
 

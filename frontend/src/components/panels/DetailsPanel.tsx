@@ -1,6 +1,8 @@
 import type { Project, SystemInfo } from "../../types";
 import type { DetailsTab } from "../../lib/panels";
 import type { ViewportStats } from "../../viewport/SceneView";
+import type { QualityChoice } from "../../viewport/quality";
+import type { SpeedResult } from "../../viewport/speedTest";
 import { Tabs } from "../../ui/Panel";
 import { Checks } from "../details/Checks";
 import { History } from "../details/History";
@@ -17,10 +19,11 @@ const TABS: ReadonlyArray<{ id: DetailsTab; label: string }> = [
 ];
 
 export function DetailsPanel({
-  tab, onTab, project, system, stats, connected, busy, modelBusy, onRebuild, onRestore, onLoadModel, onUnloadModel,
+  tab, onTab, project, system, stats, quality, onQuality, onMeasure, connected, busy, modelBusy, onRebuild, onRestore, onLoadModel, onUnloadModel,
 }: {
   tab: DetailsTab; onTab: (tab: DetailsTab) => void; project: Project | null; system: SystemInfo | null;
-  stats: ViewportStats; connected: boolean; busy: boolean; modelBusy: boolean; onRebuild: () => void;
+  stats: ViewportStats; quality: QualityChoice; onQuality: (choice: QualityChoice) => void;
+  onMeasure: () => Promise<SpeedResult | null>; connected: boolean; busy: boolean; modelBusy: boolean; onRebuild: () => void;
   onRestore: (cursor: number) => void; onLoadModel: () => void; onUnloadModel: () => void;
 }) {
   return <>
@@ -31,7 +34,8 @@ export function DetailsPanel({
       {tab === "terrain" && <Terrain project={project} />}
       {tab === "checks" && <Checks project={project} />}
       {tab === "steps" && <Plan project={project} busy={busy} onRebuild={onRebuild} />}
-      {tab === "speed" && <Speed stats={stats} preview={project?.preview ?? null} system={system} connected={connected} />}
+      {tab === "speed" && <Speed stats={stats} preview={project?.preview ?? null} system={system} connected={connected}
+        quality={quality} onQuality={onQuality} onMeasure={onMeasure} />}
       {tab === "ai" && <Model system={system} busy={busy} modelBusy={modelBusy} onLoad={onLoadModel} onUnload={onUnloadModel} />}
     </div>
   </>;
