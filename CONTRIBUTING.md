@@ -65,12 +65,7 @@ original tower icon can be rebuilt with
 `powershell -ExecutionPolicy Bypass -File packaging\windows\installer\Draw-TowerIcon.ps1`.
 Choose a fresh output directory with `--output` when rebuilding.
 
-To attach the successful Windows build for an existing version tag and
-GitHub release, run `python scripts/publish_windows_release.py v0.5.0-preview.6`
-from the repository folder. The command waits for the matching tag build
-and uploads its setup executable. It does not replace an existing asset.
-Automatic attachment in CI remains tracked in
-[#78](https://github.com/SamuelPinoP/All-Floors-AI/issues/78).
+A version tag publishes the same installer by itself: see [Releases](#releases).
 
 ## Run
 
@@ -154,5 +149,8 @@ Every setting has a default; override it with an environment variable.
 Each milestone ends with a release, so there's always something to install (AGENTS.md, "Always demoable"). An agent drafts the notes from CI's numbers and updates `docs/DEMO_SCRIPT.md`; the owner records the video and publishes the release.
 
 1. Every issue in the milestone is closed, and CI on `main` is green.
-2. Tag `vX.Y.0` on `main` and write the notes: what works, how to install, the honest limits, and the smoke-test table.
-3. Attach screenshots and the 60–90 s recording, and link the release from the README.
+2. In a pull request, set `__version__` in `backend/app/__init__.py`, the only place the version is written, and write `portfolio/release_notes/v<version>.md`: what works, how to install and the honest limits. The packaging build fails while the notes are missing.
+3. After it merges, the owner tags that commit on `main` with `v<version>`. [`portable-windows.yml`](.github/workflows/portable-windows.yml) builds the installer, installs it and opens the studio, waits for CI on the commit, then publishes the release with the notes, the installer and its SHA-256. A version with a suffix, such as `0.6.0-preview.1`, becomes a pre-release and doesn't replace the latest one.
+4. Attach screenshots and the 60–90 s recording to the release.
+
+A published file is never replaced: fix a bad release with a new version.

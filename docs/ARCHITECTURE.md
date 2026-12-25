@@ -1,6 +1,5 @@
 # All Floors AI Architecture
 
-**Version:** 0.4.0 (Milestone 4 chat editing and evaluation)
 **Last updated:** 2026-12-18
 
 ## 1. Context and constraints

@@ -28,7 +28,7 @@ export function StatusBar({ system, connected, message, busy }: Props) {
         CPU <b className="mono">{cpu != null ? `${number(cpu)}%` : "—"}</b>
       </span>
       <span className="status-item">127.0.0.1:8000</span>
-      <span className="status-version">v{system?.app.version ?? "0.3.0"}</span>
+      <span className="status-version">{system ? `v${system.app.version}` : ""}</span>
     </footer>
   );
 }
