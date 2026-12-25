@@ -60,12 +60,13 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
       greeted.current = true;
     } else if (quest && quest.targetId === object.id && !quest.completed) {
       setQuest({ ...quest, completed: true });
+      view()?.cheer();
       setNotice("Quest completed.");
     } else if (object.kind === "person") {
       setNotice("");
       setTalking(object);
     } else setNotice(`You found: ${object.label}.`);
-  }, [quest, makeQuest]);
+  }, [quest, makeQuest, view]);
 
   useEffect(() => view()?.listen({
     use, nearby: setNearby, items: (taken, total) => setItems({ taken, total }),

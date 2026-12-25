@@ -662,7 +662,21 @@ def object_list(studio: Studio) -> str:
     with page.expect_response(lambda response: response.url.endswith("/edits")) as renamed:
         name.press("Enter")
     assert renamed.value.ok, f"the name was not saved (HTTP {renamed.value.status})"
-    page.get_by_role("complementary", name="Grandma's house").wait_for(timeout=10_000)
+    panel = page.get_by_role("complementary", name="Grandma's house")
+    panel.wait_for(timeout=10_000)
+
+    # Pulling the X beside its number moves it, as one change.
+    letter, across = panel.locator(".field__axis").first, panel.get_by_label("Position (m) X")
+    letter.scroll_into_view_if_needed()
+    start, grip = float(across.input_value()), letter.bounding_box()
+    assert grip is not None
+    page.mouse.move(grip["x"] + 8, grip["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 48, grip["y"] + 8, steps=4)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as pulled:
+        page.mouse.up()
+    assert pulled.value.ok, f"the pull was not saved (HTTP {pulled.value.status}): {pulled.value.text()}"
+    expect(across).to_have_value(f"{start + 2:g}", timeout=10_000)
 
     tree.get_by_role("treeitem", name=f"Vegetation, {len(trees)}", exact=True).hover()
     page.get_by_role("button", name="Hide Vegetation").click()
@@ -829,6 +843,9 @@ def a_game(studio: Studio) -> str:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda line: warnings.append(line.text) if "People could not" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
+        # Keeps hold of the game's way to the speakers.
+        page.add_init_script("""const Sound = window.AudioContext;
+          window.AudioContext = class extends Sound { constructor(...how) { super(...how); window.testSound = this; } };""")
         address = (folder / "index.html").as_uri()
 
         def stage(name: str) -> None:
@@ -852,6 +869,7 @@ def a_game(studio: Studio) -> str:
         page.keyboard.down("w")
         page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
         page.keyboard.up("w")
+        page.wait_for_function("window.testSound?.state === 'running' && window.testSound.currentTime > 0.5", timeout=20_000)
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
@@ -859,6 +877,7 @@ def a_game(studio: Studio) -> str:
         page.get_by_role("button", name="Save and go to the title").click()
         stage("title")
         page.get_by_role("button", name="Continue").wait_for()
+        page.wait_for_function("window.testSound.state === 'suspended'", timeout=20_000)
 
         # Put the saved place next to the cottage and go on from there: the game ends.
         x, _, z = goal["position"]

@@ -57,12 +57,16 @@ const WAYS = Array.from({ length: 36 }, (_, i) => {
 }).concat([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((way) => new THREE.Vector3(...way)),
   [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => new THREE.Vector3(x, y, z).normalize()))));
 
-/** A closed shape without dents around a mesh, simple enough for a game to test against all the time. */
+/** A closed shape without dents around a mesh and what hangs on it, simple enough for a game to test against all the time. */
 export function hullOf(mesh: THREE.Mesh): THREE.BufferGeometry | null {
-  const at = mesh.geometry.getAttribute("position"), point = new THREE.Vector3(), best = WAYS.map(() => ({ far: -Infinity, at: new THREE.Vector3() }));
-  for (let i = 0; i < at.count; i++) {
-    point.fromBufferAttribute(at, i);
-    WAYS.forEach((way, k) => { const far = point.dot(way); if (far > best[k].far) { best[k].far = far; best[k].at.copy(point); } });
+  const point = new THREE.Vector3(), best = WAYS.map(() => ({ far: -Infinity, at: new THREE.Vector3() }));
+  for (const part of [mesh, ...mesh.children as THREE.Mesh[]]) {
+    const at = part.geometry.getAttribute("position");
+    for (let i = 0; i < at.count; i++) {
+      point.fromBufferAttribute(at, i);
+      if (part !== mesh) point.add(part.position);
+      WAYS.forEach((way, k) => { const far = point.dot(way); if (far > best[k].far) { best[k].far = far; best[k].at.copy(point); } });
+    }
   }
   const points = best.map((item) => item.at).filter((one, i, all) => all.findIndex((other) => other.distanceToSquared(one) < 1e-8) === i);
   if (points.length < 4) return null;
@@ -76,10 +80,23 @@ const SOLID = new THREE.MeshBasicMaterial({ name: "Collision", color: "#5aa9e6",
 export function packScene({ name, levels }: PackModel): THREE.Group {
   const group = new THREE.Group();
   group.name = name;
-  const meshes = levels.filter((parts) => parts.length).map((parts, i) => oneMesh(`${name}_LOD${i}`, parts));
+  const meshes = levels.filter((parts) => parts.length).map((parts) => {
+    const whole = oneMesh(name, parts.filter((part) => !part.userData.apart));
+    for (const part of new Set(parts.map(({ userData }) => userData.apart as string | undefined))) {
+      if (!part) continue;
+      // It turns around its own middle, so its shape stays there and only the part moves.
+      const pieces = parts.filter(({ userData }) => userData.apart === part), hub = pieces[0].position.clone(), piece = oneMesh(part, pieces.map((one) => new THREE.Mesh(one.geometry, one.material)));
+      piece.position.copy(hub);
+      whole.add(piece);
+    }
+    return whole;
+  });
   // A level that is no lighter than the one before it is only weight.
   const useful = meshes.filter((mesh, i) => !i || mesh.geometry.index!.count < meshes[i - 1].geometry.index!.count * 0.92);
-  useful.forEach((mesh, i) => { mesh.name = `${name}_LOD${i}`; });
+  useful.forEach((mesh, i) => {
+    mesh.name = `${name}_LOD${i}`;
+    for (const part of mesh.children) part.name = `${name}_${part.name}_LOD${i}`;
+  });
   group.add(...useful);
   const hull = useful.length ? hullOf(useful[useful.length - 1]) : null;
   if (hull) {
@@ -90,7 +107,8 @@ export function packScene({ name, levels }: PackModel): THREE.Group {
   return group;
 }
 
-export const trianglesOf = (group: THREE.Group) => group.children.filter((child) => /_LOD\d$/.test(child.name)).map((child) => (child as THREE.Mesh).geometry.index!.count / 3);
+export const trianglesOf = (group: THREE.Group) => group.children.filter((child) => /_LOD\d$/.test(child.name))
+  .map((child) => [child, ...child.children].reduce((sum, part) => sum + (part as THREE.Mesh).geometry.index!.count / 3, 0));
 
 const README = (world: string, lines: string[], textures: number) => `${world}: models for games
 Made with All Floors AI. The models are yours to use in any game, sold or free.
@@ -105,6 +123,7 @@ Every model
   - 1 unit is 1 metre, y is up, and the origin is on the ground in the middle.
   - <name>_LOD0 is the finest. _LOD1 and _LOD2 are lighter ones for further away.
   - UCX_<name>_01 is a simple shape to collide with.
+  - A car's wheels are parts of their own that turn around their hubs: <name>_Wheel_FL, _FR, _RL and _RR (front and rear, left and right).
   - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
   - Colours at the corners (vertex colours) paint walls: multiply BaseColor by them if your engine doesn't by itself.
 
