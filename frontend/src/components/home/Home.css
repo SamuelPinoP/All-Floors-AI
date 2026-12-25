@@ -80,3 +80,18 @@
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: var(--space-4);
 }
+
+.home__find {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.home__search {
+  flex: 1;
+  max-width: 24rem;
+}
+
+.home__none {
+  color: var(--text-2);
+}
