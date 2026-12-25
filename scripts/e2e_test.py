@@ -1077,6 +1077,19 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "local-ai": ("Local AI offer", local_ai),
 }
 
+# About how many seconds the longer ones take in CI, so that the machines finish at about the same time.
+SECONDS = {"chat": 250, "exports": 120, "handles": 115, "scene": 100, "local-ai": 90, "atmosphere": 80,
+           "plants": 75, "materials": 75, "objects": 70, "home": 35, "accessibility": 20}
+
+
+def part(index: int, count: int) -> list[str]:
+    """The tests of one of several machines: the longest first, each to the machine that has the least to do."""
+    parts: list[list[str]] = [[] for _ in range(count)]
+    length = {name: SECONDS.get(name, 60) for name in TESTS}
+    for name in sorted(TESTS, key=lambda name: -length[name]):
+        min(parts, key=lambda names: sum(length[one] for one in names)).append(name)
+    return [name for name in TESTS if name in parts[index - 1]]
+
 
 def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | None, str]:
     """Run one test on a page of its own. Returns the failure, if any, and what it proved."""
@@ -1134,8 +1147,8 @@ def main() -> int:
 
     names = list(args.only or TESTS)
     if args.shard:
-        index, count = args.shard
-        names = names[index - 1::count]
+        chosen = part(*args.shard)
+        names = [name for name in names if name in chosen]
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None
