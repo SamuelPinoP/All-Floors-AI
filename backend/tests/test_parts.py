@@ -201,3 +201,42 @@ def test_things_copied_together_work_together(world):
     assert "parts" not in pasted["preview"]["objects"][-1]
     rebuilt = client.post(f"/api/projects/{project['id']}/rebuild").json()
     assert target(rebuilt["preview"]["objects"][-2]) == new_door["id"]
+
+
+def test_something_that_falls_does_not_move_by_itself():
+    with pytest.raises(ValueError, match="not both"):
+        Parts.model_validate({"motion": {"way": "spin"}, "body": {}})
+    light, car = (behaviour("loose", size, kind=kind).body.weight for size, kind in (([1, 1, 1], "crate"),
+                                                                                     ([1.9, 1.5, 4.4], "vehicle")))
+    assert light == 16 and 1000 < car < 1500
+    assert behaviour("loose", [0.7, 0.7, 0.7], kind="ball").body.shape == "ball"
+
+
+@pytest.mark.parametrize(("message", "count", "piece"), [
+    ("Add a stack of 50 crates", 50, "crate"), ("build a pyramid of ten barrels", 10, "barrel"),
+    ("Put a tower of boxes", 10, "crate"), ("Add three crates I can push", 3, "crate"),
+    ("add a ball to kick around", 1, "ball"), ("Place two loose barrels", 2, "barrel"), ("Add a ball", 1, "ball"),
+])
+def test_the_chat_adds_things_to_knock_over(world, message, count, piece):
+    client, project = world
+    before = len(project["preview"]["objects"])
+    said = client.post(f"/api/projects/{project['id']}/chat/edits", json={"message": message}).json()
+    new = said["project"]["preview"]["objects"][before:]
+    assert len(new) == count and {item["prop_kind"] for item in new} == {piece}
+    assert all(item["parts"]["body"]["weight"] > 0 for item in new)
+    # Everything lies on the ground or right on top of something else.
+    low, high = min(item["position"][1] for item in new), new[0]["size"][1]
+    if "of" in message:
+        assert all(round((item["position"][1] - low) / high, 2).is_integer() for item in new)
+
+
+@pytest.mark.parametrize("message", ["Make the old crate fall over", "Let me push the old crate around",
+                                     "make the old crate something I can push", "Make it loose"])
+def test_the_chat_gives_things_weight(world, message):
+    client, project = world
+    made = edit(client, project, {"type": "add_object", "kind": "crate", "label": "Old crate", "size": [1, 1, 1],
+                                  "position": [0, 0, 0]})
+    crate = made["preview"]["objects"][-1]["id"]
+    said = client.post(f"/api/projects/{project['id']}/chat/edits",
+                       json={"message": message, "selected_object_id": crate}).json()
+    assert said["project"]["preview"]["objects"][-1]["parts"]["body"]["weight"] == 16

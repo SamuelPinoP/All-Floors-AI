@@ -19,6 +19,8 @@ from typing import Any
 FORMAT = "all-floors-game"
 VERSION = 1
 PLAYER = ("game.js", "game.css", "LICENSES.txt")
+# Only for worlds in which something can fall: the library is bigger than the rest of the player.
+PHYSICS = ("physics.js", "PHYSICS LICENSE.txt")
 # What the studio knows about a world and a player never sees.
 STUDIO_ONLY = {"stats", "stage_ms", "total_ms", "assets", "atmosphere_presets", "generator", "source"}
 STUDIO_ONLY_TERRAIN = {"engine", "erosion", "hydrology"}
@@ -100,7 +102,8 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
     world = json.dumps(game_file(project, options), separators=(",", ":"))
     try:
         page = (player / "page.html").read_text(encoding="utf-8")
-        files = {name: (player / name).read_bytes() for name in PLAYER}
+        falls = any((item.get("parts") or {}).get("body") for item in project["preview"]["objects"])
+        files = {name: (player / name).read_bytes() for name in PLAYER + (PHYSICS if falls else ())}
         scripts = {
             "people.js": files_script(
                 "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),

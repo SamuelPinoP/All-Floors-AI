@@ -47,7 +47,9 @@ export interface ViewportHandle {
   /** Takes a brush out over the ground, or puts it away with null. */
   setBrush: (brush: WorldBrush | null) => void;
   /** The whole world, or one object, as a binary glTF file. */
-  exportModel: () => Promise<Blob>;
+  exportModel: (side?: number) => Promise<Blob>;
+  /** The models of the world, or of one object, in a ZIP for game engines. */
+  exportPack: (title: string, only?: string, side?: number) => Promise<Blob>;
   exportObject: (id: string) => Promise<Blob>;
   /** Whether a player can walk to this object from where Play begins. */
   canReach: (id: string) => boolean;
@@ -232,6 +234,15 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     return () => window.clearTimeout(timer);
   }, [preview, shown, projectId, drawn, selected, playing]);
 
+  /** Makes a file of the world as it was made, also while a part of it is hidden from view. */
+  const whole = async (make: (view: SceneView) => Promise<Blob>): Promise<Blob> => {
+    const view = viewRef.current;
+    if (!view) throw new Error("The 3D view isn't ready.");
+    if (!preview || !shown || shown === preview) return make(view);
+    view.load(preview);
+    try { return await make(view); } finally { view.load(shown); }
+  };
+
   useImperativeHandle(ref, () => ({
     focus: (id: string) => viewRef.current?.focus(id),
     startPlay: () => {
@@ -253,13 +264,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
       return spot ? [spot[0], spot[2]] : viewRef.current?.lookedAt() ?? [0, 0];
     },
-    exportModel: async () => {
-      const view = viewRef.current;
-      if (!view) throw new Error("The 3D view isn't ready.");
-      if (!preview || !shown || shown === preview) return view.exportModel();
-      view.load(preview);
-      try { return await view.exportModel(); } finally { view.load(shown); }
-    },
+    exportModel: (side) => whole((view) => view.exportModel(side)),
+    exportPack: (title, only, side) => (only ? viewRef.current?.exportPack(title, only) ?? Promise.reject(new Error("The 3D view isn't ready.")) : whole((view) => view.exportPack(title, undefined, side))),
     exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     canReach: (id: string) => viewRef.current?.canReach(id) ?? false,
     tryOut: (change) => viewRef.current?.tryOut(change),

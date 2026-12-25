@@ -244,6 +244,15 @@ export default function App() {
     if (wanted && wanted !== opened) void openWorld(wanted);
   }, [wanted, opened, openWorld]);
 
+  // A world that was made or changed in another window is there when somebody comes home.
+  const atHome = route.view === "home";
+  useEffect(() => {
+    if (!atHome) return;
+    let active = true;
+    api.projects().then((list) => { if (active) setProjects(list.projects); }, () => {});
+    return () => { active = false; };
+  }, [atHome]);
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -387,10 +396,11 @@ export default function App() {
     }
   }
 
-  async function downloadObject(object: SceneObject) {
+  async function downloadObject(object: SceneObject, forGames: boolean) {
+    const view = viewportRef.current;
     try {
-      const file = await viewportRef.current?.exportObject(object.id);
-      if (file) saveFile(file, `${fileName(object.label, "object")}.glb`);
+      const file = forGames ? await view?.exportPack(object.label, object.id) : await view?.exportObject(object.id);
+      if (file) saveFile(file, `${fileName(object.label, "object")}${forGames ? "-models.zip" : ".glb"}`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The file could not be made."); }
   }
 
@@ -935,7 +945,7 @@ export default function App() {
             <SelectionPanel key={selectedObject.id} naming={naming === selectedObject.id} onNaming={forgetName} object={selectedObject}
               objects={project.preview?.objects ?? []} busy={busy}
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
-              onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={() => downloadObject(selectedObject)}
+              onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
@@ -945,7 +955,8 @@ export default function App() {
       {finder}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
-        model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         canReach={canReach} />}
       {alert}
     </div>

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { SkyState } from "../skyModel";
 import type { SurfaceTextures } from "../surfaceTextures";
-import { WALL_METRES, WALLS } from "./wallSurfaces";
+import { WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
 
 /** What is behind a window. The number goes in `Room.mark`. */
 export const ROOM = { home: 0, office: 1, shop: 2, neon: 3 } as const;
@@ -136,7 +136,7 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
       }
       diffuseColor.rgb *= mix(1.0, wallShaped.a, 0.7);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = wallShaped.b;")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = wall == 8 ? 0.45 : wall == 11 ? 0.35 : 0.0;")
+      .replace("#include <metalnessmap_fragment>", `float metalnessFactor = ${Object.entries(WALL_METAL).map(([wall, metal]) => `wall == ${WALLS.indexOf(wall as Wall)} ? ${metal.toFixed(2)} : `).join("")}0.0;`)
       .replace("#include <normal_fragment_maps>", `{
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec2 ux = dFdx(vWallAt), uy = dFdy(vWallAt);

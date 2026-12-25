@@ -269,7 +269,45 @@ function dumpster(shape: Shape, { w, h, d, body, fine, modelled }: Piece) {
   for (const x of [-w * 0.4, w * 0.4]) for (const z of [-d * 0.36, d * 0.36]) shape.box(x - 0.04, 0, z - 0.07, x + 0.04, 0.14, z + 0.07, DARK, { top: false });
 }
 
-const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetlight, bench, neon_sign: neonSign, billboard, vending_machine: vending, planter, crate, dumpster, ...GAME_PIECES };
+/** Boards in the picture of planks: how wide one is, how many there are before they repeat, and how long they are. */
+const BOARD = 0.15, BOARDS = 8, LONG = 1.2;
+
+/** A picket fence: posts with caps, two rails, and boards with a point that never stand quite alike. */
+function fence(shape: Shape, { w, h, body, seed, fine }: Piece) {
+  const { roll } = dice(seed + Math.round(w * 100)), wood = (share: number): Paint => ({ wall: "planks", colour: body.clone().multiplyScalar(share) });
+  const spans = Math.max(1, Math.round(w / 2.4)), post = wood(0.92), rail = wood(0.95);
+  for (let i = 0; i <= spans; i++) {
+    const x = (i / spans - 0.5) * (w - 0.1);
+    shape.box(x - 0.05, 0, -0.105, x + 0.05, h - 0.05, -0.005, post);
+    if (fine) shape.box(x - 0.065, h - 0.05, -0.12, x + 0.065, h - 0.02, 0.01, post, { bottom: true });
+  }
+  for (const y of [h * 0.26, h * 0.7]) {
+    // The grain runs along a rail, so its picture lies on its side.
+    const along = (y0: number, y1: number): [number, number][] => [[y0, -w / 2], [y0, w / 2], [y1, w / 2], [y1, -w / 2]];
+    shape.face([[-w / 2, y, 0], [w / 2, y, 0], [w / 2, y + 0.08, 0], [-w / 2, y + 0.08, 0]], rail, along(0.03, 0.12));
+    shape.face([[w / 2, y, -0.04], [-w / 2, y, -0.04], [-w / 2, y + 0.08, -0.04], [w / 2, y + 0.08, -0.04]], rail, along(0.18, 0.27));
+    shape.face([[-w / 2, y + 0.08, 0], [w / 2, y + 0.08, 0], [w / 2, y + 0.08, -0.04], [-w / 2, y + 0.08, -0.04]], rail, along(0.33, 0.37));
+  }
+  const step = fine ? BOARD : BOARD * 2, half = fine ? 0.045 : 0.07, count = Math.max(1, Math.floor(w / step)), low = 0.14, point = 0.07;
+  for (let i = 0; i < count; i++) {
+    const x = ((i + 0.5) / count - 0.5) * w, top = h * 0.9 + (roll() - 0.5) * 0.02, lean = (roll() - 0.5) * 0.016, look = wood(0.94 + roll() * 0.1);
+    const u = (Math.floor(roll() * BOARDS) + 0.5) * BOARD, v = roll() * Math.max(0, LONG - top - point), [l, r, L, R, z] = [x - half, x + half, x - half + lean, x + half + lean, 0.02];
+    const board: [number, number][] = [[u - 0.045, low + v], [u + 0.045, low + v], [u + 0.045, top + v], [u - 0.045, top + v]], tip: [number, number][] = [[u - 0.045, top + v], [u + 0.045, top + v], [u, top + point + v], [u, top + point + v]];
+    const peak = (at: number): Point => [x + lean, top + point, at];
+    shape.face([[l, low, z], [r, low, z], [R, top, z], [L, top, z]], look, board);
+    shape.face([[L, top, z], [R, top, z], peak(z), peak(z)], look, tip);
+    shape.face([[r, low, 0], [l, low, 0], [L, top, 0], [R, top, 0]], look, board);
+    shape.face([[R, top, 0], [L, top, 0], peak(0), peak(0)], look, tip);
+    if (fine < 2) continue;
+    const edge: [number, number][] = [[u, low + v], [u + z, low + v], [u + z, top + v], [u, top + v]];
+    shape.face([[r, low, z], [r, low, 0], [R, top, 0], [R, top, z]], look, edge);
+    shape.face([[l, low, 0], [l, low, z], [L, top, z], [L, top, 0]], look, edge);
+    shape.face([[R, top, z], [R, top, 0], peak(0), peak(z)], look, edge);
+    shape.face([[L, top, 0], [L, top, z], peak(z), peak(0)], look, edge);
+  }
+}
+
+const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetlight, bench, neon_sign: neonSign, billboard, vending_machine: vending, planter, crate, dumpster, fence, ...GAME_PIECES };
 
 /** Cars and everything else that stands in a street and is drawn here, by its recipe's name. */
 export const isStreetThing = (object: SceneObject) => {

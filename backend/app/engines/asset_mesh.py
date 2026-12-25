@@ -1198,7 +1198,7 @@ def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: 
         _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
 
 
-GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block")
+GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel")
 
 
 def _build_game_piece(
@@ -1246,6 +1246,31 @@ def _build_game_piece(
         for index in range(3):
             _box(solid, 0, h * (0.52 + index * 0.16), 0, w, h * 0.155, d * 0.4, body, "body")
         _box(solid, 0, h * 0.75, d * 0.21, w * 0.7, h * 0.03, 0.01, "#2a1d12", "trim")
+    elif archetype == "ball":
+        rows, sides = 8, 12
+
+        def on(row: int, side: int) -> tuple[float, float, float]:
+            down, turn = math.pi * row / rows, TAU * side / sides
+            return (math.sin(down) * math.cos(turn) * w / 2, h / 2 + math.cos(down) * h / 2,
+                    math.sin(down) * math.sin(turn) * d / 2)
+
+        for row in range(rows):
+            for side in range(sides):
+                stripe = side // 2 % 2 or row in (0, rows - 1)
+                color, slot = (c["trim"], "trim") if stripe else (body, "body")
+                a, b, e, f = on(row, side), on(row, side + 1), on(row + 1, side + 1), on(row + 1, side)
+                if row:
+                    solid.tri(a, b, e, color, slot)
+                if row < rows - 1:
+                    solid.tri(a, e, f, color, slot)
+    elif archetype == "barrel":
+        radius = min(w, d) / 2
+        wide = [0.84, 0.95, 1.0, 1.0, 0.95, 0.84]
+        for index in range(5):
+            _cylinder(solid, 0, h * index / 5, 0, radius * wide[index], radius * wide[index + 1], h / 5,
+                      shade_color(body, 0.94 + index % 2 * 0.1), 14, "body")
+        for level in (0.06, 0.28, 0.66, 0.88):
+            _cylinder(solid, 0, h * level, 0, radius * 1.02, radius * 1.02, h * 0.05, c["trim"], 14, "trim")
     else:
         _box(solid, 0, 0, 0, w, h * 0.94, d, body, "body")
         _box(solid, 0, h * 0.94, 0, w * 0.94, h * 0.06, d * 0.94, shade_color(body, 1.1), "body")
