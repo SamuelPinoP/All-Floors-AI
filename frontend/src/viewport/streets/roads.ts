@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Preview, Road } from "../../types";
 import { groundHeight } from "../playWorld";
 import { WALL_METRES, WALLS } from "../buildings/wallSurfaces";
+import { WET_GLSL, type MirrorUniforms } from "../reflections";
 import type { SurfaceTextures } from "../surfaceTextures";
 
 /** How far apart the cross-sections of a road are, in metres. */
@@ -215,13 +216,13 @@ const layer = (name: (typeof WALLS)[number]) => WALLS.indexOf(name);
 const metres = (name: (typeof WALLS)[number]) => WALL_METRES[layer(name)].toFixed(2);
 
 /** Asphalt with painted lines, kerb stones, slabs and gravel edges, all in one material. `simple` leaves out stains and wear. */
-export function createRoadMaterial(textures: SurfaceTextures, wet: { value: number }, simple = false): THREE.MeshStandardMaterial {
+export function createRoadMaterial(textures: SurfaceTextures, wet: { value: number }, mirror: MirrorUniforms, simple = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   if (simple) (material as THREE.Material & { defines?: Record<string, string> }).defines = { STANDARD: "", SIMPLE_ROADS: "" };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wallColour = { value: textures.colour };
     shader.uniforms.wallShape = { value: textures.shape };
-    shader.uniforms.wet = wet;
+    Object.assign(shader.uniforms, mirror, { wet });
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
       attribute vec4 way;
       attribute float look;
@@ -233,11 +234,13 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
       precision highp sampler2DArray;
       uniform sampler2DArray wallColour, wallShape;
       uniform float wet;
+      ${WET_GLSL}
       varying vec4 vWay;
       varying vec3 vRoadAt;
       flat varying float vLook;
       vec4 roadShaped;
       float roadGloss;
+      vec3 roadUp;
       // How much of a pixel a painted band covers. Far away a pixel is wider than the band, and gets only its share.
       float band(float d, float halfWide) { d = abs(d); float soft = fwidth(d) * 0.75 + 0.004; return (1.0 - smoothstep(halfWide - soft, halfWide + soft, d)) * min(1.0, halfWide / soft); }`)
       .replace("#include <map_fragment>", `
@@ -306,8 +309,16 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
       .replace("#include <normal_fragment_maps>", `{
         // Everything lies flat enough to lay the bumps along the world's east and south.
         vec2 bump = (roadShaped.xy * 2.0 - 1.0) * (1.0 - roadGloss * 0.85);
+        roadUp = normalize(vec3(bump.x, 1.0, bump.y) * vec3(0.35, 1.0, 0.35));
         normal = normalize(normal + mat3(viewMatrix) * vec3(bump.x, 0.0, bump.y) * (vLook == 2.0 ? 0.3 : 1.0));
-      }`);
+      }`)
+      .replace("#include <opaque_fragment>", `
+      #if defined(USE_ENVMAP) && !defined(SIMPLE_ROADS)
+      if (roadGloss > 0.01) {
+        outgoingLight = wetStreet(outgoingLight - reflectedLight.indirectSpecular, getIBLRadiance(geometryViewDir, normal, 0.2), vRoadAt, roadUp, roadGloss);
+      }
+      #endif
+      #include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => simple ? "simple-roads" : "roads";
   return material;

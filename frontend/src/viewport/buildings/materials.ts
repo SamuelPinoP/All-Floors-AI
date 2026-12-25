@@ -64,7 +64,7 @@ const ROOMS = /* glsl */ `
     vec3 edge = min(hit, size - hit);
     float corner = back ? min(edge.x, edge.y) : level ? edge.x : edge.y;
     look *= mix(0.55, 1.0, smoothstep(0.0, 0.7, corner));
-    float share = work ? 0.34 : shop ? 0.96 : kind == 3.0 ? 0.62 : 0.52;
+    float share = work ? 0.34 : shop ? 0.96 : kind == 3.0 ? 0.62 : 0.66;
     float on = shop ? 0.35 + lamps * 0.65 : step(some(s + 12.0), share) * smoothstep(some(s + 13.0) * 0.6, some(s + 13.0) * 0.6 + 0.2, lamps);
     vec3 lamp = work ? vec3(0.86, 0.94, 1.0) : mix(vec3(1.0, 0.62, 0.30), vec3(1.0, 0.80, 0.55), some(s + 14.0));
     if (kind == 3.0) lamp = mix(mix(vec3(1.0, 0.30, 0.72), vec3(0.24, 0.86, 1.0), step(0.5, some(s + 15.0))), lamp, step(0.42, some(s + 16.0)));
@@ -80,7 +80,7 @@ const ROOMS = /* glsl */ `
       if (side < reach) {
         float fold = 0.5 + 0.5 * sin(cloth.x * 42.0 + sin(cloth.y * 1.7 + s) * 0.7);
         vec3 fabric = mix(vec3(0.86, 0.82, 0.74), mix(vec3(0.62, 0.36, 0.30), vec3(0.42, 0.52, 0.58), some(s + 18.0)), step(0.55, some(s + 19.0)));
-        light = fabric * (0.55 + 0.45 * fold) * (daylight * 1.15 + lamp * on * 0.42);
+        light = fabric * (0.55 + 0.45 * fold) * (daylight * 1.15 + lamp * on * 0.75);
       }
     } else if (work) {
       float drop = some(s + 20.0 + floor(p.x / 1.5)), low = size.y * (1.0 - max(0.0, drop - 0.45) * 1.3);

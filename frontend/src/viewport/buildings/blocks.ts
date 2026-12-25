@@ -23,6 +23,7 @@ function shopFront(side: Side, u0: number, u1: number, tall: number, look: { fra
   side.box(u0 - 0.1, top + 0.08, 0, u1 + 0.1, tall - 0.12, 0.12, look.frame);
   const names = SHOPS.filter((name) => wordWidth(name, 0.3) < wide - 0.3);
   if (names.length) write(side, roll.pick(names), (u0 + u1) / 2, top + 0.19, 0.3, 0.125, look.glow);
+  side.shape.glow(side.at((u0 + u1) / 2, 2.3, 1.4), look.glow, 11, 9);
   if (fine === 0) return;
   const { at } = { at: side.at.bind(side) }, stripes = Math.max(4, Math.round(wide / 0.32)), high = top + 0.05, low = top - 0.42, out = 1.05, pale = new THREE.Color("#efe8da");
   for (let i = 0; i < stripes; i++) {
