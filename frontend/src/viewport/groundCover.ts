@@ -129,7 +129,7 @@ export class GroundCover {
       const material = new THREE.MeshStandardMaterial({ roughness: both ? 0.78 : 0.93, metalness: 0, side: both ? THREE.DoubleSide : THREE.FrontSide });
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, this.shared, own, extra);
-        shader.vertexShader = PLANT + code + shader.vertexShader
+        shader.vertexShader = `#define COVER_STANDS ${plant === "grass" ? "1.0" : "coverKind.w"}\n` + PLANT + code + shader.vertexShader
           .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);\n vSunlit = coverLight(coverPoint);")
           // Plants know their place in the world, and a tile stands somewhere in it.
           .replace("#include <begin_vertex>", "vec3 transformed = coverPoint - modelMatrix[3].xyz;");

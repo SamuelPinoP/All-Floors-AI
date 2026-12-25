@@ -112,6 +112,8 @@ const FRAGMENT = /* glsl */ `
       float rise = root.y - groundWater, line = smoothstep(0.25, 0.5, rise) * smoothstep(1.9, 0.9, rise);
       share = w[3] * line * smoothstep(0.35, 0.65, groundNoise(at * 0.25 + 61.0)) * room;
     }
+    // Other plants know how much grass stands around them, and so keeps the sun from them.
+    if (placePlant != ${PLANTS.grass}) kind.w = min(1.0, w[0] * room * 1.4);
     // How much room this plant needs to grow, from 0 to 1. With less, it shrinks away.
     placeRoot = vec4(root, min(max(roll.z, 0.002) / max(share * coverAmount, 0.0001), 9.0));
     placeLie = vec4(up.x, up.z, broad, local);

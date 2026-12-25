@@ -56,7 +56,8 @@ export const PLANT = /* glsl */ `
     return coverMown * mix(0.40, 0.96, smoothstep(0.30, 0.70, groundLocal(at) * 0.6 + coverBroad * 0.4)) * mix(0.72, 1.12, groundNoise(at * 1.7 + 4.0));
   }
   float coverLight(vec3 at) {
-    if (coverMown <= 0.0) return 1.0;
+    float stands = COVER_STANDS;
+    if (coverMown * stands <= 0.0) return 1.0;
     float climb = max(coverSun.y, 0.07), flat2 = max(length(coverSun.xz), 0.001), high = at.y - coverRoot.y;
     vec2 way = coverSun.xz / flat2;
     // Blades between here and the open sky: the lower the sun, the longer its way through them.
@@ -67,7 +68,7 @@ export const PLANT = /* glsl */ `
       float over = coverTop(at.xz + way * far) - dot(coverUp.xz, way) / coverUp.y * far - high - far * climb / flat2;
       light *= 1.0 - 0.60 * smoothstep(-0.04, 0.14, over) * (1.0 - smoothstep(16.0, 26.0, coverAway));
     }
-    return mix(0.10, 1.0, light);
+    return mix(1.0, mix(0.10, 1.0, light), stands);
   }
   vec2 coverPush(vec2 at, float height, out float pressed) {
     vec2 from = at - coverFeet.xz;
