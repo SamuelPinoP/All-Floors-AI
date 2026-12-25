@@ -559,6 +559,33 @@ def handles(studio: Studio) -> str:
     return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
 
 
+def object_list(studio: Studio) -> str:
+    """Give a house a name, and hide the trees while working. Play still has them."""
+    page = studio.page
+    world = studio.open_world()
+    trees = [item for item in world["preview"]["objects"] if item["category"] == "Vegetation"]
+    studio.button("Objects").click()
+    tree = page.get_by_role("tree", name="Objects in this world")
+    house = next(item["label"] for item in world["preview"]["objects"] if item["kind"] == "building")
+    tree.get_by_role("treeitem", name=house, exact=True).dblclick()
+    name = page.get_by_label(f"New name for {house}")
+    name.fill("Grandma's house")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as renamed:
+        name.press("Enter")
+    assert renamed.value.ok, f"the name was not saved (HTTP {renamed.value.status})"
+    page.get_by_role("complementary", name="Grandma's house").wait_for(timeout=10_000)
+
+    tree.get_by_role("treeitem", name=f"Vegetation, {len(trees)}", exact=True).hover()
+    page.get_by_role("button", name="Hide Vegetation").click()
+    expect(page.get_by_text(f"{len(trees)} hidden.")).to_be_visible()
+    studio.shot("objects-hidden")
+    studio.button("Show all").click()
+    expect(page.get_by_text(f"{len(trees)} hidden.")).to_have_count(0)
+    page.get_by_role("searchbox").fill("grandma")
+    expect(tree.get_by_role("treeitem")).to_have_count(2)
+    return f"{house} is Grandma's house now, and {len(trees)} plants were hidden and shown again"
+
+
 def exports(studio: Studio) -> str:
     """Download the world and one object as 3D models, and the world as a Godot project."""
     page = studio.page
@@ -864,6 +891,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "local-ai": ("Local AI offer", local_ai),
 }

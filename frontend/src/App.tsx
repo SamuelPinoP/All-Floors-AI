@@ -44,6 +44,7 @@ const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ 
 
 /** The most objects one change can hold. */
 const MOST_SELECTED = 50;
+const NOTHING: ReadonlySet<string> = new Set();
 
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 };
 
@@ -56,6 +57,9 @@ export default function App() {
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;
   const setSelection = useCallback((id: string | null) => setSelected(id ? [id] : []), []);
+  /** Out of sight while someone works. Not part of the world, so it isn't saved. */
+  const [hiding, setHiding] = useState<{ project?: string; ids: ReadonlySet<string> }>({ ids: NOTHING });
+  const hidden = hiding.project === project?.id ? hiding.ids : NOTHING;
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
@@ -556,9 +560,16 @@ export default function App() {
     viewportRef.current?.focus(ids[0]);
   }
 
-  function selectAndLook(id: string, add = false) {
-    select(id, add);
-    if (!add) viewportRef.current?.focus(id);
+  function selectListed(ids: string[], look: boolean) {
+    if (ids.length > MOST_SELECTED) setNotice(`You can select up to ${MOST_SELECTED} things.`);
+    setSelected(ids.slice(0, MOST_SELECTED));
+    show({ details: false });
+    if (look && ids.length) viewportRef.current?.focus(ids[0]);
+  }
+
+  function hide(ids: string[], out: boolean) {
+    setHiding({ project: project?.id, ids: new Set(out ? [...hidden, ...ids] : [...hidden].filter((id) => !ids.includes(id))) });
+    if (out) setSelected((now) => now.filter((id) => !ids.includes(id)));
   }
 
   function duplicateSelected() {
@@ -577,6 +588,7 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || document.querySelector("dialog[open]") ||
         (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) return;
+      if (event.key.toLowerCase() === "h" && !event.ctrlKey && !event.metaKey && !event.altKey) hide(selected, true);
       const copy = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d";
       if (!copy && event.key !== "Delete" && event.key !== "Backspace") return;
       event.preventDefault();
@@ -669,7 +681,7 @@ export default function App() {
         {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
             {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
-              busy={busy} edit={edit} onSelect={selectAndLook} />
+              hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy} edit={edit}
               center={() => viewportRef.current?.lookedAt() ?? [0, 0]} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
@@ -690,6 +702,7 @@ export default function App() {
               ref={viewportRef}
               preview={preview}
               selected={selected}
+              hidden={hidden}
               busy={busy}
               edit={edit}
               projectId={project?.id ?? null}

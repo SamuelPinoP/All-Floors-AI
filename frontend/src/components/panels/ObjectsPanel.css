@@ -6,11 +6,10 @@
   padding: 0 var(--space-2);
 }
 
-.objects__filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
+.objects__search {
+  flex: none;
+  width: auto;
+  margin: 0 var(--space-2);
 }
 
 .objects__list {
@@ -19,16 +18,63 @@
   overflow-y: auto;
 }
 
-.objects__kind {
+.objects__line {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  width: 100%;
+  gap: var(--space-2);
   min-height: 1.75rem;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-s);
   color: var(--text-2);
   font-size: var(--type-s);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  /* A world can have thousands of rows. Only those in view are laid out. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1.75rem;
+}
+
+.objects__line:focus-visible {
+  outline-offset: -2px;
+}
+
+.objects__line--1 {
+  padding-left: var(--space-5);
+}
+
+.objects__line--2 {
+  padding-left: calc(var(--space-5) + var(--space-4));
+}
+
+.objects__line:hover {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.objects__line--out {
+  color: var(--text-3);
+}
+
+.objects__kind {
+  color: var(--text-1);
   font-weight: var(--weight-medium);
+}
+
+.objects__row--picked,
+.objects__row--picked:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.objects__icon {
+  flex: none;
+  opacity: 0.75;
+}
+
+.objects__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .objects__count {
@@ -36,41 +82,42 @@
   font-weight: var(--weight-normal);
 }
 
-.objects__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 1.75rem;
-  padding: 0 var(--space-2) 0 var(--space-5);
-  overflow: hidden;
-  border-radius: var(--radius-s);
-  color: var(--text-2);
-  font-size: var(--type-s);
-  white-space: nowrap;
+.objects__name {
+  min-height: 1.5rem;
+  user-select: text;
 }
 
-.objects__row:hover {
+.objects__eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: auto;
+  border-radius: var(--radius-s);
+  color: var(--text-2);
+  opacity: 0;
+}
+
+.objects__line:hover .objects__eye,
+.objects__line:focus-visible .objects__eye,
+.objects__line--out .objects__eye {
+  opacity: 1;
+}
+
+.objects__eye:hover {
   background: var(--surface-hover);
   color: var(--text-1);
 }
 
-.objects__row--picked {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-.objects__swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-}
-
-.objects__group {
-  margin-left: auto;
-  color: var(--text-3);
+.objects__hidden {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
   font-size: var(--type-xs);
 }
 
