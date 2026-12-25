@@ -1,10 +1,15 @@
-import type { Look } from "../character/look";
-import { Workshop } from "./workshop";
+import { make, type Order } from "./make";
+import { Library } from "./library";
 
-const workshop = new Workshop();
+const library = new Library();
 
-self.onmessage = (event: MessageEvent<{ id: number; look: Look; coarse: number }>) => {
-  const { id, look, coarse } = event.data, made = workshop.make(look, coarse);
-  const buffers = [made.color, ...(made.body ? Object.values(made.body) : [])].map((part) => part.buffer as ArrayBuffer);
-  self.postMessage({ id, ...made }, { transfer: buffers });
+self.onmessage = async (event: MessageEvent<Order & { id: number }>) => {
+  const { id, ...order } = event.data;
+  try {
+    const built = await make(library, order);
+    const buffers = built.portions.flatMap((portion) => [portion.position, portion.normals, portion.uv, portion.color, portion.skinIndex, portion.skinWeight, portion.index].map((part) => part.buffer as ArrayBuffer));
+    self.postMessage({ id, built }, { transfer: buffers });
+  } catch (error) {
+    self.postMessage({ id, problem: String(error) });
+  }
 };

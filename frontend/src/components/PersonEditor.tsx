@@ -29,6 +29,7 @@ export function PersonEditor({ object, person, busy, edit, onTry }: {
             aria-pressed={look.skin === skin} disabled={busy} onClick={() => wear({ skin, lips })} />
         ))}
       </div>
+      <Button disabled={busy} onClick={() => wear({ face: 1 + Math.floor(Math.random() * 999_999) })}>Another face</Button>
       <Select label="Hair" value={look.hairstyle} options={HAIR[look.body]} disabled={busy} onChange={(hairstyle) => wear({ hairstyle })} />
       {look.hairstyle !== "bald" && color("Hair color", "hair")}
       {look.body === "man" && look.age !== "child" && (

@@ -11,12 +11,14 @@ import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } fro
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
-import { chooseQuality, type Quality } from "./quality";
+import { chooseQuality, type Quality, type QualityLevel } from "./quality";
+import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import { Crowd } from "./people/crowd";
+import { Tailor } from "./people/tailor";
 import type { Person } from "./character/person";
 import { exportTrees, Forest, treeKind } from "./forest";
 import { GroundCover, planting } from "./groundCover";
@@ -58,7 +60,13 @@ export interface ViewportStats {
   triangles: number;
   calls: number;
   objects: number;
+  /** The level the world is drawn at. */
+  level: QualityLevel;
+  /** The world has stood still long enough for its speed to mean something. */
+  settled: boolean;
 }
+
+export interface Look { position: THREE.Vector3; target: THREE.Vector3 }
 
 interface Callbacks {
   /** `add` keeps what was selected and adds this, or takes it out. */
@@ -180,6 +188,10 @@ export class SceneView {
   private waters: Waters;
   private reflections: Reflections;
   private skyline: Skyline | null = null;
+  private test: SpeedTest | null = null;
+  private route: { from: THREE.Vector3; target: THREE.Vector3; spot: { x: number; y: number; z: number; yaw: number } } | null = null;
+  private changedAt = 0;
+  private sharpness = 1;
   private disposables: Array<{ dispose: () => void }> = [];
   private objectDisposables: Array<{ dispose: () => void }> = [];
   private objectsById = new Map<string, SceneObject>();
@@ -204,6 +216,7 @@ export class SceneView {
   private walker: THREE.Group | null = null;
   private guide: THREE.Group | null = null;
   private guidePosition: { x: number; z: number } | null = null;
+  private tailor: Tailor;
   private cast: Cast;
   private crowd: Crowd;
   private player: Person | null = null;
@@ -211,7 +224,7 @@ export class SceneView {
   private playKeys = new Set<string>();
   /** What a gamepad or a touch screen asks for, beside the keys. */
   private steer = { forward: 0, right: 0, run: false };
-  private look = { speed: 1, inverted: false };
+  private mouse = { speed: 1, inverted: false };
   private walk: Walker = standing(0, 0);
   private follow = new FollowCamera();
   private jumpAsked = false;
@@ -247,7 +260,6 @@ export class SceneView {
 
     this.quality = chooseQuality();
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -260,8 +272,9 @@ export class SceneView {
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
-    this.cast = new Cast(this.quality.figureCoarse);
-    this.crowd = new Crowd(this.quality.figureCoarse * 1.15, this.quality.level === "low");
+    this.tailor = new Tailor(undefined, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.cast = new Cast(this.tailor, this.quality.figureDetail);
+    this.crowd = new Crowd(this.tailor, this.quality.figureDetail, this.quality.figureReach);
     this.buildings = new Buildings(this.renderer, this.quality);
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
@@ -373,6 +386,7 @@ export class SceneView {
 
   private open(preview: Preview) {
     this.stopPlay();
+    this.test?.cancel();
     this.atmosphereElapsed = 0;
     this.atmosphereUpdate = 0;
     this.liveAtmosphere = null;
@@ -447,6 +461,7 @@ export class SceneView {
 
   private show(preview: Preview, display = preview) {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
+    if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
     if (changed.has("world")) {
       this.build(preview, display, before);
@@ -499,6 +514,7 @@ export class SceneView {
   clear() {
     this.arrival.stop();
     this.stopPlay();
+    this.test?.cancel();
     this.preview = this.saved = null;
     this.setSelection([]);
     this.clearScene();
@@ -913,7 +929,7 @@ export class SceneView {
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(side = 2048): Promise<Blob> {
     this.settle();
-    await this.crowd.ready();
+    const people = await this.crowd.still("middle");
     const { preview, groundMesh, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !groundMesh || !around || !surface || !this.groundUV) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
@@ -922,7 +938,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, objects: preview.objects, people: (id) => this.crowd.still(id),
+      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, objects: preview.objects, people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -941,11 +957,10 @@ export class SceneView {
   /** One object as a binary glTF file, standing at the origin. */
   async exportObject(id: string): Promise<Blob> {
     this.settle();
-    await this.crowd.ready();
     const object = this.objectsById.get(id);
     if (!object) throw new Error("This object is no longer in the world.");
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    const body = this.crowd.still(id);
+    const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old).model(placed, this.ownSurfaces().get(id)));
   }
@@ -957,6 +972,49 @@ export class SceneView {
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
     return pictureOf(this.renderer.domElement);
+  }
+
+  /** Where the camera is and what it looks at, for a view that takes over from this one. */
+  look(): Look { return { position: this.camera.position.clone(), target: this.controls.target.clone() }; }
+
+  lookFrom({ position, target }: Look) {
+    this.camera.position.copy(position);
+    this.controls.target.copy(target);
+    this.controls.update();
+  }
+
+  /** Draws fewer pixels, from 1 for all of them down. */
+  setSharpness(share: number) {
+    this.sharpness = share;
+    this.resize();
+  }
+
+  /** Fly once through the world and say how fast it draws. Null when something gets in the way. */
+  measure(): Promise<SpeedResult | null> {
+    if (!this.preview || this.walker || this.test || this.arrival.active) return Promise.resolve(null);
+    this.setSelection([]);
+    const back = this.look();
+    this.resetView();
+    const from = this.camera.position.clone(), target = this.controls.target.clone();
+    const spot = openingView(this.preview, this.outsideHeight, this.rig.lightAt(12)) ?? { x: target.x, z: target.z, yaw: 0 };
+    this.route = { from, target, spot: { ...spot, y: this.walkSurface(spot.x, spot.z) } };
+    this.controls.enabled = false;
+    return new Promise((resolve) => {
+      this.test = new SpeedTest(this.renderer.getContext() as WebGL2RenderingContext, (result) => {
+        const { triangles, calls } = this.renderer.info.render, { width, height } = this.renderer.domElement;
+        this.test = this.route = null;
+        this.controls.enabled = true;
+        this.lookFrom(back);
+        resolve(result && { ...result, level: this.quality.level, width, height, triangles, calls });
+      });
+    });
+  }
+
+  private fly(share: number) {
+    if (!this.route) return;
+    const { position, target } = flight(share, this.route.from, this.route.target, this.route.spot);
+    this.camera.position.copy(position);
+    this.camera.lookAt(target);
   }
 
   /** The ground point at the middle of the view, as x and z. */
@@ -1014,6 +1072,7 @@ export class SceneView {
 
   startPlay(): boolean {
     this.settle();
+    this.test?.cancel();
     if (!this.preview || this.walker) return false;
     this.steering.settle();
     const spawn = this.opening(this.preview);
@@ -1144,14 +1203,14 @@ export class SceneView {
   /** Turn the view by a distance on screen, in pixels. */
   lookBy(across: number, down: number) {
     if (!this.walker || this.paused) return;
-    const { speed, inverted } = this.look;
+    const { speed, inverted } = this.mouse;
     this.walkYaw -= across * 0.005 * speed;
     this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004 * speed * (inverted ? -1 : 1), this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
   }
 
   /** How fast the view turns, next to 1, and whether up and down are swapped. */
   setLook(speed: number, inverted: boolean) {
-    this.look = { speed, inverted };
+    this.mouse = { speed, inverted };
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
@@ -1256,6 +1315,7 @@ export class SceneView {
 
   dispose() {
     this.stopPlay();
+    this.test?.cancel();
     this.cast.dispose();
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
@@ -1267,6 +1327,7 @@ export class SceneView {
     this.clearScene();
     this.forest.dispose();
     this.crowd.dispose();
+    this.tailor.dispose();
     this.buildings.dispose();
     this.waters.dispose();
     this.reflections.dispose();
@@ -1874,6 +1935,7 @@ export class SceneView {
   private resize = () => {
     const width = this.container.clientWidth || 1;
     const height = this.container.clientHeight || 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio) * this.sharpness);
     this.renderer.setSize(width, height, false);
     this.finish?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;
@@ -1937,6 +1999,8 @@ export class SceneView {
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     this.renderer.info.reset();
+    const { test } = this, share = test?.begin(performance.now());
+    if (share !== undefined) this.fly(share);
     this.drawReflections();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
@@ -1944,6 +2008,7 @@ export class SceneView {
       this.handles.render(this.renderer);
       this.brush.render(this.renderer, this.camera);
     }
+    test?.end();
     this.frames += 1;
     const now = performance.now();
     if (now - this.lastStats > 700) {
@@ -1955,6 +2020,8 @@ export class SceneView {
         triangles: this.renderer.info.render.triangles,
         calls: this.renderer.info.render.calls,
         objects: this.preview?.stats.object_count ?? 0,
+        level: this.quality.level,
+        settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test,
       });
     }
   };
