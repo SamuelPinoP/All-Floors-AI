@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,11 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
+
+# Importing app.main opens the app's own database. Point it at a folder of this
+# process, so tests never touch your projects or another test process's file.
+_data_dir = tempfile.TemporaryDirectory(prefix="p2w-tests-", ignore_cleanup_errors=True)
+os.environ["P2W_DATA_DIR"] = _data_dir.name
 
 from app.config import Settings  # noqa: E402
 from app import sample  # noqa: E402
