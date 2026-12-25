@@ -167,6 +167,9 @@ export class Person {
     });
   }
 
+  /** How far through two steps they are, from 0 to 1. The left foot comes down at 0, the right one at 0.5. */
+  get stepping(): number { return this.phase; }
+
   /** `ground` gives the height of the ground under a point, in metres above the person's own feet. */
   animate(delta: number, motion: Motion, ground: (ahead: number, left: number) => number) {
     const dt = Math.min(delta, 0.1), follow = (rate: number) => 1 - Math.exp(-dt * rate);

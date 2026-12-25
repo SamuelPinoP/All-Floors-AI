@@ -89,8 +89,9 @@ export function Game({ game }: { game: GameFile }) {
       return;
     }
     if (from) world.restorePlayPosition(from.position, from.world);
-    const { look, inverted } = readSettings(localStorageOrNone());
+    const { look, inverted, sound } = readSettings(localStorageOrNone());
     world.setLook(look, inverted);
+    world.setVolume(sound);
     now.current = { open: null, stage: "playing", found: from?.found ?? false, seconds: from?.seconds ?? 0, held: false };
     setFirstPerson(from?.position.firstPerson ?? false);
     setFound(from?.found ?? false);
@@ -171,6 +172,7 @@ export function Game({ game }: { game: GameFile }) {
         if (metres.current) metres.current.textContent = `${Math.max(1, Math.round(way.metres))} m`;
         if (way.metres <= FOUND_AT) {
           state.found = true;
+          view.current?.cheer();
           setFound(true);
           pause("ending");
         }
@@ -269,6 +271,7 @@ export function Game({ game }: { game: GameFile }) {
     setSettings(next);
     writeSettings(localStorageOrNone(), next);
     view.current?.setLook(next.look, next.inverted);
+    view.current?.setVolume(next.sound);
   }
 
   function closeSettings() {

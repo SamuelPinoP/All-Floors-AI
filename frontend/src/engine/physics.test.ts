@@ -50,6 +50,19 @@ describe("things with weight", () => {
     expect(game.live.get("a")!.changes).toBe(changes);
   });
 
+  it("knock once when they land, harder from higher up", () => {
+    const force = (height: number) => {
+      const { physics, run } = play([crate("a", 0, height, 0)]), heard: number[] = [];
+      physics.onKnock = (_, hard) => heard.push(hard);
+      run(4);
+      return heard;
+    };
+    expect(force(0)).toEqual([]);
+    expect(force(1).length).toBeGreaterThanOrEqual(1);
+    expect(force(1).length).toBeLessThan(5);
+    expect(Math.max(...force(6))).toBeGreaterThan(Math.max(...force(1)) * 1.8);
+  });
+
   it("come to rest on a boulder, and roll no further than one", () => {
     const boulder = { foot: [0, -0.5, 0] as [number, number, number], size: [3, 2.5, 3] as [number, number, number], turn: 0 };
     const { run, at } = play([crate("a", 0, 5, 0), thing("b", [-6, 0, 0], [0.6, 0.6, 0.6], { body: { weight: 5, shape: "ball" } })], { ...flat(), lying: [boulder] });
