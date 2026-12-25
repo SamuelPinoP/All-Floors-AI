@@ -21,7 +21,7 @@
   cursor: pointer;
 }
 
-.swatches__item:hover:not(:disabled) {
+.swatches__item:hover:not([aria-disabled="true"]) {
   color: var(--text-1);
   background: var(--surface-3);
 }
@@ -31,7 +31,7 @@
   color: var(--text-1);
 }
 
-.swatches__item:disabled {
+.swatches__item[aria-disabled="true"] {
   cursor: default;
 }
 

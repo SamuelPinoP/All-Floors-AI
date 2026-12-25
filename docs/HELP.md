@@ -39,6 +39,25 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
 
+## Keyboard
+
+Everything works without a mouse. **Tab** and **Shift Tab** move between controls, and a gold ring shows where you are.
+
+| Key | What it does |
+|---|---|
+| **/** | Go to the prompt |
+| **Ctrl Z**, **Ctrl Y** | Undo, redo |
+| **Up**, **Down** in Objects | Move through the list; **Enter** selects |
+| **W**, **E**, **R** | Move, turn or resize what is selected, with handles; its panel takes exact numbers |
+| **F**, **Ctrl D**, **Delete** | Look at it, copy it, delete it |
+| **Arrow keys** in the world | Turn the view; with **Shift**, move it |
+| **+**, **-** in the world | Come closer, go away |
+| **Enter** in the world | Select what is in the middle, or use the brush there |
+| **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
+| **Esc** | Open the menu in Play, close a menu, clear the selection |
+
+If Windows is set to show fewer animations, a new world shows at once and panels don't slide.
+
 ## If something goes wrong
 
 - **It says Built without AI.** The local model isn't installed or didn't start. **Details > AI** shows which; the log is `.runtime/logs/llama-server.log`.

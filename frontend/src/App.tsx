@@ -71,6 +71,7 @@ export default function App() {
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
   const [newWorld, setNewWorld] = useState<Preview | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<ViewportHandle>(null);
   const editQueue = useRef<Promise<unknown>>(Promise.resolve());
   const saving = useRef(false);
@@ -185,6 +186,12 @@ export default function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  // When a page or a mode goes away with the button that had the focus, the keyboard goes on from the new one.
+  const page = `${route.view} ${playing}`;
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) mainRef.current?.focus();
+  }, [page]);
 
   const wanted = route.view === "world" ? route.id : null;
   const opened = project?.id ?? null;
@@ -616,7 +623,7 @@ export default function App() {
     return (
       <div className="app">
         {topBar}
-        <Home projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
+        <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
           onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
@@ -640,7 +647,7 @@ export default function App() {
     <div className={playing ? "app app--play" : "app"}>
       {!playing && topBar}
 
-      <main className="workspace">
+      <main className="workspace" ref={mainRef} tabIndex={-1} aria-label={project?.name ?? "World"}>
         {!playing && (
           <ToolStrip tool={panels.tool} details={panels.details} hasWorld={Boolean(preview)}
             onTool={(tool) => show({ tool: panels.tool === tool ? null : tool })}

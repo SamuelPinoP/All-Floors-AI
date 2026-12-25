@@ -1,6 +1,6 @@
 import type { EditHistory as History } from "../types";
 import { timeAgo } from "../lib/format";
-import { IconButton } from "../ui/Button";
+import { IconButton, pressable } from "../ui/Button";
 import { Section } from "../ui/Panel";
 import { Redo, Undo } from "./Icons";
 import "./EditHistory.css";
@@ -33,7 +33,7 @@ export function EditHistoryList({ history, busy, onRestore }: Props) {
   return (
     <Section title={`${entries.length} ${entries.length === 1 ? "change" : "changes"}`}>
       {rows.map((entry, index) => (
-        <button type="button" key={index} disabled={busy || cursor === index} onClick={() => onRestore(index)}
+        <button type="button" key={index} {...pressable(busy || cursor === index, () => onRestore(index))}
           aria-current={cursor === index || undefined}
           className={`edit-history__row ${index > cursor ? "edit-history__row--undone" : ""}`}>
           <span>{entry.label}</span>

@@ -14,7 +14,7 @@
   font-size: var(--type-s);
 }
 
-.edit-history__row:hover:not(:disabled) {
+.edit-history__row:hover:not([aria-disabled="true"]) {
   background: var(--surface-hover);
 }
 

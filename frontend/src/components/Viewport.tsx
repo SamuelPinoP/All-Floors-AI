@@ -167,7 +167,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     reset: () => viewRef.current?.resetView(),
     top: () => viewRef.current?.topView(),
     focus: (id: string) => viewRef.current?.focus(id),
-    startPlay: () => viewRef.current?.startPlay() ?? false,
+    startPlay: () => {
+      const started = viewRef.current?.startPlay() ?? false;
+      if (started) hostRef.current?.focus();
+      return started;
+    },
     stopPlay: () => viewRef.current?.stopPlay(),
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     tryOut: (change) => viewRef.current?.tryOut(change),
@@ -195,7 +199,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         event.preventDefault();
         void edit({ type: "add_asset_instance", asset_id: asset, position });
       }}>
-      <div ref={hostRef} className="viewport__canvas viewport-host" />
+      <div ref={hostRef} className="viewport__canvas viewport-host" role="application" tabIndex={preview ? 0 : -1}
+        aria-label={playing ? "World exploration" : "World view"} aria-describedby="viewport-keys"
+        onKeyDown={(event) => {
+          if (!playing && !event.ctrlKey && !event.metaKey && viewRef.current?.lookByKey(event.key, event.shiftKey)) event.preventDefault();
+        }} />
+      <p id="viewport-keys" hidden>{playing ? "W A S D walk, the left and right arrows turn, Space jumps, E uses what is near, Escape opens the menu."
+        : "Arrow keys turn the view and Shift with them moves it. Plus and minus come closer and go away. Enter picks what is in the middle, or uses the brush there."}</p>
 
       {preview && arriving && !playing && <ArrivalSteps parts={arrivalParts(preview)} now={arriving} />}
 

@@ -41,9 +41,11 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
       <div className="topbar__side">
         {project ? <>
           <IconButton label="Home" large disabled={busy} className="topbar__home" onClick={onHome}><Tower /></IconButton>
-          <Button kind="quiet" className="topbar__name" title="Rename" disabled={busy} onClick={() => setRenaming(true)}>
-            {project.name}
-          </Button>
+          <h1 className="topbar__title">
+            <Button kind="quiet" className="topbar__name" title="Rename" disabled={busy} onClick={() => setRenaming(true)}>
+              {project.name}
+            </Button>
+          </h1>
         </> : <span className="topbar__brand"><Tower />All Floors AI</span>}
         {project?.preview && <EditHistoryControls history={project.edit_history} busy={busy} onRestore={onRestore} />}
         {engine && (

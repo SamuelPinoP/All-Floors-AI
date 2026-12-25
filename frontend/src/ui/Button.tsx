@@ -1,4 +1,4 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from "react";
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, MouseEventHandler, ReactNode } from "react";
 import "./Button.css";
 
 type Kind = "plain" | "main" | "quiet" | "danger";
@@ -15,10 +15,18 @@ function look({ kind = "plain", large, wide }: Look, extra = "", className = "")
     .join(" ");
 }
 
+/**
+ * A button that can't be used right now, usually because something is being saved.
+ * It keeps the keyboard focus: with the browser's own `disabled`, the focus would be lost on every save.
+ */
+export function pressable(disabled: boolean | undefined, onClick?: MouseEventHandler<HTMLButtonElement>) {
+  return { "aria-disabled": disabled || undefined, onClick: disabled ? undefined : onClick };
+}
+
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & Look;
 
-export function Button({ kind, large, wide, className, type = "button", ...rest }: ButtonProps) {
-  return <button type={type} className={look({ kind, large, wide }, "", className)} {...rest} />;
+export function Button({ kind, large, wide, className, type = "button", disabled, onClick, ...rest }: ButtonProps) {
+  return <button type={type} className={look({ kind, large, wide }, "", className)} {...rest} {...pressable(disabled, onClick)} />;
 }
 
 type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & Look;
@@ -38,11 +46,11 @@ type IconButtonProps = Omit<ButtonProps, "aria-label" | "title" | "wide"> & {
 };
 
 export function IconButton({
-  label, keys, tip = "bottom", kind = "quiet", large, className, type = "button", children, ...rest
+  label, keys, tip = "bottom", kind = "quiet", large, className, type = "button", disabled, onClick, children, ...rest
 }: IconButtonProps) {
   return (
     <button type={type} className={look({ kind, large }, "button--icon", className)} aria-label={label}
-      aria-keyshortcuts={keys?.replace("Ctrl ", "Control+")} {...rest}>
+      aria-keyshortcuts={keys?.replace("Ctrl ", "Control+").replace("Del", "Delete")} {...rest} {...pressable(disabled, onClick)}>
       {children}
       <span className={`button__tip button__tip--${tip}`} aria-hidden="true">
         {label}
