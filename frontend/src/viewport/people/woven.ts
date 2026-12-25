@@ -169,7 +169,7 @@ function sew(pieces: { picture: string; rows: Row[] }[], plain: boolean, pull: (
 
 type Put = (x: number, y: number, z: number) => V3;
 /** `coarse` above 1 saves triangles. */
-export const hat = (kind: Hat, look: HatLook, coarse: number, plain: boolean, head: number, put: Put) => sew({ straw, cap, beanie }[kind](look, coarse), plain, () => [[head, 1]], put);
+export const hat = (kind: Hat, look: HatLook, coarse: number, plain: boolean, head: number, put: Put) => sew((kind === "straw" ? straw : kind === "cap" ? cap : beanie)(look, coarse), plain, () => [[head, 1]], put);
 export const wrap = (look: ScarfLook, coarse: number, plain: boolean, chest: number, neck: number, put: Put) =>
   sew(scarf(look, coarse), plain, (y) => { const t = ease(1.45, 1.53, y) * 0.7; return [[chest, 1 - t], [neck, t]]; }, put);
 

@@ -59,6 +59,9 @@ To build the single Windows installer from the extracted portable folder, run
 .\.venv\Scripts\python.exe scripts\smoke_installer.py .runtime\installer\All-Floors-AI-Setup.exe
 ```
 
+A studio that runs from its source code makes games for the browser only. To let it make Windows apps too, build the
+window for them after the studio itself: `.\.venv\Scripts\python.exe scripts\build_installer.py --game-app`.
+
 The build uses the Windows .NET Framework C# compiler and downloads the pinned
 WebView2 SDK from NuGet. Use `--webview2-sdk` with an extracted SDK to build
 from a local copy. The installer embeds the
