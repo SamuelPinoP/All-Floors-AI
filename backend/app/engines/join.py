@@ -31,8 +31,6 @@ from app.engines.terrain import MASK_NAMES, Heightfield, covers
 # Points along one side of a joined world, at most, and how far apart they may be before there are more.
 MOST_POINTS = 513
 COARSE_M = 3.3
-# A river that begins at the line grows to its width over this much of its way.
-SPRING_M = 130.0
 # A road or river within this of the floor's edge was cut off there and wants to go on.
 CUT_M = 16.0
 # Snow thins out over about this much ground from the line.
@@ -443,9 +441,9 @@ def _spring(flow: Flow) -> None:
     for k in range(len(flow.points)):
         if k:
             walked += math.hypot(flow.points[k][0] - flow.points[k - 1][0], flow.points[k][2] - flow.points[k - 1][2])
-        if walked > SPRING_M:
+        if walked > rivers.SPRING_M:
             break
-        flow.widths[k] = round(max(2.4, flow.widths[k] * (0.2 + 0.8 * smoothstep(0.0, SPRING_M, walked))), 1)
+        flow.widths[k] = round(max(2.4, flow.widths[k] * (0.2 + 0.8 * smoothstep(0.0, rivers.SPRING_M, walked))), 1)
 
 
 def _described(flow: Flow) -> dict[str, Any]:
