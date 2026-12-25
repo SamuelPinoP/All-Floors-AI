@@ -21,6 +21,7 @@ class Car:
     """The outside of a car as one function, from a few curves a designer would draw."""
 
     def __init__(self, **spec):
+        self.hinged = 4
         self.__dict__.update(spec)
         self.top_, self.roof_ = soft(*self.top), soft(*self.roof)
         self.nose_, self.tail_, self.section_ = soft(*self.nose), soft(*self.tail), soft(*self.section)
@@ -739,7 +740,7 @@ def mirrored(part: Part) -> Part:
 def assembled(car: Car, level: int) -> tuple[list[Part], list[Part], dict[str, np.ndarray]]:
     """Everything of a car at one level of detail: its parts in place, one wheel by itself, and where the moving pieces turn."""
     DETAIL[0] = (0.80, 0.24, 0.10, 0.030)[level]
-    names = {"Door_F": "Door_FL", "Door_R": "Door_RL", "Boot_": "Boot"}
+    names = {"Door_F": "Door_FL", "Door_R": "Door_RL" if car.hinged == 4 else "Body", "Boot_": "Boot"}
     half = shell_of(car, (0.0115, 0.020, 0.030, 0.045)[level], level)
     for part in half:
         part.node = names.get(part.node, part.node)
@@ -824,6 +825,22 @@ def corners(parts: list[Part], light: list[np.ndarray], origin) -> dict[str, dic
     return out
 
 
+def lump(points: np.ndarray, sides: int = 40) -> tuple[np.ndarray, np.ndarray]:
+    """A simple closed shape round some points, touching them from `sides` directions."""
+    from scipy.spatial import ConvexHull
+
+    i = np.arange(sides) + 0.5
+    up, turn = 1 - 2 * i / sides, np.pi * (1 + 5**0.5) * i
+    flat = np.sqrt(1 - up * up)
+    out = np.stack([flat * np.cos(turn), flat * np.sin(turn), up], 1)
+    kept = np.unique(points[(points @ out.T).argmax(0)].round(3), axis=0)
+    faces = ConvexHull(kept).simplices
+    a, b, c = (kept[faces[:, k]] for k in range(3))
+    wrong = (np.cross(b - a, c - a) * (a - kept.mean(0))).sum(1) < 0
+    faces[wrong] = faces[wrong][:, ::-1]
+    return kept.astype(F), faces
+
+
 def make(name: str, draft: bool = False) -> None:
     import time
 
@@ -864,10 +881,8 @@ def make(name: str, draft: bool = False) -> None:
     # Something simple to bump into: the body in one lump and the cabin in another.
     p = np.concatenate([q.points for q in parts])
     for k, some in enumerate((p[p[:, 2] < car.belt + 0.05], p[p[:, 2] > car.belt - 0.02])):
-        shape = studio.parts(studio.hull(studio.add_mesh("some", some.astype(float), np.arange(len(some) // 3 * 3).reshape(-1, 3), False), f"UCX_SM_{name}_0{k + 1}", 80))
-        where = np.stack([shape["position"][:, 0], shape["position"][:, 1], shape["position"][:, 2]], 1)
-        # studio.parts() turns z up into y up with the nose along x; here it must look along z.
-        file.mesh(f"UCX_SM_{name}_0{k + 1}", np.stack([-where[:, 2], where[:, 1], where[:, 0]], 1), shape["faces"], parent=top)
+        where, faces = lump(some)
+        file.mesh(f"UCX_SM_{name}_0{k + 1}", where[:, [1, 2, 0]], faces, parent=top)
     size = file.save((Path("/tmp/art") if draft else OUT) / f"{name}.glb")
     print(f"{name}: {counts} triangles, {size / 1024:.0f} KB, {time.time() - start:.0f} s", flush=True)
 
@@ -923,7 +938,7 @@ VAN = SEDAN | dict(
     joint=([(0.0, 0.862), (0.56, 0.858), (0.80, 0.795), (1.05, 0.775), (1.40, 0.750), (1.8, 0.74)], [(0.0, 0.470), (0.90, 0.470), (1.05, 0.50), (1.3, 0.56), (1.8, 0.56)]),
 )
 COUPE = SEDAN | dict(
-    long=4.46, half=0.945, wheel=0.340, arch=0.386, axles=(1.38, -1.28), clear=0.125,
+    hinged=2, long=4.46, half=0.945, wheel=0.340, arch=0.386, axles=(1.38, -1.28), clear=0.125,
     top=[(2.30, 0.50), (2.16, 0.612), (1.92, 0.722), (1.50, 0.828), (1.05, 0.870), (0.6, 0.885), (-0.4, 0.92), (-1.1, 0.965), (-1.6, 0.985), (-2.05, 0.985), (-2.3, 0.965)],
     crown=0.030, edge=0.03,
     roof=[(1.20, 0.72), (0.94, 0.855), (0.52, 1.055), (0.10, 1.215), (-0.30, 1.282), (-0.70, 1.272), (-1.15, 1.195), (-1.60, 1.075), (-2.00, 0.955), (-2.25, 0.86)],

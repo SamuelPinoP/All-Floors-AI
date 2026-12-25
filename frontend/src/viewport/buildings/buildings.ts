@@ -45,7 +45,7 @@ export function standOn({ kind, position: [x, y, z] }: SceneObject, surface?: Su
 }
 
 /** One building's or street thing's parts, standing at its place. `fine` goes from 0, for slow computers, to 2. */
-export function raise(shape: Shape, object: SceneObject, fine: number, old = false, surface?: Surface, modelled = false) {
+export function raise(shape: Shape, object: SceneObject, fine: number, old = false, surface?: Surface, modelled: boolean | "wheels" = false) {
   const { position: [x, y, z], rotation_y } = object;
   if (object.kind === "building") {
     const plan = planOf(object);
@@ -97,7 +97,8 @@ export class Buildings extends THREE.Group {
     const ours = objects.filter((object) => this.draws(object));
     this.props.place(ours.flatMap((object) => {
       const name = this.props.modelOf(object, old);
-      return name ? [{ object, name, y: standOn(object, surface)?.y ?? object.position[1] }] : [];
+      const on = name && standOn(object, surface);
+      return name ? [{ object, name, y: on?.y ?? object.position[1], up: on?.up }] : [];
     }), clutter);
     if (!ours.length) return new Set();
     this.add(this.props);
@@ -165,12 +166,12 @@ export class Buildings extends THREE.Group {
       walls.dispose();
     } else parts.push(["walls", walls, this.materials.walls]);
     for (const [name, geometry] of Object.entries(rest)) parts.push([name as Part, geometry, this.materials[name as Part]]);
-    if (body) {
+    for (const mesh of body ?? []) {
       // Whoever asked may throw the shape away afterwards.
-      body.geometry = body.geometry.clone();
-      body.applyMatrix4(matrix);
+      mesh.geometry = mesh.geometry.clone();
+      mesh.applyMatrix4(matrix);
     }
-    return (body ? [body] : []).concat(parts.flatMap(([part, geometry, look]) => {
+    return (body ?? []).concat(parts.flatMap(([part, geometry, look]) => {
       if (!geometry?.index?.count) return [];
       const mesh = this.mesh(part, geometry, look);
       mesh.applyMatrix4(matrix);
@@ -181,7 +182,7 @@ export class Buildings extends THREE.Group {
   /** Pictures of one kind of wall, for programs that can't draw it themselves. */
   pictures(side: number) { return (wall: Wall) => wallPictures(this.renderer, wall, side); }
 
-  light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); }
+  light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); this.props.light(state.night); }
 
   private clearMeshes() {
     for (const mesh of this.ranges.keys()) mesh.geometry.dispose();

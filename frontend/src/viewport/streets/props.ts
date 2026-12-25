@@ -1,21 +1,34 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { resolveAsset } from "../assets";
+import { dice } from "../buildings/plan";
+import type { Point } from "../buildings/shape";
 import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
 import type { Quality } from "../quality";
+import { carPaint } from "./carPaint";
 import type { Clutter } from "./clutter";
 
-export type PropModel = keyof typeof catalog.props;
+/** Every finished model that stands in a street or a yard. */
+export const PROPS = { ...catalog.props, ...catalog.cars };
+export type PropModel = keyof typeof PROPS;
+
+export const isCar = (name: string): name is keyof typeof catalog.cars => name in catalog.cars;
+/** Where a model's file is. */
+export const propFile = (name: string) => `${isCar(name) ? "cars" : "props"}/${name}.glb`;
 
 /** How many times its own size away a thing changes to a lighter copy, and where it is too small to see. */
 const REACH = [6, 22, 220];
+/** The same for cars, which have a level more and an inside that shows only up close. */
+const CAR_REACH = [2.6, 8, 34, 260];
 
 /** The size each kind of thing was made for, when that isn't simply how large its model is. */
 const MADE_FOR: Partial<Record<PropModel, [number, number, number]>> = {
   streetlight_old: [8, 8, 8], // as tall as it is, and its arm grows with it
   streetlight_modern: [8, 8, 8],
+  // Every car is made for the same place in a street, and keeps its own size in it.
+  ...Object.fromEntries(Object.keys(catalog.cars).map((name) => [name, [2.2, 1.7, 4.8]])),
 };
 const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumpster: "dumpster", vending_machine: "vending_machine", planter: "planter" };
 
@@ -23,13 +36,20 @@ const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumps
 export function propModel(object: SceneObject, old: boolean): PropModel | null {
   // Something with a surface of its own is wrapped in that instead.
   if (object.material || object.library_asset_id) return null;
-  const { archetype } = resolveAsset(object);
+  const { archetype, params } = resolveAsset(object);
+  if (archetype === "vehicle") return carModel(Math.trunc(Number(params.seed) || 1) + 1, params.type === "van");
   return archetype === "streetlight" ? (old ? "streetlight_old" : "streetlight_modern") : KINDS[archetype] ?? null;
+}
+
+/** The kind of car that a seed makes. */
+export function carModel(seed: number, van: boolean): PropModel {
+  const pick = dice(seed).roll();
+  return van ? "van" : pick < 0.32 ? "sedan" : pick < 0.62 ? "hatch" : pick < 0.92 ? "suv" : "coupe";
 }
 
 /** How a model is stretched to an object's size. */
 export function propScale(name: PropModel, [w, h, d]: [number, number, number]): THREE.Vector3 {
-  const [mw, mh, md] = MADE_FOR[name] ?? catalog.props[name].size;
+  const [mw, mh, md] = MADE_FOR[name] ?? PROPS[name].size;
   return name.startsWith("streetlight") ? new THREE.Vector3().setScalar(h / mh) : new THREE.Vector3(w / mw, h / mh, d / md);
 }
 
@@ -41,14 +61,19 @@ const overPaint = (colour: THREE.Color) => colour.multiplyScalar(1.25);
 /** The colour of a thing's painted parts. */
 function tintOf(object: SceneObject, name: PropModel): THREE.Color | undefined {
   const { materials } = resolveAsset(object), body = new THREE.Color(materials.body || object.color);
+  if (isCar(name)) return carPaint(body);
   if (name === "dumpster") return overPaint(body.lerp(DUMPSTER, 0.55));
   if (name === "vending_machine") return overPaint(body);
   return name === "planter" ? overPaint(new THREE.Color(materials.trim || object.accent).lerp(PETALS, 0.5)) : undefined;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-const poseOf = (name: PropModel, { position: [x, y, z], rotation_y, size }: Pick<SceneObject, "position" | "rotation_y" | "size">) =>
-  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, rotation_y), propScale(name, size));
+/** `up` is the way up from the road that a car stands on. */
+const poseOf = (name: PropModel, { position: [x, y, z], rotation_y, size }: Pick<SceneObject, "position" | "rotation_y" | "size">, up?: Point) => {
+  const turned = new THREE.Quaternion().setFromAxisAngle(UP, rotation_y);
+  if (up) turned.premultiply(new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(...up).normalize()));
+  return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), turned, propScale(name, size));
+};
 
 /** The model's own pictures, with a colour laid over the paint but not over its chips, rust and dirt. */
 function propMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
@@ -70,13 +95,20 @@ function propMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMat
   return material;
 }
 
+/** A car's own materials. Clear lacquer over the paint costs a second reflection, so slower computers do without. */
+function carMaterial(source: THREE.MeshStandardMaterial, fine: boolean): THREE.MeshStandardMaterial {
+  if (source.name !== "M_Car_Paint" || fine) return source.clone();
+  return new THREE.MeshStandardMaterial({ name: source.name, vertexColors: true, roughness: 0.24, metalness: 0.2 });
+}
+
 /** Street and yard things drawn as copies of finished models. */
 export class Props extends THREE.Group {
   /** Settles once the models have arrived, or couldn't. */
   ready: Promise<void> = Promise.resolve();
   /** Whether models are still on their way. */
   waiting = 0;
-  private open = new Map<PropModel, Copies>();
+  private open = new Map<PropModel, Copies[]>();
+  private night = 0;
   private asked = new Set<PropModel>();
   private failed = new Set<PropModel>();
   private copies = new Map<PropModel, Copy[]>();
@@ -100,18 +132,18 @@ export class Props extends THREE.Group {
   }
 
   /** Takes the things of a world, and the small ones around them. `y` is the height each one stands at. */
-  place(things: { object: SceneObject; name: PropModel; y: number }[], clutter: (Clutter & { y: number })[] = []) {
+  place(things: { object: SceneObject; name: PropModel; y: number; up?: Point }[], clutter: (Clutter & { y: number })[] = []) {
     this.copies.clear();
     this.home.clear();
     for (const { model, x, y, z, up, turn, tint } of clutter) {
       if (this.failed.has(model)) continue;
-      const copy: Copy = { matrix: new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + up, z), size: Math.max(...catalog.props[model].size), tint: tint ? overPaint(new THREE.Color(tint)) : undefined };
+      const copy: Copy = { matrix: new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + up, z), size: Math.max(...PROPS[model].size), tint: tint ? overPaint(new THREE.Color(tint)) : undefined };
       if (!this.copies.has(model)) this.copies.set(model, []);
       this.copies.get(model)!.push(copy);
     }
-    for (const { object, name, y } of things) {
-      const matrix = poseOf(name, { ...object, position: [object.position[0], y, object.position[2]] });
-      const copy: Copy = { matrix, size: Math.max(...catalog.props[name].size) * matrix.getMaxScaleOnAxis(), id: object.id, tint: tintOf(object, name) };
+    for (const { object, name, y, up } of things) {
+      const matrix = poseOf(name, { ...object, position: [object.position[0], y, object.position[2]] }, up);
+      const copy: Copy = { matrix, size: Math.max(...PROPS[name].size) * matrix.getMaxScaleOnAxis(), id: object.id, tint: tintOf(object, name) };
       if (!this.copies.has(name)) this.copies.set(name, []);
       this.copies.get(name)!.push(copy);
       this.home.set(object.id, { name, copy, saved: matrix.clone() });
@@ -141,11 +173,14 @@ export class Props extends THREE.Group {
   private async fetch(name: PropModel) {
     this.asked.add(name);
     try {
-      const model = await openModel("props", name);
+      const car = isCar(name), model = await openModel(car ? "cars" : "props", name);
       if (this.gone) return;
-      const copies = new Copies(model, propMaterial(model.material), REACH, this.plain ? 1 : 0);
-      this.open.set(name, copies);
-      this.add(...copies.meshes);
+      const all = [model, ...model.also ?? []].map((part) => new Copies(part, car ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material), car ? CAR_REACH : REACH, this.plain ? 1 : 0));
+      // Light passes through glass, and what is behind it is drawn first.
+      for (const { material, meshes } of all) if (material.transparent) for (const mesh of meshes) mesh.castShadow = false;
+      this.open.set(name, all);
+      this.add(...all.flatMap(({ meshes }) => meshes));
+      this.glow();
     } catch {
       this.failed.add(name);
     }
@@ -183,18 +218,44 @@ export class Props extends THREE.Group {
 
   private fill(only?: PropModel) {
     this.seenFrom.copy(this.eye);
-    for (const [name, copies] of this.open) if (!only || name === only) copies.fill(this.copies.get(name) ?? [], this.eye);
+    for (const [name, all] of this.open) if (!only || name === only) {
+      // Only the first material takes a colour: a car's paint, but not its tyres.
+      const list = this.copies.get(name) ?? [], plain = all.length > 1 ? list.map((copy) => ({ ...copy, tint: undefined })) : list;
+      all.forEach((copies, i) => copies.fill(i ? plain : list, this.eye));
+    }
+  }
+
+  /** How dark it is, from 0 to 1. Cars have their lamps lit at night. */
+  light(night: number) {
+    if (Math.abs(night - this.night) < 0.02) return;
+    this.night = night;
+    this.glow();
+  }
+
+  private glow() {
+    for (const [name, all] of this.open) if (isCar(name)) for (const { material } of all) if (material instanceof THREE.MeshStandardMaterial && material.emissiveMap) material.emissiveIntensity = 0.22 + this.night * 3.2;
   }
 
   /** One thing by itself, standing at the middle of the world, for a trial or an export. `level` 0 is the finest. */
-  alone(object: SceneObject, old: boolean, level = 0): THREE.Mesh | null {
-    const name = this.modelOf(object, old), model = name && this.open.get(name)?.model;
+  alone(object: SceneObject, old: boolean, level = 0): THREE.Mesh[] | null {
+    const name = this.modelOf(object, old), model = name && this.open.get(name)?.[0].model;
     if (!name || !model) return null;
-    const mesh = new THREE.Mesh(coloured(model, tintOf(object, name), level), painted(model.material));
-    mesh.name = `SM_${name}`;
-    mesh.scale.copy(propScale(name, object.size));
-    mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
+    return [model, ...model.also ?? []].flatMap((part, i) => {
+      const geometry = coloured(part, i ? undefined : tintOf(object, name), level);
+      if (!geometry.index?.count) return [];
+      const mesh = new THREE.Mesh(geometry, painted(part.material));
+      mesh.name = `SM_${name}`;
+      mesh.scale.copy(propScale(name, object.size));
+      mesh.castShadow = !part.material.transparent;
+      mesh.receiveShadow = true;
+      return [mesh];
+    });
+  }
+
+  /** The car that draws an object, its paint and how it's scaled, for whoever wants its file with every door and wheel. */
+  carOf(object: SceneObject, old: boolean): { name: string; paint: THREE.Color; scale: THREE.Vector3 } | null {
+    const name = this.modelOf(object, old);
+    return name && isCar(name) && this.open.has(name) ? { name, paint: tintOf(object, name)!, scale: propScale(name, object.size) } : null;
   }
 
   /** What makes two things the same model, or null for one that no finished model draws. */
@@ -206,7 +267,7 @@ export class Props extends THREE.Group {
   /** One node for each small thing that isn't an object of its own, for an exported world. */
   scattered(level = 0): THREE.Mesh[] {
     return [...this.copies].flatMap(([name, copies]) => {
-      const model = this.open.get(name)?.model;
+      const model = this.open.get(name)?.[0].model;
       return model ? copies.filter(({ id }) => !id).map(({ matrix, tint }, i) => {
         const mesh = new THREE.Mesh(coloured(model, tint, level), painted(model.material));
         mesh.name = `${name}_${i + 1}`;
@@ -220,7 +281,7 @@ export class Props extends THREE.Group {
   dispose() {
     this.gone = true;
     this.removeFromParent();
-    for (const copies of this.open.values()) {
+    for (const all of this.open.values()) for (const copies of all) {
       copies.material.dispose();
       copies.dispose();
     }
@@ -253,14 +314,15 @@ function coloured(model: Model, tint = WHITE, level = 0): THREE.BufferGeometry {
 }
 
 function tinted(source: THREE.BufferGeometry, tint: THREE.Color): THREE.BufferGeometry {
-  const geometry = new THREE.BufferGeometry(), paint = source.getAttribute("_paint"), count = source.getAttribute("position").count, colours = new Float32Array(count * 3);
+  const geometry = new THREE.BufferGeometry(), paint = source.getAttribute("_paint"), shade = source.getAttribute("color"), count = source.getAttribute("position").count, colours = new Float32Array(count * 3);
   for (const name of ["position", "normal", "uv", "tangent"]) if (source.hasAttribute(name)) geometry.setAttribute(name, source.getAttribute(name));
   geometry.setIndex(source.index);
   for (let i = 0; i < count; i++) {
-    const share = paint ? paint.getX(i) : 0;
-    colours[i * 3] = 1 + (Math.min(1, tint.r) - 1) * share;
-    colours[i * 3 + 1] = 1 + (Math.min(1, tint.g) - 1) * share;
-    colours[i * 3 + 2] = 1 + (Math.min(1, tint.b) - 1) * share;
+    // Cars are painted all over and carry the shade between their parts; other things say where their paint is.
+    const share = paint ? paint.getX(i) : shade ? 1 : 0;
+    colours[i * 3] = (1 + (Math.min(1, tint.r) - 1) * share) * (shade?.getX(i) ?? 1);
+    colours[i * 3 + 1] = (1 + (Math.min(1, tint.g) - 1) * share) * (shade?.getY(i) ?? 1);
+    colours[i * 3 + 2] = (1 + (Math.min(1, tint.b) - 1) * share) * (shade?.getZ(i) ?? 1);
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
   return geometry;

@@ -2,12 +2,19 @@ import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SceneObject } from "../../types";
 import { quality } from "../quality";
-import { propModel, Props, propScale } from "./props";
+import { carModel, propModel, Props, propScale } from "./props";
 
 const files = vi.hoisted(() => ({ missing: new Set<string>() }));
 vi.mock("../models/library", () => ({
-  openModel: async (_group: string, name: string) => {
+  openModel: async (group: string, name: string) => {
     if (files.missing.has(name)) throw new Error("no file");
+    if (group === "cars") {
+      const part = (material: string, clear = false) => ({
+        name, material: new THREE.MeshStandardMaterial({ name: material, transparent: clear, vertexColors: true, emissiveMap: material === "M_Car_Trim" ? new THREE.Texture() : null }),
+        levels: [4, 3, 2, 1].map((n) => { const box = new THREE.BoxGeometry(1, 1, 1, n, n, n); return box.setAttribute("color", new THREE.BufferAttribute(new Float32Array(box.getAttribute("position").count * 4).fill(0.5), 4)); }),
+      });
+      return { ...part("M_Car_Paint"), also: [part("M_Car_Trim"), part("M_Car_Glass", true)] };
+    }
     const levels = [3, 2, 1].map((n) => {
       const box = new THREE.BoxGeometry(1, 1, 1, n, n, n);
       box.setAttribute("_paint", new THREE.BufferAttribute(new Float32Array(box.getAttribute("position").count).fill(1), 1));
@@ -67,11 +74,39 @@ describe("street things from finished models", () => {
     expect(changed).toHaveBeenCalledWith(true);
     expect(props.modelOf(bench, true)).toBeNull();
   });
+  it("gives every car a model that stays the same, and vans the van", () => {
+    const car = (seed: number, type = "car") => thing("vehicle", 0, [2.2, 1.7, 4.8], { kind: "vehicle", asset: { archetype: "vehicle", params: { seed, type }, materials: {} } as unknown as SceneObject["asset"] });
+    const picked = Array.from({ length: 60 }, (_, seed) => propModel(car(seed + 1), false));
+    expect(new Set(picked)).toEqual(new Set(["sedan", "hatch", "suv", "coupe"]));
+    expect(picked).toEqual(Array.from({ length: 60 }, (_, seed) => propModel(car(seed + 1), false)));
+    expect(propModel(car(7, "van"), false)).toBe("van");
+    expect(propScale("sedan", [2.2, 1.7, 4.8]).toArray()).toEqual([1, 1, 1]);
+  });
+  it("paints a car but not its tyres, lets light through its glass and lights its lamps at night", async () => {
+    const props = new Props(quality("high"), () => {}), car = thing("vehicle", 0, [2.2, 1.7, 4.8], { kind: "vehicle" }), name = propModel(car, false)!;
+    expect(name).toBe(carModel(2, false));
+    props.place([{ object: car, name, y: 0, up: [0.2, 1, 0] }]);
+    await props.ready;
+    const [paint, trim, glass] = [0, 4, 8].map((i) => props.children[i] as THREE.InstancedMesh), lamps = trim.material as THREE.MeshStandardMaterial, turned = new THREE.Matrix4();
+    expect(paint.instanceColor!.getX(0)).toBeGreaterThan(paint.instanceColor!.getY(0) * 2);
+    expect(trim.instanceColor).toBeNull();
+    expect([paint.castShadow, trim.castShadow, glass.castShadow]).toEqual([true, true, false]);
+    const day = lamps.emissiveIntensity;
+    props.light(1);
+    expect(lamps.emissiveIntensity).toBeGreaterThan(day * 5);
+    // It leans with the road it stands on.
+    paint.getMatrixAt(0, turned);
+    expect(new THREE.Vector3(0, 1, 0).transformDirection(turned).x).toBeCloseTo(0.196, 2);
+    const parts = props.alone(car, false)!;
+    expect(parts.map(({ material }) => (material as THREE.Material).name)).toEqual(["M_Car_Paint", "M_Car_Trim", "M_Car_Glass"]);
+    expect(parts[1].geometry.getAttribute("color").getX(0)).toBeCloseTo(0.5);
+    expect(props.carOf(car, false)!.name).toBe(name);
+  });
   it("exports a thing by itself with its paint in its colour", async () => {
     const props = new Props(quality("high"), () => {}), machine = thing("vending_machine");
     props.place([{ object: machine, name: "vending_machine", y: 0 }]);
     await props.ready;
-    const mesh = props.alone(machine, false)!, colour = mesh.geometry.getAttribute("color");
+    const mesh = props.alone(machine, false)![0], colour = mesh.geometry.getAttribute("color");
     expect(colour.getX(0)).toBeGreaterThan(colour.getY(0) * 2);
     expect(mesh.geometry.hasAttribute("_paint")).toBe(false);
   });

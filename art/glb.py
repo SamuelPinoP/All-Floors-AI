@@ -94,7 +94,7 @@ class Glb:
         """A piece made of several materials, at a place of its own. Gives its mesh, so that another node can use it again."""
         if mesh is None:
             primitives = []
-            for slot, part in lists.items():
+            for slot, part in sorted(lists.items(), key=lambda item: slots[item[0]]):
                 normal = part["normal"].astype(np.float64)
                 normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
                 shade = np.full((len(normal), 4), 255, np.uint8)

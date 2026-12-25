@@ -1,12 +1,14 @@
 # Models
 
-The studio's rocks, fallen wood and street things are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
+The studio's rocks, fallen wood, street things and cars are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
 
 | File | What it does |
 |---|---|
 | `rocks.py` | Sculpts each rock as a solid on a fine grid, paints it, and makes the game model |
 | `wood.py` | Grows fallen logs, stumps and branches: bark in plates, torn and sawn ends, hollow hearts, roots |
 | `props.py` | Builds street and yard things out of parts: benches, crates, lamps, a drinks machine |
+| `autos.py` | Draws each car's body as one smooth surface, cuts it into panels with even gaps, and builds lamps, wheels, brakes and the inside |
+| `implicit.py`, `shells.py` | What that needs: smooth surfaces from formulas, clean cuts, rolled edges, turned and swept shapes |
 | `kit.py` | The parts: blocks, turned shapes, tubes and plates with rounded edges, bolts and letters |
 | `surfaces.py` | What they are made of: paint that chips and rusts, wood, iron, plastic, concrete, leaves |
 | `noise.py` | Noise, cells and rough blocks on many points at once |
@@ -22,6 +24,12 @@ A finished model is `frontend/public/models/<group>/<name>.glb`:
 - `T_<name>_BaseColor`, `_Normal` (OpenGL, green up) and `_ORM` (occlusion, roughness, metalness): 1024 pixels a side, or 2048 for things people walk right up to, and `_ORM` half that.
 - `_PAINT`, on some props: 1 on parts that take a colour, 0 on the others. Paint is baked in light grey, so multiplying it by a colour gives that colour.
 - One unit is a metre, y is up, the origin is on the ground in the middle, and the front looks along +z. Rocks go on a little way below it.
+
+A car is made of parts that a game can move, so it is built a little differently:
+
+- `SM_<name>_LOD0` to `_LOD3` each hold a node per part: `Body`, `Cabin`, `Door_FL`, `Door_FR`, `Door_RL`, `Door_RR` (the sports car has two doors), `Bonnet`, `Boot`, `SteeringWheel` and `Wheel_FL` to `Wheel_RR`. The origin of a part is where it turns: the hinge, the hub, the steering column.
+- Three materials: `M_Car_Paint` (white, with clear lacquer; its colour is the car's colour), `M_Car_Trim` (rubber, metal, leather and lamps from one picture, which also says what glows) and `M_Car_Glass`.
+- The shade between parts is in the vertex colours. Two `UCX_` shapes, one for the body and one for the cabin.
 
 ## Make or change a model
 
