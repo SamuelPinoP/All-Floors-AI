@@ -1,0 +1,114 @@
+name: Look
+
+# Shows what a change does to the worlds and the studio: before and after
+# pictures in one comment on the pull request, and the pictures of `main` kept on
+# the `look` branch. It asks for a look; it is not a required check.
+on:
+  push:
+    branches: [main]
+    paths: &look
+      - 'frontend/**'
+      - 'backend/app/engines/**'
+      - 'backend/app/orchestrator/**'
+      - 'scripts/capture_look.py'
+      - 'scripts/publish_look.py'
+      - 'scripts/e2e_test.py'
+      - '.github/workflows/look.yml'
+  pull_request:
+    paths: *look
+  workflow_dispatch:
+
+concurrency:
+  group: look-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs the pull request's code, so it can only read.
+  capture:
+    name: Take the pictures (part ${{ matrix.part }} of 3)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Build the studio
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Install the backend, Playwright and its headless Chromium
+        run: |
+          python -m pip install -r backend/requirements-e2e.txt
+          python -m playwright install chromium --only-shell
+      - name: Fetch the newest pictures of main
+        run: |
+          mkdir before
+          if git fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" look; then
+            newest=$(git ls-tree --name-only FETCH_HEAD main/ | sort | tail -1)
+            if [ -n "$newest" ]; then git archive FETCH_HEAD "$newest" | tar -x --strip-components=2 -C before; fi
+          fi
+          ls before | wc -l
+      - name: Take the pictures and compare them
+        timeout-minutes: 15
+        run: python scripts/capture_look.py --shard ${{ matrix.part }}/3 --out look --before before
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: look-${{ matrix.part }}
+          path: look
+          retention-days: 14
+          if-no-files-found: warn
+
+  # Can write to the repository, so it runs no code from the pull request: the
+  # script comes from main and the pictures are treated as data.
+  publish:
+    name: Show the pictures
+    needs: capture
+    if: >-
+      !cancelled() && needs.capture.result != 'cancelled' &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: look-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/look
+      - name: Keep the pictures and comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PICTURES: ${{ runner.temp }}/look
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -f scripts/publish_look.py ]; then
+            echo "::notice::main has no scripts/publish_look.py yet, so nothing is published."
+            exit 0
+          fi
+          python3 scripts/publish_look.py --pictures "$PICTURES" --commit "$COMMIT" ${PULL:+--pull "$PULL"}
