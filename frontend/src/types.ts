@@ -86,6 +86,8 @@ export interface SceneObject {
   /** What it does in Play. */
   parts?: Parts;
   person?: PersonLook;
+  /** For a fence that follows the land: how far the ground at each of its posts is over `position`. The studio works it out, and it isn't saved. */
+  feet?: number[];
 }
 
 /** What someone in the world looks like. The backend checks it (backend/app/engines/people.py). */

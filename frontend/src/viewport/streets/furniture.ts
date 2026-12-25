@@ -21,6 +21,8 @@ export interface Piece {
   /** Old iron lamps and warm light, or slim modern ones. */
   old: boolean;
   params: Record<string, unknown>;
+  /** How high the ground is at each post of a fence. */
+  feet?: number[];
   /** What the object is called, for a sign to say. */
   label?: string;
   /** A finished model draws its body, so only its lights and cloth are made here. */
@@ -272,26 +274,36 @@ function dumpster(shape: Shape, { w, h, d, body, fine, modelled }: Piece) {
 /** Boards in the picture of planks: how wide one is, how many there are before they repeat, and how long they are. */
 const BOARD = 0.15, BOARDS = 8, LONG = 1.2;
 
-/** A picket fence: posts with caps, two rails, and boards with a point that never stand quite alike. */
-function fence(shape: Shape, { w, h, body, seed, fine }: Piece) {
+/** The posts of a fence, from one end to the other: how many stretches there are between them. */
+export const stretchesOf = (w: number) => Math.max(1, Math.round(w / 2.4));
+
+/** A picket fence: posts with caps, two rails, and boards with a point that never stand quite alike. It goes up and down with the land. */
+function fence(shape: Shape, { w, h: whole, body, seed, fine, feet }: Piece) {
   const { roll } = dice(seed + Math.round(w * 100)), wood = (share: number): Paint => ({ wall: "planks", colour: body.clone().multiplyScalar(share) });
-  const spans = Math.max(1, Math.round(w / 2.4)), post = wood(0.92), rail = wood(0.95);
+  const spans = stretchesOf(w), post = wood(0.92), rail = wood(0.95), sloped = feet?.length === spans + 1, h = whole - (sloped ? Math.max(...feet) : 0);
+  const ground = (x: number) => {
+    if (!sloped) return 0;
+    const at = Math.min(spans, Math.max(0, (x / w + 0.5) * spans)), i = Math.min(spans - 1, Math.floor(at));
+    return feet[i] + (feet[i + 1] - feet[i]) * (at - i);
+  };
   for (let i = 0; i <= spans; i++) {
-    const x = (i / spans - 0.5) * (w - 0.1);
-    shape.box(x - 0.05, 0, -0.105, x + 0.05, h - 0.05, -0.005, post);
-    if (fine) shape.box(x - 0.065, h - 0.05, -0.12, x + 0.065, h - 0.02, 0.01, post, { bottom: true });
+    const x = (i / spans - 0.5) * (w - 0.1), y = ground(x);
+    // On a slope a post goes a little into the ground, so no side of it hangs over it.
+    shape.box(x - 0.05, sloped ? y - 0.08 : 0, -0.105, x + 0.05, y + h - 0.05, -0.005, post);
+    if (fine) shape.box(x - 0.065, y + h - 0.05, -0.12, x + 0.065, y + h - 0.02, 0.01, post, { bottom: true });
   }
-  for (const y of [h * 0.26, h * 0.7]) {
+  for (const up of [h * 0.26, h * 0.7]) for (let i = 0, n = sloped ? spans : 1; i < n; i++) {
+    const a = (i / n - 0.5) * w, b = ((i + 1) / n - 0.5) * w, ya = up + ground(a), yb = up + ground(b);
     // The grain runs along a rail, so its picture lies on its side.
-    const along = (y0: number, y1: number): [number, number][] => [[y0, -w / 2], [y0, w / 2], [y1, w / 2], [y1, -w / 2]];
-    shape.face([[-w / 2, y, 0], [w / 2, y, 0], [w / 2, y + 0.08, 0], [-w / 2, y + 0.08, 0]], rail, along(0.03, 0.12));
-    shape.face([[w / 2, y, -0.04], [-w / 2, y, -0.04], [-w / 2, y + 0.08, -0.04], [w / 2, y + 0.08, -0.04]], rail, along(0.18, 0.27));
-    shape.face([[-w / 2, y + 0.08, 0], [w / 2, y + 0.08, 0], [w / 2, y + 0.08, -0.04], [-w / 2, y + 0.08, -0.04]], rail, along(0.33, 0.37));
+    const along = (y0: number, y1: number): [number, number][] => [[y0, a], [y0, b], [y1, b], [y1, a]];
+    shape.face([[a, ya, 0], [b, yb, 0], [b, yb + 0.08, 0], [a, ya + 0.08, 0]], rail, along(0.03, 0.12));
+    shape.face([[b, yb, -0.04], [a, ya, -0.04], [a, ya + 0.08, -0.04], [b, yb + 0.08, -0.04]], rail, along(0.18, 0.27));
+    shape.face([[a, ya + 0.08, 0], [b, yb + 0.08, 0], [b, yb + 0.08, -0.04], [a, ya + 0.08, -0.04]], rail, along(0.33, 0.37));
   }
-  const step = fine ? BOARD : BOARD * 2, half = fine ? 0.045 : 0.07, count = Math.max(1, Math.floor(w / step)), low = 0.14, point = 0.07;
+  const step = fine ? BOARD : BOARD * 2, half = fine ? 0.045 : 0.07, count = Math.max(1, Math.floor(w / step)), point = 0.07;
   for (let i = 0; i < count; i++) {
-    const x = ((i + 0.5) / count - 0.5) * w, top = h * 0.9 + (roll() - 0.5) * 0.02, lean = (roll() - 0.5) * 0.016, look = wood(0.94 + roll() * 0.1);
-    const u = (Math.floor(roll() * BOARDS) + 0.5) * BOARD, v = roll() * Math.max(0, LONG - top - point), [l, r, L, R, z] = [x - half, x + half, x - half + lean, x + half + lean, 0.02];
+    const x = ((i + 0.5) / count - 0.5) * w, y = ground(x), low = y + 0.14, top = y + h * 0.9 + (roll() - 0.5) * 0.02, lean = (roll() - 0.5) * 0.016, look = wood(0.94 + roll() * 0.1);
+    const u = (Math.floor(roll() * BOARDS) + 0.5) * BOARD, v = roll() * Math.max(0, LONG - (top - y) - point) - y, [l, r, L, R, z] = [x - half, x + half, x - half + lean, x + half + lean, 0.02];
     const board: [number, number][] = [[u - 0.045, low + v], [u + 0.045, low + v], [u + 0.045, top + v], [u - 0.045, top + v]], tip: [number, number][] = [[u - 0.045, top + v], [u + 0.045, top + v], [u, top + point + v], [u, top + point + v]];
     const peak = (at: number): Point => [x + lean, top + point, at];
     shape.face([[l, low, z], [r, low, z], [R, top, z], [L, top, z]], look, board);
@@ -328,6 +340,6 @@ export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number
   const body = new THREE.Color(materials.body || object.color);
   if (archetype === "vehicle") { if (modelled !== true) buildCar(shape, object.size, body, seed, params.type === "van", fine, modelled === "wheels"); return; }
   BUILD[archetype](shape, {
-    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, label: object.label, modelled: modelled === true,
+    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, feet: object.feet, label: object.label, modelled: modelled === true,
   });
 }

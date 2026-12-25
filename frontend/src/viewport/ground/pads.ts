@@ -1,9 +1,10 @@
 import type { Preview, SceneObject } from "../../types";
 import { planOf } from "../buildings/plan";
 import { KERB, lanesOf, WALK } from "../streets/roads";
+import { stretchesOf } from "../streets/furniture";
 import { waterLevelAt } from "../water";
 import { layRoads } from "./roadbeds";
-import { gridHeight, seated, shapeGround, type GroundShape } from "./shape";
+import { gridHeight, seated, shapeGround, shapeOf, type GroundShape } from "./shape";
 
 /** The level ground that one building stands on. */
 export interface Pad {
@@ -190,7 +191,7 @@ function seats({ objects, terrain }: Preview, pads: Pad[]): SceneObject[] {
   return objects.map((object) => {
     const [x, y, z] = object.position;
     if (object.kind === "building") return lifts.get(object.id)?.by ? { ...object, position: [x, y + lifts.get(object.id)!.by, z] } : object;
-    const placed = seated(object, terrain);
+    const placed = object.prop_kind === "fence" ? alongTheLand(object, terrain) : seated(object, terrain);
     if (placed !== object) return placed;
     // A sign on a wall or an antenna on a roof goes where its building goes.
     const on = raised.find(({ pad }) => {
@@ -199,4 +200,20 @@ function seats({ objects, terrain }: Preview, pads: Pad[]): SceneObject[] {
     });
     return on ? { ...object, position: [x, y + on.by, z] } : object;
   });
+}
+
+/** How tall a garden's fence is, in metres. It was saved as tall as its highest end stands over its lowest. */
+const PICKETS = 1.15;
+
+/** A fence whose posts all stand on the ground, wherever it goes up or down. One that was put into the air stays there. */
+function alongTheLand(object: SceneObject, terrain: Preview["terrain"]): SceneObject {
+  const shape = shapeOf(terrain), { position: [x, y, z], size: [w, h, d], rotation_y, feet: known } = object;
+  if (!shape) return object;
+  const cos = Math.cos(rotation_y), sin = Math.sin(rotation_y), spans = stretchesOf(w);
+  const under = (heights: ArrayLike<number>, side: number, count: number) => Array.from({ length: count + 1 }, (_, i) => gridHeight(heights, side, terrain.size_m, x + (i / count - 0.5) * w * cos, z - (i / count - 0.5) * w * sin));
+  const now = under(shape.heights, shape.side, spans), saved = under(terrain.heights, terrain.resolution, 2), low = Math.min(...now), was = Math.min(...saved);
+  if (Math.min(Math.abs(y - low), Math.abs(y - was)) > 0.7) return object;
+  const own = h - (known ? Math.max(...known) : Math.max(...saved) - was), tall = Math.abs(own - PICKETS) < 0.35 ? PICKETS : Math.max(0.4, own);
+  const feet = now.map((height) => Math.round((height - low) * 1000) / 1000), next = { position: [x, Math.round(low * 1000) / 1000, z], size: [w, tall + Math.max(...feet), d], feet };
+  return JSON.stringify(next) === JSON.stringify({ position: object.position, size: object.size, feet: known }) ? object : { ...object, ...next } as SceneObject;
 }

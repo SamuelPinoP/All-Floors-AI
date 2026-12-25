@@ -12,6 +12,8 @@ const BANK = 1.6;
 /** How strongly a road follows the land at each step of two metres. Smaller numbers make smoother roads. */
 const HOLD = 0.035;
 const ROUNDS = 90;
+/** Metres over which a road comes to the height of one that it meets. */
+const MEET = 9;
 
 const ease = (value: number, from: number, to: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 
@@ -40,20 +42,29 @@ function smooth(lanes: Lane[], land: (x: number, z: number) => number, wet: (x: 
     return { y: sum, hold: HOLD };
   }));
   lanes.forEach(({ sections }, i) => sections.forEach((s, k) => { s.y = wanted[i][k].y; }));
+  // Level where they meet, and more and more like the road itself further out.
   const meets = lanes.flatMap((one, i) => lanes.slice(i + 1).flatMap((other) => crossings(one, other).map(({ x, z }) => {
-    const reach = one.half + other.half + 1;
-    return [...one.sections, ...other.sections].filter((s) => Math.hypot(s.x - x, s.z - z) < reach);
+    const flat = Math.hypot(one.half, other.half) + 1;
+    return [...one.sections, ...other.sections].map((s) => ({ s, pull: 1 - ease(Math.hypot(s.x - x, s.z - z), flat, flat + MEET) })).filter(({ pull }) => pull > 0);
   })));
+  const settle = () => {
+    for (const meet of meets) {
+      const middle = meet.filter(({ pull }) => pull === 1), level = middle.reduce((sum, { s }) => sum + s.y, 0) / (middle.length || 1);
+      if (middle.length) for (const { s, pull } of meet) s.y += (level - s.y) * pull;
+    }
+  };
   for (let round = 0; round < ROUNDS; round++) {
     lanes.forEach(({ sections }, i) => {
+      // At the end every kink that is left is rounded off.
+      const last = round >= ROUNDS - 6;
       let before = sections[0].y;
       sections.forEach((s, k) => {
-        const { y, hold } = wanted[i][k], next = sections[k + 1]?.y ?? s.y, now = s.y;
-        s.y = y * hold + (before + next) / 2 * (1 - hold);
+        const { y, hold } = wanted[i][k], next = sections[k + 1]?.y ?? s.y, now = s.y, between = (before + next) / 2;
+        s.y = last ? (now + between) / 2 : y * hold + between * (1 - hold);
         before = now;
       });
     });
-    for (const meet of meets) { const level = meet.reduce((sum, s) => sum + s.y, 0) / (meet.length || 1); for (const s of meet) s.y = level; }
+    settle();
   }
 }
 
