@@ -270,7 +270,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
     const path = detail ? branch.filter((_, i) => i % (detail * 3) === 0 || i === branch.length - 1) : branch;
     // The first one goes on from the trunk. Others start no thicker than themselves where they leave their parent.
     const wide = (i: number) => Math.min(thick, joints[path[i]].thick) + (first ? 0 : Math.max(0, 0.19 - thick) * Math.max(0, 1 - i * (detail ? 0.7 : 0.2)));
-    limb(wood, path.map((i) => joints[i].at), (t) => wide(Math.round(t * (path.length - 1))), [!first ? 9 : thick > 0.07 ? 7 : thick > 0.03 ? 5 : 3, first ? 3 : 4, 3][detail], swayAt, 1, (i) => { wood.hinge = hinges[path[i]]; });
+    limb(wood, path.map((i) => joints[i].at), (t) => wide(Math.round(t * (path.length - 1))), [!first ? 9 : thick > 0.07 ? 7 : thick > 0.03 ? 5 : 3, first ? 3 : 4, 3][detail], swayAt, first ? 1 : 2, (i) => { wood.hinge = hinges[path[i]]; });
   });
   // Sprigs sit on the young wood, turned round it one after the other.
   const sprigs: Sprig[] = [], order: number[] = [0];
