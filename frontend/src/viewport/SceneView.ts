@@ -389,6 +389,7 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    preview = onSolidGround(preview);
     if (this.walker && this.redirect(preview)) return;
     this.arrival.stop();
     this.open(preview);
