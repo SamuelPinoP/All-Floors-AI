@@ -1,4 +1,4 @@
-import sys; sys.path.insert(0,"/home/user/cast"); from wear import *
+import sys; from pathlib import Path; sys.path.insert(0,str(Path(__file__).parent)); from wear import *
 b=Body("runner"); m=Maker(b); J=b.j; y=b.y; W=J["spine"][1]+0.02; neck=J["neck"][1]
 SAND=dict(color="#8c7146",kind="cloth",scale=10,bump=.8); RUST=dict(color="#7c3420",kind="cloth",scale=9,bump=.9); TEAL=dict(color="#1c4f52",kind="cloth",scale=12,bump=.7); BR=dict(color="#4a2e1d",kind="leather"); BRASS=dict(color="#b88a45",kind="metal"); BONE=dict(color="#d9cdb2",kind="cloth",scale=14)
 bodice(m,SAND,RUST,W,neck-0.01,sleeve=0.42,off=0.010,flare=0.020,rim=0.005,folds=0.09)

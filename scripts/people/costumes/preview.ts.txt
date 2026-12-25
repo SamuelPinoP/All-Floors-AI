@@ -3,13 +3,13 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { Library } from "../wt/frontend/src/viewport/people/library";
-import { build, shapeBody, fit } from "../wt/frontend/src/viewport/people/build";
-import { recipeOf } from "../wt/frontend/src/viewport/people/recipe";
-import { Pictures, portionGeometry } from "../wt/frontend/src/viewport/people/pictures";
-import { Person } from "../wt/frontend/src/viewport/character/person";
-import { EXPLORER } from "../wt/frontend/src/viewport/character/look";
-const fs = require("fs"), DIR = "/home/user/cast/";
+import { Library } from "../../../frontend/src/viewport/people/library";
+import { build, shapeBody, fit } from "../../../frontend/src/viewport/people/build";
+import { recipeOf } from "../../../frontend/src/viewport/people/recipe";
+import { Pictures, portionGeometry } from "../../../frontend/src/viewport/people/pictures";
+import { Person } from "../../../frontend/src/viewport/character/person";
+import { EXPLORER } from "../../../frontend/src/viewport/character/look";
+const fs = require("fs"), DIR = `${process.env.COSTUMES ?? "."}/`;
 const f32 = (s: string) => new Float32Array(Uint8Array.from(Buffer.from(s, "base64")).buffer), u32 = (s: string) => new Uint32Array(Uint8Array.from(Buffer.from(s, "base64")).buffer);
 const both = (n: string, a: number) => [[`l-${n}`, a], [`r-${n}`, a]];
 async function made(library: any, d: any) {
@@ -50,7 +50,7 @@ export async function draw(canvas: HTMLCanvasElement, W: number, H: number, o: a
     const at = new Map<string, number>(), cp: number[] = [], ct: number[] = [], foot = built.joints.footL[1] + 0.03;
     for (const q of built.portions) { if (!/^(skin|outfit|shoes)/.test(q.picture)) continue; const to = Array.from({ length: q.position.length / 3 }, (_, v) => { const x = q.position.subarray(v * 3, v * 3 + 3), key = `${q.picture}|${[...x].map((n) => n.toFixed(4)).join()}`; let n = at.get(key); if (n === undefined) { n = cp.length / 3; at.set(key, n); cp.push(...x); } return n; });
       for (let t = 0; t < q.index.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => to[q.index[t + k]]); if (a === b || b === c || a === c) continue; if (q.picture.startsWith("skin") && cp[a * 3 + 1] < foot) continue; ct.push(a, b, c); } }
-    fs.writeFileSync(`${DIR}${d.id}.body.json`, JSON.stringify({ design: d, p: Buffer.from(out.buffer).toString("base64"), t: Buffer.from(tri.buffer).toString("base64"), joints: built.joints, cp: Buffer.from(new Float32Array(cp).buffer).toString("base64"), ct: Buffer.from(new Uint32Array(ct).buffer).toString("base64") })); console.log(d.id, out.length / 3, tri.length / 3, JSON.stringify(built.joints.head), Object.keys(built.joints).join(" ")); } return; }
+    fs.writeFileSync(`${DIR}${d.id}.body.json`, JSON.stringify({ design: d, p: Buffer.from(out.buffer).toString("base64"), t: Buffer.from(tri.buffer).toString("base64"), joints: built.joints, size, ground, cp: Buffer.from(new Float32Array(cp).buffer).toString("base64"), ct: Buffer.from(new Uint32Array(ct).buffer).toString("base64") })); console.log(d.id, out.length / 3, tri.length / 3, JSON.stringify(built.joints.head), Object.keys(built.joints).join(" ")); } return; }
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(W, H, false); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = o.exposure ?? 1.0;
   const scene = new THREE.Scene(); scene.background = new THREE.Color(o.sky ?? "#4a4f58"); scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = o.env ?? 0.45;

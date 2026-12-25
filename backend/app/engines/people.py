@@ -75,6 +75,9 @@ class Person(BaseModel):
     )
     route_ends: Literal["back", "round", "stop"] = Field("back", description="What they do at the last stop.")
     persona: Persona | None = Field(None, description="What was written about them, for when they talk.")
+    design: Literal["warden", "runner", "clock"] | None = Field(
+        None, description="A designed character: a face, a body and a costume of its own."
+    )
     face: int = Field(0, ge=0, le=999_999, description="Which face. 0 goes by the object's id.")
 
     @field_validator(*COLORS)

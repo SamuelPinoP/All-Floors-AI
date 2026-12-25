@@ -33,6 +33,14 @@ describe("designed characters", () => {
     expect(await wide(1.12)).toBeGreaterThan(await wide(0.88));
   });
 
+  it("has no skin in the files where every outfit covers it", async () => {
+    const { arrays } = await files.body(), outfits = Object.keys(arrays).filter((name) => name.endsWith(".gone")).map((name) => new Set(Array.from(arrays[name])));
+    for (let t = 0; t < arrays.near.length; t += 3) {
+      const corners = [0, 1, 2].map((c) => arrays.from[arrays.near[t + c]]);
+      if (outfits.every((gone) => corners.some((v) => gone.has(v)))) throw new Error("skin that nobody shows");
+    }
+  });
+
   it("leaves everybody else as they were", async () => {
     const { portions } = await make(files, { ...order(""), look: { ...EXPLORER } });
     expect(portions.some(({ picture }) => picture.startsWith("costume-"))).toBe(false);

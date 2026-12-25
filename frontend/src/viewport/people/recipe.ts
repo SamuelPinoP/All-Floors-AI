@@ -20,7 +20,7 @@ export interface Recipe {
   wearing: Wearing;
 }
 export type Tone = [number, number, number];
-export type Being = Look & { age?: "child" | "adult" | "elder"; face?: number; design?: string };
+export type Being = Look & { age?: "child" | "adult" | "elder"; face?: number; design?: string | null };
 
 const channel = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 export const toneOf = (hex: string): Tone => [1, 3, 5].map((at) => channel(parseInt(hex.slice(at, at + 2), 16) / 255)) as Tone;

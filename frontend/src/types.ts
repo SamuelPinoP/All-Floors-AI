@@ -99,6 +99,8 @@ export interface PersonLook extends Look {
   /** For "walk": places to go to in Play, x and z in metres, and what happens at the last one. */
   route?: [number, number][];
   route_ends?: "back" | "round" | "stop";
+  /** A designed character, by name: a face, a body and a costume of its own. */
+  design?: string | null;
   /** Which face, out of a million. People saved before faces had numbers go by their id. */
   face?: number;
   /** What was written about them, for when they talk. */

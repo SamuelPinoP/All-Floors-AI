@@ -403,19 +403,18 @@ const spot = (u, v, f) => {
 };
 const hidden = new Uint8Array(COUNT);
 for (const { arrays } of pieces.filter(({ folder }) => folder === "shoes").slice(0, 1)) for (const v of arrays.deleteVerts) hidden[v] = 1;
-// Nobody in the studio goes without clothes: what every outfit covers isn't in the files at all.
 const outfits = pieces.filter(({ folder }) => folder === "outfit");
 // Whoever made the clothes hid more skin than their openings allow: through an open collar you would look right through somebody.
 for (const item of outfits) item.arrays.deleteVerts = unseen(item);
-const covered = Uint8Array.from({ length: COUNT }, (_, v) => !process.env.FULL && outfits.every(({ arrays }) => (arrays.gone ??= new Set(arrays.deleteVerts)).has(v)) ? 1 : 0);
-const shown = (f) => process.env.FULL ? base.faceVerts[f * 4] < 13380 :  [0, 1, 2, 3].some((c) => !hidden[base.faceVerts[f * 4 + c]] && !covered[base.faceVerts[f * 4 + c]]);
+// The whole body has its points, because costumes hang on them. Head to toe, without the helpers that MakeHuman fits clothes with.
+const shown = (f) => base.faceVerts[f * 4] < 13380;
 const body = weld(base.faceVerts, base.faceUVs, base.uvs, sizes, spot, shown), bodyPositions = spread(body.from, middle);
 const bodyMeta = { count: size, bones: BONES.map(([name, parent, joint]) => ({ name, parent, at: baseMeta.joints[`${joint}____head`].map((v) => place[v]) })),
   top: baseMeta.joints["head____tail"].map((v) => place[v]), shapes: {}, slots: SLOTS, skins: [] };
 const bodyArrays = {
   positions: Float32Array.from({ length: size * 3 }), bones: new Uint8Array(size * 4), pulls: new Uint8Array(size * 4),
   from: Uint16Array.from(body.from, (v) => place[v]), uv: small(body.uv),
-  near: Uint16Array.from(body.index),
+  near: Uint16Array.of(),
 };
 for (let v = 0; v < COUNT; v++) if (kept[v]) {
   const [bones, weights] = four(boneSums(v));
@@ -432,6 +431,16 @@ for (const name of [...SHAPES, ...FACES]) {
 }
 bodyArrays.moved = Uint16Array.from(moved);
 bodyArrays.steps = Int16Array.from(steps);
+
+// Nobody in the studio goes without clothes: skin that every outfit covers has no triangles in the files at all, so it can't be drawn.
+const bare = [], under = outfits.map(({ arrays }) => new Set(arrays.deleteVerts));
+for (let t = 0; t < body.index.length; t += 3) {
+  const corners = [0, 1, 2].map((c) => body.from[body.index[t + c]]);
+  if (!corners.some((v) => hidden[v]) && under.some((gone) => !corners.some((v) => gone.has(v)))) bare.push(body.index[t], body.index[t + 1], body.index[t + 2]);
+}
+bodyArrays.near = Uint16Array.from(bare);
+// Whoever makes a costume needs the surface it lies on. That file stays out of the studio.
+if (process.env.WHOLE) writeParts(process.env.WHOLE, {}, { near: Uint16Array.from(body.index) });
 
 // The skin that shows depends on what is worn over it.
 for (const item of outfits) {

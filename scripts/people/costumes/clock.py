@@ -1,4 +1,4 @@
-import sys; sys.path.insert(0,"/home/user/cast"); from wear import *
+import sys; from pathlib import Path; sys.path.insert(0,str(Path(__file__).parent)); from wear import *
 b=Body("clock"); m=Maker(b); J=b.j; y=b.y; W=J["spine"][1]+0.045; neck=J["neck"][1]
 WINE=dict(color="#4a1f2b",kind="wool",scale=15,bump=.3); VEST=dict(color="#2f4a3c",kind="cloth",scale=7,bump=.9); GOLD=dict(color="#cda05a",kind="metal"); BLK=dict(color="#1a1719",kind="leather"); SILK=dict(color="#d8cfb8",kind="cloth"); FELT=dict(color="#241d22",kind="wool",scale=20,bump=.25)
 used=np.isin(np.arange(len(b.p)),b.used)

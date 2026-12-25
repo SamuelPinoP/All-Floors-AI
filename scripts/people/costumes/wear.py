@@ -2,7 +2,7 @@ import os, bpy, bmesh, json, sys, math, base64, time
 import numpy as np
 from mathutils import Vector, kdtree
 from mathutils.bvhtree import BVHTree
-D="/home/user/cast/"; T0=time.time()
+D=os.environ.get("COSTUMES",".")+"/"; T0=time.time()
 rng=np.random.default_rng(5)
 def smooth(a,b,v):
     t=np.clip((np.asarray(v,float)-a)/(b-a),0,1); return t*t*(3-2*t)
