@@ -122,6 +122,18 @@ describe("the ground under buildings", () => {
     expect(floor - street).toBeLessThan(0.6);
   });
 
+  it("keeps a building beside a street where it is when the world is shown again, however high the street runs", () => {
+    const land = LANDS["steep hills"];
+    for (const up of [-6, -3, -1, 1, 3, 6]) for (const lifted of [-3, -0.3, 0, 0.5, 1.4]) {
+      const roads = [{ id: "r", label: "Street 1", width_m: 8, points: [-90, -45, 0, 45, 90].map((x) => [x, land(x, 0) + up, 0]) }] as unknown as Preview["roads"];
+      const saved = world(land, [thing("b", [5, land(5, -13) + lifted, -13], [12, 9, 10], { rotation_y: 0 })], { roads }), once = onSolidGround(saved);
+      const ground = around(once, once.objects[0]);
+      expect(ground.high).toBeLessThan(0.02);
+      expect(onSolidGround(once)).toBe(once);
+      expect(around(once, once.objects[0])).toEqual(ground);
+    }
+  });
+
   it("leaves a river its bed, and stands dry beside water", () => {
     const rivers = [{ id: "r", width_m: 9, points: [[-80, 0, 0], [80, 0, 0]] }] as unknown as Preview["rivers"], land: Height = (_x, z) => Math.abs(z) < 5 ? -1 : 1.2;
     const bare = onSolidGround(world(land, [], { rivers })), bed = groundHeight(bare.terrain, 0, 0);
