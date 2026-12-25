@@ -26,7 +26,10 @@ function workersInside() {
 }
 
 /** What the studio fetches lies in scripts beside the page of a game, for the same reason. */
-const BESIDE = { "/src/viewport/people/files.ts": "src/game/peopleFiles.ts" };
+const BESIDE = {
+  "/src/viewport/people/files.ts": "src/game/peopleFiles.ts",
+  "/src/viewport/models/files.ts": "src/game/modelFiles.ts",
+};
 
 function filesBeside() {
   return {

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { SceneObject } from "../../types";
+import type { Preview, SceneObject } from "../../types";
 import type { PickRange } from "../mover";
 import { projectGeometry } from "../pbr";
 import type { Quality } from "../quality";
@@ -8,6 +8,8 @@ import { raiseApartments, raiseVilla } from "./blocks";
 import { raiseHouse } from "./house";
 import { createBuildingMaterials, type BuildingMaterials } from "./materials";
 import { isStreetThing, raiseStreetThing } from "../streets/furniture";
+import type { Clutter } from "../streets/clutter";
+import { Props } from "../streets/props";
 import { planOf, type Plan } from "./plan";
 import { wallPicture } from "./models";
 import { Shape, type Glow, type Point } from "./shape";
@@ -43,7 +45,7 @@ export function standOn({ kind, position: [x, y, z] }: SceneObject, surface?: Su
 }
 
 /** One building's or street thing's parts, standing at its place. `fine` goes from 0, for slow computers, to 2. */
-export function raise(shape: Shape, object: SceneObject, fine: number, old = false, surface?: Surface) {
+export function raise(shape: Shape, object: SceneObject, fine: number, old = false, surface?: Surface, modelled = false) {
   const { position: [x, y, z], rotation_y } = object;
   if (object.kind === "building") {
     const plan = planOf(object);
@@ -53,10 +55,13 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
   }
   const on = standOn(object, surface);
   shape.place([x, on?.y ?? y, z], rotation_y, on?.up);
-  raiseStreetThing(shape, object, fine, old);
+  raiseStreetThing(shape, object, fine, old, modelled);
 }
 
-/** Every building, car and street thing of a world, drawn in four calls. */
+/** Whether a world has iron lamps with warm light, or slim modern ones. */
+export const ironLamps = ({ lighting, theme }: Pick<Preview, "lighting" | "theme">) => !lighting.neon && !["cyberpunk", "industrial"].includes(theme);
+
+/** Every building, car and street thing of a world, drawn in a few calls. */
 export class Buildings extends THREE.Group {
   /** Which triangles of a mesh belong to which building. */
   readonly ranges = new Map<THREE.Mesh, PickRange[]>();
@@ -69,7 +74,14 @@ export class Buildings extends THREE.Group {
   private materials: BuildingMaterials | null = null;
   private textures: ReturnType<typeof createWallTextures> | null = null;
 
-  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality) { super(); }
+  /** The street things that finished models draw. */
+  readonly props: Props;
+
+  /** `changed` runs when models for street things arrive, and is told when one couldn't. */
+  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, changed: (missing: boolean) => void = () => {}) {
+    super();
+    this.props = new Props(quality, changed);
+  }
 
   /** The pictures walls and roads are painted with, drawn when first asked for. */
   get surfaces() { return this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize)); }
@@ -78,12 +90,17 @@ export class Buildings extends THREE.Group {
    * Draw the buildings and street things among `objects`. One with a material of its own is drawn
    * apart, with that material on its walls; `own` makes it. `old` picks iron lamps over modern ones.
    */
-  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material, old = false, surface?: Surface): Set<string> {
+  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material, old = false, surface?: Surface, clutter: (Clutter & { y: number })[] = []): Set<string> {
     this.clearMeshes();
     this.old = old;
     this.surface = surface;
     const ours = objects.filter((object) => this.draws(object));
+    this.props.place(ours.flatMap((object) => {
+      const name = this.props.modelOf(object, old);
+      return name ? [{ object, name, y: standOn(object, surface)?.y ?? object.position[1] }] : [];
+    }), clutter);
     if (!ours.length) return new Set();
+    this.add(this.props);
     this.materials ??= createBuildingMaterials(this.surfaces);
     // Many buildings are seen from further away, so they need fewer small parts each.
     const homes = ours.filter((object) => object.kind === "building").length;
@@ -99,7 +116,7 @@ export class Buildings extends THREE.Group {
         continue;
       }
       const before = shape.counts;
-      raise(shape, object, detail, old, surface);
+      raise(shape, object, detail, old, surface, Boolean(this.props.modelOf(object, old)));
       const after = shape.counts;
       for (const [name, start] of Object.entries(before)) {
         const count = after[name as keyof typeof after] - start;
@@ -134,7 +151,7 @@ export class Buildings extends THREE.Group {
     this.materials ??= createBuildingMaterials(this.surfaces);
     const { position: [x, y, z] } = object, shape = new Shape();
     const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(x, standOn(object, this.surface)?.y ?? y, z);
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old);
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old, undefined, Boolean(this.props.modelOf(object, this.old)));
     this.glows.push(...shape.glows.map((glow) => ({ ...glow, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
     const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material][] = [];
     if (walls && material && object.material) {
@@ -144,12 +161,18 @@ export class Buildings extends THREE.Group {
       walls.dispose();
     } else parts.push(["walls", walls, this.materials.walls]);
     for (const [name, geometry] of Object.entries(rest)) parts.push([name as Part, geometry, this.materials[name as Part]]);
-    return parts.flatMap(([part, geometry, look]) => {
+    const body = this.props.alone(object, this.old);
+    if (body) {
+      // Whoever asked may throw the shape away afterwards.
+      body.geometry = body.geometry.clone();
+      body.applyMatrix4(matrix);
+    }
+    return (body ? [body] : []).concat(parts.flatMap(([part, geometry, look]) => {
       if (!geometry?.index?.count) return [];
       const mesh = this.mesh(part, geometry, look);
       mesh.applyMatrix4(matrix);
       return [mesh];
-    });
+    }));
   }
 
   /** A picture of one kind of wall, for programs that can't draw it themselves. */
@@ -166,6 +189,7 @@ export class Buildings extends THREE.Group {
 
   dispose() {
     this.clearMeshes();
+    this.props.dispose();
     this.materials?.dispose();
     this.textures?.dispose();
     this.materials = this.textures = null;
