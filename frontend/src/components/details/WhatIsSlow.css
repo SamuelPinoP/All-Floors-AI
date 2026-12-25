@@ -1,0 +1,34 @@
+.costs {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.costs__title {
+  margin: var(--space-5) 0 0;
+  color: var(--text-1);
+  font-size: var(--type-s);
+  font-weight: var(--weight-strong);
+}
+
+.costs__thing {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--type-s);
+  text-align: left;
+  cursor: pointer;
+}
+
+.costs__thing:hover {
+  text-decoration: underline;
+}
