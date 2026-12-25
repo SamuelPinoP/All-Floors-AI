@@ -91,6 +91,11 @@
   border-color: var(--accent);
 }
 
+.prompt__box--over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .prompt__row {
   display: flex;
   align-items: flex-end;

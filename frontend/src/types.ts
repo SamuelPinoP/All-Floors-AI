@@ -83,6 +83,8 @@ export interface SceneObject {
   group_id?: string;
   group_name?: string;
   material?: MaterialSettings;
+  /** What a building's roof is covered with, when someone chose it. */
+  roof_material?: MaterialSettings;
   foliage?: FoliageSettings;
   /** What it does in Play. */
   parts?: Parts;

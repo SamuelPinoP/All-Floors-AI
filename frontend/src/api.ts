@@ -1,5 +1,7 @@
 import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
 import type { LocalAi } from "./lib/localAi";
+import type { PictureLook } from "./lib/pictures";
+import type { Seen } from "./lib/usePicture";
 import type { PlayQuest } from "./viewport/playSession";
 
 export interface GameOptions {
@@ -28,6 +30,9 @@ async function reach(path: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+/** The server understood and said no, so sending the same again would not help. */
+export class Refused extends Error {}
+
 async function errorMessage(response: Response): Promise<string> {
   try {
     const body = await response.json();
@@ -44,7 +49,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  if (!response.ok) throw new Error(await errorMessage(response));
+  if (!response.ok) throw response.status < 500 ? new Refused(await errorMessage(response)) : new Error(await errorMessage(response));
   return (await response.json()) as T;
 }
 
@@ -70,6 +75,8 @@ export const api = {
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
       method: "POST", body: JSON.stringify({ commands, near }),
     }),
+  /** What a photo or a sketch shows, in words. The server is on this PC, and it keeps nothing. */
+  readPicture: (look: PictureLook) => request<Seen>("/api/pictures/read", { method: "POST", body: JSON.stringify(look) }),
   system: () => request<SystemInfo>("/api/system"),
   projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
