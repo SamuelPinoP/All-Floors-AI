@@ -257,7 +257,7 @@ def add_placement_checks(
                 status="pass" if len(asset_objects) == len(objects) else "warn",
                 detail=(
                     f"{len(asset_objects)} of {len(objects)} objects carry M3 procedural recipes · "
-                    f"{len(archetypes)} archetypes · {triangles:,} exact export triangles · "
+                    f"{len(archetypes)} archetypes · {triangles:,} triangles · "
                     "OBJ export per object."
                 ),
             )

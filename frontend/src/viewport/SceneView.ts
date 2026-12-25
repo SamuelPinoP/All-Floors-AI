@@ -11,9 +11,10 @@ import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { SEA_REACH, surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import type { Person } from "./character/person";
-import { Forest } from "./forest";
+import { exportTrees, Forest, treeKind } from "./forest";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
+import { ObjectModels, toGlb, worldScene } from "./worldExport";
 import { hasSeaSurface, waterLevelAt } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
@@ -90,6 +91,16 @@ function color(value: string): THREE.Color {
   return new THREE.Color(value);
 }
 
+/** Places on a picture that covers `reach` metres from straight above. */
+function planarUV(geometry: THREE.BufferGeometry, reach: number) {
+  const { position } = geometry.attributes, uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i++) {
+    uv[i * 2] = position.getX(i) / reach + 0.5;
+    uv[i * 2 + 1] = 0.5 - position.getZ(i) / reach;
+  }
+  return new THREE.BufferAttribute(uv, 2);
+}
+
 function decodeMask(encoded?: string): Uint8Array | null {
   if (!encoded) return null;
   try {
@@ -136,6 +147,9 @@ export class SceneView {
   private disposed = false;
   private wireframe = false;
 
+  /** The land around the ground you can edit. */
+  private aroundMesh: THREE.Mesh | null = null;
+  private dressing: THREE.Object3D[] = [];
   private terrainGroup = new THREE.Group();
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
@@ -785,6 +799,42 @@ export class SceneView {
     this.updateWalker(0);
   }
 
+  /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
+  exportModel(side = 2048): Promise<Blob> {
+    this.settle();
+    const { preview, groundMesh, aroundMesh: around, terrainSurface: surface } = this;
+    if (!preview || !groundMesh || !around || !surface || !this.groundUV) return Promise.reject(new Error("Open a world before you export it."));
+    this.scene.updateMatrixWorld(true);
+    // A material moves the ground's places on its pictures; the natural ground needs its own.
+    const natural = !preview.terrain_material, terrain = natural ? new THREE.Mesh(groundMesh.geometry.clone().setAttribute("uv", this.groundUV)) : groundMesh;
+    const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
+    around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
+    return toGlb(worldScene({
+      terrain, around, roads: this.roadGroup, water: this.waterGroup, dressing: this.dressing, objects: preview.objects,
+      surfaces: this.ownSurfaces(), sky: this.rig.state,
+      ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
+      aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
+    })).finally(() => { if (natural) terrain.geometry.dispose(); });
+  }
+
+  /** Surfaces that were made for a single object, by its id. */
+  private ownSurfaces(): Map<string, THREE.Material> {
+    const surfaces = new Map<string, THREE.Material>();
+    for (const [mesh, [{ id }]] of this.pickRanges) {
+      if (this.objectsById.get(id)?.material && mesh.userData.kind === undefined) surfaces.set(id, mesh.material as THREE.Material);
+    }
+    return surfaces;
+  }
+
+  /** One object as a binary glTF file, standing at the origin. */
+  exportObject(id: string): Promise<Blob> {
+    this.settle();
+    const object = this.objectsById.get(id);
+    if (!object) return Promise.reject(new Error("This object is no longer in the world."));
+    const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
+    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels().model(placed, this.ownSurfaces().get(id)));
+  }
+
   /** A small JPEG of the world as it looks now. */
   async picture(): Promise<Blob | null> {
     await this.arrival.settled();
@@ -1124,6 +1174,8 @@ export class SceneView {
     this.waterEffects = [];
     this.rain = null;
     this.rainSpan = 0;
+    this.aroundMesh = null;
+    this.dressing = [];
     this.materialCache.clear();
     for (const item of this.objectDisposables) item.dispose();
     this.objectDisposables = [];
@@ -1187,7 +1239,9 @@ export class SceneView {
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     this.terrainGroup.add(mesh);
-    const outside = this.buildSurroundings(preview, geometry, surface.material);
+    const around = this.buildSurroundings(preview, geometry, surface.material);
+    const outside = around.heightAt;
+    this.aroundMesh = around.mesh;
     const plants = planting(preview.theme, preview.terrain.preset);
     if (plants) {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
@@ -1237,7 +1291,7 @@ export class SceneView {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     this.terrainGroup.add(mesh);
-    return land.heightAt;
+    return { mesh, heightAt: land.heightAt };
   }
 
   private waterNormalTexture(): THREE.Texture {
@@ -1720,6 +1774,7 @@ export class SceneView {
   }
 
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
+    this.dressing = [];
     const buildings = objects.filter((object) => object.kind === "building");
     if (!buildings.length) return;
     const heightAt = (x: number, z: number) => groundHeight(preview.terrain, x, z);
@@ -1797,6 +1852,7 @@ export class SceneView {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = true;
       this.objectGroup.add(mesh);
+      this.dressing.push(mesh);
     };
     const material = this.material("building-paving", () => new THREE.MeshStandardMaterial({
       color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
@@ -1824,7 +1880,9 @@ export class SceneView {
     });
     planting.castShadow = true;
     planting.receiveShadow = true;
+    planting.name = "Shrubs";
     this.objectGroup.add(planting);
+    this.dressing.push(planting);
   }
 
   private buildLightPoints(objects: SceneObject[], preview: Preview) {

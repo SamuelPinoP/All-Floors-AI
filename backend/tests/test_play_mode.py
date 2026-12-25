@@ -1,12 +1,10 @@
 import asyncio
 import io
-import json
-import struct
 import zipfile
 
 import pytest
 
-from app.engines.play_export import export_glb, export_godot
+from app.engines.play_export import export_godot
 from app.services.play_quest import create_quest
 
 
@@ -20,29 +18,54 @@ def world():
     }}
 
 
-def test_glb_contains_scene_geometry_and_transforms():
-    data = export_glb(world())
-    magic, version, length = struct.unpack_from("<4sII", data)
-    assert (magic, version, length) == (b"glTF", 2, len(data))
-    size, kind = struct.unpack_from("<I4s", data, 12)
-    assert kind == b"JSON"
-    doc = json.loads(data[20:20 + size])
-    assert {node["name"] for node in doc["nodes"]} == {"Terrain", "Supply crate", "Water"}
-    crate = next(node for node in doc["nodes"] if node["name"] == "Supply crate")
-    assert crate["translation"] == [2, 0, 2] and len(crate["rotation"]) == 4
-    assert all(accessor["count"] > 0 for accessor in doc["accessors"])
+GLB = b"glTF" + bytes(16)
 
 
-def test_godot_project_includes_world_and_controller():
-    with zipfile.ZipFile(io.BytesIO(export_godot(world()))) as archive:
-        assert {"world.glb", "project.godot", "main.tscn", "world.gd", "player.gd"} <= set(archive.namelist())
-        assert b"world.glb" in archive.read("main.tscn")
-        assert b"move_and_slide" in archive.read("player.gd")
+def unpacked(content):
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
 
 
-def test_incomplete_world_cannot_be_exported():
+def test_godot_project_holds_the_studios_world_a_sky_and_a_player():
+    project = world()
+    project["preview"]["lighting"] = {"sky_top": "#112233", "sky_horizon": '"); evil(',
+                                      "time_of_day": "night"}
+    files = unpacked(export_godot(project, GLB))
+    assert set(files) == {"world.glb", "look.gd", "project.godot", "main.tscn", "world.gd", "player.gd", "README.txt"}
+    assert files["world.glb"] == GLB
+    assert b"world.glb" in files["main.tscn"] and b"move_and_slide" in files["player.gd"]
+    look = files["look.gd"].decode()
+    assert 'SKY_TOP := Color("#112233")' in look and "evil" not in look
+    assert "SUN_ENERGY := 0.25" in look
+
+
+def test_player_starts_on_dry_land():
+    project = world()
+    project["preview"]["terrain"] = {"resolution": 5, "size_m": 40, "heights": [5.0] * 25}
+    project["preview"]["water"] = {"visible": True, "kind": "lake", "level_m": 0,
+                                   "bodies": [{"center": [0, 0], "radius_m": 12, "level_m": 6}]}
+    scene = unpacked(export_godot(project, GLB))["main.tscn"].decode()
+    spot = scene.splitlines()[-1].removeprefix("position = Vector3(").rstrip(")")
+    x, y, z = map(float, spot.split(","))
+    assert y == 8 and (x * x + z * z) ** 0.5 >= 12
+
+
+def test_only_a_binary_gltf_file_becomes_a_godot_project(client):
+    project = client.get("/api/projects").json()["projects"][0]
+    root = f"/api/projects/{project['id']}/export/godot"
+    made = client.post(root, content=GLB, headers={"Content-Type": "model/gltf-binary"})
+    assert made.status_code == 200 and made.headers["content-type"] == "application/zip"
+    assert unpacked(made.content)["world.glb"] == GLB
+    assert client.post(root, content=b"PK").status_code == 400
+    assert client.post("/api/projects/missing/export/godot", content=GLB).status_code == 404
     with pytest.raises(ValueError, match="complete terrain"):
-        export_glb({"preview": {}})
+        export_godot({"preview": {}}, GLB)
+
+
+def test_a_world_past_the_size_limit_is_turned_away(client, monkeypatch):
+    monkeypatch.setattr("app.api.MAX_WORLD_BYTES", 10)
+    project = client.get("/api/projects").json()["projects"][0]
+    assert client.post(f"/api/projects/{project['id']}/export/godot", content=GLB).status_code == 413
 
 
 def test_quest_uses_local_model_and_labels_fallback():

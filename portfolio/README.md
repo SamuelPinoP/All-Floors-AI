@@ -43,7 +43,7 @@ Screenshots are 2000×1125 captures (1600×900 CSS pixels at 1.25× device pixel
 
 All three used the real Qwen3-VL 8B Instruct Q4_K_M model and passed validation on the first attempt. The request wall time was 22.5 s for Neon Vertigo (which loaded the model), then 9.2 s for Glacier Research Valley and 14.0 s for Whitewashed Harbor with the model loaded; inference alone was 7.02–11.77 s, the asset stage 19–53 ms and the preview build 1.52–1.65 s. These are single-machine measurements. Warnings remain visible in the saved Checks data: the road-access warning on the roadless alpine scene, 78 of 80 props placed in Neon Vertigo, and 68 of 70 props plus 2 steep building sites in Whitewashed Harbor.
 
-Each project has three exported assets. The ZIPs contain `asset.obj`, `asset.mtl` and `metadata.json` for one object. Every `usemtl` group has a matching `newmtl` and the body colour matches the recipe. The original M3 engine introduced 19 archetypes; the current builder also includes the parametric building recipe from M4, for 20 archetypes across 12 category labels. The three saved M3 samples exercise 15 of the original types. The Python export builders mirror the TypeScript viewport builders step for step; the current CI parity check compares 588 objects / 1,176 meshes across 20 archetypes. The plan runs 10 of 11 operations; `materials.pbr` remains reserved and is planned.
+Each project has three exported assets. The ZIPs contain `asset.obj`, `asset.mtl` and `metadata.json` for one object. Every `usemtl` group has a matching `newmtl` and the body colour matches the recipe. The original M3 engine introduced 19 archetypes; the current builder also includes the parametric building recipe from M4, for 20 archetypes across 12 category labels. The three saved M3 samples exercise 15 of the original types. Since then the studio exports objects as GLB, made from what the viewport draws. The plan runs 10 of 11 operations; `materials.pbr` remains reserved and is planned.
 
 ## Milestone 2 screenshots
 
@@ -128,12 +128,8 @@ The 77-second local-AI screen recording is in [`videos/m3-demo.webm`](videos/m3-
 cd backend
 ../.venv/Scripts/python.exe -m pytest -q
 
-# asset builder parity (needs Node.js and the frontend packages)
-cd ..
-.venv/Scripts/python.exe scripts/check_asset_parity.py
-
 # frontend production build
-cd frontend
+cd ../frontend
 npm run build
 
 # run (from the repository folder, in PowerShell; start.bat does the same)
