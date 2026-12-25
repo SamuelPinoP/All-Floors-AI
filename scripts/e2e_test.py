@@ -1268,7 +1268,7 @@ def talk_to_someone(studio: Studio) -> str:
 def cast_a_spell(studio: Studio) -> str:
     """Describe a spell in the chat, then cast it in Play at the enemy that came with it."""
     page = studio.page
-    project = studio.open_world("A flat 200 m meadow with no people")
+    project = studio.open_world()
     prompt = page.get_by_label("Change this world")
     prompt.fill("Create an ice spell that with Q lands 20 ice shards on the target enemy")
     prompt.press("Enter")
@@ -1276,21 +1276,21 @@ def cast_a_spell(studio: Studio) -> str:
     preview = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
     assert [(spell["key"], spell["count"]) for spell in preview["spells"]] == [("q", 20)], preview["spells"]
     assert [item["prop_kind"] for item in preview["objects"] if (item.get("parts") or {}).get("foe")] == ["golem"]
-    studio.wait_until_drawn()
 
-    page.get_by_role("button", name="Play world").click()
+    # The new enemy is looked at and a picture of the world is taken, which keeps software WebGL busy for a while.
+    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
     slot = page.get_by_role("list", name="Spells").get_by_role("listitem")
-    slot.wait_for(timeout=15_000)
+    slot.wait_for(timeout=60_000)
     # The mark is on the golem before anything is cast.
-    page.wait_for_function("document.querySelector('[data-enemy]').style.opacity === '1'", timeout=30_000)
+    page.wait_for_function("document.querySelector('[data-enemy]').style.opacity === '1'", timeout=60_000)
     studio.shot("spell-aim")
     page.keyboard.press("q")
-    page.wait_for_function("!document.querySelector('[data-slot]').classList.contains('fight__slot--ready')", timeout=10_000)
+    page.wait_for_function("!document.querySelector('[data-slot]').classList.contains('fight__slot--ready')", timeout=30_000)
     # The shards land one after the other, and each takes some of its health.
     health = "Number(document.querySelector('[data-health]').style.transform.match(/scaleX\\((.*)\\)/)?.[1] ?? 1)"
-    page.wait_for_function(f"{health} < 0.95", timeout=60_000)
+    page.wait_for_function(f"{health} < 0.95", timeout=120_000)
     studio.shot("spell-lands")
-    page.wait_for_function(f"{health} < 0.65", timeout=60_000)
+    page.wait_for_function(f"{health} < 0.65", timeout=120_000)
     left = page.evaluate(health)
     assert left > 0.2, f"one cast left the golem {left:.0%} of its health"
     studio.shot("spell-after")
@@ -1349,7 +1349,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
            "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
-           "game": 90, "local-ai": 110}
+           "game": 90, "local-ai": 110, "spell": 130}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:

@@ -32,6 +32,12 @@ export class Foe {
   chill = 0;
   /** Seconds it stays frozen. */
   frozen = 0;
+  /** Seconds it still burns, what that takes from its health each second, and how black it is, from 0 to 1. */
+  burning = 0;
+  burnt = 0;
+  charred = 0;
+  /** Seconds it can't move, because lightning went through it. */
+  stunned = 0;
   /** The last hits push it around: a speed over the ground that dies away. */
   push = { x: 0, z: 0 };
   /** How hard the last hits shook it, and which way. The one who draws it lets it flinch. */

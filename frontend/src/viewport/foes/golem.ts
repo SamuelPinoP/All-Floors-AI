@@ -13,15 +13,15 @@ const bend = (x: number, y = 0, z = 0) => around(Y, y).multiply(around(X, x)).mu
 /** What one stone does after the golem fell apart. */
 interface Fallen { speed: THREE.Vector3; axis: THREE.Vector3; turns: number; rest: number; still: boolean }
 
-/** Stone that can freeze over: frost creeps across it, and what glows inside goes out. */
-function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; frost: { value: number }; heat: { value: number } } {
-  const material = source.clone(), frost = { value: 0 }, heat = { value: 1 };
+/** Stone that can freeze over: frost creeps across it, and what glows inside goes out. Fire leaves soot on it, with embers in the cracks. */
+function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; frost: { value: number }; heat: { value: number }; soot: { value: number }; time: { value: number } } {
+  const material = source.clone(), frost = { value: 0 }, heat = { value: 1 }, soot = { value: 0 }, time = { value: 0 };
   material.emissiveIntensity = 1;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { foeFrost: frost, foeHeat: heat });
+    Object.assign(shader.uniforms, { foeFrost: frost, foeHeat: heat, foeSoot: soot, foeTime: time });
     shader.vertexShader = "varying vec3 vStone;\nvarying vec3 vStoneUp;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vStone = position;")
       .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\n  vStoneUp = objectNormal;");
-    shader.fragmentShader = `uniform float foeFrost, foeHeat;
+    shader.fragmentShader = `uniform float foeFrost, foeHeat, foeSoot, foeTime;
       varying vec3 vStone, vStoneUp;
       float stoneHash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float stoneNoise(vec3 p) {
@@ -38,14 +38,17 @@ function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStanda
         float iceBroad = stoneNoise(iceAt * 3.1) * 0.6 + stoneNoise(iceAt * 8.3) * 0.4, iceFine = stoneNoise(iceAt * 27.0) * 0.6 + stoneNoise(iceAt * 61.0) * 0.4;
         float iceLine = 1.0 - smoothstep(0.0, 0.07, abs(stoneNoise(iceAt * 7.0 + 40.0) * 0.7 + stoneNoise(iceAt * 17.0) * 0.3 - 0.5));
         stoneIced = foeFrost < 0.01 ? 0.0 : smoothstep(1.02 - foeFrost * 1.25, 1.22 - foeFrost * 1.05, iceBroad + 0.10 * iceFine + 0.12 * vStoneUp.y + 0.10 * iceLine);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.42, 0.62, 0.78), vec3(0.86, 0.94, 0.99), iceFine * 0.5 + iceLine * 0.5), stoneIced * 0.86);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.42, 0.62, 0.78), vec3(0.86, 0.94, 0.99), iceFine * 0.5 + iceLine * 0.5), stoneIced * 0.86);
+        float stoneBurnt = foeSoot * smoothstep(0.25, 0.75, iceBroad + 0.35 * foeSoot);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.16, 0.13, 0.12) + 0.14 * iceFine, stoneBurnt * (1.0 - stoneIced));`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.26 + 0.35 * iceFine, stoneIced);")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         totalEmissiveRadiance *= foeHeat * (1.0 - 0.88 * stoneIced) * (1.0 - 0.55 * foeFrost);
-        totalEmissiveRadiance += vec3(0.05, 0.22, 0.38) * stoneIced * iceLine * 0.7;`);
+        totalEmissiveRadiance += vec3(0.05, 0.22, 0.38) * stoneIced * iceLine * 0.7;
+        totalEmissiveRadiance += vec3(2.6, 0.62, 0.08) * pow(iceLine, 6.0) * stoneBurnt * (0.35 + 0.65 * stoneNoise(iceAt * 5.0 + vec3(0.0, foeTime * 1.6, 0.0))) * smoothstep(0.45, 0.72, stoneNoise(iceAt * 2.3 + 7.0));`);
   };
   material.customProgramCacheKey = () => "foe-stone";
-  return { material, frost, heat };
+  return { material, frost, heat, soot, time };
 }
 
 /** One golem on the screen. Nothing of it was animated by hand: every pose is worked out from what the fight says. */
@@ -114,6 +117,8 @@ export class Golem {
     this.thuds = [];
     const cold = foe.frozen > 0 ? 1 : foe.chill * 0.72;
     look.frost.value += (cold - look.frost.value) * (1 - Math.exp(-delta * (cold > look.frost.value ? 7 : 1.6)));
+    look.soot.value += (foe.charred - look.soot.value) * (1 - Math.exp(-delta * 6));
+    look.time.value += delta;
     if (foe.beaten) return this.lie(delta, ground);
     look.heat.value = 2.4 + 1.3 * Math.sin(this.time * 1.7) * 0.4 + (foe.doing === "strike" ? 2.5 * ease(0, BLOW.lands, foe.since) * (1 - ease(BLOW.lands, BLOW.over, foe.since)) : 0);
     // A hit bends it over like a spring that swings back.
@@ -134,6 +139,11 @@ export class Golem {
       return;
     }
     this.pose(delta, ground);
+    // Lightning locks its joints: it trembles where it stands.
+    if (foe.stunned > 0) {
+      const hard = 0.035 * Math.min(1, foe.stunned * 2);
+      for (const [i, bone] of [this.bones.chest, this.bones.head, this.bones.hips].entries()) if (bone) { bone.rotation.z += Math.sin(look.time.value * (67 + i * 11)) * hard; bone.rotation.x += Math.sin(look.time.value * (53 + i * 17) + 1) * hard; }
+    }
   }
 
   private pose(delta: number, ground: (x: number, z: number) => number) {

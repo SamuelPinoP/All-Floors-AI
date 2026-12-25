@@ -1131,7 +1131,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),

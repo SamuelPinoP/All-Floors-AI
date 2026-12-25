@@ -35,7 +35,7 @@ export interface Cast {
 export type Happening =
   | { what: "cast" | "end"; cast: Cast }
   | { what: "forms" | "leaves" | "lands"; cast: Cast; bolt: Bolt }
-  | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "falls"; foe: Foe }
+  | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "falls"; foe: Foe }
   | { what: "hurt" | "down" };
 
 /** Metres from which an enemy can be aimed at, and how far from the middle of the view, in radians. */
@@ -47,6 +47,11 @@ const WARMS = 7;
 const FREEZES = 16;
 /** Whether an enemy is so cold that the end of a cast freezes it. */
 export const freezes = (foe: Foe) => foe.chill > 0.9;
+/** Seconds fire goes on after the last hit, and what it takes each second, next to what one hit took. */
+export const BURNS = 4;
+const BURN = 0.08;
+/** Seconds an enemy stands still after lightning. */
+export const STUNNED = 1.6;
 /** Seconds a beaten enemy lies about before it's gone. */
 export const LIES = 7;
 /** Seconds without a hit before the player gets better, and how much a second. */
@@ -209,8 +214,22 @@ export class Fight {
     this.happened.push({ what: "lands", cast, bolt });
     const { target, spell } = cast;
     if (!target || target.beaten) return;
-    this.hurt(target, spell.damage, bolt.way, 1.1);
-    if (spell.element === "ice") target.chill = Math.min(1, target.chill + 1 / FREEZES);
+    this.hurt(target, spell.damage, bolt.way, spell.element === "fire" ? 2.6 : spell.element === "lightning" ? 1.8 : 1.1);
+    if (spell.element === "ice") {
+      target.chill = Math.min(1, target.chill + 1 / FREEZES);
+      target.burning = 0;
+    } else if (spell.element === "fire") {
+      if (target.frozen) target.frozen = 1e-6;
+      target.chill = 0;
+      target.charred = Math.min(1, target.charred + 0.22 + spell.damage / target.full);
+      target.burnt = Math.max(target.burning ? target.burnt : 0, spell.damage * BURN);
+      if (!target.burning) this.happened.push({ what: "burns", foe: target });
+      target.burning = BURNS;
+    } else {
+      if (!target.stunned) this.happened.push({ what: "stuns", foe: target });
+      target.stunned = STUNNED;
+      if (target.doing === "strike") target.begin("rest");
+    }
   }
 
   /** Takes health from an enemy and shakes it. It falls when nothing else is about to hit it. */
@@ -249,6 +268,17 @@ export class Fight {
     }
     foe.chill = Math.max(0, foe.chill - dt / WARMS);
     foe.rests = Math.max(0, foe.rests - dt);
+    foe.charred = Math.max(0, foe.charred - (foe.burning ? 0 : dt / WARMS));
+    if (foe.burning > 0) {
+      foe.burning = Math.max(0, foe.burning - dt);
+      foe.health = Math.max(0, foe.health - foe.burnt * dt);
+      if (!foe.health && !this.casts.some((cast) => cast.target === foe && !cast.ended)) return this.beat(foe);
+    }
+    if (foe.stunned > 0) {
+      foe.stunned = Math.max(0, foe.stunned - dt);
+      foe.pace = 0;
+      return this.put(foe, live);
+    }
     const slow = 1 - foe.chill * 0.65, { x, y, z } = this.at, dx = x - foe.x, dz = z - foe.z, away = Math.hypot(dx, dz), level = Math.abs(y - foe.y) < 6;
     if (!foe.awake && away < foe.notice && level) { foe.awake = true; this.happened.push({ what: "notices", foe }); foe.rests = 0.7; }
     if (foe.awake && away > foe.notice * 2.6) foe.awake = false;

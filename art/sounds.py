@@ -702,7 +702,7 @@ def ice() -> dict:
 # ---- Enemies -------------------------------------------------------------------------------------
 
 def fights() -> dict:
-    """A golem of stone: it walks, roars, swings, strikes and falls apart. And the end of a cast, and a blow that is felt."""
+    """A golem of stone: it walks, roars, swings, strikes and falls apart. Fire, lightning, the end of a cast, and a blow that is felt."""
     mining, plates = pick("kenney", "impact-sounds/impactMining"), pick("kenney", "impact-sounds/impactPlate_heavy")
     soft, punch = pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactPunch_heavy")
     gravel, glass = pick("cdogs", "footsteps/gravel/"), {size: pick("kenney", f"impact-sounds/impactGlass_{size}") for size in ("light", "medium", "heavy")}
@@ -783,6 +783,52 @@ def fights() -> dict:
             parts.append((0.04 + at, loud(band(faster(glass[size][roll.integers(5)], roll.uniform(0.95, 2.1)), 900, None), -8 - at * 11 + roll.uniform(-8, 2))))
         return parts
 
+    def roaring_fire(roll: np.random.Generator, last: float, flutter: float) -> np.ndarray:
+        """Flames: air that is torn, low and wide, and never steady."""
+        size = int(last * RATE)
+        gusts = np.clip(1 + flutter * np.interp(np.arange(size), np.linspace(0, size, int(last * 19) + 2), roll.standard_normal(int(last * 19) + 2)), 0.15, 2.2)
+        return (band(roll.standard_normal(size), 70, 420) * 1.5 + band(roll.standard_normal(size), 420, 1700) * 0.55 + band(roll.standard_normal(size), 1700, 6500) * 0.16) * gusts
+
+    def crackling(roll: np.random.Generator, count: int, last: float, level: float) -> list:
+        """Wood and fat that burst in the heat: short dry snaps, some of them louder."""
+        return [(at, loud(band(ends(faster(gravel[roll.integers(len(gravel))], roll.uniform(1.4, 2.6))[:int(roll.uniform(0.006, 0.03) * RATE)], 0.0005, 0.004), 900, 11000), level + roll.uniform(-14, 3)))
+                for at in roll.uniform(0, last, count)]
+
+    def flaring(roll: np.random.Generator, _: int) -> list:
+        # It catches: a soft thump, and flames that rise and settle.
+        fire = roaring_fire(roll, 0.85, 0.35)
+        return [(0, loud(fire * hill(len(fire), 0.32, 1.2), 0)), (0.02, loud(band(faster(soft[roll.integers(5)], 0.75), 60, 500), -6)), *crackling(roll, 9, 0.7, -13)]
+
+    def fire_flying(roll: np.random.Generator, _: int) -> list:
+        fire = roaring_fire(roll, 0.8, 0.45)
+        t = np.arange(len(fire)) / len(fire)
+        return [(0, loud(fire * np.exp(-((t - 0.34) / 0.2) ** 2), 0)), (0, loud(band(roll.standard_normal(len(fire)), 700, 2600) * np.exp(-((t - 0.26) / 0.12) ** 2), -9)), *crackling(roll, 8, 0.7, -14)]
+
+    def exploding(roll: np.random.Generator, n: int) -> list:
+        clap = faster(storm[n % 2], roll.uniform(1.15, 1.5))[:int(1.5 * RATE)]
+        clap = clap * np.exp(-np.arange(len(clap)) / RATE / 0.3)
+        fire = roaring_fire(roll, 1.5, 0.4)
+        return [(0, loud(boom(roll, roll.uniform(0.62, 0.78), 1.2), 0)), (0, loud(ends(clap, 0.002, 0.3), -2)), (0.03, loud(fire * hill(len(fire), 0.06, 2.4), -6)),
+                *rubble(roll, 9, 0.22, 0.1, -13), *crackling(roll, 26, 1.2, -13)]
+
+    def burning(roll: np.random.Generator, _: int) -> list:
+        fire = roaring_fire(roll, 3.3, 0.4)
+        return [(0, loud(fire * hill(len(fire), 0.1, 0.8), 0)), *crackling(roll, 80, 3.0, -8)]
+
+    def charging(roll: np.random.Generator, _: int) -> list:
+        """The air hums and crackles before it gives way."""
+        size = int(1.0 * RATE)
+        t = np.arange(size) / RATE
+        hum = np.sign(np.sin(2 * np.pi * 100 * t + 3 * np.sin(2 * np.pi * 7.3 * t))) * band(roll.standard_normal(size), 1200, 7000)
+        sparks = [(at, loud(band(roll.standard_normal(int(roll.uniform(0.002, 0.012) * RATE)), 1500, 14000), roll.uniform(-15, -1))) for at in roll.power(1.6, 60) * 0.92]
+        return [(0, loud(hum * (0.15 + 0.85 * (t / t[-1]) ** 2), -7)), *sparks]
+
+    def striking(roll: np.random.Generator, n: int) -> list:
+        """Close lightning: a tear, a crack that hurts, and the roll that comes back."""
+        clap = faster(storm[n % 2], (1.25, 1.1, 1.4)[n % 3])[:int(2.8 * RATE)]
+        tear = [(at, loud(band(roll.standard_normal(int(roll.uniform(0.003, 0.02) * RATE)), 900, 15000), roll.uniform(-11, 0))) for at in np.sort(roll.exponential(0.028, 22))]
+        return [*tear, (0.012, loud(boom(roll, 0.7, 1.6), -2)), (0.004, loud(ends(clap, 0.002, 0.8), 0)), (0.0, loud(band(faster(plates[n % len(plates)], 1.3), 1500, 12000), -9))]
+
     def struck(roll: np.random.Generator, n: int) -> list:
         return [(0, loud(band(faster(punch[n % 5], 0.7), 55, 1800), 0)), (0, loud(band(faster(soft[(n + 1) % 5], 0.6), 45, 400), -3))]
 
@@ -793,6 +839,12 @@ def fights() -> dict:
     save("golem-fall", 2, 2.2, -8, falling)
     save("ice-burst", 2, 2.6, -7, ending)
     save("hurt", 3, 0.4, -11, struck)
+    save("fire-form", 3, 0.9, -15, flaring)
+    save("fire-fly", 3, 0.85, -13, fire_flying)
+    save("fire-hit", 4, 1.6, -7, exploding)
+    save("fire-burn", 2, 3.4, -17, burning)
+    save("bolt-charge", 2, 1.05, -17, charging)
+    save("bolt-hit", 3, 3.0, -6, striking)
     return listed
 
 

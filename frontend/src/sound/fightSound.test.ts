@@ -21,16 +21,20 @@ describe("what a fight lets you hear", () => {
 
   it("doesn't pile up when many land in one frame", () => {
     const { heard, sound } = listen(), bolts = Array.from({ length: 20 }, () => ({ at: [0, 1, -5], seed: 0.5 }));
-    sound.hear(bolts.map((bolt) => ({ what: "lands", bolt, cast: { bolts } })) as unknown as Happening[], [], me);
+    sound.hear(bolts.map((bolt) => ({ what: "lands", bolt, cast: { bolts, spell: { element: "ice" } } })) as unknown as Happening[], [], me);
     expect(heard.length).toBeLessThanOrEqual(3);
     expect(heard.reduce((sum, { volume }) => sum + volume, 0)).toBeLessThan(2);
   });
 
-  it("follows a cast from the first cold to the last splinter", () => {
-    const { heard, sound } = listen(), bolt = { at: [0, 2, -3], seed: 0.4 }, cast = { bolts: [bolt], goal: [0, 1, -9] };
-    for (const event of [{ what: "cast", cast }, { what: "forms", cast, bolt }, { what: "leaves", cast, bolt }, { what: "lands", cast, bolt }, { what: "freezes", foe: foe(0, -9) }, { what: "end", cast }, { what: "thaws", foe: foe(0, -9) }])
+  it.each([
+    ["ice", "freezes", "thaws", ["ice-frost", "ice-form", "ice-fly", "ice-hit", "ice-frost", "ice-burst", "ice-break"]],
+    ["fire", "burns", "falls", ["fire-form", "fire-fly", "fire-hit", "fire-burn", "fire-hit", "golem-fall"]],
+    ["lightning", "stuns", "falls", ["bolt-charge", "bolt-hit", "bolt-charge", "golem-fall"]],
+  ])("follows a cast of %s from the first moment to the last", (element, on, after, names) => {
+    const { heard, sound } = listen(), bolt = { at: [0, 2, -3], seed: 0.4 }, cast = { bolts: [bolt, bolt], goal: [0, 1, -9], spell: { element } };
+    for (const event of [{ what: "cast", cast }, { what: "forms", cast, bolt }, { what: "leaves", cast, bolt }, { what: "lands", cast, bolt }, { what: on, foe: foe(0, -9) }, { what: "end", cast }, { what: after, foe: foe(0, -9) }])
       sound.hear([event] as unknown as Happening[], [], me);
-    expect(heard.map(({ name }) => name)).toEqual(["ice-frost", "ice-form", "ice-fly", "ice-hit", "ice-frost", "ice-burst", "ice-break"]);
+    expect(heard.map(({ name }) => name)).toEqual(names);
   });
 
   it("hears heavy steps and stones that fall", () => {

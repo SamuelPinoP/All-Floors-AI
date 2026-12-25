@@ -94,9 +94,11 @@ Say what a spell should do, and it's on that key the next time you press Play:
 
 - `Create an ice spell that with Q lands 20 ice shards on the target enemy`
 - `Add a frost spell on R that rains 40 icicles on the enemy every 8 seconds`
+- `Create a fire spell that throws 5 fireballs with R`
+- `A lightning spell on F that strikes the enemy three times`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
 
-You choose the key, how many shards (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice is the only kind so far; fire, lightning and stone are planned.
+You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 

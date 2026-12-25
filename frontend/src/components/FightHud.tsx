@@ -113,7 +113,8 @@ export function FightHud({ view, preview, touch = false }: { view: () => SceneVi
           if (name && name.textContent !== foe.home.label) name.textContent = foe.home.label;
           if (health) { health.style.transform = `scaleX(${share})`; health.style.background = foe.frozen ? FROST : EMBER; }
           if (trail) trail.style.transform = `scaleX(${Math.max(share, shown)})`;
-          if (sum) { sum.textContent = harm ? String(Math.round(harm)) : foe.frozen ? "Frozen" : ""; sum.style.opacity = String(harm ? Math.min(1, (1.6 - quiet) * 3) : foe.frozen ? 1 : 0); }
+          const state = foe.frozen ? "Frozen" : foe.stunned ? "Stunned" : "";
+          if (sum) { sum.textContent = harm ? String(Math.round(harm)) : state; sum.style.opacity = String(harm ? Math.min(1, (1.6 - quiet) * 3) : state ? 1 : 0); }
           // The mark closes in on somebody new.
           const wide = Math.max(34, Math.min(170, seen.high * 0.62)) * (1 + 0.6 * Math.exp(-locked * 9));
           mark.style.transform = `translate(${seen.x.toFixed(1)}px, ${seen.y.toFixed(1)}px) translate(-50%, -50%) scale(${(wide / 100).toFixed(3)})`;

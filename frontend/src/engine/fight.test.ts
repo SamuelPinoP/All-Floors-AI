@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../types";
 import { BLOW } from "./foes";
-import { Fight, FROZEN, LIES, type Happening, type Look, type Place } from "./fight";
+import { BURNS, Fight, FROZEN, LIES, STUNNED, type Happening, type Look, type Place } from "./fight";
 import { GameWorld } from "./gameWorld";
 import { layOut, TIMING, type Spell } from "./spells";
 
@@ -31,6 +31,70 @@ function begin(foes: SceneObject[], spells: Spell[] = [ICE], place = open) {
   const count = (what: Happening["what"]) => happened.filter((event) => event.what === what).length;
   return { game, fight, player, look, run, happened, count, said };
 }
+
+describe("fire and lightning", () => {
+  const FIRE: Spell = { ...ICE, id: "s2", key: "r", element: "fire", count: 5, damage: 24 }, BOLT: Spell = { ...ICE, id: "s3", key: "f", element: "lightning", way: "fall", count: 3, damage: 40 };
+
+  it("fire keeps burning after the last ball, and goes out", () => {
+    const { fight, look, run, count } = begin([golem("a", 0, -12)], [FIRE]);
+    run(0.1);
+    fight.cast("r", look);
+    run(3);
+    const { foe } = fight.foes[0], after = foe.health;
+    expect([count("lands"), count("end"), count("burns")]).toEqual([5, 1, 1]);
+    expect(after).toBeLessThan(300 - 5 * 24);
+    expect(foe.burning).toBeGreaterThan(0);
+    run(BURNS + 1);
+    expect(foe.burning).toBe(0);
+    expect(foe.health).toBeLessThan(after);
+    const calm = foe.health;
+    run(1);
+    expect(foe.health).toBe(calm);
+  });
+
+  it("fire can finish somebody off after the cast", () => {
+    const { fight, look, run, count } = begin([golem("a", 0, -12, { health: 125 })], [FIRE]);
+    run(0.1);
+    fight.cast("r", look);
+    run(7);
+    expect(fight.foes[0].foe.beaten).toBe(true);
+    expect(count("falls")).toBe(1);
+  });
+
+  it("fire melts ice, and ice puts out fire", () => {
+    const { fight, look, run } = begin([golem("a", 0, -12, { health: 3000 })], [ICE, FIRE]), { foe } = fight.foes[0];
+    run(0.1);
+    fight.cast("q", look);
+    run(2.8);
+    expect(foe.frozen).toBeGreaterThan(0);
+    fight.cast("r", look);
+    run(2);
+    expect(foe.frozen).toBe(0);
+    expect(foe.burning).toBeGreaterThan(0);
+    run(2);
+    fight.cast("q", look);
+    run(2.4);
+    expect(foe.burning).toBe(0);
+  });
+
+  it("lightning strikes three times, and stops a blow", () => {
+    const { fight, look, run, count, happened } = begin([golem("a", 0, -2.6, { notice: 30, health: 1000 })], [BOLT]), { foe } = fight.foes[0];
+    while (foe.doing !== "strike") run(1 / 60);
+    fight.cast("f", look);
+    foe.since = -0.4;
+    run(1.6);
+    expect(count("lands")).toBe(3);
+    expect(foe.stunned).toBeGreaterThan(0);
+    expect(foe.doing).not.toBe("strike");
+    expect(happened.some(({ what }) => what === "slams")).toBe(false);
+    const { x, z } = foe;
+    foe.push.x = foe.push.z = 0;
+    run(0.5);
+    expect(Math.hypot(foe.x - x, foe.z - z)).toBeLessThan(0.05);
+    run(STUNNED);
+    expect(foe.stunned).toBe(0);
+  });
+});
 
 describe("a spell that aims at an enemy", () => {
   it("lands every one of its twenty shards, then freezes the enemy", () => {

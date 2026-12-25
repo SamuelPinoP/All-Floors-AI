@@ -17,7 +17,7 @@ from app.services.foliage import ground
 from app.services.placing import Place, find_spot
 from app.services.pieces import PIECES
 from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
-from app.services.spells import ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, Spell, usual_damage, with_spell
+from app.services.spells import ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, USUAL, Spell, usual_damage, with_spell
 
 TRY = "\"Create an ice spell that with Q lands 20 ice shards on the enemy\""
 
@@ -242,8 +242,8 @@ def _wrong_key(text: str, said: dict[str, Any], spells: list[dict[str, Any]]) ->
 
 
 def _cannot(element: str) -> str:
-    return (f"I can only make ice spells so far, so I didn't make this {element} spell. "
-            "Fire, lightning and stone are planned.")
+    return (f"I can make ice, fire and lightning spells so far, so I didn't make this {element} spell."
+            + (" Stone is planned." if element == "stone" else ""))
 
 
 def spells_of(project: dict[str, Any]) -> list[dict[str, Any]]:
@@ -324,6 +324,11 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         if element not in ELEMENTS:
             return Asked(answer=_cannot(element))
         said["element"] = element
+        # What came with the old element goes with it.
+        was = USUAL[old["element"]]
+        for part in ("name", "way", "count"):
+            if part not in said and old[part] == getattr(was, part):
+                said[part] = getattr(USUAL[element], part)
     count = said.get("count", old["count"])
     if "damage" in said:
         said["damage"] = said["damage"] / (count if said["in_all"] else 1)
@@ -347,14 +352,14 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         return None
     if element and element not in ELEMENTS:
         return Asked(answer=_cannot(element))
-    said = _details(text)
+    said, usual = _details(text), USUAL[element or "ice"]
     if wrong := _wrong_key(plain, said, spells):
         return Asked(answer=wrong)
     said, notes = _within(said)
     if "damage" in said and said.pop("in_all"):
-        said["damage"] = round(said["damage"] / said.get("count", Spell().count), 2)
+        said["damage"] = round(said["damage"] / said.get("count", usual.count), 2)
     if re.search(r"\b(?:powerful|strong|deadly|mighty|devastating|massive)\b", plain, re.I) and "damage" not in said:
-        said["damage"] = round(usual_damage(said.get("count", Spell().count)) * 1.5, 1)
+        said["damage"] = round(usual_damage(said.get("count", usual.count)) * 1.5, 1)
     said.pop("in_all", None)
     if not element:
         notes.append("You didn't say what it's made of, so it's ice.")
@@ -399,14 +404,22 @@ def told(
     spell: dict[str, Any], *, new: bool, instead: str | None = None, golem: bool = False, notes: tuple[str, ...] = ()
 ) -> str:
     """What a spell does now, in plain words."""
-    count, one = spell["count"], spell["count"] == 1
-    things = f"{count} {spell['element']} shard{'' if one else 's'}"
-    does = f"fall{'s' if one else ''} from the sky" if spell["way"] == "fall" else f"fl{'ies' if one else 'y'}"
-    where = "where you look" if spell["aim"] == "look" else (
-        "onto the enemy you aim at" if spell["way"] == "fall" else "at the enemy you aim at")
+    count, one, element, falls = spell["count"], spell["count"] == 1, spell["element"], spell["way"] == "fall"
+    things = f"{count} {USUAL[element].one if one else USUAL[element].many}"
+    if element == "lightning":
+        does = f"strike{'s' if one else ''}" + (" from the sky" if falls else "")
+        where = "where you look" if spell["aim"] == "look" else "the enemy you aim at"
+        if falls and spell["aim"] == "enemy":
+            does, where = f"strike{'s' if one else ''}", "the enemy you aim at from the sky"
+    else:
+        does = f"fall{'s' if one else ''} from the sky" if falls else f"fl{'ies' if one else 'y'}"
+        where = "where you look" if spell["aim"] == "look" else (
+            "onto the enemy you aim at" if falls else "at the enemy you aim at")
     damage = f"{spell['damage']:g}"
     said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: {things} {does} {where}, and "
             f"{'it' if one else 'each'} takes {damage} of its health."]
+    if spell["aim"] == "enemy" and element != "ice":
+        said.append("It keeps burning for a while." if element == "fire" else "It can't move for a moment after.")
     if instead:
         said.append(f"It takes the place of {instead} on that key.")
     if golem:

@@ -27,6 +27,8 @@ export interface Mote {
   lift: number;
   /** How long it's drawn out along its way, in seconds of its speed. */
   streak: number;
+  /** How hot it is at first. Hot smoke is a flame, which cools down to smoke while it lives. */
+  heat: number;
   /** How quickly it comes, as a share of its life. */
   fadeIn: number;
   /** The ground it doesn't fall through, or null. */
@@ -36,6 +38,8 @@ export interface Mote {
 const VERTEX = `
   attribute vec4 place, colour, kind;
   attribute vec3 way;
+  attribute float warm;
+  varying float vWarm;
   varying vec2 vUv, vBody;
   varying vec4 vColour;
   varying vec4 vKind;
@@ -60,6 +64,7 @@ const VERTEX = `
     vUv = (vec2(mod(kind.x, 4.0), floor(kind.x / 4.0)) + corner * 0.98 + 0.5) / vec2(4.0, 2.0);
     vColour = colour;
     vKind = kind;
+    vWarm = warm;
     vAway = -middle.z;
     gl_Position = projectionMatrix * middle;
   }`;
@@ -69,7 +74,7 @@ const FRAGMENT = `
   uniform sampler2D drawings;
   varying vec2 vUv, vBody;
   varying vec4 vColour, vKind;
-  varying float vAway;
+  varying float vAway, vWarm;
   varying mat2 vTurn;
   void main() {
     vec4 drawn = texture2D(drawings, vUv);
@@ -78,10 +83,18 @@ const FRAGMENT = `
     if (vKind.x < 3.5) {
       // A puff thins out from its edges, in wisps.
       float body = drawn.r * smoothstep(1.0, 0.55, length(vBody));
-      thick = smoothstep(soft, soft + 0.55, body) * vColour.a;
+      thick = smoothstep(soft, soft + mix(0.55, 0.46, min(1.0, vWarm)), body) * vColour.a;
       vec3 bulge = normalize(vec3(vTurn * ((drawn.gb - 0.5) * 2.4), 0.75)), sun = normalize((viewMatrix * vec4(sunWay, 0.0)).xyz);
       float lit = 0.5 + 0.5 * dot(bulge, sun), through = pow(max(0.0, dot(sun, vec3(0.0, 0.0, -1.0))), 3.0);
       colour *= sunLight * (0.05 + 0.24 * lit + 0.30 * through * (1.0 - thick)) + skyLight * (0.62 + 0.30 * bulge.y);
+      if (vWarm > 0.001) {
+        // Fire is hottest in its middle. Where it is hot it shines, and it hides more the colder it gets.
+        // The side that is torn open shows more of what burns inside.
+        float torn = 0.72 + 0.28 * dot(normalize(bulge.xy + 0.001), vec2(0.6, 0.8));
+        float heat = vWarm * torn * (0.24 + 0.76 * pow(smoothstep(soft, soft + 0.80, body), 1.25));
+        colour = colour * (1.0 - 0.7 * min(1.0, vWarm)) + burning(heat);
+        thick = min(1.0, thick * (1.0 + 0.6 * vWarm * thick));
+      }
       reach = 0.45;
     } else thick = drawn.r * vColour.a;
     #ifdef PICTURE
@@ -164,6 +177,7 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
   private colour: THREE.InstancedBufferAttribute;
   private kind: THREE.InstancedBufferAttribute;
   private way: THREE.InstancedBufferAttribute;
+  private warm: THREE.InstancedBufferAttribute;
 
   constructor(private most: number, private around: Around, pictured: boolean) {
     const geometry = new THREE.InstancedBufferGeometry(), make = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage);
@@ -173,8 +187,8 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around, drawings: { value: draw() } }, defines: pictured ? { PICTURE: "" } : {},
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
-    this.place = make(4); this.colour = make(4); this.kind = make(4); this.way = make(3);
-    for (const [name, attribute] of Object.entries({ place: this.place, colour: this.colour, kind: this.kind, way: this.way })) geometry.setAttribute(name, attribute);
+    this.place = make(4); this.colour = make(4); this.kind = make(4); this.way = make(3); this.warm = make(1);
+    for (const [name, attribute] of Object.entries({ place: this.place, colour: this.colour, kind: this.kind, way: this.way, warm: this.warm })) geometry.setAttribute(name, attribute);
     geometry.instanceCount = 0;
     this.frustumCulled = false;
     this.renderOrder = 10;
@@ -184,7 +198,7 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
   put(mote: Partial<Mote> & Pick<Mote, "at" | "size" | "life">) {
     const full: Mote = {
       speed: new THREE.Vector3(), grows: 0, age: 0, colour: new THREE.Color(1, 1, 1), thick: 1, shines: 0, tile: Math.floor(Math.random() * 4), spin: Math.random() * 6.28, turns: 0,
-      drag: 0, lift: 0, streak: 0, fadeIn: 0.12, floor: null, ...mote,
+      drag: 0, lift: 0, streak: 0, heat: 0, fadeIn: 0.12, floor: null, ...mote,
     };
     if (this.all.length < this.most) { this.all.push(full); return; }
     let oldest = 0;
@@ -208,22 +222,23 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
       mote.spin += mote.turns * delta;
     }
     all.sort((a, b) => b.at.distanceToSquared(eye) - a.at.distanceToSquared(eye));
-    const { place, colour, kind, way, around: { glowAt, glowLight } } = this;
+    const { place, colour, kind, way, warm, around: { glowAt, glowLight } } = this;
     all.forEach((mote, i) => {
       const share = mote.age / mote.life, come = Math.min(1, share / Math.max(0.001, mote.fadeIn)), go = 1 - Math.max(0, (share - 0.45) / 0.55) ** 1.6;
       place.setXYZW(i, mote.at.x, mote.at.y, mote.at.z, mote.size);
       let { r, g, b } = mote.colour;
       if (mote.tile < 4) for (let k = 0; k < 2; k++) {
         // Mist near a light of the spell glows with it.
-        const near = 0.4 / (0.6 + glowing.copy(glowAt.value[k]).sub(mote.at).lengthSq());
+        const near = (1 - Math.min(1, mote.heat)) * 0.4 / (0.6 + glowing.copy(glowAt.value[k]).sub(mote.at).lengthSq());
         r += glowLight.value[k].r * near; g += glowLight.value[k].g * near; b += glowLight.value[k].b * near;
       }
       colour.setXYZW(i, r, g, b, mote.thick * come * go);
       kind.setXYZW(i, mote.tile, mote.spin, 0.05 + share * 0.42, mote.shines);
+      warm.setX(i, mote.heat * Math.max(0, 1 - share * 1.35) ** 0.8);
       eyeWay.copy(mote.speed).multiplyScalar(mote.streak);
       way.setXYZ(i, eyeWay.x, eyeWay.y, eyeWay.z);
     });
-    for (const attribute of [place, colour, kind, way]) attribute.needsUpdate = true;
+    for (const attribute of [place, colour, kind, way, warm]) attribute.needsUpdate = true;
     this.geometry.instanceCount = all.length;
     this.visible = all.length > 0;
   }

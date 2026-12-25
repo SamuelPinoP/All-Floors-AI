@@ -323,11 +323,11 @@ export function wheelsOf(object: SceneObject, fine: number) {
   return archetype === "vehicle" ? wheelsApart(object.size, Math.trunc(Number(params.seed) || 1) + 1, params.type === "van", fine) : [];
 }
 
-export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number, old: boolean, modelled = false) {
+export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number, old: boolean, modelled: boolean | "wheels" = false) {
   const { archetype, params, materials } = resolveAsset(object), [w, h, d] = object.size, seed = Math.trunc(Number(params.seed) || 1) + 1;
   const body = new THREE.Color(materials.body || object.color);
-  if (archetype === "vehicle") { buildCar(shape, object.size, body, seed, params.type === "van", fine, modelled); return; }
+  if (archetype === "vehicle") { if (modelled !== true) buildCar(shape, object.size, body, seed, params.type === "van", fine, modelled === "wheels"); return; }
   BUILD[archetype](shape, {
-    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, label: object.label, modelled,
+    w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, label: object.label, modelled: modelled === true,
   });
 }

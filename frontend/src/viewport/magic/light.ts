@@ -15,13 +15,15 @@ export interface Around {
   /** Up to two lights that the effects themselves give: where, and their colour. */
   glowAt: { value: THREE.Vector3[] };
   glowLight: { value: THREE.Color[] };
+  /** Light that falls on everything there is, as from lightning. */
+  flare: { value: THREE.Color };
   time: { value: number };
 }
 
 export const around = (): Around => ({
   picture: { value: null }, depth: { value: null }, screen: { value: new THREE.Vector2(1, 1) }, unproject: { value: new THREE.Matrix4() },
   sunWay: { value: new THREE.Vector3(0, 1, 0) }, sunLight: { value: new THREE.Color(1, 1, 1) }, skyLight: { value: new THREE.Color(0.3, 0.4, 0.5) },
-  sky: { value: null }, skyPower: { value: 1 }, glowAt: { value: [new THREE.Vector3(), new THREE.Vector3()] }, glowLight: { value: [new THREE.Color(0), new THREE.Color(0)] },
+  sky: { value: null }, skyPower: { value: 1 }, glowAt: { value: [new THREE.Vector3(), new THREE.Vector3()] }, glowLight: { value: [new THREE.Color(0), new THREE.Color(0)] }, flare: { value: new THREE.Color(0) },
   time: { value: 0 },
 });
 
@@ -39,6 +41,11 @@ export const AROUND = `
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
       mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  /** The light of something that glows with heat, from 0, cold, to 1, white. */
+  vec3 burning(float heat) {
+    heat = clamp(heat, 0.0, 1.0);
+    return vec3(2.5, 0.36, 0.02) * pow(heat, 1.5) + vec3(3.4, 1.55, 0.13) * pow(heat, 4.0) + vec3(0.8, 1.7, 1.5) * pow(heat, 12.0);
   }
   /** Metres from the eye to what was drawn at a place on the screen. */
   float farAt(vec2 uv) { vec4 p = unproject * vec4(vec3(uv, texture2D(depth, uv).x) * 2.0 - 1.0, 1.0); return -p.z / p.w; }

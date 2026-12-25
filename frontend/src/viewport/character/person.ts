@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { bendLeg, hipDrop, step, stride } from "./gait";
+import { ENDS } from "../people/hair";
 
 export interface Motion {
   /** Metres per second over the ground. */
@@ -127,10 +128,12 @@ export class Person {
   /** Put on another set of things to show, such as a simpler one for far away. Takes the old ones off without freeing them. */
   wear(things: readonly Worn[]) {
     for (const mesh of this.meshes) mesh.removeFromParent();
-    this.meshes = things.map(({ geometry, material }) => {
+    // Hair is drawn twice: the thick of it, and then its thin ends over everything behind them.
+    const all = things.flatMap((worn) => { const ends = ENDS.get(worn.material); return ends ? [worn, { ...worn, material: ends }] : [worn]; });
+    this.meshes = all.map(({ geometry, material }) => {
       const mesh = new THREE.SkinnedMesh(geometry, material);
       mesh.bind(this.skeleton, this.bound);
-      mesh.castShadow = this.shaded;
+      mesh.castShadow = this.shaded && !material.transparent;
       mesh.receiveShadow = true;
       // The body moves out of the box it was modelled in.
       mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, this.height * 0.53, 0), this.height * 0.9);
@@ -142,7 +145,7 @@ export class Person {
   set shadow(on: boolean) {
     if (on === this.shaded) return;
     this.shaded = on;
-    for (const mesh of this.meshes) mesh.castShadow = on;
+    for (const mesh of this.meshes) mesh.castShadow = on && !(mesh.material as THREE.Material).transparent;
   }
 
   /** Things made for this body as they would hang on it now, without its skeleton. */

@@ -4,8 +4,10 @@ import type { Foe } from "../../engine/foes";
 import type { Quality } from "../quality";
 import type { SkyState } from "../skyModel";
 import { Earth, type Thud } from "./earth";
+import { Fire } from "./fire";
 import { Ice } from "./ice";
 import { around, type Around } from "./light";
+import { Lightning } from "./lightning";
 import { Marks } from "./marks";
 import { Motes } from "./motes";
 import { EffectsPass } from "./pass";
@@ -18,11 +20,17 @@ export interface Bodies { boneAt(foe: Foe, at: THREE.Vector3): THREE.Object3D | 
 export class SpellLights {
   /** Eyes open wide at night, so the same light seems much brighter then. */
   bright = 1;
+  private power = [0, 0];
 
   constructor(private around: Around) {}
 
+  /** Both go out before each frame, and the strongest that asks for one gets it. */
+  clear() { for (const k of [0, 1]) { this.power[k] = 0; this.around.glowLight.value[k].setScalar(0); } }
+
   /** `power` 1 is about as bright as a street lamp close by. */
   set(index: number, at: THREE.Vector3, colour: THREE.Color, power: number) {
+    if (power <= this.power[index]) return;
+    this.power[index] = power;
     this.around.glowAt.value[index].copy(at);
     this.around.glowLight.value[index].copy(colour).multiplyScalar(power * 1.5 * this.bright);
   }
@@ -59,6 +67,8 @@ export class Magic {
   private around = around();
   private stage: Stage;
   private ice: Ice;
+  private fire: Fire;
+  private lightning: Lightning;
   private earth: Earth;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
@@ -74,11 +84,13 @@ export class Magic {
     scene.add(motes, trails, ...(marks ? [marks] : []));
     this.stage = { group: scene, around: light, pictured, share, motes, trails, marks, lights: this.lights, bodies, height, shake: (amount, at) => { this.shaken = Math.min(1, this.shaken + amount / (1 + (at.distanceTo(this.eye) / 9) ** 2)); } };
     this.ice = new Ice(this.stage);
+    this.fire = new Fire(this.stage);
+    this.lightning = new Lightning(this.stage);
     this.earth = new Earth(this.stage);
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -93,10 +105,21 @@ export class Magic {
     light.skyPower.value = sky.skyIntensity;
     // While the game waits, the last step would happen again in every frame.
     if (delta > 0) {
-      for (const event of fight.happened) { this.ice.happen(event); this.earth.happen(event); }
+      for (const event of fight.happened) {
+        const cast = "cast" in event ? event.cast : null, kind = cast?.spell.element;
+        if (!kind || kind === "ice") this.ice.happen(event);
+        else if (kind === "fire") this.fire.happen(event);
+        else this.lightning.happen(event, cast);
+        this.earth.happen(event);
+      }
       for (const thud of thuds) this.earth.thud(thud);
     }
+    const foes = fight.foes.map(({ foe }) => foe);
+    this.lights.clear();
+    light.flare.value.setScalar(0);
     this.ice.update(delta, fight.casts);
+    this.fire.update(delta, fight.casts, foes, this.eye);
+    this.lightning.update(delta, fight.casts, foes, this.calm);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
     stage.trails.update(delta, this.eye);
@@ -109,6 +132,8 @@ export class Magic {
 
   dispose() {
     this.ice.dispose();
+    this.fire.dispose();
+    this.lightning.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();
