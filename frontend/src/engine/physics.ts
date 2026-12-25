@@ -21,6 +21,11 @@ export interface Ground {
   water(x: number, z: number): number | null;
 }
 
+/** A knock this hard can be heard: metres a second gained or lost at once. */
+const KNOCK = 1.1;
+/** Knocks told about in one frame. A falling wall has many more, and nobody hears each of them. */
+const MOST_KNOCKS = 3;
+
 /** Time goes in steps of one size, so the same start gives the same result at any frame rate. */
 export const TICK = 1 / 60;
 /** A slow computer gets slower falling, not ever longer frames. */
@@ -31,7 +36,7 @@ const TALL = 1.75, WIDE = 0.3, REACH = 0.52, HEAVY = 75, PUSH = 900;
 const UNMOVED = 400;
 const GRAVITY = 9.81;
 
-interface Loose { me: Live; body: Library.RigidBody; weight: number; before: Pose; now: Pose; still: boolean; seen: number }
+interface Loose { me: Live; body: Library.RigidBody; weight: number; before: Pose; now: Pose; still: boolean; seen: number; pace: [number, number, number] }
 interface Mover { me: Live; body: Library.RigidBody; from: Pose }
 
 const upright = (turn: number) => ({ x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) });
@@ -46,6 +51,9 @@ export class Physics {
   private playerFrom: PlayerState | null = null;
   private left = 0;
   private leaning = new Set<Loose>();
+  private knocks: { me: Live; force: number }[] = [];
+  /** Told when something hits something, with how hard. */
+  onKnock: ((me: Live, force: number) => void) | null = null;
   /** Whether anything is still falling or rolling. */
   busy = false;
 
@@ -98,7 +106,7 @@ export class Physics {
       .setLinearDamping(0.05).setAngularDamping(round ? 0.6 : 0.2).setCcdEnabled(Math.min(...me.home.size) < 0.4));
     this.world.createCollider(this.shape(me.home, part.shape).setMass(weight).setFriction(0.65).setRestitution(Math.min(0.95, part.bounce ?? 0.05))
       .setRestitutionCombineRule(CoefficientCombineRule.Max), body);
-    this.loose.push({ me, body, weight, before: pose, now: pose, still: false, seen: me.changes });
+    this.loose.push({ me, body, weight, before: pose, now: pose, still: false, seen: me.changes, pace: [0, 0, 0] });
   }
 
   /** A door or lift goes where its own part says, and takes along what lies on it. A rule can also make a thing go away. */
@@ -140,6 +148,10 @@ export class Physics {
       this.playerFrom = { ...player };
       for (const mover of this.movers) mover.from = poseOf(mover.me.object);
     }
+    if (this.knocks.length) {
+      for (const { me, force } of this.knocks.sort((a, b) => b.force - a.force).slice(0, MOST_KNOCKS)) this.onKnock?.(me, force);
+      this.knocks = [];
+    }
     const share = this.left / TICK;
     this.busy = false;
     for (const item of this.loose) {
@@ -167,12 +179,16 @@ export class Physics {
     item.body.setLinvel(none, true);
     item.body.setAngvel(none, true);
     item.before = item.now = pose;
+    item.pace = [0, 0, 0];
     item.still = false;
   }
 
   private read(item: Loose) {
     if (!item.body.isEnabled() || (item.still && item.body.isSleeping())) return;
     const { x, y, z } = item.body.translation(), q = item.body.rotation(), under = this.ground.height(x, z);
+    const { x: vx, y: vy, z: vz } = item.body.linvel(), [wx, wy, wz] = item.pace, force = Math.hypot(vx - wx, vy - wy, vz - wz);
+    item.pace = [vx, vy, vz];
+    if (force > KNOCK) this.knocks.push({ me: item.me, force });
     item.before = item.now;
     item.now = { middle: [x, y, z], turned: [q.x, q.y, q.z, q.w] };
     item.still = false;

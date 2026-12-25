@@ -3,6 +3,7 @@ import type { SceneObject } from "../../types";
 import { projectGeometry } from "../pbr";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
 import { raise, splitWalls } from "./buildings";
+import { wheelsOf } from "../streets/furniture";
 import { Shape } from "./shape";
 import { createWallTextures, WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
 
@@ -84,11 +85,20 @@ export class BuildingModels {
   /** `body` gives the finished model of a street thing that has one. */
   constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh | null) {}
 
-  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls. */
-  parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
-    const shape = new Shape(), body = this.body?.(object);
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, Boolean(body));
-    const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = body ? [body] : [];
+  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls. `apart` keeps wheels as parts of their own, around their hubs. */
+  parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
+    const shape = new Shape(), body = this.body?.(object), wheels = apart ? wheelsOf(object, this.fine) : [];
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, Boolean(body) || wheels.length > 0);
+    const turning = wheels.flatMap(({ name, hub, build }) => {
+      const wheel = new Shape();
+      build(wheel);
+      return this.meshes(wheel, object).map((mesh) => { mesh.userData.apart = name; mesh.position.set(...hub); return mesh; });
+    });
+    return [...(body ? [body] : []), ...this.meshes(shape, object, own), ...turning];
+  }
+
+  private meshes(shape: Shape, object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
+    const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = [];
     const add = (name: string, geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
       if (!geometry?.index?.count) return;
       const mesh = new THREE.Mesh(geometry, material);

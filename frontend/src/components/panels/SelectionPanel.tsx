@@ -27,13 +27,15 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground }: {
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
   busy: boolean; edit: EditScene; onFocus: () => void;
   /** Goes to the name, ready to type another, and says so. */
   naming: boolean; onNaming: () => void;
+  /** How high the ground is at x and z. */
+  ground: (x: number, z: number) => number;
   onDuplicate: () => void; onDelete: () => void; onDownload: (forGames: boolean) => Promise<void>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
@@ -47,6 +49,10 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
     (value) => edit({ type: "update_object", object_id: object.id, color: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
   const panel = useRef<HTMLDivElement>(null);
+  // Whether the world shows a number that isn't saved. Leaving gives it up.
+  const trying = useRef(false), stopTrying = useRef(onTry);
+  useEffect(() => { stopTrying.current = onTry; });
+  useEffect(() => () => { if (trying.current) stopTrying.current(null); }, []);
   const [saving, setSaving] = useState<"GLB" | "game" | null>(null);
   const [name, setName] = useState(object.label);
   // Undo, a chat message or the list can change the name too.
@@ -71,14 +77,40 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   }
 
   function save(field: "position" | "size" | "rotation_y") {
-    const same = field === "position" ? String(position) === String(rounded(object.position))
-      : field === "size" ? String(size) === String(rounded(object.size))
-        : turn === String(degrees(object.rotation_y));
+    const same = field === "position" ? String(position.map(Number)) === String(rounded(object.position))
+      : field === "size" ? String(size.map(Number)) === String(rounded(object.size))
+        : Number(turn) === degrees(object.rotation_y);
+    if (same || busy) return forget();
     setTyped({});
-    if (same || busy) return;
+    trying.current = false;
     const value = field === "position" ? position.map(Number) : field === "size" ? size.map(Number)
       : ((Number(turn) % 360) * Math.PI) / 180;
-    void edit({ type: "update_object", object_id: object.id, [field]: value });
+    void edit({ type: "update_object", object_id: object.id, [field]: value }).then((saved) => { if (!saved) onTry(null); });
+  }
+  function forget() {
+    setTyped({});
+    if (trying.current) onTry(null);
+    trying.current = false;
+  }
+
+  /** Shows what is being typed in the world, once it makes sense. */
+  function type(change: typeof typed) {
+    const next = { ...typed, ...change }, numbers = (values: string[]) => values.map(Number) as [number, number, number];
+    setTyped(next);
+    const tried = { ...object, position: numbers(next.position ?? position), size: numbers(next.size ?? size),
+      rotation_y: next.turn === undefined ? object.rotation_y : (Number(next.turn) * Math.PI) / 180 };
+    if ([...tried.position, tried.rotation_y].every(Number.isFinite) && tried.size.every((value) => value >= 0.1)) {
+      trying.current = true;
+      onTry(tried);
+    }
+  }
+
+  /** Moving X or Z keeps it as high above the ground as it was. */
+  function grounded(index: number, values: string[]): string[] {
+    const [x, , z] = values.map(Number), [x0, y0, z0] = object.position;
+    if (index === 1 || !Number.isFinite(x + z) || typed.position && Number(typed.position[1]) !== lift(typed.position)) return values;
+    return [values[0], String(lift(values)), values[2]];
+    function lift(spot: string[]) { return Number((y0 + ground(Number(spot[0]), Number(spot[2])) - ground(x0, z0)).toFixed(2)); }
   }
   const at = (values: string[], index: number, value: string) => values.map((item, i) => (i === index ? value : item));
 
@@ -102,16 +134,16 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       <TextField label="Name" value={name} maxLength={80} readOnly={busy} onFocus={(event) => event.target.select()} onChange={setName} onBlur={rename}
         onKeyDown={(event) => { if (event.key === "Enter") rename(); }} />
       <FieldGroup title="Place">
-        <VectorField label="Position (m)" values={position} disabled={busy} onCommit={() => save("position")}
-          onChange={(index, value) => setTyped({ ...typed, position: at(position, index, value) })} />
+        <VectorField label="Position (m)" pull={0.05} values={position} disabled={busy} onCommit={() => save("position")}
+          onChange={(index, value) => type({ position: grounded(index, at(position, index, value)) })} />
         {object.person ? (
-          <NumberField label="Height" unit="m" value={size[1]} disabled={busy} onCommit={() => save("size")}
-            onChange={(value) => setTyped({ ...typed, size: at(size, 1, value) })} />
+          <NumberField label="Height" unit="m" pull={0.01} value={size[1]} disabled={busy} onCommit={() => save("size")}
+            onChange={(value) => type({ size: at(size, 1, value) })} />
         ) : (
-          <VectorField label="Size (m)" values={size} disabled={busy} onCommit={() => save("size")}
-            onChange={(index, value) => setTyped({ ...typed, size: at(size, index, value) })} />
+          <VectorField label="Size (m)" pull={0.05} min={0.1} values={size} disabled={busy} onCommit={() => save("size")}
+            onChange={(index, value) => type({ size: at(size, index, value) })} />
         )}
-        <NumberField label="Turn" unit="°" value={turn} disabled={busy} onChange={(value) => setTyped({ ...typed, turn: value })} onCommit={() => save("rotation_y")} />
+        <NumberField label="Turn" unit="°" pull={0.5} value={turn} disabled={busy} onChange={(value) => type({ turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
       {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}

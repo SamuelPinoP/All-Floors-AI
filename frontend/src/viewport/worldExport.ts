@@ -200,10 +200,10 @@ export class ObjectModels {
     return group;
   }
 
-  /** The parts of one object, standing at the middle of the world. */
-  parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
+  /** The parts of one object, standing at the middle of the world. `apart` keeps a car's wheels as parts of their own. */
+  parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
     const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
-    if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom);
+    if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom, apart);
     const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];
     if (built.solid) {
       if (object.material) projectGeometry(built.solid, object.size, object.material);

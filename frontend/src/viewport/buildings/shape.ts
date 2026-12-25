@@ -164,7 +164,7 @@ export class Shape {
     }
   }
 
-  /** Clear glass with nothing behind it, such as a railing. */
+  /** Clear glass that shows what is behind it, such as a railing or a car's window. */
   screen(corners: [Point, Point, Point, Point], normal: Point) {
     for (const corner of corners) {
       this.put(this.clear.position, corner);

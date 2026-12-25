@@ -5,7 +5,7 @@ import { raise } from "../buildings/buildings";
 import { Shape } from "../buildings/shape";
 import { groundHeight } from "../playWorld";
 import { carPaint } from "./cars";
-import { isStreetThing } from "./furniture";
+import { isStreetThing, wheelsOf } from "./furniture";
 import { LampLight } from "./lampLight";
 import { PlainWalls } from "../buildings/models";
 import { markings, roadModels } from "./roadModels";
@@ -118,6 +118,21 @@ describe("street things", () => {
       raise(shape, object, 2);
       expect(extent(shape.build().walls!).min.y).toBeCloseTo(0, 1);
     }
+  });
+
+  it("take a car apart into a body and four wheels that touch the ground", () => {
+    const object = thing("vehicle"), count = (build: (shape: Shape) => void) => { const shape = new Shape(); build(shape); return shape.build().walls!.index!.count; };
+    const wheels = wheelsOf(object, 2), whole = count((shape) => raise(shape, object, 2)), body = count((shape) => raise(shape, object, 2, false, undefined, true));
+    expect(wheels.map(({ name }) => name)).toEqual(["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]);
+    expect(whole).toBe(wheels.reduce((sum, { build }) => sum + count(build), body));
+    for (const { hub, build } of wheels) {
+      const shape = new Shape();
+      build(shape);
+      expect(extent(shape.build().walls!).min.y).toBeCloseTo(-hub[1], 2);
+    }
+    expect(wheels[0].hub[0]).toBeGreaterThan(0);
+    expect(wheels[0].hub[2]).toBeGreaterThan(wheels[2].hub[2]);
+    expect(wheelsOf(thing("bench"), 2)).toEqual([]);
   });
 
   it("lean a car with the road and leave a lamp upright on it", () => {

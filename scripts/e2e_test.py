@@ -383,9 +383,18 @@ def play_the_world(studio: Studio) -> str:
     expect(menu).to_have_count(0)
     page.get_by_role("complementary", name="Quest").wait_for()
     page.keyboard.press("Escape")
+    menu.get_by_role("button", name="Take a photo").click()
+    photo = page.get_by_role("complementary", name="Photo")
+    photo.get_by_role("slider", name="Lens").fill("85")
+    photo.get_by_role("slider", name="Blur").fill("60")
+    photo.get_by_text("Double-click something to focus on it.").wait_for()
+    studio.shot("photo")
+    page.keyboard.press("Escape")
+    expect(photo).to_have_count(0)
+    page.keyboard.press("Escape")
     menu.get_by_role("button", name="Leave the world").click()
     expect(page.get_by_role("button", name="Play world")).to_be_enabled()
-    return "movement, jump, the menu, camera, daylight, quest, save and load, and leaving"
+    return "movement, jump, the menu, camera, daylight, quest, save and load, photo mode, and leaving"
 
 
 def chat_and_undo(studio: Studio) -> str:
@@ -639,7 +648,7 @@ def handles(studio: Studio) -> str:
 
 
 def object_list(studio: Studio) -> str:
-    """Give a house a name, hide the trees while working, find a bench by typing, and copy the house with a right-click."""
+    """Give a house a name, hide the trees while working, find a bench by typing, copy the house and line both up."""
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so nothing moves under the pointer.
     world = studio.open_world()
@@ -653,7 +662,21 @@ def object_list(studio: Studio) -> str:
     with page.expect_response(lambda response: response.url.endswith("/edits")) as renamed:
         name.press("Enter")
     assert renamed.value.ok, f"the name was not saved (HTTP {renamed.value.status})"
-    page.get_by_role("complementary", name="Grandma's house").wait_for(timeout=10_000)
+    panel = page.get_by_role("complementary", name="Grandma's house")
+    panel.wait_for(timeout=10_000)
+
+    # Pulling the X beside its number moves it, as one change.
+    letter, across = panel.locator(".field__axis").first, panel.get_by_label("Position (m) X")
+    letter.scroll_into_view_if_needed()
+    start, grip = float(across.input_value()), letter.bounding_box()
+    assert grip is not None
+    page.mouse.move(grip["x"] + 8, grip["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 48, grip["y"] + 8, steps=4)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as pulled:
+        page.mouse.up()
+    assert pulled.value.ok, f"the pull was not saved (HTTP {pulled.value.status}): {pulled.value.text()}"
+    expect(across).to_have_value(f"{start + 2:g}", timeout=10_000)
 
     tree.get_by_role("treeitem", name=f"Vegetation, {len(trees)}", exact=True).hover()
     page.get_by_role("button", name="Hide Vegetation").click()
@@ -693,6 +716,23 @@ def object_list(studio: Studio) -> str:
     menu.wait_for(timeout=10_000)
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
+
+    # A frame drawn with Shift selects what is in it, and two houses line up.
+    page.keyboard.down("Shift")
+    page.mouse.move(box["x"] + 80, box["y"] + 80)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 80, box["y"] + box["height"] - 140, steps=4)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    page.get_by_role("complementary", name=re.compile(r"^\d+ selected$")).wait_for(timeout=20_000)
+    tree.get_by_role("treeitem", name="Grandma's house", exact=True).click()
+    tree.get_by_role("treeitem", name="Grandma's house copy").click(modifiers=["Control"])
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as lined:
+        page.get_by_role("button", name="Line up in the middle of X").click()
+    assert lined.value.ok, f"lining up was not saved (HTTP {lined.value.status}): {lined.value.text()}"
+    houses = [item for item in lined.value.json()["project"]["preview"]["objects"] if item["label"].startswith("Grandma")]
+    assert len({round(item["position"][0], 2) for item in houses}) == 1, [item["position"] for item in houses]
+    studio.shot("objects-lined-up")
     return f"{house} is Grandma's house now, copied once, and {len(trees)} plants were hidden and shown again"
 
 
@@ -803,6 +843,9 @@ def a_game(studio: Studio) -> str:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda line: warnings.append(line.text) if "People could not" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
+        # Keeps hold of the game's way to the speakers.
+        page.add_init_script("""const Sound = window.AudioContext;
+          window.AudioContext = class extends Sound { constructor(...how) { super(...how); window.testSound = this; } };""")
         address = (folder / "index.html").as_uri()
 
         def stage(name: str) -> None:
@@ -826,6 +869,7 @@ def a_game(studio: Studio) -> str:
         page.keyboard.down("w")
         page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
         page.keyboard.up("w")
+        page.wait_for_function("window.testSound?.state === 'running' && window.testSound.currentTime > 0.5", timeout=20_000)
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
@@ -833,6 +877,7 @@ def a_game(studio: Studio) -> str:
         page.get_by_role("button", name="Save and go to the title").click()
         stage("title")
         page.get_by_role("button", name="Continue").wait_for()
+        page.wait_for_function("window.testSound.state === 'suspended'", timeout=20_000)
 
         # Put the saved place next to the cottage and go on from there: the game ends.
         x, _, z = goal["position"]

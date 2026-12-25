@@ -2,19 +2,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
 import { api } from "../api";
 import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
+import type { PhotoSettings } from "../viewport/photo";
 import type { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ItemCount } from "./ItemCount";
+import { PhotoPanel } from "./PhotoPanel";
 import "./PlayScreen.css";
 
 const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["Esc", "Menu"]];
 
 /** What lies over the world in Play: hints that fade, what's close enough to use, and a menu on Esc. */
-export function PlayScreen({ view, preview, projectId, onLeave }: {
-  view: () => SceneView | null; preview: Preview; projectId: string; onLeave: () => void;
+export function PlayScreen({ view, preview, projectId, onPicture, onLeave }: {
+  view: () => SceneView | null; preview: Preview; projectId: string; onPicture: (id: string, picture: Blob) => void; onLeave: () => void;
 }) {
   const [menu, setMenu] = useState(false);
+  const [photo, setPhoto] = useState<PhotoSettings | null>(null);
   const [holding, setHolding] = useState(() => view()?.holdsPointer() ?? false);
   const [nearby, setNearby] = useState<string | null>(null);
   const [firstPerson, setFirstPerson] = useState(false);
@@ -55,9 +58,10 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
       greeted.current = true;
     } else if (quest && quest.targetId === object.id && !quest.completed) {
       setQuest({ ...quest, completed: true });
+      view()?.cheer();
       setNotice("Quest completed.");
     } else setNotice(`You found: ${object.label}.`);
-  }, [quest, makeQuest]);
+  }, [quest, makeQuest, view]);
 
   useEffect(() => view()?.listen({
     use, nearby: setNearby, items: (taken, total) => setItems({ taken, total }),
@@ -77,21 +81,29 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
     setMenu(true);
   }, [view]);
 
-  function resume() {
+  function takePhotos() {
+    setMenu(false);
+    setNotice("");
+    setPhoto(view()?.startPhoto(setPhoto) ?? null);
+  }
+
+  const resume = useCallback(() => {
+    view()?.stopPhoto();
+    setPhoto(null);
     setMenu(false);
     view()?.setPaused(false);
     view()?.capturePointer();
-  }
+  }, [view]);
 
   useEffect(() => {
     // With the mouse captured, the browser keeps Esc for itself and only lets the mouse go.
     const onCapture = () => {
       const holds = view()?.holdsPointer() ?? false;
       setHolding(holds);
-      if (!holds) openMenu();
+      if (!holds && !photo) openMenu();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || menu) return;
+      if (event.repeat || menu || photo) return;
       if (event.key === "Escape") {
         event.preventDefault();
         openMenu();
@@ -103,7 +115,7 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
       document.removeEventListener("pointerlockchange", onCapture);
       window.removeEventListener("keydown", onKey);
     };
-  }, [view, menu, firstPerson, cycle, options, openMenu]);
+  }, [view, menu, photo, firstPerson, cycle, options, openMenu]);
 
   function save() {
     const position = view()?.getPlayPosition();
@@ -133,6 +145,7 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
     }
   }
 
+  if (photo) return <PhotoPanel view={view} settings={photo} onSettings={setPhoto} projectId={projectId} worldName={preview.source.name} onPicture={onPicture} onDone={resume} />;
   return (<>
     <div className="play">
       <ItemCount {...items} />
@@ -160,6 +173,7 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
           <Button kind="main" large wide autoFocus onClick={resume}>Keep playing</Button>
           <Button large wide onClick={() => options(!firstPerson, cycle)}>{firstPerson ? "Third person" : "First person"}</Button>
           <Button large wide onClick={() => options(firstPerson, !cycle)}>{cycle ? "Pause daylight" : "Run daylight"}</Button>
+          <Button large wide onClick={takePhotos}>Take a photo</Button>
           <Button large wide onClick={save}>Save my place</Button>
           <Button large wide onClick={load}>Go to my saved place</Button>
           <Button large wide disabled={questBusy} onClick={() => void makeQuest()}>{questBusy ? "Creating…" : "Create quest"}</Button>

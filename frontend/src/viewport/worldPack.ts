@@ -36,10 +36,7 @@ function treeParts(object: SceneObject, looks: TreeLooks, detail: 0 | 1 | 2): TH
 }
 
 /** What a model looks like up close, by itself. */
-const finest = (model: THREE.Group) => {
-  const [first] = model.children as THREE.Mesh[];
-  return new THREE.Mesh(first.geometry, first.material);
-};
+const finest = (model: THREE.Group) => model.children[0].clone();
 
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
 export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
@@ -60,7 +57,7 @@ export async function worldPack(world: string, { objects, buildings, side, bark,
     if (!model) {
       const alone = { ...object, position: [0, 0, 0] as SceneObject["position"], rotation_y: 0 }, own = surfaces.get(object.id);
       model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size,
-        tree ? ([0, 1, 2] as const).map((detail) => treeParts(alone, bark, detail)) : (stands ? makers : makers.slice(0, 1)).map((maker) => maker.parts(alone, own)));
+        tree ? ([0, 1, 2] as const).map((detail) => treeParts(alone, bark, detail)) : (stands ? makers : makers.slice(0, 1)).map((maker) => maker.parts(alone, own, true)));
     }
     const [x, y, z] = object.position, wide = tree ? Math.max(object.size[0], object.size[2]) / Math.max(model.size[0], model.size[2]) : 1;
     placements.push(placementOf(model.name, object.label, new THREE.Matrix4().compose(
