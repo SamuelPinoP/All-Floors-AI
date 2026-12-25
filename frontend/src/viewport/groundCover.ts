@@ -16,16 +16,20 @@ interface Planting {
   flowers: string[];
   ferns: number;
   stones: number;
+  /** Reeds along rivers and lakes, mushrooms under trees, and shells on beaches. */
+  reeds: number;
+  mushrooms: number;
+  shells: number;
 }
 
 /** What grows on a theme's open ground. */
 export function planting(theme: string, preset: string): Planting | null {
   if (theme === "cyberpunk" || theme === "industrial") return null;
-  if (preset === "canyon" || preset === "plateau") return { grass: 0.42, flowers: [], ferns: 0, stones: 1.4 };
-  if (theme === "post_apocalyptic") return { grass: 0.5, flowers: [], ferns: 0, stones: 1.6 };
-  if (theme === "fantasy") return { grass: 0.46, flowers: ["#d7b8ff", "#8fe3ff", "#ff9fe0", "#fff3b8"], ferns: 0.8, stones: 0.8 };
-  if (theme === "coastal") return { grass: 0.36, flowers: ["#fffaf0", "#ffd84a", "#ff8f70", "#f6b7d8"], ferns: 0.5, stones: 0.7 };
-  return { grass: 0.42, flowers: ["#fffdf5", "#ffd23c", "#e8412f", "#8f86ee"], ferns: 0.8, stones: 0.9 };
+  if (preset === "canyon" || preset === "plateau") return { grass: 0.42, flowers: [], ferns: 0, stones: 1.4, reeds: 0.35, mushrooms: 0, shells: 0 };
+  if (theme === "post_apocalyptic") return { grass: 0.5, flowers: [], ferns: 0, stones: 1.6, reeds: 0.5, mushrooms: 0.2, shells: 0 };
+  if (theme === "fantasy") return { grass: 0.46, flowers: ["#d7b8ff", "#8fe3ff", "#ff9fe0", "#fff3b8"], ferns: 0.8, stones: 0.8, reeds: 0.9, mushrooms: 1, shells: 0.5 };
+  if (theme === "coastal") return { grass: 0.36, flowers: ["#fffaf0", "#ffd84a", "#ff8f70", "#f6b7d8"], ferns: 0.5, stones: 0.7, reeds: 0.7, mushrooms: 0.3, shells: 1 };
+  return { grass: 0.42, flowers: ["#fffdf5", "#ffd23c", "#e8412f", "#8f86ee"], ferns: 0.8, stones: 0.9, reeds: 0.9, mushrooms: 0.7, shells: 0.4 };
 }
 
 const PLACE = /* glsl */ `
@@ -271,6 +275,112 @@ const STONE = /* glsl */ `
   }
 `;
 
+/** Reeds: tall leaves, and stems with a brown head. The first stalk of each clump has the head. */
+const REED = /* glsl */ `
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    // Along a river's edge and around a lake, in groups. Not by the sea.
+    float bank = groundBank(texture2D(groundWear, coverRoot.xz / groundSize + 0.5).a), deep = coverRoot.y - groundLake.w;
+    float river = smoothstep(-2.6, -1.4, bank) * smoothstep(2.4, 0.2, bank);
+    float lake = distance(coverRoot.xz, groundLake.xy) < groundLake.z ? smoothstep(-0.55, -0.2, deep) * smoothstep(0.5, 0.15, deep) : 0.0;
+    float group = smoothstep(0.50, 0.66, groundNoise(coverRoot.xz * 0.07 + 23.0) * 0.7 + groundNoise(coverRoot.xz * 0.31) * 0.3);
+    float inside = step(max(abs(coverRoot.x), abs(coverRoot.z)), groundSize * 0.5 - 1.0);
+    float grow = coverGrow(max(river, lake) * group * inside * (1.0 - coverWeight[2] - coverWeight[4]));
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    float t = position.y;
+    vec4 dice = coverRandom(coverId * 1.3 + position.z * vec2(17.7, 5.1) + coverSalt);
+    bool headed = position.z < 0.5 && coverDice.w > 0.45;
+    float turn = dice.x * 6.2831, height = mix(1.15, 2.1, dice.z) * mix(0.5, 1.0, grow) * (headed ? 1.08 : 1.0), pressed;
+    vec2 aim = vec2(cos(turn), sin(turn)), offset = aim * 0.34 * sqrt(dice.y);
+    vec3 root = coverRoot + vec3(offset.x, -dot(coverUp.xz, offset) / coverUp.y - 0.1, offset.y);
+    vec2 bend = aim * height * (headed ? 0.05 : mix(0.10, 0.42, dice.w)) + coverSway(height) * (headed ? 0.35 : 0.55) + coverPush(root.xz, height * 0.5, pressed);
+    point = root + vec3(bend.x * t * t, height * t * (1.0 - 0.12 * dot(bend, bend) / (height * height) * t), bend.y * t * t);
+    vec2 look = normalize(coverEye.xz - root.xz + 0.001), across = vec2(-look.y, look.x);
+    float width = headed ? (t > 0.72 && t < 0.97 ? 0.020 : 0.0045) : 0.013 * (1.0 - t * t);
+    point.xz += across * position.x * max(width, coverAway * 0.0007);
+    facing = normalize(vec3(look.x, 0.55, look.y) + coverSun * 0.4 + vec3(across.x, 0.0, across.y) * position.x * 0.5);
+    vec3 tone = mix(vec3(0.36, 0.46, 0.22), vec3(0.60, 0.66, 0.34), t * 0.8 + dice.y * 0.2);
+    tone = mix(tone, vec3(0.70, 0.62, 0.40), step(0.8, dice.w) * 0.8);
+    if (headed && t > 0.72 && t < 0.97) tone = vec3(0.36, 0.23, 0.13);
+    vCover = tone * tone * coverTint * mix(0.45, 1.0, smoothstep(0.0, 0.5, t));
+  }
+`;
+
+/** A stem and a round cap. `position`: around, up its outline from the foot to the top of the cap, and nothing. */
+function mushroom(): THREE.BufferGeometry {
+  const rows = 9, sides = 9, position: number[] = [], index: number[] = [];
+  for (let row = 0; row < rows; row++) for (let k = 0; k <= sides; k++) position.push(k / sides, row, 0);
+  for (let row = 0; row < rows - 1; row++) for (let k = 0; k < sides; k++) {
+    const a = row * (sides + 1) + k;
+    index.push(a, a + sides + 1, a + 1, a + 1, a + sides + 1, a + sides + 2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+const MUSHROOM = /* glsl */ `
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float group = smoothstep(0.60, 0.72, groundNoise(coverRoot.xz * 0.42 + 91.0));
+    float grow = coverGrow((coverWeight[5] + coverWeight[0] * coverWoods * 0.3) * group * coverRoom);
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    // Outline from the foot to the top: how wide, and how high.
+    const vec2 LINE[9] = vec2[9](vec2(0.20, -0.1), vec2(0.15, 0.25), vec2(0.13, 0.62), vec2(0.72, 0.60), vec2(1.0, 0.66), vec2(0.94, 0.80), vec2(0.68, 0.96), vec2(0.34, 1.05), vec2(0.0, 1.08));
+    int row = int(position.y);
+    vec4 dice = coverRandom(coverId * 5.3 + coverSalt);
+    float size = mix(0.05, 0.15, dice.x * dice.x) * grow, wide = mix(0.45, 0.85, dice.y), turn = position.x * 6.2831;
+    vec2 line = LINE[row], next = LINE[min(8, row + 1)], last = LINE[max(0, row - 1)], along = next - last;
+    vec3 out3 = vec3(cos(turn), 0.0, sin(turn));
+    point = coverRoot + out3 * line.x * size * wide + vec3((dice.z - 0.5) * 0.3 * line.y, line.y, (dice.w - 0.5) * 0.3 * line.y) * size;
+    facing = normalize(out3 * along.y + vec3(0.0, -along.x * wide, 0.0) * 1.0 + vec3(0.0, 0.001, 0.0));
+    if (row >= 4) facing = normalize(out3 * line.x * 0.8 + vec3(0.0, 0.25 + line.y * 0.6, 0.0));
+    vec3 cap = dice.w < 0.35 ? vec3(0.62, 0.13, 0.07) : dice.w < 0.75 ? vec3(0.55, 0.36, 0.19) : vec3(0.80, 0.68, 0.48);
+    if (dice.w < 0.35 && row > 4 && row < 8 && mod(position.x * 9.0 + float(row) * 2.0, 3.0) < 1.0) cap = vec3(0.92, 0.88, 0.80);
+    vec3 tone = row < 4 ? vec3(0.84, 0.78, 0.66) * (row == 3 ? 0.6 : 1.0) : cap;
+    vCover = tone * tone;
+  }
+`;
+
+/** Half a scallop with ribs. `position`: across the fan from -1 to 1, out from the hinge, and nothing. */
+function shell(): THREE.BufferGeometry {
+  const across = 12, out = 4, position: number[] = [], index: number[] = [];
+  for (let row = 0; row <= out; row++) for (let k = 0; k <= across; k++) position.push(k / across * 2 - 1, row / out, 0);
+  for (let row = 0; row < out; row++) for (let k = 0; k < across; k++) {
+    const a = row * (across + 1) + k;
+    index.push(a, a + 1, a + across + 1, a + 1, a + across + 2, a + across + 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+const SHELL = /* glsl */ `
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float rise = coverRoot.y - groundWater, line = smoothstep(0.25, 0.5, rise) * smoothstep(1.9, 0.9, rise);
+    float grow = coverGrow(coverWeight[3] * line * smoothstep(0.35, 0.65, groundNoise(coverRoot.xz * 0.25 + 61.0)) * coverRoom);
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 6.1 + coverSalt);
+    float size = mix(0.025, 0.07, dice.x * dice.x) * grow, fan = position.x * 1.15, far = position.y * (1.0 - 0.12 * position.x * position.x), turn = dice.y * 6.2831;
+    float rib = abs(fract(position.x * 6.0) - 0.5) * 2.0, dome = sin(min(1.0, far * 1.05 + 0.08) * 3.0) * (1.0 - position.x * position.x * 0.55);
+    vec3 body = vec3(sin(fan) * far, dome * 0.30 + rib * 0.03 * far, cos(fan) * far);
+    vec3 way = normalize(vec3(sin(fan) * far * 0.9, 0.9, (far - 0.45) * cos(fan) * 1.3));
+    mat2 spin = mat2(cos(turn), -sin(turn), sin(turn), cos(turn));
+    body.xz = spin * body.xz; way.xz = spin * way.xz;
+    point = coverRoot + body * size + coverUp * size * 0.02;
+    facing = way;
+    vec3 tone = dice.w < 0.4 ? vec3(0.95, 0.88, 0.80) : dice.w < 0.7 ? vec3(0.93, 0.70, 0.60) : vec3(0.80, 0.62, 0.50);
+    tone *= mix(0.86, 1.05, rib) * mix(0.75, 1.0, far);
+    vCover = tone * tone;
+  }
+`;
+
 interface Layer { mesh: THREE.Mesh; reach: number; uniforms: Record<string, THREE.IUniform> }
 
 /**
@@ -319,6 +429,9 @@ export class GroundCover {
     }
     if (plants.flowers.length) add(46, 0.55, 0.85, flower(), FLOWER, { coverTint: tint(0), coverPetals: { value: petals } });
     if (plants.ferns) add(42, 1.15, plants.ferns, fern(7), FERN, { coverTint: tint(0), coverFronds: { value: 7 } });
+    if (plants.reeds) add(95, 0.62, plants.reeds * 1.5, tuft(6, fine ? 6 : 3), REED, { coverTint: tint(0) });
+    if (plants.mushrooms && fine) add(22, 0.30, plants.mushrooms, mushroom(), MUSHROOM, { coverTint: tint(0) });
+    if (plants.shells && fine) add(20, 0.34, plants.shells * 0.35, shell(), SHELL, { coverTint: tint(0) });
     if (plants.stones) {
       const stone = () => new THREE.IcosahedronGeometry(1, 1).deleteAttribute("uv").deleteAttribute("normal");
       add(30, 0.75, plants.stones, stone(), STONE, { coverTint: tint(2), coverBig: { value: 0.11 } }, false);

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
 import type { Wind } from "./groundCover";
 import type { Quality } from "./quality";
-import { treeShape, type TreeDetail, type TreeKind } from "./treeShapes";
+import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
 import { leafTexture } from "./treeTextures";
 
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead" };
@@ -20,8 +20,8 @@ export function treeKind(object: Pick<SceneObject, "kind" | "asset" | "material"
 /** Which of its kind's few shapes a tree has, so that alike trees can share one model. */
 export const treeModel = (object: SceneObject, kind: TreeKind) => `${kind}-${treeOf(object, kind).shape % SHAPES[1]}`;
 
-interface Tree {
-  id: string | null;
+/** Something with bark or leaves that stands in the world without being one of its objects. */
+export interface Growing {
   kind: TreeKind;
   shape: number;
   at: THREE.Vector3;
@@ -31,6 +31,13 @@ interface Tree {
   leaf: THREE.Color;
   bark: THREE.Color;
 }
+
+interface Tree extends Growing { id: string | null }
+
+/** Whose bark and leaves a kind has. */
+const BARK_OF: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead" };
+const LEAF_OF: Record<TreeKind, LeafKind | null> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: null, bush: "broadleaf", scrub: "broadleaf" };
+const isLow = (kind: TreeKind) => kind === "bush" || kind === "scrub";
 
 interface Batch { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh | null }
 
@@ -67,7 +74,7 @@ const SWAY = /* glsl */ `
   }
 `;
 
-const BARK: Record<TreeKind, string> = {
+const BARK: Record<BarkKind, string> = {
   pine: `float ridge = barkNoise(vec2(p.x * 9.0, p.y * 2.6)) * 0.6 + barkNoise(vec2(p.x * 21.0, p.y * 9.0)) * 0.4;
     ridge = smoothstep(0.28, 0.72, ridge); tone = mix(vec3(0.55, 0.53, 0.54), vec3(1.40, 1.22, 1.12), ridge);`,
   broadleaf: `float bend = barkNoise(p * vec2(6.0, 1.4)) * 1.3;
@@ -75,11 +82,21 @@ const BARK: Record<TreeKind, string> = {
     ridge = smoothstep(0.15, 0.85, ridge); tone = mix(vec3(0.55, 0.60, 0.66), vec3(1.30, 1.42, 1.58), ridge);
     tone = mix(tone, vec3(0.85, 1.15, 0.55), smoothstep(0.55, 0.8, barkNoise(p * vec2(3.0, 0.8) + 7.0)) * 0.35);`,
   palm: `float ring = fract(p.y * 5.2 + barkNoise(vec2(p.x * 6.0, p.y * 3.0)) * 0.35);
-    float ridge = smoothstep(0.0, 0.16, ring) * (1.0 - ring * 0.35) * (0.8 + barkNoise(vec2(p.x * 30.0, p.y * 6.0)) * 0.3);
+    float ridge = smoothstep(0.0, 0.16, ring) * smoothstep(1.0, 0.90, ring) * (1.0 - ring * 0.35) * (0.8 + barkNoise(vec2(p.x * 30.0, p.y * 6.0)) * 0.3);
     tone = mix(vec3(0.70, 0.76, 0.82), vec3(1.75, 1.95, 2.15), ridge);`,
   dead: `float ridge = barkNoise(vec2(p.x * 16.0, p.y * 1.8)) * 0.65 + barkNoise(vec2(p.x * 40.0, p.y * 6.0)) * 0.35;
     ridge = smoothstep(0.25, 0.75, ridge); tone = mix(vec3(1.0, 0.98, 0.96), vec3(2.6, 2.55, 2.45), ridge);`,
 };
+
+/** `barkAt(place, tone)`: how high the bark is at a place on a limb, and its colour next to the tree's own. */
+export const barkGrain = (kind: BarkKind) => /* glsl */ `
+  float barkHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float barkNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(barkHash(i), barkHash(i + vec2(1, 0)), f.x), mix(barkHash(i + vec2(0, 1)), barkHash(i + vec2(1, 1)), f.x), f.y);
+  }
+  float barkAt(vec2 p, out vec3 tone) { ${BARK[kind]} return ridge; }
+`;
 
 /** Noise that matches the ground shader's, to know where its far woods are. */
 function groundNoise(x: number, y: number) {
@@ -95,6 +112,11 @@ function groundNoise(x: number, y: number) {
   return lerp(lerp(cell(ix, iy), cell(ix + 1, iy), u), lerp(cell(ix, iy + 1), cell(ix + 1, iy + 1), u), v);
 }
 
+/** Where a kind's crown is: its middle, half its width and half its height, next to the tree's own size. */
+const CROWNS: Record<TreeKind, [number, number, number]> = {
+  pine: [0.52, 0.40, 0.45], broadleaf: [0.66, 0.50, 0.35], palm: [0.84, 0.62, 0.14], dead: [0.62, 0.40, 0.36], bush: [0.5, 0.5, 0.5], scrub: [0.5, 0.5, 0.5],
+};
+
 /**
  * Every tree of the world: branches, bark and leaves that move in the wind.
  *
@@ -104,9 +126,9 @@ function groundNoise(x: number, y: number) {
 export class Forest extends THREE.Object3D {
   private trees: Tree[] = [];
   private batches = new Map<string, Batch>();
-  private leafMaterials = new Map<TreeKind, THREE.MeshStandardMaterial>();
-  private leafShadows = new Map<TreeKind, THREE.MeshDepthMaterial>();
-  private barkMaterials = new Map<TreeKind, THREE.MeshStandardMaterial>();
+  private leafMaterials = new Map<LeafKind, THREE.MeshStandardMaterial>();
+  private leafShadows = new Map<LeafKind, THREE.MeshDepthMaterial>();
+  private barkMaterials = new Map<BarkKind, THREE.MeshStandardMaterial>();
   private disposables: { dispose: () => void }[] = [];
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private uniforms;
@@ -117,8 +139,8 @@ export class Forest extends THREE.Object3D {
     this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction };
   }
 
-  /** Replace all trees. Returns the objects that are drawn here. */
-  plant(objects: SceneObject[], preview: Preview, outside: ((x: number, z: number) => number) | null): Set<string> {
+  /** Replace all trees. `wild` ones are scenery that can't be picked. Returns the objects that are drawn here. */
+  plant(objects: SceneObject[], preview: Preview, outside: ((x: number, z: number) => number) | null, wild: Growing[] = []): Set<string> {
     const drawn = new Set<string>();
     this.trees = [];
     for (const object of objects) {
@@ -128,6 +150,7 @@ export class Forest extends THREE.Object3D {
       drawn.add(object.id);
     }
     if (outside && drawn.size >= 12) this.trees.push(...this.beyond(preview, outside));
+    this.trees.push(...wild.map((plant) => ({ ...plant, id: null })));
     this.fill();
     return drawn;
   }
@@ -173,7 +196,7 @@ export class Forest extends THREE.Object3D {
     return result;
   }
 
-  private bark(kind: TreeKind): THREE.MeshStandardMaterial {
+  private bark(kind: BarkKind): THREE.MeshStandardMaterial {
     const existing = this.barkMaterials.get(kind);
     if (existing) return existing;
     const material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
@@ -183,12 +206,7 @@ export class Forest extends THREE.Object3D {
         "vec3 transformed = swayed(position, instanceMatrix);\n vBark = uv;");
       shader.fragmentShader = `
         varying vec2 vBark;
-        float barkHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-        float barkNoise(vec2 p) {
-          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(barkHash(i), barkHash(i + vec2(1, 0)), f.x), mix(barkHash(i + vec2(0, 1)), barkHash(i + vec2(1, 1)), f.x), f.y);
-        }
-        float barkAt(vec2 p, out vec3 tone) { ${BARK[kind]} return ridge; }
+        ${barkGrain(kind)}
         ` + shader.fragmentShader
         .replace("#include <map_fragment>", `vec3 barkTone; vec2 barkPlace = vec2(abs(vBark.x - 0.5) * 2.0, vBark.y);
           float barkHigh = barkAt(barkPlace, barkTone);
@@ -210,7 +228,7 @@ export class Forest extends THREE.Object3D {
     return material;
   }
 
-  private leaf(kind: Exclude<TreeKind, "dead">): THREE.MeshStandardMaterial {
+  private leaf(kind: LeafKind): THREE.MeshStandardMaterial {
     const existing = this.leafMaterials.get(kind);
     if (existing) return existing;
     const map = leafTexture(kind, this.quality.leafSize, this.anisotropy), smooth = this.quality.antialias;
@@ -265,11 +283,11 @@ export class Forest extends THREE.Object3D {
       this.add(mesh);
       return mesh;
     };
-    const wood = copies(parts.wood, this.bark(kind));
+    const wood = copies(parts.wood, this.bark(BARK_OF[kind])), leafy = LEAF_OF[kind];
     let leaves: THREE.InstancedMesh | null = null;
-    if (parts.leaves && kind !== "dead") {
-      leaves = copies(parts.leaves, this.leaf(kind));
-      leaves.customDepthMaterial = this.leafShadows.get(kind);
+    if (parts.leaves && leafy) {
+      leaves = copies(parts.leaves, this.leaf(leafy));
+      leaves.customDepthMaterial = this.leafShadows.get(leafy);
     }
     const batch = { wood, leaves };
     this.batches.set(key, batch);
@@ -281,7 +299,12 @@ export class Forest extends THREE.Object3D {
     const groups = new Map<string, { kind: TreeKind; shape: number; detail: TreeDetail; trees: Tree[] }>();
     const [near, middle] = this.quality.treeReach;
     for (const tree of this.trees) {
-      const away = tree.at.distanceTo(this.seenFrom) - tree.height * 0.5;
+      let away = tree.at.distanceTo(this.seenFrom) - tree.height * 0.5;
+      if (isLow(tree.kind)) {
+        // A bush is a few pixels where a tree is still a tree.
+        away *= 2.2;
+        if (away > middle * 4) continue;
+      }
       const detail: TreeDetail = away < near ? 0 : away < middle ? 1 : 2, shape = tree.shape % SHAPES[detail], key = `${tree.kind}-${shape}-${detail}`;
       let group = groups.get(key);
       if (!group) groups.set(key, group = { kind: tree.kind, shape, detail, trees: [] });
@@ -327,7 +350,7 @@ export class Forest extends THREE.Object3D {
     };
     for (const tree of this.trees) {
       if (!tree.id) continue;
-      const { height: h, width: w } = tree, crown = { pine: [0.52, 0.40, 0.45], broadleaf: [0.66, 0.50, 0.35], palm: [0.84, 0.62, 0.14], dead: [0.62, 0.40, 0.36] }[tree.kind];
+      const { height: h, width: w } = tree, crown = CROWNS[tree.kind];
       const reach = [ball(tree, h * crown[0], w * crown[1], h * crown[2]), ball(tree, h * 0.4, Math.max(0.3, w * 0.07), h * 0.42)].filter((value) => value !== null);
       if (!reach.length) continue;
       const distance = Math.min(...reach);
@@ -363,7 +386,7 @@ export class Forest extends THREE.Object3D {
 const BARK_TONE = 1.35;
 
 /** A leaf picture as bright as the studio draws it. Its shader makes the picture 2.1 times lighter. */
-function leafPicture(kind: Exclude<TreeKind, "dead">): THREE.Texture {
+function leafPicture(kind: LeafKind): THREE.Texture {
   const texture = leafTexture(kind, 512, 1), data = texture.image.data as Uint8Array;
   const lighter = Uint8Array.from({ length: 256 }, (_, value) => 255 * Math.min(1, (value / 255) * 2.1 ** (1 / 2.2)));
   for (let i = 0; i < data.length; i += 4) {
@@ -380,7 +403,7 @@ function leafPicture(kind: Exclude<TreeKind, "dead">): THREE.Texture {
  * Trees of nearly the same colour share a surface, so a forest stays a small file.
  */
 export function exportTrees(objects: SceneObject[], detail: TreeDetail = 1): THREE.Object3D[] {
-  const pictures = new Map<TreeKind, THREE.Texture>(), surfaces = new Map<string, THREE.Material>();
+  const pictures = new Map<LeafKind, THREE.Texture>(), surfaces = new Map<string, THREE.Material>();
   const shapes = new Map<string, ReturnType<typeof treeShape>>();
   const step = (value: number) => Math.round(value * 24) / 24;
   const surface = (key: string, tint: THREE.Color, make: (shade: THREE.Color) => THREE.Material) => {
@@ -402,10 +425,11 @@ export function exportTrees(objects: SceneObject[], detail: TreeDetail = 1): THR
       new THREE.MeshStandardMaterial({ name: "Bark", color: shade.multiplyScalar(BARK_TONE), roughness: 0.92 })));
     wood.name = "Trunk";
     group.add(wood);
-    if (parts.leaves && kind !== "dead") {
-      if (!pictures.has(kind)) pictures.set(kind, leafPicture(kind));
+    const leafy = LEAF_OF[kind];
+    if (parts.leaves && leafy) {
+      if (!pictures.has(leafy)) pictures.set(leafy, leafPicture(leafy));
       const leaves = new THREE.Mesh(parts.leaves, surface(`leaf-${kind}`, tree.leaf, (shade) => new THREE.MeshStandardMaterial({
-        name: "Leaves", color: shade, map: pictures.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88,
+        name: "Leaves", color: shade, map: pictures.get(leafy), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88,
       })));
       leaves.name = "Leaves";
       group.add(leaves);

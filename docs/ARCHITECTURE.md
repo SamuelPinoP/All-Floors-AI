@@ -346,6 +346,10 @@ Trees are drawn by `viewport/forest.ts`: copies of a few shapes per kind (`treeS
 
 Grass, flowers, ferns and stones grow around the camera and the player (`viewport/groundCover.ts`). Nothing is stored for them: the graphics card works out what stands at each spot from the terrain's height, its masks and what people built there (`viewport/groundUse.ts`), with the same rules the ground itself is drawn with. They follow the wind settings, bend away from the player, and are left out of exports. How thick and how far they grow is part of the quality level (`viewport/quality.ts`).
 
+Reeds along rivers and lakes, mushrooms under trees and shells on beaches are drawn the same way. `groundUse.ts` also writes how far each spot is from the edge of a river, so the ground shader can draw an even bank of sand and bare soil.
+
+Fallen trunks, stumps, driftwood, cacti and bushes are `viewport/wild/`. `places.ts` decides where they belong from the slope, the masks, the water and the trees nearby, always the same way for the same world, and keeps them off roads, buildings, rivers and rocks. `shapes.ts` models a few of each in three levels of detail, and `wild.ts` draws them as copies, with moss on top. Bushes go to `forest.ts`, which moves their leaves in the wind. `WildBlocks` stops the player at anything solid. Like grass they are scenery: they can't be picked and are left out of exports.
+
 The explorer and the guide of Play are made from the same files as everyone else ([People](#people)); `viewport/character/cast.ts` has their looks. `gait.ts` says where feet, hips and arms go at any speed: a foot that is down moves back exactly as fast as the body moves on. `person.ts` bends the bones to match, puts each foot on the ground under it, and blends standing, walking, running, jumping and landing.
 
 The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
