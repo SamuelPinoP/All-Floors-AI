@@ -392,7 +392,7 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
             await queue.put(
                 {
                     "event": "error",
-                    "message": "Generation failed unexpectedly. See backend/app logs for details.",
+                    "message": "Something went wrong while making the world. Your words are still here, so try again.",
                 }
             )
 
@@ -495,10 +495,10 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
             project = await asyncio.to_thread(store.get, project_id)
             if project is not None and not project.get("preview"):
                 if len(body.message) < 8:
-                    raise GenerationError("Describe the world in at least a few words.")
+                    raise GenerationError("Say a little more about the world, in at least a few words.")
                 generated = await service.generate(project_id, body.message, emit)
-                source = "Local AI" if (generated.get("engine") or {}).get("ai") else "Deterministic fallback (NOT AI)"
-                reply = f"Generated {generated['preview']['stats']['object_count']} objects. {source}."
+                count = generated["preview"]["stats"]["object_count"]
+                reply = f"Made your world, with {count} things in it."
                 saved = await asyncio.to_thread(store.append_chat, project_id, {
                     "message": body.message, "reply": reply, "changes": [], "engine": generated.get("engine"),
                 })
@@ -515,7 +515,8 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
             await emit({"event": "error", "message": str(exc), "project": project})
         except Exception:  # noqa: BLE001
             log.exception("Scene chat failed")
-            await emit({"event": "error", "message": "The scene edit failed. Check the local log."})
+            message = "Something went wrong, so nothing changed. Try again, or say it another way."
+            await emit({"event": "error", "message": message})
 
     task = asyncio.create_task(runner())
 

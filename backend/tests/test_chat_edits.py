@@ -3,8 +3,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
+
+from app import sample
 from app.llm.client import ModelStatus
 from app.llm.edit_prompts import normalize_chat_proposal
+from neon_harbor import NEON_HARBOR
 
 
 class FakeEditModel:
@@ -59,6 +63,12 @@ def _prepare_model(client, tmp_path, replies: list[str | Exception]) -> FakeEdit
     return manager
 
 
+@pytest.fixture(autouse=True)
+def _start_in_a_city(monkeypatch):
+    """These edits need streets, signs and few enough trees to remove in one go."""
+    monkeypatch.setattr(sample, "SAMPLE_BLUEPRINT", NEON_HARBOR)
+
+
 def _sample(client) -> dict[str, Any]:
     project_id = client.get("/api/projects").json()["projects"][0]["id"]
     return client.get(f"/api/projects/{project_id}").json()
@@ -82,7 +92,7 @@ def test_single_add_keeps_explicit_color_on_the_new_object(client, tmp_path):
     assert len(result["changes"]) == 1
     assert result["engine"]["kind"] == "llm"
     assert result["engine"]["normalizations"]
-    assert "requested color" in result["reply"]
+    assert result["reply"] == "Added Pine."
 
 
 def test_single_prop_height_gets_a_default_footprint(client, tmp_path):
@@ -159,8 +169,7 @@ def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):
     assert result["engine"]["kind"] == "llm"
     assert result["engine"]["completion_tokens"] == 41
     assert result["engine"]["duration_ms"] == 850
-    assert "Local AI" in result["reply"]
-    assert "41 output tokens" in result["reply"]
+    assert result["reply"] == "Added White modern studio."
     assert manager.schemas[0] is not None
     assert manager.schemas[0]["properties"]["commands"]["type"] == "array"
     encoded_schema = json.dumps(manager.schemas[0])
@@ -251,7 +260,7 @@ def test_invalid_model_reply_uses_labelled_simple_command_fallback(client, tmp_p
     assert result["engine"]["ai"] is False
     assert result["engine"]["attempts"] == 2
     assert result["engine"]["completion_tokens"] == 82
-    assert "NOT AI" in result["reply"]
+    assert result["reply"] == "Added Modern building."
     assert any(
         obj["label"] == "Modern building"
         for obj in result["project"]["preview"]["objects"]
@@ -281,7 +290,7 @@ def test_invalid_model_commands_and_unrecognized_fallback_do_not_change_scene(cl
     assert result["project"]["preview"]["stats"] == project["preview"]["stats"]
     assert result["project"]["preview"]["objects"] == project["preview"]["objects"]
     assert result["changes"] == []
-    assert "no changes were made" in result["reply"].lower()
+    assert result["reply"].startswith("I couldn't turn that into a change, so nothing changed. Try ")
     assert result["engine"]["kind"] == "heuristic"
     assert len(manager.messages) == 2
 

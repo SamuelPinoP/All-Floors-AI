@@ -353,6 +353,10 @@ export interface ChatTurn {
   message: string;
   reply: string;
   changes: ChatChange[];
+  /** Words of the reply that stand for objects. Turns saved before 0.6 have none. */
+  links?: Array<{ text: string; object_ids: string[] }>;
+  /** When the step this message made was added to the edit history. */
+  edited_at?: string | null;
   engine?: EngineInfo;
   error?: boolean;
 }

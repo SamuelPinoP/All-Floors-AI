@@ -1,0 +1,139 @@
+"""One plain sentence about what an edit did, for the conversation in the studio."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from typing import Any
+
+TRY = "\"Add three streetlights\" or \"Set lighting to dusk\""
+
+_TIMES = {"dawn": "dawn", "day": "daytime", "dusk": "dusk", "night": "night"}
+_WEATHER = {
+    "clear": "The sky is clear now", "rain": "It's raining now", "overcast": "The sky is overcast now",
+    "foggy": "It's foggy now",
+}
+_PLURALS = {"tree": "trees", "building": "buildings", "vehicle": "vehicles", "prop": "things"}
+
+
+def _listed(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _plural(name: str) -> str:
+    return name if name.endswith("s") else name + ("es" if name.endswith(("ch", "sh", "x")) else "s")
+
+
+def _named(objects: list[dict[str, Any]]) -> str:
+    """Names for a few things, a count for many: "Tower 1 and Tower 2", or "12 trees"."""
+    if not objects:
+        return "nothing"
+    if len(objects) == 1:
+        return str(objects[0].get("label") or "it")
+    names = [re.sub(r"\s*\d+$", "", str(obj.get("label") or "")).strip() for obj in objects]
+    if len(set(names)) == 1 and names[0]:
+        name = names[0]
+        return f"{len(objects)} {_plural(name[0].lower() + name[1:])}"
+    if len(objects) <= 3:
+        return _listed([str(obj.get("label")) for obj in objects])
+    kinds = Counter(str(obj.get("kind")) for obj in objects)
+    kind = next(iter(kinds)) if len(kinds) == 1 else ""
+    return f"{len(objects)} {_PLURALS.get(kind, 'things')}"
+
+
+def _metres(value: float) -> str:
+    return f"{value:.1f}".rstrip("0").rstrip(".") + " m"
+
+
+def _updated(change: dict[str, Any], label: str, obj: dict[str, Any]) -> str:
+    values = {key for key, value in (change.get("values") or {}).items() if value is not None}
+    if values & {"material", "clear_material"}:
+        return f"gave {label} a new surface"
+    if values == {"color"}:
+        return f"changed the color of {label}"
+    if values <= {"position", "rotation_y"} and values:
+        return f"moved {label}" if "position" in values else f"turned {label}"
+    if values and values <= {"height", "floors", "size", "footprint"} and obj.get("size"):
+        width, height, depth = obj["size"]
+        size = f"{_metres(height)} tall" if values <= {"height", "floors"} else (
+            f"{_metres(width)} wide, {_metres(height)} tall and {_metres(depth)} deep")
+        return f"made {label} {size}"
+    if values == {"label"}:
+        return f"renamed it to {label}"
+    return f"changed {label}"
+
+
+def nothing_changed(engine: dict[str, Any]) -> str:
+    """What to say, and what to try, when a message led to no change."""
+    if engine.get("attempts"):
+        return f"I couldn't turn that into a change, so nothing changed. Try one thing at a time, like {TRY}."
+    return f"Nothing changed. While the local AI is off I only know simple changes, like {TRY}."
+
+
+def describe(
+    changes: list[dict[str, Any]], before: list[dict[str, Any]], after: list[dict[str, Any]]
+) -> tuple[str, list[dict[str, Any]]]:
+    """Say what changed, and which words stand for which objects.
+
+    `before` and `after` are the world's objects around the edit.
+    """
+    old = {obj.get("id"): obj for obj in before}
+    new = {obj.get("id"): obj for obj in after}
+    parts: list[str] = []
+    sentences: list[str] = []
+    links: list[dict[str, Any]] = []
+
+    def linked(objects: list[dict[str, Any]]) -> str:
+        links.append({"text": _named(objects), "object_ids": [obj["id"] for obj in objects]})
+        return links[-1]["text"]
+
+    added = [new[change["object_id"]] for change in changes
+             if change.get("type") in {"add_object", "add_asset_instance", "duplicate_object"}
+             and change.get("object_id") in new]
+    added += [new[item] for change in changes if change.get("type") == "scatter_foliage"
+              for item in change.get("object_ids") or [] if item in new]
+    if added:
+        parts.append(f"added {linked(added)}")
+    moved = [new[change["object_id"]] for change in changes
+             if change.get("type") == "move_object" and change.get("object_id") in new]
+    if moved:
+        parts.append(f"moved {linked(moved)}")
+    updates = [change for change in changes if change.get("type") == "update_object" and change.get("object_id") in new]
+    if len(updates) > 3:
+        parts.append(f"changed {linked([new[change['object_id']] for change in updates])}")
+    else:
+        parts += [_updated(change, linked([new[change["object_id"]]]), new[change["object_id"]])
+                  for change in updates]
+    removed = [old[item] for change in changes if change.get("type") in {"delete_objects", "erase_foliage"}
+               for item in change.get("object_ids") or [] if item in old]
+    if removed:
+        parts.append(f"removed {_named(removed)}")
+
+    for change in changes:
+        kind, values = change.get("type"), change.get("values") or change
+        if kind == "set_lighting":
+            if values.get("time_of_day"):
+                sentences.append(f"It's {_TIMES.get(values['time_of_day'], values['time_of_day'])} now")
+            if values.get("weather"):
+                sentences.append(_WEATHER.get(values["weather"], "The weather changed"))
+            if values.get("fog") is not None:
+                sentences.append("The fog is thicker now" if values["fog"] > 0.4 else "The fog is thinner now")
+            if values.get("neon") is not None:
+                sentences.append("The neon lights are on" if values["neon"] else "The neon lights are off")
+        elif kind == "set_terrain":
+            parts.append("reshaped the land")
+        elif kind == "group_objects":
+            parts.append("grouped them" if change.get("label") != "Ungrouped" else "ungrouped them")
+        elif kind in {"upsert_water", "remove_water"}:
+            parts.append("changed the water")
+        elif kind in {"set_atmosphere", "apply_atmosphere_preset"}:
+            parts.append("changed the sky")
+        elif kind == "set_wind":
+            parts.append("changed the wind")
+        elif kind == "set_terrain_material":
+            parts.append("changed the ground")
+
+    if parts:
+        text = _listed(list(dict.fromkeys(parts)))
+        sentences.insert(0, text[0].upper() + text[1:])
+    return ". ".join(sentences) + "." if sentences else "", links

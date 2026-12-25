@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import re
+from itertools import pairwise
 from typing import Any
 
+from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
+from app.services.foliage import ground
 from app.services.scene_edits import SceneEditBatch
+from app.units import UnitParseError, parse_footprint
 
 COLORS = {
     "beige": "#d8c9a7",
@@ -36,6 +41,35 @@ _ADD_BUILDING = re.compile(
     r"(?:building|house|home|office)\b(?P<details>.*)$",
     re.I,
 )
+_ADD_THINGS = re.compile(
+    r"(?:please\s+)?(?:add|place|put)\s+(?:(?P<count>[a-z]+|\d+)\s+)?(?P<name>[a-z][a-z -]*)", re.I
+)
+_SET_SKY = re.compile(
+    r"(?:please\s+)?(?:make it|set (?:the )?(?:weather|lighting|light|time|sky) to)\s+([a-z]+)", re.I
+)
+_SKIES = {
+    **{word: ("weather", word) for word in ("clear", "overcast", "foggy", "rain")}, "rainy": ("weather", "rain"),
+    **{word: ("time_of_day", word) for word in ("dawn", "day", "dusk", "night")},
+    "sunrise": ("time_of_day", "dawn"), "sunset": ("time_of_day", "dusk"),
+}
+_COUNTS = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10,
+}
+# What each thing may be called, its kind, its size and its color.
+_THINGS: dict[str, tuple[str, tuple[float, float, float], str]] = {
+    "streetlight": ("streetlight", PROP_DIMS["streetlight"], "#4b535e"),
+    "car": ("vehicle", PROP_DIMS["vehicle"], "#a94438"),
+    "bench": ("bench", PROP_DIMS["bench"], "#8a5b3d"),
+    "planter": ("planter", PROP_DIMS["planter"], "#b98c6a"),
+    "crate": ("crate", PROP_DIMS["crate"], "#a47a4c"),
+    "vending machine": ("vending_machine", PROP_DIMS["vending_machine"], "#ba4545"),
+    "neon sign": ("neon_sign", PROP_DIMS["neon_sign"], "#4fd8ff"),
+    "billboard": ("billboard", PROP_DIMS["billboard"], "#d8d6d1"),
+    **{name: ("tree", (TREES[name][0], TREES[name][1], TREES[name][0]), TREES[name][2]) for name in ("pine", "palm")},
+}
+_OTHER_NAMES = {"street light": "streetlight", "lamp": "streetlight", "lamp post": "streetlight", "vehicle": "car",
+                "pine tree": "pine", "palm tree": "palm"}
 _COLOR_PHRASE = re.compile(
     r"\b(?:make|paint|change)\s+(?P<target>.+?)\s+"
     r"(?:(?:walls?|color|colour)\s+)?(?:to\s+)?(?P<color>[a-z]+)\s*$",
@@ -51,6 +85,64 @@ _EXPLICIT_HEIGHT = re.compile(
 
 def _scene_objects(project: dict[str, Any]) -> list[dict[str, Any]]:
     return list((project.get("preview") or {}).get("objects") or [])
+
+
+def _open_spot(
+    project: dict[str, Any], width: float, depth: float, selected_object_id: str | None
+) -> tuple[float, float]:
+    """The nearest dry, free ground to what is selected, or else to the middle of the built-up part."""
+    preview, objects = project.get("preview") or {}, _scene_objects(project)
+    terrain = preview["terrain"]
+    beside = next((obj for obj in objects if obj["id"] == selected_object_id), None) or min(
+        (obj for obj in objects if obj["kind"] == "building"),
+        key=lambda obj: math.hypot(obj["position"][0], obj["position"][2]), default=None)
+    x0, z0 = (beside["position"][0], beside["position"][2]) if beside else (0.0, 0.0)
+    reach, edge = math.hypot(width, depth) / 2, terrain["size_m"] / 2
+    taken = [(obj["position"][0], obj["position"][2], math.hypot(obj["size"][0], obj["size"][2]) / 2)
+             for obj in objects]
+    for road in [*(preview.get("roads") or []), *(preview.get("rivers") or [])]:
+        for (ax, _, az), (bx, _, bz) in pairwise(road["points"]):
+            steps = max(1, math.ceil(math.hypot(bx - ax, bz - az) / 4))
+            taken += [(ax + (bx - ax) * i / steps, az + (bz - az) * i / steps, road["width_m"] / 2)
+                      for i in range(steps + 1)]
+    for ring in range(60):
+        for turn in range(max(1, ring * 6)):
+            angle = turn * math.tau / max(1, ring * 6) + 0.4
+            x, z = x0 + math.cos(angle) * ring * 3, z0 + math.sin(angle) * ring * 3
+            if max(abs(x), abs(z)) + reach > edge:
+                continue
+            if any(math.hypot(x - ox, z - oz) < reach + radius + 0.5 for ox, oz, radius in taken):
+                continue
+            if ground(terrain, x, z)[0] > terrain["water_level_m"] + 0.3:
+                return round(x, 2), round(z, 2)
+    return round(x0, 2), round(z0, 2)
+
+
+def _on_ground(project: dict[str, Any], x: float, z: float) -> list[float]:
+    return [round(x, 2), round(ground(project["preview"]["terrain"], x, z)[0], 2), round(z, 2)]
+
+
+def _add_things(
+    match: re.Match[str], project: dict[str, Any], selected_object_id: str | None
+) -> SceneEditBatch | None:
+    """Put a few everyday things in a row, on open ground."""
+    said = (match.group("count") or "").casefold()
+    count = int(said) if said.isdigit() else _COUNTS.get(said)
+    name = match.group("name").strip().casefold()
+    if count is None:
+        name, count = f"{said} {name}".strip(), 1
+    names = [name, name.removesuffix("s"), name.removesuffix("es")]
+    found = next((item for item in (_OTHER_NAMES.get(item, item) for item in names) if item in _THINGS), None)
+    if found is None or not 1 <= count <= 20:
+        return None
+    kind, size, color = _THINGS[found]
+    gap = max(size[0], size[2]) + 3
+    x, z = _open_spot(project, gap * (count - 1) + size[0], size[2], selected_object_id)
+    return SceneEditBatch.model_validate({"commands": [{
+        "type": "add_object", "kind": kind, "label": found.capitalize(), "size": size, "color": color,
+        "position": _on_ground(project, x + (index - (count - 1) / 2) * gap, z),
+        **({"species": found} if kind == "tree" else {}),
+    } for index in range(count)]})
 
 
 def _target_object(
@@ -90,12 +182,10 @@ def deterministic_edit(
                 "commands": [{"type": "apply_atmosphere_preset", "name": matches[0]}]
             })
 
-    weather = re.fullmatch(r"(?:make it|set weather to)\s+(clear|overcast|foggy|rainy|rain)", text, re.I)
-    if weather:
-        value = weather.group(1).casefold()
-        return SceneEditBatch.model_validate({"commands": [{
-            "type": "set_lighting", "weather": "rain" if value == "rainy" else value,
-        }]})
+    sky = _SET_SKY.fullmatch(text)
+    if sky and sky.group(1).casefold() in _SKIES:
+        field, value = _SKIES[sky.group(1).casefold()]
+        return SceneEditBatch.model_validate({"commands": [{"type": "set_lighting", field: value}]})
 
     duplicate = re.fullmatch(r"(?:please\s+)?(?:duplicate|copy)\s+(?:the\s+)?(.+)", text, re.I)
     if duplicate:
@@ -131,17 +221,26 @@ def deterministic_edit(
         height = height_match.group("value") if height_match else "3 stories"
         footprint = footprint_match.group("value") if footprint_match else "10 by 10 m"
         style = (add.group("style") or "modern").casefold()
+        try:
+            width, depth = parse_footprint(footprint)
+        except UnitParseError:
+            return None
+        spot = _on_ground(project, *_open_spot(project, width, depth, selected_object_id))
         command = {
             "type": "add_object",
             "kind": "building",
             "label": f"{style.title()} building",
-            "position": [0, 0, 0],
+            "position": spot,
             "height": height,
             "footprint": footprint,
             "style": style,
             "color": COLORS.get(color_name, "#d8d6d1"),
         }
         return SceneEditBatch.model_validate({"commands": [command]})
+
+    things = _ADD_THINGS.fullmatch(text)
+    if things:
+        return _add_things(things, project, selected_object_id)
 
     delete = re.fullmatch(r"(?:please\s+)?(?:remove|delete)\s+(?:the\s+)?(?P<target>.+?)\s*[.!]?", text, re.I)
     if delete:

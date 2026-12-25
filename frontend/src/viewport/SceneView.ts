@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, River, Road, SceneObject, WaterFeature } from "../types";
+import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings } from "./buildings/buildings";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
@@ -53,6 +54,8 @@ interface Callbacks {
   /** The brush touched the ground, once or along a stroke. */
   onStroke: (path: GroundSpot[]) => void;
   onStats: (stats: ViewportStats) => void;
+  /** The part of a new world that is appearing, or null when it is all there. */
+  onArriving?: (part: ArrivalPart | null) => void;
 }
 
 export interface PlayListener {
@@ -133,6 +136,7 @@ export class SceneView {
   private handles: Handles;
   private mover: Mover;
   private shadowsDue = 0;
+  private arrival: Arrival;
   private disposed = false;
   private wireframe = false;
 
@@ -198,6 +202,7 @@ export class SceneView {
   constructor(container: HTMLElement, callbacks: Callbacks) {
     this.container = container;
     this.callbacks = callbacks;
+    this.arrival = new Arrival((part) => this.callbacks.onArriving?.(part));
 
     this.quality = chooseQuality();
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: "high-performance" });
@@ -260,20 +265,80 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    this.arrival.stop();
+    this.open(preview);
+  }
+
+  /** Shows a new world one part at a time: its land, then its water, its plants and its buildings. */
+  arrive(preview: Preview) {
+    const [land, ...parts] = arrivalParts(preview);
+    this.arrival.stop();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.open(preview);
+      this.callbacks.onArriving?.(null);
+      return;
+    }
+    const bare = { ...preview, objects: [] };
+    this.open(bare);
+    // Look at the world the way it will be, so the view doesn't jump when the rest is there.
+    this.preview = preview;
+    this.resetView();
+    this.preview = bare;
+    this.saved = preview;
+    const { water_level_m: level, min_height_m: lowest = level } = preview.terrain;
+    const objects = (part: ArrivalPart, plants: boolean): ArrivalStep => ({
+      part, seconds: 0.9, begin: () => {
+        if (this.preview === bare) this.show(preview, this.resolved(preview));
+        const isPlant = (item: THREE.Object3D) => item === this.forest || item.userData.kind === "foliage";
+        const all = this.objectGroup.children.filter((item) => item !== this.rain);
+        const tallest = preview.objects.reduce((most, object) =>
+          ((object.kind === "tree") === plants ? Math.max(most, object.size[1]) : most), 1);
+        return { rise: all.filter((item) => isPlant(item) === plants), depth: tallest,
+          later: plants ? all.filter((item) => !isPlant(item)) : [] };
+      },
+    });
+    this.waterGroup.visible = !parts.includes("Water");
+    this.arrival.start([
+      { part: land, seconds: 0.4, begin: () => ({ rise: [], depth: 0 }) },
+      ...parts.map((part): ArrivalStep => (part === "Water" ? {
+        part, seconds: 0.9, begin: () => {
+          this.waterGroup.visible = true;
+          return { rise: [this.waterGroup], depth: Math.max(1, level - lowest) + 0.5 };
+        },
+      } : objects(part, part === "Plants"))),
+    ]);
+  }
+
+  isArriving(): boolean {
+    return this.arrival.active;
+  }
+
+  /** The world with the light of its own sky, where it has one. */
+  private resolved(preview: Preview): Preview {
+    const atmosphere = preview.atmosphere ? sampleAtmosphere(preview.atmosphere, preview.atmosphere.cursor) : null;
+    return atmosphere ? { ...preview, lighting: resolvedLighting(preview.lighting, atmosphere) } : preview;
+  }
+
+  /** Puts a world that is still arriving in place, so it can be changed or played. */
+  private settle() {
+    if (this.arrival.active && this.saved) this.load(this.saved);
+  }
+
+  private open(preview: Preview) {
     this.stopPlay();
     this.atmosphereElapsed = 0;
     this.atmosphereUpdate = 0;
     this.liveAtmosphere = null;
-    const atmosphere = preview.atmosphere ? sampleAtmosphere(preview.atmosphere, preview.atmosphere.cursor) : null;
-    const display = atmosphere ? { ...preview, lighting: resolvedLighting(preview.lighting, atmosphere) } : preview;
     if (this.preview?.wind?.time !== preview.wind?.time) this.foliageWind.time.value = preview.wind?.time ?? 0;
     this.saved = preview;
-    this.show(preview, display);
+    this.waterGroup.visible = true;
+    this.show(preview, this.resolved(preview));
   }
 
   /** Shows changes that aren't saved yet. Null goes back to what is saved. */
   tryOut(change: Partial<Preview> | null) {
     if (!this.saved || this.walker) return;
+    this.settle();
     this.show(change ? { ...this.saved, ...change } : this.saved);
   }
 
@@ -384,6 +449,7 @@ export class SceneView {
   }
 
   clear() {
+    this.arrival.stop();
     this.stopPlay();
     this.preview = this.saved = null;
     this.setSelection([]);
@@ -731,8 +797,9 @@ export class SceneView {
   }
 
   /** A small JPEG of the world as it looks now. */
-  picture(): Promise<Blob | null> {
-    if (!this.preview) return Promise.resolve(null);
+  async picture(): Promise<Blob | null> {
+    await this.arrival.settled();
+    if (!this.preview || this.disposed) return null;
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
     return pictureOf(this.renderer.domElement);
@@ -780,6 +847,7 @@ export class SceneView {
   }
 
   startPlay(): boolean {
+    this.settle();
     if (!this.preview || this.walker) return false;
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     const spawn = openingView(this.preview, this.outsideHeight, this.rig.lightAt(this.playTime * 24));
@@ -1988,6 +2056,7 @@ export class SceneView {
         this.atmosphereUpdate = 0;
       }
     }
+    if (this.arrival.update(performance.now() / 1000)) this.rig.invalidate();
     this.waterTime.value += delta;
     for (let i = 0; i < this.waterEffects.length; i++) {
       const effect = this.waterEffects[i], material = effect.material as THREE.PointsMaterial;

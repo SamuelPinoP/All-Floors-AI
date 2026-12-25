@@ -20,14 +20,14 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend" / "tests")]
 
 from app.engines.blockout import build_preview  # noqa: E402
 from app.orchestrator.planner import build_plan, execute_plan  # noqa: E402
 from app.orchestrator.validation import validate_blueprint  # noqa: E402
-from app.sample import SAMPLE_BLUEPRINT  # noqa: E402
 from app.schemas import EnvironmentBlueprint  # noqa: E402
 from app.store import Store  # noqa: E402
+from neon_harbor import NEON_HARBOR  # noqa: E402
 
 MESSAGES = [
     "Add a modern building 12 metres tall with white walls and a 12 by 10 metre footprint "
@@ -41,7 +41,7 @@ MESSAGES = [
 
 
 def seed_street(directory: Path) -> None:
-    data = json.loads(json.dumps(SAMPLE_BLUEPRINT))
+    data = json.loads(json.dumps(NEON_HARBOR))
     data.update(name="Market Street", theme="modern")
     data["terrain"].update(preset="flat", size_m=200, relief_m=4, water_coverage=0)
     data["buildings"]["count"] = 0
