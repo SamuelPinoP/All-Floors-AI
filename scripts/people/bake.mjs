@@ -297,6 +297,8 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       let light = lightOf(picture, s * 4) / bright[g];
       if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
       if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** (item.id === "swept" ? 0.3 : 0.55)));
+      // Brows are drawn in black ink: most of it has to go, or nobody could have fair ones.
+      if (item.folder === "brows") light = 0.7 + 0.3 * light;
       light = Math.min(1, light);
       out.set([light * 255, light * 255, light * 255, alpha], i * 4);
     }
