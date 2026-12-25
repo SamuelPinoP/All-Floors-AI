@@ -176,7 +176,7 @@ export class Finish {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private passes: Pass[];
-  private corners: ContactShadePass;
+  private shade: ContactShadePass;
   /** Off, except in photo mode. */
   readonly lens: LensPass;
 
@@ -186,7 +186,7 @@ export class Finish {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
     }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
-    const shade = this.corners = new ContactShadePass(camera, samples);
+    const shade = this.shade = new ContactShadePass(camera, samples);
     if (air) air.depth = () => shade.depth;
     this.lens = new LensPass(camera);
     this.lens.depth = () => shade.depth;
@@ -200,7 +200,7 @@ export class Finish {
   }
 
   /** Rooms have the shade of their corners in their own light, so little is added to it there. */
-  indoors(inside: boolean) { this.corners.strength = inside ? 0.35 : 1; }
+  indoors(inside: boolean) { this.shade.strength = inside ? 0.35 : 1; }
 
   /** Leaves out the shading in corners and the glow, or brings them back. */
   plain(on: boolean) {
