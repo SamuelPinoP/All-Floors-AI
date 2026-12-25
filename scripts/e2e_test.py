@@ -683,18 +683,18 @@ def sound_levels(studio: Studio) -> str:
     studio.button("Sound").click()
     command = studio.saves_slider("Steps (%)", "ArrowLeft", "The volume of the steps")
     assert command == {"type": "set_sound", "of": "steps", "volume": 0.75}, command
-    page.get_by_label("Sound", exact=True).select_option(label="Doors")
+    page.get_by_role("combobox", name="Sound", exact=True).select_option(label="Doors")
     command = studio.saves_slider("Pitch (%)", "ArrowLeft", "The pitch of the doors")
     assert command == {"type": "set_sound", "of": "door", "pitch": 0.75}, command
     with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
-        page.get_by_label("Piece", exact=True).select_option("snow")
+        page.get_by_role("combobox", name="Piece", exact=True).select_option("snow")
     assert studio.command(saved.value, "The music") == {"type": "set_music", "piece": "snow"}
     command = studio.saves_slider("Music (%)", "ArrowLeft", "The volume of the music")
     assert command["volume"] == 0.75, command
     studio.shot("sound-panel")
     page.get_by_role("textbox", name="Change this world").fill("Make the steps louder")
     page.keyboard.press("Enter")
-    page.get_by_text("Set the steps to 100%", exact=False).wait_for(timeout=30_000)
+    page.get_by_text("Set the steps to 100%", exact=False).first.wait_for(timeout=30_000)
     expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("100")
     studio.button("Undo").click()
     expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("75", timeout=15_000)
