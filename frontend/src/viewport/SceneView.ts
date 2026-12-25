@@ -801,6 +801,7 @@ export class SceneView {
 
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   exportModel(side = 2048): Promise<Blob> {
+    this.settle();
     const { preview, groundMesh, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !groundMesh || !around || !surface || !this.groundUV) return Promise.reject(new Error("Open a world before you export it."));
     this.scene.updateMatrixWorld(true);
@@ -827,6 +828,7 @@ export class SceneView {
 
   /** One object as a binary glTF file, standing at the origin. */
   exportObject(id: string): Promise<Blob> {
+    this.settle();
     const object = this.objectsById.get(id);
     if (!object) return Promise.reject(new Error("This object is no longer in the world."));
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
