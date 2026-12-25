@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Open the [releases](https://github.com/SamuelPinoP/All-Floors-AI/releases) and download `All-Floors-AI-Setup.exe` from the newest one.
-2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio. The 0.5.0 previews ask for a folder first.
+1. Download [All-Floors-AI-Setup.exe](https://github.com/SamuelPinoP/All-Floors-AI/releases/latest/download/All-Floors-AI-Setup.exe). This link always gives the newest version.
+2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio.
 
 The installer isn't signed yet, so Windows may say it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**.
 
@@ -11,7 +11,7 @@ You need Windows 11 and nothing else: Python and everything the studio needs are
 
 **Update:** press **Update** in the studio when it offers a newer version, or open a newer setup file. Your worlds and the local AI stay.
 
-**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds. (Both come after preview 6. Until then, open the newer setup file, or delete `%LOCALAPPDATA%\Programs\All Floors AI`; your worlds are in its `backend\data` folder.)
+**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
 
 ### Objects from a picture
 

@@ -16,8 +16,10 @@ Free, and everything runs on your own Windows PC.</p>
   <em>Straight from the studio, each from one sentence, built without AI.</em>
 </p>
 
-<h3 align="center"><a href="https://github.com/SamuelPinoP/All-Floors-AI/releases">Download for Windows 11</a></h3>
-<p align="center">Get <code>All-Floors-AI-Setup.exe</code> from the newest release and open it. It puts an icon on your desktop.</p>
+<p align="center">
+  <a href="https://github.com/SamuelPinoP/All-Floors-AI/releases/latest/download/All-Floors-AI-Setup.exe"><img src="portfolio/download-button.svg" alt="Download for Windows" width="300"></a><br>
+  Open the file. The studio installs, puts its icon on your desktop and starts. Needs Windows 11.
+</p>
 
 - **Describe it.** "A small village in green hills with a lake" becomes land, water, houses, trees and light.
 - **Change it by chatting.** "Add a modern building 10 feet tall with white walls" puts exactly that in the scene. Undo works.
@@ -29,5 +31,5 @@ A local AI model reads your words if you choose to install it (more than 6 GB, f
 [Help and limits](docs/HELP.md) · [How it works](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Pictures and samples](portfolio/README.md) · [Build it yourself](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 [![CI](https://github.com/SamuelPinoP/All-Floors-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SamuelPinoP/All-Floors-AI/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/SamuelPinoP/All-Floors-AI?include_prereleases&display_name=tag&label=newest)](https://github.com/SamuelPinoP/All-Floors-AI/releases)
+[![Latest release](https://img.shields.io/github/v/release/SamuelPinoP/All-Floors-AI?display_name=tag&label=latest)](https://github.com/SamuelPinoP/All-Floors-AI/releases)
 [![License: MIT](https://img.shields.io/github/license/SamuelPinoP/All-Floors-AI)](LICENSE)
