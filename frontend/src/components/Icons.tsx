@@ -161,6 +161,45 @@ export const Orbit = (p: IconProps) => (
   </Svg>
 );
 
+export const Eye = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+
+export const EyeOff = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9.9 5.7A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.6M6.2 7.3A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9.3 9.3 0 0 0 4.7-1.3M3.5 3.5l17 17" />
+  </Svg>
+);
+
+export const House = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 11.5L12 4l8.5 7.5M5.5 10v10h13V10M10 20v-5.5h4V20" />
+  </Svg>
+);
+
+export const Lamp = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 21h4M10 21V6a3 3 0 0 1 3-3h2.5M12.5 7.5h7L18 3.5h-4zM15 10.5v1.5M18.5 10.5l.8 1.3" />
+  </Svg>
+);
+
+export const Car = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 16.5v-4l2-1L7.5 7h9l2.5 4.5 1.5 1v4zM5.5 11.5h13.5" />
+    <circle cx="7.5" cy="16.8" r="1.7" />
+    <circle cx="16.5" cy="16.8" r="1.7" />
+  </Svg>
+);
+
+export const Tree = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 21v-8M12 16l3-2.5M7.5 14.5a4 4 0 0 1-1.6-7.4 5.6 5.6 0 0 1 11.3-.9 4.3 4.3 0 0 1-.9 8.3z" />
+  </Svg>
+);
+
 /** A box with the face that is looked at filled in. */
 const BoxView = ({ face, ...p }: IconProps & { face: string }) => (
   <Svg {...p}>
@@ -276,6 +315,13 @@ export const Droplet = (p: IconProps) => (
 export const Leaf = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 19c0-9 5-14 15-15 0 10-5 15-12.5 14.5M5 21c.5-4 3-8 8-10.5" />
+  </Svg>
+);
+
+export const Person = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="7" r="3.8" />
+    <path d="M4.5 20.5c.6-4.6 3.5-7 7.5-7s6.9 2.4 7.5 7" />
   </Svg>
 );
 

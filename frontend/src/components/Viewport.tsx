@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
 import { SceneView, type Side, type ViewportStats } from "../viewport/SceneView";
 import type { HandleMode } from "../viewport/handles";
@@ -43,6 +43,8 @@ export interface WorldBrush extends BrushTool {
 interface Props {
   preview: Preview | null;
   selected: string[];
+  /** Objects that are out of sight in the editor. Play, exports and the world's picture still have them. */
+  hidden: ReadonlySet<string>;
   busy: boolean;
   edit: EditScene;
   projectId: string | null;
@@ -63,6 +65,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   {
     preview,
     selected,
+    hidden,
     busy,
     edit,
     projectId,
@@ -85,6 +88,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const pictureRef = useRef(onPicture);
   const newWorldRef = useRef(newWorld);
   const arrivedRef = useRef(onArrived);
+  // Hidden things are left out of what is drawn, with their shadows and light.
+  const shown = useMemo(() => (preview && hidden.size && preview.objects.some((object) => hidden.has(object.id))
+    ? { ...preview, objects: preview.objects.filter((object) => !hidden.has(object.id)) } : preview), [preview, hidden]);
   const [arriving, setArriving] = useState<ArrivalPart | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
@@ -139,9 +145,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     if (preview && preview === newWorldRef.current) {
       setDrawn(false);
       viewRef.current.arrive(preview);
-    } else if (preview) viewRef.current.load(preview);
+    } else if (shown) viewRef.current.load(shown);
     else viewRef.current.clear();
-  }, [preview]);
+  }, [preview, shown]);
 
   useEffect(() => {
     viewRef.current?.setSelection(selected);
@@ -162,24 +168,35 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   // Not while something is selected or being played: the picture is of the world alone.
   useEffect(() => {
-    if (!preview || !projectId || !drawn || selected.length || playing) return;
+    if (!preview || !projectId || !drawn || selected.length || playing || shown !== preview) return;
     const timer = window.setTimeout(async () => {
       const picture = await viewRef.current?.picture();
       if (picture) pictureRef.current(projectId, picture);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [preview, projectId, drawn, selected, playing]);
+  }, [preview, shown, projectId, drawn, selected, playing]);
 
   useImperativeHandle(ref, () => ({
     focus: (id: string) => viewRef.current?.focus(id),
     startPlay: () => {
+      if (preview && shown !== preview) viewRef.current?.load(preview);
       const started = viewRef.current?.startPlay() ?? false;
+      if (!started && shown && shown !== preview) viewRef.current?.load(shown);
       if (started) hostRef.current?.focus();
       return started;
     },
-    stopPlay: () => viewRef.current?.stopPlay(),
+    stopPlay: () => {
+      viewRef.current?.stopPlay();
+      if (shown && shown !== preview) viewRef.current?.load(shown);
+    },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
-    exportModel: () => viewRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    exportModel: async () => {
+      const view = viewRef.current;
+      if (!view) throw new Error("The 3D view isn't ready.");
+      if (!preview || !shown || shown === preview) return view.exportModel();
+      view.load(preview);
+      try { return await view.exportModel(); } finally { view.load(shown); }
+    },
     exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     tryOut: (change) => viewRef.current?.tryOut(change),
     tryObject: (object) => viewRef.current?.tryObject(object),
