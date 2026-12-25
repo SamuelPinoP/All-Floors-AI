@@ -41,7 +41,10 @@ if ($window) {
     $button = $window.FindFirst('Descendants', $condition::new($type::NameProperty, $env:TEST_BUTTON))
 }
 if ($button) {
-    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $post = '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);'
+    $user32 = Add-Type -MemberDefinition $post -Name User32 -Namespace Smoke -PassThru
+    $clicked = 0x00F5
+    [void]$user32::PostMessage([IntPtr]$button.Current.NativeWindowHandle, $clicked, [IntPtr]::Zero, [IntPtr]::Zero)
     'pressed'
 }
 """
