@@ -28,5 +28,12 @@
     "for": [
       { "kind": "music", "job": "mix", "best": "Builds new parts around the piece", "label": "popular", "why": "Half of the gear lists of 1,099 musicians name it, in a study from November 2026.", "source": "https://djmag.com/news/ableton-live-ranked-most-popular-daw-among-dance-music-artists-study-finds" }
     ]
+  },
+  {
+    "id": "blender", "name": "Blender", "price": "Free", "free": true, "systems": "Windows, macOS and Linux", "online": false,
+    "page": "https://www.blender.org/download/", "reads": ["GLB", "OBJ", "FBX", "USD"], "gives": ["GLB", "OBJ", "FBX", "USD"], "checked": "2026-12-25",
+    "for": [
+      { "kind": "model", "job": "reshape", "best": "Reshapes, sculpts and paints a model, all in one program", "label": "recommended", "why": "It costs nothing and reads and writes our files. Flow, a film made in it, won the Academy Award for animated features in 2025.", "source": "https://80.lv/articles/blender-made-movie-flow-wins-an-oscar-at-the-97th-academy-awards-ceremony" }
+    ]
   }
 ]

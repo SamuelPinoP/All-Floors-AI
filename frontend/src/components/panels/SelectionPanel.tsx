@@ -8,6 +8,7 @@ import { Tabs } from "../../ui/Panel";
 import { Copy, Cube, Download, Focus, Trash } from "../Icons";
 import { copiesOf } from "../../lib/starters";
 import { BehaviourEditor } from "../BehaviourEditor";
+import { ModelVersions } from "../ModelVersions";
 import { MaterialEditor } from "../MaterialEditor";
 import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
@@ -29,7 +30,7 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack, onFurther }: {
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -43,6 +44,8 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   onEdit: () => void;
   /** Puts a changed file of the object's model in its place, for all its copies when asked. False when it couldn't be used. */
   onBringBack: (file: File, every: boolean) => Promise<boolean>;
+  /** Opens the way to another program for the object's model. */
+  onFurther: () => void;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
   terrain: Preview["terrain"];
@@ -171,7 +174,11 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       <FieldGroup folded={!object.parts} title="In Play">
         <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
       </FieldGroup>
-      <FieldGroup folded title="Change it in Blender" hint="Save it as GLB above, change it in Blender or any other 3D program, and bring the file back. It keeps its place, its name and what it does.">
+      <FieldGroup title="Take it further" hint="Other programs can do more with a model. It comes back as a new version, and the first one stays.">
+        <ModelVersions object={object} busy={busy} edit={edit} />
+        <Button disabled={busy} onClick={onFurther}>Take it further</Button>
+      </FieldGroup>
+      <FieldGroup folded title="Replace the model" hint="Choose a GLB file that takes this one's place. It keeps its place, its name and what it does.">
         {copies > 1 && <Switch label={`Change all ${copies} copies`} checked={every} onChange={setEvery} />}
         <FileField label="Changed GLB file" accept=".glb" fileName={bringing ? "Bringing it back…" : undefined} onFile={(file) => { if (file && !bringing) void bringBack(file); }} />
       </FieldGroup>

@@ -49,6 +49,7 @@ import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { SoundPanel } from "./components/panels/SoundPanel";
+import { TakeModelFurther } from "./components/TakeModelFurther";
 import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
@@ -92,6 +93,8 @@ export default function App() {
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
   const [finding, setFinding] = useState(false);
+  // The object whose model goes to another program.
+  const [sending, setSending] = useState<SceneObject | null>(null);
   // The sound that an answer in the chat offered to take to another program, until its window closes.
   const [asked, setAsked] = useState<ChatTurn["further"] | null>(null);
   const [greeting, setGreeting] = useState(() => !firstStepsSeen(localStorage));
@@ -664,9 +667,9 @@ export default function App() {
 
   const save = (projectId: string, commands: EditCommand[], near?: [number, number]) => settle(() => api.edit(projectId, commands, near), () => void queue(commands, near));
   /** Puts a changed model where the old one stands. */
-  const bringBack = (id: string, file: File, every: boolean, exact = false) => {
+  const bringBack = (id: string, file: File, every: boolean, exact = false, version?: { version: string; program: string }) => {
     if (!project || (busy && !saving.current)) return Promise.resolve(false);
-    const next = editQueue.current.then(() => settle(() => api.bringBack(project.id, id, file, every, exact), () => void bringBack(id, file, every, exact)));
+    const next = editQueue.current.then(() => settle(() => api.bringBack(project.id, id, file, every, exact, version), () => void bringBack(id, file, every, exact, version)));
     editQueue.current = next;
     return next.then((done) => { if (done) setNotice("The changed model is in its place."); return Boolean(done); });
   };
@@ -1076,7 +1079,7 @@ export default function App() {
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
               onEdit={() => setEditing({ thing: selectedObject, placed: true })}
-              onBringBack={(file, every) => bringBack(selectedObject.id, file, every)}
+              onBringBack={(file, every) => bringBack(selectedObject.id, file, every)} onFurther={() => setSending(selectedObject)}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
@@ -1089,6 +1092,9 @@ export default function App() {
       {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
         onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)}
         onEdit={() => { setClosely(null); setEditing({ thing: closely.thing, placed: !closely.add }); }} />}
+      {sending && project && <TakeModelFurther key={sending.id} thing={sending} projectId={project.id} copies={copiesOf(sending, preview?.objects ?? [])}
+        file={() => viewportRef.current?.modelFile(sending) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        onKeep={(file, { name, program }, every) => bringBack(sending.id, file, every, false, { version: name, program })} onClose={() => setSending(null)} />}
       {editing && project && <Suspense fallback={null}><ModelEditor key={editing.thing.id} thing={editing.thing} placed={editing.placed} view={viewNow} onClose={() => setEditing(null)}
         copies={copiesOf(editing.thing, preview?.objects ?? [])}
         onPutBack={(file, every) => bringBack(editing.thing.id, file, every, true)}
