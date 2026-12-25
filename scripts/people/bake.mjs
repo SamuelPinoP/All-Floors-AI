@@ -237,7 +237,7 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       if (!slots[g]) { out.set([picture[s * 4], picture[s * 4 + 1], picture[s * 4 + 2], alpha], i * 4); continue; }
       let light = lightOf(picture, s * 4) / bright[g];
       if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
-      if (even) light = Math.max(0.35, Math.min(1, 0.74 * even[s] ** 0.65));
+      if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** (item.id === "swept" ? 0.3 : 0.55)));
       light = Math.min(1, light);
       out.set([light * 255, light * 255, light * 255, alpha], i * 4);
     }
