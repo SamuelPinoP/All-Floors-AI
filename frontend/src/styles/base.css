@@ -38,6 +38,11 @@ fieldset {
   border: 0;
 }
 
+/* The browser pushes a group's heading 2px to the right of its fields. */
+legend {
+  padding: 0;
+}
+
 h1,
 h2,
 h3,
