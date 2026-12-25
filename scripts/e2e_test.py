@@ -46,15 +46,29 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import Browser, Page, TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    Error as PlaywrightError,
+    Page,
+    TimeoutError as PlaywrightTimeoutError,
+    expect,
+    sync_playwright,
+)
 
 
 def save_screenshot(page: Page, path: Path) -> None:
-    """Save optional evidence without hanging the test on software WebGL runners."""
-    try:
-        page.screenshot(path=str(path), timeout=5000)
-    except PlaywrightTimeoutError:
-        print(f"Screenshot unavailable: {path.name}", flush=True)
+    """Save optional evidence without hanging or failing the test on software WebGL runners."""
+    for _ in range(3):
+        try:
+            page.screenshot(path=str(path), timeout=5000)
+            return
+        except PlaywrightTimeoutError:
+            break
+        except PlaywrightError:
+            # Chromium refuses while it has no finished frame, such as just after another page's 3D view closed.
+            page.wait_for_timeout(500)
+    print(f"Screenshot unavailable: {path.name}", flush=True)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = (
@@ -174,6 +188,9 @@ class Studio:
 
     def shot(self, name: str) -> None:
         save_screenshot(self.page, self.out / f"{name}.png")
+
+    def hold_view(self, hold: bool) -> None:
+        self.page.evaluate("hold => window.holdFrames(hold)", hold)
 
     def button(self, name: str):
         return self.page.get_by_role("button", name=name, exact=True)
@@ -345,6 +362,7 @@ def play_the_world(studio: Studio) -> str:
 
 def chat_and_undo(studio: Studio) -> str:
     page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
     studio.open_world()
     prompt = page.get_by_label("Change this world")
     prompt.fill("Add a modern building 10 feet tall with white walls.")
@@ -352,6 +370,11 @@ def chat_and_undo(studio: Studio) -> str:
     link = page.locator(".prompt__link", has_text="Modern building")
     link.wait_for(timeout=GENERATION_TIMEOUT_MS)
     expect(page.locator(".prompt__answer")).to_have_text("Added Modern building.")
+    # The new building is looked at right away, so it is what a click in the middle selects.
+    world = page.locator(".viewport canvas").first.bounding_box()
+    page.mouse.click(world["x"] + world["width"] / 2, world["y"] + world["height"] * 0.47)
+    page.get_by_role("complementary", name="Modern building").wait_for(timeout=10_000)
+    studio.button("Clear selected object").click()
     studio.shot("chat")
     link.click()
     page.get_by_role("complementary", name="Modern building").wait_for(timeout=10_000)
@@ -477,8 +500,9 @@ def atmosphere(studio: Studio) -> str:
 
 
 def handles(studio: Studio) -> str:
-    """Drag a cottage with the mouse, add another by dragging its card, then undo it all."""
+    """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
     world = studio.open_world()
     cottage = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
     studio.button("Objects").click()
@@ -504,6 +528,19 @@ def handles(studio: Studio) -> str:
     expect(studio.button("Turn")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("w")
 
+    # With the right button held, the same keys fly instead of choosing a handle.
+    note = page.locator(".transform__note")
+    page.mouse.down(button="right")
+    page.mouse.move(x + 90, y, steps=3)
+    page.keyboard.down("e")
+    expect(note).to_contain_text("Flying at 20 m/s")
+    page.mouse.wheel(0, -100)
+    expect(note).to_contain_text("Flying at 24 m/s")
+    page.keyboard.up("e")
+    page.mouse.up(button="right")
+    expect(note).to_have_count(0)
+    expect(studio.button("Move")).to_have_attribute("aria-pressed", "true")
+
     studio.button("Add").click()
     card = page.locator(".library__card").first
     with page.expect_response(lambda response: response.url.endswith("/edits")) as dropped:
@@ -520,6 +557,51 @@ def handles(studio: Studio) -> str:
     after = undone.value.json()["preview"]["objects"]
     assert after == before, "undo did not bring the world back"
     return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
+
+
+def object_list(studio: Studio) -> str:
+    """Give a house a name, hide the trees while working, and copy the house with a right-click."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so nothing moves under the pointer.
+    world = studio.open_world()
+    trees = [item for item in world["preview"]["objects"] if item["category"] == "Vegetation"]
+    studio.button("Objects").click()
+    tree = page.get_by_role("tree", name="Objects in this world")
+    house = next(item["label"] for item in world["preview"]["objects"] if item["kind"] == "building")
+    tree.get_by_role("treeitem", name=house, exact=True).dblclick()
+    name = page.get_by_label(f"New name for {house}")
+    name.fill("Grandma's house")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as renamed:
+        name.press("Enter")
+    assert renamed.value.ok, f"the name was not saved (HTTP {renamed.value.status})"
+    page.get_by_role("complementary", name="Grandma's house").wait_for(timeout=10_000)
+
+    tree.get_by_role("treeitem", name=f"Vegetation, {len(trees)}", exact=True).hover()
+    page.get_by_role("button", name="Hide Vegetation").click()
+    expect(page.get_by_text(f"{len(trees)} hidden.")).to_be_visible()
+    studio.shot("objects-hidden")
+    studio.button("Show all").click()
+    expect(page.get_by_text(f"{len(trees)} hidden.")).to_have_count(0)
+    page.get_by_role("searchbox").fill("grandma")
+    expect(tree.get_by_role("treeitem")).to_have_count(2)
+
+    # A right-click says what can be done with a thing, and with the ground.
+    menu = page.get_by_role("menu", name="What you can do here")
+    tree.get_by_role("treeitem", name="Grandma's house").click(button="right")
+    studio.shot("objects-menu")
+    menu.get_by_role("menuitem", name="Copy").click()
+    expect(menu).to_have_count(0)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as pasted:
+        page.keyboard.press("Control+v")
+    assert pasted.value.ok, f"the copy was not saved (HTTP {pasted.value.status}): {pasted.value.text()}"
+    expect(tree.get_by_role("treeitem")).to_have_count(3)
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.6, button="right")
+    menu.wait_for(timeout=10_000)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    return f"{house} is Grandma's house now, copied once, and {len(trees)} plants were hidden and shown again"
 
 
 def exports(studio: Studio) -> str:
@@ -607,16 +689,227 @@ def local_ai(studio: Studio) -> str:
     return "the offer came after a world, showed progress, paused, and stayed away after Not now"
 
 
+# Lets a test hold the 3D view still: it draws a new frame whenever it can, each
+# takes a processor up to seconds, and every key press and picture waits for one.
+HOLD_FRAMES = """
+(() => {
+  const next = window.requestAnimationFrame.bind(window);
+  let held = null;
+  window.requestAnimationFrame = (callback) => held ? held.push(callback) : next(callback);
+  window.holdFrames = (hold) => {
+    if (hold) held = held ?? [];
+    else { const waiting = held ?? []; held = null; waiting.forEach((callback) => next(callback)); }
+  };
+})();
+"""
+
+# What has the keyboard focus, by the name a screen reader says, and whether a ring shows it.
+FOCUS = """
+() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return { name: "", ring: true };
+  const labelled = el.labels?.length ? el.labels[0].innerText : "";
+  const drawn = (part) => { const s = getComputedStyle(part); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0; };
+  const shows = [el, el.nextElementSibling].filter(Boolean).some(drawn) || el.closest(".prompt__box, .menu__list, main:focus") !== null;
+  return { name: (el.getAttribute("aria-label") || labelled || el.innerText || "").trim().split("\\n")[0], ring: shows };
+}
+"""
+
+# The controls a person can see but not reach: outside the window even after scrolling, or covered.
+OUT_OF_REACH = """
+(root) => [...document.querySelectorAll(root)].flatMap((part) =>
+  [...part.querySelectorAll("a[href], button, input:not([type=file]), select, textarea, summary")]).filter((el) => {
+    if (!el.checkVisibility({ visibilityProperty: true })) return false;
+    el.scrollIntoView({ block: "center", inline: "center" });
+    const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return true;
+    const top = document.elementFromPoint(x, y);
+    return !(top && (el.contains(top) || top.contains(el) || top.closest("label")?.contains(el)));
+  }).map((el) => el.getAttribute("aria-label") || el.innerText || el.name || el.className)
+"""
+
+CONTROLS = {"button", "link", "textbox", "searchbox", "slider", "spinbutton", "combobox", "checkbox", "switch",
+            "menuitem", "tab", "application", "ColorWell", "DisclosureTriangle"}
+PLACES = {"complementary", "navigation", "region", "dialog", "tablist", "menu", "toolbar", "group", "log"}
+
+
+def screen_reader_problems(page: Page) -> list[str]:
+    """Read the accessibility tree, as a screen reader would, and say what it can't make sense of."""
+    session = page.context.new_cdp_session(page)
+    nodes = session.send("Accessibility.getFullAXTree")["nodes"]
+    session.detach()
+    problems: list[str] = []
+    seen: dict[str, int] = {}
+    for node in nodes:
+        if node.get("ignored"):
+            continue
+        role, name = node.get("role", {}).get("value", ""), node.get("name", {}).get("value", "").strip()
+        states = {item["name"]: item["value"].get("value") for item in node.get("properties", [])}
+        seen[role] = seen.get(role, 0) + 1
+        if role in CONTROLS and not name:
+            problems.append(f"a {role} without a name")
+        if role in CONTROLS and not states.get("focusable") and not states.get("disabled"):
+            problems.append(f"the {role} {name!r} can't have the keyboard focus")
+        if role in PLACES - {"group"} and not name:
+            problems.append(f"a {role} without a name")
+    # An open dialog takes the rest of the page out of the tree, as it should.
+    for role in () if seen.get("dialog") else ("main", "banner"):
+        if seen.get(role) != 1:
+            problems.append(f"{seen.get(role, 0)} {role} landmarks instead of one")
+    headings = page.locator("h1:visible").count()
+    if headings != 1:
+        problems.append(f"{headings} main headings instead of one")
+    return problems
+
+
+def accessibility(studio: Studio) -> str:
+    """Every screen in the accessibility tree, and every control in reach at twice the size."""
+    page = studio.page
+    page.goto(studio.base)
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=30_000)
+    problems = [f"home: {problem}" for problem in screen_reader_problems(page)]
+
+    def check(where: str, part: str) -> None:
+        problems.extend(f"{where}: {problem}" for problem in screen_reader_problems(page))
+        # 200% zoom shows half as many points, and larger text makes everything on the full window larger.
+        for size, width, text in (("zoomed to 200%", 800, "100%"), ("with 200% text", 1600, "200%")):
+            page.set_viewport_size({"width": width, "height": 450 if width == 800 else 900})
+            page.evaluate("size => { document.documentElement.style.fontSize = size; }", text)
+            problems.extend(f"{where} {size}: {name!r} is out of reach" for name in page.evaluate(OUT_OF_REACH, part))
+            if where in ("Home", "World", "Objects"):
+                studio.shot(f"large-{where.lower()}-{width}")
+        page.set_viewport_size({"width": 1600, "height": 900})
+        page.evaluate("document.documentElement.style.fontSize = ''")
+        print(f"  {where} checked", flush=True)
+
+    check("Home", "main, header")
+    world = studio.open_world()
+    studio.hold_view(True)
+    check("World", "main, header")
+    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground")
+    for tool in tools:
+        studio.button(tool).click()
+        expect(studio.button(tool)).to_have_attribute("aria-pressed", "true")
+        check(tool, ".dock")
+    studio.button(tools[-1]).click()
+    expect(studio.button(tools[-1])).to_have_attribute("aria-pressed", "false")
+    studio.button("Details").click()
+    for tab in page.get_by_role("tab").all():
+        tab.click()
+        expect(tab).to_have_attribute("aria-selected", "true")
+        check(f"Details {tab.inner_text()}", ".dock")
+    studio.button("Details").click()
+    for name in ("Export", world["name"]):
+        studio.button(name).click()
+        page.get_by_role("dialog").wait_for()
+        check(f"Dialog {name}", "dialog[open]")
+        page.keyboard.press("Escape")
+        page.get_by_role("dialog").wait_for(state="detached")
+    studio.button("Home").click()
+    studio.button(f"{world['name']} options").first.click()
+    page.get_by_role("menu").wait_for()
+    check("World options", ".menu__list")
+    assert not problems, f"{len(problems)} problems: " + "; ".join(problems[:20])
+    return f"home, the world, {len(tools)} tools, the details, a menu and two dialogs, by name and at twice the size"
+
+
+def without_a_mouse(studio: Studio) -> str:
+    """The first run with the keyboard alone: make a world, change it, plant, play and leave."""
+    page = studio.page
+    keys = page.keyboard
+
+    def focused() -> str:
+        focus = page.evaluate(FOCUS)
+        assert focus["ring"], f"nothing shows that {focus['name']!r} has the keyboard focus"
+        return focus["name"]
+
+    def go_to(name: str, key: str = "Tab") -> None:
+        passed = []
+        for _ in range(70):
+            keys.press(key)
+            passed.append(focused())
+            if passed[-1] == name:
+                print(f"  {name}: {len(passed)} presses", flush=True)
+                return
+        raise AssertionError(f"{key} never reached {name!r}: {passed}")
+
+    page.goto(studio.base)
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=30_000)
+    go_to("Describe a world")
+    keys.type(SMALL_WORLD)
+    keys.press("Enter")
+    page.wait_for_url(re.compile(r"#/world/"), timeout=GENERATION_TIMEOUT_MS)
+    studio.wait_until_drawn()
+    assert page.evaluate("document.activeElement !== document.body"), "the keyboard was lost when the world opened"
+    studio.hold_view(True)
+
+    keys.press("/")
+    prompt = page.get_by_label("Change this world")
+    expect(prompt).to_be_focused()
+    keys.type("Add two benches")
+    keys.press("Enter")
+    expect(page.locator(".prompt__answer")).to_have_text("Added 2 benches.", timeout=GENERATION_TIMEOUT_MS)
+    expect(prompt).to_be_focused()
+    go_to("Undo: Add two benches", "Shift+Tab")
+    keys.press("Enter")
+    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=30_000)
+
+    go_to("Objects", "Shift+Tab")
+    keys.press("Enter")
+    page.get_by_role("complementary", name="Objects").wait_for()
+    row = page.locator(".objects__row[tabindex='0']")
+    first = row.inner_text()
+    go_to(first)
+    keys.press("ArrowDown")
+    second = focused()
+    assert second != first, "the arrow keys don't move through the list"
+    keys.press("Enter")
+    page.get_by_role("complementary", name=second).wait_for(timeout=10_000)
+    expect(page.get_by_role("complementary", name=second).get_by_label("Turn")).to_be_visible()
+    go_to("Close objects", "Shift+Tab")
+    keys.press("Enter")
+    expect(studio.button("Objects")).to_be_focused()
+
+    go_to("Plants")
+    keys.press("Enter")
+    go_to("World view")
+    studio.hold_view(False)
+    keys.press("ArrowRight")
+    keys.press("+")
+    studio.shot("keyboard")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as planted:
+        keys.press("Enter")
+    assert planted.value.ok, f"planting failed (HTTP {planted.value.status}): {planted.value.text()}"
+    expect(studio.button("Undo")).to_be_enabled(timeout=30_000)
+
+    studio.hold_view(True)
+    go_to("Play world", "Shift+Tab")
+    studio.hold_view(False)
+    keys.press("Enter")
+    page.get_by_role("list", name="Controls").wait_for(timeout=60_000)
+    assert focused() == "World exploration", f"the keyboard is on {focused()!r} while playing"
+    keys.press("Escape")
+    page.get_by_role("dialog", name="Paused").wait_for(timeout=30_000)
+    go_to("Leave the world")
+    keys.press("Enter")
+    expect(studio.button("Play world")).to_be_enabled(timeout=30_000)
+    assert page.evaluate("document.activeElement !== document.body"), "the keyboard was lost when Play ended"
+    return "a world made, changed, undone, walked through, planted and played with the keyboard alone"
+
+
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
     "handles": ("Move things by hand", handles),
     "play": ("Play the world", play_the_world),
+    "keyboard": ("Without a mouse", without_a_mouse),
+    "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
     "materials": ("Surface materials", surface_materials),
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "local-ai": ("Local AI offer", local_ai),
 }
@@ -631,6 +924,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
+    context.add_init_script(HOLD_FRAMES)
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))

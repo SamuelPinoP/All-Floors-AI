@@ -22,7 +22,7 @@ const PAINT = 0xe9b76b, ERASE = 0xe26d5c;
 /** The most touches one stroke is made of, so it stays one quick change. */
 const LONGEST = 40;
 
-/** A round brush on the ground. While it is out, the left button paints and the right one turns the camera. */
+/** A round brush on the ground. While it is out, the left button paints and the right one still looks around. */
 export class Brush {
   private scene = new THREE.Scene();
   private tool: BrushTool | null = null;
@@ -63,6 +63,17 @@ export class Brush {
     const color = tool.erase ? ERASE : PAINT;
     this.line.color.set(color);
     (this.dots.material as THREE.PointsMaterial).color.set(color);
+  }
+
+  /** One touch of the brush, without a pointer. Returns false while the brush is away. */
+  touch(clientX: number, clientY: number): boolean {
+    if (!this.tool) return false;
+    const at = this.spot(clientX, clientY);
+    if (!at) return true;
+    this.ring.visible = true;
+    this.drawRing(at[0], at[2]);
+    this.onStroke([[at[0], at[2]]]);
+    return true;
   }
 
   /** Takes the marks of the last stroke away, once what it planted is there. */

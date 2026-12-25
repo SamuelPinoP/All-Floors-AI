@@ -23,6 +23,7 @@ function shopFront(side: Side, u0: number, u1: number, tall: number, look: { fra
   side.box(u0 - 0.1, top + 0.08, 0, u1 + 0.1, tall - 0.12, 0.12, look.frame);
   const names = SHOPS.filter((name) => wordWidth(name, 0.3) < wide - 0.3);
   if (names.length) write(side, roll.pick(names), (u0 + u1) / 2, top + 0.19, 0.3, 0.125, look.glow);
+  side.shape.glow(side.at((u0 + u1) / 2, 2.3, 1.4), look.glow, 11, 9);
   if (fine === 0) return;
   const { at } = { at: side.at.bind(side) }, stripes = Math.max(4, Math.round(wide / 0.32)), high = top + 0.05, low = top - 0.42, out = 1.05, pale = new THREE.Color("#efe8da");
   for (let i = 0; i < stripes; i++) {
@@ -66,6 +67,7 @@ export function raiseApartments(shape: Shape, plan: Plan, fine: number) {
         side.light(hole.u0, street - 0.53, hole.u1, street - 0.52, 1.0, BRASS);
         const { at } = { at: side.at.bind(side) };
         shape.light([at(hole.u0, street - 0.525, 0.4), at(hole.u1, street - 0.525, 0.4), at(hole.u1, street - 0.525, 1.1), at(hole.u0, street - 0.525, 1.1)], BRASS);
+        shape.glow(at((hole.u0 + hole.u1) / 2, street - 0.55, 0.9), BRASS, 7, 8);
       } else if (front && shops) shopFront(side, hole.u0, hole.u1, street, { frame: DARK, stall: base, cloth, glow: BRASS }, i % 2 === 0, roll, fine);
       else windowIn(side, hole, { frame, panes: [2, 1], sill: pale, deep: 0.22 }, homeRoom(hole, 0, street - 0.3, roll), fine);
     });

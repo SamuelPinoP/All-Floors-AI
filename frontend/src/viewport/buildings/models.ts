@@ -39,8 +39,9 @@ export function wallPicture(renderer: THREE.WebGLRenderer, { colour, shape }: Su
 const NAMES: Record<Wall, string> = {
   plain: "Paint", plaster: "Plaster", brick: "Brick", siding: "Siding", stone: "Stone", concrete: "Concrete",
   tiles: "Roof tiles", slate: "Slate", seam: "Metal sheets", planks: "Planks", gravel: "Gravel",
+  enamel: "Enamel", asphalt: "Asphalt", slabs: "Paving slabs",
 };
-const ROUGH: Partial<Record<Wall, number>> = { plain: 0.6, tiles: 0.8, slate: 0.65, seam: 0.45 };
+const ROUGH: Partial<Record<Wall, number>> = { plain: 0.6, tiles: 0.8, slate: 0.65, seam: 0.45, enamel: 0.3 };
 
 /** Splits walls by what they are made of, with a colour at each corner and places on that wall's picture. */
 function byWall(walls: THREE.BufferGeometry): [Wall, THREE.BufferGeometry][] {
@@ -68,19 +69,42 @@ function byWall(walls: THREE.BufferGeometry): [Wall, THREE.BufferGeometry][] {
   });
 }
 
-/** Buildings as plain meshes and surfaces that any 3D program reads. The rooms behind their windows stay in the studio. */
+/** Walls, roofs and roads as plain surfaces that any 3D program reads, each made once. */
+export class PlainWalls {
+  private made = new Map<Wall, THREE.MeshStandardMaterial>();
+
+  constructor(private picture: ((wall: Wall) => HTMLCanvasElement) | null) {}
+
+  get(wall: Wall): THREE.MeshStandardMaterial {
+    let material = this.made.get(wall);
+    if (!material) {
+      let map: THREE.Texture | null = null;
+      if (this.picture) {
+        map = new THREE.CanvasTexture(this.picture(wall));
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.userData.mimeType = "image/jpeg";
+      }
+      this.made.set(wall, material = new THREE.MeshStandardMaterial({
+        name: NAMES[wall], map, vertexColors: true, roughness: ROUGH[wall] ?? 0.9, metalness: wall === "seam" ? 0.45 : 0,
+      }));
+    }
+    return material;
+  }
+}
+
+/** Buildings and street things as plain meshes. The rooms behind their windows stay in the studio. */
 export class BuildingModels {
-  private walls = new Map<Wall, THREE.Material>();
   private glass = new THREE.MeshStandardMaterial({ name: "Window", color: "#26313a", roughness: 0.05, metalness: 0.2 });
   private clear = new THREE.MeshStandardMaterial({ name: "Glass", color: "#cfe0dd", roughness: 0.05, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  constructor(private picture: ((wall: Wall) => HTMLCanvasElement) | null, private fine = 2) {}
+  constructor(private surfaces: PlainWalls, private fine = 2, private old = false) {}
 
-  /** The parts of one building, standing at the middle of the world. `own` goes on its outer walls. */
+  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls. */
   parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
     const shape = new Shape();
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine);
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old);
     const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = [];
     const add = (name: string, geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
       if (!geometry?.index?.count) return;
@@ -97,29 +121,12 @@ export class BuildingModels {
         add("Walls", skin, own);
         rest = others;
       }
-      for (const [wall, geometry] of byWall(rest)) add(NAMES[wall], geometry, this.wall(wall));
+      for (const [wall, geometry] of byWall(rest)) add(NAMES[wall], geometry, this.surfaces.get(wall));
     }
     for (const name of ["pane", "room", "coat"]) panes?.deleteAttribute(name);
     add("Windows", panes, this.glass);
     add("Glass", clear, this.clear);
     add("Glow", lights, this.light);
     return parts;
-  }
-
-  private wall(wall: Wall): THREE.Material {
-    let material = this.walls.get(wall);
-    if (!material) {
-      let map: THREE.Texture | null = null;
-      if (this.picture) {
-        map = new THREE.CanvasTexture(this.picture(wall));
-        map.wrapS = map.wrapT = THREE.RepeatWrapping;
-        map.colorSpace = THREE.SRGBColorSpace;
-        map.userData.mimeType = "image/jpeg";
-      }
-      this.walls.set(wall, material = new THREE.MeshStandardMaterial({
-        name: NAMES[wall], map, vertexColors: true, roughness: ROUGH[wall] ?? 0.9, metalness: wall === "seam" ? 0.45 : 0,
-      }));
-    }
-    return material;
   }
 }

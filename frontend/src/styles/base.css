@@ -70,7 +70,7 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
+button[aria-disabled="true"] {
   cursor: not-allowed;
 }
 
@@ -92,6 +92,11 @@ svg {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* The page itself takes the focus when another page opens, without a ring around everything. */
+main:focus {
+  outline: none;
 }
 
 ::selection {

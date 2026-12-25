@@ -1,17 +1,20 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Preview, River, Road, SceneObject, WaterFeature } from "../types";
+import type { Preview, Road, SceneObject } from "../types";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings } from "./buildings/buildings";
+import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
+import { LampLight } from "./streets/lampLight";
+import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
 import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
-import { SEA_REACH, surroundings } from "./surroundings";
+import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import type { Person } from "./character/person";
 import { exportTrees, Forest, treeKind } from "./forest";
@@ -19,7 +22,9 @@ import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { ObjectModels, toGlb, worldScene } from "./worldExport";
 import { hasSeaSurface, waterLevelAt } from "./water";
-import { waterGeometry } from "./waterFeatures";
+import { Reflections } from "./reflections";
+import { farCity, Skyline } from "./skyline";
+import { Waters } from "./waters/waters";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
 import { LightRig } from "./lightRig";
 import { Finish } from "./postprocess";
@@ -33,11 +38,19 @@ import { contactShadowVertices } from "./contactShadows";
 import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { keyView } from "./keyView";
+import { clearView, type Box, type View } from "./cameraPath";
+import { Steering } from "./steering";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
 import { Brush, type BrushTool, type GroundSpot } from "./brush";
 import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
+
+export interface MenuSpot { x: number; y: number; id: string | null; ground: [number, number, number] | null }
+export type Side = "above" | "front" | "side";
+
+const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
 
 export interface ViewportStats {
   fps: number;
@@ -53,6 +66,8 @@ interface Callbacks {
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
   onNote: (note: string | null) => void;
+  /** A right-click: where, on what, and the ground there. */
+  onMenu: (spot: MenuSpot) => void;
   /** The brush touched the ground, once or along a stroke. */
   onStroke: (path: GroundSpot[]) => void;
   onStats: (stats: ViewportStats) => void;
@@ -130,6 +145,7 @@ export class SceneView {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
+  private steering: Steering;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -142,7 +158,6 @@ export class SceneView {
   private groundMesh: THREE.Mesh | null = null;
   private groundUV: THREE.BufferAttribute | null = null;
   private groundMaterial = new LiveMaterial();
-  private waterItems: Array<{ dispose: () => void }> = [];
   private selected: string[] = [];
   private selectionHelper: THREE.Box3Helper | null = null;
   private handles: Handles;
@@ -158,15 +173,14 @@ export class SceneView {
   private terrainGroup = new THREE.Group();
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
-  private waterGroup = new THREE.Group();
+  private waters: Waters;
+  private reflections: Reflections;
+  private skyline: Skyline | null = null;
   private disposables: Array<{ dispose: () => void }> = [];
   private objectDisposables: Array<{ dispose: () => void }> = [];
   private objectsById = new Map<string, SceneObject>();
   private pickRanges = new Map<THREE.Mesh, Array<{ start: number; count: number; id: string }>>();
   private materialCache = new Map<string, THREE.Material>();
-  private waterNormal: THREE.Texture | null = null;
-  private waterTime = { value: 0 };
-  private waterEffects: THREE.Points[] = [];
   private atmosphereElapsed = 0;
   private atmosphereUpdate = 0;
   private liveAtmosphere: AtmosphereSettings | null = null;
@@ -202,13 +216,17 @@ export class SceneView {
   private firstPerson = false;
   private cycleTime = true;
   private lastPlayLight = 0;
-  private walkGroundRay = new THREE.Raycaster();
-  private walkDown = new THREE.Vector3(0, -1, 0);
-  private walkRayOrigin = new THREE.Vector3();
   private groundCover: GroundCover | null = null;
   private forest: Forest;
   private rocks: Rocks | null = null;
   private buildings: Buildings;
+  private lampLight: LampLight;
+  private lampHalos: THREE.PointsMaterial | null = null;
+  private roadHeights: RoadHeights | null = null;
+  private lanes: Lane[] = [];
+  private roadMaterial: THREE.Material | null = null;
+  /** 0 when roads are dry, 1 in heavy rain. */
+  private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
@@ -237,6 +255,9 @@ export class SceneView {
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
     this.cast = new Cast(this.quality.figureCoarse);
     this.buildings = new Buildings(this.renderer, this.quality);
+    this.reflections = new Reflections(this.renderer, this.quality.mirror);
+    this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
+    this.lampLight = new LampLight(this.quality.level === "low");
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
@@ -245,20 +266,25 @@ export class SceneView {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
-    this.controls.maxPolarAngle = Math.PI * 0.497;
-    this.controls.minDistance = 25;
-    this.controls.maxDistance = 4000;
     this.controls.autoRotateSpeed = 0.7;
     this.controls.target.set(0, 40, 0);
 
     this.scene.add(
       this.terrainGroup,
-      this.waterGroup,
+      this.waters,
       this.roadGroup,
+      this.lampLight.light,
       this.objectGroup,
     );
 
     this.mover = new Mover(this.pickRanges, this.objectsById);
+    this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
+      ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
+      lowest: (x, z) => this.lowest(x, z),
+      ahead: () => this.ahead(),
+      onNote: (note) => this.callbacks.onNote(note),
+      onClick: (x, y) => this.openMenu(x, y),
+    });
     this.handles = new Handles(this.camera, this.renderer.domElement, this.controls, {
       onChange: (poses) => this.showPoses(poses),
       onDone: (from, to) => this.callbacks.onPosed(from, to),
@@ -266,10 +292,7 @@ export class SceneView {
       onNote: (note) => this.callbacks.onNote(note),
     });
     this.brush = new Brush(container, (x, y) => this.groundAt(x, y, false), this.ground,
-      (path) => this.callbacks.onStroke(path), (held) => {
-        this.controls.mouseButtons = held ? { MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
-          : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-      });
+      (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held));
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
@@ -314,13 +337,13 @@ export class SceneView {
           later: plants ? all.filter((item) => !isPlant(item)) : [] };
       },
     });
-    this.waterGroup.visible = !parts.includes("Water");
+    this.waters.visible = !parts.includes("Water");
     this.arrival.start([
       { part: land, seconds: 0.4, begin: () => ({ rise: [], depth: 0 }) },
       ...parts.map((part): ArrivalStep => (part === "Water" ? {
         part, seconds: 0.9, begin: () => {
-          this.waterGroup.visible = true;
-          return { rise: [this.waterGroup], depth: Math.max(1, level - lowest) + 0.5 };
+          this.waters.visible = true;
+          return { rise: [this.waters], depth: Math.max(1, level - lowest) + 0.5 };
         },
       } : objects(part, part === "Plants"))),
     ]);
@@ -348,7 +371,7 @@ export class SceneView {
     this.liveAtmosphere = null;
     if (this.preview?.wind?.time !== preview.wind?.time) this.foliageWind.time.value = preview.wind?.time ?? 0;
     this.saved = preview;
-    this.waterGroup.visible = true;
+    this.waters.visible = true;
     this.show(preview, this.resolved(preview));
   }
 
@@ -422,7 +445,7 @@ export class SceneView {
       return;
     }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
-    if (changed.has("water")) this.fillWater(preview);
+    if (changed.has("water")) this.waters.fill(preview, this.outsideHeight);
     if (changed.has("objects")) {
       this.terrainSurface?.update(preview);
       this.clearObjects();
@@ -453,7 +476,7 @@ export class SceneView {
     this.applyAtmosphere();
     this.buildTerrain(preview);
     this.buildRoads(preview.roads, preview);
-    this.fillWater(preview);
+    this.waters.fill(preview, this.outsideHeight);
     this.buildObjects(preview.objects, preview);
     this.buildWeather(display);
     this.resetView();
@@ -556,7 +579,6 @@ export class SceneView {
     const object = this.objectsById.get(id);
     const box = this.selectionBox(id);
     if (!box) return;
-    const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     let direction = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize();
     if (object?.kind === "building" && object.size[1] < 30) {
@@ -568,11 +590,58 @@ export class SceneView {
       direction.y = Math.max(0.28, direction.y);
       direction.normalize();
     }
-    const distance = Math.max(size.x, size.y, size.z) * 2.3 + Math.max(4, Math.min(40, Math.max(size.x, size.y, size.z) * 0.5));
-    const target = center.clone();
-    this.controls.target.copy(target);
-    this.camera.position.copy(target.clone().add(direction.multiplyScalar(distance)));
-    this.controls.update();
+    const longest = Math.max(size.x, size.y, size.z);
+    const others = object ? this.preview!.objects.filter((other) => other !== object).map((other) => plain(this.objectBox(other))) : [];
+    this.steering.go(clearView(plain(box), direction.toArray(), longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5)), others, this.ground));
+  }
+
+  /** Looks at what is selected, or at the whole world, from one side. */
+  viewFrom(side: Side) {
+    if (!this.preview) return;
+    const box = this.selected.reduce<THREE.Box3 | null>((all, id) => {
+      const one = this.selectionBox(id);
+      return one && (all ? all.union(one) : one);
+    }, null);
+    const size = box?.getSize(new THREE.Vector3()), { size: across } = this.bounds;
+    const far = size ? Math.max(size.x, size.y, size.z) * 2.3 + 4 : across * (side === "above" ? 1.35 : 0.8);
+    const target = box?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3(0, side === "above" ? 0 : this.ground(0, 0), 0);
+    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], side: [1, 0.2, 0] }[side];
+    const camera = new THREE.Vector3(...way).setLength(far).add(target);
+    camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
+    this.steering.go([camera.toArray(), target.toArray()]);
+  }
+
+  /** Asks for the menu of what is at a point of the window. */
+  openMenu(x: number, y: number) {
+    this.callbacks.onMenu({ x, y, id: this.pick({ clientX: x, clientY: y })?.id ?? null, ground: this.groundAt(x, y, false) });
+  }
+
+  /** Goes over to a spot on the ground, looking the way it does now. */
+  goTo(spot: [number, number, number]) {
+    const way = this.camera.position.clone().sub(this.controls.target).setLength(40);
+    way.y = Math.max(way.y, 14);
+    const camera = way.add(new THREE.Vector3(...spot));
+    camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
+    this.steering.go([camera.toArray(), spot]);
+  }
+
+  /** The first view of the world, gliding there. */
+  frameWorld() {
+    const before = [this.camera.position.clone(), this.controls.target.clone()] as const;
+    this.resetView();
+    const view = [this.camera.position.toArray(), this.controls.target.toArray()] as View;
+    this.camera.position.copy(before[0]);
+    this.controls.target.copy(before[1]);
+    this.steering.go(view);
+  }
+
+  /** How far away the thing in the middle of the view is. */
+  private ahead(): number | null {
+    const { left, top, width, height } = this.container.getBoundingClientRect(), middle = { clientX: left + width / 2, clientY: top + height / 2 };
+    const thing = this.pick(middle)?.point;
+    if (thing) return this.camera.position.distanceTo(thing);
+    const point = this.groundAt(middle.clientX, middle.clientY, false);
+    return point && this.camera.position.distanceTo(new THREE.Vector3(...point));
   }
 
   private objectBox(object: SceneObject): THREE.Box3 {
@@ -705,13 +774,17 @@ export class SceneView {
     this.controls.update();
   }
 
-  /** Orbiting or zooming out must not end inside a hill, in the terrain or around it. */
-  private keepCameraAboveGround() {
-    if (!this.preview || !this.outsideHeight) return;
-    const { x, z } = this.camera.position, half = this.bounds.size / 2;
-    const inside = Math.abs(x) < half && Math.abs(z) < half;
+  /** The lowest the camera may be, inside the world and in the land around it. */
+  private lowest(x: number, z: number): number {
+    if (!this.preview || !this.outsideHeight) return -Infinity;
+    const half = this.bounds.size / 2, inside = Math.abs(x) < half && Math.abs(z) < half;
     const ground = inside ? groundHeight(this.preview.terrain, x, z) : this.outsideHeight(x, z);
-    const lowest = ground + this.camera.near + (inside ? 1.5 : 6);
+    return ground + this.camera.near + (inside ? 0.7 : 6);
+  }
+
+  /** Orbiting or zooming out must not end inside a hill. */
+  private keepCameraAboveGround() {
+    const lowest = this.lowest(this.camera.position.x, this.camera.position.z);
     if (this.camera.position.y >= lowest) return;
     this.camera.position.y = lowest;
     this.camera.lookAt(this.controls.target);
@@ -766,11 +839,25 @@ export class SceneView {
     return Math.atan2(dz, dx);
   }
 
-  topView() {
-    const { size } = this.bounds;
-    this.controls.target.set(0, 0, 0);
-    this.camera.position.set(0.01, size * 1.35, 0.01);
+  /** Looks around with the keyboard. Returns false for a key that means nothing here. */
+  lookByKey(key: string, move: boolean): boolean {
+    if (!this.preview || this.walker) return false;
+    if (key === "Enter") {
+      const { left, top, width, height } = this.container.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2;
+      if (this.brush.touch(x, y)) return true;
+      this.callbacks.onSelect(this.pick({ clientX: x, clientY: y })?.id ?? null, false);
+      return true;
+    }
+    this.steering.settle();
+    const view = keyView(this.camera.position.toArray(), this.controls.target.toArray(), key, move);
+    if (!view) return false;
+    const [position, target] = view;
+    if (Math.hypot(...position.map((value, i) => value - target[i])) > this.controls.maxDistance) return true;
+    this.camera.position.set(...position);
+    this.controls.target.set(...target);
     this.controls.update();
+    return true;
   }
 
   toggleAutoRotate(): boolean {
@@ -825,7 +912,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.roadGroup, water: this.waterGroup, dressing: this.dressing, rocks: this.rocks?.copies(), objects: preview.objects,
+      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, rocks: this.rocks?.copies(), objects: preview.objects,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -847,7 +934,7 @@ export class SceneView {
     const object = this.objectsById.get(id);
     if (!object) return Promise.reject(new Error("This object is no longer in the world."));
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(this.buildings.pictures).model(placed, this.ownSurfaces().get(id)));
+    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** A small JPEG of the world as it looks now. */
@@ -903,6 +990,7 @@ export class SceneView {
   startPlay(): boolean {
     this.settle();
     if (!this.preview || this.walker) return false;
+    this.steering.settle();
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     const spawn = openingView(this.preview, this.outsideHeight, this.rig.lightAt(this.playTime * 24));
     if (!spawn) return false;
@@ -1057,23 +1145,27 @@ export class SceneView {
   };
   private onPlayPointerUp = () => { this.dragPointer = null; };
 
+  /** The mirrored picture for the nearest water, or for the wet street the viewer looks at. */
+  private drawReflections() {
+    const { x, z } = this.walker?.position ?? this.controls.target, street = this.wetness.value > 0.05 && this.preview;
+    this.reflections.render(this.scene, this.camera, [
+      this.waters.shiny(this.camera.position), street ? { level: this.walkSurface(x, z), away: 0 } : null,
+    ], [this.waters, this.roadGroup, ...(this.groundCover ? [this.groundCover.group] : [])]);
+  }
+
   private walkSurface(x: number, z: number): number {
     if (!this.preview) return 0;
     const terrain = groundHeight(this.preview.terrain, x, z);
-    if (!this.roadGroup.children.length) return terrain;
-    const reach = Math.max(100, this.bounds.relief * 2);
-    this.walkRayOrigin.set(x, terrain + reach, z);
-    this.walkGroundRay.set(this.walkRayOrigin, this.walkDown);
-    this.walkGroundRay.far = reach + 1;
-    const road = this.walkGroundRay.intersectObjects(this.roadGroup.children, false)[0];
-    return Math.max(terrain, road?.point.y ?? terrain);
+    return Math.max(terrain, this.roadHeights?.at(x, z)?.y ?? terrain);
   }
 
   private updateWalker(delta: number) {
     if (!this.walker || !this.preview) return;
     const has = (...keys: string[]) => keys.some((key) => this.playKeys.has(key)) ? 1 : 0;
     const forward = has("w", "arrowup") - has("s", "arrowdown");
-    const right = has("d", "arrowright") - has("a", "arrowleft");
+    const right = has("d") - has("a");
+    // Without a mouse, the left and right arrows turn.
+    this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
     const magnitude = Math.hypot(forward, right) || 1, speed = (this.playKeys.has("shift") ? SPRINT : JOG) / magnitude;
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.preview);
@@ -1124,9 +1216,14 @@ export class SceneView {
     this.clearScene();
     this.forest.dispose();
     this.buildings.dispose();
+    this.waters.dispose();
+    this.reflections.dispose();
+    this.lampLight.dispose();
+    this.roadMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
+    this.steering.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1164,7 +1261,7 @@ export class SceneView {
   }
 
   private clearScene() {
-    for (const group of [this.terrainGroup, this.objectGroup, this.roadGroup, this.waterGroup]) {
+    for (const group of [this.terrainGroup, this.objectGroup, this.roadGroup, this.waters]) {
       group.clear();
     }
     if (this.selectionHelper) {
@@ -1178,17 +1275,13 @@ export class SceneView {
     this.brush.clear();
     this.groundMaterial.dispose();
     this.groundMesh = this.groundUV = null;
-    for (const item of this.waterItems) item.dispose();
-    this.waterItems = [];
     this.objectsById.clear();
     this.pickRanges.clear();
-    this.waterNormal = null;
     this.terrainSurface = null;
     this.outsideHeight = null;
     this.groundCover = null;
     this.rocks = null;
     this.lampGlow = null;
-    this.waterEffects = [];
     this.rain = null;
     this.rainSpan = 0;
     this.aroundMesh = null;
@@ -1228,7 +1321,14 @@ export class SceneView {
     }
     if (this.walker && (this.cycleTime || !track)) settings = { ...settings, hour: this.playTime * 24 };
     this.rig.apply(settings, gradual);
-    if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
+    if (this.rig.state) {
+      this.buildings.light(this.rig.state, preview.lighting.neon);
+      this.lampLight.shine(this.rig.state.lamps);
+      this.skyline?.light(this.rig.state);
+      if (this.lampHalos) this.lampHalos.opacity = this.rig.state.lamps * 0.4;
+      // A city of neon has always just had rain.
+      this.wetness.value = Math.max(this.rig.state.rain, preview.lighting.neon ? 0.85 : 0);
+    }
     this.lampGlow?.color.setScalar(THREE.MathUtils.lerp(0.75, preview.lighting.neon ? 2.5 : 2.2, this.rig.state?.lamps ?? 0));
     if (this.rain) {
       this.rain.visible = settings.rain > 0.01;
@@ -1249,7 +1349,7 @@ export class SceneView {
     const surface = this.track(createTerrainSurface(preview, {
       grass: decodeMask(masks?.grass), sand: decodeMask(masks?.sand),
       rock: decodeMask(masks?.rock), snow: decodeMask(masks?.snow),
-    }, this.groundTextures, this.quality));
+    }, this.groundTextures, this.quality, { film: this.wetness, mirror: this.reflections.uniforms }));
     this.terrainSurface = surface;
     const mesh = new THREE.Mesh(geometry, surface.material);
     this.groundMesh = mesh;
@@ -1278,21 +1378,6 @@ export class SceneView {
     if (this.groundCover) this.groundCover.group.visible = !settings;
   }
 
-  /** Draws all water again. The old water goes last, so its shaders are still there for the new. */
-  private fillWater(preview: Preview) {
-    this.waterNormalTexture();
-    const old = this.waterItems, others = this.disposables;
-    for (const key of [...this.materialCache.keys()]) if (key.startsWith("water-")) this.materialCache.delete(key);
-    this.waterGroup.clear();
-    this.waterEffects = [];
-    this.disposables = this.waterItems = [];
-    this.buildWater(preview);
-    this.buildRivers(preview.rivers);
-    this.buildWaterFeatures(preview);
-    this.disposables = others;
-    for (const item of old) item.dispose();
-  }
-
   /** Hills, mountains or sea bed from the terrain's edge out into the haze. */
   private buildSurroundings(preview: Preview, terrain: THREE.BufferGeometry, material: THREE.Material) {
     const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing);
@@ -1311,333 +1396,31 @@ export class SceneView {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     this.terrainGroup.add(mesh);
+    const towers = farCity(preview, land.heightAt);
+    this.skyline = towers.length ? this.track(new Skyline(towers)) : null;
+    this.rig.city = this.skyline ? [0.032, 0.010, 0.035] : null;
+    if (this.skyline) this.terrainGroup.add(this.skyline.mesh);
+    if (this.skyline) this.applyAtmosphere();
     return { mesh, heightAt: land.heightAt };
-  }
-
-  private waterNormalTexture(): THREE.Texture {
-    if (this.waterNormal) return this.waterNormal;
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
-    const context = canvas.getContext("2d");
-    if (context) {
-      const image = context.createImageData(128, 128);
-      for (let y = 0; y < 128; y++) {
-        for (let x = 0; x < 128; x++) {
-          const index = y * 128 + x;
-          const u = x / 128 * Math.PI * 2, v = y / 128 * Math.PI * 2;
-          const waveX = Math.sin(u * 13 + v * 7 + Math.sin(v * 5) * 2) * 0.5
-            + Math.sin(u * 23 - v * 11) * 0.3 + Math.cos(u * 5 + v * 3) * 0.2;
-          const waveY = Math.cos(v * 17 + u * 6 + Math.sin(u * 4) * 2) * 0.5
-            + Math.cos(v * 27 - u * 9) * 0.3 + Math.sin(v * 7 + u * 2) * 0.2;
-          image.data[index * 4] = 128 + waveX * 20;
-          image.data[index * 4 + 1] = 128 + waveY * 20;
-          image.data[index * 4 + 2] = 255;
-          image.data[index * 4 + 3] = 255;
-        }
-      }
-      context.putImageData(image, 0, 0);
-    }
-    const texture = this.track(new THREE.CanvasTexture(canvas));
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(32, 32);
-    texture.colorSpace = THREE.NoColorSpace;
-    this.waterNormal = texture;
-    return texture;
   }
 
   private selectionBox(id: string): THREE.Box3 | null {
     const object = this.objectsById.get(id);
     if (object) return this.objectBox(object);
-    const water = this.waterGroup.children.find((child) => child.userData.waterId === id);
+    const water = this.waters.children.find((child) => child.userData.waterId === id);
     return water ? new THREE.Box3().setFromObject(water) : null;
   }
 
-  private waterMaterial(preview: Preview, feature?: WaterFeature): THREE.Material {
-    const night = preview.lighting.time_of_day === "night";
-    const col = feature?.color ?? (night ? "#12414f" : preview.lighting.neon ? "#1a4652" : "#2f7180");
-    return this.material(`water-${col}-${feature?.id ?? "base"}-${feature?.speed ?? 1}-${feature?.roughness ?? 0.2}-${feature?.opacity ?? 0.96}`, () => {
-      const material = new THREE.MeshStandardMaterial({
-        color: col,
-        emissive: night ? "#07222c" : "#04181d",
-        emissiveIntensity: 0.35,
-        roughness: feature?.roughness ?? 0.2,
-        metalness: 0.12,
-        transparent: true,
-        opacity: feature?.opacity ?? 0.96,
-        side: THREE.DoubleSide,
-        normalMap: this.waterNormalTexture(),
-        normalScale: new THREE.Vector2(0.55, 0.55),
-      });
-      material.onBeforeCompile = (shader) => {
-        shader.uniforms.waterHorizon = this.rig.uniforms.horizon;
-        shader.uniforms.waterSun = this.rig.uniforms.light;
-        shader.uniforms.waterSunDirection = this.rig.uniforms.lightDirection;
-        shader.uniforms.waterTime = this.waterTime;
-        shader.uniforms.waterSpeed = { value: feature?.speed ?? 1 };
-        shader.fragmentShader = `uniform vec3 waterHorizon, waterSun, waterSunDirection; uniform float waterTime, waterSpeed;\n` +
-          shader.fragmentShader.replace("#include <opaque_fragment>", `
-            float rippleWater = sin(vNormalMapUv.x * 17.0 + vNormalMapUv.y * 9.0 - waterTime * waterSpeed * 2.0);
-            outgoingLight *= 1.0 + rippleWater * 0.035;
-            float fresnelWater = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 4.0);
-            vec3 reflectedWater = reflect(-normalize(vViewPosition), normal);
-            vec3 sunView = normalize(mat3(viewMatrix) * waterSunDirection);
-            float glitter = pow(max(dot(reflectedWater, sunView), 0.0), 150.0);
-            outgoingLight = mix(outgoingLight, waterHorizon, fresnelWater * 0.42);
-            outgoingLight += waterSun * glitter * 0.65;
-            #include <opaque_fragment>
-          `);
-      };
-      return material;
-    });
-  }
-
-  private buildWater(preview: Preview) {
-    if (!preview.water.visible) return;
-    const size = preview.terrain.size_m;
-    const material = this.waterMaterial(preview);
-    if (hasSeaSurface(preview.water)) {
-      const geometry = this.track(new THREE.CircleGeometry(size * SEA_REACH, 96));
-      geometry.rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.y = preview.water.level_m + 0.2;
-      mesh.receiveShadow = true;
-      this.waterGroup.add(mesh);
-      this.buildShoreline(preview);
-    }
-
-    for (const body of preview.water.bodies ?? []) {
-      if (body.kind !== "lake") continue;
-      const lakeGeometry = this.track(new THREE.CircleGeometry(body.radius_m, 64));
-      lakeGeometry.rotateX(-Math.PI / 2);
-      const lake = new THREE.Mesh(lakeGeometry, material);
-      lake.position.set(body.center[0], body.level_m + 0.2, body.center[1]);
-      lake.receiveShadow = true;
-      this.waterGroup.add(lake);
-    }
-  }
-
-  private buildShoreline(preview: Preview) {
-    const { resolution: n, size_m: size, heights } = preview.terrain;
-    const level = preview.water.level_m;
-    const positions: number[] = [], colors: number[] = [];
-    const foam = color("#c8e4d9"), shallow = color("#429e9b");
-    const point = (index: number): [number, number, number] => [
-      (index % n / (n - 1) - 0.5) * size, heights[index],
-      (Math.floor(index / n) / (n - 1) - 0.5) * size,
-    ];
-    const triangle = (indices: number[]) => {
-      const vertices = indices.map(point), crossings: [number, number][] = [];
-      for (let i = 0; i < 3; i++) {
-        const a = vertices[i], b = vertices[(i + 1) % 3];
-        if ((a[1] < level) === (b[1] < level)) continue;
-        const t = (level - a[1]) / (b[1] - a[1]);
-        crossings.push([THREE.MathUtils.lerp(a[0], b[0], t), THREE.MathUtils.lerp(a[2], b[2], t)]);
-      }
-      if (crossings.length !== 2) return;
-      const [a, b] = crossings, length = Math.hypot(b[0]-a[0], b[1]-a[1]);
-      if (length < 0.01) return;
-      const dx = (b[1]-a[1]) / length * size * 0.0018, dz = -(b[0]-a[0]) / length * size * 0.0018;
-      const add = (x: number, z: number, tint: THREE.Color) => {
-        positions.push(x, level + 0.24, z);
-        colors.push(tint.r, tint.g, tint.b);
-      };
-      for (const sign of [-1, 1]) {
-        add(a[0], a[1], foam); add(b[0], b[1], foam); add(a[0]+dx*sign, a[1]+dz*sign, shallow);
-        add(a[0]+dx*sign, a[1]+dz*sign, shallow); add(b[0], b[1], foam);
-        add(b[0]+dx*sign, b[1]+dz*sign, shallow);
-      }
-    };
-    for (let z = 0; z < n - 1; z++) for (let x = 0; x < n - 1; x++) {
-      const a = z*n+x;
-      triangle([a, a+n, a+1]);
-      triangle([a+1, a+n, a+n+1]);
-    }
-    if (!positions.length) return;
-    const geometry = this.track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    const material = this.track(new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide,
-    }));
-    this.waterGroup.add(new THREE.Mesh(geometry, material));
-  }
-
   private buildRoads(roads: Road[], preview: Preview) {
-    const pavement = this.material("pavement", () => new THREE.MeshStandardMaterial({
-      color: preview.lighting.time_of_day === "night" ? "#52606a" : "#777873",
-      roughness: 0.86, side: THREE.DoubleSide,
-    }));
-    const asphalt = this.material("asphalt", () =>
-      new THREE.MeshStandardMaterial({
-        color: preview.lighting.time_of_day === "night" ? "#252d37" : "#333436",
-        roughness: 0.72,
-        metalness: 0.08,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
-    const lineColor = preview.lighting.time_of_day === "night" ? "#a8b6c0" : "#dbce9f";
-    const centre = this.material(`road-line-${lineColor}`, () =>
-      new THREE.MeshBasicMaterial({
-        color: lineColor,
-        transparent: true,
-        opacity: 0.8,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      }),
-    );
-    const markings: number[] = [];
-    const addMark = (a: THREE.Vector3, b: THREE.Vector3, nx: number, nz: number, width: number) => {
-      const x = nx * width / 2, z = nz * width / 2;
-      markings.push(a.x-x,a.y,a.z-z, a.x+x,a.y,a.z+z, b.x+x,b.y,b.z+z,
-        a.x-x,a.y,a.z-z, b.x+x,b.y,b.z+z, b.x-x,b.y,b.z-z);
-    };
-    for (const road of roads) {
-      if (road.points.length < 2) continue;
-      this.roadGroup.add(this.buildRibbon(road.points, road.width_m + 3.6, pavement, 0.20, false));
-      const ribbon = this.buildRibbon(road.points, road.width_m, asphalt, 0.28, false);
-      this.roadGroup.add(ribbon);
-      for (let i = 1; i < road.points.length; i++) {
-        const p = road.points[i - 1], q = road.points[i];
-        const dx = q[0] - p[0], dz = q[2] - p[2], length = Math.hypot(dx, dz);
-        if (length < 0.01) continue;
-        const nx = -dz / length, nz = dx / length;
-        const at = (t: number, offset: number) => new THREE.Vector3(
-          p[0] + dx * t + nx * offset, p[1] + (q[1] - p[1]) * t + 0.36, p[2] + dz * t + nz * offset,
-        );
-        for (const side of [-1, 1]) {
-          const offset = side * road.width_m * 0.43;
-          addMark(at(0, offset), at(1, offset), nx, nz, 0.22);
-        }
-        const count = Math.max(1, Math.round(length / 9));
-        for (let dash = 0; dash < count; dash++) {
-          addMark(at((dash + 0.18) / count, 0), at((dash + 0.65) / count, 0), nx, nz, 0.28);
-        }
-      }
-    }
-    if (markings.length) {
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(markings, 3));
-      this.roadGroup.add(new THREE.Mesh(geometry, centre));
-    }
-  }
-
-  private buildRivers(rivers: River[]) {
-    const preview = this.preview;
-    if (!preview) return;
-    const material = this.waterMaterial(preview);
-    for (const river of rivers) {
-      if (preview.hidden_water_ids?.includes(river.id) || preview.water_features?.some((f) => f.id === river.id)) continue;
-      if (river.points.length < 2) continue;
-      const mesh = this.buildRibbon(river.points, river.widths_m ?? river.width_m, material, 0.3, false);
-      mesh.userData.waterId = river.id;
-      this.waterGroup.add(mesh);
-    }
-  }
-
-  private buildWaterFeatures(preview: Preview) {
-    for (const feature of preview.water_features ?? []) {
-      const { positions, indices } = waterGeometry(feature);
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      const uv: number[] = [];
-      const distances = [0];
-      for (let i = 1; i < feature.points.length; i++) {
-        const a = feature.points[i - 1], b = feature.points[i];
-        distances.push(distances[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
-      }
-      for (let i = 0; i < positions.length / 3; i++) {
-        if (feature.kind === "surface") uv.push(positions[i * 3] * 0.005, positions[i * 3 + 2] * 0.005);
-        else {
-          const n = feature.points.length * 2, vertex = i % n;
-          uv.push((vertex % 2) * feature.width * 0.005, distances[Math.floor(vertex / 2)] * 0.005);
-        }
-      }
-      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      geometry.setIndex(indices);
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, this.waterMaterial(preview, feature));
-      mesh.userData.waterId = feature.id;
-      mesh.receiveShadow = true;
-      this.waterGroup.add(mesh);
-      const particles: number[] = [], path = feature.points;
-      if (feature.kind === "waterfall") {
-        const p = path[path.length - 1];
-        for (let i = 0; i < Math.round(feature.splash * 90); i++) {
-          const angle = i * 2.399963, r = (i % 13) / 13 * feature.width * 0.5;
-          particles.push(p[0] + Math.cos(angle) * r, p[1] + (i % 7) * feature.splash * 0.12, p[2] + Math.sin(angle) * r);
-        }
-      } else if (feature.kind === "river") {
-        for (let j = 1; j < path.length; j++) {
-          const a = path[j - 1], b = path[j], dx = b[0] - a[0], dz = b[2] - a[2], len = Math.hypot(dx, dz) || 1;
-          const count = Math.min(60, Math.round(len * feature.foam));
-          for (let i = 0; i < count; i++) {
-            const t = (i + 0.5) / count, side = (i % 2 ? 1 : -1) * feature.width * (0.4 + (i % 5) * 0.02);
-            particles.push(a[0] + dx * t - dz / len * side, a[1] + (b[1] - a[1]) * t + 0.08, a[2] + dz * t + dx / len * side);
-          }
-        }
-      } else {
-        const [a, b] = path, angle = Math.atan2(b[2] - a[2], b[0] - a[0]), length = Math.hypot(b[0] - a[0], b[2] - a[2]);
-        for (let i = 0; i < Math.round(feature.foam * 100); i++) {
-          const t = i * 2.399963, x = Math.cos(t) * length, z = Math.sin(t) * feature.width / 2;
-          particles.push(a[0] + x * Math.cos(angle) - z * Math.sin(angle), a[1] + 0.08,
-            a[2] + x * Math.sin(angle) + z * Math.cos(angle));
-        }
-      }
-      if (particles.length) {
-        const g = this.track(new THREE.BufferGeometry());
-        g.setAttribute("position", new THREE.Float32BufferAttribute(particles, 3));
-        const m = this.track(new THREE.PointsMaterial({ color: "#d4f5ed", size: 0.24, transparent: true, opacity: 0.65, depthWrite: false }));
-        const points = new THREE.Points(g, m);
-        if (feature.kind === "waterfall") {
-          points.userData.splash = { base: Float32Array.from(particles), strength: feature.splash };
-        }
-        this.waterEffects.push(points);
-        this.waterGroup.add(points);
-      }
-    }
-  }
-
-  private buildRibbon(
-    points: [number, number, number][],
-    width: number | number[],
-    material: THREE.Material,
-    yOffset: number,
-    simplified: boolean,
-  ): THREE.Mesh {
-    const positions: number[] = [];
-    const uv: number[] = [];
-    const indices: number[] = [];
-    for (let i = 0; i < points.length; i++) {
-      const previous = points[Math.max(0, i - 1)];
-      const next = points[Math.min(points.length - 1, i + 1)];
-      const dx = next[0] - previous[0];
-      const dz = next[2] - previous[2];
-      const length = Math.hypot(dx, dz) || 1;
-      const nx = -dz / length;
-      const nz = dx / length;
-      const half = (typeof width === "number" ? width : width[i]) / 2;
-      const point = points[i];
-      positions.push(point[0] + nx * half, point[1] + yOffset, point[2] + nz * half);
-      positions.push(point[0] - nx * half, point[1] + yOffset, point[2] - nz * half);
-      uv.push(0, i * 0.1, 1, i * 0.1);
-    }
-    for (let i = 0; i < points.length - 1; i++) {
-      const a = i * 2;
-      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
-    const geometry = this.track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.receiveShadow = !simplified;
-    return mesh;
+    this.roadHeights = null;
+    this.lanes = [];
+    if (!roads.some((road) => road.points.length > 1)) return;
+    const lanes = this.lanes = lanesOf(roads, preview.terrain);
+    this.roadHeights = new RoadHeights(lanes);
+    this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, this.reflections.uniforms, !this.quality.detailedGround);
+    const mesh = new THREE.Mesh(this.track(roadGeometry(lanes)), this.roadMaterial);
+    mesh.receiveShadow = true;
+    this.roadGroup.add(mesh);
   }
 
   private mergeGeometry(
@@ -1674,7 +1457,9 @@ export class SceneView {
     const trees = this.forest.plant(objects, preview, this.outsideHeight);
     if (trees.size) this.objectGroup.add(this.forest);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
-    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep));
+    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
+      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null);
+    this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);
     if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
     for (const [mesh, ranges] of this.buildings.ranges) this.pickRanges.set(mesh, ranges);
@@ -1751,7 +1536,8 @@ export class SceneView {
       this.objectGroup.add(mesh);
     }
 
-    this.buildLightPoints(objects, preview);
+    this.buildLightPoints(objects);
+    this.applyAtmosphere();
 
     if (glow.positions.length) {
       const geometry = this.track(new THREE.BufferGeometry());
@@ -1908,89 +1694,26 @@ export class SceneView {
     this.dressing.push(planting);
   }
 
-  private buildLightPoints(objects: SceneObject[], preview: Preview) {
-    const night = preview.lighting.time_of_day === "night" || preview.lighting.time_of_day === "dusk";
-    const lights = objects.filter((object) => {
-      const archetype = object.asset?.archetype;
-      return (
-        object.kind === "streetlight" ||
-        object.kind === "vehicle" ||
-        archetype === "neon_sign" ||
-        archetype === "billboard" ||
-        archetype === "antenna" ||
-        archetype === "vending_machine"
-      );
-    });
-    if (!lights.length) return;
-    const positions = new Float32Array(lights.length * 3);
-    const colours = new Float32Array(lights.length * 3);
-    lights.forEach((object, index) => {
-      const archetype = object.asset?.archetype;
-      const offset =
-        object.kind === "streetlight"
-          ? object.size[1] * 0.82
-          : object.kind === "vehicle"
-            ? object.size[1] * 0.32
-            : archetype === "antenna"
-              ? object.size[1] * 0.97
-              : archetype === "vending_machine"
-                ? object.size[1] * 0.55
-                : object.size[1] * 0.62;
-      positions[index * 3] = object.position[0];
-      positions[index * 3 + 1] = object.position[1] + offset;
-      positions[index * 3 + 2] = object.position[2];
-      const tint = new THREE.Color(object.kind === "vehicle" ? "#ffe6b0" : object.accent);
-      colours[index * 3] = tint.r;
-      colours[index * 3 + 1] = tint.g;
-      colours[index * 3 + 2] = tint.b;
-    });
+  /** A soft shine around each lamp, which grows as the lamps come on. */
+  private buildLightPoints(objects: SceneObject[]) {
+    this.lampHalos = null;
+    const shines = this.buildings.glows.filter(({ halo }) => halo).map(({ at, colour }) => ({ at, colour }));
+    for (const object of objects) {
+      if (object.asset?.archetype !== "antenna") continue;
+      const [x, y, z] = object.position;
+      shines.push({ at: [x, y + object.size[1] * 0.97, z], colour: new THREE.Color(object.accent) });
+    }
+    if (!shines.length) return;
     const geometry = this.track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
-    const material = this.track(
-      new THREE.PointsMaterial({
-        map: this.glowTexture(),
-        vertexColors: true,
-        size: Math.max(2, Math.min(6, preview.terrain.size_m * 0.006)),
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: night ? 0.9 : 0.32,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
-    const points = new THREE.Points(geometry, material);
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(shines.flatMap(({ at }) => at), 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(shines.flatMap(({ colour }) => colour.toArray()), 3));
+    this.lampHalos = this.track(new THREE.PointsMaterial({
+      map: this.glowTexture(), vertexColors: true, size: 5, sizeAttenuation: true, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    }));
+    const points = new THREE.Points(geometry, this.lampHalos);
     points.frustumCulled = false;
     this.objectGroup.add(points);
-
-    if (night) {
-      const positions: number[] = [], colors: number[] = [];
-      const warm = color("#ffc58a"), cool = color("#74cfff");
-      for (const [index, object] of lights.entries()) {
-        if (object.kind !== "streetlight") continue;
-        const strength = preview.lighting.time_of_day === "dusk" ? 0.055 : 0.16;
-        const tint = (preview.lighting.neon && index % 3 === 0 ? cool : warm).clone().multiplyScalar(strength);
-        const [x, y, z] = object.position;
-        const radius = Math.max(3, Math.min(8, object.size[1] * 0.65));
-        for (let i = 0; i < 12; i++) {
-          const a = i / 12 * Math.PI * 2, b = (i + 1) / 12 * Math.PI * 2;
-          positions.push(x,y+0.42,z, x+Math.cos(a)*radius,y+0.42,z+Math.sin(a)*radius,
-            x+Math.cos(b)*radius,y+0.42,z+Math.sin(b)*radius);
-          colors.push(tint.r,tint.g,tint.b, 0,0,0, 0,0,0);
-        }
-      }
-      if (positions.length) {
-        const pools = this.track(new THREE.BufferGeometry());
-        pools.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-        pools.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-        const poolMaterial = this.material("street-light-pools", () => new THREE.MeshBasicMaterial({
-          vertexColors: true, transparent: true, blending: THREE.AdditiveBlending,
-          depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-        }));
-        this.objectGroup.add(new THREE.Mesh(pools, poolMaterial));
-      }
-    }
   }
 
   private buildWeather(preview: Preview) {
@@ -2039,9 +1762,7 @@ export class SceneView {
     const context = canvas.getContext("2d");
     if (context) {
       const gradient = context.createRadialGradient(32, 32, 1, 32, 32, 31);
-      gradient.addColorStop(0, "rgba(255,255,255,1)");
-      gradient.addColorStop(0.35, "rgba(255,255,255,0.55)");
-      gradient.addColorStop(1, "rgba(255,255,255,0)");
+      for (const [at, strength] of [[0, 1], [0.08, 0.6], [0.2, 0.24], [0.45, 0.06], [1, 0]]) gradient.addColorStop(at, `rgba(255,255,255,${strength})`);
       context.fillStyle = gradient;
       context.fillRect(0, 0, 64, 64);
     }
@@ -2074,9 +1795,9 @@ export class SceneView {
   };
 
   /** The nearest object or water under the pointer, and where the pointer touches it. */
-  private pick(event: PointerEvent): { id: string; point: THREE.Vector3 } | null {
+  private pick(event: { clientX: number; clientY: number }): { id: string; point: THREE.Vector3 } | null {
     this.aim(event.clientX, event.clientY);
-    const pickable = [...this.objectGroup.children, ...this.buildings.children, ...this.waterGroup.children].filter((child) =>
+    const pickable = [...this.objectGroup.children, ...this.buildings.children, ...this.waters.children].filter((child) =>
       child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
     for (const hit of hits) {
@@ -2122,29 +1843,12 @@ export class SceneView {
       }
     }
     if (this.arrival.update(performance.now() / 1000)) this.rig.invalidate();
-    this.waterTime.value += delta;
-    for (let i = 0; i < this.waterEffects.length; i++) {
-      const effect = this.waterEffects[i], material = effect.material as THREE.PointsMaterial;
-      material.opacity = 0.55 + Math.sin(this.waterTime.value * 2 + i) * 0.15;
-      const splash = effect.userData.splash as { base: Float32Array; strength: number } | undefined;
-      if (splash) {
-        const attribute = effect.geometry.getAttribute("position") as THREE.BufferAttribute;
-        for (let j = 0; j < attribute.count; j++) {
-          const phase = (this.waterTime.value * 0.8 + j * 0.618) % 1;
-          attribute.setY(j, splash.base[j * 3 + 1] + Math.sin(phase * Math.PI) * splash.strength * 0.7);
-        }
-        attribute.needsUpdate = true;
-      }
-    }
+    this.waters.tick(delta);
     const wind = this.liveAtmosphere?.wind ?? this.preview?.wind;
     this.foliageWind.time.value += delta * (wind?.speed ?? 1);
     this.foliageWind.strength.value = wind?.strength ?? 0.35;
     const windAngle = (wind?.direction ?? 35) * Math.PI / 180;
     this.foliageWind.direction.value.set(Math.cos(windAngle), Math.sin(windAngle));
-    if (this.waterNormal) {
-      this.waterNormal.offset.x += delta * 0.015;
-      this.waterNormal.offset.y += delta * 0.008;
-    }
     if (this.rain && this.rainSpan > 0) {
       const attribute = this.rain.geometry.getAttribute("position") as THREE.BufferAttribute;
       const array = attribute.array as Float32Array;
@@ -2167,7 +1871,7 @@ export class SceneView {
         this.lastPlayLight = performance.now();
       }
     }
-    else {
+    else if (!this.steering.update(delta)) {
       this.controls.update();
       this.keepCameraAboveGround();
     }
@@ -2181,6 +1885,7 @@ export class SceneView {
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     this.renderer.info.reset();
+    this.drawReflections();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
     if (!this.walker) {

@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FoliageSettings, SceneObject } from "../../types";
 import type { EditScene } from "../../lib/edits";
 import { Button, IconButton, Spinner } from "../../ui/Button";
-import { ColorField, FieldGroup, NumberField, Select, Slider, VectorField } from "../../ui/Field";
+import { ColorField, FieldGroup, NumberField, Select, Slider, TextField, VectorField } from "../../ui/Field";
 import { Copy, Download, Focus, Trash } from "../Icons";
 import { MaterialEditor } from "../MaterialEditor";
 import { WALLS } from "../../lib/surfaces";
@@ -21,8 +21,10 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry }: {
+export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, naming, onNaming }: {
   object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
+  /** Goes to the name, ready to type another, and says so. */
+  naming: boolean; onNaming: () => void;
   onDuplicate: () => void; onDelete: () => void; onDownload: () => Promise<void>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
@@ -33,11 +35,28 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
   const color = useDraft(object.color, (value) => onTry(value === null ? null : painted(object, value)),
     (value) => edit({ type: "update_object", object_id: object.id, color: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
+  const panel = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const [name, setName] = useState(object.label);
+  // Undo, a chat message or the list can change the name too.
+  const [named, setNamed] = useState(object.label);
+  if (named !== object.label) { setNamed(object.label); setName(object.label); }
+
+  useEffect(() => {
+    if (!naming) return;
+    panel.current?.querySelector("input")?.focus();
+    onNaming();
+  }, [naming, onNaming]);
 
   async function download() {
     setSaving(true);
     try { await onDownload(); } finally { setSaving(false); }
+  }
+
+  function rename() {
+    const label = name.trim();
+    if (label && label !== object.label && !busy) void edit({ type: "update_object", object_id: object.id, label });
+    else setName(object.label);
   }
 
   function save(field: "position" | "size" | "rotation_y") {
@@ -53,7 +72,7 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
   const at = (values: string[], index: number, value: string) => values.map((item, i) => (i === index ? value : item));
 
   return (
-    <div className="selection">
+    <div className="selection" ref={panel}>
       <div className="selection__actions">
         <IconButton label="Look at it" keys="F" onClick={onFocus}><Focus size={16} /></IconButton>
         <IconButton label="Duplicate" keys="Ctrl D" disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
@@ -64,6 +83,8 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
           </Button>
         )}
       </div>
+      <TextField label="Name" value={name} maxLength={80} readOnly={busy} onFocus={(event) => event.target.select()} onChange={setName} onBlur={rename}
+        onKeyDown={(event) => { if (event.key === "Enter") rename(); }} />
       <FieldGroup title="Place">
         <VectorField label="Position (m)" values={position} disabled={busy} onCommit={() => save("position")}
           onChange={(index, value) => setTyped({ ...typed, position: at(position, index, value) })} />

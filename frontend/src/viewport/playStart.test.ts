@@ -42,6 +42,24 @@ describe("the first view of Play", () => {
     expect(inView.length).toBeGreaterThan(2);
   });
 
+  it("starts on a street when the town has one", () => {
+    const town = Array.from({ length: 12 }, (_, i) => thing(`house${i}`, "building", -75 + (i % 6) * 30, i < 6 ? -22 : 22, [14, 12, 14]));
+    const street = { id: "s", label: "Street 1", width_m: 8, points: Array.from({ length: 21 }, (_, i) => [-150 + i * 15, 0.1, 0] as [number, number, number]) };
+    const view = openingView({ ...world(() => 0, town), roads: [street] })!;
+    expect(Math.abs(view.z)).toBeLessThan(6);
+    expect(Math.abs(view.x)).toBeLessThan(130);
+  });
+
+  it("starts beside the river at the bottom of a gorge, looking along it", () => {
+    // A gorge through a plateau with a table mountain on it, which is a fine view too.
+    const gorge = world((x, z) => Math.min(70, Math.max(0, Math.abs(z) - 45) * 2.2) + (x > 120 && z > 130 ? 30 : 0));
+    const river = { id: "r", label: "River", width_m: 20, points: Array.from({ length: 41 }, (_, i) => [-200 + i * 10, -0.4, 0] as [number, number, number]) };
+    const view = openingView({ ...gorge, rivers: [river] } as unknown as Preview)!;
+    expect(Math.abs(view.z)).toBeGreaterThan(10);
+    expect(Math.abs(view.z)).toBeLessThan(40);
+    expect(Math.abs(ahead(view).x)).toBeGreaterThan(0.8);
+  });
+
   it("keeps the camera behind the player out of walls", () => {
     const wall = Array.from({ length: 30 }, (_, i) => thing(`wall${i}`, "building", (i % 6) * 60 - 150, Math.floor(i / 6) * 60 - 120, [40, 9, 40]));
     const view = openingView(world(() => 0, wall))!, way = ahead(view);

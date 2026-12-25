@@ -39,6 +39,43 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
 
+## Moving around a world
+
+It works like Unreal, Unity and other game engines.
+
+| Mouse | What it does |
+|---|---|
+| Drag with the left button | Turn around what you look at |
+| Drag with the middle button | Move sideways, up and down |
+| Wheel | Come closer to what is under the pointer, or go away |
+| Hold the right button | Look around from where you are |
+| Right-click | See what you can do with a thing, or with the ground there |
+| Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
+
+The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
+
+## Keyboard
+
+Everything works without a mouse. **Tab** and **Shift Tab** move between controls, and a gold ring shows where you are.
+
+| Key | What it does |
+|---|---|
+| **/** | Go to the prompt |
+| **Ctrl Z**, **Ctrl Y** | Undo, redo |
+| **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |
+| **H** | Hide what is selected while you work. **Show all** is at the bottom of Objects; Play and exports still have it |
+| **W**, **E**, **R** | Move, turn or resize what is selected, with handles; its panel takes exact numbers |
+| **F**, **F2**, **Ctrl D**, **Delete** | Look at it, name it, copy it beside itself, delete it |
+| **Ctrl C**, **Ctrl V** | Copy it, and paste where the pointer is, also in another world |
+| **Menu** key, **Shift F10** | Open the right-click menu |
+| **Arrow keys** in the world | Turn the view; with **Shift**, move it |
+| **+**, **-** in the world | Come closer, go away |
+| **Enter** in the world | Select what is in the middle, or use the brush there |
+| **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
+| **Esc** | Open the menu in Play, close a menu, clear the selection |
+
+If Windows is set to show fewer animations, a new world shows at once and panels don't slide.
+
 ## If something goes wrong
 
 - **It says Built without AI.** The local model isn't installed or didn't start. **Details > AI** shows which; the log is `.runtime/logs/llama-server.log`.

@@ -1,0 +1,87 @@
+import * as THREE from "three";
+import type { River, WaterBody } from "../../types";
+
+/** A water mesh: `course` is metres across and along the flow, then the way it flows; `rush` is 0 where it is calm and 1 in rapids. */
+export function waterMesh(positions: number[], course: number[], rush: number[], index: number[]): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("course", new THREE.Float32BufferAttribute(course, 4));
+  geometry.setAttribute("rush", new THREE.Float32BufferAttribute(rush, 1));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Still water needs no course of its own: it takes the world's east and south. */
+export function still(geometry: THREE.BufferGeometry, x = 0, z = 0): THREE.BufferGeometry {
+  const position = geometry.getAttribute("position"), course = new Float32Array(position.count * 4);
+  for (let i = 0; i < position.count; i++) course.set([position.getX(i) + x, position.getZ(i) + z, 0, 1], i * 4);
+  geometry.setAttribute("course", new THREE.BufferAttribute(course, 4));
+  geometry.setAttribute("rush", new THREE.BufferAttribute(new Float32Array(position.count), 1));
+  return geometry;
+}
+
+type Ground = (x: number, z: number) => number;
+
+/** A lake as wide as its basin: it spreads from the middle until the ground is higher than the water. */
+export function lakeMesh(body: WaterBody, ground: Ground, cell: number): THREE.BufferGeometry {
+  const [cx, cz] = body.center, reach = Math.ceil(body.radius_m * 1.6 / cell), side = reach * 2 + 1;
+  const deep = (i: number, j: number) => ground(cx + i * cell, cz + j * cell) < body.level_m;
+  const wet = new Uint8Array(side * side), at = (i: number, j: number) => (j + reach) * side + i + reach, queue: [number, number][] = [];
+  const near = Math.max(1, Math.round(body.radius_m * 0.25 / cell));
+  for (let j = -near; j <= near; j++) for (let i = -near; i <= near; i++) if (deep(i, j)) { wet[at(i, j)] = 1; queue.push([i, j]); }
+  while (queue.length) {
+    const [i, j] = queue.pop()!;
+    for (const [u, v] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+      if (Math.abs(u) > reach || Math.abs(v) > reach || wet[at(u, v)] || !deep(u, v)) continue;
+      // Past the lake's own rim lies other low ground, which isn't this lake.
+      if (Math.hypot(u, v) * cell > body.radius_m * 1.5) continue;
+      wet[at(u, v)] = 1;
+      queue.push([u, v]);
+    }
+  }
+  const positions: number[] = [], index: number[] = [], corner = new Map<number, number>();
+  const point = (i: number, j: number) => {
+    const key = j * 8192 + i;
+    let found = corner.get(key);
+    if (found === undefined) { found = positions.length / 3; positions.push(cx + i * cell, body.level_m, cz + j * cell); corner.set(key, found); }
+    return found;
+  };
+  for (let j = -reach; j < reach; j++) for (let i = -reach; i < reach; i++) {
+    if (!(wet[at(i, j)] || wet[at(i + 1, j)] || wet[at(i, j + 1)] || wet[at(i + 1, j + 1)])) continue;
+    const a = point(i, j), b = point(i, j + 1), c = point(i + 1, j + 1), d = point(i + 1, j);
+    index.push(a, b, c, a, c, d);
+  }
+  return waterMesh(positions, positions.flatMap((_, k) => k % 3 ? [] : [positions[k], positions[k + 2], 0, 1]), Array.from({ length: positions.length / 3 }, () => 0), index);
+}
+
+/** One unbroken river. It reaches past its banks, and the ground hides what lies under it. */
+export function riverMesh(river: Pick<River, "points" | "width_m" | "widths_m">, ground: Ground | null, spread = 1.3): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(river.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, "centripetal");
+  const long = curve.getLength(), count = Math.max(river.points.length, Math.round(long / 3)), rows: { p: THREE.Vector3; way: THREE.Vector3; half: number; along: number }[] = [];
+  let along = 0;
+  for (let i = 0; i <= count; i++) {
+    const t = i / count, p = curve.getPoint(t), way = curve.getTangent(t).setY(0).normalize(), k = t * (river.points.length - 1), low = Math.min(river.points.length - 2, Math.floor(k));
+    const width = river.widths_m ? THREE.MathUtils.lerp(river.widths_m[low], river.widths_m[low + 1] ?? river.widths_m[low], k - low) : river.width_m;
+    if (i) along += Math.hypot(p.x - rows[i - 1].p.x, p.z - rows[i - 1].p.z);
+    // The bed may stick up between two of the backend's points; water always covers its middle.
+    if (ground) for (const side of [-0.35, 0, 0.35]) p.y = Math.max(p.y, ground(p.x - way.z * side * width, p.z + way.x * side * width) + 0.18);
+    rows.push({ p, way, half: width / 2 * spread, along });
+  }
+  // Water never runs uphill, so a rise lifts everything above it.
+  for (let i = rows.length - 2; i >= 0; i--) rows[i].p.y = Math.max(rows[i].p.y, rows[i + 1].p.y);
+  const positions: number[] = [], course: number[] = [], rush: number[] = [], index: number[] = [], across = [-1, -0.5, 0, 0.5, 1];
+  rows.forEach(({ p, way, half, along: at }, i) => {
+    const before = rows[Math.max(0, i - 2)], after = rows[Math.min(rows.length - 1, i + 2)], fall = (before.p.y - after.p.y) / (after.along - before.along || 1);
+    for (const s of across) {
+      positions.push(p.x + way.z * half * s, p.y, p.z - way.x * half * s);
+      course.push(half * s, at, way.x, way.z);
+      rush.push(THREE.MathUtils.smoothstep(fall, 0.03, 0.42));
+    }
+    if (i) for (let k = 1; k < across.length; k++) {
+      const a = (i - 1) * across.length + k - 1, b = i * across.length + k - 1;
+      index.push(a, b, b + 1, a, b + 1, a + 1);
+    }
+  });
+  return waterMesh(positions, course, rush, index);
+}

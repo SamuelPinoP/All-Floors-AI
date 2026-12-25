@@ -126,3 +126,20 @@ def test_every_world_has_a_landmark() -> None:
                    "A flat meadow with a few trees.", "A tropical island with palms and no buildings."):
         mark = _world(prompt, 5)["landmark"]
         assert mark["height_m"] > 5 and mark["label"]
+
+
+def test_streetlights_face_their_road() -> None:
+    preview = _world(CITY, 11)
+    lamps = [obj for obj in preview["objects"] if obj["kind"] == "streetlight"]
+    assert len(lamps) > 5
+    for lamp in lamps:
+        x, z = _flat(lamp)
+        turn = lamp["rotation_y"]
+        assert _road_gap(preview, x + math.sin(turn), z + math.cos(turn)) < _road_gap(preview, x, z) - 0.8
+
+
+def test_cars_come_in_paints_seen_on_a_street() -> None:
+    worlds = [_world(CITY + " 12 vehicles.", seed) for seed in (3, 11, 42)]
+    cars = [obj["color"] for preview in worlds for obj in preview["objects"] if obj["kind"] == "vehicle"]
+    greys = [car for car in cars if max(rgb := bytes.fromhex(car[1:])) - min(rgb) < 24]
+    assert len(set(cars)) > 3 and len(greys) >= len(cars) * 0.4

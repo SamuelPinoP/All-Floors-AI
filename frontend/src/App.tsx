@@ -11,10 +11,11 @@ import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
 import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
+import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
 import { fileName, saveFile } from "./lib/saveFile";
-import type { ViewportStats } from "./viewport/SceneView";
+import type { MenuSpot, ViewportStats } from "./viewport/SceneView";
 import type { ViewportHandle, WorldBrush } from "./components/Viewport";
 import { ExportDialog } from "./components/ExportDialog";
 import { Dock } from "./components/Dock";
@@ -36,6 +37,7 @@ import { SkyPanel } from "./components/panels/SkyPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
 import { Button, IconButton } from "./ui/Button";
+import { ContextMenu, type Action } from "./ui/ContextMenu";
 import "./App.css";
 
 // three.js and the viewport load in their own chunk, so the studio's first
@@ -44,6 +46,7 @@ const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ 
 
 /** The most objects one change can hold. */
 const MOST_SELECTED = 50;
+const NOTHING: ReadonlySet<string> = new Set();
 
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 };
 
@@ -56,6 +59,15 @@ export default function App() {
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;
   const setSelection = useCallback((id: string | null) => setSelected(id ? [id] : []), []);
+  /** Out of sight while someone works. Not part of the world, so it isn't saved. */
+  const [hiding, setHiding] = useState<{ project?: string; ids: ReadonlySet<string> }>({ ids: NOTHING });
+  const hidden = hiding.project === project?.id ? hiding.ids : NOTHING;
+  const [copied, setCopied] = useState<Copied | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; ground: MenuSpot["ground"]; thing: boolean } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  /** The object whose name is about to be typed. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const forgetName = useCallback(() => setNaming(null), []);
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
@@ -74,6 +86,7 @@ export default function App() {
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
   const [newWorld, setNewWorld] = useState<Preview | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<ViewportHandle>(null);
   const editQueue = useRef<Promise<unknown>>(Promise.resolve());
   const saving = useRef(false);
@@ -188,6 +201,12 @@ export default function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  // When a page or a mode goes away with the button that had the focus, the keyboard goes on from the new one.
+  const page = `${route.view} ${playing}`;
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) mainRef.current?.focus();
+  }, [page]);
 
   const wanted = route.view === "world" ? route.id : null;
   const opened = project?.id ?? null;
@@ -441,8 +460,11 @@ export default function App() {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
-          setProject(event.project);
+          const made = event.project.preview?.objects.find((object) => !sceneHas(project, object.id));
+          flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
+          // Something new is worth seeing, wherever the person was looking.
+          if (made) viewportRef.current?.focus(made.id);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -546,9 +568,16 @@ export default function App() {
     viewportRef.current?.focus(ids[0]);
   }
 
-  function selectAndLook(id: string, add = false) {
-    select(id, add);
-    if (!add) viewportRef.current?.focus(id);
+  function selectListed(ids: string[], look: boolean) {
+    if (ids.length > MOST_SELECTED) setNotice(`You can select up to ${MOST_SELECTED} things.`);
+    setSelected(ids.slice(0, MOST_SELECTED));
+    show({ details: false });
+    if (look && ids.length) viewportRef.current?.focus(ids[0]);
+  }
+
+  function hide(ids: string[], out: boolean) {
+    setHiding({ project: project?.id, ids: new Set(out ? [...hidden, ...ids] : [...hidden].filter((id) => !ids.includes(id))) });
+    if (out) setSelected((now) => now.filter((id) => !ids.includes(id)));
   }
 
   function duplicateSelected() {
@@ -561,12 +590,27 @@ export default function App() {
     if (selectedObjects.length) void edit({ type: "delete_objects", object_ids: selectedObjects.map((object) => object.id) });
   }
 
+  useEffect(() => {
+    if (!copied || playing || busy || route.view !== "world") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "v" || document.querySelector("dialog[open]") ||
+        (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) return;
+      event.preventDefault();
+      paste();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   // Every render, so the keys always act on what is selected now.
   useEffect(() => {
     if (!selectedObjects.length || playing || route.view !== "world") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || document.querySelector("dialog[open]") ||
         (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) return;
+      if (event.key.toLowerCase() === "h" && !event.ctrlKey && !event.metaKey && !event.altKey) hide(selected, true);
+      if (event.key === "F2" && selectedObject && !busy) { event.preventDefault(); rename(selectedObject.id); }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && !window.getSelection()?.toString()) copySelected();
       const copy = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d";
       if (!copy && event.key !== "Delete" && event.key !== "Backspace") return;
       event.preventDefault();
@@ -575,6 +619,57 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  function copySelected() {
+    const terrain = project?.preview?.terrain;
+    if (!project || !terrain || !selectedObjects.length) return;
+    setCopied(copyOf(project, selectedObjects, (x, z) => groundHeight(terrain, x, z)));
+    setNotice(selectedObjects.length === 1 ? `Copied ${selectedObjects[0].label}.` : `Copied ${selectedObjects.length} things.`);
+  }
+
+  function paste(spot?: [number, number]) {
+    const terrain = project?.preview?.terrain;
+    if (!project || !terrain || !copied) return;
+    void edit(...pasteEdits(copied, project.id, spot ?? viewportRef.current?.pointedAt() ?? [0, 0],
+      (x, z) => groundHeight(terrain, x, z), terrain.size_m / 2));
+  }
+
+  function openMenu({ x, y, id, ground }: MenuSpot, ids = id ? [id] : []) {
+    const objects = ids.filter((item) => project?.preview?.objects.some((object) => object.id === item)).slice(0, MOST_SELECTED);
+    if (id && !objects.length) select(id);
+    else if (objects.length && !objects.every((item) => selected.includes(item))) setSelected(objects);
+    setMenu({ x, y, ground, thing: objects.length > 0 });
+  }
+
+  /** What a right-click offers. The actions work on what is selected. */
+  function menuActions(): Action[][] {
+    const terrain = project?.preview?.terrain;
+    if (!menu || !terrain) return [];
+    if (!menu.thing) {
+      const spot = menu.ground;
+      return [[
+        { label: "Look here", disabled: !spot, run: () => { if (spot) viewportRef.current?.goTo(spot); } },
+        { label: "Add something here", disabled: !spot, run: () => { if (spot) viewportRef.current?.goTo(spot); show({ tool: "library" }); } },
+        { label: "Paste here", keys: "Ctrl V", disabled: !spot || !copied || busy, run: () => { if (spot) paste([spot[0], spot[2]]); } },
+      ], hidden.size ? [{ label: "Show what is hidden", run: () => hide([...hidden], false) }] : []];
+    }
+    const one = selectedObject, down = groundEdits(selectedObjects, (x, z) => groundHeight(terrain, x, z));
+    return [[
+      { label: "Look at it", keys: "F", run: () => viewportRef.current?.focus(selected[0]) },
+      ...(one ? [{ label: "Rename", keys: "F2", disabled: busy, run: () => rename(one.id) }] : []),
+    ], [
+      { label: "Copy", keys: "Ctrl C", run: copySelected },
+      { label: "Duplicate", keys: "Ctrl D", disabled: busy, run: duplicateSelected },
+    ], [
+      { label: "Put on the ground", disabled: busy || !down.length, run: () => void edit(...down) },
+      { label: "Hide", keys: "H", run: () => hide(selected, true) },
+    ], [{ label: "Delete", keys: "Del", danger: true, disabled: busy, run: deleteSelected }]];
+  }
+
+  function rename(id: string) {
+    show({ details: false });
+    setNaming(id);
+  }
 
   function togglePlay() {
     if (playing) {
@@ -626,7 +721,7 @@ export default function App() {
     return (
       <div className="app">
         {topBar}
-        <Home projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
+        <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
           onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
@@ -650,7 +745,7 @@ export default function App() {
     <div className={playing ? "app app--play" : "app"}>
       {!playing && topBar}
 
-      <main className="workspace">
+      <main className="workspace" ref={mainRef} tabIndex={-1} aria-label={project?.name ?? "World"}>
         {!playing && (
           <ToolStrip tool={panels.tool} details={panels.details} hasWorld={Boolean(preview)}
             onTool={(tool) => show({ tool: panels.tool === tool ? null : tool })}
@@ -659,7 +754,8 @@ export default function App() {
         {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
             {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
-              busy={busy} edit={edit} onSelect={selectAndLook} />
+              hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
+              onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy} edit={edit}
               center={() => viewportRef.current?.lookedAt() ?? [0, 0]} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
@@ -680,10 +776,12 @@ export default function App() {
               ref={viewportRef}
               preview={preview}
               selected={selected}
+              hidden={hidden}
               busy={busy}
               edit={edit}
               projectId={project?.id ?? null}
               onSelect={select}
+              onMenu={openMenu}
               onStats={setStats}
               playing={playing}
               onPlayEnded={() => setPlaying(false)}
@@ -717,7 +815,7 @@ export default function App() {
           </Dock>
         ) : project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
-            <SelectionPanel key={selectedObject.id} object={selectedObject} busy={busy}
+            <SelectionPanel key={selectedObject.id} naming={naming === selectedObject.id} onNaming={forgetName} object={selectedObject} busy={busy}
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={() => downloadObject(selectedObject)}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
@@ -725,6 +823,7 @@ export default function App() {
         ))}
       </main>
 
+      {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))} />}
       {alert}
