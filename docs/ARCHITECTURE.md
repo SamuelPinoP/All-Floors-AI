@@ -255,18 +255,19 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `App.tsx`: project state, SSE consumption, model actions, rebuild, error toast.
 - `SceneView.ts`: Three.js scene, M2 terrain mesh, biome colours, water, rivers, lake discs, roads, merged detailed assets, light points, rain, selection, camera and stats. For low-rise coastal towns the reset view frames the densest building cluster from the water side; focusing a low-rise building looks at its front (+Z local axis) from a near-street angle.
 - `viewport/assets.ts`: detailed builders for all 20 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
-- `Inspector.tsx`: Blueprint, Terrain, Plan, Model, Checks and History panels, plus art direction, asset statistics and the per-object download link.
-- Terrain panel: biome canvas, mask thumbnails with percentages, erosion, slope/curvature and hydrology statistics, and the Export ZIP link.
-- `PerfPanel.tsx`: FPS, triangles, draw calls, build time, VRAM.
-- `PromptComposer.tsx`: prompt input and presets.
+- `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
+- `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
+- `Inspector.tsx`: the chat, the selected object with its download link, and the panels in `components/details/`: History, World, Terrain, Steps, Checks and AI.
+- `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
+- `StatusBar.tsx`: the last message, FPS, triangles, draw calls and VRAM.
+- `PromptComposer.tsx`: prompt input and ideas.
 - Play mode supports first- and third-person movement, jumping, a timed daylight cycle, a guide, object interactions and local play saves. Quest text uses the local model when available and a labelled fallback otherwise.
 - The play export writes a GLB world or a Godot 4 project with a controller and generated collision shapes. The GLB contains terrain, object geometry, roads and water.
-- `styles.css`: studio layout and components.
-- `studio.css`: studio workspace layout, responsive panels and visual theme. The object browser filters the current scene by name and category.
+- `ProjectRail.tsx`: the saved worlds and the current world's objects, filtered by name and kind.
 
 The viewport adds a procedural sky, water reflections, shoreline foam, ground detail and building-site paving for presentation. Neon scenes also use bloom. These effects are preview rendering. Building façades and roof details are part of the shared browser and OBJ geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
 
-The viewport clears when a project has no preview, so an empty project never shows the previous scene. Hidden tabs report `—` FPS instead of a misleading paused-frame value. The viewport badge reads **TERRAIN v2 · ASSETS v1**.
+The viewport clears when a project has no preview, so an empty project never shows the previous scene. A viewport that draws nothing reports **Idle** instead of a misleading frame rate.
 
 ## 13. Determinism and reproducibility
 

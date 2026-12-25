@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { Preview, WaterFeature } from "../types";
 import { groundHeight } from "../viewport/playWorld";
+import { Button, IconButton } from "../ui/Button";
+import { ColorField, FieldGroup, Select, Slider, TextField, VectorField } from "../ui/Field";
+import { Trash } from "./Icons";
+import "./Editor.css";
 
 type Point = [number, number, number];
 function riverFeature(river: Preview["rivers"][number]): WaterFeature {
@@ -25,13 +29,12 @@ export function WaterEditor({ preview, selectedId, busy, edit }: {
   const changePoint = (index: number, axis: number, value: number) => set("points",
     feature.points.map((p, i) => i === index ? p.map((v, j) => j === axis ? value : v) as Point : p));
   const mapPoint = (x: number, z: number): Point => [x, groundHeight(preview.terrain, x, z) + 0.5, z];
-  return <section className="authoring-editor">
-    <div><span className="eyebrow">Water authoring</span><h3>Water features</h3>
-      <label>Feature<select value={feature.id ?? ""} onChange={(event) =>
-        setFeature(features.find((f) => f.id === event.target.value) ?? fresh(preview))}>
-        <option value="">New feature</option>{features.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-      </select></label>
-      <svg className="authoring-map water-map" viewBox="0 0 320 320" aria-label="Water path map"
+  return <div className="editor">
+    <FieldGroup title="Path" hint="Click the map to add points. Point heights shape waterfalls.">
+      <Select label="Feature" value={feature.id ?? ""}
+        options={[{ value: "", label: "New water" }, ...features.map((f) => ({ value: f.id ?? "", label: f.label }))]}
+        onChange={(id) => setFeature(features.find((f) => f.id === id) ?? fresh(preview))} />
+      <svg className="editor__map" viewBox="0 0 320 320" role="img" aria-label="Water path map"
         onPointerDown={(event) => {
           const rect = event.currentTarget.getBoundingClientRect(), size = preview.terrain.size_m;
           const p = mapPoint(((event.clientX - rect.left) / rect.width - 0.5) * size,
@@ -45,41 +48,45 @@ export function WaterEditor({ preview, selectedId, busy, edit }: {
         }}>
         <polyline points={feature.points.map(([x, , z]) =>
           `${(x / preview.terrain.size_m + 0.5) * 320},${(z / preview.terrain.size_m + 0.5) * 320}`).join(" ")}
-          fill="none" stroke="#8ee5ff" strokeWidth="3" />
+          fill="none" stroke="currentColor" strokeWidth="3" />
         {feature.points.map(([x, , z], i) => <circle key={i} cx={(x / preview.terrain.size_m + 0.5) * 320}
-          cy={(z / preview.terrain.size_m + 0.5) * 320} r="4" fill="#d0f8ff" />)}
-      </svg><small>Click to add path points. Edit heights below to shape waterfalls.</small>
-      <button onClick={() => {
-        if (!drawing) set("points", []);
-        else if (feature.points.length < 2) setFeature(fresh(preview));
-        setDrawing(!drawing);
-      }}>{drawing ? "Finish path" : "Draw new path"}</button>
-    </div>
-    <div className="authoring-fields">
-      <label>Name<input value={feature.label} onChange={(event) => set("label", event.target.value)} /></label>
-      <label>Type<select aria-label="Water type" value={feature.kind} onChange={(event) => set("kind", event.target.value as WaterFeature["kind"])}>
-        {["river", "waterfall", "surface"].map((kind) => <option key={kind}>{kind}</option>)}</select></label>
-      {([["Width (m)", "width", 0.5, 200, 0.5], ["Depth (m)", "depth", 0.05, 30, 0.05],
-        ["Flow speed", "speed", 0, 5, 0.1], ["Foam", "foam", 0, 1, 0.05], ["Splash", "splash", 0, 1, 0.05],
-        ["Opacity", "opacity", 0.1, 1, 0.05], ["Roughness", "roughness", 0.02, 1, 0.01]] as const)
-        .map(([label, key, min, max, step]) => <label key={key}>{label}<input type="number" min={min} max={max} step={step}
-          value={feature[key]} onChange={(event) => set(key, Number(event.target.value))} /></label>)}
-      <label>Color<input type="color" value={feature.color} onChange={(event) => set("color", event.target.value)} /></label>
-      <button disabled={busy || feature.points.length < 2 || drawing} onClick={() => void edit({ type: "upsert_water", feature }).then((id) => {
-        if (id) setFeature((current) => ({ ...current, id }));
-      })}>Save water feature</button>
-      <button disabled={busy || !feature.id} onClick={() => {
-        if (feature.id) void edit({ type: "remove_water", feature_id: feature.id }).then(() => setFeature(fresh(preview)));
-      }}>Remove feature</button>
-      <button onClick={() => set("points", [...feature.points].reverse())}>Reverse flow</button>
-      <button onClick={() => { setFeature(fresh(preview)); setDrawing(false); }}>New feature</button>
-    </div>
-    <div className="authoring-wind"><h3>Path points</h3>
-      {feature.points.map((p, i) => <div className="water-point" key={i}>
-        <span>{i + 1}</span>{p.map((v, axis) => <label key={axis}>{["X", "Y", "Z"][axis]}<input type="number" step="any"
-          value={v} onChange={(event) => changePoint(i, axis, Number(event.target.value))} /></label>)}
-        <button disabled={feature.points.length <= 2} onClick={() => set("points", feature.points.filter((_, j) => i !== j))}>Remove</button>
+          cy={(z / preview.terrain.size_m + 0.5) * 320} r="4" fill="currentColor" />)}
+      </svg>
+      <div className="editor__actions">
+        <Button onClick={() => {
+          if (!drawing) set("points", []);
+          else if (feature.points.length < 2) setFeature(fresh(preview));
+          setDrawing(!drawing);
+        }}>{drawing ? "Finish path" : "Draw new path"}</Button>
+        <Button onClick={() => set("points", [...feature.points].reverse())}>Reverse flow</Button>
+      </div>
+    </FieldGroup>
+    <FieldGroup title="Water">
+      <TextField label="Name" value={feature.label} onChange={(value) => set("label", value)} />
+      <Select label="Water type" value={feature.kind} onChange={(kind) => set("kind", kind)} options={[
+        { value: "river", label: "River" }, { value: "waterfall", label: "Waterfall" }, { value: "surface", label: "Lake or pool" }]} />
+      <ColorField label="Color" value={feature.color} onChange={(color) => set("color", color)} />
+      {([["Width", "width", 0.5, 200, 0.5, "m"], ["Depth", "depth", 0.05, 30, 0.05, "m"],
+        ["Flow", "speed", 0, 5, 0.1, ""], ["Foam", "foam", 0, 1, 0.05, ""], ["Splash", "splash", 0, 1, 0.05, ""],
+        ["Opacity", "opacity", 0.1, 1, 0.05, ""], ["Roughness", "roughness", 0.02, 1, 0.01, ""]] as const)
+        .map(([label, key, min, max, step, unit]) => <Slider key={key} label={label} unit={unit || undefined}
+          min={min} max={max} step={step} value={feature[key]} onChange={(value) => set(key, value)} />)}
+    </FieldGroup>
+    <FieldGroup title="Points">
+      {feature.points.map((p, i) => <div className="editor__point" key={i}>
+        <VectorField label={`Point ${i + 1}`} values={p} onChange={(axis, value) => changePoint(i, axis, Number(value))} />
+        <IconButton label={`Remove point ${i + 1}`} tip="left" disabled={feature.points.length <= 2}
+          onClick={() => set("points", feature.points.filter((_, j) => i !== j))}><Trash size={14} /></IconButton>
       </div>)}
+    </FieldGroup>
+    <div className="editor__wide editor__actions">
+      <Button kind="main" disabled={busy || feature.points.length < 2 || drawing}
+        onClick={() => void edit({ type: "upsert_water", feature }).then((id) => {
+          if (id) setFeature((current) => ({ ...current, id }));
+        })}>Save water</Button>
+      <Button disabled={busy || !feature.id} onClick={() => {
+        if (feature.id) void edit({ type: "remove_water", feature_id: feature.id }).then(() => setFeature(fresh(preview)));
+      }}>Remove water</Button>
     </div>
-  </section>;
+  </div>;
 }

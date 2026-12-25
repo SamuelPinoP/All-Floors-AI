@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clockTime, gb, number, shortOp, timeAgo, titleCase } from "./format";
+import { clock, clockTime, duration, gb, number, shortOp, timeAgo, titleCase } from "./format";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -64,5 +64,22 @@ describe("titleCase and shortOp", () => {
     expect(shortOp("assets.place_props")).toBe("place_props");
     expect(shortOp("terrain.erode")).toBe("erode");
     expect(shortOp("preview.compose")).toBe("compose");
+  });
+});
+
+describe("duration", () => {
+  it("shows milliseconds, then seconds", () => {
+    expect(duration(420.4)).toBe("420 ms");
+    expect(duration(2169)).toBe("2.2 s");
+    expect(duration(null)).toBe("—");
+  });
+});
+
+describe("clock", () => {
+  it("turns an hour of the day into a clock time", () => {
+    expect(clock(0)).toBe("12:00 AM");
+    expect(clock(13.5)).toBe("1:30 PM");
+    expect(clock(24)).toBe("12:00 AM");
+    expect(clock(23.999)).toBe("12:00 AM");
   });
 });

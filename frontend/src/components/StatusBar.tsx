@@ -1,34 +1,29 @@
 import type { SystemInfo } from "../types";
+import type { ViewportStats } from "../viewport/SceneView";
 import { gb, number } from "../lib/format";
+import "./StatusBar.css";
 
 interface Props {
   system: SystemInfo | null;
   connected: boolean;
   message: string;
-  busy: boolean;
+  stats: ViewportStats;
 }
 
-export function StatusBar({ system, connected, message, busy }: Props) {
-  const ramUsed = system?.hardware.ram_used_mb;
-  const ramTotal = system?.hardware.ram_total_mb;
-  const cpu = system?.hardware.cpu_percent;
-
+export function StatusBar({ system, connected, message, stats }: Props) {
+  const hardware = system?.hardware;
   return (
-    <footer className="statusbar">
-      <span className={`status-light ${connected ? "ok" : "bad"}`} />
-      <span className="status-key">{connected ? "LOCAL BACKEND" : "BACKEND OFFLINE"}</span>
-      <span className="status-sep" />
-      <span className={`status-message ${busy ? "busy" : ""}`}>{message}</span>
-      <span className="status-spacer" />
-      <span className="status-item" title="System RAM">
-        RAM <b className="mono">{gb(ramUsed)}</b>
-        <span className="status-dim">/ {gb(ramTotal)}</span>
+    <footer className="status">
+      <span className={`status__message ${connected ? "" : "status__message--offline"}`} role="status">
+        {connected ? message : "The studio lost its local server. Start All Floors AI again."}
       </span>
-      <span className="status-item" title="CPU utilization">
-        CPU <b className="mono">{cpu != null ? `${number(cpu)}%` : "—"}</b>
-      </span>
-      <span className="status-item">127.0.0.1:8000</span>
-      <span className="status-version">{system ? `v${system.app.version}` : ""}</span>
+      {stats.triangles > 0 && <>
+        <span>{stats.fps > 1 ? `${stats.fps} fps` : "Idle"}</span>
+        <span>{number(stats.triangles)} triangles</span>
+        <span>{number(stats.calls)} draw calls</span>
+      </>}
+      {hardware?.vram_used_mb != null && <span>VRAM {gb(hardware.vram_used_mb)} of {gb(hardware.vram_total_mb)}</span>}
+      {system && <span>v{system.app.version}</span>}
     </footer>
   );
 }

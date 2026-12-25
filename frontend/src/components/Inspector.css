@@ -1,0 +1,36 @@
+.inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-1);
+}
+
+.inspector__tabs {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.inspector__selection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+}
+
+.inspector__name {
+  flex: 1;
+  min-width: 0;
+}
+
+.inspector__meta {
+  color: var(--text-2);
+  font-size: var(--type-xs);
+}
+
+.inspector__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}

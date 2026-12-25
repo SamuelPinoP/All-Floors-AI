@@ -1,0 +1,29 @@
+.edit-history {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.edit-history__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-s);
+  font-size: var(--type-s);
+}
+
+.edit-history__row:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.edit-history__row--undone {
+  color: var(--text-3);
+}
+
+.edit-history__when {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--type-xs);
+}

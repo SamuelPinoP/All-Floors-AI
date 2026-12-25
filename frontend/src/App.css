@@ -1,0 +1,124 @@
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.workspace {
+  display: flex;
+  min-height: 0;
+}
+
+.workspace__left,
+.workspace__right {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-1);
+}
+
+.workspace__left {
+  width: 18.5rem;
+  border-right: 1px solid var(--line);
+}
+
+.workspace__right {
+  width: 23rem;
+  border-left: 1px solid var(--line);
+}
+
+.workspace__right > * {
+  flex: 1;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-0);
+}
+
+.stage__dock {
+  position: absolute;
+  z-index: 5;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  left: var(--space-4);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.stage__dock > * {
+  pointer-events: auto;
+}
+
+.stage__loading {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.boot {
+  display: grid;
+  height: 100%;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  color: var(--accent);
+}
+
+.boot__name {
+  color: var(--text-1);
+  font-size: var(--type-xl);
+}
+
+.boot__note {
+  color: var(--text-3);
+}
+
+.toast {
+  position: fixed;
+  z-index: 60;
+  top: 4.25rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: min(34rem, calc(100vw - var(--space-6)));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  transform: translateX(-50%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+}
+
+.toast__mark {
+  flex: none;
+  color: var(--bad);
+}
+
+@media (max-width: 1100px) {
+  .workspace__left,
+  .workspace__right {
+    position: absolute;
+    z-index: 20;
+    top: 3.25rem;
+    bottom: 0;
+    max-width: calc(100vw - var(--space-7));
+    box-shadow: var(--shadow-2);
+  }
+
+  .workspace__left {
+    left: 0;
+  }
+
+  .workspace__right {
+    right: 0;
+  }
+}

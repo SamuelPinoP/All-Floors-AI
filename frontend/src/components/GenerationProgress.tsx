@@ -1,5 +1,6 @@
 import type { StageRow } from "../types";
-import { Alert, Check, ChevronRight } from "./Icons";
+import { Spinner } from "../ui/Button";
+import "./GenerationProgress.css";
 
 interface Props {
   stages: StageRow[];
@@ -7,49 +8,13 @@ interface Props {
 }
 
 export function GenerationProgress({ stages, headline }: Props) {
-  const completed = stages.filter((s) => s.status === "done" || s.status === "warning").length;
-  const total = stages.length;
-  const percent = Math.max(4, (completed / total) * 100);
-
+  const finished = stages.filter((stage) => stage.status === "done" || stage.status === "warning").length;
   return (
-    <div className="generation-card panel-glass" role="status" aria-live="polite">
-      <div className="generation-head">
-        <span className="spinner" />
-        <div>
-          <div className="generation-title">Generating environment</div>
-          <div className="generation-sub">{headline}</div>
-        </div>
-      </div>
-      <div className="generation-bar">
-        <div className="generation-fill" style={{ width: `${percent}%` }} />
-      </div>
-      <div className="generation-steps">
-        {stages.map((stage) => (
-          <div key={stage.key} className={`generation-step ${stage.status}`}>
-            <span className="step-state">
-              {stage.status === "done" ? (
-                <Check size={12} />
-              ) : stage.status === "warning" ? (
-                <Alert size={12} />
-              ) : stage.status === "running" ? (
-                <span className="mini-spinner" />
-              ) : (
-                <ChevronRight size={11} />
-              )}
-            </span>
-            <span className="step-label">{stage.label}</span>
-            <span className="step-detail">
-              {stage.status === "done" && stage.duration_ms != null
-                ? `${stage.duration_ms} ms`
-                : stage.status === "running"
-                  ? "working"
-                  : ""}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="generation-note">
-        Local execution · stages and timings come from the backend, not a simulated animation.
+    <div className="progress" role="status" aria-live="polite">
+      <div className="progress__head"><Spinner /> {headline}</div>
+      <div className="progress__track" role="progressbar" aria-label="World progress"
+        aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={finished}>
+        <div className="progress__fill" style={{ width: `${Math.max(4, (finished / stages.length) * 100)}%` }} />
       </div>
     </div>
   );

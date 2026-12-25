@@ -1,12 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { Preview, SceneObject, StageRow, SystemInfo } from "../types";
+import type { Preview, SceneObject, StageRow } from "../types";
 import { api } from "../api";
 import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
 import type { PromptPreset } from "../lib/presets";
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
-import { Orbit, Reset, Sparkles, TopView, Wireframe, X } from "./Icons";
-import { PerfPanel } from "./PerfPanel";
+import { Button, IconButton } from "../ui/Button";
+import { Orbit, Reset, Tower, TopView, Wireframe, X } from "./Icons";
 import { GenerationProgress } from "./GenerationProgress";
+import "./Viewport.css";
 
 export interface ViewportHandle {
   reset: () => void;
@@ -22,9 +23,6 @@ interface Props {
   busy: boolean;
   stages: StageRow[];
   headline: string;
-  stats: ViewportStats;
-  system: SystemInfo | null;
-  projectName: string;
   projectId: string | null;
   presets: PromptPreset[];
   onSelect: (id: string | null) => void;
@@ -42,9 +40,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     busy,
     stages,
     headline,
-    stats,
-    system,
-    projectName,
     projectId,
     presets,
     onSelect,
@@ -168,116 +163,58 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   };
 
   return (
-    <div className={`viewport ${playing ? "is-playing" : ""}`}>
-      <div ref={hostRef} className="viewport-host" />
-
-      {!playing && <div className="viewport-bar">
-        <div className={`render-badge ${preview ? "" : "empty"}`}>
-          <i />
-          {preview
-            ? preview.assets
-              ? `TERRAIN v2 · ASSETS v1 · ${preview.stats.object_count} OBJECTS`
-              : preview.terrain.engine
-                ? "TERRAIN v2 · BLOCKOUT"
-                : "BLOCKOUT PREVIEW"
-            : "NO SCENE"}
-        </div>
-        {preview && (
-          <div className="render-meta">
-            {preview.terrain.size_m} m · seed {preview.terrain.seed} · {preview.terrain.engine ?? preview.generator}
-          </div>
-        )}
-        <div className="topbar-spacer" />
-        <div className="view-tools">
-          <button className="tool" onClick={() => viewRef.current?.resetView()} title="Frame the scene">
-            <Reset size={14} />
-          </button>
-          <button className="tool" onClick={() => viewRef.current?.topView()} title="Top-down view">
-            <TopView size={14} />
-          </button>
-          <button
-            className={`tool ${wireframe ? "active" : ""}`}
-            onClick={toggleWireframe}
-            title="Wireframe display"
-          >
-            <Wireframe size={14} />
-          </button>
-          <button
-            className={`tool ${orbiting ? "active" : ""}`}
-            onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}
-            title="Auto-orbit camera"
-          >
-            <Orbit size={14} />
-          </button>
-        </div>
-      </div>}
+    <div className="viewport">
+      <div ref={hostRef} className="viewport__canvas viewport-host" />
 
       {preview && !playing && (
-        <div className="scene-caption">
-          <span className="eyebrow">World viewport</span>
-          <strong>{projectName}</strong>
-          <span>Drag to orbit · Scroll to zoom · Click to select</span>
+        <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
+          <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.resetView()}><Reset size={16} /></IconButton>
+          <IconButton label="Look from above" tip="left" onClick={() => viewRef.current?.topView()}><TopView size={16} /></IconButton>
+          <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
+            onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
+          <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={toggleWireframe}><Wireframe size={16} /></IconButton>
         </div>
       )}
 
-      {playing ? (
-        <>
-          <button className="play-exit" onClick={onExitPlay} aria-label="Exit world exploration" title="Exit play (Esc)">
-            <X size={18} />
-          </button>
-          <div className="play-guide" role="status">
-            <strong><i /> World exploration</strong>
-            <span><kbd>W A S D</kbd> Move · <kbd>Space</kbd> Jump · <kbd>E</kbd> Interact · Drag to look · <kbd>Esc</kbd> Exit</span>
-            <div className="play-actions">
-              <button onClick={() => { setFirstPerson(!firstPerson); viewRef.current?.setPlayOptions(!firstPerson, cycle); }}>
-                {firstPerson ? "Third person" : "First person"}
-              </button>
-              <button onClick={() => { setCycle(!cycle); viewRef.current?.setPlayOptions(firstPerson, !cycle); }}>
-                {cycle ? "Pause daylight" : "Run daylight"}
-              </button>
-              <button onClick={savePlay}>Save</button><button onClick={loadPlay}>Load</button>
-              <button disabled={questBusy} onClick={() => void makeQuest()}>{questBusy ? "Creating…" : "Create quest"}</button>
-            </div>
-            {quest && <span>{quest.completed ? "✓ " : ""}{quest.title} · {quest.description} ({quest.source})</span>}
-            {playNotice && <span>{playNotice}</span>}
+      {playing && <>
+        <IconButton className="viewport__exit" kind="plain" large label="Exit world exploration" keys="Esc" tip="left"
+          onClick={onExitPlay}><X size={18} /></IconButton>
+        <div className="viewport__hud" role="status">
+          <span className="viewport__hudtitle">World exploration</span>
+          <span className="viewport__keys">
+            <kbd className="viewport__key">W A S D</kbd> move, <kbd className="viewport__key">Space</kbd> jump,{" "}
+            <kbd className="viewport__key">E</kbd> interact, drag to look, <kbd className="viewport__key">Esc</kbd> exit
+          </span>
+          <div className="viewport__actions">
+            <Button kind="quiet" onClick={() => { setFirstPerson(!firstPerson); viewRef.current?.setPlayOptions(!firstPerson, cycle); }}>
+              {firstPerson ? "Third person" : "First person"}
+            </Button>
+            <Button kind="quiet" onClick={() => { setCycle(!cycle); viewRef.current?.setPlayOptions(firstPerson, !cycle); }}>
+              {cycle ? "Pause daylight" : "Run daylight"}
+            </Button>
+            <Button kind="quiet" onClick={savePlay}>Save</Button>
+            <Button kind="quiet" onClick={loadPlay}>Load</Button>
+            <Button kind="quiet" disabled={questBusy} onClick={() => void makeQuest()}>{questBusy ? "Creating…" : "Create quest"}</Button>
           </div>
-        </>
-      ) : preview ? (
-        <PerfPanel stats={stats} system={system} preview={preview} />
-      ) : (
-        <div className="empty-scene">
-          <div className="empty-icon">
-            <Sparkles size={24} />
-          </div>
-          <div className="empty-eyebrow">{projectName}</div>
-          <h2>A blank world, ready for a prompt.</h2>
-          <p>
-            Describe terrain, buildings, water and props. The local model returns a validated blueprint,
-            then the M2 terrain engine and M3 procedural asset engine build a scene you can inspect here.
-          </p>
-          <div className="empty-suggestions">
-            {presets.slice(0, 3).map((preset) => (
-              <button key={preset.title} onClick={() => onUsePrompt(preset.text)}>
-                <span>{preset.title}</span>
-                <small>{preset.tag}</small>
-              </button>
+          {quest && <span>{quest.completed ? "✓ " : ""}{quest.title} · {quest.description} ({quest.source})</span>}
+          {playNotice && <span>{playNotice}</span>}
+        </div>
+      </>}
+
+      {!preview && !busy && (
+        <div className="viewport__start">
+          <span className="viewport__mark"><Tower size={52} /></span>
+          <h2 className="viewport__title">What do you want to build?</h2>
+          <p className="viewport__lead">Describe a place in your own words, or start from one of these.</p>
+          <div className="viewport__ideas">
+            {presets.map((preset) => (
+              <Button key={preset.title} onClick={() => onUsePrompt(preset.text)}>{preset.title}</Button>
             ))}
           </div>
-          <div className="empty-hint">Use the prompt bar below to start.</div>
         </div>
       )}
 
       {busy && <GenerationProgress stages={stages} headline={headline} />}
-
-      {preview && !playing && (
-        <div className="viewport-legend">
-          <span><i className="legend-terrain" /> terrain</span>
-          <span><i className="legend-water" /> water</span>
-          <span><i className="legend-road" /> roads</span>
-          <span><i className="legend-bld" /> detailed assets</span>
-          <span className="legend-note">Click any object to inspect or export it</span>
-        </div>
-      )}
     </div>
   );
 });

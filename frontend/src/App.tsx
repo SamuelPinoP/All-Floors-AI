@@ -13,9 +13,10 @@ import { PromptComposer } from "./components/PromptComposer";
 import type { PendingChat } from "./components/ChatPanel";
 import { Inspector, type InspectorTab } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
-import { GuidedShelf } from "./components/GuidedShelf";
-import { Alert, X } from "./components/Icons";
+import { Alert, Tower, X } from "./components/Icons";
 import { AssetLibraryPanel } from "./components/AssetLibraryPanel";
+import { IconButton } from "./ui/Button";
+import "./App.css";
 
 // three.js and the viewport load in their own chunk, so the studio's first
 // download stays small and the page draws while the 3D engine arrives.
@@ -31,7 +32,6 @@ export default function App() {
   const [selection, setSelection] = useState<string | null>(null);
   const [tab, setTab] = useState<InspectorTab>("chat");
   const [mobilePanel, setMobilePanel] = useState<"objects" | "inspector" | null>(null);
-  const [shelfCategory, setShelfCategory] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -212,11 +212,14 @@ export default function App() {
         viewportRef.current?.stopPlay();
         setPlaying(false);
         setMobilePanel(null);
+      } else if (event.key.toLowerCase() === "f" && selection && !playing && !event.ctrlKey && !event.metaKey &&
+        !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
+        viewportRef.current?.focus(selection);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [selection, playing]);
 
   useEffect(
     () => () => {
@@ -246,7 +249,6 @@ export default function App() {
     if (busy) return;
     const target = projects.find((item) => item.id === id);
     if (!target) return;
-    if (!window.confirm(`Delete "${target.name}"? This removes its saved blueprint and preview.`)) return;
     try {
       await api.deleteProject(id);
       const remaining = await refreshProjects();
@@ -476,65 +478,49 @@ export default function App() {
   }
 
   function togglePanel(panel: "objects" | "inspector") {
-    setShelfCategory(null);
     setMobilePanel(mobilePanel === panel ? null : panel);
   }
 
-  const aiAvailable = Boolean(system?.capabilities.local_llm);
-
   if (booting) {
     return (
-      <div className="boot-screen">
-        <div className="boot-mark">
-          <svg viewBox="0 0 32 32" width="42" height="42" aria-hidden="true">
-            <path d="M16 4.5 27 10.6v10.8L16 27.5 5 21.4V10.6L16 4.5z" fill="none" stroke="currentColor" strokeWidth="1.4" />
-            <path d="M16 10.5v11M10.5 13.4l11 5.2" stroke="currentColor" strokeWidth="1.3" opacity="0.6" />
-          </svg>
-        </div>
-        <div className="boot-name">All Floors AI</div>
-        <div className="boot-sub">Starting the local environment studio…</div>
-        <div className="boot-loader">
-          <span />
-        </div>
+      <div className="boot">
+        <Tower size={56} />
+        <h1 className="boot__name">All Floors AI</h1>
+        <p className="boot__note" role="status">Opening your worlds…</p>
       </div>
     );
   }
 
   return (
-    <div className={`app guided-studio ${playing ? "playing-world" : ""}`}>
+    <div className="app">
       <TopBar system={system} project={project} newRelease={newRelease}
-        playing={playing} canPlay={Boolean(project?.preview) && !busy} panel={mobilePanel}
+        playing={playing} canPlay={Boolean(project?.preview) && !busy} panel={mobilePanel} busy={busy} onRestore={restoreEditHistory}
         onPlay={togglePlay} onPanel={togglePanel} onOpenModel={() => {
-        setTab("model");
-        setMobilePanel("inspector");
-      }} />
+          setTab("model");
+          setMobilePanel("inspector");
+        }} />
 
-      <main className={`workspace ${mobilePanel ? `show-${mobilePanel}` : ""}`}>
-        <ProjectRail
-          key={`${project?.id ?? "none"}-${shelfCategory ?? "all"}`}
-          initialCategory={shelfCategory}
-          projects={projects}
-          currentId={project?.id ?? null}
-          objects={project?.preview?.objects ?? []}
-          selectedId={selection}
-          busy={busy}
-          presets={PRESETS}
-          onSelectProject={openProject}
-          onCreateProject={createProject}
-          onDeleteProject={deleteProject}
-          onSelectObject={selectObjectFromTree}
-          onUsePrompt={usePrompt}
-          onOpenAssets={() => setAssetsOpen(true)}
-        />
+      <main className="workspace">
+        {mobilePanel === "objects" && !playing && (
+          <div className="workspace__left">
+            <ProjectRail
+              key={project?.id ?? "none"}
+              projects={projects}
+              currentId={project?.id ?? null}
+              objects={project?.preview?.objects ?? []}
+              selectedId={selection}
+              busy={busy}
+              onSelectProject={openProject}
+              onCreateProject={createProject}
+              onDeleteProject={deleteProject}
+              onSelectObject={selectObjectFromTree}
+              onOpenAssets={() => setAssetsOpen(true)}
+            />
+          </div>
+        )}
 
-        <section className="stage-column">
-          <Suspense
-            fallback={
-              <div className="viewport viewport-loading" role="status">
-                Loading the 3D viewport…
-              </div>
-            }
-          >
+        <section className="stage" aria-label="World">
+          <Suspense fallback={<div className="stage__loading" role="status">Opening the world…</div>}>
             <Viewport
               ref={viewportRef}
               preview={project?.preview ?? null}
@@ -542,9 +528,6 @@ export default function App() {
               busy={busy && !pendingChat && !restoring}
               stages={stages}
               headline={headline}
-              stats={stats}
-              system={system}
-              projectName={project?.name ?? "New project"}
               projectId={project?.id ?? null}
               presets={PRESETS}
               onSelect={(id) => {
@@ -558,42 +541,35 @@ export default function App() {
               onExitPlay={togglePlay}
             />
           </Suspense>
-          <div className="composer-dock">
-            <PromptComposer
-              value={prompt}
-              busy={busy}
-              aiAvailable={aiAvailable}
-              modelState={system?.model.state ?? "stopped"}
-              presets={PRESETS}
-              onChange={setPrompt}
-              onSubmit={handleGenerate}
-              onUsePrompt={usePrompt}
-            />
-          </div>
-          <GuidedShelf preview={project?.preview ?? null}
-            onOpenAssets={() => setAssetsOpen(true)}
-            onCategory={(category) => { setShelfCategory(category); setMobilePanel("objects"); }}
-            onTerrain={() => { setTab("terrain"); setMobilePanel("inspector"); }} />
+          {!playing && (
+            <div className="stage__dock">
+              <PromptComposer value={prompt} busy={busy} presets={PRESETS} onChange={setPrompt} onSubmit={handleGenerate} />
+            </div>
+          )}
         </section>
 
-        <Inspector
-          project={project}
-          system={system}
-          tab={tab}
-          onTab={setTab}
-          selectedObject={selectedObject}
-          onFocusSelected={() => selection && viewportRef.current?.focus(selection)}
-          onRebuild={handleRebuild}
-          onLoadModel={handleLoadModel}
-          onUnloadModel={handleUnloadModel}
-          onChat={handleChat}
-          onSelectObject={selectObjectFromTree}
-          onClearSelection={() => setSelection(null)}
-          pendingChat={pendingChat}
-          onRestore={restoreEditHistory}
-          busy={busy}
-          modelBusy={modelBusy}
-        />
+        {mobilePanel === "inspector" && !playing && (
+          <div className="workspace__right">
+            <Inspector
+              project={project}
+              system={system}
+              tab={tab}
+              onTab={setTab}
+              selectedObject={selectedObject}
+              onFocusSelected={() => selection && viewportRef.current?.focus(selection)}
+              onRebuild={handleRebuild}
+              onLoadModel={handleLoadModel}
+              onUnloadModel={handleUnloadModel}
+              onChat={handleChat}
+              onSelectObject={selectObjectFromTree}
+              onClearSelection={() => setSelection(null)}
+              pendingChat={pendingChat}
+              onRestore={restoreEditHistory}
+              busy={busy}
+              modelBusy={modelBusy}
+            />
+          </div>
+        )}
       </main>
 
       {assetsOpen && project && <AssetLibraryPanel project={project} selectedId={selection}
@@ -603,25 +579,13 @@ export default function App() {
           void api.projects().then((list) => setProjects(list.projects));
         }} />}
 
-      <StatusBar
-        system={system}
-        connected={connected}
-        message={lastMessage}
-        busy={busy}
-      />
+      <StatusBar system={system} connected={connected} message={lastMessage} stats={project?.preview ? stats : EMPTY_STATS} />
 
       {error && (
-        <div className="toast-error" role="alert">
-          <span className="toast-icon">
-            <Alert size={15} />
-          </span>
-          <div className="toast-copy">
-            <div className="toast-title">Action needed</div>
-            <div className="toast-message">{error}</div>
-          </div>
-          <button className="icon-btn" onClick={() => setError(null)} aria-label="Dismiss error">
-            <X size={14} />
-          </button>
+        <div className="toast" role="alert">
+          <Alert size={16} className="toast__mark" />
+          {error}
+          <IconButton label="Dismiss" tip="left" onClick={() => setError(null)}><X size={14} /></IconButton>
         </div>
       )}
     </div>
