@@ -4,7 +4,7 @@ Written Dec 25, 2026, 23:50 UTC, after #488 was merged. Check the state on GitHu
 
 `main` needs four green checks. Wait for "All checks passed" as well: it also covers the browser tests. Take one pull request at a time: join the newest `main`, run the [checks](../CONTRIBUTING.md#checks), push once, merge when green, then take the next. Don't start with "re-run": every one of them has a conflict or a cause, and the old runs test an old `main`.
 
-**Before all of them:** open `handover/steady-tests` as a pull request and merge it. `main` (c4ac938) is red because "Prompt to scene" and "Exports" ran past 30 seconds on a slow machine; it gives them 90. It is already in `sound-joined` and `checks`.
+**Before all of them:** #490. `main` (c4ac938) is red because "Prompt to scene" and "Exports" ran past 30 seconds on a slow machine, and #490 gives them 90. `sound-joined` and `checks` fit it without a conflict.
 
 Red on GitHub are six: #472, #482, #460, #350, #212 and #214. #487 isn't red, but it has a conflict.
 

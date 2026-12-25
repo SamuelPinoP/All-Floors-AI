@@ -38,9 +38,9 @@ All of these are on GitHub. None has a pull request yet. "Fits" was checked agai
 
 | Branch | What it holds | State |
 |---|---|---|
-| `handover/steady-tests` | The browser tests get 90 seconds instead of 30 to find and press things on slow machines | **first of all**: `main` is red without it, and no version is published while `main` is red. One small change in `scripts/e2e_test.py` |
-| `handover/sound-joined` | #472 (volumes, music, own sounds) joined with `main` after #488 and with `steady-tests` | 1,025 backend tests passed before the last join (which changed no backend code), 917 studio tests and the build after it. Push it onto #472's branch, see `open-pull-requests.md` |
-| `handover/checks` | The package updates of #212 and #214: React 19 and three.js 0.188, with the world drawn before the Add panel's pictures (#366). Joined with `main` after #488 and with `steady-tests` | 880 studio tests and the build pass. Needs before and after pictures |
+| `handover/steady-tests` | More time for browser tests on slow machines | not needed: #490 does the same |
+| `handover/sound-joined` | #472 (volumes, music, own sounds) joined with `main` after #488 | 1,025 backend tests passed before the last join (which changed no backend code), 917 studio tests and the build after it. Push it onto #472's branch, see `open-pull-requests.md` |
+| `handover/checks` | The package updates of #212 and #214: React 19 and three.js 0.188, with the world drawn before the Add panel's pictures (#366). Joined with `main` after #488 | 880 studio tests and the build pass. Needs before and after pictures |
 | `handover/ghost-ship` | Ghost ship spell, 20 feet tall, editable (#433), clearer edges on the dark glass | finished, fits `main`. After #472 it meets it in `edit_prompts.py` and `WORLD_FORMAT.md` |
 | `handover/cut-parts` | Cut a part out of a model, by hand and by chat (#421) | finished, fits |
 | `handover/trunks` | Tree trunks with roots and deep bark (#267) | finished, fits, holds `cut-parts` |
@@ -70,7 +70,7 @@ Bodies and clothes made by code on the MakeHuman base don't reach the owner's le
 Windows with any of today's work, a real graphics card (speed is unmeasured everywhere), the sounds by ear, and the exported files in Unreal, Unity or Godot.
 
 ## 8. What I would do first
-1. `handover/steady-tests` as a pull request of its own, merged when green. `main` (c4ac938) is red only because two browser tests ran out of time on a slow machine. When `main` turns green, the next version (0.5.1) publishes itself: check that it did, on the Releases page.
+1. #490 (more time for the browser tests on slow machines), merged when green. `main` (c4ac938) is red only because two of them ran out of time. When `main` turns green, the next version (0.5.1) publishes itself: check that it did, on the Releases page.
 2. `open-pull-requests.md` from top to bottom: #472 (volumes), the package updates, #487, #482, #460.
 3. The finished branches of section 4: `ghost-ship`, `cut-parts` with `trunks`, `foothills`, `stone-path`, then smart exports and `export-plants`.
 4. Install the newest version on a real Windows PC and write a ticket for everything that is slow or ugly.
