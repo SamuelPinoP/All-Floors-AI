@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { openRoom } from "./blocks";
+import type { hallFrame, lobbyFrame } from "./frames";
 import { NIGHT_SIGNS, writeDown } from "./lettering";
 import { ROOM } from "./materials";
 import { DARK, doorIn, flatRoof, gableRoof, lantern, roofGear, STEEL, wall, windowIn, type Hole } from "./parts";
 import { dice, type Dice, type Plan } from "./plan";
+import { groundFloor } from "./rooms";
 import { paint, Side, sidesOf, type Paint, type Shape } from "./shape";
 
 /** Coats that make office glass blue, bronze, green or silver. */
@@ -40,23 +42,20 @@ function neonLines(sides: readonly Side[], low: number, top: number, plan: Plan,
 const turned = (side: Side, way: 1 | -1): [number, number] => [side.normal[0] * way, side.normal[2] * way];
 
 /** The way in: tall glass, a wide canopy and light. */
-function lobby(sides: readonly Side[], tall: number, stone: Paint, plan: Plan, coat: THREE.Color, roll: Dice, fine: number) {
-  sides.forEach((side, face) => {
+function lobby(shape: Shape, { w, d, tall, holes: all, doors: [door], windows }: ReturnType<typeof lobbyFrame>, stone: Paint, plan: Plan, coat: THREE.Color, roll: Dice, fine: number) {
+  sidesOf(shape, 0, 0, 0, w, d).forEach((side, face) => {
     side.quad(0, -3, side.width, 0, stone);
-    const bays = Math.max(2, Math.round(side.width / 5)), bay = side.width / bays, holes: Hole[] = [];
-    for (let i = 0; i < bays; i++) holes.push({ u0: bay * i + 0.45, v0: 0.05, u1: bay * (i + 1) - 0.45, v1: tall - 0.7 });
+    const holes = all[face], inside = openRoom(0, 0, side.width, tall - 0.3, 9, ROOM.shop, roll);
     wall(side, 0, 0, side.width, tall, holes, stone, 0.4);
-    const inside = openRoom(0, 0, side.width, tall - 0.3, 9, ROOM.shop, roll), middle = Math.floor(bays / 2);
-    holes.forEach((hole, i) => {
-      if (face === 0 && plan.door && i === middle) {
-        const mid = (hole.u0 + hole.u1) / 2, door: Hole = { u0: mid - 1.1, v0: 0.05, u1: mid + 1.1, v1: Math.min(2.7, tall - 0.9) };
+    for (const hole of holes) {
+      if (face === 0 && door && door.u0 >= hole.u0 && door.u1 <= hole.u1) {
         doorIn(side, door, STEEL, STEEL, fine, { deep: 0.4, glazed: true, room: inside });
-        for (const part of [{ ...hole, u1: door.u0 }, { ...hole, u0: door.u1 }, { ...door, v0: door.v1, v1: hole.v1 }]) windowIn(side, part, { frame: DARK, panes: [1, 1], deep: 0.4 }, inside, fine);
+        for (const part of windows[0]) if (part.u0 >= hole.u0 - 0.01 && part.u1 <= hole.u1 + 0.01) windowIn(side, part, { frame: DARK, panes: [1, 1], deep: 0.4 }, inside, fine);
         side.box(hole.u0 - 0.4, door.v1 + 0.35, 0, hole.u1 + 0.4, door.v1 + 0.62, 2.6, plan.neon ? DARK : STEEL);
         side.light(hole.u0 - 0.4, door.v1 + 0.44, hole.u1 + 0.4, door.v1 + 0.52, 2.61, plan.neon ? plan.glow : new THREE.Color("#ffe2b4"));
         side.shape.glow(side.at((hole.u0 + hole.u1) / 2, door.v1 + 0.4, 1.6), plan.neon ? plan.glow : new THREE.Color("#ffe2b4"), 14, 10);
-      } else windowIn(side, hole, { frame: DARK, panes: [Math.max(1, Math.round((hole.u1 - hole.u0) / 1.8)), tall > 4.5 ? 2 : 1], deep: 0.4 }, inside, fine, coat, 0.25);
-    });
+      } else windowIn(side, windows[face].find(({ u0 }) => u0 === hole.u0) ?? hole, { frame: DARK, panes: [Math.max(1, Math.round((hole.u1 - hole.u0) / 1.8)), tall > 4.5 ? 2 : 1], deep: 0.4 }, inside, fine, coat, 0.25);
+    }
   });
 }
 
@@ -64,9 +63,9 @@ function lobby(sides: readonly Side[], tall: number, stone: Paint, plan: Plan, c
 export function raiseOffice(shape: Shape, plan: Plan, fine: number) {
   const roll = dice(plan.seed * 11 + 1), dark = plan.neon, coat = new THREE.Color(roll.pick(COATS)).lerp(plan.trim, dark ? 0.35 : 0.1), kind = dark ? ROOM.neon : ROOM.office;
   const metal = paint("plain", dark ? plan.body.clone().lerp(new THREE.Color("#3a4152"), 0.5) : roll.pick(["#8d959b", "#4a4f55", "#c9ccce", "#6e5f4e"])), stone = paint(dark ? "concrete" : "stone", dark ? "#4b5060" : roll.pick(["#b7ae9f", "#8e8a83", "#c9c2b4"]));
-  const crown = plan.height > 24 ? Math.min(9, plan.height * 0.1) : 1.2, top = plan.height - crown, step = top / plan.floors, street = Math.min(step * 2, 6.2);
+  const ground = groundFloor(plan).frame as ReturnType<typeof lobbyFrame>, { crown, top, step, tall: street } = ground;
   const w = plan.width - 1.2, d = plan.depth - 1.2, sides = sidesOf(shape, 0, 0, 0, w, d);
-  lobby(sidesOf(shape, 0, 0, 0, plan.width - 0.2, plan.depth - 0.2), street, stone, plan, coat, roll, fine);
+  lobby(shape, ground, stone, plan, coat, roll, fine);
   flatRoof(shape, 0, 0, plan.width - 0.2, plan.depth - 0.2, street, 0, stone, metal);
   const storeys = Math.max(1, Math.round((top - street) / step)), tall = (top - street) / storeys, fins = roll.chance(0.6), wide = 1.5;
   for (const side of sides) {
@@ -93,11 +92,11 @@ export function raiseOffice(shape: Shape, plan: Plan, fine: number) {
 
 /** A tower that gets slimmer as it climbs, with stone piers between its windows. */
 export function raiseTower(shape: Shape, plan: Plan, fine: number) {
-  const roll = dice(plan.seed * 7 + 9), dark = plan.neon, steps = plan.height > 55 ? 3 : 2, crown = Math.min(10, plan.height * 0.12), top = plan.height - crown, kind = dark ? ROOM.neon : ROOM.office;
+  const roll = dice(plan.seed * 7 + 9), dark = plan.neon, steps = plan.height > 55 ? 3 : 2, ground = groundFloor(plan).frame as ReturnType<typeof lobbyFrame>, { top, step, tall: street } = ground, kind = dark ? ROOM.neon : ROOM.office;
   const tone = dark ? plan.body.clone().lerp(new THREE.Color("#4a5168"), 0.55) : plan.body.clone().lerp(new THREE.Color("#c4b8a2"), 0.6), main = paint(plan.wall ?? (dark ? "concrete" : roll.pick(["stone", "brick", "concrete"] as const)), tone);
   const pale = paint("plain", tone.clone().lerp(new THREE.Color("#ffffff"), dark ? 0.08 : 0.35)), coat = new THREE.Color(roll.pick(COATS));
-  const step = top / plan.floors, street = Math.min(step * 1.8, 6), rest = plan.floors - street / step, shares = steps === 3 ? [0.5, 0.3, 0.2] : [0.62, 0.38];
-  lobby(sidesOf(shape, 0, 0, 0, plan.width - 0.2, plan.depth - 0.2), street, pale, plan, coat, roll, fine);
+  const rest = plan.floors - street / step, shares = steps === 3 ? [0.5, 0.3, 0.2] : [0.62, 0.38];
+  lobby(shape, ground, pale, plan, coat, roll, fine);
   let v = street, last = { w: 0, d: 0 };
   shares.forEach((share, tier) => {
     const w = (plan.width - 0.4) * (1 - tier * 0.15), d = (plan.depth - 0.4) * (1 - tier * 0.15), storeys = Math.max(1, Math.round(rest * share)), tall = (top - street) * share / storeys, sides = sidesOf(shape, 0, 0, 0, w, d), from = v;
@@ -126,31 +125,21 @@ export function raiseTower(shape: Shape, plan: Plan, fine: number) {
   skyline(shape, last.w, last.d, v, plan.height - v, plan, main, roll, fine);
 }
 
+const GATE = paint("plain", "#a9aeb0");
+
 /** A works hall: ribbed metal on brick, tall doors, and daylight from high windows. */
 export function raiseHall(shape: Shape, plan: Plan, fine: number) {
-  const roll = dice(plan.seed * 5 + 2), w = plan.width - 0.8, d = plan.depth - 1.4, z = -0.3, alongX = w >= d, span = alongX ? d : w, flat = plan.roof === "flat";
-  const rise = flat ? 0 : Math.min(span / 2 * 0.36, plan.height * 0.3), eave = plan.height - rise - (flat ? 0.8 : 0), foot = Math.min(1.3, eave * 0.25);
+  const roll = dice(plan.seed * 5 + 2), ground = groundFloor(plan).frame as ReturnType<typeof hallFrame>, { w, d, z, alongX, flat, rise, eave, foot } = ground;
   const skin = paint(plan.wall ?? "seam", plan.body), brick = paint("brick", "#8c5341"), frame = paint("plain", "#33383c"), roofing = paint("seam", "#7f888d"), warn = paint("plain", "#d6a02c");
   sidesOf(shape, 0, 0, z, w, d).forEach((side, face) => {
-    const bays = plan.rows > 1 && face % 2 === 0 ? plan.columns : Math.max(2, Math.round(side.width / 5)), bay = side.width / bays, holes: Hole[] = [], gates: Hole[] = [];
-    // One band of high windows, or as many rows as someone asked for.
-    const row = (eave - 0.5) / Math.max(plan.rows, 1), high = plan.rows > 1 ? Math.min(2.2, row * 0.62) : Math.min(1.5, eave * 0.18), light = eave - high - 0.5;
+    const bays = ground.bays(face), bay = side.width / bays, holes = ground.windows[face], all = face === 0 ? ground.doors : [], gates = all.filter(({ kind }) => kind === "gate"), person = all.find(({ kind }) => kind === "leaf");
     side.quad(0, -3, side.width, 0, brick, 0.03);
-    for (let i = 0; i < bays; i++) {
-      const u = bay * i;
-      const gated = face === 0 && (bays < 3 || i % 2 === 0), gate = Math.min(plan.rows > 1 ? row - 0.4 : light - 0.35, 4.4), edge = Math.min(0.5, bay * 0.18);
-      if (gated) gates.push({ u0: u + bay / 2 - Math.min(1.9, bay * 0.38), v0: 0.02, u1: u + bay / 2 + Math.min(1.9, bay * 0.38), v1: gate });
-      for (let r = 0; r < plan.rows; r++) {
-        const v = light - r * row, blocked = r === plan.rows - 1 && plan.rows > 1 && face === 0 && (gated || i === 1);
-        if (v > foot + 0.2 && !blocked) holes.push({ u0: u + edge, v0: v, u1: u + bay - edge, v1: v + high });
-      }
-    }
-    const person = face === 0 && plan.door && bays >= 3 ? { u0: bay * 1.5 - 0.5, v0: 0.02, u1: bay * 1.5 + 0.5, v1: 2.15 } : null, all = [...gates, ...(person ? [person] : [])];
     wall(side, 0, 0, side.width, foot, all.map((hole) => ({ ...hole, v1: Math.min(hole.v1, foot) })), brick, 0.2);
     wall(side, 0, foot, side.width, eave, [...all.filter((hole) => hole.v1 > foot).map((hole) => ({ ...hole, v0: foot })), ...holes], skin, 0.2, frame);
     for (const gate of gates) {
       const strips = Math.max(4, Math.round((gate.v1 - gate.v0) / 0.6));
-      for (let i = 0; i < strips; i++) side.box(gate.u0, gate.v0 + (gate.v1 - gate.v0) * i / strips + 0.015, -0.18, gate.u1, gate.v0 + (gate.v1 - gate.v0) * (i + 1) / strips, -0.1, paint("plain", "#a9aeb0"));
+      if (gate.real) shape.hang({ leaf: GATE, metal: STEEL, fine });
+      else for (let i = 0; i < strips; i++) side.box(gate.u0, gate.v0 + (gate.v1 - gate.v0) * i / strips + 0.015, -0.18, gate.u1, gate.v0 + (gate.v1 - gate.v0) * (i + 1) / strips, -0.1, GATE);
       for (const u of [gate.u0 - 0.16, gate.u1]) side.box(u, 0, 0, u + 0.16, gate.v1 + 0.16, 0.08, frame);
       side.box(gate.u0 - 0.16, gate.v1, 0, gate.u1 + 0.16, gate.v1 + 0.22, 0.1, frame);
       if (fine > 0) for (const u of [gate.u0 - 0.55, gate.u1 + 0.35]) side.box(u, -0.5, 0.5, u + 0.2, 0.95, 0.7, warn, { back: true });

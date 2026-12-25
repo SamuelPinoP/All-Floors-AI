@@ -347,6 +347,43 @@ def knocks() -> dict:
     return listed
 
 
+def doors() -> dict:
+    """The doors of buildings: a wooden one that opens and falls shut, a glass one that glides and a steel gate that rolls up."""
+    roll = np.random.default_rng(345)
+    room = outdoors(roll, 0.35, -20, 4000)
+    opens, shuts, creaks = (pick("kenney", f"rpg-audio/{name}") for name in ("doorOpen", "doorClose", "creak"))
+    listed, cuts = {}, []
+    for n, (by, creak) in enumerate(((1, 1), (1, 0), (0.93, 2))):
+        latch = loud(band(faster(opens[n % 2], by), 80, 7000), 0)[:int(0.95 * RATE)]
+        cuts.append(placed(lay([(0, latch), (0.34, loud(band(faster(creaks[creak], 0.86), 200, 4000), -17))], 1.05), room))
+    listed["door-open"] = shelfful("door-open", [ends(cut * db(-17), 0.004, 0.25) for cut in cuts], 96)
+    cuts = []
+    for shut in shuts:
+        # From just before the blow: the door is shut when it is heard.
+        blow = int(np.argmax(np.convolve(shut ** 2, np.ones(1000), "same")))
+        cuts.append(placed(lay([(0, held(loud(band(shut[max(0, blow - int(0.07 * RATE)):], 55, 6000), 0), 1.8))], 0.6), room))
+    listed["door-close"] = shelfful("door-close", [ends(cut * db(-14), 0.004, 0.2) for cut in cuts], 96)
+    rail, pane = recorded("wyzowl", "mechanical/mechanical-slider-light.flac"), recorded("wyzowl", "foley/foley-glass-slide.flac")
+    cuts = []
+    for by in (0.52, 0.58):
+        # The same slide, slower: rollers in a rail, and air at the seal of the panes.
+        glide = lay([(0, loud(band(faster(pane, by), 120, 2600), -3)), (0.05, loud(band(faster(rail, by), 90, 3000), -5))], 1.2)
+        cuts.append(placed(glide, room))
+    listed["door-slide"] = shelfful("door-slide", [ends(cut * db(-23), 0.05, 0.3) for cut in cuts], 96)
+    slats, drum = pick("kenney", "impact-sounds/impactMetal_light"), recorded("wyzowl", "mechanical/mechanical-slider-heavy.flac")
+    cuts = []
+    for _ in range(2):
+        # Slat after slat over the drum, each a little different, and a stop at the top.
+        parts, at = [(0.02, loud(band(faster(drum, 0.3), 45, 900), -4))], 0.06
+        while at < 2.3:
+            parts.append((at, loud(band(faster(slats[roll.integers(len(slats))], roll.uniform(0.7, 0.95)), 150, 5000), roll.uniform(-15, -9))))
+            at += roll.uniform(0.075, 0.105)
+        parts.append((at + 0.03, loud(band(faster(slats[0], 0.55), 60, 4000), -3)))
+        cuts.append(placed(held(lay(parts, 3), 1.6), room))
+    listed["gate"] = shelfful("gate", [ends(cut * db(-17), 0.02, 0.4) for cut in cuts], 96)
+    return listed
+
+
 # ---- Water and weather ---------------------------------------------------------------------------
 
 def loop(name: str, sound: np.ndarray, level: float, kbps: int = 112) -> dict:
@@ -872,8 +909,8 @@ def chimes() -> dict:
     return listed
 
 
-MAKERS = {"steps": steps, "knocks": knocks, "stream": stream, "wind": wind, "leaves": leaves, "rain": rain, "shore": shore,
-          "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
+MAKERS = {"steps": steps, "knocks": knocks, "doors": doors, "stream": stream, "wind": wind, "leaves": leaves, "rain": rain,
+          "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
 
 
 def main() -> None:

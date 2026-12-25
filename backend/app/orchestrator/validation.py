@@ -7,7 +7,7 @@ the user instead of hiding them.
 
 from __future__ import annotations
 
-from app.engines.blockout import MAX_OBJECTS
+from app.engines.blockout import object_budget
 from app.schemas import EnvironmentBlueprint, ValidationCheck, ValidationReport
 
 
@@ -32,10 +32,10 @@ def validate_blueprint(bp: EnvironmentBlueprint, repairs: list[str]) -> Validati
         ValidationCheck(
             id="budget",
             label="Object budget",
-            status="pass" if requested <= MAX_OBJECTS else "warn",
+            status="pass" if requested <= object_budget(bp.terrain.size_m) else "warn",
             detail=(
-                f"{requested} requested objects; preview cap is {MAX_OBJECTS}."
-                + (" The blockout will place as many as fit." if requested > MAX_OBJECTS else "")
+                f"{requested} requested objects; preview cap is {object_budget(bp.terrain.size_m)}."
+                + (" The blockout will place as many as fit." if requested > object_budget(bp.terrain.size_m) else "")
             ),
         )
     )

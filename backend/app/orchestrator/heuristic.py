@@ -11,6 +11,7 @@ from typing import Any
 
 from app.orchestrator import naming, request, signals
 from app.orchestrator.request import PROPS
+from app.schemas import MAX_TREES
 
 RELIEF_BY_PRESET = {
     "mountainous_island": 240,
@@ -144,10 +145,11 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
     )
 
     props = _props(wish, theme, buildings, network != "none")
-    vegetation = request.tree_count(wish, DEFAULT_VEGETATION.get(theme, 80))
+    usual = request.on_land(DEFAULT_VEGETATION.get(theme, 80), size)
+    vegetation = request.tree_count(wish, DEFAULT_VEGETATION.get(theme, 80), size)
     species = request.tree_species(wish, theme) or "mixed"
-    if vegetation and species == "dry" and vegetation == DEFAULT_VEGETATION.get(theme, 80):
-        vegetation = 90  # a desert is thinly planted unless the prompt says otherwise
+    if vegetation and species == "dry" and vegetation == usual:
+        vegetation = request.on_land(90, size)  # a desert is thinly planted unless the prompt says otherwise
 
     style = next((name for name, words in STYLES if mentions(text, words)), None)
     if homely:
@@ -205,7 +207,7 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
             "sidewalks": True,
         },
         "props": props,
-        "vegetation": {"species": species, "count": min(1200, vegetation)},
+        "vegetation": {"species": species, "count": min(MAX_TREES, vegetation)},
         "people": {"count": people},
         "water": {"sea": sea, "river": river, "river_count": request.river_count(wish) or 1, "lake": lake},
         "lighting": {

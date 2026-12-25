@@ -1,7 +1,14 @@
-import type { Preview } from "../types";
+import type { Preview, WaterBody } from "../types";
 
 export function hasSeaSurface(water: { visible: boolean; kind: string }): boolean {
   return water.visible && (water.kind === "sea" || water.kind === "sea_and_lake");
+}
+
+/** Whether a lake reaches a place, by its shape alone. Its level says whether the ground there is under water. */
+export function inBody({ center, radius_m, area, apart }: WaterBody, x: number, z: number, more = 1): boolean {
+  return Math.hypot(x - center[0], z - center[1]) <= radius_m * more
+    && (!area || (x >= area[0] && z >= area[1] && x <= area[2] && z <= area[3]))
+    && !apart?.some(([west, north, east, south]) => x > west && x < east && z > north && z < south);
 }
 
 /** The water surface a walker at this spot would be under, or null where there is only ground. */
@@ -9,7 +16,7 @@ export function waterLevelAt(preview: Preview, x: number, z: number): number | n
   if (!preview.water.visible) return null;
   let level = hasSeaSurface(preview.water) ? preview.terrain.water_level_m : null;
   for (const body of preview.water.bodies ?? []) {
-    if (Math.hypot(x - body.center[0], z - body.center[1]) <= body.radius_m) {
+    if (inBody(body, x, z)) {
       level = Math.max(level ?? -Infinity, body.level_m);
     }
   }

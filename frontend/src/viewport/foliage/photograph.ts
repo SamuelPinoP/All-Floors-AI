@@ -149,6 +149,7 @@ export function photograph(renderer: THREE.WebGLRenderer, foliage: Foliage, side
   scene.add(sheet);
   for (const sprig of foliage.sprigs) keep(sprig);
   const place = (geometry: THREE.BufferGeometry, cell: number, depths: [number, number], at: THREE.Matrix4[]) => {
+    if (!at.length) return;
     const material = keep(new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: VERTEX, fragmentShader: FRAGMENT,
       uniforms: { ribbed: { value: foliage.ribbed }, cell: { value: new THREE.Vector2(cell % 2, Math.floor(cell / 2)) }, depths: { value: new THREE.Vector2(...depths) } },

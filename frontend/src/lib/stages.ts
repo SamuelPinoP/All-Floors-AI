@@ -22,6 +22,7 @@ const SAYING: Record<string, string> = {
   planning: "Checking the plan…",
   build: "Shaping the land and placing things…",
   save: "Saving your world…",
+  join: "Joining the worlds, so that land, rivers and roads meet…",
 };
 
 export function saying(stage: string): string {

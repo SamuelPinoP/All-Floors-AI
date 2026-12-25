@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Annotated, Any, Literal
 
@@ -22,16 +23,18 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.maker.jobs import MAX_PICTURE, Job, ObjectMaker, kind_of
 from app.sample import SAMPLE_PROMPT
+from app.services import floor_files
 from app.services import own_models
 from app.services.asset_library import import_obj
+from app.services.floors import PlaceRequest, TogetherRequest
 from app.services.foliage import Coordinate
-from app.services.generation import GenerationError, ProjectNotFound
+from app.services.generation import EventEmitter, GenerationError, ProjectNotFound
 from app.services.picture_prompt import Grid
 from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
-from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, take_models, write_world
+from app.world_file import MAX_FILE_BYTES, WorldFileError
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
@@ -114,6 +117,17 @@ class CreateProjectRequest(BaseModel):
 
 class RenameProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+
+
+class NewFloorRequest(BaseModel):
+    """A map under a bigger world: described in words, cut from the land there, or a world that is there already."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    how: Literal["words", "land", "world"]
+    place: PlaceRequest
+    name: str | None = Field(default=None, max_length=60)
+    world_id: str | None = Field(default=None, max_length=40)
 
 
 class GenerateRequest(BaseModel):
@@ -389,6 +403,42 @@ async def duplicate_project(project_id: str, request: Request) -> dict[str, Any]
     return project
 
 
+@router.get("/projects/{project_id}/maps")
+async def list_maps(project_id: str, request: Request) -> dict[str, Any]:
+    """A master and the maps under it, asked from any of them."""
+    maps = await asyncio.to_thread(request.app.state.generation.floors.maps, project_id)
+    if maps is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return maps
+
+
+@router.post("/projects/{project_id}/maps", status_code=201)
+async def start_map(project_id: str, body: NewFloorRequest, request: Request) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            request.app.state.generation.floors.start, project_id, body.how, body.place, body.name, body.world_id)
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/projects/{project_id}/place")
+async def move_map(project_id: str, body: PlaceRequest, request: Request) -> dict[str, Any]:
+    """Put a map somewhere else on its master. The master changes when it's brought in again."""
+    try:
+        return await asyncio.to_thread(request.app.state.generation.floors.move, project_id, body)
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/projects/{project_id}/place")
+async def leave_master(project_id: str, request: Request) -> dict[str, Any]:
+    """Let a map be a world of its own again."""
+    try:
+        return await asyncio.to_thread(request.app.state.generation.floors.leave, project_id)
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.put("/projects/{project_id}/picture")
 async def save_picture(project_id: str, request: Request) -> dict[str, Any]:
     """The studio's own picture of the world, a small JPEG for the home screen."""
@@ -435,7 +485,8 @@ async def save_world_file(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     try:
-        content = await asyncio.to_thread(write_world, project, picture, _settings(request).models_dir)
+        floors, models = request.app.state.generation.floors, _settings(request).models_dir
+        content = await asyncio.to_thread(floor_files.save, store, floors, project, picture, models)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -445,18 +496,17 @@ async def save_world_file(project_id: str, request: Request) -> Response:
 
 @router.post("/worlds", status_code=201)
 async def open_world_file(request: Request) -> dict[str, Any]:
-    """A new project from a world file. It never replaces one that is there."""
+    """A new project from a world file, and one for each floor in it. It never replaces one that is there."""
     raw = bytearray()
     async for chunk in request.stream():
         raw += chunk
         if len(raw) > MAX_FILE_BYTES:
             raise HTTPException(status_code=413, detail="This world file is too large to open.")
     try:
-        project, picture = await asyncio.to_thread(read_world, bytes(raw))
-        await asyncio.to_thread(take_models, bytes(raw), project, _settings(request).models_dir)
+        return await asyncio.to_thread(floor_files.open_file, request.app.state.store, bytes(raw),
+                                       _settings(request).models_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return await asyncio.to_thread(request.app.state.store.add, project, picture)
 
 
 @router.post("/projects/{project_id}/export/godot")
@@ -666,6 +716,23 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
     if store.get(project_id) is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     service = request.app.state.generation
+
+    async def make(emit: EventEmitter) -> dict[str, Any]:
+        return await service.with_its_spell(await service.generate(project_id, body.prompt, emit), body.prompt, emit)
+
+    return _made_step_by_step(request, make)
+
+
+@router.post("/worlds/together/stream")
+async def put_worlds_together(body: TogetherRequest, request: Request):
+    """A master from words with saved worlds joined in it, with the same steps as for a new world."""
+    return _made_step_by_step(request, lambda emit: request.app.state.generation.together(body, emit))
+
+
+def _made_step_by_step(
+    request: Request, work: Callable[[EventEmitter], Awaitable[dict[str, Any]]]
+) -> StreamingResponse:
+    """Tell the studio each step of making a world, and stop the work when nobody listens any more."""
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
     async def emit(event: dict[str, Any]) -> None:
@@ -673,10 +740,9 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
 
     async def runner() -> None:
         try:
-            project = await service.generate(project_id, body.prompt, emit)
-            project = await service.with_its_spell(project, body.prompt, emit)
+            project = await work(emit)
             await queue.put({"event": "result", "project": project})
-        except GenerationError as exc:
+        except (GenerationError, SceneEditError) as exc:
             await queue.put({"event": "error", "message": str(exc)})
         except Exception:  # noqa: BLE001 - never leak a stack trace to the UI
             log.exception("Generation failed")

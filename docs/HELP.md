@@ -78,9 +78,24 @@ The first time a world opens, a small card shows how to get around. **Settings >
 
 The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
+## Build a big world from floors
+
+A **master** is a world with other worlds under it. Each of those is a **floor**: a map with a place of its own on the master's land. You work on one floor at a time, as on any world, and bring it into the master when you like it.
+
+1. Make the land of the master, for example `Green hills with a river, 2 km across`.
+2. Open **Maps**, the first tool on the left, and pick **New floor**. Start it from words, from the master's own land at that place, or from a world you made before. Drag the square on the map to its place.
+3. Work on the floor. The bar over the picture says which floor of which master you are on, and leads back.
+4. Pick **Bring in**, or type `Bring floor 1 into the master`. The land, rivers and roads of the two are joined, and the floor keeps its own ground, rocks and plants.
+
+When you change the floor later, **Maps** says so, and **Update master** brings the new work in. What you changed on it in the master stays: if both changed the same thing, the master keeps its version, and **Use the floor's version** in the floor's menu does the opposite. Something you deleted on the floor goes from the master too. Every one of these steps can be undone. **Take out of the master** brings back the land that was there.
+
+**Put worlds together** on the home screen does it the other way round: pick two saved worlds or more, drag them where they belong, and say what lies between them. The studio makes that land, up to 2 km wide, and joins the worlds in it. A harbor whose sea has no other sea to meet becomes a town on a lake.
+
+You can also type `Bring all the floors in`, `Update Mill Village in the master` or `Take floor 2 out of the master`, on the master or on a floor. Floors can touch, but not lie on each other, and a floor has no floors of its own.
+
 ## Keep and share a world
 
-**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
+**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat, and with all its floors when it is a master. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
 
 ## Talk to people
 
@@ -125,17 +140,22 @@ Say what a spell should do, and it's on that key the next time you press Play:
 - `Add a frost spell on R that rains 40 icicles on the enemy every 8 seconds`
 - `Create a fire spell that throws 5 fireballs with R`
 - `A lightning spell on F that strikes the enemy three times`
+- `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
 **Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
 
+A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
+
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
 
 ## Hear a world
+
+Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. Upper floors can't be reached yet. A building without a door stays closed.
 
 In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
