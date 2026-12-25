@@ -843,6 +843,9 @@ def a_game(studio: Studio) -> str:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda line: warnings.append(line.text) if "People could not" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
+        # Keeps hold of the game's way to the speakers.
+        page.add_init_script("""const Sound = window.AudioContext;
+          window.AudioContext = class extends Sound { constructor(...how) { super(...how); window.testSound = this; } };""")
         address = (folder / "index.html").as_uri()
 
         def stage(name: str) -> None:
@@ -866,6 +869,7 @@ def a_game(studio: Studio) -> str:
         page.keyboard.down("w")
         page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
         page.keyboard.up("w")
+        page.wait_for_function("window.testSound?.state === 'running' && window.testSound.currentTime > 0.5", timeout=20_000)
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
@@ -873,6 +877,7 @@ def a_game(studio: Studio) -> str:
         page.get_by_role("button", name="Save and go to the title").click()
         stage("title")
         page.get_by_role("button", name="Continue").wait_for()
+        page.wait_for_function("window.testSound.state === 'suspended'", timeout=20_000)
 
         # Put the saved place next to the cottage and go on from there: the game ends.
         x, _, z = goal["position"]

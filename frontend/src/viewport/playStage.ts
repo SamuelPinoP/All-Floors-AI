@@ -41,6 +41,8 @@ function lying(preview: Preview, height: (x: number, z: number) => number): NonN
 /** A world while it's played: the rules that run in it, and the objects they move. */
 export class PlayStage {
   readonly game: GameWorld;
+  /** Told when something falls onto something, with how hard. */
+  knock: ((object: SceneObject, force: number) => void) | null = null;
   /** The objects that are drawn here instead of with the rest of the world. */
   readonly apart: Set<string>;
   readonly objects: LiveObjects;
@@ -73,6 +75,7 @@ export class PlayStage {
         streets: streets?.index ? { corners: new Float32Array(streets.getAttribute("position").array), triangles: new Uint32Array(streets.index.array) } : null,
         height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height),
       });
+      this.physics.onKnock = ({ object }, force) => this.knock?.(object, force);
     } catch (reason) {
       if (!this.over) host.trouble(`Nothing can fall or be pushed: ${reason instanceof Error ? reason.message : String(reason)}`);
     }

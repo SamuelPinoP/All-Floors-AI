@@ -4,14 +4,16 @@ export interface Settings {
   field: number;
   /** How fast the mouse turns the view, next to 1. */
   mouse: number;
+  /** How loud a world is in Play, in percent. */
+  sound: number;
   /** Steps while snapping, in metres and degrees. */
   moveStep: number;
   turnStep: number;
 }
 
 export const MOVE_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10], TURN_STEPS = [1, 5, 10, 15, 30, 45, 90];
-export const LIMITS = { field: [30, 90], mouse: [0.2, 3] } as const;
-export const DEFAULTS: Settings = { field: 52, mouse: 1, moveStep: 1, turnStep: 15 };
+export const LIMITS = { field: [30, 90], mouse: [0.2, 3], sound: [0, 100] } as const;
+export const DEFAULTS: Settings = { field: 52, mouse: 1, sound: 70, moveStep: 1, turnStep: 15 };
 const KEY = "p2w-settings";
 
 export function readSettings(storage: Pick<Storage, "getItem">): Settings {
@@ -22,7 +24,7 @@ export function readSettings(storage: Pick<Storage, "getItem">): Settings {
       return value >= LIMITS[name][0] && value <= LIMITS[name][1] ? value : DEFAULTS[name];
     };
     return {
-      field: within("field"), mouse: within("mouse"),
+      field: within("field"), mouse: within("mouse"), sound: within("sound"),
       moveStep: MOVE_STEPS.find((step) => step === saved?.moveStep) ?? DEFAULTS.moveStep,
       turnStep: TURN_STEPS.find((step) => step === saved?.turnStep) ?? DEFAULTS.turnStep,
     };

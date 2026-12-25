@@ -42,6 +42,8 @@ import { canWalk, floorAt, groundHeight } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
+import { underfoot, type Cover } from "../sound/hearing";
+import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
@@ -267,6 +269,9 @@ export class SceneView {
   /** Where Play began, and what runs in the world while it's played. */
   private spawn = { x: 0, z: 0, yaw: 0 };
   private stage: PlayStage | null = null;
+  private sound = new WorldSound();
+  /** What covers the ground, for the sound of steps. */
+  private cover: Cover = {};
   private follow = new FollowCamera();
   private jumpAsked = false;
   private paused = false;
@@ -334,6 +339,7 @@ export class SceneView {
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
+    this.weather.onStrike = (storm) => this.sound.thunder(storm);
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
@@ -645,7 +651,8 @@ export class SceneView {
   }
 
   /** How the editor works on this PC. */
-  setWays({ field, mouse, moveStep, turnStep }: Settings) {
+  setWays({ field, mouse, sound, moveStep, turnStep }: Settings) {
+    this.setVolume(sound / 100);
     this.steering.mouse = mouse;
     this.setLook(mouse, false);
     this.controls.rotateSpeed = mouse;
@@ -1079,8 +1086,8 @@ export class SceneView {
   /** What the rules of a world ask for while it's played. */
   private host: Host = {
     say: (text, from) => this.listener?.say?.(text, from?.label ?? null),
-    items: (taken, total) => this.listener?.items?.(taken, total),
-    win: (text) => this.listener?.win?.(text),
+    items: (taken, total) => { this.sound.play("coin"); this.listener?.items?.(taken, total); },
+    win: (text) => { this.cheer(); this.listener?.win?.(text); },
     trouble: (text) => this.listener?.trouble?.(text),
     sendPlayer: (to) => {
       if (to ? !this.stand(to[0], to[2], to[1] + 0.3) : !this.stand(this.spawn.x, this.spawn.z)) return;
@@ -1360,11 +1367,18 @@ export class SceneView {
     }
   }
 
+  /** How loud a world is while it's played, from 0 to 1. */
+  setVolume(volume: number) { this.sound.setVolume(volume); }
+
+  /** The sound of having won. */
+  cheer() { this.sound.play("win"); }
+
   holdsPointer(): boolean { return document.pointerLockElement === this.renderer.domElement; }
 
   /** Stop the player while a menu is open. The world goes on around them. */
   setPaused(on: boolean) {
     this.paused = on;
+    this.sound.pause(on);
     this.playKeys.clear();
     this.dragPointer = null;
     if (on && this.holdsPointer()) document.exitPointerLock();
@@ -1405,6 +1419,9 @@ export class SceneView {
     this.walkYaw = spawn.yaw;
     this.walkPitch = 0.13;
     this.beginStage(this.preview);
+    const { grass, sand, rock, snow } = this.preview.terrain.masks ?? {};
+    this.cover = { grass: decodeMask(grass), sand: decodeMask(sand), rock: decodeMask(rock), snow: decodeMask(snow) };
+    this.sound.start(this.preview);
     this.follow.setWalls(this.preview.objects.filter(({ id }) => !this.stage?.apart.has(id)));
     this.paused = this.jumpAsked = false;
     this.nearby = null;
@@ -1442,6 +1459,7 @@ export class SceneView {
       (object) => this.drawAlone(object), () => this.glowTexture());
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
+    stage.knock = (object, force) => this.sound.knock(object, force);
     this.scene.add(stage.objects);
   }
 
@@ -1504,6 +1522,7 @@ export class SceneView {
     this.guide = null;
     this.guidePosition = null;
     this.walker = null;
+    this.sound.stop();
     this.endStage();
     this.crowd.play(null);
     this.applyAtmosphere();
@@ -1526,7 +1545,9 @@ export class SceneView {
 
   /** Use what is close enough: talk to the guide, or look at an object. */
   useNearby() {
-    if (!this.walker || this.paused || !this.preview || this.stage?.use()) return;
+    if (!this.walker || this.paused || !this.preview) return;
+    if (this.nearby) this.sound.play("use");
+    if (this.stage?.use()) return;
     if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walk.x,
       this.guidePosition.z - this.walk.z) < 3.5) {
       this.listener?.use({ id: "play-guide", label: "World guide", kind: "prop",
@@ -1663,12 +1684,23 @@ export class SceneView {
     this.walker.position.set(x, (this.walk.on ? this.walk.floor! : this.walkSurface(x, z)) + jump.height + 0.005, z);
     this.walker.visible = !this.firstPerson;
     this.moveBodies(delta, pace);
+    this.hear(delta, pace);
     const terrain = this.preview.terrain;
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, this.firstPerson,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
     const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : nearbyObject(this.crowd.now(this.around.objects), x, z, this.walk.on)?.label ?? null);
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
+  }
+
+  /** What the player hears where they are now. */
+  private hear(delta: number, pace: number) {
+    const { x, z, jump, on } = this.walk, { preview, rig } = this;
+    if (!preview || delta <= 0) return;
+    this.sound.update(delta, { x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
+      pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null,
+      ground: () => underfoot(preview, this.cover, { x, z }, on ? this.objectsById.get(on) ?? null : null, Boolean(this.roadHeights?.at(x, z)), this.weather.lying.snow > 0.4),
+    });
   }
 
   /** Bodies follow what the walker did: steps match its speed, and feet find the ground. */
@@ -1692,6 +1724,7 @@ export class SceneView {
   dispose() {
     this.stopPlay();
     this.test?.cancel();
+    this.sound.dispose();
     this.cast.dispose();
     this.disposed = true;
     this.renderer.setAnimationLoop(null);

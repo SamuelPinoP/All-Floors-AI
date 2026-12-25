@@ -82,9 +82,13 @@ Things can open, move, fall, light up, speak, be picked up or end the game when 
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
 
+## Hear a world
+
+In Play, wind, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands with a thud. The app makes all of it itself; there is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
+
 ## Make a game
 
-**Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, or everything there is to pick up, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
+**Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, or everything there is to pick up, a menu, settings, sound, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
 
 To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
 
@@ -110,7 +114,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Esc** | Open the menu in Play, close a menu, clear the selection |
 | **Mouse**, **Space**, **Shift**, **E**, **V** in Play | Look around, jump, run, talk or look closer, see through your eyes |
 | **?** | Show every shortcut |
-| **Ctrl ,** | Open Settings: field of view, mouse speed and snapping steps |
+| **Ctrl ,** | Open Settings: field of view, mouse speed, sound and snapping steps |
 
 If Windows is set to show fewer animations, a new world shows at once and panels don't slide.
 

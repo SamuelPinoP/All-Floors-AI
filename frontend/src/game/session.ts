@@ -19,9 +19,11 @@ export interface GameSettings {
   quality: QualityLevel | "auto";
   look: number;
   inverted: boolean;
+  /** How loud, from 0 to 1. */
+  sound: number;
 }
 
-export const DEFAULTS: GameSettings = { quality: "auto", look: 1, inverted: false };
+export const DEFAULTS: GameSettings = { quality: "auto", look: 1, inverted: false, sound: 0.7 };
 
 type Shelf = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -50,6 +52,7 @@ export function readSettings(shelf: Shelf): GameSettings {
     quality: levels.includes(saved?.quality as string) ? saved!.quality! : DEFAULTS.quality,
     look: typeof saved?.look === "number" && saved.look >= 0.2 && saved.look <= 3 ? saved.look : DEFAULTS.look,
     inverted: saved?.inverted === true,
+    sound: typeof saved?.sound === "number" && saved.sound >= 0 && saved.sound <= 1 ? saved.sound : DEFAULTS.sound,
   };
 }
 
