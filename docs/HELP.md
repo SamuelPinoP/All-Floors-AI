@@ -1,0 +1,69 @@
+# Help and limits
+
+## Install
+
+1. Open the [releases](https://github.com/SamuelPinoP/All-Floors-AI/releases) and download `All-Floors-AI-Setup.exe` from the newest one.
+2. Open it. It installs for your Windows user, puts an icon on the desktop and in the Start menu, and opens the studio. The 0.5.0 previews ask for a folder first.
+
+The installer isn't signed yet, so Windows may say it protected your PC. If you downloaded it from the page above, choose **More info**, then **Run anyway**.
+
+You need Windows 11 and nothing else: Python and everything the studio needs are inside. The studio window uses Microsoft Edge WebView2, which Windows 11 normally has; if it's missing, install the [Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) from Microsoft.
+
+**Update:** press **Update** in the studio when it offers a newer version, or open a newer setup file. Your worlds and the local AI stay.
+
+**Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds. (Both come after preview 6. Until then, open the newer setup file, or delete `%LOCALAPPDATA%\Programs\All Floors AI`; your worlds are in its `backend\data` folder.)
+
+### Local AI
+
+The studio works without it: a built-in planner reads the prompt with fixed rules, and the studio says **Built without AI**. The local model (Qwen3-VL 8B, more than 6 GB) understands much more. It needs an NVIDIA card with 8 GB of memory. The studio offers to download it, and **Details > AI** shows its state.
+
+### From the source code
+
+With Python 3.11+ and Node.js 20+, from the repository folder in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+powershell -ExecutionPolicy Bypass -File start.ps1
+```
+
+The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md) has the rest.
+
+## Prompts to try
+
+- `Create an 800m cyberpunk city at night called Neon Vertigo with a dense skyline of 18 towers of different heights, a river through the district, magenta and cyan neon signs, wet streets, 12 vehicles, 36 streetlights, vending machines and a few planters. Use a neon palette with magenta and cyan accents.`
+- `Generate a remote alpine research valley at dawn with steep snow-capped peaks, a clear river, a dense pine forest, one small research pavilion with antennas, wooden crates and no roads or vehicles. Use a cinematic palette with cool glacier accents.`
+- `Generate a Mediterranean harbor town on a clear late afternoon on lush green coastal hills with 20 whitewashed residential buildings 12-24 m tall with balconies, a curved waterfront road, 90 palm trees, benches, planters, streetlights, a few vehicles and a turquoise bay. Use a natural palette with white walls and turquoise accents.`
+- `Generate a dramatic alpine mountain range at dawn with steep snow-capped peaks, deep eroded valleys, a winding river and no buildings or roads.`
+- `Generate a wide desert canyon at dusk with layered rock walls, a meandering river on the canyon floor, sparse dry vegetation and no buildings or roads.`
+- `Generate a tropical island with a central freshwater lake, a river, sandy beaches, palm trees and no buildings or roads.`
+
+Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
+
+## If something goes wrong
+
+- **It says Built without AI.** The local model isn't installed or didn't start. **Details > AI** shows which; the log is `.runtime/logs/llama-server.log`.
+- **Out of graphics memory.** Unload the model in **Details > AI**, and close other programs that use the graphics card.
+- **The view is empty or looks wrong.** Open **Details > Steps** and press **Rebuild**.
+- **Port 8000 is busy** (source code only). Start on another one: `powershell -ExecutionPolicy Bypass -File start.ps1 -Port 8001`.
+- **The model files are missing** (source code only). Run `powershell -ExecutionPolicy Bypass -File setup.ps1 -Model`.
+- **Your changes to the studio don't show** (source code only). Run `setup.ps1` again.
+
+Anything else: [open an issue](https://github.com/SamuelPinoP/All-Floors-AI/issues/new/choose).
+
+## What stays on your PC
+
+Everything you make. The studio's server and the model listen on `127.0.0.1` only, and no prompt, project or picture is sent anywhere. The internet is used for two things: downloading the local model or an update when you ask for it, and a check of GitHub's public releases when the studio opens, which sends nothing about you or your projects.
+
+## What it can't do yet
+
+- Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
+- A world is one piece of land without caves or overhangs, not an endless one.
+- No pictures as input, and no talking or animated characters.
+- The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
+- Windows only.
+
+What comes next is on the [roadmap](ROADMAP.md).
+
+## Licences
+
+The app is [MIT](../LICENSE). [MODELS.md](MODELS.md) lists the model, the tools and their licences.

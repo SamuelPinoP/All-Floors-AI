@@ -1,5 +1,5 @@
-"""Tests for scripts/check_roadmap.py, the CI guard that keeps the README roadmap
-and docs/ROADMAP.md in step with the milestones on GitHub (#43)."""
+"""Tests for scripts/check_roadmap.py, the CI guard that keeps docs/ROADMAP.md
+in step with the milestones on GitHub (#43)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ EPICS = {8: "M3", 20: "M4", 29: "M5"}
 def _readme(*rows: str) -> str:
     table = "\n".join(rows)
     header = "| Milestone | Epic | Status |\n|---|---|---|"
-    return f"# App\n\n## Roadmap\n\n{header}\n{table}\n\n## License\n\n| M9 — Not a row | — | x |\n"
+    return f"# App\n\n## Milestones\n\n{header}\n{table}\n\n## License\n\n| M9 — Not a row | — | x |\n"
 
 
 GOOD = (
@@ -39,7 +39,7 @@ GOOD = (
 def test_a_readme_that_matches_github_passes() -> None:
     rows = roadmap.roadmap_rows(_readme(*GOOD))
     assert rows[0] == ("M2", "Custom procedural terrain", None)
-    assert len(rows) == 4, "rows after the Roadmap section must not count"
+    assert len(rows) == 4, "rows after the Milestones section must not count"
     assert roadmap.compare(rows, MILESTONES, EPICS) == []
 
 
@@ -82,6 +82,6 @@ def test_roadmap_md_keeps_records_not_a_plan() -> None:
 
 
 def test_the_repository_readme_parses() -> None:
-    rows = roadmap.roadmap_rows((ROOT / "README.md").read_text(encoding="utf-8"))
+    rows = roadmap.roadmap_rows((ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8"))
     assert [key for key, _title, _epic in rows][:3] == ["M0", "M1", "M2"]
     assert all(epic is not None for key, _title, epic in rows if key not in ("M0", "M1", "M2"))
