@@ -28,11 +28,14 @@ from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
-from app.services import own_sounds
+from app.services import handover, own_sounds, programs
 from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, take_sounds, write_world
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
+# Fifteen minutes of stereo at the best quality.
+MOST_SENT = 400_000_000
+NO_FOLDER = "This folder is gone from your PC. Take the sound further once more."
 MAX_PICTURE_BYTES = 500_000
 # A dense city is about 60 MB.
 MAX_WORLD_BYTES = 400_000_000
@@ -514,6 +517,94 @@ async def read_picture(body: PictureRequest, request: Request) -> dict[str, Any]
         return await request.app.state.generation.read_picture(body.picture, grid)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/further", status_code=201)
+async def send_further(body: handover.NewHandover, request: Request) -> dict[str, Any]:
+    """Makes a folder on this PC for something that goes to another program."""
+    root = _settings(request).further_dir
+    try:
+        made = await asyncio.to_thread(handover.start, root, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await asyncio.to_thread(handover.look, root, made.id)
+
+
+@router.put("/further/{place}/{name}", status_code=204)
+async def put_further(place: str, name: str, request: Request) -> None:
+    """One of the files that were announced."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MOST_SENT:
+            raise HTTPException(status_code=413, detail="This is too long to go out. Choose a shorter part of it.")
+    try:
+        await asyncio.to_thread(handover.put, _settings(request).further_dir, place, name, bytes(raw))
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/further")
+async def sent_further(project_id: str, request: Request) -> dict[str, Any]:
+    """What went out from a world, with what changed in each folder since."""
+    return {"sent": await asyncio.to_thread(handover.of_project, _settings(request).further_dir, project_id)}
+
+
+@router.get("/further/{place}")
+async def look_further(place: str, request: Request) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(handover.look, _settings(request).further_dir, place)
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+
+
+@router.get("/further/{place}/{name}")
+async def fetch_further(place: str, name: str, request: Request) -> Response:
+    """A file that came back."""
+    try:
+        raw = await asyncio.to_thread(handover.content, _settings(request).further_dir, place, name)
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    return Response(raw, media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/further/{place}/show")
+async def show_further(place: str, request: Request) -> dict[str, bool]:
+    """Opens the folder in the file window of this PC."""
+    try:
+        return {"shown": await asyncio.to_thread(handover.show, _settings(request).further_dir, place)}
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+
+
+@router.get("/programs")
+async def programs_here() -> dict[str, list[str]]:
+    """Which of the suggested programs are on this PC."""
+    return {"installed": await asyncio.to_thread(programs.installed)}
+
+
+@router.post("/further/{place}/start/{program}")
+async def start_program(place: str, program: str, request: Request) -> dict[str, bool]:
+    """Opens what went out in a program of the studio's own list."""
+    try:
+        root = _settings(request).further_dir
+        return {"started": await asyncio.to_thread(handover.start_in, root, place, program)}
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+
+
+@router.delete("/further/{place}", status_code=204)
+async def end_further(place: str, request: Request) -> None:
+    """Throws the folder away once its files are back, or when nobody wants them."""
+    try:
+        await asyncio.to_thread(handover.end, _settings(request).further_dir, place)
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
 
 
 @router.post("/projects/{project_id}/blueprint")

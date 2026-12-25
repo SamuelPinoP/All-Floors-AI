@@ -48,6 +48,49 @@ export function rounded(sound: Samples, cut: Pick<Cut, "start" | "end">, seam: n
   });
 }
 
+/** How loud something is where it can be heard: silence before and after it doesn't count. */
+export function loudnessOf(channels: Float32Array[], rate: number): number {
+  const each = Math.max(1, Math.round(rate * 0.05)), length = channels[0].length, blocks: number[] = [];
+  for (let from = 0; from < length; from += each) {
+    let sum = 0;
+    const to = Math.min(length, from + each);
+    for (const data of channels) for (let i = from; i < to; i++) sum += data[i] ** 2;
+    blocks.push(sum / channels.length / (to - from));
+  }
+  const loudest = Math.max(...blocks), heard = blocks.filter((block) => block > loudest / 100);
+  return heard.length ? Math.sqrt(heard.reduce((sum, block) => sum + block, 0) / heard.length) : 0;
+}
+
+/** How many samples a second a sound file has, read from how it begins, so that nothing of it is lost on the way. */
+export function rateOf(bytes: ArrayBuffer): number | null {
+  const view = new DataView(bytes), at = (from: number, text: string) => from + text.length <= bytes.byteLength && [...text].every((letter, i) => view.getUint8(from + i) === letter.charCodeAt(0));
+  if (at(0, "RIFF") && at(8, "WAVE")) {
+    for (let from = 12; from + 16 <= bytes.byteLength; from += 8 + view.getUint32(from + 4, true) + view.getUint32(from + 4, true) % 2) if (at(from, "fmt ")) return view.getUint32(from + 12, true);
+  }
+  if (at(0, "fLaC") && bytes.byteLength > 21) return view.getUint32(18) >>> 12;
+  if (at(0, "ID3") || (bytes.byteLength > 4 && view.getUint16(0) >= 0xffe0)) {
+    const size = at(0, "ID3") ? 10 + [6, 7, 8, 9].reduce((sum, i) => sum * 128 + view.getUint8(i), 0) : 0;
+    if (size + 4 <= bytes.byteLength && view.getUint16(size) >= 0xffe0) {
+      const kind = view.getUint8(size + 1) >> 3 & 3, which = view.getUint8(size + 2) >> 2 & 3;
+      if (which < 3) return [44100, 48000, 32000][which] / (kind === 3 ? 1 : kind === 2 ? 2 : 4);
+    }
+  }
+  return null;
+}
+
+/** A WAV file for another program to work on: 32 bits for each sample, so that nothing is rounded or cut off. */
+export function fineWavOf(channels: Float32Array[], rate: number): Uint8Array {
+  const count = channels.length, length = channels[0].length, size = length * count * 4, bytes = new Uint8Array(58 + size), view = new DataView(bytes.buffer);
+  const word = (at: number, text: string) => { for (let i = 0; i < 4; i++) bytes[at + i] = text.charCodeAt(i); };
+  word(0, "RIFF"); view.setUint32(4, 50 + size, true); word(8, "WAVE"); word(12, "fmt ");
+  view.setUint32(16, 18, true); view.setUint16(20, 3, true); view.setUint16(22, count, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * count * 4, true); view.setUint16(32, count * 4, true); view.setUint16(34, 32, true);
+  word(38, "fact"); view.setUint32(42, 4, true); view.setUint32(46, length, true);
+  word(50, "data"); view.setUint32(54, size, true);
+  for (let i = 0; i < length; i++) for (let channel = 0; channel < count; channel++) view.setFloat32(58 + (i * count + channel) * 4, channels[channel][i], true);
+  return bytes;
+}
+
 /** A WAV file, which every audio program opens. */
 export function wavOf(channels: Float32Array[], rate: number): Uint8Array {
   const count = channels.length, length = channels[0].length, size = length * count * 2, bytes = new Uint8Array(44 + size), view = new DataView(bytes.buffer);

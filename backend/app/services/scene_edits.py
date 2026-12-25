@@ -23,7 +23,9 @@ from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, W
 from app.services.materials import MaterialSettings
 from app.services.music import Music, Piece, fitting
 from app.services.own_sounds import FileName, Kept, Take
-from app.services.sound_mix import KINDS, Heard, with_sound, without_file
+from app.services.sound_mix import KINDS, Heard, Sound, with_sound
+from app.services import sound_versions
+from app.services.sound_versions import NewVersion
 from app.services.parts import Behaviour, Parts, behaviour, called
 from app.services.pieces import USUAL
 from app.services.spells import Spell, with_spell
@@ -333,6 +335,26 @@ class RemoveSoundFile(EditModel):
     file: str = FileName
 
 
+class AddSoundVersion(EditModel):
+    """A sound that came back better from another program, beside the one before it."""
+
+    type: Literal["add_sound_version"]
+    of: Sound | Literal["music"]
+    version: NewVersion
+
+
+class UseSoundVersion(EditModel):
+    type: Literal["use_sound_version"]
+    of: Sound | Literal["music"]
+    version: str = Field(max_length=40)
+
+
+class RemoveSoundVersion(EditModel):
+    type: Literal["remove_sound_version"]
+    of: Sound | Literal["music"]
+    version: str = Field(max_length=40)
+
+
 class SetSound(EditModel):
     type: Literal["set_sound"]
     of: Heard | Literal["music", "everything"]
@@ -341,7 +363,7 @@ class SetSound(EditModel):
     by: float | None = Field(default=None, ge=0.05, le=10, allow_inf_nan=False)
     pitch: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)
     # Recordings of one's own, heard in turn. An empty list brings the studio's back.
-    takes: list[Take] | None = Field(default=None, max_length=16)
+    takes: list[Take] | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _says_something(self) -> SetSound:
@@ -455,7 +477,7 @@ _Edit = (
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
     | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind | SetMusic
-    | SetSound | AddSoundFile | RemoveSoundFile
+    | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | SetSpell | RemoveSpell
 )
@@ -922,7 +944,7 @@ def _join_copies(copies: dict[str, str], objects: list[dict[str, Any]], replay: 
 
 
 def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
-    for part in ("sound", "music", "sound_files"):
+    for part in ("sound", "music", "sound_files", "sound_versions"):
         if edit.get(part):
             result[part] = copy.deepcopy(edit[part])
         elif part in edit:
@@ -997,7 +1019,8 @@ def apply_scene_edit_log(
                 result["music"] = copy.deepcopy(edit["music"])
             else:
                 result.pop("music", None)
-        elif edit_type in ("set_sound", "add_sound_file", "remove_sound_file"):
+        elif edit_type in ("set_sound", "add_sound_file", "remove_sound_file", "add_sound_version",
+                           "use_sound_version", "remove_sound_version"):
             _put_sounds(result, edit)
         elif edit_type == "set_wind":
             result["wind"] = copy.deepcopy(edit["wind"])
@@ -1159,7 +1182,8 @@ def apply_object_commands(
                     result, command.of, command.volume, command.by, command.pitch, command.takes)
             except ValueError as error:
                 raise SceneEditError(str(error)) from error
-            replay.append({"type": command.type, "sound": sound, "music": music})
+            cut = sound_versions.follow(result, command.of, command.takes) if command.takes else {}
+            replay.append({"type": command.type, "sound": sound, "music": music} | cut)
             _put_sounds(result, replay[-1])
             first = KINDS[0] if command.of == "everything" else command.of
             shown = music if command.of == "music" else sound.get(first)
@@ -1175,10 +1199,19 @@ def apply_object_commands(
             elif files.pop(command.file, None) is None:
                 raise SceneEditError("This file is no longer in the list.")
             else:
-                sound, music = without_file(result, command.file)
-                replay.append({"type": command.type, "sound_files": files, "sound": sound, "music": music})
+                replay.append({"type": command.type, "sound_files": files}
+                              | sound_versions.without_file(result, command.file))
             _put_sounds(result, replay[-1])
             changes.append({"type": command.type})
+        elif isinstance(command, (AddSoundVersion, UseSoundVersion, RemoveSoundVersion)):
+            put = {"add_sound_version": sound_versions.add_version, "use_sound_version": sound_versions.use_version,
+                   "remove_sound_version": sound_versions.remove_version}[command.type]
+            try:
+                replay.append({"type": command.type} | put(result, command.of, command.version))
+            except ValueError as error:
+                raise SceneEditError(str(error)) from error
+            _put_sounds(result, replay[-1])
+            changes.append({"type": command.type, "of": command.of})
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind

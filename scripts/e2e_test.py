@@ -734,6 +734,49 @@ def own_recordings(studio: Studio) -> str:
     return f"a WAV file became the steps on grass, cut to {seconds:.2f} s, and was saved as a file and taken away again"
 
 
+def another_program(studio: Studio) -> str:
+    """A sound goes to a folder on this PC, is changed there as another program would, and comes back as a version."""
+    page = studio.page
+    studio.open_world()
+    studio.button("Sound").click()
+    page.get_by_role("combobox", name="Sound", exact=True).select_option("bell")
+    studio.button("Take it further").click()
+    choose = page.get_by_role("dialog", name="Take bells further")
+    expect(choose.get_by_text("Recommended for cleaning up")).to_be_visible()
+    choose.get_by_role("radio", name="Audacity").check()
+    expect(choose.get_by_role("link", name="Where this comes from")).to_have_attribute("href", re.compile("^https://"))
+    studio.shot("take-it-further")
+    choose.get_by_role("button", name="Get the files ready").click()
+    window = page.get_by_role("dialog", name="Bells in Audacity")
+    folder = Path(window.locator(".further__place").inner_text(timeout=30_000))
+    went = sorted(path.name for path in folder.glob("*.wav"))
+    assert went == ["bell-1.wav", "bell-2.wav"], went
+    expect(window.get_by_text("Nothing in the folder has changed yet.")).to_be_visible()
+    # What another program would do: save a softer, shorter one over the first.
+    with wave.open(str(folder / "bell-1.wav"), "wb") as file:
+        file.setparams((1, 3, 48000, 0, "NONE", ""))
+        file.writeframes(b"".join(int(2_000_000 * math.exp(-i / 9000) * math.sin(i * 0.05)).to_bytes(3, "little", signed=True)
+                                  for i in range(24000)))
+    expect(window.get_by_role("button", name="After")).to_be_visible(timeout=15_000)
+    window.get_by_role("button", name="Before").click()
+    window.get_by_role("button", name="After").click()
+    studio.shot("came-back")
+    window.get_by_role("textbox", name="Name of the new version").fill("Small bell")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        window.get_by_role("button", name="Keep as a new version").click()
+    assert saved.value.ok, saved.value.text()
+    command = saved.value.request.post_data_json["commands"][-1]
+    assert command["type"] == "add_sound_version" and len(command["version"]["takes"]) == 2, command
+    window.wait_for(state="detached")
+    versions = page.get_by_role("list", name="Versions")
+    expect(versions.get_by_role("listitem").filter(has_text="Small bell")).to_contain_text("In use")
+    studio.shot("versions")
+    versions.get_by_role("button", name="Use The studio's own").click()
+    expect(versions.get_by_role("listitem").first).to_contain_text("In use", timeout=15_000)
+    assert (folder / "bell-1.wav").is_file() and not (folder / "bell-2.wav").exists(), "what was made there has to stay"
+    return "a bell went to a folder in two files, one came back changed as a new version, and the first was chosen again"
+
+
 def handles(studio: Studio) -> str:
     """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
@@ -1538,6 +1581,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "sound": ("How loud everything is", sound_levels),
     "recording": ("A recording of one's own", own_recordings),
     "first-steps": ("First steps", first_steps),
+    "further": ("A sound goes to another program and comes back", another_program),
     "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "game": ("A game without the studio", a_game),
@@ -1575,7 +1619,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 110, "home": 45, "handles": 150, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
+SECONDS = {"scene": 110, "further": 60, "home": 45, "handles": 150, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
            "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "first-steps": 40, "exports": 55,
            "game": 90, "local-ai": 110, "spell": 130}
 

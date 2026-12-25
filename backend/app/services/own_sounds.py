@@ -12,10 +12,11 @@ import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 MAX_BYTES = 60_000_000
-TOO_LARGE = f"Choose a sound file up to {MAX_BYTES // 1_000_000} MB."
+TOO_LARGE = (f"Choose a sound file up to {MAX_BYTES // 1_000_000} MB. "
+             "As FLAC it is about half as large and just as good.")
 # A browser reads all of these. The name says what is in the file and how it is packed.
 MEDIA = {"wav": "audio/wav", "mp3": "audio/mpeg", "ogg": "audio/ogg", "flac": "audio/flac", "m4a": "audio/mp4"}
 NAME = re.compile(rf"^s[0-9a-f]{{24}}\.({'|'.join(MEDIA)})$")
@@ -48,6 +49,12 @@ class Take(BaseModel):
     end: float = Field(gt=0, le=3600, allow_inf_nan=False)
     fade_in: float = Field(default=0, ge=0, le=60, allow_inf_nan=False)
     fade_out: float = Field(default=0, ge=0, le=60, allow_inf_nan=False)
+    # Which of a sound's recordings it stands in for, such as "door-open" among the doors. None is all of them.
+    heard: str | None = Field(default=None, pattern=r"^[a-z]+(-[a-z]+)*$", max_length=30)
+
+    @model_serializer(mode="wrap")
+    def _says_only_what_is_set(self, write: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return {key: value for key, value in write(self).items() if key != "heard" or value is not None}
 
     @model_validator(mode="after")
     def _ends_after_it_starts(self) -> Take:

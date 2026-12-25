@@ -58,7 +58,7 @@ class Own(BaseModel):
     volume: float = Field(default=1, ge=0, le=LOUDEST, allow_inf_nan=False)
     pitch: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
     # Recordings that are heard in place of the studio's own, in turn.
-    takes: list[Take] = Field(default_factory=list, max_length=16)
+    takes: list[Take] = Field(default_factory=list, max_length=64)
 
     def saved(self) -> dict[str, Any]:
         return self.model_dump(exclude=None if self.takes else {"takes"})

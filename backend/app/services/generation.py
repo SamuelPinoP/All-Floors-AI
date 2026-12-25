@@ -37,10 +37,12 @@ from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     AddSoundFile,
+    AddSoundVersion,
     ApplyAtmospherePreset,
     ChatEditProposal,
     DuplicateObject,
     RemoveSoundFile,
+    RemoveSoundVersion,
     RemoveSpell,
     RemoveWater,
     SceneEditBatch,
@@ -55,6 +57,7 @@ from app.services.scene_edits import (
     SetSound,
     SetWind,
     UpsertWater,
+    UseSoundVersion,
     apply_blueprint_settings,
     apply_object_commands,
     apply_scene_edit_log,
@@ -696,7 +699,8 @@ class GenerationService:
         changes = setting_changes + object_changes
         rebuild_history = setting_changes or any(
             isinstance(cmd, (SetTerrainMaterial, SetWind, SetMusic, SetSound, AddSoundFile,
-                             RemoveSoundFile, UpsertWater, RemoveWater, SetAtmosphere,
+                             RemoveSoundFile, AddSoundVersion, UseSoundVersion, RemoveSoundVersion,
+                             UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
                              SetSpell, RemoveSpell)) for cmd in object_commands
         )

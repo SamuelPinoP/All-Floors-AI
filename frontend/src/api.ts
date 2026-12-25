@@ -53,6 +53,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** One file that goes to another program: what it's called, which recording it is, and how loud. */
+export interface SentFile { name: string; heard?: string; loud: number }
+/** A folder on this PC with something that went to another program, and what lies in it now. */
+export interface Handover {
+  id: string; of: string; label: string; program: string; made: string; folder: string;
+  files: SentFile[];
+  found: Array<{ name: string; state: "same" | "changed" | "new"; bytes: number }>;
+  /** Files that can't be heard, such as a project of the other program. */
+  others: string[];
+}
+
 /** Somebody in the world, and what was said before. */
 export interface Meeting { greeting: string; turns: Array<{ you: string; they: string }> }
 
@@ -71,6 +82,30 @@ export const api = {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
   /** Keeps a sound file on this PC and says what it is called there. */
+  /** Makes a folder on this PC for something that goes to another program. */
+  sendFurther: (what: { project: string; of: string; label: string; program: string; files: SentFile[] }) =>
+    request<Handover>("/api/further", { method: "POST", body: JSON.stringify(what) }),
+  putFurther: async (place: string, name: string, file: Blob) => {
+    const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`, { method: "PUT", body: file });
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+  },
+  /** What went out from a world, and what changed in each folder since. */
+  sentFurther: (id: string) => request<{ sent: Handover[] }>(`/api/projects/${id}/further`),
+  lookFurther: (place: string) => request<Handover>(`/api/further/${place}`),
+  fetchFurther: async (place: string, name: string) => {
+    const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`);
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+    return answer.arrayBuffer();
+  },
+  /** Which of the suggested programs are on this PC. */
+  programsHere: () => request<{ installed: string[] }>("/api/programs"),
+  startFurther: (place: string, program: string) => request<{ started: boolean }>(`/api/further/${place}/start/${program}`, { method: "POST" }),
+  /** Opens the folder in the PC's own file window. */
+  showFurther: (place: string) => request<{ shown: boolean }>(`/api/further/${place}/show`, { method: "POST" }),
+  endFurther: async (place: string) => {
+    const answer = await reach(`/api/further/${place}`, { method: "DELETE" });
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+  },
   keepSound: (file: Blob) => request<{ file: string }>("/api/sounds", {
     method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
   }),
