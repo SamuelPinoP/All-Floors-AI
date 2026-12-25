@@ -176,23 +176,29 @@ export class Props extends THREE.Group {
     for (const [name, copies] of this.open) if (!only || name === only) copies.fill(this.copies.get(name) ?? [], this.eye);
   }
 
-  /** One thing by itself, standing at the middle of the world, for a trial or an export. */
-  alone(object: SceneObject, old: boolean): THREE.Mesh | null {
+  /** One thing by itself, standing at the middle of the world, for a trial or an export. `level` 0 is the finest. */
+  alone(object: SceneObject, old: boolean, level = 0): THREE.Mesh | null {
     const name = this.modelOf(object, old), model = name && this.open.get(name)?.model;
     if (!name || !model) return null;
-    const mesh = new THREE.Mesh(coloured(model, tintOf(object, name)), painted(model.material));
+    const mesh = new THREE.Mesh(coloured(model, tintOf(object, name), level), painted(model.material));
     mesh.name = `SM_${name}`;
     mesh.scale.copy(propScale(name, object.size));
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   }
 
+  /** What makes two things the same model, or null for one that no finished model draws. */
+  lookOf(object: SceneObject, old: boolean): string | null {
+    const name = this.modelOf(object, old);
+    return name && JSON.stringify([name, tintOf(object, name)?.getHexString(), object.size, resolveAsset(object).params.banner === true]);
+  }
+
   /** One node for each small thing that isn't an object of its own, for an exported world. */
-  scattered(): THREE.Mesh[] {
+  scattered(level = 0): THREE.Mesh[] {
     return [...this.copies].flatMap(([name, copies]) => {
       const model = this.open.get(name)?.model;
       return model ? copies.filter(({ id }) => !id).map(({ matrix, tint }, i) => {
-        const mesh = new THREE.Mesh(coloured(model, tint), painted(model.material));
+        const mesh = new THREE.Mesh(coloured(model, tint, level), painted(model.material));
         mesh.name = `${name}_${i + 1}`;
         matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
         mesh.updateMatrixWorld(true);
@@ -227,19 +233,19 @@ function painted(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial
 
 const looks = new WeakMap<Model, Map<string, THREE.BufferGeometry>>();
 
-/** The finest copy of a model in a colour, made once so that an exported file holds it once. */
-function coloured(model: Model, tint = WHITE): THREE.BufferGeometry {
-  const made = looks.get(model) ?? new Map<string, THREE.BufferGeometry>(), key = tint.getHexString();
+/** One level of a model in a colour, made once so that an exported file holds it once. */
+function coloured(model: Model, tint = WHITE, level = 0): THREE.BufferGeometry {
+  const made = looks.get(model) ?? new Map<string, THREE.BufferGeometry>(), key = `${tint.getHexString()}-${level}`;
   looks.set(model, made);
   let geometry = made.get(key);
-  if (!geometry) made.set(key, geometry = tinted(model, tint));
+  if (!geometry) made.set(key, geometry = tinted(model.levels[Math.min(level, model.levels.length - 1)], tint));
   return geometry;
 }
 
-function tinted({ levels: [finest] }: Model, tint: THREE.Color): THREE.BufferGeometry {
-  const geometry = new THREE.BufferGeometry(), paint = finest.getAttribute("_paint"), count = finest.getAttribute("position").count, colours = new Float32Array(count * 3);
-  for (const name of ["position", "normal", "uv", "tangent"]) if (finest.hasAttribute(name)) geometry.setAttribute(name, finest.getAttribute(name));
-  geometry.setIndex(finest.index);
+function tinted(source: THREE.BufferGeometry, tint: THREE.Color): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry(), paint = source.getAttribute("_paint"), count = source.getAttribute("position").count, colours = new Float32Array(count * 3);
+  for (const name of ["position", "normal", "uv", "tangent"]) if (source.hasAttribute(name)) geometry.setAttribute(name, source.getAttribute(name));
+  geometry.setIndex(source.index);
   for (let i = 0; i < count; i++) {
     const share = paint ? paint.getX(i) : 0;
     colours[i * 3] = 1 + (Math.min(1, tint.r) - 1) * share;

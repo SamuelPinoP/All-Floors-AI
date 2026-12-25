@@ -156,7 +156,8 @@ export class ObjectModels {
     return group;
   }
 
-  private parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
+  /** The parts of one object, standing at the middle of the world. */
+  parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
     const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
     if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom);
     const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];

@@ -10,8 +10,8 @@ import "./ExportDialog.css";
 const SCENERY = "grass and flowers, which grow around you as you walk, and movement: water, wind and weather";
 
 /** Every way to take a world out of the studio, and what each file can't hold. */
-export function ExportDialog({ project, model, canReach, onClose }: {
-  project: Project; model: () => Promise<Blob>; canReach: (id: string) => boolean; onClose: () => void;
+export function ExportDialog({ project, model, pack, canReach, onClose }: {
+  project: Project; model: () => Promise<Blob>; pack: () => Promise<Blob>; canReach: (id: string) => boolean; onClose: () => void;
 }) {
   const [game, setGame] = useState(false);
   const [making, setMaking] = useState("");
@@ -34,6 +34,8 @@ export function ExportDialog({ project, model, canReach, onClose }: {
   const formats = [
     { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place.",
       without: `${SCENERY}, and the sky`, run: () => make("3D model", ".glb", model) },
+    { title: "Game-ready models", about: "A ZIP with every model of this world for your own game, in Unreal, Unity, Godot or Blender. Each has lighter copies for further away and a simple shape to collide with, and a list says where every copy stands.",
+      without: "the land, roads, water and people", run: () => make("Game-ready models", "-models.zip", pack) },
     { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world, a sky and a player.",
       without: SCENERY, run: () => make("Godot project", "-godot.zip", async () => api.godotProject(project.id, await model())) },
     { title: "Terrain", about: "The bare land as a heightmap, surface masks and a mesh, for a terrain tool.",

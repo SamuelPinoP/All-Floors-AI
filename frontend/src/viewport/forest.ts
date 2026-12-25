@@ -17,6 +17,9 @@ export function treeKind(object: Pick<SceneObject, "kind" | "asset" | "material"
   return SPECIES[object.species ?? ""] ?? "pine";
 }
 
+/** Which of its kind's few shapes a tree has, so that alike trees can share one model. */
+export const treeModel = (object: SceneObject, kind: TreeKind) => `${kind}-${treeOf(object, kind).shape % SHAPES[1]}`;
+
 interface Tree {
   id: string | null;
   kind: TreeKind;
@@ -376,7 +379,7 @@ function leafPicture(kind: Exclude<TreeKind, "dead">): THREE.Texture {
  *
  * Trees of nearly the same colour share a surface, so a forest stays a small file.
  */
-export function exportTrees(objects: SceneObject[]): THREE.Object3D[] {
+export function exportTrees(objects: SceneObject[], detail: TreeDetail = 1): THREE.Object3D[] {
   const pictures = new Map<TreeKind, THREE.Texture>(), surfaces = new Map<string, THREE.Material>();
   const shapes = new Map<string, ReturnType<typeof treeShape>>();
   const step = (value: number) => Math.round(value * 24) / 24;
@@ -388,8 +391,8 @@ export function exportTrees(objects: SceneObject[]): THREE.Object3D[] {
   return objects.flatMap((object) => {
     const kind = treeKind(object);
     if (!kind) return [];
-    const tree = treeOf(object, kind), shape = tree.shape % SHAPES[1], key = `${kind}-${shape}`;
-    if (!shapes.has(key)) shapes.set(key, treeShape(kind, shape, 1));
+    const tree = treeOf(object, kind), shape = tree.shape % SHAPES[detail], key = `${kind}-${shape}`;
+    if (!shapes.has(key)) shapes.set(key, treeShape(kind, shape, detail));
     const parts = shapes.get(key)!, group = new THREE.Group();
     group.name = object.label;
     group.position.copy(tree.at);

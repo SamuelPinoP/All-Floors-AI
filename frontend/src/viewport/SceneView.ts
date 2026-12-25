@@ -35,6 +35,7 @@ import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, groundHeight } from "./playWorld";
 import { Rocks } from "./scenery/rocks";
+import { worldPack } from "./worldPack";
 import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
@@ -991,6 +992,17 @@ export class SceneView {
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+  }
+
+  /** The models of this world as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
+  async exportPack(world: string): Promise<Blob> {
+    this.settle();
+    await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
+    if (!this.preview) throw new Error("Open a world before you export it.");
+    return worldPack(world, {
+      objects: this.preview.objects, buildings: this.buildings, surfaces: this.ownSurfaces(), rocks: this.rocks?.copies() ?? [],
+      height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
+    });
   }
 
   /** A small JPEG of the world as it looks now. */
