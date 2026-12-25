@@ -36,11 +36,11 @@ class Glb:
         self.json["bufferViews"].append(view)
         return len(self.json["bufferViews"]) - 1
 
-    def _numbers(self, values: np.ndarray, kind: str, target: int, limits: bool = False) -> int:
+    def _numbers(self, values: np.ndarray, kind: str, target: int, limits: bool = False, whole: bool = False) -> int:
         component = {"float32": 5126, "uint8": 5121, "uint16": 5123, "uint32": 5125}[values.dtype.name]
         accessor = {"bufferView": self._view(values.tobytes(), target), "componentType": component,
                     "count": len(values), "type": kind}
-        if component in (5121, 5123) and target == 34962:
+        if component in (5121, 5123) and target == 34962 and not whole:
             accessor["normalized"] = True  # whole numbers that stand for 0 to 1
         if limits:
             accessor["min"], accessor["max"] = values.min(0).tolist(), values.max(0).tolist()
@@ -57,13 +57,17 @@ class Glb:
         textures.append({"source": len(images) - 1, "sampler": 0})
         return {"index": len(textures) - 1}
 
-    def material(self, name: str, colour: np.ndarray, normal: np.ndarray, orm: np.ndarray, **more) -> int:
-        shared = self._texture(orm, f"T_{name}_ORM", 84)
+    def material(self, name: str, colour: np.ndarray, normal: np.ndarray, orm: np.ndarray, emissive: np.ndarray | None = None,
+                 thrift: int = 0, **more) -> int:
+        """`thrift` takes that much off the quality of the pictures, for a file that would weigh too much."""
+        shared = self._texture(orm, f"T_{name}_ORM", 84 - thrift)
+        if emissive is not None:
+            more |= {"emissiveTexture": self._texture(emissive, f"T_{name}_Emissive", 86 - thrift), "emissiveFactor": [1, 1, 1]}
         self.json.setdefault("materials", []).append({
             "name": f"M_{name}",
-            "pbrMetallicRoughness": {"baseColorTexture": self._texture(colour, f"T_{name}_BaseColor", 84),
+            "pbrMetallicRoughness": {"baseColorTexture": self._texture(colour, f"T_{name}_BaseColor", 84 - thrift),
                                      "metallicRoughnessTexture": shared, "metallicFactor": 1, "roughnessFactor": 1},
-            "normalTexture": self._texture(normal, f"T_{name}_Normal", 87),
+            "normalTexture": self._texture(normal, f"T_{name}_Normal", 87 - thrift),
             "occlusionTexture": dict(shared), **more,
         })
         return len(self.json["materials"]) - 1
@@ -113,7 +117,7 @@ class Glb:
         return mesh
 
     def mesh(self, name: str, position, faces, normal=None, uv=None, material: int | None = None, parent: int | None = None,
-             more: dict[str, np.ndarray] | None = None) -> int:
+             more: dict[str, np.ndarray] | None = None, joints: np.ndarray | None = None, skin: int | None = None) -> int:
         faces = np.asarray(faces).reshape(-1)
         attributes = {"POSITION": self._numbers(np.asarray(position, np.float32), "VEC3", 34962, True)}
         if normal is not None:
@@ -126,12 +130,25 @@ class Glb:
             attributes["TEXCOORD_0"] = self._numbers(np.asarray(uv, np.float32), "VEC2", 34962)
         for key, values in (more or {}).items():  # glTF lets a file carry its own numbers under a name that starts with _
             attributes[key] = self._numbers(np.asarray(values, np.float32), "SCALAR", 34962)
+        if joints is not None:  # each point hangs on one joint of the skin
+            whole = np.zeros((len(joints), 4), np.uint8)
+            whole[:, 0] = joints
+            attributes["JOINTS_0"] = self._numbers(whole, "VEC4", 34962, whole=True)
+            attributes["WEIGHTS_0"] = self._numbers(np.where(whole * 0 + np.arange(4) == 0, 255, 0).astype(np.uint8), "VEC4", 34962)
         index = self._numbers(faces.astype(np.uint16 if len(position) < 65535 else np.uint32), "SCALAR", 34963)
         primitive = {"attributes": attributes, "indices": index}
         if material is not None:
             primitive["material"] = material
         self.json["meshes"].append({"name": name, "primitives": [primitive]})
-        return self.node(name, parent, mesh=len(self.json["meshes"]) - 1)
+        return self.node(name, parent, mesh=len(self.json["meshes"]) - 1, **({} if skin is None else {"skin": skin}))
+
+    def skin(self, name: str, joints: list[int], places: list[tuple[float, float, float]], root: int) -> int:
+        """A skeleton: nodes that already exist, and where each stands in the pose the mesh was made in."""
+        back = np.tile(np.eye(4, dtype=np.float32), (len(joints), 1, 1))
+        back[:, 3, :3] = -np.asarray(places, np.float32)
+        numbers = self._numbers(back.reshape(-1, 16), "MAT4", 0)
+        self.json.setdefault("skins", []).append({"name": name, "joints": joints, "skeleton": root, "inverseBindMatrices": numbers})
+        return len(self.json["skins"]) - 1
 
     def node(self, name: str, parent: int | None = None, **more) -> int:
         self.json["nodes"].append({"name": name, **more})

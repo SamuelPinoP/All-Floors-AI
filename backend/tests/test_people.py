@@ -146,3 +146,14 @@ def test_some_villagers_stroll(village) -> None:
     _, preview = village
     doing = [obj["person"]["doing"] for obj in preview["objects"] if obj["kind"] == "person"]
     assert "stroll" in doing
+
+
+@pytest.mark.parametrize("seed", [3, 77, 1234])
+def test_nobody_in_a_village_dresses_like_somebody_else(seed):
+    plan = _plan(VILLAGE)
+    plan.terrain.seed = seed
+    worn = [
+        (p["person"]["body"], p["person"]["top"], p["person"]["jacket"])
+        for p in _people(build_preview(plan, resolution=65))
+    ]
+    assert len(worn) == 12 and len(set(worn)) == 12
