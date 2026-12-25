@@ -136,6 +136,8 @@ export interface Road {
 }
 
 export interface River extends Road {
+  /** The width at each point, growing downstream. Older projects have one width. */
+  widths_m?: number[];
   flow?: string;
   flow_direction?: [number, number];
   source_accumulation?: number;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Preview, Road, SceneObject, WaterFeature } from "../types";
+import type { Preview, River, Road, SceneObject, WaterFeature } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { sameEnvironment } from "./environment";
 import { pavingTexture } from "./textures";
@@ -1148,14 +1148,14 @@ export class SceneView {
     }
   }
 
-  private buildRivers(rivers: Road[]) {
+  private buildRivers(rivers: River[]) {
     const preview = this.preview;
     if (!preview) return;
     const material = this.waterMaterial(preview);
     for (const river of rivers) {
       if (preview.hidden_water_ids?.includes(river.id) || preview.water_features?.some((f) => f.id === river.id)) continue;
       if (river.points.length < 2) continue;
-      const mesh = this.buildRibbon(river.points, river.width_m, material, 0.3, false);
+      const mesh = this.buildRibbon(river.points, river.widths_m ?? river.width_m, material, 0.3, false);
       mesh.userData.waterId = river.id;
       this.waterGroup.add(mesh);
     }
@@ -1226,7 +1226,7 @@ export class SceneView {
 
   private buildRibbon(
     points: [number, number, number][],
-    width: number,
+    width: number | number[],
     material: THREE.Material,
     yOffset: number,
     simplified: boolean,
@@ -1242,7 +1242,7 @@ export class SceneView {
       const length = Math.hypot(dx, dz) || 1;
       const nx = -dz / length;
       const nz = dx / length;
-      const half = width / 2;
+      const half = (typeof width === "number" ? width : width[i]) / 2;
       const point = points[i];
       positions.push(point[0] + nx * half, point[1] + yOffset, point[2] + nz * half);
       positions.push(point[0] - nx * half, point[1] + yOffset, point[2] - nz * half);

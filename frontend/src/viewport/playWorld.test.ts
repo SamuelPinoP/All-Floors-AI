@@ -39,6 +39,14 @@ describe("play terrain and movement", () => {
     expect(canWalk({ x: -8, z: -8 }, valley)).toBe(false);
     expect(canWalk({ x: 5, z: -8 }, valley)).toBe(true);
   });
+  it("wades a river but never starts in one", () => {
+    const river = { id: "river_1", label: "River", width_m: 6, widths_m: [4, 6], points: [[0, 3, -10], [0, 2, 10]] };
+    const preview = { ...world(), rivers: [river] } as unknown as Preview;
+    expect(canWalk({ x: 0, z: 0 }, preview)).toBe(true);
+    const spawn = findSpawn(preview);
+    expect(spawn).not.toBeNull();
+    expect(Math.abs(spawn!.x)).toBeGreaterThanOrEqual(3);
+  });
   it("finds a dry, unoccupied spawn near a building", () => {
     const preview = world([building], true);
     const spawn = findSpawn(preview);

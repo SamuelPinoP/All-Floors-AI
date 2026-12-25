@@ -32,10 +32,10 @@ def _river_edge_m(x: float, z: float, rivers: list[dict[str, Any]]) -> float:
     """Metres from the nearest river's edge; negative inside the river."""
     nearest = math.inf
     for river in rivers:
-        for a, b in zip(river["points"], river["points"][1:], strict=False):
+        for a, b, width in zip(river["points"], river["points"][1:], river["widths_m"][1:], strict=False):
             dx, dz = b[0] - a[0], b[2] - a[2]
             t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[2]) * dz) / max(1e-9, dx * dx + dz * dz)))
-            nearest = min(nearest, math.hypot(x - a[0] - t * dx, z - a[2] - t * dz) - river["width_m"] / 2)
+            nearest = min(nearest, math.hypot(x - a[0] - t * dx, z - a[2] - t * dz) - width / 2)
     return nearest
 
 

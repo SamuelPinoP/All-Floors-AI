@@ -96,6 +96,13 @@ def _near_road(x: float, z: float, roads: list[dict[str, Any]], margin: float) -
     return False
 
 
+def _deck_height(hf: Heightfield, x: float, z: float) -> float:
+    """Where a road lies: on the ground, or on a bridge over a river."""
+    clearance, level = hf.nearest_river(x, z)
+    ground = hf.height_at(x, z)
+    return max(ground, level + 1.2) if clearance < 1.0 else ground
+
+
 def _road_runs(
     raw: list[tuple[float, float]],
     hf: Heightfield,
@@ -108,7 +115,7 @@ def _road_runs(
     current: list[list[float]] = []
     for x, z in raw:
         if hf.is_land(x, z, 0.4, over_rivers=True):
-            current.append([round(x, 2), round(hf.height_at(x, z) + 0.25, 2), round(z, 2)])
+            current.append([round(x, 2), round(_deck_height(hf, x, z) + 0.25, 2), round(z, 2)])
         else:
             if len(current) >= 2:
                 runs.append(current)
@@ -313,7 +320,7 @@ def _buildings(
                        for u in (-w / 2, w / 2) for v in (-d / 2, d / 2)]
         if not all(hf.is_land(cx, cz, water_margin) for cx, cz in corners):
             continue
-        if hf.river_clearance(x, z) < math.hypot(w, d) / 2 + water_margin:
+        if hf.nearest_river(x, z)[0] < math.hypot(w, d) / 2 + water_margin:
             continue
         if hf.slope(x, z) > slope_limit:
             continue
@@ -438,7 +445,7 @@ def _props(
                         "label": f"Vehicle {i + 1:02d}",
                         "kind": "vehicle",
                         "category": "Vehicles",
-                        "position": [round(x, 2), round(hf.height_at(x, z) + 0.15, 2), round(z, 2)],
+                        "position": [round(x, 2), round(_deck_height(hf, x, z) + 0.15, 2), round(z, 2)],
                         "size": [dims[0], dims[1], dims[2]],
                         "rotation_y": round(math.atan2(b[0] - a[0], b[2] - a[2]), 3),
                         "color": rng.choice(palette),

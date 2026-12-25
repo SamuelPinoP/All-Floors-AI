@@ -1,5 +1,5 @@
 import type { Preview, SceneObject } from "../types";
-import { waterLevelAt } from "./water";
+import { inRiver, waterLevelAt } from "./water";
 
 type Terrain = Preview["terrain"];
 type Point = { x: number; z: number };
@@ -49,6 +49,7 @@ export function moveWalker(point: Point, dx: number, dz: number, preview: Previe
 }
 
 export function findSpawn(preview: Preview): Point | null {
+  const canStart = (point: Point) => canWalk(point, preview) && !inRiver(preview, point.x, point.z);
   const size = preview.terrain.size_m;
   const anchors = preview.objects.filter((object) => object.kind === "building").slice(0, 12)
     .map((object) => {
@@ -59,12 +60,12 @@ export function findSpawn(preview: Preview): Point | null {
       };
     });
   anchors.push({ x: 0, z: 0 });
-  for (const anchor of anchors) if (canWalk(anchor, preview)) return anchor;
+  for (const anchor of anchors) if (canStart(anchor)) return anchor;
   for (const anchor of anchors) {
     for (let i = 1; i <= 160; i++) {
       const angle = i * 2.399963, distance = Math.sqrt(i) * Math.max(1, size / 250);
       const point = { x: anchor.x + Math.cos(angle) * distance, z: anchor.z + Math.sin(angle) * distance };
-      if (canWalk(point, preview)) return point;
+      if (canStart(point)) return point;
     }
   }
   return null;

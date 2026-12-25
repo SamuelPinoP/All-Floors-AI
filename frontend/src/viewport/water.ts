@@ -15,3 +15,14 @@ export function waterLevelAt(preview: Preview, x: number, z: number): number | n
   }
   return level;
 }
+
+/** Whether this spot is in a river. Rivers are shallow enough to wade, so they don't stop a walker. */
+export function inRiver(preview: Preview, x: number, z: number): boolean {
+  return (preview.rivers ?? []).some((river) => !preview.hidden_water_ids?.includes(river.id) &&
+    river.points.some((b, i) => {
+      if (i === 0) return false;
+      const a = river.points[i - 1], dx = b[0] - a[0], dz = b[2] - a[2];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
+      return Math.hypot(x - a[0] - t * dx, z - a[2] - t * dz) < (river.widths_m?.[i] ?? river.width_m) / 2;
+    }));
+}
