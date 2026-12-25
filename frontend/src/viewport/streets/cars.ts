@@ -268,7 +268,7 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
       return [middle + soft(Math.cos(a)) * 0.082 * ring[1], y + soft(Math.sin(a)) * 0.055 * ring[1], z - 0.045 + ring[0] * 0.105];
     };
     shape.curved(rings.slice(1).flatMap((ring, k) => Array.from({ length: rounds }, (_, i) => ({
-      corners: [shell(rings[k], i), shell(rings[k], i + 1), shell(ring, i + 1), shell(ring, i)].reverse() as [Point, Point, Point, Point], look: skin,
+      corners: [shell(rings[k], i), shell(rings[k], i + 1), shell(ring, i + 1), shell(ring, i)] as [Point, Point, Point, Point], look: skin,
     }))), 0.9);
     const glass = (i: number, share: number): Point => { const [x, h] = shell(rings[0], i); return [middle + (x - middle) * share, y + (h - y) * share, z - 0.045 - (1 - share) * 0.002]; };
     for (let i = 0; i < rounds; i++) {
