@@ -36,6 +36,11 @@ Allowed command objects:
 - duplicate_object: type, object_id, position for the new copy.
 - group_objects: type, object_ids, name. Use null for name to ungroup.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
+- add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,
+  near (a place), doing (stand, talk, wave, sit, stroll, walk), visit (places to walk to, in order)
+  and ends (back, round or stop) for what they do at the last place.
+- direct_person: type, who (a name from the scene, "everyone" or an object ID) and one or more of
+  name (a new one), wearing, near (go and stay there), doing, visit, ends.
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
   cursor from 0 to 1 and playing. Settings include hour, azimuth, elevation, sun_intensity, sky_intensity,
@@ -54,8 +59,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
-- For a person use kind "person" with label and position only. Label them with their name,
-  or "Person" when it isn't given.
+- People never use add_object, update_object or move_object. Use add_person and direct_person with
+  the user's own words for who, near, wearing and visit. Never work out positions for people.
 - For non-buildings give size as [width, height, depth], including when only height
   was requested. Choose a reasonable width and depth when omitted.
 - For an explicit request to add an object, use a reasonable default footprint
@@ -93,6 +98,11 @@ Output: {"commands":[{"type":"add_object","kind":"streetlight","label":"Streetli
 Message: place a billboard 4 metres tall in white (#ffffff)
 Output: {"commands":[{"type":"add_object","kind":"billboard","label":"Billboard",
 "position":[0,0,0],"size":[4,4,0.5],"color":"#ffffff"}]}
+Message: I'd like a guard at the front door, and he should patrol to the plaza and back
+Output: {"commands":[{"type":"add_person","who":"guard","near":"the front door","doing":"walk",
+"visit":["the plaza"],"ends":"back"}]}
+Message: get Mara over to the lake, then she can sit down
+Output: {"commands":[{"type":"direct_person","who":"Mara","near":"the lake","doing":"sit"}]}
 Message: set the time of day to night
 Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
 """
@@ -250,6 +260,8 @@ def compact_scene_summary(
             "size": [round(float(value), 1) for value in obj.get("size", (0, 0, 0))],
             "color": obj.get("color"),
         }
+        if obj.get("kind") == "person":
+            row["role"], row["doing"] = obj.get("detail"), (obj.get("person") or {}).get("doing", "stand")
         if params.get("style"):
             row["style"] = params["style"]
         if params.get("wall_material"):

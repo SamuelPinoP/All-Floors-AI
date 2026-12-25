@@ -137,3 +137,17 @@ def describe(
         text = _listed(list(dict.fromkeys(parts)))
         sentences.insert(0, text[0].upper() + text[1:])
     return ". ".join(sentences) + "." if sentences else "", links
+
+
+def links_in(reply: str, changes: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Which words of a reply stand for which people that it changed or added."""
+    changed = {change.get("object_id") for change in changes}
+    links: list[dict[str, Any]] = []
+    for obj in after:
+        if obj.get("id") not in changed:
+            continue
+        said = next((name for name in (str(obj.get("label")), str(obj.get("detail") or "").lower())
+                     if name and re.search(rf"\b{re.escape(name)}\b", reply)), None)
+        if said and all(link["text"] != said for link in links):
+            links.append({"text": said, "object_ids": [obj["id"]]})
+    return links
