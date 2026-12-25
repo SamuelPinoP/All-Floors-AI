@@ -47,6 +47,17 @@ describe("play terrain and movement", () => {
     expect(spawn).not.toBeNull();
     expect(Math.abs(spawn!.x)).toBeGreaterThanOrEqual(3);
   });
+  it("finds the shore when the middle of the world is a wide lake", () => {
+    // 800 m of land with a 200 m lake in the middle, like the tropical island prompt.
+    const lake = { kind: "lake", level_m: 5, center: [0, 0] as [number, number], radius_m: 200 };
+    const flat = { ...terrain, size_m: 800, heights: [0, 0, 0, 0], water_level_m: 5 };
+    const preview = { ...world(), terrain: flat,
+      water: { visible: true, kind: "lake", level_m: 5, coverage: 0, bodies: [lake] } } as Preview;
+    const spawn = findSpawn(preview);
+    expect(spawn).not.toBeNull();
+    expect(Math.hypot(spawn!.x, spawn!.z)).toBeGreaterThan(200);
+    expect(Math.hypot(spawn!.x, spawn!.z)).toBeLessThan(260);
+  });
   it("finds a dry, unoccupied spawn near a building", () => {
     const preview = world([building], true);
     const spawn = findSpawn(preview);

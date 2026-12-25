@@ -68,5 +68,12 @@ export function findSpawn(preview: Preview): Point | null {
       if (canStart(point)) return point;
     }
   }
+  // Nothing dry close by, such as an island with a lake in its middle: look over
+  // the whole world, from the centre outwards.
+  for (let i = 1; i <= 2400; i++) {
+    const angle = i * 2.399963, distance = Math.sqrt(i / 2400) * size * 0.7;
+    const point = { x: Math.cos(angle) * distance, z: Math.sin(angle) * distance };
+    if (canStart(point)) return point;
+  }
   return null;
 }
