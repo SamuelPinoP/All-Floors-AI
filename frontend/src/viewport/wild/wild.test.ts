@@ -29,7 +29,7 @@ describe("where wild things lie", () => {
   });
 
   it("drops trunks and stumps in woods and nowhere else", () => {
-    const { things } = world({ objects: wood }), fallen = [...of(things, "log"), ...of(things, "stump")];
+    const { things } = world({ objects: wood }), fallen = [...of(things, "log"), ...of(things, "stump"), ...of(things, "branch")];
     expect(fallen.length).toBeGreaterThan(3);
     for (const thing of fallen) expect(wood.filter((other) => Math.hypot(other.position[0] - thing.x, other.position[2] - thing.z) < 14).length).toBeGreaterThan(1);
     expect(of(world().things, "log")).toHaveLength(0);
@@ -70,7 +70,7 @@ describe("walking among them", () => {
     expect(at(0, 0.9)).toBe(false);
   });
 
-  it("can't be walked through, and bushes can", () => {
+  it("can't be walked through, and bushes and branches can", () => {
     const { preview } = world(), walk = (kind: WildKind) => {
       const blocks = new WildBlocks([thing(kind, { x: 3 })]);
       let walker = standing(0, 0);
@@ -79,6 +79,7 @@ describe("walking among them", () => {
     };
     expect(walk("stump")).toBeLessThan(2.4);
     expect(walk("bush")).toBeGreaterThan(8);
+    expect(walk("branch")).toBeGreaterThan(8);
   });
 });
 

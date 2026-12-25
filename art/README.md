@@ -1,10 +1,11 @@
-# Models
+# Models and sounds
 
-The studio's rocks and street things are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
+The studio's rocks, fallen wood and street things are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
 
 | File | What it does |
 |---|---|
 | `rocks.py` | Sculpts each rock as a solid on a fine grid, paints it, and makes the game model |
+| `wood.py` | Grows fallen logs, stumps and branches: bark in plates, torn and sawn ends, hollow hearts, roots |
 | `props.py` | Builds street and yard things out of parts: benches, crates, lamps, a drinks machine |
 | `kit.py` | The parts: blocks, turned shapes, tubes and plates with rounded edges, bolts and letters |
 | `surfaces.py` | What they are made of: paint that chips and rusts, wood, iron, plastic, concrete, leaves |
@@ -36,3 +37,16 @@ python art/catalog.py                                         # check and list t
 ```
 
 CI runs `python art/catalog.py --check`, which needs only Python. It fails when a model breaks a rule or the list is old.
+
+## Sounds
+
+`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, landings, knocks, splashes, the creek, waves, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Wind, rain, crickets, birds and the notes of chimes are made by the script itself.
+
+```bash
+.venv-art/bin/pip install numpy scipy                         # and FFmpeg on the PATH
+.venv-art/bin/python art/sounds.py steps                      # one group, or all of them without a name
+```
+
+- A sound that is heard once has several ways, one after the other in its file, and the player never hears the same one twice in a row. Steps have eight.
+- A sound that goes on is longer than the part that goes round, because a browser may add a few hundredths of a second when it reads an MP3.
+- A new sound is a group in `MAKERS`, its name in `SHOTS` or `LOOPS` in `frontend/src/sound/recordings.ts`, and, when it comes from a new recording, a line in the table of `docs/MODELS.md`. Only public-domain recordings whose author can be named go in.

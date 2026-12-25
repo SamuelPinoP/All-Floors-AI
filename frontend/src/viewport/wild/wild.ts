@@ -4,7 +4,10 @@ import { barkGrain, type Growing } from "../forest";
 import type { Quality } from "../quality";
 import { GROUND_SURFACES, type TerrainSurface } from "../terrainSurface";
 import type { BarkKind, TreeDetail, TreeKind } from "../treeShapes";
-import { WildBlocks, wildThings, type WildThing } from "./places";
+import type { Copy } from "../models/copies";
+import { Sculpted } from "../scenery/rocks";
+import { fallenCopy, fallenModel, type FallenModel } from "./fallen";
+import { LYING, WildBlocks, wildThings, type WildThing } from "./places";
 import { LOG, RIBS, wildShape } from "./shapes";
 
 type Body = Parameters<typeof wildShape>[0];
@@ -12,7 +15,7 @@ type Body = Parameters<typeof wildShape>[0];
 const SHAPES: Record<Body, [number, number, number]> = { log: [4, 4, 2], palm: [2, 2, 1], stump: [4, 4, 2], driftwood: [4, 4, 2], cactus: [5, 5, 3], barrel: [2, 2, 1] };
 const BARK: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead" };
 
-interface Item { body: Body; skin: string; shape: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; wide: number }
+interface Item { sculpted?: { model: FallenModel; copy: Copy }; body: Body; skin: string; shape: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; wide: number }
 
 const VERTEX = /* glsl */ `
   attribute float cut;
@@ -97,7 +100,7 @@ const CACTUS = /* glsl */ `
  * Fallen trunks, stumps, driftwood and cacti: solid things that lie about in nature.
  *
  * They are drawn as copies of a few shapes, simpler ones further away, and shrink out of sight
- * at the end of their reach. Bushes are handed to the forest, which already moves leaves in the wind.
+ * at the end of their reach. Sculpted models take the place of trunks and stumps once they arrive. Bushes are handed to the forest, which already moves leaves in the wind.
  */
 export class Wild extends THREE.Object3D {
   private items: Item[] = [];
@@ -109,7 +112,10 @@ export class Wild extends THREE.Object3D {
   /** What stands in a walker's way. */
   blocks = new WildBlocks([]);
 
-  constructor(private quality: Quality) {
+  /** Sculpted trunks, stumps and branches. */
+  private fallen: Sculpted<FallenModel> | null = null;
+
+  constructor(private quality: Quality, private changed: () => void = () => {}) {
     super();
     this.name = "wild";
   }
@@ -123,8 +129,16 @@ export class Wild extends THREE.Object3D {
     this.items = things.filter((thing) => thing.kind !== "bush").map(itemOf);
     this.surface = surface;
     this.moss.value = dry ? 0 : ruin ? 0.35 : 0.9;
+    const groups = new Map<FallenModel, Copy[]>();
+    for (const { sculpted } of this.items) if (sculpted) groups.set(sculpted.model, [...groups.get(sculpted.model) ?? [], sculpted.copy]);
+    if (!this.fallen && groups.size) this.add(this.fallen = new Sculpted<FallenModel>("wood", surface, this.quality, () => { this.arrange(); this.changed(); }));
+    this.fallen?.show(groups);
     this.arrange();
   }
+
+  /** Whether models are still on their way, and when they have arrived. */
+  get waiting() { return this.fallen?.waiting ?? 0; }
+  get ready() { return this.fallen?.ready; }
 
   private surface: TerrainSurface | null = null;
   private moss = { value: 0 };
@@ -170,6 +184,7 @@ export class Wild extends THREE.Object3D {
   private arrange() {
     const groups = new Map<string, { items: { item: Item; shrink: number }[]; detail: TreeDetail; shape: number }>(), coarse = { low: 3.2, medium: 1.4, high: 1, ultra: 0.7 }[this.quality.level];
     for (const item of this.items) {
+      if (item.sculpted && this.fallen?.has(item.sculpted.model)) continue;
       // What counts is how large it looks, not how far it is.
       const away = item.at.distanceTo(this.seenFrom) / item.wide * coarse, detail: TreeDetail = away < 13 ? 0 : away < 42 ? 1 : 2;
       const shrink = 1 - THREE.MathUtils.smoothstep(away, 210, 260);
@@ -197,7 +212,8 @@ export class Wild extends THREE.Object3D {
 
   /** Call once per frame. Returns true when things changed their detail. */
   update(camera: THREE.Vector3): boolean {
-    if (!this.items.length || camera.distanceToSquared(this.seenFrom) < 6) return false;
+    const sculpted = this.fallen?.update(camera) ?? false;
+    if (!this.items.length || camera.distanceToSquared(this.seenFrom) < 6) return sculpted;
     this.seenFrom.copy(camera);
     this.arrange();
     return true;
@@ -206,6 +222,8 @@ export class Wild extends THREE.Object3D {
   /** Leave the ground bare. */
   empty() {
     for (const mesh of this.batches.values()) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.dispose(); }
+    this.fallen?.dispose();
+    this.fallen = null;
     for (const material of this.materials.values()) material.dispose();
     this.batches.clear();
     this.materials.clear();
@@ -226,10 +244,11 @@ const Y = new THREE.Vector3(0, 1, 0);
 function itemOf(thing: WildThing): Item {
   const { kind, size, tone, turn } = thing, up = new THREE.Vector3(...thing.up), at = new THREE.Vector3(thing.x, thing.y, thing.z), tint = new THREE.Color("#ffffff"), scale = new THREE.Vector3(size, size, size);
   // A trunk lies along the ground, and a stump and a cactus grew straight up.
-  const lean = kind === "log" || kind === "driftwood" ? 1 : 0.15;
+  const lean = LYING.includes(kind) ? 1 : 0.15;
   const place = new THREE.Quaternion().setFromUnitVectors(Y, up.clone().lerp(Y, 1 - lean).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(Y, turn));
   const skin = kind === "cactus" ? "cactus" : kind === "driftwood" ? "drift" : BARK[thing.tree];
-  let body: Body = kind === "bush" ? "log" : kind, wide: number;
+  const drawn = fallenModel(thing), sculpted = drawn ? { model: drawn.model, copy: fallenCopy(drawn.scale, at, place) } : undefined;
+  let body: Body = kind === "bush" ? "log" : kind === "branch" ? "driftwood" : kind, wide: number;
   if (kind === "log") {
     const thick = 0.8 + tone * 0.5;
     scale.set(size / LOG.length, thick, thick);
@@ -246,7 +265,7 @@ function itemOf(thing: WildThing): Item {
   } else wide = size * 0.4;
   if (kind === "log" || kind === "stump") tint.set(TINTS[BARK[thing.tree]]).multiplyScalar(0.8 + tone * 0.4);
   if (kind === "driftwood") tint.set("#8d8172").lerp(new THREE.Color("#a59a8b"), tone);
-  return { body, skin, shape: thing.shape, at, matrix: new THREE.Matrix4().compose(at, place, scale), tint, wide };
+  return { sculpted, body, skin, shape: thing.shape, at, matrix: new THREE.Matrix4().compose(at, place, scale), tint, wide };
 }
 
 const GREENS = ["#7d9c4e", "#8fae52", "#6f9450", "#a2b45a"];

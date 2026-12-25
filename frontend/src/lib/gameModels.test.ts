@@ -31,14 +31,15 @@ describe("the models a game takes along", () => {
   });
 });
 
-describe("what the viewport fetches", () => {
+describe("what a world fetches", () => {
   it("is in every game too, because a page from the disk can't fetch", async () => {
     const config = new TextDecoder().decode(await readFile("vite.game.config.js"));
-    const sources = (await readdir("src/viewport", { recursive: true })).filter((file) => /(?<!\.test)\.ts$/.test(file));
+    const sources = (await Promise.all(["src/viewport", "src/sound"].map(async (folder) => (await readdir(folder, { recursive: true })).map((file) => `${folder}/${file.split("\\").join("/")}`))))
+      .flat().filter((file) => /(?<!\.test)\.ts$/.test(file));
     expect(sources.length).toBeGreaterThan(50);
     for (const file of sources) {
-      const text = new TextDecoder().decode(await readFile(`src/viewport/${file}`));
-      if (/(?<![.\w]|async )fetch\(|\.loadAsync\(/.test(text)) expect(config, `${file} fetches something that games don't have`).toContain(`"/src/viewport/${file.split("\\").join("/")}"`);
+      const text = new TextDecoder().decode(await readFile(file));
+      if (/(?<![.\w]|async )fetch\(|\.loadAsync\(/.test(text)) expect(config, `${file} fetches something that games don't have`).toContain(`"/${file}"`);
     }
   });
 });

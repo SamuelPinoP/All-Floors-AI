@@ -25,6 +25,10 @@ def player(settings):
         path = settings.frontend_dist / "models" / name
         path.parent.mkdir(parents=True)
         path.write_text(name, encoding="utf-8")
+    sounds = settings.frontend_dist / "sounds"
+    sounds.mkdir()
+    for name in ("step-grass.mp3", "wind.mp3", "LICENSE.txt"):
+        (sounds / name).write_text(name, encoding="utf-8")
     return folder
 
 
@@ -58,10 +62,11 @@ def test_a_game_holds_a_page_the_player_and_the_world(client, player):
     assert made.status_code == 200, made.text
     files = unpacked(made.content)
     assert set(files) == {"index.html", "game.js", "game.css", "LICENSES.txt", "world.js", "people.js", "models.js",
-                          "PEOPLE LICENSE.txt", "picture.jpg", "READ ME.txt"}
+                          "sounds.js", "PEOPLE LICENSE.txt", "picture.jpg", "READ ME.txt"}
     # Nobody said who is in it, so everybody goes along.
     assert people_in(files) == {name: name for name in ("body.bin", "hair-bun.bin", "hair-bun.webp")}
     assert shelf_in(files, "models") == {name: name for name in ("props/bench.glb", "rocks/river_stone_a.glb")}
+    assert shelf_in(files, "sounds") == {name: name for name in ("step-grass.mp3", "wind.mp3")}
     assert files["picture.jpg"] == NO_PICTURE
     assert b"<title>Lost &amp; Found</title>" in files["index.html"] and b"{{" not in files["index.html"]
     assert b"double-click index.html" in files["READ ME.txt"]

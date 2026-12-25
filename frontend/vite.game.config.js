@@ -32,6 +32,7 @@ function workersInside() {
 const BESIDE = {
   "/src/viewport/people/files.ts": "src/game/peopleFiles.ts",
   "/src/viewport/models/files.ts": "src/game/modelFiles.ts",
+  "/src/sound/files.ts": "src/game/soundFiles.ts",
   "/src/engine/rapier.ts": "src/game/rapier.ts",
 };
 
