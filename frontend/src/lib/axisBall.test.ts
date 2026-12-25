@@ -29,3 +29,9 @@ it("turns with the camera", () => {
   expect(high("above").near).toBeCloseTo(1);
   expect(high("front").y).toBeCloseTo(1);
 });
+
+it("says which end lies under another", () => {
+  const front = from(0, 0, 10);
+  expect([front("back").covered, front("front").covered, front("left").covered]).toEqual([true, false, false]);
+  expect(from(6, 5, 8)("back").covered).toBe(false);
+});

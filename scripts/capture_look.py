@@ -123,7 +123,7 @@ class Camera:
         try:
             # A processor would get the lowest quality; show what a common graphics card gets.
             context.add_init_script("localStorage.setItem('p2w-quality', 'medium')")
-            context.add_init_script("localStorage.setItem('p2w-first-steps', '1')")
+            context.add_init_script("try { localStorage.setItem('p2w-first-steps', '1'); } catch { /* a game in a frame of its own has no storage */ }")
             context.add_init_script(HOLD_FRAMES)
             page = context.new_page()
             page.set_default_timeout(SLOW_MS)

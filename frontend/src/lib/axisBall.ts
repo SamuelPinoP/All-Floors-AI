@@ -6,7 +6,11 @@ const ENDS: Array<[AxisEnd, axis: number, sign: 1 | -1]> = [
   ["right", 0, 1], ["left", 0, -1], ["above", 1, 1], ["below", 1, -1], ["front", 2, 1], ["back", 2, -1],
 ];
 
-/** Where each end of the axes is on the ball, from -1 to 1 across and down, and how near it is to the viewer. */
-export const axisSpots = ({ right, up, back }: Facing) => ENDS.map(([end, axis, sign]) => ({
-  end, x: sign * right[axis], y: -sign * up[axis], near: sign * back[axis],
-}));
+/** How close two ends are on the ball when the nearer one lies over the middle of the other. */
+const OVER = 0.42;
+
+/** Where each end of the axes is on the ball, from -1 to 1 across and down, how near it is to the viewer, and whether a nearer one covers it. */
+export function axisSpots({ right, up, back }: Facing) {
+  const spots = ENDS.map(([end, axis, sign]) => ({ end, x: sign * right[axis], y: -sign * up[axis], near: sign * back[axis] }));
+  return spots.map((spot) => ({ ...spot, covered: spots.some((other) => other.near > spot.near && Math.hypot(other.x - spot.x, other.y - spot.y) < OVER) }));
+}

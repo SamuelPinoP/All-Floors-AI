@@ -676,7 +676,7 @@ def handles(studio: Studio) -> str:
 def first_steps(studio: Studio) -> str:
     """Greet a new person, tick off turning, flying and clicking, and leave."""
     page = studio.page
-    page.add_init_script("localStorage.removeItem('p2w-first-steps')")
+    page.add_init_script("try { localStorage.removeItem('p2w-first-steps'); } catch { /* no storage here */ }")
     world = studio.open_world()
     card = page.get_by_role("complementary", name="First steps")
     expect(card.get_by_role("listitem")).to_have_count(3)
@@ -1341,7 +1341,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     context.tracing.start(screenshots=False, snapshots=True)
     context.add_init_script(HOLD_FRAMES)
     # The greeting has a test of its own, and would lie over the world in the others.
-    context.add_init_script("localStorage.setItem('p2w-first-steps', '1')")
+    context.add_init_script("try { localStorage.setItem('p2w-first-steps', '1'); } catch { /* a game in a frame of its own has no storage */ }")
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))

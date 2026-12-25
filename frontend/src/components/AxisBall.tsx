@@ -24,12 +24,14 @@ export function AxisBall({ facing, onLook, onTurn, turned }: {
   const held = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   function turn(now: Facing) {
-    for (const { end, x, y, near } of axisSpots(now)) {
+    for (const { end, x, y, near, covered } of axisSpots(now)) {
       const spot = ball.current?.querySelector<HTMLElement>(`[data-end="${end}"]`), line = ball.current?.querySelector(`[data-line="${end}"]`);
       if (!spot) continue;
       spot.style.transform = `translate(${(x * REACH).toFixed(1)}px, ${(y * REACH).toFixed(1)}px)`;
       spot.style.zIndex = String(Math.round(near * 10) + 11);
       spot.style.opacity = (0.72 + near * 0.28).toFixed(2);
+      // One that lies under another can't be clicked, so it isn't offered. The keyboard keeps its place.
+      if (document.activeElement !== spot) spot.style.visibility = covered ? "hidden" : "";
       line?.setAttribute("x2", (x * REACH).toFixed(1));
       line?.setAttribute("y2", (y * REACH).toFixed(1));
     }
