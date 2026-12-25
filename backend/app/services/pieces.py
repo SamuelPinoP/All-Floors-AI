@@ -19,9 +19,13 @@ _READY: dict[str, tuple[str, str, tuple[float, float, float], str, str, str, str
     "sign": ("signpost", "Welcome", (1.5, 1.7, 0.16), "#a67c4e", "#5a3c22", "speaks", "Welcome!"),
     "lamp": ("streetlight", "Night lamp", (0.45, 4.2, 0.45), "#3d444c", "#ffd9a1", "lamp", None),
     "block": ("block", "Block", (2.0, 1.0, 2.0), "#b9b2a4", "#a7a39a", "none", None),
+    "crate": ("crate", "Loose crate", (1.0, 1.0, 1.0), "#a57c4f", "#7c5a36", "loose", None),
+    "barrel": ("barrel", "Barrel", (0.66, 0.95, 0.66), "#8f6238", "#4b525a", "loose", None),
+    "ball": ("ball", "Ball", (0.7, 0.7, 0.7), "#d8492f", "#f3ead8", "loose", None),
 }
 # How each kind behaves when nobody says otherwise.
-USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks"}
+USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks",
+         "ball": "loose", "barrel": "loose"}
 SIZES = {kind: size for kind, _, size, *_ in _READY.values()}
 
 
@@ -35,7 +39,7 @@ def _entry(name: str) -> dict[str, Any]:
         "materials": {"body": body, "trim": trim, "glass": "#101722", "glow": trim}, "triangles": 0,
     }
     recipe["triangles"] = len(build_asset_mesh(recipe, size).triangles)
-    parts = behaviour(does, list(size), text=text)
+    parts = behaviour(does, list(size), text=text, kind=kind)
     return {
         "id": f"piece_{name}", "label": label, "source": "Built into the studio", "license": "Project generated",
         "kind": "streetlight" if kind == "streetlight" else "prop", "prop_kind": kind, "category": "For games",

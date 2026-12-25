@@ -6,6 +6,7 @@ export interface Parts {
   motion?: Motion;
   light?: LightPart;
   item?: ItemPart;
+  body?: BodyPart;
   rules?: Rule[];
 }
 
@@ -34,6 +35,15 @@ export interface LightPart {
 export interface ItemPart {
   name?: string;
   worth?: number;
+}
+
+/** It has weight: it falls, rolls, stacks and can be pushed. */
+export interface BodyPart {
+  /** Kilograms. A person can push about 140 of them over the ground. */
+  weight?: number;
+  /** 0 stops dead, 1 comes back up as far as it fell. */
+  bounce?: number;
+  shape?: "box" | "ball" | "barrel";
 }
 
 export type Act = "open" | "close" | "toggle" | "light_on" | "light_off" | "light_toggle" | "take" | "show" | "hide"
