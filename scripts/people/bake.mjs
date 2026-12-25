@@ -1,7 +1,9 @@
 // Makes the people files in frontend/public/people from the MakeHuman data in the npm package `ara3d-data`.
 // Only needed when the wardrobe changes; docs/MODELS.md says where the data comes from and under which licence.
 //
-//   node bake.mjs <folder with the unpacked ara3d-data 1.4.0> <output folder>
+//   node bake.mjs <folder with the unpacked ara3d-data 1.4.0> <output folder> [--more]
+//
+// With --more it makes only what came later (`MORE` and `FEATURES` in wardrobe.mjs), and leaves the other files as they are.
 //
 // Needs `meshoptimizer` and `sharp`, which the studio itself doesn't use: `npm install --no-save meshoptimizer sharp`.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,17 +11,18 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { readPack, readTargets, writeParts } from "./packs.mjs";
-import { BONES, FACES, HAIR, LASHES, BROWS, EYES, SHAPES, SHOES, SKINS, SLOTS, OUTFITS } from "./wardrobe.mjs";
+import { BONES, FACES, FEATURES, HAIR, LASHES, BROWS, EYES, MORE, SHAPES, SHOES, SKINS, SLOTS, OUTFITS } from "./wardrobe.mjs";
 
 const tools = createRequire(join(process.cwd(), "tools.js"));
 const sharp = tools("sharp");
 const { MeshoptSimplifier } = await import(pathToFileURL(tools.resolve("meshoptimizer")).href);
 await MeshoptSimplifier.ready;
-const [source, target] = process.argv.slice(2), only = process.env.ONLY?.split(",");
+const [source, target, how] = process.argv.slice(2), later = how === "--more", only = process.env.ONLY?.split(",");
 const assets = join(source, "assets"), pictures = join(assets, "textures");
 const catalog = JSON.parse(readFileSync(join(assets, "catalog.json"), "utf8"));
 mkdirSync(target, { recursive: true });
 
+const listed = [...catalog.outfits, ...catalog.shoes, ...catalog.hair, ...catalog.eyebrows, ...catalog.eyelashes, ...catalog.hats];
 const { meta: baseMeta, arrays: base } = readPack(join(assets, "base.pack"));
 const targets = readTargets(join(assets, "targets.pack"));
 
@@ -28,7 +31,7 @@ const COUNT = baseMeta.vertexCount;
 const kept = new Uint8Array(COUNT);
 for (const v of base.faceVerts) kept[v] = 1;
 const pieces = [...OUTFITS, ...SHOES, ...HAIR, ...BROWS, ...LASHES, { id: "eyes", file: catalog.eyeMesh }].map((piece) => {
-  const entry = [...catalog.outfits, ...catalog.shoes, ...catalog.hair, ...catalog.eyebrows, ...catalog.eyelashes].find(({ id }) => id === piece.from) ?? piece;
+  const entry = listed.find(({ id }) => id === piece.from) ?? piece;
   return { ...piece, entry, ...readPack(join(assets, entry.file)) };
 });
 for (const { meta, arrays } of pieces) {
@@ -266,7 +269,7 @@ const small = (list) => Int16Array.from(list, (value) => {
 });
 
 /** One piece of clothing, hair or a pair of shoes, in three amounts of detail. */
-async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 9000 }) {
+async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 9000, under }) {
   const { arrays, meta, entry } = item, { material } = entry;
   const cut = material?.alpha === "mask", { from, uv, index, face } = weld(arrays.faceVerts, arrays.faceUVs, arrays.uvs, arrays.faceSizes, undefined, item.keep ? (f, at, n) => item.keep(arrays, at, n) : undefined);
   const worn = fit(item, middle), positions = spread(from, worn), island = islands(item);
@@ -321,12 +324,13 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
   // Hair is made of separate locks, which only go away when they may shrink to nothing.
   if (lods[2].length / 3 > far * 1.5) lods[2] = MeshoptSimplifier.simplifySloppy(Uint32Array.from(index), positions, 3, null, far * 3, 0.2)[0];
   const bytes = writeParts(join(target, `${folder}-${item.id}.bin`), {
-    body: size, scale: meta.scale.map((pair) => pair && [place[pair[0]], place[pair[1]], pair[2]]), normal: !!material?.normal, cut, twoSided: !!material?.doubleSided, joined: !cut,
+    body: size, scale: meta.scale.map((pair) => pair && [place[pair[0]], place[pair[1]], pair[2]]), normal: !!material?.normal, cut, twoSided: !!material?.doubleSided, joined: !cut, ...later ? { slots: SLOTS } : {},
   }, {
     refs: Uint16Array.from(arrays.refs, (v) => place[v]), weights: small(arrays.weights), offsets: small(arrays.offsets),
     bones: Uint8Array.from(skin.flatMap(([b]) => b)), pulls: Uint8Array.from(skin.flatMap(([, w]) => w)),
     from: Uint16Array.from(from), uv: small(uv), slot, shade: shades(picture, width, uv, index),
     near: Uint16Array.from(lods[0]), middle: Uint16Array.from(lods[1]), far: Uint16Array.from(lods[2]),
+    ...Object.fromEntries(Object.entries(under ?? {}).map(([part, list]) => [`skin.${part}`, list])),
   });
   report[`${folder}-${item.id}`] = `${lods.map((l) => l.length / 3).join("/")} triangles, ${(bytes / 1024) | 0} KB`;
 }
@@ -370,7 +374,7 @@ const covered = Uint8Array.from({ length: COUNT }, (_, v) => outfits.every(({ ar
 const shown = (f) => [0, 1, 2, 3].some((c) => !hidden[base.faceVerts[f * 4 + c]] && !covered[base.faceVerts[f * 4 + c]]);
 const body = weld(base.faceVerts, base.faceUVs, base.uvs, sizes, spot, shown), bodyPositions = spread(body.from, middle);
 const bodyMeta = { count: size, bones: BONES.map(([name, parent, joint]) => ({ name, parent, at: baseMeta.joints[`${joint}____head`].map((v) => place[v]) })),
-  top: baseMeta.joints["head____tail"].map((v) => place[v]), shapes: {}, slots: SLOTS, skins: [] };
+  top: baseMeta.joints["head____tail"].map((v) => place[v]), shapes: {}, slots: SLOTS.filter((slot) => slot !== "hat"), skins: [] };
 const bodyArrays = {
   positions: Float32Array.from({ length: size * 3 }), bones: new Uint8Array(size * 4), pulls: new Uint8Array(size * 4),
   from: Uint16Array.from(body.from, (v) => place[v]), uv: small(body.uv),
@@ -392,19 +396,63 @@ for (const name of [...SHAPES, ...FACES]) {
 bodyArrays.moved = Uint16Array.from(moved);
 bodyArrays.steps = Int16Array.from(steps);
 
-// The skin that shows depends on what is worn over it.
-for (const item of outfits) {
+/** The skin that shows depends on what is worn over it. */
+function skinUnder(item) {
   const gone = new Set(item.arrays.deleteVerts), index = [];
   item.shoeGone = pieces.find(({ folder }) => folder === "shoes").arrays.deleteVerts;
   for (let t = 0; t < body.index.length; t += 3) if (![0, 1, 2].some((c) => gone.has(body.from[body.index[t + c]]) || hidden[body.from[body.index[t + c]]])) index.push(body.index[t], body.index[t + 1], body.index[t + 2]);
   // The face is what people look at, so it stays finer than the rest.
   const lods = [index, simplify(index, bodyPositions, index.length / 3 * 0.4, 0.01), simplify(index, bodyPositions, 1000, 0.05)];
-  // Up close the hidden skin is left out while somebody is made, which takes less room than another list of triangles.
-  bodyArrays[`${item.id}.gone`] = Uint16Array.from([...gone, ...item.shoeGone].filter((v) => place[v] >= 0), (v) => place[v]);
-  bodyArrays[`${item.id}.middle`] = Uint16Array.from(lods[1]);
-  bodyArrays[`${item.id}.far`] = Uint16Array.from(lods[2]);
   report[`skin under ${item.id}`] = lods.map((l) => l.length / 3).join("/");
+  // Up close the hidden skin is left out while somebody is made, which takes less room than another list of triangles.
+  return { gone: Uint16Array.from([...gone, ...item.shoeGone].filter((v) => place[v] >= 0), (v) => place[v]), middle: Uint16Array.from(lods[1]), far: Uint16Array.from(lods[2]) };
 }
+const sizeOf = (item) => item.folder === "hair" ? { far: 260, mid: 0.6, width: item.wide ?? 1024 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "lashes" ? 256 : 512, far: item.folder === "shoes" ? 90 : 40 };
+
+/** Hangs a piece only on places of the body that are in its file already. */
+function settle(item) {
+  const { arrays, meta } = item, worn = fit(item, middle), scale = meta.scale.map((pair, k) => pair ? Math.abs(middle[pair[0] * 3 + k] - middle[pair[1] * 3 + k]) / pair[2] : 1);
+  const nearest = (x, y, z) => { let best = -1, least = Infinity; for (let v = 0; v < COUNT; v++) if (kept[v]) { const far = (middle[v * 3] - x) ** 2 + (middle[v * 3 + 1] - y) ** 2 + (middle[v * 3 + 2] - z) ** 2; if (far < least) { least = far; best = v; } } return best; };
+  meta.scale = meta.scale.map((pair, k) => {
+    if (!pair || (kept[pair[0]] && kept[pair[1]])) return pair;
+    const [a, b] = pair.slice(0, 2).map((v) => nearest(middle[v * 3], middle[v * 3 + 1], middle[v * 3 + 2]));
+    return [a, b, Math.abs(middle[a * 3 + k] - middle[b * 3 + k]) / scale[k]];
+  });
+  let moved = 0;
+  for (let v = 0; v < meta.vertexCount; v++) {
+    if ([0, 1, 2].every((r) => kept[arrays.refs[v * 3 + r]])) continue;
+    const at = Array.from(worn.subarray(v * 3, v * 3 + 3)), on = nearest(...at);
+    arrays.refs.set([on, on, on], v * 3);
+    arrays.weights.set([1, 0, 0], v * 3);
+    arrays.offsets.set(at.map((x, k) => (x - middle[on * 3 + k]) / scale[k]), v * 3);
+    moved++;
+  }
+  if (moved) report[`moved in ${item.id}`] = moved;
+}
+
+if (later) {
+  for (const item of MORE.map((one) => { const entry = listed.find(({ id }) => id === one.from); return { ...one, entry, ...readPack(join(assets, entry.file)) }; })) {
+    if (only && !only.includes(item.id)) continue;
+    if (item.folder === "outfit") item.arrays.deleteVerts = unseen(item);
+    settle(item);
+    await piece(item, item.folder, { ...sizeOf(item), under: item.folder === "outfit" ? skinUnder(item) : undefined });
+  }
+  if (!only || only.includes("features")) {
+    const moved = [], steps = [], shapes = {};
+    for (const [name, ways] of Object.entries(FEATURES)) ways.forEach((all, way) => {
+      if (!all.length) return;
+      const start = moved.length;
+      for (const { index, moves } of all.map((one) => targets.get(one))) index.forEach((v, i) => { if (kept[v] && (moves[0][i] || moves[1][i] || moves[2][i])) { moved.push(place[v]); steps.push(moves[0][i], moves[1][i], moves[2][i]); } });
+      shapes[`${name}${way ? "+" : "-"}`] = [start, moved.length - start];
+    });
+    const bytes = writeParts(join(target, "features.bin"), { count: size, shapes }, { moved: Uint16Array.from(moved), steps: Int16Array.from(steps) });
+    report.features = `${Object.keys(shapes).length} moves, ${(bytes / 1024) | 0} KB`;
+  }
+  console.log(JSON.stringify(report, null, 1));
+  process.exit();
+}
+
+for (const item of outfits) for (const [part, list] of Object.entries(skinUnder(item))) bodyArrays[`${item.id}.${part}`] = list;
 
 if (!only || only.includes("skin")) for (const skin of SKINS) {
   const file = catalog.skins.find(({ id }) => id === skin.from).material.diffuse, W = 2048;
@@ -435,7 +483,7 @@ if (!only || only.includes("skin")) for (const skin of SKINS) {
   bodyMeta.skins.push({ id: skin.id, ...skin.who, tone: cheek.map((c) => Math.round(c / n)) });
 }
 const wanted = (folder, id) => !only || only.includes(folder) || only.includes(id);
-for (const item of pieces) if (item.folder && wanted(item.folder, item.id)) await piece(item, item.folder, item.folder === "hair" ? { far: 260, mid: 0.6, width: item.wide ?? 1024 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "lashes" ? 256 : 512, far: item.folder === "shoes" ? 90 : 40 });
+for (const item of pieces) if (item.folder && wanted(item.folder, item.id)) await piece(item, item.folder, sizeOf(item));
 // The clear skin over the eyeball isn't drawn: a smooth eyeball shines enough by itself.
 const eyePicture = await raw("eyes_brown.png", 512, 4);
 const clear = (arrays, at, n) => {

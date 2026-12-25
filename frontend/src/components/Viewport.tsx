@@ -27,6 +27,8 @@ const SIDES: Array<{ side: Side; label: string; icon: typeof FrontView }> = [
 
 export interface ViewportHandle {
   focus: (id: string) => void;
+  /** Stands in front of somebody: close to the face, or far enough to see all of them. */
+  regard: (id: string, part: "face" | "body") => void;
   startPlay: () => boolean;
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
@@ -260,6 +262,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   useImperativeHandle(ref, () => ({
     focus: (id: string) => viewRef.current?.focus(id),
+    regard: (id: string, part: "face" | "body") => viewRef.current?.regard(id, part),
     startPlay: () => {
       if (preview && shown !== preview) viewRef.current?.load(preview);
       const started = viewRef.current?.startPlay() ?? false;

@@ -965,6 +965,7 @@ export default function App() {
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
+              onRegard={(part) => viewportRef.current?.regard(selectedObject.id, part)} onSay={handleChat}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}

@@ -160,7 +160,7 @@ function lying({ neck, girth, chest: { position } }: Fitting) {
 /** Whatever somebody wears or carries besides clothes. `coarse` above 1 saves triangles, and `plain` leaves the pictures out. */
 export function extras(look: Wearing, fitting: Fitting, coarse: number, plain: boolean): Portion[] {
   const { bones, crown, skull, girth, spine } = fitting, out: Portion[] = [];
-  if (look.hat !== "none") out.push(...hat(look.hat, look, coarse, plain, bones.indexOf("head"), moved(CROWN, crown, skull)));
+  if (look.hat !== "none" && look.hat !== "fedora") out.push(...hat(look.hat, look, coarse, plain, bones.indexOf("head"), moved(CROWN, crown, skull)));
   if (look.carries === "scarf") out.push(...wrap(look, coarse, plain, bones.indexOf("chest"), bones.indexOf("neck"), lying(fitting)));
   if (look.carries === "pack") {
     const back = outline(fitting.chest, 0.004, [0, spine[1], spine[2]], 72), behind = Math.max(...back.slice(52, 57));
@@ -172,6 +172,7 @@ export function extras(look: Wearing, fitting: Fitting, coarse: number, plain: b
 const HATS: Record<Exclude<Look["hat"], "none">, { edge: number; size: V3; middle: V3 }> = {
   straw: { edge: 1.722, size: [0.092, 0.086, 0.100], middle: [0, 1.738, -0.012] },
   beanie: { edge: 1.70, size: [0.093, 0.108, 0.107], middle: [0, 1.712, -0.016] },
+  fedora: { edge: 1.735, size: [0.090, 0.090, 0.103], middle: [0, 1.74, -0.012] },
   cap: { edge: 1.70, size: [0.090, 0.090, 0.103], middle: [0, 1.716, -0.014] },
 };
 

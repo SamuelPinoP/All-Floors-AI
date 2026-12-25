@@ -3,10 +3,13 @@ import { useEffect, useState } from "react";
 import type { EditScene } from "../lib/edits";
 import type { WorldBrush } from "./Viewport";
 import { groundHeight } from "../viewport/playWorld";
-import { BEARDS, CARRIES, DOINGS, ENDS, HAIR, HATS, LONGEST_ROUTE, SHOES, SKINS, surprise, TOPS } from "../lib/people";
+import { DOINGS, ENDS, LONGEST_ROUTE } from "../lib/people";
 import { useDraft } from "../lib/useDraft";
 import { Button, IconButton } from "../ui/Button";
-import { ColorField, FieldGroup, Select, TextField } from "../ui/Field";
+import { FieldGroup, Select, TextField } from "../ui/Field";
+import { Tabs } from "../ui/Panel";
+import { faceOf } from "../viewport/people/crowd";
+import { BodyTab, ClothesTab, FaceTab, HairTab, SkinTab } from "./person/FigureTabs";
 import { Trash } from "./Icons";
 import "./Editor.css";
 import "./PersonEditor.css";
@@ -17,10 +20,20 @@ const TELLS = [
   { part: "manner", label: "How they talk", hint: "Dry and short", longest: 160 },
 ] as const;
 
-/** What someone looks like and wears. Colours show while they are picked and are saved when let go. */
-export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBrush }: {
+type Tab = "body" | "face" | "hair" | "clothes" | "skin" | "life";
+const TABS: readonly { id: Tab; label: string; near: "face" | "body" | null }[] = [
+  { id: "body", label: "Body", near: "body" }, { id: "face", label: "Face", near: "face" }, { id: "hair", label: "Hair", near: "face" },
+  { id: "clothes", label: "Clothes", near: "body" }, { id: "skin", label: "Skin", near: "face" }, { id: "life", label: "Life", near: null },
+];
+
+/** Everything about somebody: say it in words, or shape it by hand. It shows while it changes and is saved when let go. */
+export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBrush, onRegard, onSay }: {
   object: SceneObject; person: PersonLook; terrain: Preview["terrain"]; busy: boolean; edit: EditScene; onTry: (object: SceneObject | null) => void;
   onBrush: (brush: WorldBrush | null) => void;
+  /** Goes in front of their face, or of all of them. */
+  onRegard: (part: "face" | "body") => void;
+  /** Says something about them in the chat. */
+  onSay: (message: string) => void | Promise<void>;
 }) {
   const save = (look: PersonLook) => edit({ type: "update_object", object_id: object.id, person: look });
   const draft = useDraft(person, (look) => onTry(look && { ...object, color: look.jacket, person: look }), save);
@@ -42,11 +55,14 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
   useEffect(() => {
     if (drawing) return () => onBrush(null);
   }, [drawing, onBrush]);
-  const color = (label: string, name: "hair" | "jacket" | "trim" | "trousers" | "boots" | "hatColor") => (
-    <ColorField label={label} value={look[name]} disabled={busy} onCommit={() => void draft.commit()}
-      onChange={(value) => draft.change({ ...look, [name]: value, ...(name === "jacket" && look.shirt === look.jacket ? { shirt: value } : {}) })} />
-  );
-  return (<>
+  const [tab, setTab] = useState<Tab>("body"), [words, setWords] = useState("");
+  const ask = () => {
+    if (!words.trim() || busy) return;
+    void onSay(words.trim());
+    setWords("");
+  };
+  const shaping = { look, face: faceOf({ id: object.id, person: look }), busy, change: draft.change, commit: () => void draft.commit() };
+  const life = <>
     <FieldGroup title="Doing">
       <Select label="Now" value={look.doing ?? "stand"} options={DOINGS} disabled={busy} onChange={(doing) => {
         setDrawing(false);
@@ -77,31 +93,28 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
           onBlur={() => void draft.commit()} onKeyDown={(event) => { if (event.key === "Enter") void draft.commit(); }} />
       ))}
     </FieldGroup>
-    <FieldGroup title="Looks">
-      <div className="skins" role="group" aria-label="Skin">
-        {SKINS.map(({ skin, lips }, index) => (
-          <button type="button" key={skin} className="skins__tone" style={{ background: skin }} aria-label={`Skin tone ${index + 1} of ${SKINS.length}`}
-            aria-pressed={look.skin === skin} disabled={busy} onClick={() => wear({ skin, lips })} />
-        ))}
+  </>;
+  return (<>
+    <FieldGroup title="Describe a change">
+      <TextField label="In your own words" placeholder="Older, with a big nose and a red coat" maxLength={600} disabled={busy} value={words} onChange={setWords}
+        onKeyDown={(event) => { if (event.key === "Enter") ask(); }} />
+      <div className="editor__actions">
+        <Button kind="main" disabled={busy || !words.trim()} onClick={ask}>Change them</Button>
+        <Button disabled={busy} title="Makes another person from the same words" onClick={() => void onSay("Make a different one")}>Somebody else</Button>
       </div>
-      <Button disabled={busy} onClick={() => wear({ face: 1 + Math.floor(Math.random() * 999_999) })}>Another face</Button>
-      <Select label="Hair" value={look.hairstyle} options={HAIR[look.body]} disabled={busy} onChange={(hairstyle) => wear({ hairstyle })} />
-      {look.hairstyle !== "bald" && color("Hair color", "hair")}
-      {look.body === "man" && look.age !== "child" && (
-        <Select label="Beard" value={look.beard} options={BEARDS} disabled={busy} onChange={(beard) => wear({ beard })} />
-      )}
+      {person.described && <p className="editor__note">Made from: {person.described}</p>}
     </FieldGroup>
-    <FieldGroup title="Clothes">
-      <Select label="Top" value={look.top} options={TOPS} disabled={busy} onChange={(top) => wear({ top, ...(top === "dress" ? { shoes: "shoes" } : {}) })} />
-      {color("Top color", "jacket")}
-      {color("Details", "trim")}
-      {look.top !== "dress" && color("Trousers", "trousers")}
-      {look.top !== "dress" && <Select label="Shoes" value={look.shoes} options={SHOES} disabled={busy} onChange={(shoes) => wear({ shoes })} />}
-      {color("Shoe color", "boots")}
-      <Select label="Hat" value={look.hat} options={HATS} disabled={busy} onChange={(hat) => wear({ hat })} />
-      {look.hat !== "none" && color("Hat color", "hatColor")}
-      <Select label="Carries" value={look.carries} options={CARRIES} disabled={busy} onChange={(carries) => wear({ carries })} />
-      <Button disabled={busy} onClick={() => wear(surprise(look))}>Surprise me</Button>
-    </FieldGroup>
+    <Tabs label="What to change" value={tab} tabs={TABS} onChange={(next) => {
+      setTab(next);
+      setDrawing(false);
+      const near = TABS.find(({ id }) => id === next)?.near;
+      if (near) onRegard(near);
+    }} />
+    {tab === "body" && <BodyTab {...shaping} />}
+    {tab === "face" && <FaceTab {...shaping} onAnother={() => wear({ face: 1 + Math.floor(Math.random() * 999_999) })} />}
+    {tab === "hair" && <HairTab {...shaping} />}
+    {tab === "clothes" && <ClothesTab {...shaping} />}
+    {tab === "skin" && <SkinTab {...shaping} />}
+    {tab === "life" && life}
   </>);
 }

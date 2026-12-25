@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { pathOf } from "./files";
 import type { Portion } from "./build";
+import { paintSkin, type Paint } from "./marks";
 import { ENDS, HANGING, SOLID, strands, thinEnds } from "./hair";
 
 /** Where the relief of skin is read. The head takes the left half of the picture, and more of it than its size asks for. */
@@ -56,9 +57,12 @@ function weave(material: THREE.MeshStandardMaterial, threads: THREE.Texture, bum
   material.customProgramCacheKey = () => "weave";
 }
 
+/** Things without a picture of their own, and how rough they are. */
+const PLAIN: Record<string, number> = { glasses: 0.28, lenses: 0.04 };
+
 /** The pictures that a portion is drawn with, without the ends of their names. */
-export const picturesOf = ({ picture, normal }: Pick<Portion, "picture" | "normal">) =>
-  [picture, ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter(Boolean);
+export const picturesOf = ({ picture, normal, paint }: Pick<Portion, "picture" | "normal" | "paint">) =>
+  picture in PLAIN ? [] : [picture, ...paint?.older ? [`skin-${paint.older.picture}`] : [], ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter(Boolean);
 
 /** The pictures and materials people share. Each is read the first time somebody needs it. */
 export class Pictures {
@@ -66,6 +70,10 @@ export class Pictures {
   private materials = new Map<string, THREE.MeshStandardMaterial>();
   private textures: THREE.Texture[] = [];
   private common = new Map<string, THREE.Texture>();
+
+  private painting = new Map<string, { material: THREE.MeshStandardMaterial; used: number }>();
+  /** Told when somebody's skin has changed after they were shown. */
+  onPainted: (() => void) | null = null;
 
   private reading = 0;
   private waiting: Array<() => void> = [];
@@ -97,6 +105,46 @@ export class Pictures {
     return texture;
   }
 
+  /** The skin of one person, with what is painted on it. It goes when their body does. */
+  private painted(portion: Portion, geometry: THREE.BufferGeometry): THREE.MeshStandardMaterial {
+    const { paint, picture, color } = portion, known = this.painting.get(paint!.key);
+    if (known) known.used++;
+    const { material } = known ?? this.paintNew(paint!, picture, [color[0], color[1], color[2]]);
+    geometry.addEventListener("dispose", () => {
+      const own = this.painting.get(paint!.key);
+      if (!own || --own.used) return;
+      this.painting.delete(paint!.key);
+      own.material.map?.dispose();
+      own.material.dispose();
+    });
+    return material;
+  }
+
+  private paintNew(paint: Paint, picture: string, tint: [number, number, number]) {
+    const plain = this.material({ picture, normal: false, cut: false, twoSided: false }), material = plain.clone(), own = { material, used: 1 };
+    material.onBeforeCompile = plain.onBeforeCompile;
+    material.customProgramCacheKey = plain.customProgramCacheKey;
+    this.painting.set(paint.key, own);
+    const under = plain.map!, older = paint.older && this.shared(`skin-${paint.older.picture}`, true);
+    // Until the pictures are read, the skin shows as it is.
+    void this.ready().then(() => {
+      const skin = under.image as HTMLImageElement | undefined;
+      if (this.painting.get(paint.key) !== own || !skin?.width) return;
+      const map = under.clone();
+      map.source = new THREE.Source(paintSkin(skin, paint, tint, older?.image as HTMLImageElement | undefined));
+      map.needsUpdate = true;
+      material.map = map;
+      material.needsUpdate = true;
+      this.onPainted?.();
+    });
+    return own;
+  }
+
+  /** What `portion` is drawn with, once it has a shape. */
+  surface(portion: Portion, geometry: THREE.BufferGeometry): THREE.MeshStandardMaterial {
+    return portion.paint ? this.painted(portion, geometry) : this.material(portion);
+  }
+
   material({ picture, normal, cut, twoSided }: Pick<Portion, "picture" | "normal" | "cut" | "twoSided">): THREE.MeshStandardMaterial {
     const key = `${picture}/${twoSided}`;
     let material = this.materials.get(key);
@@ -104,10 +152,10 @@ export class Pictures {
     const kind = picture.split("-")[0];
     material = new THREE.MeshStandardMaterial({
       vertexColors: true, metalness: 0, side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
-      roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9, hat: 0.82 }[kind] ?? 0.88,
+      roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9, hat: 0.82, felt: 0.92, ...PLAIN }[kind] ?? 0.88,
     });
     material.name = picture || "people";
-    if (picture) material.map = this.read(picture, true);
+    if (picture && !(picture in PLAIN)) material.map = this.read(picture, true);
     if (normal) {
       material.normalMap = this.read(`${picture}-normal`, false);
       material.normalScale.setScalar(1.2);
@@ -138,6 +186,8 @@ export class Pictures {
       material.dispose();
       ENDS.get(material)?.dispose();
     }
+    for (const { material } of this.painting.values()) { material.map?.dispose(); material.dispose(); }
+    this.painting.clear();
     for (const texture of this.textures) texture.dispose();
   }
 }

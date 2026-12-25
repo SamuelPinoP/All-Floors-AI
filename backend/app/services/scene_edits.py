@@ -415,6 +415,8 @@ class AddPerson(EditModel):
     who: str = Field("person", max_length=60)
     name: str | None = Field(None, max_length=60)
     count: int = Field(1, ge=1, le=20)
+    body: people.Body | None = None
+    looks: str | None = Field(None, max_length=600)
     wearing: str | None = Field(None, max_length=160)
     near: str | None = Field(None, max_length=80)
     doing: people.Doing | None = None
@@ -428,6 +430,9 @@ class DirectPerson(EditModel):
     type: Literal["direct_person"]
     who: str = Field(max_length=80)
     name: str | None = Field(None, max_length=60)
+    looks: str | None = Field(None, max_length=600)
+    # Somebody else from the same words.
+    again: bool = False
     wearing: str | None = Field(None, max_length=160)
     near: str | None = Field(None, max_length=80)
     doing: people.Doing | None = None

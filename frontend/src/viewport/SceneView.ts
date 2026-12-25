@@ -780,6 +780,16 @@ export class SceneView {
     this.steering.go(clearView(plain(box), direction.toArray(), longest * 2.3 + Math.max(2, Math.min(40, longest * 0.5)), others, this.ground));
   }
 
+  /** Stands in front of somebody, close to the face or far enough to see all of them. */
+  regard(id: string, part: "face" | "body") {
+    const object = this.preview?.objects.find((one) => one.id === id);
+    if (object?.kind !== "person") return;
+    const [x, , z] = object.position, height = object.size[1], y = Math.max(object.position[1], this.ground(x, z)), turn = object.rotation_y + 0.32;
+    const [aim, far] = part === "face" ? [y + height * 0.915, height * 0.62] : [y + height * 0.52, height * 1.75];
+    this.controls.minDistance = 0.3;
+    this.steering.go([[x + Math.sin(turn) * far, aim + far * 0.05, z + Math.cos(turn) * far], [x, aim, z]]);
+  }
+
   /** Looks at what is selected, or at the whole world, from one side. */
   viewFrom(side: Side) {
     if (!this.preview) return;
