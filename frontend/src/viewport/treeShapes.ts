@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { dice } from "./dice";
 import { branchesOf, depthIn, growCrown, type Mass } from "./foliage/crown";
-import { BOUGH, cellAt, SPRIG } from "./foliage/sprigs";
+import { BOUGH, cellAt, SPRIG } from "./foliage/photograph";
 
 export type TreeKind = "pine" | "broadleaf" | "palm" | "dead" | "bush" | "scrub";
 /** Kinds with leaves and bark of their own. Bushes borrow them. */
@@ -97,58 +97,49 @@ export function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) =
   }
 }
 
-/** A leafy strip from its stem outwards. The picture's stem is at v = 0. */
-function spray(
-  sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, across: THREE.Vector3, length: number, width: number, joints: number,
-  droop: number, normalAt: (at: THREE.Vector3) => THREE.Vector3, shadeAt: (t: number) => number, sway: (t: number) => number,
-) {
-  let previous: [number, number] | null = null;
-  for (let i = 0; i <= joints; i++) {
-    const t = i / joints, middle = base.clone().addScaledVector(way, length * t);
-    middle.y -= droop * length * t * t;
-    const pair = [-0.5, 0.5].map((side) => {
-      const at = middle.clone().addScaledVector(across, side * width);
-      at.y = Math.max(0.05, at.y);
-      return sheet.point(at, normalAt(at), side + 0.5, t, shadeAt(t), sway(t), [1, 1, 1], t * 0.6);
-    }) as [number, number];
-    if (previous) sheet.face(previous[0], previous[1], pair[1], previous[0], pair[1], pair[0]);
-    previous = pair;
-  }
-}
-
 function pine(random: () => number, detail: TreeDetail): TreeShape {
   const { height: H, width } = NATURAL_SIZE.pine, R = width / 2, wood = new Sheet(), leaves = new Sheet();
   const lean = (random() - 0.5) * 0.5, turn = random() * TAU, full = 0.92 + random() * 0.32, bareTo = 0.05 + random() * 0.09;
   const trunkAt = (t: number) => new THREE.Vector3(Math.cos(turn) * lean * t * t, H * t, Math.sin(turn) * lean * t * t);
   const steps = [7, 4, 2][detail];
   limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps * 0.97)), (t) => lerp(0.23, 0.02, t ** 0.8) + 0.09 * Math.exp(-t * 26), [8, 5, 3][detail], (y) => (y / H) ** 2);
-  const whorls = [31, 20, 13][detail], wide = [1, 1.4, 2.3][detail];
+  const whorls = [20, 27, 21][detail], normalAt = (at: THREE.Vector3) => new THREE.Vector3(at.x, 0, at.z).normalize().multiplyScalar(0.75).add(new THREE.Vector3(0, 0.62, 0)).normalize();
   for (let i = 0; i < whorls; i++) {
-    const t = bareTo + (0.97 - bareTo) * (i / (whorls - 1)) ** 0.92, count = Math.round(lerp([7, 5, 4][detail], 3, t));
+    const t = bareTo + (0.965 - bareTo) * (i / (whorls - 1)) ** 0.92, count = Math.round(lerp([7, 6, 4][detail], [4, 4, 3][detail], t));
     // Fuller in the middle, with a ragged skirt.
     const reach = R * full * Math.min(1.12, (1 - t) ** 0.82 * 1.18 + 0.05) * (t < 0.2 ? lerp(0.72, 1, (t - bareTo) / (0.2 - bareTo + 0.01)) : 1);
     const spin = i * 2.4 + random();
     for (let k = 0; k < count; k++) {
-      const angle = spin + (k + (random() - 0.5) * 0.55) / count * TAU, length = Math.max(0.35, reach * (0.80 + random() * 0.38));
-      const pitch = lerp(-0.30, 0.62, t) + (random() - 0.5) * 0.2, out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-      const way = out.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(UP, Math.sin(pitch));
-      const flat = new THREE.Vector3(-out.z, 0, out.x), over = way.clone().cross(flat).normalize();
-      leaves.hinge = { at: trunkAt(t), beat: random() };
-      const base = trunkAt(t).addScaledVector(out, 0.03), breadth = (length * 0.72 + 0.32) * wide;
-      const normalAt = (at: THREE.Vector3) => new THREE.Vector3(at.x, 0, at.z).normalize().multiplyScalar(0.75).add(new THREE.Vector3(0, 0.62, 0)).normalize();
-      const shadeAt = (s: number) => lerp(0.34, 1.05, s ** 0.8) * lerp(0.78, 1.06, t), swayAt = () => t * t;
-      const cards = detail === 2 ? [0.55 - (k % 2) * 1.1] : detail === 1 ? [0.35, -0.5] : [0.22, -0.62];
-      cards.forEach((roll, card) => {
-        const across = flat.clone().multiplyScalar(Math.cos(roll)).addScaledVector(over, Math.sin(roll));
-        spray(leaves, base, way, across, length * (card ? 0.86 : 1), breadth * (card ? 0.85 : 1), detail === 0 ? 2 : 1, detail === 2 ? 0 : 0.14, normalAt, shadeAt, swayAt);
-      });
+      const angle = spin + (k + (random() - 0.5) * 0.55) / count * TAU, length = Math.max(0.35, reach * (0.74 + random() * 0.44)), out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+      // Old branches hang from the trunk and turn up at their ends, young ones reach for the light.
+      const pitch = lerp(-0.30, 0.62, t) + (random() - 0.5) * 0.24, flat = new THREE.Vector3(-out.z, 0, out.x), base = trunkAt(t + (random() - 0.5) * 0.02).addScaledVector(out, 0.03);
+      const at = (s: number) => base.clone().addScaledVector(out, length * Math.cos(pitch) * s).addScaledVector(UP, length * (Math.sin(pitch) * s + 0.16 * s ** 3 - 0.10 * Math.sin(Math.PI * s)));
+      const wayAt = (s: number) => at(Math.min(1, s + 0.05)).sub(at(Math.max(0, s - 0.05))).normalize(), shadeAt = (s: number) => lerp(0.36, 1.05, s ** 0.8) * lerp(0.80, 1.06, t);
+      wood.hinge = leaves.hinge = { at: trunkAt(t), beat: random() };
+      const spray = (s: number, turn: number, size: number, cell: number, fold: number, roll = 0) => {
+        const along = wayAt(s), over = flat.clone().cross(along).normalize(), way = along.multiplyScalar(Math.cos(turn)).addScaledVector(flat, Math.sin(turn)), warm = random();
+        way.y -= Math.abs(turn) * 0.16;
+        way.normalize();
+        const face = over.addScaledVector(flat, roll).add(new THREE.Vector3((random() - 0.5) * 0.4, 0, (random() - 0.5) * 0.4));
+        face.addScaledVector(way, -face.dot(way)).normalize();
+        frond(leaves, at(s), way, face, size, cell, random() > 0.5, normalAt, shadeAt(Math.min(1, s + 0.35)) * lerp(0.88, 1.08, random()), [0.94 + warm * 0.12, 1, 1.02 - warm * 0.12], (place) => (place.y / H) ** 2, fold);
+      };
+      if (detail === 2) { spray(0, 0, length * 1.12, BOUGH + k % 2, 0, (k % 2 - 0.5) * 1.5); continue; }
+      if (detail === 1) { spray(0, 0, length * 1.08, BOUGH + k % 2, -0.5, (random() - 0.5) * 0.9); continue; }
+      // The wood ends inside its last spray.
+      const last = Math.max(0.1, 1 - 0.7 / length);
+      limb(wood, [0, 0.3, 0.55, 0.8, 1].map((s) => at(s * (last + 0.03))), (s) => lerp(0.012 + length * 0.011, 0.006, s), 3, (y) => (y / H) ** 2);
+      const sides = Math.max(1, Math.round(length / 0.30));
+      for (let j = 0; j < sides; j++) {
+        const s = 0.10 + (j + random() * 0.5) / sides * 0.78, side = j % 2 ? 1 : -1;
+        spray(s, side * (0.92 - s * 0.35 + random() * 0.15), Math.max(0.42, Math.min(1.15, length * 0.62) * (1.05 - s * 0.55)) * (0.86 + random() * 0.3), SPRIG + j % 2, -0.5, side * -0.25);
+      }
+      spray(last, 0, Math.min(0.95, length * 0.8 + 0.2), SPRIG + k % 2, -0.4);
     }
   }
+  // The leader at the top.
   leaves.hinge = null;
-  for (const roll of [0, Math.PI / 2]) {
-    spray(leaves, trunkAt(0.92), UP.clone(), new THREE.Vector3(Math.cos(roll), 0, Math.sin(roll)), H * 0.085, 0.7 * wide, 1, 0,
-      () => new THREE.Vector3(0, 1, 0), () => 1.05, () => 1);
-  }
+  for (const roll of [0, Math.PI / 2]) frond(leaves, trunkAt(0.91), UP.clone(), new THREE.Vector3(Math.cos(roll), 0, Math.sin(roll)), H * 0.095, detail ? BOUGH : SPRIG, false, () => new THREE.Vector3(0, 1, 0), 1.0, [1, 1, 1], () => 1, 0);
   return { wood: wood.finish(NATURAL_SIZE.pine), leaves: leaves.finish(NATURAL_SIZE.pine) };
 }
 
@@ -161,13 +152,13 @@ function curve(from: THREE.Vector3, to: THREE.Vector3, lift: number, steps: numb
 }
 
 /**
- * A leafy card. Unless `flat`, it is folded along its stem, so that it shows leaves from the side too. The
+ * A leafy card, folded along its stem so that it shows leaves from the side too: its edges stand up by `fold`, hang when that is below 0, and 0 makes a flat card of half the triangles. The
  * picture's stem starts at `base` and runs along `way`; `face` is the side the leaves turn to the light.
  */
-function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, mirrored: boolean, normalAt: (at: THREE.Vector3) => THREE.Vector3, shade: number, tone: [number, number, number], swayAt: (at: THREE.Vector3) => number, flat = false) {
+function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, mirrored: boolean, normalAt: (at: THREE.Vector3) => THREE.Vector3, shade: number, tone: [number, number, number], swayAt: (at: THREE.Vector3) => number, fold = 0.34) {
   const across = way.clone().cross(face).normalize(), up = across.clone().cross(way).normalize(), rows: number[][] = [];
-  for (const v of [0, 1]) rows.push((flat ? [-0.5, 0.5] : [-0.5, 0, 0.5]).map((x) => {
-    const at = base.clone().addScaledVector(way, size * v).addScaledVector(across, x * size).addScaledVector(up, size * (flat ? 0 : Math.abs(x) * 0.34 - v * 0.10));
+  for (const v of [0, 1]) rows.push((fold ? [-0.5, 0, 0.5] : [-0.5, 0.5]).map((x) => {
+    const at = base.clone().addScaledVector(way, size * v).addScaledVector(across, x * size).addScaledVector(up, size * (Math.abs(x) * fold - (fold && v * 0.10)));
     at.y = Math.max(0.05, at.y);
     return sheet.point(at, normalAt(at), ...cellAt(cell, (mirrored ? -x : x) + 0.5, v), shade, swayAt(at), tone, v);
   }));
@@ -252,7 +243,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
     const size = detail ? [0, 1.6, 2.9][detail] * (0.85 + random() * 0.3) * (0.7 + 0.3 * group.length / bunch) : group[0].size, base = middle.clone().addScaledVector(way, -size / 2);
     const warm = random(), light = look(middle) * lerp(0.88, 1.08, random());
     leaves.hinge = group[0].hinge;
-    frond(leaves, base, way, face, size, (detail ? BOUGH : SPRIG) + (i / bunch) % 2, random() > 0.5, normalAt, light, [0.94 + warm * 0.14, 1, 1.02 - warm * 0.14], (at) => swayAt(at.y), detail === 2);
+    frond(leaves, base, way, face, size, (detail ? BOUGH : SPRIG) + (i / bunch) % 2, random() > 0.5, normalAt, light, [0.94 + warm * 0.14, 1, 1.02 - warm * 0.14], (at) => swayAt(at.y), detail === 2 ? 0 : 0.34);
   }
   return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf) };
 }

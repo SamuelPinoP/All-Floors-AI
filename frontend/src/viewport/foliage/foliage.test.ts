@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dice } from "../dice";
 import { treeShape, type TreeDetail } from "../treeShapes";
 import { branchesOf, depthIn, growCrown, type Mass } from "./crown";
+import { firSpray } from "./needles";
 import { sprigShape } from "./sprigs";
 
 const masses: Mass[] = [[0, 8, 0, 1.6], [2, 6.5, 0, 1.3], [-1.6, 6, 1.4, 1.2], [0, 5.5, -2, 1.2]].map(([x, y, z, size]) => ({ at: new THREE.Vector3(x, y, z), size }));
@@ -39,8 +40,8 @@ describe("a crown", () => {
 
 describe("leaves", () => {
   it("of a sprig fill its square and stay inside it", () => {
-    for (const look of [0, 1]) {
-      const { min, max } = new THREE.Box3().setFromBufferAttribute(sprigShape(look).getAttribute("position") as THREE.BufferAttribute);
+    for (const look of [0, 1]) for (const shape of [sprigShape, firSpray]) {
+      const { min, max } = new THREE.Box3().setFromBufferAttribute(shape(look).getAttribute("position") as THREE.BufferAttribute);
       expect(Math.max(max.x, -min.x)).toBeLessThanOrEqual(0.5);
       expect(max.y).toBeLessThanOrEqual(1);
       expect(max.x - min.x).toBeGreaterThan(0.6);
@@ -49,7 +50,7 @@ describe("leaves", () => {
   });
 
   it("are sprigs on a tree close by and whole boughs further away", () => {
-    for (const kind of ["broadleaf", "bush"] as const) for (const detail of [0, 1, 2] as TreeDetail[]) {
+    for (const kind of ["broadleaf", "pine", "bush"] as const) for (const detail of [0, 1, 2] as TreeDetail[]) {
       const uv = treeShape(kind, 1, detail).leaves!.getAttribute("uv");
       for (let i = 0; i < uv.count; i++) expect(uv.getY(i) > 0.5).toBe(detail > 0);
     }
