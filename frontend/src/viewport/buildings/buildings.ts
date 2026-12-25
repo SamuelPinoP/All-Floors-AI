@@ -11,7 +11,7 @@ import { isStreetThing, raiseStreetThing } from "../streets/furniture";
 import type { Clutter } from "../streets/clutter";
 import { Props } from "../streets/props";
 import { planOf, type Plan } from "./plan";
-import { wallPicture } from "./models";
+import { wallPictures } from "./models";
 import { Shape, type Glow, type Point } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
@@ -103,8 +103,8 @@ export class Buildings extends THREE.Group {
     this.add(this.props);
     this.materials ??= createBuildingMaterials(this.surfaces);
     // Many buildings are seen from further away, so they need fewer small parts each.
-    const homes = ours.filter((object) => object.kind === "building").length;
-    const fine = Math.max(0, this.quality.buildingDetail - (homes > 40 ? 1 : 0)), small = Math.max(0, this.quality.buildingDetail - (ours.length - homes > 60 ? 1 : 0));
+    const homes = ours.filter((object) => object.kind === "building").length, things = ours.filter((object) => object.kind !== "building" && object.prop_kind !== "fence").length;
+    const fine = Math.max(0, this.quality.buildingDetail - (homes > 40 ? 1 : 0)), small = Math.max(0, this.quality.buildingDetail - (things > 60 ? 1 : 0));
     const shape = new Shape(), ranges: Record<string, PickRange[]> = { walls: [], panes: [], lights: [], clear: [] };
     for (const object of ours) {
       const detail = object.kind === "building" ? fine : small;
@@ -178,8 +178,8 @@ export class Buildings extends THREE.Group {
     }));
   }
 
-  /** A picture of one kind of wall, for programs that can't draw it themselves. */
-  readonly pictures = (wall: Wall) => wallPicture(this.renderer, this.surfaces, WALLS.indexOf(wall));
+  /** Pictures of one kind of wall, for programs that can't draw it themselves. */
+  pictures(side: number) { return (wall: Wall) => wallPictures(this.renderer, wall, side); }
 
   light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); }
 
