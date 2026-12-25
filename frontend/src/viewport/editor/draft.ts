@@ -56,7 +56,9 @@ export async function openDraft(file: ArrayBuffer): Promise<{ draft: Draft; sour
     const material = item.material as THREE.MeshStandardMaterial, number = known(material)?.materials ?? null, { meshes = null, primitives = 0 } = known(item) ?? {};
     let surface = surfaces.get(number ?? material);
     if (!surface) surfaces.set(number ?? material, surface = { name: material.name || "Surface", material, from: number, look: null });
-    const part = parts.get(owner) ?? { id: newId(), name: owner.name.replace(/^SM_|_LOD0$/g, "").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim() || "Part", file: owner.name || undefined, ...poseFrom(owner.matrixWorld), skins: [] };
+    // The loader numbers names that come twice. The file knows them as they are.
+    const called = (parser.json as Glb["json"]).nodes?.[known(owner)?.nodes ?? -1]?.name ?? owner.name;
+    const part = parts.get(owner) ?? { id: newId(), name: called.replace(/^SM_|_LOD0$/g, "").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim() || "Part", file: called || undefined, ...poseFrom(owner.matrixWorld), skins: [] };
     // A surface with colours at its corners is drawn by a material of its own.
     part.skins.push({ geometry: item.geometry, from: meshes === null ? null : [meshes, primitives], surface: surface.material === material ? surface : { ...surface, material } });
     parts.set(owner, part);
