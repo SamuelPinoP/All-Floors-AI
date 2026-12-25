@@ -52,7 +52,8 @@ OBJECT = (
     _weights("geometry_estimation", "MoGe", "7f19f325949e1e7bb31c720333936f03cf932f57",
              "geometry_estimation/moge_2_vitl_normal_fp16.safetensors",
              "cb1a692d03235671e959e81360d7b4d9f44aefadb1f852d6ca6aa17799d5e31f"),
-    _weights("background_removal", "BiRefNet", "main", "background_removal/birefnet.safetensors",
+    _weights("background_removal", "BiRefNet", "884af709e9b795d89dafbf97f29c8d6a2386f5c6",
+             "background_removal/birefnet.safetensors",
              "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"),
 )
 #: What draws a picture from words first, 12.2 GB.

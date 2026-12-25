@@ -96,8 +96,9 @@ class Runner:
         self._log = open(self.log_path, "wb")  # noqa: ASYNC230, SIM115 - closed in stop()
         try:
             self._proc = subprocess.Popen(  # noqa: S603, ASYNC220 - fixed local program; see above
-                command(self.folder, port, *self.more), cwd=str(self.folder), stdout=self._log, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, env={**os.environ, "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"},
+                command(self.folder, port, *self.more), cwd=str(self.folder), stdin=subprocess.DEVNULL,
+                stdout=self._log, stderr=subprocess.STDOUT,
+                env={**os.environ, "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"},
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         except OSError as exc:
             await self.stop()

@@ -82,7 +82,8 @@ def maker(settings, tmp_path: Path, monkeypatch):
     (tmp_path / "plan.json").write_text("{}")
     (tmp_path / "made.glb").write_bytes(glb())
     (tmp_path / "made.png").write_bytes(PNG)
-    monkeypatch.setattr(running, "command", lambda _, port, *__: [sys.executable, str(tmp_path / "server.py"), str(port)])
+    monkeypatch.setattr(running, "command", lambda _, port, *__: [
+        sys.executable, str(tmp_path / "server.py"), str(port)])
     monkeypatch.setattr(running.Runner, "pause_s", 0.02)
     monkeypatch.setattr(ObjectMaker, "problem", lambda *_: None)
     app = create_app(settings)
