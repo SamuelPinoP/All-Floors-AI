@@ -188,6 +188,24 @@ def test_edit_commands_convert_unit_phrases_and_rectangular_footprints(client):
     assert updated.json()["project"]["blueprint"]["terrain"]["relief_m"] == 30
 
 
+def test_a_house_keeps_its_paint_when_it_gets_another_floor_or_version(client):
+    project = client.post("/api/projects", json={"name": "Village"}).json()
+    url = f"/api/projects/{project['id']}/blueprint"
+    built = client.post(url, json={"prompt": "A small village with 8 cottages and a road."}).json()
+    house = next(obj for obj in built["preview"]["objects"] if obj["kind"] == "building")
+    width, height, depth = house["size"]
+    changed = _edit(client, project["id"], {
+        "type": "update_object", "object_id": house["id"], "floors": 4, "height": height + 6,
+        "roof": "hip", "seed": 77,
+    })
+    assert changed.status_code == 200, changed.text
+    after = next(obj for obj in changed.json()["project"]["preview"]["objects"] if obj["id"] == house["id"])
+    assert after["asset"]["materials"] == house["asset"]["materials"]
+    params = after["asset"]["params"]
+    assert (params["floors"], params["roof"], params["seed"]) == (4, "hip", 77)
+    assert after["size"] == [width, height + 6, depth]
+
+
 def test_update_and_move_object_commands_change_the_saved_object(client):
     project = _sample(client)
     target = _building(project)

@@ -81,6 +81,14 @@ describe("walking", () => {
     expect(person.x).toBeCloseTo(10, 0);
   });
 
+  it("steps round a fallen trunk", () => {
+    const trunk = Array.from({ length: 13 }, (_, i) => ({ x: (i - 6) * 0.45, z: 0, reach: 0.26 })), ground = new Ground(village({ objects: [] }), trunk);
+    const way = ground.way([0, -4], [0, 4])!;
+    expect(ground.open(0, 0)).toBe(false);
+    expect(way.length).toBeGreaterThan(2);
+    expect(Math.max(...way.map(([x]) => Math.abs(x)))).toBeGreaterThan(2.9);
+  });
+
   it("knows at once when there is no way", () => {
     const wall = (id: string, x: number, z: number, w: number, d: number) => ({ ...house(id, x, z), size: [w, 3, d] }) as SceneObject;
     const yard = new Ground(village({ objects: [wall("n", 0, -15, 31, 1), wall("s", 0, 15, 31, 1), wall("w", -15, 0, 1, 31), wall("e", 15, 0, 1, 31)] }));
