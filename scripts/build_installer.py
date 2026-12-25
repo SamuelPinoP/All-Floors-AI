@@ -11,6 +11,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from release import app_version, file_version
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packaging" / "windows" / "installer"
 SETUP = "All-Floors-AI-Setup.exe"
@@ -32,8 +34,8 @@ def compiler() -> Path:
 
 
 def compile_exe(
-    csc: Path, source: str, output: Path, resources: tuple[str, ...] = (), extra_sources: tuple[str, ...] = (),
-    references: tuple[Path, ...] = (),
+    csc: Path, source: str, output: Path, version: Path, resources: tuple[str, ...] = (),
+    extra_sources: tuple[str, ...] = (), references: tuple[Path, ...] = (),
 ) -> None:
     subprocess.run([
         str(csc), "/nologo", "/target:winexe", "/optimize+", f"/out:{output}",
@@ -42,8 +44,19 @@ def compile_exe(
         "/reference:System.Net.Http.dll",
         "/reference:System.IO.Compression.FileSystem.dll", "/reference:Microsoft.CSharp.dll",
         *(f"/reference:{path}" for path in references),
-        *resources, str(SOURCE / source), *(str(SOURCE / name) for name in extra_sources),
+        *resources, str(version), str(SOURCE / source), *(str(SOURCE / name) for name in extra_sources),
     ], check=True)
+
+
+def version_source(version: str, staging: Path) -> Path:
+    """Stamp the app's version on both EXE files, where Windows shows it."""
+    source = staging / "Version.cs"
+    source.write_text(
+        "using System.Reflection;\n"
+        f'[assembly: AssemblyVersion("{file_version(version)}")]\n'
+        f'[assembly: AssemblyFileVersion("{file_version(version)}")]\n'
+        f'[assembly: AssemblyInformationalVersion("{version}")]\n', encoding="utf-8")
+    return source
 
 
 def webview_sdk(staging: Path, supplied: Path | None) -> Path:
@@ -70,12 +83,14 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
     with tempfile.TemporaryDirectory(prefix="all-floors-installer-", dir=output) as temporary:
         staging = Path(temporary)
         sdk = webview_sdk(staging, sdk)
+        version = version_source(app_version(package), staging)
         managed = sdk / "lib" / "net462"
         references = tuple(managed / name for name in (
             "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
         ))
         launcher = staging / LAUNCHER
-        compile_exe(csc, "Launcher.cs", launcher, extra_sources=("StudioWindow.cs", "StudioChrome.cs", "LocalModelSetup.cs"), references=references)
+        compile_exe(csc, "Launcher.cs", launcher, version, references=references,
+                    extra_sources=("StudioWindow.cs", "StudioChrome.cs", "LocalModelSetup.cs"))
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)
         shutil.copy2(launcher, payload / LAUNCHER)
@@ -88,7 +103,7 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
         shutil.copy2(SOURCE / "WebView2-notice.txt", notices / "WebView2-notice.txt")
         archive = Path(shutil.make_archive(str(staging / "payload"), "zip", staging / "payload"))
         setup = staging / SETUP
-        compile_exe(csc, "Installer.cs", setup, (
+        compile_exe(csc, "Installer.cs", setup, version, (
             f"/resource:{archive},AllFloorsPayload.zip",
         ), ("SetupWizard.cs",))
         shutil.move(str(setup), target)

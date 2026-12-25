@@ -1,5 +1,8 @@
 name: Portable Windows package
 
+# Builds the Windows installer, installs it and opens the studio. A version tag
+# on main does the same and then publishes the tested file as a GitHub release.
+# Pull requests and manual runs build and test only: they never publish.
 on:
   push:
     tags: ['v*']
@@ -10,6 +13,9 @@ on:
       - 'scripts/smoke_portable.py'
       - 'scripts/build_installer.py'
       - 'scripts/smoke_installer.py'
+      - 'scripts/release.py'
+      - 'scripts/ci_step.py'
+      - 'portfolio/release_notes/**'
       - 'packaging/windows/**'
       - 'backend/requirements.txt'
       - 'backend/app/**'
@@ -17,6 +23,9 @@ on:
       - 'start.ps1'
       - 'start.bat'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   package:
@@ -34,14 +43,21 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # The version, its notes and, on a tag, the tag itself must agree.
+      - name: Check the version and its release notes
+        shell: bash
+        run: |
+          args=(check)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then args+=(--tag "$GITHUB_REF_NAME"); fi
+          python scripts/ci_step.py "Version and notes" python scripts/release.py "${args[@]}"
       - name: Build the portable package
-        run: python scripts/build_portable.py
+        run: python scripts/ci_step.py "Portable package" python scripts/build_portable.py
       - name: Launch the extracted package and generate a scene
-        run: python scripts/smoke_portable.py .runtime/portable/All-Floors-AI-windows-x64.zip
+        run: python scripts/ci_step.py "Portable app" python scripts/smoke_portable.py .runtime/portable/All-Floors-AI-windows-x64.zip
       - name: Build the single Windows installer
-        run: python scripts/build_installer.py .runtime/portable/All-Floors-AI
+        run: python scripts/ci_step.py "Build the installer" python scripts/build_installer.py .runtime/portable/All-Floors-AI
       - name: Install and launch the executable
-        run: python scripts/smoke_installer.py .runtime/installer/All-Floors-AI-Setup.exe
+        run: python scripts/ci_step.py "Install and open" python scripts/smoke_installer.py .runtime/installer/All-Floors-AI-Setup.exe
       - name: Stage the ZIP for download
         run: Copy-Item .runtime/portable/All-Floors-AI-windows-x64.zip (Join-Path $env:RUNNER_TEMP 'All-Floors-AI-windows-x64.zip')
       - uses: actions/upload-artifact@v7
@@ -56,3 +72,30 @@ jobs:
           path: .runtime/installer/All-Floors-AI-Setup.exe
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    name: Publish the tested installer
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The only job that can write. It runs no build and installs nothing.
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: All-Floors-AI-Windows-Setup
+          path: tested
+      # Waits for CI on the tagged commit, then attaches the tested file and its
+      # checksum to a new release with the notes from portfolio/release_notes.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >-
+          python3 scripts/ci_step.py "Publish the release"
+          python3 scripts/release.py publish --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"
+          --installer tested/All-Floors-AI-Setup.exe

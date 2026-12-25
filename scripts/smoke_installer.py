@@ -9,7 +9,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from release import app_version
 from smoke_portable import free_port, request
+
+
+def product_version(file: Path) -> str:
+    """The version Windows shows in the file's properties."""
+    show = "(Get-Item -LiteralPath $env:TEST_FILE).VersionInfo.ProductVersion"
+    return subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", show],
+        env=dict(os.environ, TEST_FILE=str(file)), check=True, capture_output=True, text=True).stdout.strip()
 
 
 def run(installer: Path, screenshot: Path | None = None) -> None:
@@ -26,6 +35,10 @@ def run(installer: Path, screenshot: Path | None = None) -> None:
         shortcut = desktop / "All Floors AI.lnk"
         if not launcher.is_file() or not shortcut.is_file():
             raise RuntimeError("The installed launcher or desktop shortcut is missing.")
+        for file in (installer, launcher):
+            stamped, expected = product_version(file), app_version(installed)
+            if stamped != expected:
+                raise RuntimeError(f"{file.name} says version {stamped}, the app {expected}.")
         notice = (installed / "licenses" / "webview2" / "WebView2-notice.txt").read_text(encoding="utf-8")
         for required in ("Microsoft Defender SmartScreen", "sends user information to Microsoft",
                          "https://privacy.microsoft.com/privacystatement",
