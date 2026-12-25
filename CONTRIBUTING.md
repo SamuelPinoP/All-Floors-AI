@@ -139,6 +139,8 @@ Run these on the final commit before you open or update a PR, and copy their rea
 
 [`look.yml`](.github/workflows/look.yml) runs on `main`, and on a pull request when it gets the label `pictures` (add it once, with the last change: a set takes about half an hour). It takes pictures of the six audit worlds and the main screens, and shows them before and after in one comment on the pull request. The pictures of `main` are on the [`look` branch](https://github.com/SamuelPinoP/All-Floors-AI/tree/look). It asks for a look and isn't a required check. To take them yourself: `.\.venv\Scripts\python.exe scripts\capture_look.py --out look`.
 
+[`portable-windows.yml`](.github/workflows/portable-windows.yml) packs the app, installs it and opens it on Windows: on `main` after a change to the app, and on a pull request that changes how it's packed or its packages.
+
 [`code-scanning.yml`](.github/workflows/code-scanning.yml) runs GitHub's free scanner, CodeQL, on the same events and once a week. [Dependabot](.github/dependabot.yml) opens grouped update pull requests every Monday for npm, pip and the actions; they go through the same checks.
 
 The smoke test and the browser test write tables to the run's summary page, and the browser test links its screenshot there. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.
