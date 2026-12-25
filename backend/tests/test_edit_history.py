@@ -55,6 +55,20 @@ def test_lighting_batch_can_be_undone_and_redone(client):
     assert restore(client, project_id, 1)["blueprint"]["lighting"]["fog"] == new_fog
 
 
+def test_a_whole_forest_is_removed_in_words_and_brought_back(client):
+    project_id = sample_id(client)
+    original = client.get(f"/api/projects/{project_id}").json()["preview"]["objects"]
+    trees = [obj["id"] for obj in original if obj["kind"] == "tree"]
+    assert len(trees) > 100
+    response = client.post(f"/api/projects/{project_id}/chat/edits", json={"message": "Remove the trees"})
+    assert response.status_code == 200, response.text
+    cleared = client.get(f"/api/projects/{project_id}").json()
+    assert not any(obj["kind"] == "tree" for obj in cleared["preview"]["objects"])
+    assert len(cleared["edit_history"]["entries"]) == 1
+    assert client.post(f"/api/projects/{project_id}/rebuild").status_code == 200
+    assert restore(client, project_id, 0)["preview"]["objects"] == original
+
+
 def test_delete_batch_restores_object_order_and_redoes(client):
     project_id = sample_id(client)
     original = client.get(f"/api/projects/{project_id}").json()["preview"]["objects"]
