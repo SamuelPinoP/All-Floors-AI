@@ -20,7 +20,7 @@ interface Piece {
   /** Old iron lamps and warm light, or slim modern ones. */
   old: boolean;
   params: Record<string, unknown>;
-  /** A finished model draws its body, so only its lights, plants and cloth are made here. */
+  /** A finished model draws its body, so only its lights and cloth are made here. */
   modelled: boolean;
 }
 
@@ -220,12 +220,11 @@ function vending(shape: Shape, { w, h, d, body, glow, seed, fine, modelled }: Pi
 }
 
 function planter(shape: Shape, { w, h, d, trim, seed, fine, modelled }: Piece) {
+  if (modelled) return;
   const tub = paint("concrete", "#a7a49b"), roll = dice(seed), high = h * 0.46, x = w / 2, z = d / 2, rim = 0.07;
-  if (!modelled) {
-    shape.box(-x + 0.04, 0, -z + 0.04, x - 0.04, high - 0.09, z - 0.04, tub, { top: false });
-    for (const [a, b, c, e] of [[-x, z - rim, x, z], [-x, -z, x, -z + rim], [-x, -z + rim, -x + rim, z - rim], [x - rim, -z + rim, x, z - rim]]) shape.box(a, high - 0.09, b, c, high, e, tub, { bottom: true });
-    shape.box(-x + rim, high - 0.1, -z + rim, x - rim, high - 0.04, z - rim, paint("gravel", "#4b3a2a"));
-  }
+  shape.box(-x + 0.04, 0, -z + 0.04, x - 0.04, high - 0.09, z - 0.04, tub, { top: false });
+  for (const [a, b, c, e] of [[-x, z - rim, x, z], [-x, -z, x, -z + rim], [-x, -z + rim, -x + rim, z - rim], [x - rim, -z + rim, x, z - rim]]) shape.box(a, high - 0.09, b, c, high, e, tub, { bottom: true });
+  shape.box(-x + rim, high - 0.1, -z + rim, x - rim, high - 0.04, z - rim, paint("gravel", "#4b3a2a"));
   const greens = ["#46662e", "#5b7d38", "#6f9145"].map((tone) => new THREE.Color(tone)), blooms = [trim.clone().lerp(new THREE.Color("#ff6a88"), 0.5), new THREE.Color("#f7e8b0"), new THREE.Color("#e9556f")];
   const dome = (low: number, up: number) => (): [Point, Point] => {
     const a = roll.range(0, Math.PI * 2), r = Math.sqrt(roll.roll()), out = Math.sqrt(1 - r * r);

@@ -8,6 +8,7 @@ import { raiseApartments, raiseVilla } from "./blocks";
 import { raiseHouse } from "./house";
 import { createBuildingMaterials, type BuildingMaterials } from "./materials";
 import { isStreetThing, raiseStreetThing } from "../streets/furniture";
+import type { Clutter } from "../streets/clutter";
 import { Props } from "../streets/props";
 import { planOf, type Plan } from "./plan";
 import { wallPicture } from "./models";
@@ -86,7 +87,7 @@ export class Buildings extends THREE.Group {
    * Draw the buildings and street things among `objects`. One with a material of its own is drawn
    * apart, with that material on its walls; `own` makes it. `old` picks iron lamps over modern ones.
    */
-  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material, old = false, surface?: Surface): Set<string> {
+  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material, old = false, surface?: Surface, clutter: (Clutter & { y: number })[] = []): Set<string> {
     this.clearMeshes();
     this.old = old;
     this.surface = surface;
@@ -94,7 +95,7 @@ export class Buildings extends THREE.Group {
     this.props.place(ours.flatMap((object) => {
       const name = this.props.modelOf(object, old);
       return name ? [{ object, name, y: standOn(object, surface)?.y ?? object.position[1] }] : [];
-    }));
+    }), clutter);
     if (!ours.length) return new Set();
     this.add(this.props);
     this.materials ??= createBuildingMaterials(this.surfaces);

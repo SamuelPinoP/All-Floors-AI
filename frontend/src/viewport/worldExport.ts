@@ -24,7 +24,7 @@ export interface WorldParts {
   water: THREE.Object3D;
   /** Paving, kerbs and shrubs that the studio adds around buildings. */
   dressing: THREE.Object3D[];
-  /** Rocks that nature left there, one mesh each. */
+  /** Rocks that nature left there and the small things of its streets, one mesh each. */
   rocks?: THREE.Mesh[];
   objects: SceneObject[];
   /** Somebody's body in the pose they have now. */

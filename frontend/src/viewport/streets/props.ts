@@ -5,6 +5,7 @@ import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
 import type { Quality } from "../quality";
+import type { Clutter } from "./clutter";
 
 export type PropModel = keyof typeof catalog.props;
 
@@ -13,7 +14,6 @@ const REACH = [6, 22, 220];
 
 /** The size each kind of thing was made for, when that isn't simply how large its model is. */
 const MADE_FOR: Partial<Record<PropModel, [number, number, number]>> = {
-  planter: [1.6, 1.0, 1.6], // with its plants, which the studio grows itself
   streetlight_old: [8, 8, 8], // as tall as it is, and its arm grows with it
   streetlight_modern: [8, 8, 8],
 };
@@ -33,13 +33,17 @@ export function propScale(name: PropModel, [w, h, d]: [number, number, number]):
   return name.startsWith("streetlight") ? new THREE.Vector3().setScalar(h / mh) : new THREE.Vector3(w / mw, h / mh, d / md);
 }
 
-const DUMPSTER = new THREE.Color("#2f5d46");
+const DUMPSTER = new THREE.Color("#2f5d46"), PETALS = new THREE.Color("#ff6a88");
+
+/** Models are painted in light grey, so a colour laid over them would come out a little darker. */
+const overPaint = (colour: THREE.Color) => colour.multiplyScalar(1.25);
 
 /** The colour of a thing's painted parts. */
 function tintOf(object: SceneObject, name: PropModel): THREE.Color | undefined {
-  const body = new THREE.Color(resolveAsset(object).materials.body || object.color);
-  // Models are painted in light grey, so a colour laid over them comes out a little darker.
-  return name === "dumpster" ? body.lerp(DUMPSTER, 0.55).multiplyScalar(1.25) : name === "vending_machine" ? body.multiplyScalar(1.25) : undefined;
+  const { materials } = resolveAsset(object), body = new THREE.Color(materials.body || object.color);
+  if (name === "dumpster") return overPaint(body.lerp(DUMPSTER, 0.55));
+  if (name === "vending_machine") return overPaint(body);
+  return name === "planter" ? overPaint(new THREE.Color(materials.trim || object.accent).lerp(PETALS, 0.5)) : undefined;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -93,10 +97,16 @@ export class Props extends THREE.Group {
     return name && !this.failed.has(name) ? name : null;
   }
 
-  /** Takes the things of a world. `y` is the height each one stands at. */
-  place(things: { object: SceneObject; name: PropModel; y: number }[]) {
+  /** Takes the things of a world, and the small ones around them. `y` is the height each one stands at. */
+  place(things: { object: SceneObject; name: PropModel; y: number }[], clutter: (Clutter & { y: number })[] = []) {
     this.copies.clear();
     this.home.clear();
+    for (const { model, x, y, z, up, turn, tint } of clutter) {
+      if (this.failed.has(model)) continue;
+      const copy: Copy = { matrix: new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + up, z), size: Math.max(...catalog.props[model].size), tint: tint ? overPaint(new THREE.Color(tint)) : undefined };
+      if (!this.copies.has(model)) this.copies.set(model, []);
+      this.copies.get(model)!.push(copy);
+    }
     for (const { object, name, y } of things) {
       const matrix = poseOf(name, { ...object, position: [object.position[0], y, object.position[2]] });
       const copy: Copy = { matrix, size: Math.max(...catalog.props[name].size) * matrix.getMaxScaleOnAxis(), id: object.id, tint: tintOf(object, name) };
@@ -175,6 +185,20 @@ export class Props extends THREE.Group {
     mesh.scale.copy(propScale(name, object.size));
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
+  }
+
+  /** One node for each small thing that isn't an object of its own, for an exported world. */
+  scattered(): THREE.Mesh[] {
+    return [...this.copies].flatMap(([name, copies]) => {
+      const model = this.open.get(name)?.model;
+      return model ? copies.filter(({ id }) => !id).map(({ matrix, tint }, i) => {
+        const mesh = new THREE.Mesh(coloured(model, tint), painted(model.material));
+        mesh.name = `${name}_${i + 1}`;
+        matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+        mesh.updateMatrixWorld(true);
+        return mesh;
+      }) : [];
+    });
   }
 
   dispose() {

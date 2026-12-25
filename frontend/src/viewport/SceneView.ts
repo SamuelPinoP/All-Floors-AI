@@ -35,6 +35,7 @@ import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, groundHeight } from "./playWorld";
 import { Rocks } from "./scenery/rocks";
+import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
@@ -965,7 +966,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: this.rocks?.copies(), objects: preview.objects, people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects, people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -1601,7 +1602,8 @@ export class SceneView {
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
     const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
-      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null);
+      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null,
+      clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);
     if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
