@@ -208,7 +208,7 @@ def saved_worlds(folder: Path, add: str | None = None) -> list[str]:
         wait_for("Starting the installed service", ready, 60)
         if add:
             request(f"{base}/api/projects", {"name": add})
-        return [project["name"] for project in json.loads(request(f"{base}/api/projects"))]
+        return [project["name"] for project in json.loads(request(f"{base}/api/projects"))["projects"]]
     finally:
         process.kill()
         process.wait(timeout=20)
