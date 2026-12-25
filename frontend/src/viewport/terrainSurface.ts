@@ -56,6 +56,12 @@ export const GROUND_NOISE = /* glsl */ `
   }
 `;
 
+/** How the ground varies from one part of a field to the next, and from one step to the next. */
+export const GROUND_VARIES = /* glsl */ `
+  float groundBroad(vec2 at) { return groundNoise(at * 0.011) * 0.6 + groundNoise(at * 0.034 + 7.0) * 0.4; }
+  float groundLocal(vec2 at) { return groundNoise(at * 0.12 + 3.0) * 0.55 + groundNoise(at * 0.41 + 9.0) * 0.45; }
+`;
+
 export const GROUND_MEADOW = /* glsl */ `
   // Meadows run from cool dark green to warm light green.
   vec3 groundMeadow(float broad, float local) {
@@ -72,6 +78,7 @@ export const GROUND_RULES = /* glsl */ `
   uniform int groundBase;
 
   ${GROUND_NOISE}
+  ${GROUND_VARIES}
   // How much of the ground is grass, soil, rock, sand, snow, litter and paving.
   // How high the water stands at this spot. A lake's level counts only at the lake.
   float groundWaterAt(vec2 at) {
@@ -80,8 +87,7 @@ export const GROUND_RULES = /* glsl */ `
   // Metres from a river's edge, below 0 in the river.
   float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
-    broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
-    local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
+    broad = groundBroad(at.xz); local = groundLocal(at.xz);
     vec2 plan = at.xz / groundSize + 0.5;
     beyond = max(max(abs(at.x), abs(at.z)) / groundSize - 0.5, 0.0);
     // Far hills are drawn with few points, which rounds off how steep they are.
