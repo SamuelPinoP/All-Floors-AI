@@ -38,8 +38,14 @@
   color: var(--accent);
 }
 
+.topbar__title {
+  min-width: 0;
+  font: inherit;
+}
+
 .topbar__name {
   display: block;
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -65,13 +71,13 @@
   background: var(--bad);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
   .topbar__maker {
     display: none;
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
   .topbar__ai {
     display: none;
   }

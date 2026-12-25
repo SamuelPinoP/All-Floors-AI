@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { pressable } from "./Button";
 import "./Swatches.css";
 
 export interface Swatch {
@@ -19,7 +20,7 @@ export function Swatches({ label, items, picked, disabled, wide, onPick }: {
     <div className={`swatches ${wide ? "swatches--wide" : ""}`} role="group" aria-label={label}>
       {items.map((item) => (
         <button type="button" key={item.id} className="swatches__item" aria-pressed={picked === undefined ? undefined : picked === item.id}
-          disabled={disabled} onClick={() => onPick(item.id)}>
+          {...pressable(disabled, () => onPick(item.id))}>
           <span className="swatches__picture" style={{ background: item.picture.startsWith("data:") ? `center / cover url("${item.picture}")` : item.picture } as CSSProperties} />
           {item.label}
         </button>

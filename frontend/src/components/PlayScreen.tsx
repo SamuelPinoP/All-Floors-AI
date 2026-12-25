@@ -159,7 +159,7 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
         </div>
         <p className="play__menunote" role="status">{notice}</p>
         <ul className="play__keys" aria-label="Controls">
-          {[...KEYS, ["E", "Talk or look closer"]].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
+          {[...KEYS, ["← →", "Turn without a mouse"], ["E", "Talk or look closer"]].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
         </ul>
       </Dialog>
     )}

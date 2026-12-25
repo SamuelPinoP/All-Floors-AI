@@ -19,7 +19,7 @@
   transition: border-color var(--motion-fast);
 }
 
-.field__input:hover:not(:disabled) {
+.field__input:hover:not([aria-disabled="true"]) {
   border-color: var(--line-strong);
 }
 
@@ -29,7 +29,7 @@
   outline-offset: 0;
 }
 
-.field__input:disabled {
+.field__input[aria-disabled="true"] {
   opacity: 0.45;
 }
 
@@ -128,7 +128,7 @@
   appearance: none;
 }
 
-.field__number:hover:not(:disabled),
+.field__number:hover:not([aria-disabled="true"]),
 .field__number:focus {
   border-color: var(--line-strong);
   background: var(--surface-field);
@@ -180,7 +180,7 @@
   transform: scale(1.2);
 }
 
-.field__range:disabled {
+.field__range[aria-disabled="true"] {
   opacity: 0.45;
 }
 

@@ -112,6 +112,8 @@ The UI never invents progress. Stage timings come from the backend; the studio s
 
 When the world arrives, `SceneView.arrive` builds and shows it one part at a time: land, water, plants, buildings (`viewport/arrival.ts`). Each part rises into place once it is built. With reduced motion, or for a world that was saved before, everything shows at once.
 
+Built for the keyboard and screen readers: a control that waits for a save is `aria-disabled` instead of `disabled`, so it keeps the focus (`pressable` in `ui/Button.tsx`, `held` in `ui/Field.tsx`); a closed panel gives the focus back to what opened it (`Dock.tsx`); the world view takes the arrow keys (`viewport/keyView.ts`). Text sizes and breakpoints follow the browser's text size.
+
 ## 6. Blueprint contract
 
 `EnvironmentBlueprint` is the only interface between the model and the engines.

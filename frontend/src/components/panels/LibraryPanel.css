@@ -19,7 +19,7 @@
   transition: border-color var(--motion-fast);
 }
 
-.library__card:hover:not(:disabled) {
+.library__card:hover:not([aria-disabled="true"]) {
   border-color: var(--accent);
 }
 

@@ -1,12 +1,15 @@
 import type { ReactNode, SVGProps } from "react";
 
+/** Icons grow with the text around them. */
+const rem = (pixels: number) => `${pixels / 16}rem`;
+
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
 function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode }) {
   return (
     <svg
-      width={size}
-      height={size}
+      width={rem(size)}
+      height={rem(size)}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -292,7 +295,7 @@ export const More = (p: IconProps) => (
 
 /** The studio's mark: the stepped tower from the app icon. */
 export const Tower = ({ size = 22 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+  <svg width={rem(size)} height={rem(size)} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M10 2.5h4l.6 3H9.4z" />
     <path d="M8.3 6.7h7.4l.9 3.6H7.4z" />
     <path d="M6.2 11.5h11.6l1 3.8H5.2z" />

@@ -32,6 +32,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { keyView } from "./keyView";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
 import { Brush, type BrushTool, type GroundSpot } from "./brush";
@@ -762,6 +763,26 @@ export class SceneView {
     return Math.atan2(dz, dx);
   }
 
+  /** Looks around with the keyboard. Returns false for a key that means nothing here. */
+  lookByKey(key: string, move: boolean): boolean {
+    if (!this.preview || this.walker) return false;
+    if (key === "Enter") {
+      const { left, top, width, height } = this.container.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2;
+      if (this.brush.touch(x, y)) return true;
+      this.callbacks.onSelect(this.pick({ clientX: x, clientY: y })?.id ?? null, false);
+      return true;
+    }
+    const view = keyView(this.camera.position.toArray(), this.controls.target.toArray(), key, move);
+    if (!view) return false;
+    const [position, target] = view;
+    if (Math.hypot(...position.map((value, i) => value - target[i])) > this.controls.maxDistance) return true;
+    this.camera.position.set(...position);
+    this.controls.target.set(...target);
+    this.controls.update();
+    return true;
+  }
+
   topView() {
     const { size } = this.bounds;
     this.controls.target.set(0, 0, 0);
@@ -1069,7 +1090,9 @@ export class SceneView {
     if (!this.walker || !this.preview) return;
     const has = (...keys: string[]) => keys.some((key) => this.playKeys.has(key)) ? 1 : 0;
     const forward = has("w", "arrowup") - has("s", "arrowdown");
-    const right = has("d", "arrowright") - has("a", "arrowleft");
+    const right = has("d") - has("a");
+    // Without a mouse, the left and right arrows turn.
+    this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
     const magnitude = Math.hypot(forward, right) || 1, speed = (this.playKeys.has("shift") ? SPRINT : JOG) / magnitude;
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.preview);
@@ -2067,7 +2090,7 @@ export class SceneView {
   };
 
   /** The nearest object or water under the pointer, and where the pointer touches it. */
-  private pick(event: PointerEvent): { id: string; point: THREE.Vector3 } | null {
+  private pick(event: { clientX: number; clientY: number }): { id: string; point: THREE.Vector3 } | null {
     this.aim(event.clientX, event.clientY);
     const pickable = [...this.objectGroup.children, ...this.buildings.children, ...this.waterGroup.children].filter((child) =>
       child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);

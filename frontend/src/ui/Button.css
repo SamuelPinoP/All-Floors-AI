@@ -16,12 +16,12 @@
   transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
 
-.button:hover:not(:disabled) {
+.button:hover:not([aria-disabled="true"]) {
   border-color: var(--line-strong);
   background: var(--surface-3);
 }
 
-.button:disabled {
+.button[aria-disabled="true"] {
   opacity: 0.45;
 }
 
@@ -32,7 +32,7 @@
   font-weight: var(--weight-strong);
 }
 
-.button--main:hover:not(:disabled) {
+.button--main:hover:not([aria-disabled="true"]) {
   border-color: var(--accent-strong);
   background: var(--accent-strong);
 }
@@ -43,7 +43,7 @@
   color: var(--text-2);
 }
 
-.button--quiet:hover:not(:disabled) {
+.button--quiet:hover:not([aria-disabled="true"]) {
   border-color: transparent;
   background: var(--surface-hover);
   color: var(--text-1);

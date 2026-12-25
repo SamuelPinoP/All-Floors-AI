@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { pictureUrl } from "../../api";
 import type { PromptPreset } from "../../lib/presets";
 import type { ProjectSummary } from "../../types";
@@ -10,8 +10,8 @@ import { WorldCard } from "./WorldCard";
 import "./Home.css";
 
 /** Where the studio opens: a place to type, ideas to start from, and the saved worlds. */
-export function Home({ projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete }: {
-  projects: ProjectSummary[]; presets: PromptPreset[]; busy: boolean;
+export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete }: {
+  mainRef: Ref<HTMLElement>; projects: ProjectSummary[]; presets: PromptPreset[]; busy: boolean;
   /** The prompt bar, or the progress while a world is built. */
   prompt: ReactNode;
   onStart: (text: string) => void; onOpen: (id: string) => void; onRename: (id: string, name: string) => void;
@@ -20,7 +20,7 @@ export function Home({ projects, presets, busy, prompt, onStart, onOpen, onRenam
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
   const worlds = projects.filter((item) => item.has_preview);
   return (
-    <main className="home">
+    <main className="home" ref={mainRef} tabIndex={-1}>
       <div className="home__page">
         <div className="home__top">
           <h1 className="home__title">What do you want to build?</h1>

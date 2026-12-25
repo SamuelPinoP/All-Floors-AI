@@ -130,7 +130,7 @@ export function PromptBar({
           <textarea ref={input} className="prompt__input" rows={1} maxLength={changing ? 1200 : 2000}
             aria-label={changing ? "Change this world" : "Describe a world"} aria-keyshortcuts="/"
             placeholder={changing ? (selected ? `Change ${selected.label}…` : "Change this world…") : "Describe a world…"}
-            value={value} disabled={busy} onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
+            value={value} readOnly={busy} aria-busy={busy} onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
           {changing
             ? <IconButton label="Send" kind="main" large tip="top" disabled={!ready} onClick={submit}><ArrowUp size={18} /></IconButton>
             : <Button kind="main" large disabled={!ready} onClick={submit}>Generate</Button>}

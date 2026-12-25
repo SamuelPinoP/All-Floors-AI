@@ -15,13 +15,19 @@ export function TextField({ label, value, onChange, ...rest }: InputProps & {
   );
 }
 
+/**
+ * A field that can't be changed right now, usually because something is being saved.
+ * It keeps the keyboard focus, which the browser's own `disabled` would drop.
+ */
+const held = (disabled?: boolean) => ({ "aria-disabled": disabled || undefined });
+
 /** Saves when the person leaves the field or presses Enter. */
 const commitOn = (onCommit?: () => void) => ({
   onBlur: onCommit,
   onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter") onCommit?.(); },
 });
 
-export function NumberField({ label, unit, value, onChange, onCommit, ...rest }: InputProps & {
+export function NumberField({ label, unit, value, disabled, onChange, onCommit, ...rest }: InputProps & {
   label: string; unit?: string; value: number | string; onChange: (value: string) => void; onCommit?: () => void;
 }) {
   return (
@@ -29,7 +35,7 @@ export function NumberField({ label, unit, value, onChange, onCommit, ...rest }:
       {label}
       <span className="field__box">
         <input type="number" className={`field__input ${unit ? "field__input--unit" : ""}`} value={value}
-          onChange={(event) => onChange(event.target.value)} {...commitOn(onCommit)} {...rest} />
+          readOnly={disabled} {...held(disabled)} onChange={(event) => onChange(event.target.value)} {...commitOn(onCommit)} {...rest} />
         {unit && <span className="field__unit" aria-hidden="true">{unit}</span>}
       </span>
     </label>
@@ -48,7 +54,7 @@ export function VectorField({ label, values, onChange, onCommit, disabled }: {
         {values.map((value, index) => (
           <span className="field__box" key={index}>
             <span className="field__axis" aria-hidden="true">{"XYZ"[index]}</span>
-            <input type="number" step="any" className="field__input field__input--axis" value={value} disabled={disabled}
+            <input type="number" step="any" className="field__input field__input--axis" value={value} readOnly={disabled} {...held(disabled)}
               aria-label={`${label} ${"XYZ"[index]}`} onChange={(event) => onChange(index, event.target.value)} {...commitOn(onCommit)} />
           </span>
         ))}
@@ -65,8 +71,8 @@ export function Select<T extends string>({ label, value, options, onChange, hide
     <label className="field">
       {!hideLabel && label}
       <span className="field__box">
-        <select className="field__input field__input--select" aria-label={label} value={value} disabled={disabled}
-          onChange={(event) => onChange(event.target.value as T)}>
+        <select className="field__input field__input--select" aria-label={label} value={value} {...held(disabled)}
+          onChange={(event) => { if (!disabled) onChange(event.target.value as T); }}>
           {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
         <ChevronDown size={14} className="field__chevron" />
@@ -90,7 +96,7 @@ export function Slider({ label, value, min, max, step, unit, disabled, format, o
       <div className="field__head">
         <label htmlFor={id}>{label}{unit && ` (${unit})`}</label>
         <input type="number" className="field__number" aria-label={`${label} value`} min={min} max={max} step={step}
-          value={Number(value.toFixed(decimals(step)))} disabled={disabled}
+          value={Number(value.toFixed(decimals(step)))} readOnly={disabled} {...held(disabled)}
           onChange={(event) => {
             const next = Number(event.target.value);
             if (event.target.value !== "" && next >= min && next <= max) onChange(next);
@@ -98,8 +104,8 @@ export function Slider({ label, value, min, max, step, unit, disabled, format, o
           {...commitOn(onCommit)} />
       </div>
       <input id={id} type="range" className="field__range" style={{ "--fill": fill } as CSSProperties}
-        min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={format?.(value)}
-        onChange={(event) => onChange(Number(event.target.value))}
+        min={min} max={max} step={step} value={value} {...held(disabled)} aria-valuetext={format?.(value)}
+        onChange={(event) => { if (!disabled) onChange(Number(event.target.value)); }}
         onPointerUp={onCommit} onKeyUp={onCommit} />
     </div>
   );
@@ -113,8 +119,8 @@ export function ColorField({ label, value, disabled, onChange, onCommit }: {
       {label}
       <span className="field__color">
         <span aria-hidden="true">{value}</span>
-        <input type="color" className="field__swatch" aria-label={label} value={value} disabled={disabled}
-          onChange={(event) => onChange(event.target.value)} onBlur={onCommit} />
+        <input type="color" className="field__swatch" aria-label={label} value={value} {...held(disabled)}
+          onChange={(event) => { if (!disabled) onChange(event.target.value); }} onBlur={onCommit} />
       </span>
     </label>
   );
@@ -126,8 +132,8 @@ export function Switch({ label, checked, disabled, onChange }: {
   return (
     <label className="field field--row">
       {label}
-      <input type="checkbox" role="switch" className="field__switch" checked={checked} disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" role="switch" className="field__switch" checked={checked} {...held(disabled)}
+        onChange={(event) => { if (!disabled) onChange(event.target.checked); }} />
     </label>
   );
 }

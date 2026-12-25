@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
-from e2e_test import ROOT, running_app
+from e2e_test import HOLD_FRAMES, ROOT, running_app
 from playwright.sync_api import Browser, Page, sync_playwright
 
 WORLDS = {
@@ -72,20 +72,6 @@ def noticeable(name: str) -> float:
         return 0.1
     return 0.003 if name.startswith("screen-") else 0.01
 
-
-# Lets a picture be taken of a still page: the 3D view draws a new frame whenever
-# it can, each takes a processor seconds, and a picture waits for them.
-HOLD_FRAMES = """
-(() => {
-  const next = window.requestAnimationFrame.bind(window);
-  let held = null;
-  window.requestAnimationFrame = (callback) => held ? held.push(callback) : next(callback);
-  window.holdFrames = (hold) => {
-    if (hold) held = held ?? [];
-    else { const waiting = held ?? []; held = null; waiting.forEach((callback) => next(callback)); }
-  };
-})();
-"""
 
 COMPARE = """
 async ([before, after, limit]) => {
