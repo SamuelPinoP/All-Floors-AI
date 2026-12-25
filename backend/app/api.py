@@ -23,6 +23,7 @@ from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
+from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
@@ -49,6 +50,58 @@ async def generate_play_quest(project_id: str, body: PlayQuestRequest, request: 
     if obj is None:
         raise HTTPException(status_code=404, detail="Scene object not found.")
     return await create_quest(obj, request.app.state.manager, request.app.state.settings.model_configured)
+
+
+class TalkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    message: str = Field(min_length=1, max_length=400)
+    # Where the person stands, x and z in metres, and the hour of the day there.
+    here: tuple[float, float]
+    hour: float = Field(default=12, ge=0, le=24)
+
+
+async def _person(request: Request, project_id: str, person_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    project = await asyncio.to_thread(request.app.state.store.get, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    objects = (project.get("preview") or {}).get("objects") or []
+    person = next((item for item in objects if item.get("id") == person_id and item.get("person")), None)
+    if person is None:
+        raise HTTPException(status_code=404, detail="That person isn't in this world any more.")
+    return project, person
+
+
+@router.get("/projects/{project_id}/people/{person_id}")
+async def meet_person(project_id: str, person_id: str, request: Request) -> dict[str, Any]:
+    """Who somebody is, what they say when you walk up to them, and what they remember."""
+    project, person = await _person(request, project_id, person_id)
+    turns = await asyncio.to_thread(request.app.state.store.talks, project_id, person_id)
+    persona = persona_of(person, str((project.get("blueprint") or {}).get("theme") or ""))
+    return {"persona": persona.model_dump(), "greeting": greeting(person, persona, turns), "turns": turns}
+
+
+@router.post("/projects/{project_id}/people/{person_id}/talk")
+async def talk_to_person(project_id: str, person_id: str, body: TalkRequest, request: Request) -> dict[str, Any]:
+    """What somebody says back. What they agree to do is saved like any other edit, and can be undone."""
+    state = request.app.state
+    project, person = await _person(request, project_id, person_id)
+    turns = await asyncio.to_thread(state.store.talks, project_id, person_id)
+    said = await answer(project, person, body.message, turns, body.here, body.hour, state.manager,
+                        state.settings.model_configured)
+    changed = None
+    if said.batch is not None:
+        try:
+            changed = (await state.generation.apply_edits(project_id, said.batch))["project"]
+        except SceneEditError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await asyncio.to_thread(state.store.remember, project_id, person_id, body.message, said.say, said.source)
+    return {"say": said.say, "source": said.source, "project": changed}
+
+
+@router.delete("/projects/{project_id}/people/{person_id}/talks")
+async def forget_talks(project_id: str, person_id: str, request: Request) -> dict[str, Any]:
+    return {"forgotten": await asyncio.to_thread(request.app.state.store.forget, project_id, person_id)}
 
 
 class CreateProjectRequest(BaseModel):

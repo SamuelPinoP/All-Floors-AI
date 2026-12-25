@@ -241,6 +241,8 @@ export class SceneView {
   private follow = new FollowCamera();
   private jumpAsked = false;
   private paused = false;
+  /** Whoever the player talks to. */
+  private partner: string | null = null;
   private nearby: string | null = null;
   private listener: PlayListener | null = null;
   private walkYaw = 0;
@@ -339,8 +341,19 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    if (this.walker && this.redirect(preview)) return;
     this.arrival.stop();
     this.open(preview);
+  }
+
+  /** Shows what people agreed to do while Play goes on. False when more than people changed. */
+  private redirect(preview: Preview): boolean {
+    const before = this.preview, rest = (world: Preview) => ({ ...world, objects: world.objects.filter(({ kind }) => kind !== "person") });
+    if (!before || changedParts(rest(before), rest(preview)).size) return false;
+    this.preview = this.saved = preview;
+    for (const object of preview.objects) this.objectsById.set(object.id, object);
+    this.crowd.show(preview.objects, (x, z) => this.walkSurface(x, z));
+    return true;
   }
 
   /** Shows a new world one part at a time: its land, then its water, its plants and its buildings. */
@@ -1104,6 +1117,21 @@ export class SceneView {
     if (on && this.holdsPointer()) document.exitPointerLock();
   }
 
+  /** Somebody turns to the player to talk, until this is called with null. Their mouth moves while they say something. */
+  talkTo(id: string | null) {
+    this.partner = id;
+    this.setPaused(id !== null);
+    this.crowd.talk(id);
+  }
+
+  saySomething(on: boolean) { this.crowd.speak(on); }
+
+  /** Where somebody is now, or null when they aren't in this world. */
+  whereIs(id: string): [number, number] | null {
+    const at = this.crowd.now(this.preview?.objects ?? []).find((object) => object.id === id)?.position;
+    return at ? [at[0], at[2]] : null;
+  }
+
   /** Where Play begins. */
   private opening(preview: Preview) {
     return openingView(preview, this.outsideHeight, this.rig.lightAt(initialTime(preview.lighting.time_of_day) * 24));
@@ -1263,7 +1291,11 @@ export class SceneView {
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
     if (this.paused) return;
-    if (event.code === "KeyE" && !event.repeat) return this.useNearby();
+    if (event.code === "KeyE" && !event.repeat) {
+      // The letter would land in the box that opens to talk.
+      event.preventDefault();
+      return this.useNearby();
+    }
     if (event.code === "Space") {
       event.preventDefault();
       if (!event.repeat) this.jump();
@@ -1333,16 +1365,30 @@ export class SceneView {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
       this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 12));
     }
+    const partner = this.partner && this.whereIs(this.partner);
+    if (partner) {
+      // They look at each other, and the view is the player's own.
+      const toward = Math.atan2(this.walk.x - partner[0], this.walk.z - partner[1]), ease = 1 - Math.exp(-delta * 4), between = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+      this.walkYaw += between(this.walkYaw, toward) * ease;
+      this.walkPitch -= this.walkPitch * ease;
+      this.walker.rotation.y += between(this.walker.rotation.y, toward) * ease;
+    }
     const { x, z, vx, vz, jump } = this.walk, pace = Math.hypot(vx, vz);
     this.walker.position.set(x, this.walkSurface(x, z) + jump.height + 0.005, z);
-    this.walker.visible = !this.firstPerson;
+    const inside = this.firstPerson || Boolean(partner);
+    this.walker.visible = !inside;
     this.moveBodies(delta, pace);
     const terrain = this.preview.terrain;
-    this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, this.firstPerson,
+    this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, inside,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
-    const nearby = guide ? "Talk to the guide" : nearbyObject(this.crowd.now(this.preview.objects), x, z)?.label ?? null;
+    const nearby = guide ? "Talk to the guide" : this.usable(x, z);
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
+  }
+
+  private usable(x: number, z: number): string | null {
+    const object = this.preview && nearbyObject(this.crowd.now(this.preview.objects), x, z);
+    return object ? (object.kind === "person" ? `Talk to ${object.label}` : object.label) : null;
   }
 
   /** Bodies follow what the walker did: steps match its speed, and feet find the ground. */

@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Preview, SceneObject } from "../types";
+import type { Preview, Project, SceneObject } from "../types";
 import { api } from "../api";
 import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
 import type { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { TalkPanel } from "./TalkPanel";
 import "./PlayScreen.css";
 
 const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["Esc", "Menu"]];
 
 /** What lies over the world in Play: hints that fade, what's close enough to use, and a menu on Esc. */
-export function PlayScreen({ view, preview, projectId, onLeave }: {
-  view: () => SceneView | null; preview: Preview; projectId: string; onLeave: () => void;
+export function PlayScreen({ view, preview, projectId, onProject, onLeave }: {
+  view: () => SceneView | null; preview: Preview; projectId: string; onProject: (project: Project) => void; onLeave: () => void;
 }) {
   const [menu, setMenu] = useState(false);
+  const [talking, setTalking] = useState<SceneObject | null>(null);
   const [holding, setHolding] = useState(() => view()?.holdsPointer() ?? false);
   const [nearby, setNearby] = useState<string | null>(null);
   const [firstPerson, setFirstPerson] = useState(false);
@@ -54,6 +56,9 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
     } else if (quest && quest.targetId === object.id && !quest.completed) {
       setQuest({ ...quest, completed: true });
       setNotice("Quest completed.");
+    } else if (object.kind === "person") {
+      setNotice("");
+      setTalking(object);
     } else setNotice(`You found: ${object.label}.`);
   }, [quest, makeQuest]);
 
@@ -64,6 +69,11 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
     const timer = window.setTimeout(() => setNotice(""), 7000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  const goodbye = useCallback(() => {
+    setTalking(null);
+    view()?.capturePointer();
+  }, [view]);
 
   const openMenu = useCallback(() => {
     view()?.setPaused(true);
@@ -81,10 +91,10 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
     const onCapture = () => {
       const holds = view()?.holdsPointer() ?? false;
       setHolding(holds);
-      if (!holds) openMenu();
+      if (!holds && !talking) openMenu();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || menu) return;
+      if (event.repeat || menu || talking) return;
       if (event.key === "Escape") {
         event.preventDefault();
         openMenu();
@@ -96,7 +106,7 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
       document.removeEventListener("pointerlockchange", onCapture);
       window.removeEventListener("keydown", onKey);
     };
-  }, [view, menu, firstPerson, cycle, options, openMenu]);
+  }, [view, menu, talking, firstPerson, cycle, options, openMenu]);
 
   function save() {
     const position = view()?.getPlayPosition();
@@ -136,15 +146,17 @@ export function PlayScreen({ view, preview, projectId, onLeave }: {
         </aside>
       )}
 
-      <div className="play__low">
+      {!talking && <div className="play__low">
         <div role="status">{notice && !menu && <p className="play__caption">{notice}</p>}</div>
         {!menu && nearby && <p className="play__prompt"><kbd className="play__key">E</kbd>{nearby}</p>}
         {!menu && !holding && <p className="play__prompt play__fades">Click to look around with the mouse</p>}
         <ul className="play__hints play__fades" aria-label="Controls">
           {KEYS.map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
         </ul>
-      </div>
+      </div>}
     </div>
+
+    {talking && <TalkPanel key={talking.id} person={talking} projectId={projectId} view={view} onProject={onProject} onClose={goodbye} />}
 
     {menu && (
       <Dialog title="Paused" onClose={resume}>

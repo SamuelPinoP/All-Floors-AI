@@ -13,6 +13,7 @@ const somebody = (id: string, change: Partial<SceneObject> = {}): SceneObject =>
   id, label: id, kind: "person", category: "People", position: [2, 0, 3], size: [0.56, 1.75, 0.38], rotation_y: 0.5,
   color: LOOK.jacket, accent: LOOK.trim, emissive: 0, person: LOOK, ...change,
 });
+const LAWN = { terrain: { size_m: 60, resolution: 3, relief_m: 0, heights: Array(9).fill(0), water_level_m: -5 }, water: { visible: false, level_m: -5 }, rivers: [], roads: [], paths: [], objects: [] } as unknown as Preview;
 
 let crowd: Crowd, tailor: Tailor;
 beforeEach(() => {
@@ -94,14 +95,13 @@ describe("crowd", () => {
   });
 
   it("lets people walk about while Play lasts, and has everyone back home afterwards", async () => {
-    const world = { terrain: { size_m: 60, resolution: 3, relief_m: 0, heights: Array(9).fill(0), water_level_m: -5 }, water: { visible: false, level_m: -5 }, rivers: [], roads: [], paths: [], objects: [] } as unknown as Preview;
     const all = [somebody("a", { position: [0, 0, 0], person: { ...LOOK, doing: "walk", route: [[6, 0]], route_ends: "stop" } }), somebody("b", { position: [0, 0, 9] })];
     crowd.show(all, () => 0);
     await crowd.ready();
     const at = (id: string) => crowd.targets.find((target) => target.userData.objectId === id)!.parent!.position, eye = new THREE.Vector3(0, 3, 6);
     for (let i = 0; i < 30; i++) crowd.update(1 / 30, eye);
     expect(at("a").x).toBe(0);
-    crowd.play(() => new Ground(world));
+    crowd.play(() => new Ground(LAWN));
     for (let i = 0; i < 60; i++) crowd.update(1 / 30, eye);
     expect(at("a").x).toBeGreaterThan(1);
     // Nobody walks through somebody else, and stepping away always works.
@@ -137,5 +137,41 @@ describe("clothes", () => {
       expect(child.top).not.toBe("dress");
       expect(woman.beard).toBe("none");
     }
+  });
+
+  const place = (id: string) => crowd.targets.find((target) => target.userData.objectId === id)!.parent!.position.clone();
+  /** Starts Play on an empty lawn. Returns where the first of them stands. */
+  const playing = async (people: SceneObject[]) => {
+    crowd.show(people, () => 0);
+    await crowd.ready();
+    crowd.play(() => new Ground(LAWN));
+    return place(people[0].id);
+  };
+
+  it("stops to talk to the player, face to face, and goes on afterwards", async () => {
+    const start = await playing([somebody("a", { person: { ...LOOK, doing: "stroll" } })]), player = new THREE.Vector3(2, 0, 5);
+    for (let i = 0; i < 60 * 12; i++) crowd.update(1 / 60, player, player);
+    const met = place("a");
+    player.set(met.x + 1.5, 0, met.z);
+    crowd.talk("a");
+    for (let i = 0; i < 120; i++) crowd.update(1 / 60, player, player);
+    expect(met.distanceTo(start)).toBeGreaterThan(1);
+    expect(place("a").distanceTo(met)).toBeLessThan(0.05);
+    expect(Math.sin(crowd.targets[0].parent!.rotation.y)).toBeCloseTo(1, 1);
+    crowd.talk(null);
+    for (let i = 0; i < 60 * 25; i++) crowd.update(1 / 60, new THREE.Vector3(90, 0, 90));
+    expect(place("a").distanceTo(met)).toBeGreaterThan(1);
+  });
+
+  it("walks to a new place during Play instead of appearing there", async () => {
+    const start = await playing([somebody("a")]), far = new THREE.Vector3(90, 0, 90);
+    crowd.show([somebody("a", { position: [14, 0, 3], rotation_y: 2 })], () => 0);
+    expect(place("a")).toEqual(start);
+    for (let i = 0; i < 60; i++) crowd.update(1 / 60, far);
+    expect(place("a").distanceTo(start)).toBeGreaterThan(0.2);
+    expect(place("a").distanceTo(start)).toBeLessThan(3);
+    for (let i = 0; i < 60 * 20; i++) crowd.update(1 / 60, far);
+    expect(place("a").toArray()).toEqual([14, 0, 3]);
+    expect(crowd.targets[0].parent!.rotation.y).toBe(2);
   });
 });

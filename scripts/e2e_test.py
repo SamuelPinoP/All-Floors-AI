@@ -1021,12 +1021,61 @@ def without_a_mouse(studio: Studio) -> str:
     assert page.evaluate("document.activeElement !== document.body"), "the keyboard was lost when Play ended"
     return "a world made, changed, undone, walked through, planted and played with the keyboard alone"
 
+def talk_to_someone(studio: Studio) -> str:
+    """Walk up to somebody, talk, and see them do what they agree to while Play goes on."""
+    page = studio.page
+    project = studio.open_world("A flat 200 m meadow with no people")
+    edits = f"{studio.base}/api/projects/{project['id']}/edits"
+    person = {"type": "add_object", "kind": "person", "label": "Mara", "position": [40, 0, 40]}
+    made = httpx.post(edits, json={"commands": [person]}, timeout=60)
+    made.raise_for_status()
+    mara = next(item for item in made.json()["project"]["preview"]["objects"] if item["label"] == "Mara")
+    place = {"x": mara["position"][0], "z": mara["position"][2] + 1.8, "yaw": 0, "pitch": 0.1, "time": 0.45,
+             "firstPerson": False, "cycle": False}
+    saved = {"version": 1, "seed": project["preview"]["terrain"]["seed"], "position": place, "quest": None}
+    page.evaluate("([slot, saved]) => localStorage.setItem(slot, saved)", [f"p2w-play-{project['id']}", json.dumps(saved)])
+    page.reload()
+    studio.wait_until_drawn()
+    page.get_by_role("button", name="Play world").click()
+    page.keyboard.press("Escape")
+    menu = page.get_by_role("dialog", name="Paused")
+    menu.get_by_role("button", name="Go to my saved place").click()
+    menu.get_by_role("button", name="Keep playing").click()
+    page.get_by_text("Talk to Mara").wait_for(timeout=10_000)
+    page.keyboard.press("e")
+
+    talk = page.get_by_role("dialog", name="Talking to Mara")
+    talk.get_by_text("I'm Mara").wait_for()
+    box = talk.get_by_role("textbox")
+    expect(box).to_be_focused()
+    expect(box).to_have_value("")
+    box.fill("I'm Sam. Who are you?")
+    page.keyboard.press("Enter")
+    talk.get_by_text("not AI").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    page.wait_for_timeout(1500)
+    studio.shot("talk")
+    page.keyboard.press("Escape")
+    expect(talk).to_have_count(0)
+    # They know the player again.
+    page.keyboard.press("e")
+    talk.get_by_text("Sam").first.wait_for()
+    box.fill("Please walk around")
+    page.keyboard.press("Enter")
+    # They leave once they have said so, and the world hasn't stopped.
+    expect(talk).to_have_count(0, timeout=GENERATION_TIMEOUT_MS)
+    expect(page.get_by_role("button", name="Play world")).to_have_count(0)
+    now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()
+    doing = next(item["person"]["doing"] for item in now["preview"]["objects"] if item["id"] == mara["id"])
+    assert doing == "stroll", f"Mara agreed to walk around, but the world says {doing}"
+    return "walk up to somebody, a greeting, an answer, being remembered, and a request they carry out"
+
 
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
     "handles": ("Move things by hand", handles),
     "play": ("Play the world", play_the_world),
+    "talk": ("Talk to somebody", talk_to_someone),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),

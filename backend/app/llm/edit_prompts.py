@@ -109,9 +109,9 @@ Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
 """
 
 
-def _inline_schema(value: Any, definitions: dict[str, Any]) -> Any:
+def inline_schema(value: Any, definitions: dict[str, Any]) -> Any:
     if isinstance(value, list):
-        return [_inline_schema(item, definitions) for item in value]
+        return [inline_schema(item, definitions) for item in value]
     if not isinstance(value, dict):
         return value
     if "$ref" in value:
@@ -119,14 +119,14 @@ def _inline_schema(value: Any, definitions: dict[str, Any]) -> Any:
         prefix = "#/$defs/"
         if not reference.startswith(prefix) or reference[len(prefix):] not in definitions:
             raise ValueError(f"unsupported edit-schema reference: {reference}")
-        return _inline_schema(definitions[reference[len(prefix):]], definitions)
+        return inline_schema(definitions[reference[len(prefix):]], definitions)
 
     output: dict[str, Any] = {}
     for key, item in value.items():
         if key in {"$defs", "title", "default", "description", "discriminator"}:
             continue
         if key == "prefixItems":
-            choices = [_inline_schema(option, definitions) for option in item]
+            choices = [inline_schema(option, definitions) for option in item]
             unique = {json.dumps(option, sort_keys=True): option for option in choices}
             output["items"] = next(iter(unique.values())) if len(unique) == 1 else {
                 "anyOf": list(unique.values())
@@ -135,7 +135,7 @@ def _inline_schema(value: Any, definitions: dict[str, Any]) -> Any:
         if key == "const":
             output["enum"] = [item]
             continue
-        output[key] = _inline_schema(item, definitions)
+        output[key] = inline_schema(item, definitions)
     return output
 
 
@@ -143,7 +143,7 @@ def edit_response_schema() -> dict[str, Any]:
     """Return a small inline schema compatible with the pinned llama.cpp GBNF converter."""
     schema = ChatEditProposal.model_json_schema()
     definitions = schema.get("$defs", {})
-    return _inline_schema(schema, definitions)
+    return inline_schema(schema, definitions)
 
 
 EDIT_RESPONSE_SCHEMA = edit_response_schema()

@@ -5,7 +5,7 @@ import type { Pose } from "../poses";
 import type { Detail } from "./build";
 import type { Ground, Spot } from "./ground";
 import { dice } from "./recipe";
-import { Stroller, type Body } from "./stroll";
+import { Stroller, type Body, type Route } from "./stroll";
 import type { Outfit, Tailor } from "./tailor";
 
 /** Metres of ground height at a place, roads and pavements included. */
@@ -47,6 +47,13 @@ interface Member {
   greeted: number;
   /** Their walk, while Play lasts. */
   stroll: Stroller | null;
+  /** On the way to a new place that they were given during Play. */
+  errand: boolean;
+}
+
+/** How somebody looks, without what they do or could tell. */
+function looksOf({ person, size }: SceneObject): string {
+  return JSON.stringify([{ ...person, doing: null, route: null, route_ends: null, persona: null }, size[1]]);
 }
 
 /** The people who live in a world. */
@@ -62,6 +69,8 @@ export class Crowd {
   private benches: SceneObject[] = [];
   /** Where people can walk, while Play lasts. */
   private streets: Ground | null = null;
+  /** Whoever the player talks to, and whether they are saying something. */
+  private talking: { id: string; speaks: boolean } | null = null;
   /** Set when somebody comes, goes or moves, so that talks and seats are looked up again. */
   private moved = true;
 
@@ -111,19 +120,29 @@ export class Crowd {
       target.visible = false;
       target.userData.objectId = object.id;
       place.add(target);
-      member = { object, look: "", place, target, person: null, build: "", models: {}, worn: null, old: null, busy: false, close: false, idle: 0, seat: 0, talk: null, greeted: -Infinity, stroll: null };
+      member = { object, look: "", place, target, person: null, build: "", models: {}, worn: null, old: null, busy: false, close: false, idle: 0, seat: 0, talk: null, greeted: -Infinity, stroll: null, errand: false };
       this.members.set(object.id, member);
       this.group.add(place);
     }
-    member.look = JSON.stringify([object.person, object.size[1]]);
+    member.look = looksOf(object);
     this.stand(member, object);
     this.dress(member);
   }
 
   private stand(member: Member, object: SceneObject) {
+    const before = member.object;
     member.object = object;
     this.moved = true;
     const [x, y, z] = object.position, [width, height, depth] = object.size;
+    if (this.streets && member.person) {
+      // Nobody jumps to another place while somebody watches: they stay where they are, or walk there.
+      const { x: nowX, z: nowZ } = member.place.position;
+      if (Math.hypot(x - before.position[0], z - before.position[2]) > 0.01 || object.rotation_y !== before.rotation_y || JSON.stringify(object.person) !== JSON.stringify(before.person)) {
+        member.errand = Math.hypot(x - nowX, z - nowZ) > 1;
+        this.setOff(member);
+      }
+      return;
+    }
     member.place.position.set(x, Math.max(y, this.surface(x, z)), z);
     member.place.rotation.y = object.rotation_y;
     member.target.scale.set(Math.max(0.5, width), height, Math.max(0.5, depth));
@@ -194,13 +213,31 @@ export class Crowd {
 
   /** Lets people walk about in a world, or with null sends everyone back to where they belong. */
   play(ground: (() => Ground) | null) {
-    this.streets = ground && [...this.members.values()].some(({ object }) => walks(object)) ? ground() : null;
+    this.streets = ground && this.members.size ? ground() : null;
+    this.talking = null;
     for (const member of this.members.values()) {
-      const { object, place } = member, person = object.person!, home: Spot = [object.position[0], object.position[2]];
-      const pace = (person.age === "elder" ? 0.95 : person.age === "child" ? 1.35 : 1.25) + dice(`${object.id}/pace`)() * 0.2;
-      member.stroll = this.streets && walks(object) ? new Stroller(place.position.x, place.position.z, object.rotation_y, pace, person.doing === "walk" ? { points: [home, ...(person.route ?? [])], ends: person.route_ends ?? "back" } : null, dice(`${object.id}/stroll`)) : null;
-      if (!ground) this.stand(member, object);
+      member.errand = false;
+      this.setOff(member);
+      if (!ground) this.stand(member, member.object);
     }
+  }
+
+  /** Gives somebody the walk that goes with what they do, or with where they have to be. */
+  private setOff(member: Member) {
+    const { object, place, errand } = member, person = object.person!, home: Spot = [object.position[0], object.position[2]], now: Spot = [place.position.x, place.position.z];
+    const pace = (person.age === "elder" ? 0.95 : person.age === "child" ? 1.35 : 1.25) + dice(`${object.id}/pace`)() * 0.2;
+    const route: Route | null = errand ? { points: [now, home], ends: "stop" } : person.doing === "walk" ? { points: [home, ...(person.route ?? [])], ends: person.route_ends ?? "back" } : null;
+    member.stroll = this.streets && (errand || walks(object)) ? new Stroller(...now, place.rotation.y, pace, route, dice(`${object.id}/stroll`)) : null;
+  }
+
+  /** Somebody stops and turns to the player to talk, until this is called with null. */
+  talk(id: string | null) {
+    this.talking = id === null ? null : { id, speaks: false };
+  }
+
+  /** Whether whoever the player talks to is saying something. */
+  speak(on: boolean) {
+    if (this.talking) this.talking.speaks = on;
   }
 
   /** The same objects, with everybody at the place they have walked to. */
@@ -237,7 +274,12 @@ export class Crowd {
   /** What somebody does right now: who they look at, and whose turn it is to speak. */
   private motion(member: Member, player: THREE.Vector3 | null): Motion {
     const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93;
-    const does = object.person?.doing ?? "stand";
+    const does = member.errand ? "walk" : object.person?.doing ?? "stand", listens = this.talking?.id === object.id;
+    if (listens && player) {
+      const { x, z } = place.position, turn = Math.atan2(player.x - x, player.z - z) - place.rotation.y;
+      return { speed: stroll?.speed ?? 0, height: 0, doing: does === "sit" ? "sit" : "talk", speaking: this.talking!.speaks, seat,
+        glance: THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.15, 1.15), nod: THREE.MathUtils.clamp(Math.atan2(player.y + 1.65 - eyes, Math.hypot(player.x - x, player.z - z)), -0.4, 0.4) };
+    }
     let doing: Doing = does === "stroll" || does === "walk" ? "stand" : does, speaking = false, toward: THREE.Vector3 | null = null, height = eyes;
     if (talk) {
       // One speaks for a few seconds, and then another.
@@ -265,8 +307,25 @@ export class Crowd {
   private walk(delta: number, others: readonly THREE.Vector3[]) {
     const bodies: Body[] = [...this.members.values()].map(({ stroll, place }) => stroll ?? { x: place.position.x, z: place.position.z, vx: 0, vz: 0 });
     for (const { x, z } of others) bodies.push({ x, z, vx: 0, vz: 0 });
-    for (const { stroll, object, place, target } of this.members.values()) {
+    for (const member of this.members.values()) {
+      const { stroll, object, place, target } = member;
+      if (this.talking?.id === object.id && others.length) {
+        // Whoever sits stays seated, and the others turn to the player.
+        const turn = Math.atan2(others[0].x - place.position.x, others[0].z - place.position.z) - place.rotation.y;
+        if (object.person?.doing !== "sit" || stroll) place.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 5));
+        if (stroll) { stroll.wait(delta); stroll.heading = place.rotation.y; }
+        continue;
+      }
       if (!stroll) continue;
+      if (member.errand && stroll.arrived) {
+        member.errand = false;
+        const [x, , z] = object.position;
+        place.position.set(x, this.surface(x, z), z);
+        place.rotation.y = object.rotation_y;
+        this.setOff(member);
+        this.moved = true;
+        continue;
+      }
       stroll.walk(delta, this.streets!, [object.position[0], object.position[2]], bodies);
       place.position.set(stroll.x, this.surface(stroll.x, stroll.z), stroll.z);
       place.rotation.y = stroll.heading;

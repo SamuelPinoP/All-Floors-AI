@@ -6,10 +6,16 @@ import { groundHeight } from "../viewport/playWorld";
 import { BEARDS, CARRIES, DOINGS, ENDS, HAIR, HATS, LONGEST_ROUTE, SHOES, SKINS, surprise, TOPS } from "../lib/people";
 import { useDraft } from "../lib/useDraft";
 import { Button, IconButton } from "../ui/Button";
-import { ColorField, FieldGroup, Select } from "../ui/Field";
+import { ColorField, FieldGroup, Select, TextField } from "../ui/Field";
 import { Trash } from "./Icons";
 import "./Editor.css";
 import "./PersonEditor.css";
+
+const TELLS = [
+  { part: "about", label: "About them", hint: "Keeps the mill with her brother", longest: 500 },
+  { part: "wants", label: "What they want", hint: "To see the sea once", longest: 240 },
+  { part: "manner", label: "How they talk", hint: "Dry and short", longest: 160 },
+] as const;
 
 /** What someone looks like and wears. Colours show while they are picked and are saved when let go. */
 export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBrush }: {
@@ -62,6 +68,14 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
         </div>
         <Select label="At the last stop" value={look.route_ends ?? "back"} options={ENDS} disabled={busy} onChange={(route_ends) => wear({ route_ends })} />
       </>}
+    </FieldGroup>
+    <FieldGroup title="Character">
+      <p className="editor__note">Walk up to them in Play and press E to talk. What you leave empty, they make up from where they live.</p>
+      {TELLS.map(({ part, label, hint, longest }) => (
+        <TextField key={part} label={label} placeholder={hint} maxLength={longest} disabled={busy} value={look.persona?.[part] ?? ""}
+          onChange={(text) => draft.change({ ...look, persona: { about: "", wants: "", manner: "", ...look.persona, [part]: text } })}
+          onBlur={() => void draft.commit()} onKeyDown={(event) => { if (event.key === "Enter") void draft.commit(); }} />
+      ))}
     </FieldGroup>
     <FieldGroup title="Looks">
       <div className="skins" role="group" aria-label="Skin">

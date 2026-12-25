@@ -237,7 +237,7 @@ def _places(words: str) -> list[str]:
     return [re.sub(r"^(?:to|over to|past|on to|onto|towards?)\s+", "", part).strip() for part in parts if part.strip()]
 
 
-def _action(words: str) -> dict[str, Any] | None:
+def read_action(words: str) -> dict[str, Any] | None:
     """What somebody is asked to do, or None when the words say something else."""
     text = words.strip()
     if not text:
@@ -287,7 +287,7 @@ def _action(words: str) -> dict[str, Any] | None:
         ),
     ):
         if match := re.fullmatch(
-            rf"{verb}(?:\s+(?:hello|goodbye))?"
+            rf"{verb}(?:\s+(?:hello|goodbye|here|there|for me|right here))?"
             r"(?:\s+(?:to|at|with)\s+(?:me|us|you|everyone|people|the player|each other|one another))?",
             text,
         ):
@@ -382,7 +382,7 @@ def _read_add(text: str) -> AddPerson | None:
         rest, action = f" {rest}"[: doing.start()].strip(" ,"), doing["action"]
     elif bare := re.search(rf"(?:^|\s)(?P<action>{_VERB}\w*\b.*)$", rest):
         rest, action = rest[: bare.start()].strip(" ,"), bare["action"]
-    done = _action(action.casefold())
+    done = read_action(action.casefold())
     if done is None:
         return None
     if rest:
@@ -420,7 +420,7 @@ def _read_direct(text: str, known: Callable[[str], bool]) -> DirectPerson | None
             r"(?:make|have|let)\s+(?P<who>.+?)\s+wear\s+(?P<clothes>.+)",
             lambda m: {"wearing": m["clothes"]} if _ITEM.search(m["clothes"]) else None,
         ),
-        (r"send\s+(?P<who>.+?)\s+(?P<to>(?:over\s+)?to\s+.+)", lambda m: _action(f"walk {m['to']}".casefold())),
+        (r"send\s+(?P<who>.+?)\s+(?P<to>(?:over\s+)?to\s+.+)", lambda m: read_action(f"walk {m['to']}".casefold())),
         (r"stop\s+(?P<who>.+?)", lambda m: {"doing": "stand"}),
         (
             r"(?:move|put|place|bring)\s+(?P<who>.+?)\s+(?:over\s+)?(?P<place>(?:to|" + _NEAR[3:] + r"\s+.+)",
@@ -429,7 +429,7 @@ def _read_direct(text: str, known: Callable[[str], bool]) -> DirectPerson | None
         (
             r"(?:(?:tell|ask|make|have|let|get|order)\s+)?(?P<who>.+?)\s*,?\s+(?:to\s+|should\s+|must\s+|can\s+)?"
             rf"(?P<action>{_VERB}\w*\b.*)",
-            lambda m: _action(m["action"].casefold()),
+            lambda m: read_action(m["action"].casefold()),
         ),
     )
     for pattern, read in patterns:
@@ -845,6 +845,12 @@ class _World:
             px, pz = self.beside(x + drawn[0]["width"] / 2 + 1.5, z)
             return Place(px, pz, math.atan2(x - px, z - pz), words)
         raise CannotDirect(f"There is no {words.removeprefix('the ')} in this world.")
+
+
+def find_place(project: Object, words: str, near: tuple[float, float]) -> tuple[float, float]:
+    """Where a place is that somebody names, seen from `near`. Raises CannotDirect when it isn't there."""
+    place = _World(project, None).find(words, near)
+    return place.x, place.z
 
 
 # --- Doing it ------------------------------------------------------------------------------------------
