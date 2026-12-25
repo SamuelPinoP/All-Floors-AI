@@ -16,9 +16,9 @@ const water = (kind: string) => {
 };
 
 it("wets the ground at a lake, and not every place below the lake's level", () => {
-  const { groundWater, groundLake } = water("lake");
+  const { groundWater, groundLakes } = water("lake");
   expect(groundWater.value).toBeLessThan(-1000);
-  expect(groundLake.value.toArray()).toEqual([10, 20, 15, 12]);
+  expect(groundLakes.value[0].toArray()).toEqual([10, 20, 15, 12]);
 });
 
 it("wets all ground below the sea", () => {

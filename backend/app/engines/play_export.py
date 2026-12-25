@@ -9,6 +9,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from app.engines.terrain import covers
+
 TEMPLATES = Path(__file__).parent / "godot"
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -69,7 +71,4 @@ def _under_water(water: dict[str, Any], x: float, y: float, z: float) -> bool:
         return False
     if str(water.get("kind") or "sea").startswith("sea") and y < float(water.get("level_m") or 0) + 0.2:
         return True
-    return any(
-        math.dist((x, z), lake["center"]) < lake["radius_m"] and y < lake["level_m"] + 0.2
-        for lake in water.get("bodies") or []
-    )
+    return any(covers(lake, x, z) and y < lake["level_m"] + 0.2 for lake in water.get("bodies") or [])

@@ -89,12 +89,13 @@ export class Booth {
     this.page.frustumCulled = false;
   }
 
-  take(camera: THREE.Camera, wide: number, tall: number): HTMLCanvasElement {
+  /** `over` is drawn on top of the finished picture, such as handles to hold. Then the whole thing shows, also what would be in the ground. */
+  take(camera: THREE.Camera, wide: number, tall: number, over?: THREE.Scene): HTMLCanvasElement {
     const { renderer, light, shown } = this;
     light.setSize(wide, tall);
     shown.setSize(wide, tall);
     const before = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), colour: renderer.getClearColor(new THREE.Color()), shadows: renderer.shadowMap.needsUpdate, clip: renderer.clippingPlanes };
-    renderer.clippingPlanes = [ABOVE];
+    renderer.clippingPlanes = over ? [] : [ABOVE];
     renderer.setClearColor(0x000000, 0);
     renderer.setRenderTarget(light);
     renderer.clear();
@@ -103,6 +104,12 @@ export class Booth {
     renderer.setRenderTarget(shown);
     renderer.clear();
     renderer.render(this.page, camera);
+    if (over) {
+      const { autoClear } = renderer;
+      renderer.autoClear = false;
+      renderer.render(over, camera);
+      renderer.autoClear = autoClear;
+    }
     const canvas = canvasOf(renderer, shown);
     renderer.setRenderTarget(before.target);
     renderer.setClearColor(before.colour, before.alpha);

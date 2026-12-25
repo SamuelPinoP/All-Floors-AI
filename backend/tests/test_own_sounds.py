@@ -77,7 +77,7 @@ def test_a_world_file_and_a_game_take_it_along(world, tmp_path, monkeypatch):
     take = {"file": file, "start": 0, "end": 0.5}
     project = edit(client, url, {"type": "add_sound_file", "file": file, "about": ABOUT},
                    {"type": "set_sound", "of": "door", "takes": [take]}).json()["project"]
-    packed = write_world(project, None, folder)
+    packed = write_world(project, sounds=folder)
     with zipfile.ZipFile(io.BytesIO(packed)) as archive:
         assert archive.read(f"sounds/{file}") == wav()
         assert json.loads(archive.read("world.json"))["sounds"][0]["file"] == f"sounds/{file}"

@@ -102,7 +102,7 @@ function propMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMat
 /** A car's own materials. Clear lacquer over the paint costs a second reflection, so slower computers do without. */
 function carMaterial(source: THREE.MeshStandardMaterial, fine: boolean): THREE.MeshStandardMaterial {
   if (source.name !== "M_Car_Paint" || fine) return source.clone();
-  return new THREE.MeshStandardMaterial({ name: source.name, vertexColors: true, roughness: 0.24, metalness: 0.2 });
+  return new THREE.MeshStandardMaterial({ name: source.name, color: source.color, vertexColors: true, roughness: 0.24, metalness: 0.2 });
 }
 
 /** Street and yard things drawn as copies of finished models. */
@@ -260,6 +260,12 @@ export class Props extends THREE.Group {
   carOf(object: SceneObject, old: boolean): { name: string; paint: THREE.Color; scale: THREE.Vector3 } | null {
     const name = this.modelOf(object, old);
     return name && isCar(name) && this.open.has(name) ? { name, paint: tintOf(object, name)!, scale: propScale(name, object.size) } : null;
+  }
+
+  /** The model that somebody brought for an object, once it's here. */
+  broughtFor(object: SceneObject, old: boolean): Model | null {
+    const name = this.modelOf(object, old);
+    return name && isOwn(name) ? this.open.get(name)?.[0].model ?? null : null;
   }
 
   /** What makes two things the same model, or null for one that no finished model draws. */

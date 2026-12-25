@@ -21,6 +21,7 @@ const FRAGMENT = /* glsl */ `
   layout(location = 0) out highp vec4 placeRoot;
   layout(location = 1) out highp vec4 placeLie;
   layout(location = 2) out highp vec4 placeKind;
+  layout(location = 3) out highp vec4 placeTint;
   ${GROUND_RULES}
   ${DICE_GLSL}
   uniform sampler2D coverHeights;
@@ -29,6 +30,11 @@ const FRAGMENT = /* glsl */ `
   uniform ivec2 placeFirst;
   uniform int placeSide, placePlant;
   uniform float coverGap, coverSalt, coverAmount;
+  // What each kind of land has of this plant, how dry its grass is and how tall.
+  uniform vec3 placeKinds[KINDS];
+  // Which surface's colour the plant takes: grass, or rock for stones.
+  uniform vec3 groundTints[KINDS * 7];
+  uniform int placeLayer;
 
   // The height of the very triangles the terrain is drawn with, so nothing floats or sinks.
   float coverHeight(vec2 p, out vec3 up) {
@@ -66,16 +72,19 @@ const FRAGMENT = /* glsl */ `
     float room = (1.0 - smoothstep(0.08, 0.5, taken)) * smoothstep(0.1, 0.5, root.y - groundWaterAt(at));
     float share = 0.0;
     vec4 kind = vec4(0.0);
+    vec3 likes = vec3(0.0), tint = vec3(0.0);
+    for (int k = 0; k < KINDS; k++) { likes += placeKinds[k] * groundShares[k]; tint += groundTints[k * 7 + placeLayer] * groundShares[k]; }
     if (placePlant == ${PLANTS.grass}) {
       vec4 own = bunch(at, 0.62);
       share = (w[0] + w[1] * 0.10) * room;
       // Which grass: soft meadow grass, broad blades in damp hollows, fine bunches where it is dry.
       float damp = groundNoise(at * 0.043 + 5.0) * 0.6 + groundNoise(at * 0.16 + 60.0) * 0.4 + (own.x - 0.5) * 0.34;
       kind.x = damp > 0.60 ? 1.0 : damp < 0.36 ? 2.0 : 0.0;
-      kind.y = mix(0.70, 1.18, own.y) * (1.0 - smoothstep(0.35, 0.95, own.w) * 0.30);
+      kind.y = mix(0.70, 1.18, own.y) * (1.0 - smoothstep(0.35, 0.95, own.w) * 0.30) * likes.z / max(likes.x, 0.01);
       kind.z = own.z * 6.2831;
       // How dry it is: whole parts of a meadow, and single bunches.
-      kind.w = clamp(smoothstep(0.55, 0.85, groundNoise(at * 0.021 + 90.0) * 0.7 + groundNoise(at * 0.09 + 33.0) * 0.3) * 0.7 + smoothstep(0.80, 1.0, own.x) * 0.5, 0.0, 1.0);
+      kind.w = max(likes.y / max(likes.x, 0.01), smoothstep(0.55, 0.85, groundNoise(at * 0.021 + 90.0) * 0.7 + groundNoise(at * 0.09 + 33.0) * 0.3) * 0.7 + smoothstep(0.80, 1.0, own.x) * 0.5);
+      kind.w = min(kind.w, 1.0);
     } else if (placePlant == ${PLANTS.thatch}) {
       share = (w[0] + w[1] * 0.18 + w[5] * 0.10) * room;
       kind.x = groundNoise(at * 0.35 + 12.0);
@@ -97,9 +106,10 @@ const FRAGMENT = /* glsl */ `
       share = (w[1] * 0.55 + w[2] * 0.40 + w[3] * 0.05 + w[5] * 0.10 + w[0] * 0.022) * room;
     } else if (placePlant == ${PLANTS.reed}) {
       // Along a river's edge and around a lake, in groups. Not by the sea.
-      float bank = groundBank(texture2D(groundWear, at / groundSize + 0.5).a), deep = root.y - groundLake.w;
+      vec4 pond = groundLakeAt(at);
+      float bank = groundBank(texture2D(groundWear, at / groundSize + 0.5).a), deep = root.y - pond.w;
       float river = smoothstep(-2.6, -1.4, bank) * smoothstep(2.4, 0.2, bank);
-      float lake = distance(at, groundLake.xy) < groundLake.z ? smoothstep(-0.55, -0.2, deep) * smoothstep(0.5, 0.15, deep) : 0.0;
+      float lake = pond.z > 0.0 ? smoothstep(-0.55, -0.2, deep) * smoothstep(0.5, 0.15, deep) : 0.0;
       float group = smoothstep(0.50, 0.66, groundNoise(at * 0.07 + 23.0) * 0.7 + groundNoise(at * 0.31) * 0.3);
       float inside = step(max(abs(at.x), abs(at.y)), groundSize * 0.5 - 1.0);
       share = max(river, lake) * group * inside * (1.0 - w[2] - w[4]);
@@ -110,20 +120,21 @@ const FRAGMENT = /* glsl */ `
       share = w[3] * line * smoothstep(0.35, 0.65, groundNoise(at * 0.25 + 61.0)) * room;
     }
     // How much room this plant needs to grow, from 0 to 1. With less, it shrinks away.
-    placeRoot = vec4(root, min(max(roll.z, 0.002) / max(share * coverAmount, 0.0001), 9.0));
+    placeRoot = vec4(root, min(max(roll.z, 0.002) / max(share * likes.x * coverAmount, 0.0001), 9.0));
     placeLie = vec4(up.x, up.z, broad, local);
     placeKind = kind;
+    placeTint = vec4(tint, 1.0 - groundPaved - groundSandy);
   }
 `;
 
-/** One plant's slots around the camera: `side` squares each way, `gap` metres apart. `amount` is how many of them it fills. */
-export interface Slots { plant: Plant; gap: number; side: number; salt: number; amount: number; target: THREE.WebGLRenderTarget }
+/** One plant's slots around the camera: `side` squares each way, `gap` metres apart. `amount` is how many of them it fills, `kinds` what each kind of land has of it, and `layer` the surface whose colour it takes. */
+export interface Slots { plant: Plant; gap: number; side: number; salt: number; amount: number; target: THREE.WebGLRenderTarget; layer: number; kinds: THREE.Vector3[] }
 
 /**
  * Works out where plants stand, once for each slot instead of once for each corner of each leaf.
  *
- * Every slot of ground is one point in three pictures: where the plant's foot is and how much room
- * it needs to grow, how the ground lies, and what kind it is. They are drawn again only when the
+ * Every slot of ground is one point in four pictures: where the plant's foot is and how much room
+ * it needs to grow, how the ground lies, what kind it is, and the colour of the land it grows on. They are drawn again only when the
  * camera has walked on or the ground has changed.
  */
 export class Places {
@@ -132,12 +143,13 @@ export class Places {
   private material: THREE.ShaderMaterial;
   private sheet: THREE.Mesh;
 
-  constructor(private ground: Record<string, THREE.IUniform>, private heights: THREE.IUniform, map: THREE.IUniform) {
+  constructor(private ground: Record<string, THREE.IUniform>, tints: THREE.IUniform, private heights: THREE.IUniform, map: THREE.IUniform) {
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
       uniforms: {
         ...ground, coverHeights: heights, coverMap: map, placeFirst: { value: new THREE.Vector2() },
         placeSide: { value: 1 }, placePlant: { value: 0 }, coverGap: { value: 1 }, coverSalt: { value: 0 }, coverAmount: { value: 1 },
+        groundTints: tints, placeLayer: { value: 0 }, placeKinds: { value: [] },
       },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: FRAGMENT,
     });
@@ -146,12 +158,12 @@ export class Places {
     this.scene.add(this.sheet);
   }
 
-  static slots(plant: Plant, gap: number, side: number, salt: number, amount: number): Slots {
+  static slots(plant: Plant, gap: number, side: number, salt: number, amount: number, layer: number, kinds: THREE.Vector3[]): Slots {
     const target = new THREE.WebGLRenderTarget(side, side, {
-      count: 3, type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      count: 4, type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
       depthBuffer: false, generateMipmaps: false,
     });
-    return { plant, gap, side, salt, amount, target };
+    return { plant, gap, side, salt, amount, target, layer, kinds };
   }
 
   /** Changes whenever what grows where may have changed: paint, roads, fresh snow, the water's level, and the ground itself. */
@@ -161,7 +173,7 @@ export class Places {
   }
 
   /** Draw the places of the slots from `first` on, counted in gaps from the middle of the world. */
-  draw(renderer: THREE.WebGLRenderer, { plant, gap, side, salt, amount, target }: Slots, first: THREE.Vector2) {
+  draw(renderer: THREE.WebGLRenderer, { plant, gap, side, salt, amount, target, layer, kinds }: Slots, first: THREE.Vector2) {
     const { uniforms } = this.material, before = renderer.getRenderTarget(), clears = renderer.autoClear;
     (uniforms.placeFirst.value as THREE.Vector2).copy(first);
     uniforms.placeSide.value = side;
@@ -169,6 +181,8 @@ export class Places {
     uniforms.coverGap.value = gap;
     uniforms.coverSalt.value = salt;
     uniforms.coverAmount.value = amount;
+    uniforms.placeLayer.value = layer;
+    uniforms.placeKinds.value = kinds;
     renderer.setRenderTarget(target);
     renderer.autoClear = false;
     renderer.render(this.scene, this.camera);

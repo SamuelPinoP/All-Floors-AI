@@ -145,6 +145,15 @@ def test_cars_come_in_paints_seen_on_a_street() -> None:
     greys = [car for car in cars if max(rgb := bytes.fromhex(car[1:])) - min(rgb) < 24]
     assert len(set(cars)) > 3 and len(greys) >= len(cars) * 0.4
 
+
+def test_a_steep_road_climbs_evenly_and_not_in_steps():
+    hill = Heightfield(65, 192.0, [0.0] * 65 * 65, -100.0, False, 0)
+    line = [[x, 0.45 * (x + 80), 0.0] for x in range(-80, 81, 8)]
+    layout.grade(hill, [(line, 6.0)], [])
+    ups = [hill.height_at(x, 0.0) for x in range(-70, 71)]
+    assert all(0.1 < after - before < 0.9 for before, after in pairwise(ups))
+
+
 @pytest.mark.parametrize("prompt", [
     "A sandy beach with 6 beach houses by the sea, palm trees and a path.",
     "An alpine mountain village with 12 chalets on steep slopes, pine forest and a road.",

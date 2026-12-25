@@ -190,3 +190,16 @@ def test_a_windows_app_is_one_program_beside_its_game(client, player):
 ])
 def test_a_title_becomes_a_file_name_that_windows_takes(title, file):
     assert program_name(title) == file
+
+
+def test_a_game_of_a_master_knows_the_land_of_its_floors(client, player):
+    """The player draws each floor with its own ground, so the game has to say where they lie."""
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    world = client.get(f"/api/projects/{project}").json()
+    floor = {"number": 1, "name": "Canyon", "x": 0, "z": 0, "size_m": 200, "turn": 0, "theme": "natural",
+             "preset": "canyon", "seed": 4, "relief_m": 40}
+    world["preview"]["floors"] = [floor]
+    store = client.app.state.store
+    joined = store.add(world | {"base": None})["id"]
+    game = world_in(unpacked(client.post(f"/api/projects/{joined}/export/game", json={"title": "Two lands"}).content))
+    assert game["preview"]["floors"] == [floor]

@@ -34,7 +34,7 @@ describe("sortSlots", () => {
 
 describe("Places", () => {
   it("are drawn again when the ground under a building was levelled", () => {
-    const heights = new THREE.DataTexture(new Float32Array(4), 2, 2, THREE.RedFormat, THREE.FloatType), places = new Places({ paint: { value: null } }, { value: heights }, { value: new THREE.Vector3() }), before = places.stamp();
+    const heights = new THREE.DataTexture(new Float32Array(4), 2, 2, THREE.RedFormat, THREE.FloatType), places = new Places({ paint: { value: null } }, { value: [] }, { value: heights }, { value: new THREE.Vector3() }), before = places.stamp();
     expect(places.stamp()).toBe(before);
     heights.needsUpdate = true;
     expect(places.stamp()).not.toBe(before);
