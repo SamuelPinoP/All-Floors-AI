@@ -14,7 +14,7 @@ import { planOf, type Plan } from "./plan";
 import { doorId, leavesOf, raiseLeaf, raiseLeaves } from "./doors";
 import { lightOf, raiseInside } from "./interior";
 import { wallPictures } from "./models";
-import { groundFloor, insideOf } from "./rooms";
+import { groundFloor, insideOf, roomAt } from "./rooms";
 import { Shape, type Glow, type LeafLook, type Point } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
@@ -224,6 +224,11 @@ export class Buildings extends THREE.Group {
       changed = true;
     }
     return changed;
+  }
+
+  /** Whether a spot is in one of the rooms. */
+  holds({ x, y, z }: THREE.Vector3): boolean {
+    return this.rooms.some(({ object, middle, reach }) => Math.hypot(x - middle.x, z - middle.z) < reach && roomAt(object, x, y, z) !== null);
   }
 
   /** One leaf of a door around the middle of its foot, as it hangs in the building with that id. */

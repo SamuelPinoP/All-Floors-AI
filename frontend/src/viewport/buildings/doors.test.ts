@@ -9,7 +9,7 @@ import { canWalk, groundHeight, lidOver } from "../playWorld";
 import { advance, standing, type Walker } from "../walker";
 import { raise } from "./buildings";
 import { doorObjects, doorOf, leavesOf } from "./doors";
-import { frameOf, insideOf, type Inside } from "./rooms";
+import { frameOf, insideOf, roomAt, type Inside } from "./rooms";
 import { BuildingModels, PlainWalls } from "./models";
 import { planOf } from "./plan";
 import { Shape } from "./shape";
@@ -165,6 +165,19 @@ describe("the rooms behind them", () => {
     }
     expect(rooms(inside).some(({ openings }) => openings.some(({ sort }) => sort === "window")), "a window").toBe(true);
     for (const one of rooms(inside)) for (const other of rooms(inside)) if (one !== other) expect(overlap(one, other)).toBe(false);
+  });
+
+  it("know what is in them, wherever the building stands and however it is turned", () => {
+    for (const [, object] of EVERY) {
+      const home = { ...object, position: [30, 7, -12] as SceneObject["position"], rotation_y: 1.1 }, inside = insideOf(home)!;
+      for (const room of rooms(inside)) {
+        const { x, z } = spot(home, (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2);
+        expect(roomAt(home, x, 7 + inside.floor + 1.6, z)).toBe(room);
+        expect(roomAt(home, x, 7 + inside.ceiling + 0.3, z)).toBeNull();
+      }
+      const out = spot(home, 0, home.size[2] / 2 + 1);
+      expect(roomAt(home, out.x, 8.6, out.z)).toBeNull();
+    }
   });
 
   it("is the same every time", () => {

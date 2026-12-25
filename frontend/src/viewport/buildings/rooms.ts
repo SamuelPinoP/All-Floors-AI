@@ -516,6 +516,14 @@ export function openUp(object: SceneObject, keep: (block: Block) => boolean): Sc
   return open;
 }
 
+/** The room of a building that a place in the world is in, or null. */
+export function roomAt(object: SceneObject, x: number, y: number, z: number): Room | null {
+  const inside = insideOf(object), { position: [ox, oy, oz], rotation_y } = object;
+  if (!inside || y < oy + inside.floor || y > oy + inside.ceiling) return null;
+  const cos = Math.cos(rotation_y), sin = Math.sin(rotation_y), u = cos * (x - ox) - sin * (z - oz), v = sin * (x - ox) + cos * (z - oz);
+  return inside.rooms.find((room) => u > room.x0 && u < room.x1 && v > room.z0 && v < room.z1) ?? null;
+}
+
 /** The rooms behind a building's doors, or null for one without a door, or too small to walk into. */
 export function insideOf(object: SceneObject): Inside | null {
   if (object.kind !== "building") return null;
