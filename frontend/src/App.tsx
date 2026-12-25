@@ -522,7 +522,11 @@ export default function App() {
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
           // Something new is worth seeing, wherever the person was looking.
-          if (made) viewportRef.current?.focus(made.id);
+          if (made?.kind === "person") {
+            // They stand in front of the camera, with everything that can be changed about them beside it.
+            setSelection(made.id);
+            viewportRef.current?.regard(made.id, "body");
+          } else if (made) viewportRef.current?.focus(made.id);
         } else {
           finished = true;
           if (event.project) setProject(event.project);

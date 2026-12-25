@@ -1284,6 +1284,62 @@ def talk_to_someone(studio: Studio) -> str:
     return "walk up to somebody, a greeting, an answer, being remembered, and a request they carry out"
 
 
+def describe_somebody(studio: Studio) -> str:
+    """Make somebody by describing them, then shape them by hand and in words, and take a change back."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the pictures show what it goes to.
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def somebody() -> dict:
+        now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]["objects"]
+        return next(item for item in now if item["kind"] == "person")
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Make an old fisherman with a grey beard, round glasses and a scar on his cheek")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("grey beard", timeout=GENERATION_TIMEOUT_MS)
+    made = somebody()
+    figure = made["person"]["figure"]
+    assert (made["person"]["beard"], figure["years"], figure["glasses"], figure["marks"]["scar"]) == ("full", 72, "round", "cheek"), made
+    # They are selected, so everything about them can be changed at once.
+    panel = page.get_by_role("complementary", name=made["label"])
+    panel.get_by_text("Made from: old fisherman").wait_for(timeout=30_000)
+    page.wait_for_timeout(1500)
+    studio.shot("person-made")
+
+    heavier = studio.saves_slider("Weight", "ArrowRight", "The weight")
+    assert heavier["person"]["figure"]["weight"] > -1, heavier
+    studio.tab("Face").click()
+    panel.get_by_text("Nose", exact=True).click()
+    nose = panel.get_by_role("slider", name="Tip width", exact=True)
+    nose.scroll_into_view_if_needed()
+    wider = studio.saves_slider("Tip width", "ArrowRight", "The nose")
+    assert "noseTipWidth" in wider["person"]["figure"]["shape"], wider
+    page.wait_for_timeout(1500)
+    studio.shot("person-face")
+    studio.tab("Clothes").click()
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as dressed:
+        panel.get_by_label("Outfit").select_option("suit")
+    assert studio.command(dressed.value, "The outfit")["person"]["figure"]["outfit"] == "suit"
+
+    box = panel.get_by_label("In your own words")
+    expect(box).to_be_editable(timeout=15_000)
+    box.fill("bald, with a red tie")
+    box.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("bald", timeout=GENERATION_TIMEOUT_MS)
+    changed = somebody()["person"]
+    assert (changed["hairstyle"], changed["figure"]["outfit"], changed["beard"]) == ("bald", "suit", "full"), changed
+    page.wait_for_timeout(1500)
+    studio.shot("person-changed")
+    studio.button("Undo").click()
+    expect(page.locator(".viewport[data-drawn=true]")).to_be_visible(timeout=30_000)
+    page.wait_for_function("""async ([url, id]) => {
+      const project = await (await fetch(url)).json();
+      return project.preview.objects.find((item) => item.id === id).person.hairstyle !== 'bald';
+    }""", arg=[f"{studio.base}/api/projects/{project['id']}", made["id"]], timeout=30_000)
+    return "somebody from a sentence, shaped with sliders, dressed from a list, changed in words and taken back"
+
+
 def cast_a_spell(studio: Studio) -> str:
     """Describe a spell in the chat, then cast it in Play at the enemy that came with it."""
     page = studio.page
@@ -1322,6 +1378,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "handles": ("Move things by hand", handles),
     "play": ("Play the world", play_the_world),
     "talk": ("Talk to somebody", talk_to_someone),
+    "person": ("Somebody from a description", describe_somebody),
     "spell": ("A spell from a sentence", cast_a_spell),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
