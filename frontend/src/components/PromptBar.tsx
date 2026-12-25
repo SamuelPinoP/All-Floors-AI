@@ -26,7 +26,7 @@ interface Props {
   onClearSelection?: () => void;
 }
 
-const CHANGES = ["Add three streetlights.", "Set lighting to dusk.", "Add a modern building 10 feet tall with white walls."];
+const CHANGES = ["Add three streetlights.", "Set lighting to dusk.", "Add a farmer who walks around.", "Add a modern building 10 feet tall with white walls."];
 
 function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
   turn: ChatTurn; objects: Set<string>; history?: EditHistory; busy: boolean;

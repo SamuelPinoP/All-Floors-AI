@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
@@ -28,9 +29,10 @@ from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
+from app.services import people_chat
 from app.services.chat_edit_fallback import deterministic_edit
 from app.services.placing import Asked, settle
-from app.services.replies import describe, nothing_changed
+from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     ApplyAtmospherePreset,
@@ -778,7 +780,9 @@ class GenerationService:
                 obj.get("id") == selected_object_id for obj in objects
             ):
                 raise SceneEditError("That object isn't in this world any more. Pick another one and try again.")
-            if not selected_object_id and re.search(r"\b(?:it|its|this object|that object)\b", message, re.I):
+            if not selected_object_id and re.search(
+                r"\b(?:it|its|this object|that object|him|her|he|she|them|they)\b", message, re.I
+            ):
                 turns = project.get("chat_messages") or []
                 changes = (turns[-1].get("changes") or []) if turns else []
                 previous_id = changes[0].get("object_id") if len(changes) == 1 else None
@@ -791,6 +795,26 @@ class GenerationService:
             model_status = None
             model_error: str | None = None
             await progress("Reading your words…")
+
+            # Simple directions for people are read exactly, whether or not there is a local AI.
+            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
+            if direction is not None:
+                applied: dict[str, Any] = {"project": project, "changes": []}
+                try:
+                    directed = await asyncio.to_thread(
+                        people_chat.carry_out, direction, project, selected_object_id, looking_at
+                    )
+                    applied = await self._apply_edits_unlocked(project_id, directed.batch, message)
+                    reply = directed.reply
+                except SceneEditError as exc:
+                    reply = str(exc)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A simple direction for people, which needs no local AI.",
+                )
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply)
+                )
 
             if self.settings.model_configured:
                 try:
@@ -823,11 +847,15 @@ class GenerationService:
                                     "The proposal was empty. Return a command for a clear supported edit, "
                                     "or leave it empty if the request needs clarification."
                                 )
-                            batch = SceneEditBatch(commands=proposal.commands)
+                            batch, reply, placed = await asyncio.to_thread(
+                                people_chat.expand, proposal.commands, project, selected_object_id, looking_at
+                            )
                             await progress("Making the change…")
-                            applied = await self._apply_edits_unlocked(project_id, batch, message, asked)
+                            applied = await self._apply_edits_unlocked(
+                                project_id, batch, message, replace(asked, placed=tuple(placed))
+                            )
                             engine = self._chat_model_engine(model_status, model_results, notes)
-                            result = self._chat_edit_result(applied, engine, project)
+                            result = self._chat_edit_result(applied, engine, project, reply)
                             return await self._record_chat(project_id, message, result)
                         except (ValidationError, SceneEditError, ValueError) as exc:
                             validation_errors = (
@@ -945,7 +973,7 @@ class GenerationService:
 
     @staticmethod
     def _chat_edit_result(
-        applied: dict[str, Any], engine: EngineInfo, before: dict[str, Any]
+        applied: dict[str, Any], engine: EngineInfo, before: dict[str, Any], said: str | None = None
     ) -> dict[str, Any]:
         def objects(project: dict[str, Any]) -> list[dict[str, Any]]:
             return (project.get("preview") or {}).get("objects") or []
@@ -955,5 +983,7 @@ class GenerationService:
         entries = (project.get("edit_history") or {}).get("entries") or []
         # The step in the history that this message made, so the studio can offer to undo it.
         edited_at = entries[-1]["at"] if applied.get("changes") and entries else None
+        if said:
+            reply, links = said, links_in(said, applied.get("changes") or [], objects(project))
         reply = reply or nothing_changed(about)
         return {**applied, "reply": reply, "links": links, "edited_at": edited_at, "engine": about}

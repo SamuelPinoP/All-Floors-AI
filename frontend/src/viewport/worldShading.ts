@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BOUNCE_GLSL } from "./bounce/shaders";
 
 /** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
 export const HAZE_SUN = 0.07;
@@ -15,6 +16,11 @@ let installed = false;
  * on the land (weather.ts).
  */
 export const CLOUD_MARK = 99;
+/** Marks the spotlight whose picture is the light that bounces around the viewer (bounce/bounce.ts). */
+export const BOUNCE_MARK = 199;
+
+const isWeather = (light: string) => `abs( ${light}.decay - ${CLOUD_MARK.toFixed(1)} ) < 1.0`;
+const isLamps = (light: string) => `${light}.decay < ${(CLOUD_MARK / 2).toFixed(1)}`;
 
 const mapLights = (code: string) => `
 #if ( NUM_SPOT_LIGHT_MAPS > 0 ) && defined( RE_Direct )
@@ -26,7 +32,7 @@ const mapLights = (code: string) => `
 #endif`;
 
 /** Clouds take a share of the sunlight where their shadow falls. */
-const CLOUD_SHADE = mapLights(`if ( spotLights[ i ].decay > ${(CLOUD_MARK / 2).toFixed(1)} )
+const CLOUD_SHADE = mapLights(`if ( ${isWeather("spotLights[ i ]")} )
       sunShade *= 1.0 - vSpotLightCoord[ i ].z * ( 1.0 - texture2D( spotLightMap[ i ], vSpotLightCoord[ i ].xy ).r );`);
 
 /**
@@ -40,7 +46,7 @@ const COAT = `
     vec2 lying = vec2( 0.0 );
     #pragma unroll_loop_start
     for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
-      if ( spotLights[ i ].decay > ${(CLOUD_MARK / 2).toFixed(1)} ) lying = spotLights[ i ].color.rg;
+      if ( ${isWeather("spotLights[ i ]")} ) lying = spotLights[ i ].color.rg;
     }
     #pragma unroll_loop_end
     #ifdef USE_SKINNING
@@ -77,7 +83,7 @@ const COAT = `
  * What the lamp map holds (streets/lampLight.ts): its left half the colour of the lamps' light on
  * the ground, its right half where that light comes from, as metres east and south and a height.
  */
-const LAMPS = mapLights(`if ( spotLights[ i ].decay < ${(CLOUD_MARK / 2).toFixed(1)} ) {
+const LAMPS = mapLights(`if ( ${isLamps("spotLights[ i ]")} ) {
     vec2 lampAt = clamp( vSpotLightCoord[ i ].xy, 0.002, 0.998 ) * vec2( 0.5, 1.0 );
     vec4 lampGlow = texture2D( spotLightMap[ i ], lampAt );
     if ( lampGlow.a > 0.001 ) {
@@ -90,6 +96,28 @@ const LAMPS = mapLights(`if ( spotLights[ i ].decay < ${(CLOUD_MARK / 2).toFixed
     }
   }`);
 
+/** Close to the viewer, what bounces around takes the place of the sky's even light, and reflections fade where little light comes. */
+const BOUNCE = `
+#if defined( STANDARD ) && defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse ) && ( NUM_SPOT_LIGHT_MAPS > 0 )
+  #pragma unroll_loop_start
+  for ( int i = 0; i < NUM_SPOT_LIGHT_MAPS; i ++ ) {
+    if ( spotLights[ i ].decay > ${((CLOUD_MARK + BOUNCE_MARK) / 2).toFixed(1)} && spotLights[ i ].color.r > 0.5 ) {
+      vec3 bounceUp = transpose( mat3( viewMatrix ) ) * geometryNormal, bouncePlace = abs( vSpotLightCoord[ i ].xyz - 0.5 );
+      if ( max( bouncePlace.x, max( bouncePlace.y, bouncePlace.z ) ) < 0.5 ) {
+        vec4 bounced = bounceAt( spotLightMap[ i ], vSpotLightCoord[ i ].xyz, bounceUp );
+        // Never quite dark: what the box is too coarse to see lets some light in too.
+        vec3 bounceLight = max( bounced.rgb * spotLights[ i ].color.g * PI, iblIrradiance * 0.22 ), skyShare = vec3( 0.2126, 0.7152, 0.0722 );
+        #ifdef RE_IndirectSpecular
+          radiance *= mix( 1.0, clamp( dot( bounceLight, skyShare ) / max( dot( iblIrradiance, skyShare ), 0.0001 ), 0.12, 1.1 ), bounced.a * 0.8 );
+        #endif
+        // An eye gets used to shade, and a camera doesn't: keep a share of the even light.
+        iblIrradiance = mix( iblIrradiance, bounceLight, bounced.a * 0.74 );
+      }
+    }
+  }
+  #pragma unroll_loop_end
+#endif`;
+
 /**
  * Teach every built-in material the world's haze and its layered sun shadows.
  *
@@ -98,7 +126,7 @@ const LAMPS = mapLights(`if ( spotLights[ i ].decay < ${(CLOUD_MARK / 2).toFixed
  * first gives the light, and each brings a shadow map for a wider area. The sharpest map that
  * covers a point wins, so shadows are crisp near the camera and still reach the far hills.
  * The world's street lamps are one more light: a spotlight whose picture is a map of them all.
- * The clouds' shadows travel the same way.
+ * The clouds' shadows and the light that bounces around the viewer travel the same way.
  */
 export function installWorldShading() {
   if (installed) return;
@@ -144,6 +172,11 @@ export function installWorldShading() {
     gl_FragColor.rgb = worldHaze(gl_FragColor.rgb, vec3(0.0, 1.0, 0.0), vec3(0.0));
   #endif
 #endif`;
+  chunks.lights_pars_begin += `
+#if defined( STANDARD ) && defined( USE_ENVMAP ) && ( NUM_SPOT_LIGHT_MAPS > 0 )
+${BOUNCE_GLSL}
+#endif`;
+  chunks.lights_fragment_maps += BOUNCE;
   const lights = chunks.lights_fragment_begin;
   const start = lights.indexOf("#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )");
   const end = lights.indexOf("#if ( NUM_RECT_AREA_LIGHTS > 0 )");

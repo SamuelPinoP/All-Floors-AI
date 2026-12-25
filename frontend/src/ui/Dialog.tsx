@@ -4,10 +4,12 @@ import { Button, IconButton } from "./Button";
 import "./Dialog.css";
 
 /** A modal window. The browser keeps the focus inside it and gives it back on close. */
-export function Dialog({ title, large, live, onClose, children, actions }: {
+export function Dialog({ title, large, bare, live, onClose, children, actions }: {
   title: string; large?: boolean; onClose: () => void; children: ReactNode; actions?: ReactNode;
   /** The world behind it keeps drawing, so a change shows. */
   live?: boolean;
+  /** Without its title bar, near the top of the window. */
+  bare?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -17,14 +19,15 @@ export function Dialog({ title, large, live, onClose, children, actions }: {
     return () => element?.close();
   }, []);
   return (
-    <dialog ref={dialog} className={`dialog ${large ? "dialog--large" : ""}`} aria-labelledby={heading} data-live={live || undefined}
+    <dialog ref={dialog} className={`dialog ${large ? "dialog--large" : ""} ${bare ? "dialog--bare" : ""}`}
+      aria-label={bare ? title : undefined} aria-labelledby={bare ? undefined : heading} data-live={live || undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => { if (event.target === dialog.current) onClose(); }}>
-      <div className="dialog__head">
+      {!bare && <div className="dialog__head">
         <h2 className="dialog__title" id={heading}>{title}</h2>
         <IconButton label={`Close ${title.toLowerCase()}`} tip="left" onClick={onClose}><X size={16} /></IconButton>
-      </div>
+      </div>}
       <div className="dialog__body">{children}</div>
       {actions && <div className="dialog__actions">{actions}</div>}
     </dialog>

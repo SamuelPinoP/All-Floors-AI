@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import type { AtmosphereSettings, AtmosphereTrack, Preview } from "../../types";
-import { atmosphereFromLighting, sampleAtmosphere } from "../../viewport/atmosphere";
+import { sampleAtmosphere } from "../../viewport/atmosphere";
 import type { EditScene } from "../../lib/edits";
 import { clock } from "../../lib/format";
-import { SKIES } from "../../lib/skies";
+import { SKIES, skyOf } from "../../lib/skies";
 import { useDraft } from "../../lib/useDraft";
 import { Button } from "../../ui/Button";
 import { ColorField, FieldGroup, NumberField, Slider, Switch, TextField } from "../../ui/Field";
@@ -27,9 +27,7 @@ const NAMED = ["Sunlit valley", "Rainy forest"];
 export function SkyPanel({ preview, busy, edit, tryOut }: {
   preview: Preview; busy: boolean; edit: EditScene; tryOut: (change: Partial<Preview> | null) => void;
 }) {
-  const saved = useMemo((): AtmosphereTrack => preview.atmosphere ?? {
-    settings: atmosphereFromLighting(preview.lighting, preview.wind), keyframes: [], duration: 60, cursor: 0, playing: false,
-  }, [preview.atmosphere, preview.lighting, preview.wind]);
+  const saved = useMemo(() => skyOf(preview), [preview]);
   const draft = useDraft(saved, (track) => tryOut(track && { atmosphere: { ...track, playing: false } }),
     (track) => edit({ type: "set_atmosphere", track }));
   const track = draft.value;

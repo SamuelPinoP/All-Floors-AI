@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import platform
 import sys
 import tempfile
@@ -72,8 +73,42 @@ def check_result(case: dict[str, Any], before: dict, after: dict) -> list[str]:
             for key, value in check["values"].items():
                 if after["blueprint"]["lighting"].get(key) != value:
                     errors.append(f"Lighting {key} did not match {value}")
+        elif operation == "person":
+            errors.extend(check_person(check, added, new))
         else:
             raise ValueError(f"Unknown assertion {operation}")
+    return errors
+
+
+def check_person(check: dict, added: list[dict], new: dict[str, dict]) -> list[str]:
+    """Somebody who was added, or who is known by name: what they do, wear and stand by."""
+    fresh = [obj for obj in added if kind_of(obj) == "person"]
+    errors = [] if len(fresh) == check.get("added", 0) else [f"Expected {check.get('added', 0)} new people, got {len(fresh)}"]
+    found = [obj for obj in new.values() if kind_of(obj) == "person"
+             and ("who" not in check or obj["label"] == check["who"])
+             and ("role" not in check or obj.get("detail") == check["role"])
+             and ("added" not in check or obj in fresh)]
+    if not found:
+        return [*errors, "Nobody like that is there"]
+
+    def beside(label: str, x: float, z: float) -> bool:
+        thing = next(obj for obj in new.values() if obj["label"] == label)
+        return math.dist((x, z), (thing["position"][0], thing["position"][2])) < max(thing["size"][0], thing["size"][2]) / 2 + 4
+
+    for obj in found:
+        person, name = obj["person"], obj["label"]
+        for field, value in check.get("look", {}).items():
+            if person.get(field) != value:
+                errors.append(f"{name}: {field} is {person.get(field)}, not {value}")
+        if "doing" in check and person.get("doing") != check["doing"]:
+            errors.append(f"{name}: doing {person.get('doing')}, not {check['doing']}")
+        route = person.get("route") or []
+        if "stops" in check and (len(route), person.get("route_ends")) != (check["stops"], check["ends"]):
+            errors.append(f"{name}: {len(route)} stops and then {person.get('route_ends')}")
+        if "near" in check and not beside(check["near"], obj["position"][0], obj["position"][2]):
+            errors.append(f"{name} isn't by {check['near']}")
+        if "toward" in check and not (route and beside(check["toward"], *route[-1])):
+            errors.append(f"{name} doesn't go to {check['toward']}")
     return errors
 
 
@@ -126,6 +161,10 @@ async def seed_project(service: GenerationService, store: Store) -> dict:
             ("bench", "Cedar Bench", 30, [2, 1, 1], "#885522"),
         )
     ]
+    commands += [
+        {"type": "add_object", "kind": "person", "label": label, "position": [x, 0, 12]}
+        for label, x in (("Mara", 6), ("Omar", 14))
+    ]
     result = await service.apply_edits(project["id"], SceneEditBatch.model_validate({"commands": commands}))
     return result["project"]
 
@@ -168,7 +207,8 @@ async def run(cases: list[dict], output: Path, machine: str | None = None) -> No
                     engine = result["engine"]
                     engine = engine.model_dump() if hasattr(engine, "model_dump") else engine
                     errors = check_result(case, project, result["project"])
-                    if not engine.get("ai"):
+                    # A simple direction for people is read without the model on purpose.
+                    if not engine.get("ai") and not case.get("simple"):
                         errors.append("Deterministic fallback used")
                     row = {"id": case["id"], "passed": not errors, "errors": errors,
                            "engine": engine.get("kind"), "attempts": engine.get("attempts", 0),
