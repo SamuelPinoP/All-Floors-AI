@@ -46,8 +46,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Somebody in the world, and what was said before. */
+export interface Meeting { greeting: string; turns: Array<{ you: string; they: string }> }
+
 export const api = {
   starters: () => request<{ starters: LibraryAsset[] }>("/api/starters"),
+  meet: (id: string, person: string) => request<Meeting>(`/api/projects/${id}/people/${encodeURIComponent(person)}`),
+  talk: (id: string, person: string, said: { message: string; here: [number, number]; hour: number }) =>
+    request<{ say: string; source: "local AI" | "rules"; project: Project | null }>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talk`, {
+      method: "POST", body: JSON.stringify(said),
+    }),
+  forget: (id: string, person: string) =>
+    request<unknown>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talks`, { method: "DELETE" }),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),
   importAsset: (id: string, name: string, license: string, text: string) =>
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {

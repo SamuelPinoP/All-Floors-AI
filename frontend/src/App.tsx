@@ -920,6 +920,7 @@ export default function App() {
               playing={playing}
               onPlayEnded={() => setPlaying(false)}
               onExitPlay={togglePlay}
+              onPlayChange={setProject}
               onPicture={savePicture}
               quality={quality}
               onLowered={lowered}

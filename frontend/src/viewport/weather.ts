@@ -232,6 +232,8 @@ export class Weather {
   private wanted = { rain: 0, snow: 0 };
   private storm = 0;
   private strike = 0;
+  /** Told when lightning strikes, with how bad the storm is. */
+  onStrike: ((storm: number) => void) | null = null;
   private nextStrike = 4;
   private fresh = true;
   private winter = 0;
@@ -325,6 +327,7 @@ export class Weather {
     this.nextStrike -= delta;
     if (this.storm && this.nextStrike <= 0) {
       this.strike = 0;
+      this.onStrike?.(this.storm);
       this.nextStrike = 5 + Math.random() * 11;
     }
     return this.strike < 2 ? flash(this.strike) * this.storm : 0;
