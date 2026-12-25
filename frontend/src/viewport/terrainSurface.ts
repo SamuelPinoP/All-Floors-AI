@@ -114,7 +114,8 @@ export const GROUND_RULES = /* glsl */ `
   }
 `;
 
-const HEAD = /* glsl */ `
+/** Colour, bumps and finish of every ground surface at any place in the world, for materials that lie on it. */
+export const GROUND_SURFACES = /* glsl */ `
   precision highp sampler2DArray;
   uniform sampler2DArray groundColour, groundShape;
   uniform vec3 groundTint[7];
@@ -266,7 +267,7 @@ export function createTerrainSurface(
     shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + HEAD + shader.fragmentShader
+    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + GROUND_SURFACES + shader.fragmentShader
       .replace("#include <map_fragment>", "diffuseColor.rgb *= groundSurface(length(vViewPosition));")
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")

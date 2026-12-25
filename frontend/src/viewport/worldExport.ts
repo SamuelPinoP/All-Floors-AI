@@ -19,6 +19,8 @@ export interface WorldParts {
   water: THREE.Object3D;
   /** Paving, kerbs and shrubs that the studio adds around buildings. */
   dressing: THREE.Object3D[];
+  /** Rocks that nature left there, one mesh each. */
+  rocks?: THREE.Mesh[];
   objects: SceneObject[];
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, THREE.Material>;
@@ -177,6 +179,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   copied(parts.roads.children, "Road");
   copied(parts.water.children, "Water");
   copied(parts.dressing, "Paving");
+  if (parts.rocks?.length) scene.add(...parts.rocks);
 
   // Many buildings are looked at from further away, so they need fewer small parts each.
   const models = new ObjectModels(parts.walls, parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2);
