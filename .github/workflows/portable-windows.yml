@@ -2,10 +2,19 @@ name: Portable Windows package
 
 # Builds the Windows installer, installs it and opens the studio. A version tag
 # on main does the same and then publishes the tested file as a GitHub release.
-# Pull requests and manual runs build and test only: they never publish.
+# Everything else builds and tests only: it never publishes.
 on:
   push:
     tags: ['v*']
+    # The app itself changes many times a day and a build takes a Windows machine for
+    # ten minutes, so a change to it is packed and opened once it is on main.
+    # Pull requests that touch how it is packed do it before they merge.
+    branches: [main]
+    paths:
+      - 'backend/app/**'
+      - 'frontend/**'
+      - 'start.ps1'
+      - 'start.bat'
   pull_request:
     paths:
       - '.github/workflows/portable-windows.yml'
@@ -19,8 +28,11 @@ on:
       - 'packaging/windows/**'
       - 'backend/requirements.txt'
       - 'backend/requirements.lock.txt'
-      - 'backend/app/**'
-      - 'frontend/**'
+      - 'backend/app/__init__.py'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/vite*.js'
+      - 'frontend/vite*.ts'
       - 'start.ps1'
       - 'start.bat'
   workflow_dispatch:
