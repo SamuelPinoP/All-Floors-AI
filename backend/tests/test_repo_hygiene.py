@@ -128,3 +128,18 @@ def test_commit_range_is_read_from_git(tmp_path: Path, monkeypatch: pytest.Monke
     assert hygiene.main(["--pr-base", "main", "--commits", f"{base}..HEAD"]) == 1
     assert hygiene.main(["--pr-base", "main", "--commits", f"{base}..{base}"]) == 0
     assert hygiene.main(["--pr-base", "fix/3-something", "--commits", f"{base}..{base}"]) == 1
+
+
+@pytest.mark.parametrize(
+    "action", ["actions/checkout@v7", "actions/setup-node@main", "github/codeql-action/init@v4.39.7"]
+)
+def test_workflow_actions_must_name_a_commit(action: str) -> None:
+    findings = hygiene.check_workflow_actions(".github/workflows/ci.yml", f"steps:\n  - uses: {action}\n")
+    assert findings and ".github/workflows/ci.yml:2" in findings[0]
+
+
+def test_pinned_and_local_actions_are_allowed() -> None:
+    pinned = f"  - uses: actions/checkout@{'a1' * 20} # v7.0.1\n        uses: ./.github/actions/setup\n"
+    assert hygiene.check_workflow_actions(".github/workflows/ci.yml", pinned) == []
+    # Other files may name a version in prose.
+    assert hygiene.check_workflow_actions("docs/x.md", "- uses: actions/checkout@v7") == []

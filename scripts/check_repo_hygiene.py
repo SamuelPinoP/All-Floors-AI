@@ -9,6 +9,8 @@ This check makes those rules enforceable. It fails when:
   isn't a `noreply` one;
 - a tracked Windows script (.ps1, .bat, .cmd) has a non-ASCII character, which
   Windows PowerShell 5.1 and cmd.exe misread (setup.ps1 and start.ps1 run there);
+- a workflow uses an action by a tag or branch, which its author can move to other
+  code; it must name a full commit, with the version in a comment;
 - a pull request targets a branch other than `main` (a stacked PR merges into
   its base branch, not into `main`: that is how #37 and #38 missed `main`);
 - a commit in the pull request has an author or committer email that isn't a
@@ -72,6 +74,10 @@ ALLOWED: set[str] = set()
 # in the console code page, so one non-ASCII character (a dash, an ellipsis) can break a script.
 WINDOWS_SCRIPT = re.compile(r"\.(ps1|bat|cmd)$", re.IGNORECASE)
 
+WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
+ACTION = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<action>[^\s#]+)")
+PINNED_ACTION = re.compile(r"@[0-9a-f]{40}$")
+
 SKIP_FILES = {"scripts/check_repo_hygiene.py", "backend/tests/test_repo_hygiene.py"}
 
 
@@ -109,6 +115,22 @@ def check_windows_script(path: str, raw: bytes) -> list[str]:
                 "so keep Windows scripts ASCII (use -- and ... instead of dashes and ellipses)"
             ]
     return []
+
+
+def check_workflow_actions(path: str, text: str) -> list[str]:
+    if not WORKFLOW.search(path):
+        return []
+    findings = []
+    for number, line in enumerate(text.splitlines(), 1):
+        match = ACTION.match(line)
+        # An action in this repository ("./...") changes only through a pull request.
+        if not match or match.group("action").startswith("./") or PINNED_ACTION.search(match.group("action")):
+            continue
+        findings.append(
+            f"{path}:{number}: {match.group('action')} can change without a pull request; "
+            "name the full commit, with the version in a comment (as the other steps do)"
+        )
+    return findings
 
 
 def check_target(base: str) -> list[str]:
@@ -164,7 +186,9 @@ def check_tracked_files() -> list[str]:
         findings.extend(check_windows_script(path, raw))
         if b"\0" in raw[:8192]:
             continue  # binary
-        findings.extend(scan_text(path, raw.decode("utf-8", errors="replace")))
+        text = raw.decode("utf-8", errors="replace")
+        findings.extend(scan_text(path, text))
+        findings.extend(check_workflow_actions(path, text))
     return findings
 
 
