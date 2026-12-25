@@ -5,10 +5,10 @@ import { foldersOf, outline, type OutlineRow } from "../../lib/outline";
 import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 import { Empty } from "../../ui/Panel";
-import { Car, ChevronDown, ChevronRight, Cube, Eye, EyeOff, Folder, House, Lamp, Layers, Leaf, Tree } from "../Icons";
+import { Car, ChevronDown, ChevronRight, Cube, Eye, EyeOff, Folder, House, Lamp, Layers, Leaf, Person, Tree } from "../Icons";
 import "./ObjectsPanel.css";
 
-const ICONS: Partial<Record<SceneObject["kind"], typeof Cube>> = { building: House, streetlight: Lamp, vehicle: Car, tree: Tree };
+const ICONS: Partial<Record<SceneObject["kind"], typeof Cube>> = { building: House, streetlight: Lamp, vehicle: Car, tree: Tree, person: Person };
 const LONGEST = 80;
 
 function iconOf(row: OutlineRow): typeof Cube | null {

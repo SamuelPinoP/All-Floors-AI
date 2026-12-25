@@ -454,6 +454,9 @@ def normalize_blueprint(
         summary = f"A {theme.replace('_', ' ')} environment: {prompt.strip()[:220]}"
         repairs.append("summary: generated from the prompt")
 
+    people = request.people_count(wish, theme, building_count, request.building_count(wish, theme).homely)
+    if not isinstance(raw.get("people"), dict):
+        raw = {**raw, "people": {}}
     snow = terrain_raw.get("snow")
     plan = {
         "name": name,
@@ -485,6 +488,7 @@ def normalize_blueprint(
         },
         "props": props,
         "vegetation": {"species": species, "count": vegetation_count},
+        "people": {"count": min(60, max(0, round(_number((raw.get("people") or {}).get("count"), float(people)))))},
         "water": water,
         "lighting": {
             "time_of_day": time_of_day,

@@ -43,6 +43,7 @@ Return exactly one JSON object with this shape (all lengths in metres):
   },
   "props": [{"kind": "streetlight|vending_machine|neon_sign|billboard|bench|vehicle|planter|crate|antenna|dumpster", "count": 0-120}],
   "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-1200},
+  "people": {"count": 0-60},
   "water": {"sea": false, "river": false, "lake": false},
   "lighting": {"time_of_day": "dawn|day|dusk|night", "weather": "clear|overcast|foggy|rain", "fog": 0.0-1.0, "neon": false},
   "art_direction": {
@@ -78,6 +79,7 @@ Rules:
 - Set water.sea true for islands and coasts. Set water.river true when a river is requested. Set water.lake true for a lake.
 - For a natural landscape with no settlement, use 0 buildings and roads.network "none".
 - Neon lighting only fits cyberpunk/modern night scenes.
+- people.count is how many people stand around: 6-14 in a village, 10-24 in a town or city, 0 in the wild unless asked for.
 - Keep object totals sensible: buildings 12-24 for a district, vegetation 40-240, or 400-900 for a forest, each prop kind 4-40.
 - List assumptions only when the request is ambiguous.
 - The terrain seed is chosen by the application, not by you; set it to 20261.
@@ -98,13 +100,13 @@ EXAMPLE INPUT:
 Create an 800m x 800m cyberpunk city at night with an interconnected road network, 12 futuristic buildings, a river, neon signs, vehicles and streetlights.
 
 EXAMPLE OUTPUT:
-{{"name":"Neon Harbor","summary":"A dense cyberpunk waterfront at night, cut by a river and lit by neon signage.","theme":"cyberpunk","terrain":{{"preset":"coastal","size_m":800,"relief_m":70,"water_coverage":0.45,"roughness":0.5,"seed":20261}},"buildings":{{"count":12,"style":"cyberpunk","min_height_m":30,"max_height_m":130,"footprint_m":20,"district":"waterfront"}},"roads":{{"network":"grid","width_m":14,"main_roads":4,"sidewalks":true}},"props":[{{"kind":"streetlight","count":40}},{{"kind":"vehicle","count":12}},{{"kind":"neon_sign","count":12}},{{"kind":"vending_machine","count":6}}],"vegetation":{{"species":"mixed","count":45}},"water":{{"sea":true,"river":true,"lake":false}},"lighting":{{"time_of_day":"night","weather":"clear","fog":0.5,"neon":true}},"art_direction":{{"palette":"neon","accent_color":"#ff4fd8","secondary_color":"#4ff0ff"}},"district_focus":"waterfront","key_landmarks":["Central plaza","Neon skyline"],"assumptions":["Roads follow the river banks"]}}
+{{"name":"Neon Harbor","summary":"A dense cyberpunk waterfront at night, cut by a river and lit by neon signage.","theme":"cyberpunk","terrain":{{"preset":"coastal","size_m":800,"relief_m":70,"water_coverage":0.45,"roughness":0.5,"seed":20261}},"buildings":{{"count":12,"style":"cyberpunk","min_height_m":30,"max_height_m":130,"footprint_m":20,"district":"waterfront"}},"roads":{{"network":"grid","width_m":14,"main_roads":4,"sidewalks":true}},"props":[{{"kind":"streetlight","count":40}},{{"kind":"vehicle","count":12}},{{"kind":"neon_sign","count":12}},{{"kind":"vending_machine","count":6}}],"vegetation":{{"species":"mixed","count":45}},"people":{{"count":14}},"water":{{"sea":true,"river":true,"lake":false}},"lighting":{{"time_of_day":"night","weather":"clear","fog":0.5,"neon":true}},"art_direction":{{"palette":"neon","accent_color":"#ff4fd8","secondary_color":"#4ff0ff"}},"district_focus":"waterfront","key_landmarks":["Central plaza","Neon skyline"],"assumptions":["Roads follow the river banks"]}}
 
 EXAMPLE INPUT:
 Generate a dramatic alpine mountain range at dawn with steep snow-capped peaks, deep eroded valleys, a winding river and no buildings or roads.
 
 EXAMPLE OUTPUT:
-{{"name":"Alpine Dawn","summary":"A cold alpine massif at first light, with snow on the ridges and a river in the valley.","theme":"natural","terrain":{{"preset":"mountains","size_m":1500,"relief_m":450,"water_coverage":0.1,"roughness":0.78,"seed":20261}},"buildings":{{"count":0,"style":"residential","min_height_m":8,"max_height_m":40,"footprint_m":14,"district":"spread"}},"roads":{{"network":"none","width_m":8,"main_roads":0,"sidewalks":false}},"props":[],"vegetation":{{"species":"pine","count":120}},"water":{{"sea":false,"river":true,"lake":false}},"lighting":{{"time_of_day":"dawn","weather":"clear","fog":0.22,"neon":false}},"art_direction":{{"palette":"cinematic","accent_color":"#8fd8d0","secondary_color":"#ffd0ae"}},"district_focus":"remote highlands","key_landmarks":["Snow saddle","River bend"],"assumptions":["No settlement was requested"]}}
+{{"name":"Alpine Dawn","summary":"A cold alpine massif at first light, with snow on the ridges and a river in the valley.","theme":"natural","terrain":{{"preset":"mountains","size_m":1500,"relief_m":450,"water_coverage":0.1,"roughness":0.78,"seed":20261}},"buildings":{{"count":0,"style":"residential","min_height_m":8,"max_height_m":40,"footprint_m":14,"district":"spread"}},"roads":{{"network":"none","width_m":8,"main_roads":0,"sidewalks":false}},"props":[],"vegetation":{{"species":"pine","count":120}},"people":{{"count":0}},"water":{{"sea":false,"river":true,"lake":false}},"lighting":{{"time_of_day":"dawn","weather":"clear","fog":0.22,"neon":false}},"art_direction":{{"palette":"cinematic","accent_color":"#8fd8d0","secondary_color":"#ffd0ae"}},"district_focus":"remote highlands","key_landmarks":["Snow saddle","River bend"],"assumptions":["No settlement was requested"]}}
 """
 
 

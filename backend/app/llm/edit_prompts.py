@@ -54,6 +54,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
+- For a person use kind "person" with label and position only. Label them with their name,
+  or "Person" when it isn't given.
 - For non-buildings give size as [width, height, depth], including when only height
   was requested. Choose a reasonable width and depth when omitted.
 - For an explicit request to add an object, use a reasonable default footprint

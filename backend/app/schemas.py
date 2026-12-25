@@ -96,6 +96,11 @@ class PropSpec(StrictModel):
     count: int = Field(default=6, ge=0, le=120)
 
 
+class PeopleSpec(StrictModel):
+    # Plans saved before people existed have none, so their worlds stay as they were.
+    count: int = Field(default=0, ge=0, le=60)
+
+
 class VegetationSpec(StrictModel):
     species: VegetationSpecies = "mixed"
     count: int = Field(default=120, ge=0, le=1200)
@@ -143,6 +148,7 @@ class EnvironmentBlueprint(StrictModel):
     roads: RoadSpec = Field(default_factory=RoadSpec)
     props: list[PropSpec] = Field(default_factory=list, max_length=10)
     vegetation: VegetationSpec = Field(default_factory=VegetationSpec)
+    people: PeopleSpec = Field(default_factory=PeopleSpec)
     water: WaterSpec = Field(default_factory=WaterSpec)
     lighting: LightingSpec = Field(default_factory=LightingSpec)
     art_direction: ArtDirectionSpec = Field(default_factory=ArtDirectionSpec)

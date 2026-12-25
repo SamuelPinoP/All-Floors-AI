@@ -85,6 +85,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts and the pictures in the library |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
+| `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. What it adds goes on the nearest open, dry ground |
 | `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
@@ -100,7 +101,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 5. **Extract and normalize.** Strip code fences, find the JSON object, repair enums, counts and prop names.
 6. **Validate.** `EnvironmentBlueprint.model_validate`. On failure, send the validation messages back once for a repair.
 7. **Semantic checks.** Object budget, road access, street props, placement, reproducibility, terrain output and generation scope.
-8. **Plan.** Build 11 registered tasks with dependencies. 10 are executable; 1 is reserved for PBR materials, which are planned.
+8. **Plan.** Build 12 registered tasks with dependencies. 11 are executable; 1 is reserved for PBR materials, which are planned.
 9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, placement, detailed asset recipes, lighting and assembly. Measure each stage.
 10. **Execute plan.** Attach measured durations; only implemented tasks become `done`. Preview version 3 stores object recipes and asset statistics.
 11. **Save.** Write blueprint, plan, preview, validation, engine and a history entry to SQLite.
@@ -125,6 +126,7 @@ Built for the keyboard and screen readers: a control that waits for a save is `a
 - `roads`: network, width, main roads, sidewalks.
 - `props`: up to 10 entries from a fixed prop enum, count 0–120 each.
 - `vegetation`: species, count 0–400.
+- `people`: count 0–60. Villages, towns and cities have some unless the prompt rules them out.
 - `water`: sea, river, lake.
 - `lighting`: time of day, weather, fog, neon.
 - `art_direction`: palette, accent colour and secondary colour. Supported palettes are cinematic, vivid, muted, noir, neon and pastel. Colours are normalized to hex.
@@ -143,12 +145,13 @@ Unknown fields are ignored. Out-of-range values are clamped by the normalizer or
 | `assets.buildings` | Asset Engine | Implemented (massing) |
 | `props.scatter` | Assembly Engine | Implemented (preview) |
 | `vegetation.scatter` | Assembly Engine | Implemented (preview) |
+| `people.settle` | Assembly Engine | Implemented |
 | `lighting.setup` | Export & Preview | Implemented |
 | `preview.assemble` | Export & Preview | Implemented |
 | `assets.detailed_mesh` | Asset Engine | Implemented (M3) |
 | `materials.pbr` | Asset Engine | Deferred (planned) |
 
-Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **10 implemented, 1 deferred**.
+Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **11 implemented, 1 deferred**.
 
 ## 8. Engines
 
@@ -195,6 +198,13 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - Object budget: 320 preview objects; truncation is reported.
 
 Every object has a stable ID, label, category, position, size, rotation, colour and asset recipe. The viewport uses these IDs for selection and focus.
+
+### People
+
+- **Data:** a person is a scene object of kind `person` with a `person` block (`Person` in `app/engines/people.py`): age, body, build, hair, hat, top, shoes and colours. `wardrobe` picks clothes that suit the theme and the climate. The same seed gives the same people.
+- **Bodies:** `viewport/character/` models a body from its look on one skeleton of 17 joints (`skeleton.ts`): head, hair and hats in `head.ts`, clothes in `clothes.ts`. Nothing is downloaded.
+- **Crowd:** `viewport/people/crowd.ts` shows everyone in the world. `tailor.ts` models bodies in workers. People of the same shape share one body and differ only in their colours. Far away, people wear a simpler model.
+- **Exports:** a person is exported in the pose they stand in, without the skeleton. Animated exports are planned (#188).
 
 ## 9. Model manager
 

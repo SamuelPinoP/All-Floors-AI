@@ -411,9 +411,10 @@ def chat_and_undo(studio: Studio) -> str:
 
 def surface_materials(studio: Studio) -> str:
     page = studio.page
-    studio.open_world()
+    # People have no surface to pick, so this needs something that was built.
+    building = next(item for item in studio.open_world()["preview"]["objects"] if item["kind"] == "building")
     studio.button("Objects").click()
-    page.locator(".objects__row").first.click()
+    page.locator(".objects__row", has_text=building["label"]).first.click()
     page.get_by_text("Surface", exact=True).click()
     command = studio.saves_edit("Brick", "Object material")
     assert set(command["material"]["maps"]) == {"base_color", "roughness", "normal"}, "the brick pictures weren't sent"

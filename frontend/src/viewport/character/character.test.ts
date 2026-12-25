@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { EXPLORER, GUIDE, JOINTS, sculptFigure } from "./figure";
+import { sculptFigure } from "./figure";
 import { bendLeg, step, stride } from "./gait";
+import { EXPLORER, GUIDE } from "./look";
 import { figureGeometry, Person } from "./person";
 import { ball, mesh } from "./sculpt";
+import { JOINTS } from "./skeleton";
 
 describe("gait", () => {
   const speeds = [0.8, 1.4, 3, 4.2, 6, 7.5];

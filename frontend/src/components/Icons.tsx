@@ -318,6 +318,13 @@ export const Leaf = (p: IconProps) => (
   </Svg>
 );
 
+export const Person = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="7" r="3.8" />
+    <path d="M4.5 20.5c.6-4.6 3.5-7 7.5-7s6.9 2.4 7.5 7" />
+  </Svg>
+);
+
 export const Mountain = (p: IconProps) => (
   <Svg {...p}>
     <path d="M2.5 19.5L9 7l4 7 2.5-4 6 9.5z" />
