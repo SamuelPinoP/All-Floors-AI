@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
-import { SceneView, type Look, type Side, type ViewportStats } from "../viewport/SceneView";
+import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { SpeedResult } from "../viewport/speedTest";
 import type { HandleMode } from "../viewport/handles";
@@ -27,6 +27,10 @@ export interface ViewportHandle {
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
+  /** Goes over to a spot on the ground. */
+  goTo: (spot: [number, number, number]) => void;
+  /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
+  pointedAt: () => [number, number];
   /** Shows changes that aren't saved yet. Null goes back to what is saved. */
   tryOut: (change: Partial<Preview> | null) => void;
   /** The same for the look of one object. */
@@ -53,6 +57,7 @@ interface Props {
   edit: EditScene;
   projectId: string | null;
   onSelect: (id: string | null, add: boolean) => void;
+  onMenu: (spot: MenuSpot) => void;
   onStats: (stats: ViewportStats) => void;
   playing: boolean;
   onPlayEnded: () => void;
@@ -79,6 +84,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     edit,
     projectId,
     onSelect,
+    onMenu,
     onStats,
     playing,
     onPlayEnded,
@@ -93,8 +99,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const pointer = useRef<[number, number] | null>(null);
   const viewRef = useRef<SceneView | null>(null);
   const selectRef = useRef(onSelect);
+  const menuRef = useRef(onMenu);
   const statsRef = useRef(onStats);
   const playEndedRef = useRef(onPlayEnded);
   const pictureRef = useRef(onPicture);
@@ -120,6 +128,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const getView = useCallback(() => viewRef.current, []);
 
   selectRef.current = onSelect;
+  menuRef.current = onMenu;
   statsRef.current = onStats;
   playEndedRef.current = onPlayEnded;
   pictureRef.current = onPicture;
@@ -149,6 +158,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       onSelect: (id, add) => selectRef.current(id, add),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
+      onMenu: (spot) => menuRef.current(spot),
       onStroke: (path) => brushRef.current?.onStroke(path),
       onStats: (value) => {
         statsRef.current(value);
@@ -224,6 +234,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       if (shown && shown !== preview) viewRef.current?.load(shown);
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
+    goTo: (spot) => viewRef.current?.goTo(spot),
+    pointedAt: () => {
+      const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
+      return spot ? [spot[0], spot[2]] : viewRef.current?.lookedAt() ?? [0, 0];
+    },
     exportModel: async () => {
       const view = viewRef.current;
       if (!view) throw new Error("The 3D view isn't ready.");
@@ -254,6 +269,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       }}>
       <div ref={hostRef} className="viewport__canvas viewport-host" role="application" tabIndex={preview ? 0 : -1}
         aria-label={playing ? "World exploration" : "World view"} aria-describedby="viewport-keys"
+        onPointerMove={(event) => { pointer.current = [event.clientX, event.clientY]; }} onPointerLeave={() => { pointer.current = null; }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          // The menu key and Shift F10. The right button opens it from the 3D view, unless it was held to fly.
+          const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+          if (event.button !== 2 && !playing) viewRef.current?.openMenu(left + width / 2, top + height / 2);
+        }}
         onKeyDown={(event) => {
           if (!playing && !event.ctrlKey && !event.metaKey && viewRef.current?.lookByKey(event.key, event.shiftKey)) event.preventDefault();
         }} />

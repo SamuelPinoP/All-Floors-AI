@@ -40,3 +40,47 @@
   color: var(--text-3);
   font-size: var(--type-xs);
 }
+
+/* Where the pointer is, over everything else. */
+.menu__list--here {
+  position: fixed;
+  top: 0;
+  right: auto;
+  left: 0;
+  width: max-content;
+  min-width: 13rem;
+}
+
+.menu__list--here:focus {
+  outline: 0;
+}
+
+.menu__group + .menu__group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line);
+}
+
+.menu__item--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  width: 100%;
+  min-height: 1.875rem;
+  padding: 0 var(--space-3);
+}
+
+.menu__item--row kbd {
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: var(--type-xs);
+}
+
+.menu__item--row[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.menu__item--danger {
+  color: var(--bad);
+}
