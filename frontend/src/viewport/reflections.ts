@@ -23,6 +23,9 @@ export class Reflections {
   /** `scale` is the size of the picture next to the screen, or 0 for no picture at all. */
   constructor(private renderer: THREE.WebGLRenderer, scale: number) { this.mirror = scale > 0 ? new Mirror(scale) : null; }
 
+  /** Whether the last picture had a mirrored one in it. */
+  get on(): boolean { return this.uniforms.mirrorPlane.value.y > 0; }
+
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, surfaces: (Shiny | null)[], hidden: THREE.Object3D[]) {
     const { mirrorPlane, mirrorPicture, mirrorMatrix } = this.uniforms;
     let nearest: Shiny | null = null;

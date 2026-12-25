@@ -2,12 +2,14 @@ import { useState } from "react";
 import type { Preview, SystemInfo } from "../../types";
 import type { ViewportStats } from "../../viewport/SceneView";
 import { QUALITY_NAMES, type QualityChoice } from "../../viewport/quality";
+import type { Costs } from "../../viewport/costs";
 import { verdict, type SpeedResult } from "../../viewport/speedTest";
 import { duration, gb, number } from "../../lib/format";
 import { Button } from "../../ui/Button";
 import { Facts, Notice, Section } from "../../ui/Panel";
 import { QualityField } from "../QualityField";
 import { CopyButton, Tiles } from "./shared";
+import { WhatIsSlow } from "./WhatIsSlow";
 
 const inWords = (result: SpeedResult): Array<[string, string]> => [
   ["Average", `${number(result.fps)} frames per second`],
@@ -17,9 +19,10 @@ const inWords = (result: SpeedResult): Array<[string, string]> => [
 ];
 
 /** How fast the world draws, how good its picture is and what this PC is doing. */
-export function Speed({ stats, preview, system, connected, quality, onQuality, onMeasure }: {
+export function Speed({ stats, preview, system, connected, quality, onQuality, onMeasure, onFindCosts, onSelect }: {
   stats: ViewportStats; preview: Preview | null; system: SystemInfo | null; connected: boolean;
   quality: QualityChoice; onQuality: (choice: QualityChoice) => void; onMeasure: () => Promise<SpeedResult | null>;
+  onFindCosts: () => Promise<Costs | null>; onSelect: (ids: string[]) => void;
 }) {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<SpeedResult | null>(null);
@@ -54,6 +57,7 @@ export function Speed({ stats, preview, system, connected, quality, onQuality, o
             text={[hardware?.name, ...inWords(result).map(([name, value]) => `${name}: ${value}`)].filter(Boolean).join("\n")} />}
         </div>
       </Section>
+      <WhatIsSlow ready={preview !== null && !testing} onFind={onFindCosts} onSelect={onSelect} />
       <Section title="This PC">
         <Facts rows={[
           ["Graphics", hardware?.name ?? null],
