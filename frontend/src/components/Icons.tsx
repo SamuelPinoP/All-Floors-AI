@@ -24,6 +24,13 @@ function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode
   );
 }
 
+export const Picture = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <circle cx="8.5" cy="9.5" r="1.5" />
+    <path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" />
+  </Svg>
+);
 export const Sparkles = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8L12 3z" />
