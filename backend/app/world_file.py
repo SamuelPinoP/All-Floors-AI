@@ -33,6 +33,7 @@ from app.services.materials import MaterialSettings
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_SCENE_OBJECTS
+from app.services.spells import known_spells
 from app.services.water_features import WaterFeature
 
 FORMAT = "all-floors-world"
@@ -53,7 +54,7 @@ SECTIONS = {
     ("water", "hidden"): "hidden_water_ids", ("light", "day"): "lighting", ("light", "sky"): "atmosphere",
     ("light", "wind"): "wind",
 }
-PLAIN = ("theme", "art", "roads", "paths", "landmark")
+PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells")
 LOOK = ("color", "accent", "emissive", "neon")
 PLANT = ("species", "foliage")
 # Set by the studio for each object, and of no use to another program.
@@ -482,6 +483,8 @@ def _preview(world: dict[str, Any], archive: _Archive) -> dict[str, Any]:
     for (section, name), key in SECTIONS.items():
         if name in (world.get(section) or {}):
             preview[key] = world[section][name]
+    if "spells" in preview:
+        preview["spells"] = known_spells(preview["spells"])
     preview["objects"] = [_read_object(item, surfaces, shapes) for item in world.get("objects") or []]
     return preview
 

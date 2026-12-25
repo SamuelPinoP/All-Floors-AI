@@ -15,6 +15,8 @@ _NAMES = {
     "coin": "coin", "button": "button", "switch": "button", "finish flag": "flag", "flag": "flag",
     "finish line": "flag", "finish": "flag", "sign": "sign", "signpost": "sign", "night lamp": "lamp",
     "block": "block", "stone block": "block", "ball": "ball", "barrel": "barrel",
+    "enemy": "stone_golem", "stone golem": "stone_golem", "golem": "stone_golem", "monster": "stone_golem",
+    "foe": "stone_golem", "enemies": "stone_golem",
 }
 _HEAVY = {"crate": "crate", "crates": "crate", "box": "crate", "boxes": "crate", "barrel": "barrel",
           "barrels": "barrel", "ball": "ball", "balls": "ball"}

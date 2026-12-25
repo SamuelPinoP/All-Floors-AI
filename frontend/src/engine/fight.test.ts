@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import type { SceneObject } from "../types";
+import { BLOW } from "./foes";
+import { BURNS, Fight, FROZEN, LIES, STUNNED, type Happening, type Look, type Place } from "./fight";
+import { GameWorld } from "./gameWorld";
+import { layOut, TIMING, type Spell } from "./spells";
+
+const golem = (id: string, x: number, z: number, foe = {}): SceneObject => ({
+  id, label: "Stone golem", kind: "prop", prop_kind: "golem", category: "For games", position: [x, 0, z], size: [2.8, 2.95, 1.3], rotation_y: 0,
+  color: "#fff", accent: "#fff", emissive: 0, parts: { foe: { notice: 0.5, ...foe } },
+});
+const ICE: Spell = { id: "s1", name: "Ice shards", key: "q", element: "ice", way: "throw", aim: "enemy", count: 20, damage: 6, reach: 45, cooldown: 5 };
+const open: Place = { height: () => 0, open: () => true, way: () => null };
+
+/** A fight on a flat field. The player stands at `at` and looks along -z unless told otherwise. */
+function begin(foes: SceneObject[], spells: Spell[] = [ICE], place = open) {
+  const said: string[] = [], quiet = () => {};
+  const game = new GameWorld(foes, { say: quiet, items: quiet, win: quiet, sendPlayer: quiet, trouble: quiet });
+  const fight = new Fight(game, spells, place, () => said.push("down")), happened: (Happening & { at: number })[] = [];
+  const player = { x: 0, y: 0, z: 0, on: null }, look: Look = { from: [0, 1.6, 0], way: [0, 0, -1] };
+  let time = 0;
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 60) {
+      game.update(1 / 60, player);
+      look.from = [player.x, 1.6, player.z];
+      fight.update(1 / 60, player, look);
+      time += 1 / 60;
+      for (const event of fight.happened) happened.push({ ...event, at: time });
+    }
+  };
+  const count = (what: Happening["what"]) => happened.filter((event) => event.what === what).length;
+  return { game, fight, player, look, run, happened, count, said };
+}
+
+describe("fire and lightning", () => {
+  const FIRE: Spell = { ...ICE, id: "s2", key: "r", element: "fire", count: 5, damage: 24 }, BOLT: Spell = { ...ICE, id: "s3", key: "f", element: "lightning", way: "fall", count: 3, damage: 40 };
+
+  it("fire keeps burning after the last ball, and goes out", () => {
+    const { fight, look, run, count } = begin([golem("a", 0, -12)], [FIRE]);
+    run(0.1);
+    fight.cast("r", look);
+    run(3);
+    const { foe } = fight.foes[0], after = foe.health;
+    expect([count("lands"), count("end"), count("burns")]).toEqual([5, 1, 1]);
+    expect(after).toBeLessThan(300 - 5 * 24);
+    expect(foe.burning).toBeGreaterThan(0);
+    run(BURNS + 1);
+    expect(foe.burning).toBe(0);
+    expect(foe.health).toBeLessThan(after);
+    const calm = foe.health;
+    run(1);
+    expect(foe.health).toBe(calm);
+  });
+
+  it("fire can finish somebody off after the cast", () => {
+    const { fight, look, run, count } = begin([golem("a", 0, -12, { health: 125 })], [FIRE]);
+    run(0.1);
+    fight.cast("r", look);
+    run(7);
+    expect(fight.foes[0].foe.beaten).toBe(true);
+    expect(count("falls")).toBe(1);
+  });
+
+  it("fire melts ice, and ice puts out fire", () => {
+    const { fight, look, run } = begin([golem("a", 0, -12, { health: 3000 })], [ICE, FIRE]), { foe } = fight.foes[0];
+    run(0.1);
+    fight.cast("q", look);
+    run(2.8);
+    expect(foe.frozen).toBeGreaterThan(0);
+    fight.cast("r", look);
+    run(2);
+    expect(foe.frozen).toBe(0);
+    expect(foe.burning).toBeGreaterThan(0);
+    run(2);
+    fight.cast("q", look);
+    run(2.4);
+    expect(foe.burning).toBe(0);
+  });
+
+  it("lightning strikes three times, and stops a blow", () => {
+    const { fight, look, run, count, happened } = begin([golem("a", 0, -2.6, { notice: 30, health: 1000 })], [BOLT]), { foe } = fight.foes[0];
+    while (foe.doing !== "strike") run(1 / 60);
+    fight.cast("f", look);
+    foe.since = -0.4;
+    run(1.6);
+    expect(count("lands")).toBe(3);
+    expect(foe.stunned).toBeGreaterThan(0);
+    expect(foe.doing).not.toBe("strike");
+    expect(happened.some(({ what }) => what === "slams")).toBe(false);
+    const { x, z } = foe;
+    foe.push.x = foe.push.z = 0;
+    run(0.5);
+    expect(Math.hypot(foe.x - x, foe.z - z)).toBeLessThan(0.05);
+    run(STUNNED);
+    expect(foe.stunned).toBe(0);
+  });
+});
+
+describe("a spell that aims at an enemy", () => {
+  it("lands every one of its twenty shards, then freezes the enemy", () => {
+    const { fight, look, run, count, happened } = begin([golem("a", 0, -12)]);
+    run(0.1);
+    const foe = fight.foes[0].foe;
+    expect(fight.target).toBe(foe);
+    expect(fight.cast("Q", look)).not.toBeNull();
+    run(4);
+    expect([count("forms"), count("leaves"), count("lands"), count("end"), count("freezes")]).toEqual([20, 20, 20, 1, 1]);
+    expect(foe.health).toBe(300 - 20 * 6);
+    // They come one after another, all within about a second.
+    const lands = happened.filter(({ what }) => what === "lands").map(({ at }) => at);
+    expect(new Set(lands).size).toBeGreaterThan(8);
+    expect(Math.max(...lands) - Math.min(...lands)).toBeLessThan(1.4);
+    expect(foe.frozen).toBeGreaterThan(0);
+    run(FROZEN);
+    expect(count("thaws")).toBe(1);
+  });
+
+  it("hits the enemy's body, even when it walks", () => {
+    const { fight, look, run, happened } = begin([golem("a", 3, -14, { notice: 40 })]);
+    run(0.1);
+    fight.cast("q", look);
+    run(3);
+    const foe = fight.foes[0].foe;
+    const hits = happened.flatMap((event) => (event.what === "lands" ? [event.bolt.at] : []));
+    expect(hits).toHaveLength(20);
+    for (const [x, y, z] of hits) {
+      expect(Math.hypot(x - foe.x, z - foe.z)).toBeLessThan(foe.wide * 0.6 + 1.5);
+      expect(y).toBeGreaterThan(0.2);
+      expect(y).toBeLessThan(foe.tall);
+    }
+  });
+
+  it("takes three casts to bring a golem down, which then lies there and is gone", () => {
+    const { game, fight, look, run, count } = begin([golem("a", 0, -12)], [{ ...ICE, cooldown: 1 }]);
+    run(0.1);
+    for (let i = 0; i < 3; i++) { expect(fight.cast("q", look)).not.toBeNull(); run(4); }
+    expect(fight.foes[0].foe.beaten).toBe(true);
+    expect(count("falls")).toBe(1);
+    expect(fight.target).toBeNull();
+    run(LIES);
+    expect(game.live.get("a")!.shown).toBe(false);
+  });
+
+  it("waits until it is ready again", () => {
+    const { fight, look, run } = begin([golem("a", 0, -12)]);
+    run(0.1);
+    fight.cast("q", look);
+    run(2);
+    expect(fight.cast("q", look)).toBeNull();
+    expect(fight.ready(ICE)).toBeCloseTo(0.4, 1);
+    run(3.1);
+    expect(fight.ready(ICE)).toBe(1);
+    expect(fight.cast("q", look)).not.toBeNull();
+    expect(fight.cast("x", look)).toBeNull();
+  });
+
+  it("lands on the ground ahead when nobody is there to aim at", () => {
+    const { fight, look, run, count } = begin([golem("a", 0, 12)]);
+    run(0.1);
+    expect(fight.target).toBeNull();
+    fight.cast("q", { ...look, way: [0, -0.2, -0.98] });
+    run(3);
+    expect(count("lands")).toBe(20);
+    expect(fight.foes[0].foe.health).toBe(300);
+  });
+
+  it("falls from above when it is told to", () => {
+    const { fight, look, run, happened } = begin([golem("a", 0, -12)], [{ ...ICE, way: "fall" }]);
+    run(0.1);
+    fight.cast("q", look);
+    run(1.2);
+    const heights = fight.casts[0].bolts.map(({ at }) => at[1]);
+    expect(Math.min(...heights)).toBeGreaterThan(5);
+    run(2.5);
+    expect(happened.filter(({ what }) => what === "lands")).toHaveLength(20);
+  });
+});
+
+describe("aiming", () => {
+  it("takes the enemy nearest to the middle of the view, and Tab goes on to the next", () => {
+    const { fight, look, run } = begin([golem("a", 1, -14), golem("b", 5, -16), golem("c", 0, 20)]);
+    run(0.1);
+    expect(fight.target?.home.id).toBe("a");
+    fight.next(look);
+    expect(fight.target?.home.id).toBe("b");
+    run(0.5);
+    expect(fight.target?.home.id).toBe("b");
+    fight.next(look);
+    expect(fight.target?.home.id).toBe("a");
+  });
+});
+
+describe("an enemy", () => {
+  it("comes when it sees the player, strikes, and throws them back", () => {
+    const { fight, run, count } = begin([golem("a", 0, -9, { notice: 20, strength: 30 })]);
+    run(9);
+    expect(count("notices")).toBe(1);
+    expect(count("slams")).toBeGreaterThan(0);
+    expect(count("hurt")).toBeGreaterThan(0);
+    expect(fight.player.health).toBeLessThan(100);
+    expect(Math.hypot(fight.foes[0].foe.x, fight.foes[0].foe.z)).toBeGreaterThan(1);
+  });
+
+  it("misses a player who steps away in time", () => {
+    const { fight, player, run, count } = begin([golem("a", 0, -9, { notice: 20 })]);
+    while (!count("swings")) run(0.1);
+    player.z = 6;
+    run(BLOW.lands + 0.2);
+    expect(count("slams")).toBe(1);
+    expect(fight.player.health).toBe(100);
+  });
+
+  it("stays where it is while the player is far, and cannot strike while it's frozen", () => {
+    const { fight, look, run, count } = begin([golem("a", 0, -30, { notice: 10 }), golem("b", 0, -6, { notice: 10, speed: 0 })]);
+    run(1);
+    expect(fight.foes[0].foe.z).toBe(-30);
+    fight.target = fight.foes[1].foe;
+    fight.cast("q", look);
+    run(3);
+    const before = count("swings");
+    expect(fight.foes[1].foe.frozen).toBeGreaterThan(1);
+    run(1);
+    expect(count("swings")).toBe(before);
+  });
+
+  it("sends a beaten player back to the start, healthy again", () => {
+    const { fight, said, run } = begin([golem("a", 0, -4, { notice: 20, strength: 200 })]);
+    run(6);
+    expect(said).toContain("down");
+    expect(fight.player.health).toBe(100);
+  });
+
+  it("goes around what is in the way, and never into it", () => {
+    const place: Place = { height: () => 0, open: (x: number, z: number) => !(Math.abs(x) < 3 && z > -9 && z < -7), way: () => [[0, -14], [5, -11], [5, -5], [0, 0]] };
+    const { fight, run } = begin([golem("a", 0, -14, { notice: 30, speed: 4 })], [], place);
+    for (let i = 0; i < 80; i++) { run(0.1); expect(place.open(fight.foes[0].foe.x, fight.foes[0].foe.z)).toBe(true); }
+    expect(Math.hypot(fight.foes[0].foe.x, fight.foes[0].foe.z)).toBeLessThan(5);
+  });
+
+  it("is saved as hurt as it was", () => {
+    const { game, fight, look, run } = begin([golem("a", 0, -12)]);
+    run(0.1);
+    fight.cast("q", look);
+    run(6);
+    const saved = game.save(), again = begin([golem("a", 0, -12)]);
+    again.game.load(saved);
+    expect(again.fight.foes[0].foe.health).toBe(180);
+  });
+});
+
+describe("how a cast is laid out", () => {
+  it("is over in time, however many there are", () => {
+    for (const count of [1, 2, 20, 60]) {
+      const bolts = layOut({ element: "ice", way: "throw", count }, 1), { first, forming, grows, holds, leaving } = TIMING.ice;
+      expect(bolts).toHaveLength(count);
+      for (const { born, leaves } of bolts) {
+        expect(born).toBeGreaterThanOrEqual(first);
+        expect(leaves).toBeGreaterThan(born);
+        expect(leaves).toBeLessThanOrEqual(first + forming + grows + holds + leaving + 1e-9);
+      }
+    }
+  });
+});

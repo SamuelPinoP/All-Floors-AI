@@ -4,6 +4,7 @@ import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import type { Air } from "./air";
+import type { EffectsPass } from "./magic/pass";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 const VERTEX = "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
@@ -173,6 +174,8 @@ export class Finish {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private passes: Pass[];
+  private shade: ContactShadePass;
+  private effects: EffectsPass | null = null;
   /** Off, except in photo mode. */
   readonly lens: LensPass;
 
@@ -182,7 +185,7 @@ export class Finish {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
     }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
-    const shade = new ContactShadePass(camera, samples);
+    const shade = this.shade = new ContactShadePass(camera, samples);
     if (air) air.depth = () => shade.depth;
     this.lens = new LensPass(camera);
     this.lens.depth = () => shade.depth;
@@ -190,9 +193,23 @@ export class Finish {
     for (const pass of this.passes) this.composer.addPass(pass);
   }
 
+  /** Draws effects over the world, before light and mist in the air. Null takes them out again; they aren't freed. */
+  show(effects: EffectsPass | null) {
+    if (this.effects) this.composer.removePass(this.effects);
+    this.effects = effects;
+    if (!effects) return;
+    effects.depth = () => this.shade.depth;
+    this.composer.insertPass(effects, 2);
+  }
+
   setSize(width: number, height: number, pixelRatio: number) {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
+  }
+
+  /** Leaves out the shading in corners and the glow, or brings them back. */
+  plain(on: boolean) {
+    for (const pass of this.passes.slice(1, -1)) pass.enabled = !on;
   }
 
   render(night: number) {
