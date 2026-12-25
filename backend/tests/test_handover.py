@@ -231,3 +231,21 @@ def test_a_program_that_windows_knows_counts_first(windows, tmp_path, monkeypatc
 def test_the_programs_are_in_the_list_that_the_studio_shows():
     listed = json.loads((ROOT / "frontend/src/studios/studios.json").read_text(encoding="utf-8"))
     assert set(programs.PROGRAMS) <= {item["id"] for item in listed}
+
+
+def test_a_model_goes_out_and_is_seen_when_it_changed(world):  # noqa: F811
+    client, url, folder = world
+    new = {"project": url.rpartition("/")[2], "of": "model", "thing": "lamp-1", "label": "Lamp", "program": "Blender",
+           "files": [{"name": "lamp.glb"}]}
+    made = client.post("/api/further", json=new).json()
+    place, raw = f"/api/further/{made['id']}", b"glTF" + bytes(20)
+    assert client.put(f"{place}/lamp.glb", content=b"RIFF" + bytes(20)).status_code == 422
+    assert client.put(f"{place}/lamp.glb", content=raw).status_code == 204
+    there = Path(made["folder"])
+    assert "Export it as GLB" in (there / "Read me.txt").read_text(encoding="utf-8")
+    assert client.get(place).json()["found"][0]["state"] == "same"
+    (there / "lamp.glb").write_bytes(raw + b"more")
+    (there / "lamp.blend").write_bytes(b"BLENDER")
+    now = client.get(place).json()
+    assert (now["thing"], now["found"][0]["state"], now["others"]) == ("lamp-1", "changed", ["lamp.blend"])
+    assert client.get(f"{place}/lamp.glb").content == raw + b"more"

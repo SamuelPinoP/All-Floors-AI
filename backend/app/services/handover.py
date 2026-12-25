@@ -21,11 +21,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.services import programs
+from app.services import own_models, programs
 from app.services.own_sounds import MAX_BYTES, TOO_LARGE, kind_of
 
 PLACE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{8}$")
-NAME = r"^[a-z0-9]+(-[a-z0-9]+)*\.wav$"
+NAME = r"^[a-z0-9]+(-[a-z0-9]+)*\.(wav|glb)$"
 README = "Read me.txt"
 MOST_FILES = 200
 
@@ -47,7 +47,10 @@ class NewHandover(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project: str = Field(min_length=1, max_length=80)
+    # The name of a sound, "music" or "model".
     of: str = Field(pattern=r"^[a-z]+(-[a-z]+)*$", max_length=40)
+    # The object in the world that a model belongs to.
+    thing: str | None = Field(default=None, min_length=1, max_length=80)
     # What people call it, such as "Doors".
     label: str = Field(min_length=1, max_length=80)
     program: str = Field(default="", max_length=60)
@@ -82,7 +85,22 @@ def _write(root: Path, handover: Handover) -> None:
     partial.replace(_record(root, handover.id))
 
 
+def _kind(name: str, head: bytes) -> str | None:
+    """What a file is by its first bytes, as far as it can come back in place of one with this name."""
+    if name.endswith(".glb"):
+        return "glb" if head[:4] == b"glTF" else None
+    return kind_of(head)
+
+
 def _what_to_do(handover: Handover) -> str:
+    if handover.of == "model":
+        return "\r\n".join([
+            f"{handover.label}, from All Floors AI", "",
+            f"1. Open or import {handover.files[0].name} in {handover.program or 'the program you like'}.",
+            "2. Change it as you like. It has its real size in metres, and stands on the ground at zero.",
+            "3. Export it as GLB into this folder, under the same name. A project of the program can't be shown.",
+            "4. Go back to All Floors AI and press Bring it back. The first one is kept beside the new one.", "",
+        ])
     name, several = handover.files[0].name, len(handover.files) > 1
     return "\r\n".join([
         f"{handover.label}, from All Floors AI", "",
@@ -113,8 +131,8 @@ def put(root: Path, place: str, name: str, raw: bytes) -> None:
     item = next((item for item in handover.files if item.name == name), None)
     if item is None or item.sha:
         raise ValueError("This file doesn't belong here.")
-    if kind_of(raw) != "wav":
-        raise ValueError("Only sounds go out this way.")
+    if _kind(name, raw[:16]) != name.rpartition(".")[2]:
+        raise ValueError("Only sounds and models go out this way.")
     (root / place / name).write_bytes(raw)
     item.sha = hashlib.sha256(raw).hexdigest()
     _write(root, handover)
@@ -136,8 +154,7 @@ def look(root: Path, place: str) -> dict[str, Any]:
         if path.name == README:
             continue
         with path.open("rb") as file:
-            kind = kind_of(file.read(16))
-            if kind is None:
+            if _kind(".glb" if handover.of == "model" else "", file.read(16)) is None:
                 others.append(path.name)
                 continue
             file.seek(0)
@@ -165,12 +182,12 @@ def of_project(root: Path, project: str) -> list[dict[str, Any]]:
 
 def content(root: Path, place: str, name: str) -> bytes:
     """A file that came back. Only one that lies in the folder itself."""
-    _read(root, place)
+    model = _read(root, place).of == "model"
     path = next((path for path in _inside(root / place) if path.name == name), None)
     if path is None:
         raise Gone(name)
-    if path.stat().st_size > MAX_BYTES:
-        raise ValueError(TOO_LARGE)
+    if path.stat().st_size > (own_models.MAX_BYTES if model else MAX_BYTES):
+        raise ValueError(own_models.TOO_LARGE if model else TOO_LARGE)
     return path.read_bytes()
 
 
