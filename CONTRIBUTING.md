@@ -137,7 +137,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Browser end-to-end test (four parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
 | All checks passed | Every job above succeeded. A failed, skipped or cancelled job fails it |
 
-[`look.yml`](.github/workflows/look.yml) runs when a change touches the studio or the worlds. It takes pictures of the six audit worlds and the main screens, and shows them before and after in one comment on the pull request. The pictures of `main` are on the [`look` branch](https://github.com/SamuelPinoP/All-Floors-AI/tree/look). It asks for a look and isn't a required check. To take them yourself: `.\.venv\Scripts\python.exe scripts\capture_look.py --out look`.
+[`look.yml`](.github/workflows/look.yml) runs on `main`, and on a pull request when it gets the label `pictures` (add it once, with the last change: a set takes about half an hour). It takes pictures of the six audit worlds and the main screens, and shows them before and after in one comment on the pull request. The pictures of `main` are on the [`look` branch](https://github.com/SamuelPinoP/All-Floors-AI/tree/look). It asks for a look and isn't a required check. To take them yourself: `.\.venv\Scripts\python.exe scripts\capture_look.py --out look`.
 
 [`code-scanning.yml`](.github/workflows/code-scanning.yml) runs GitHub's free scanner, CodeQL, on the same events and once a week. [Dependabot](.github/dependabot.yml) opens grouped update pull requests every Monday for npm, pip and the actions; they go through the same checks.
 
