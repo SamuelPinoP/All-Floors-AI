@@ -99,7 +99,7 @@ export function DesignPicker({ request, rounds, question, busy, problem, picked 
   }
 
   return (
-    <Dialog wide title="Pick a design" onClose={onClose} actions={<>
+    <Dialog full title="Pick a design" onClose={onClose} actions={<>
       <Button disabled={busy} onClick={onOthers}>Others</Button>
     </>}>
       <div className="designs">

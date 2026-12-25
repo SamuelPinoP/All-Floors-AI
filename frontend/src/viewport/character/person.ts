@@ -297,11 +297,15 @@ export class Person {
     }
   }
 
+  /** Whether the eyes are closed just now, which spoils a picture. */
+  blinks = false;
+
   /** Blinks, eyes that jump from one thing to the next, and a mouth that speaks. */
   private face(speak: number) {
     const { bones, time, habit } = this;
     if (!bones.lidL) return;
     const beat = Math.floor(time / 3.1 + habit * 5), into = (time / 3.1 + habit * 5 - beat) * 3.1 - chance(beat, habit) * 2.4, shut = into > 0 && into < 0.22 ? Math.sin((into / 0.22) * Math.PI) : 0;
+    this.blinks = shut > 0;
     const glance = Math.floor(time * 0.9 + habit * 9), side = (chance(glance, habit) - 0.5) * 0.22, up = (chance(glance, habit + 1) - 0.5) * 0.10;
     for (const [name] of SIDES) {
       bones[`lid${name}`].quaternion.setFromAxisAngle(X, 0.07 - up * 0.6 + shut * 0.48);

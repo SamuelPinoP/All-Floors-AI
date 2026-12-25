@@ -380,7 +380,7 @@ export class Crowd {
   /** Somebody who needn't be in the world, standing at ease at the origin, with their pictures read. */
   async alone(object: SceneObject): Promise<Worn[]> {
     const outfit = await this.tailor.dress(orderOf(object, "middle")), person = new Person(outfit);
-    for (let i = 0; i < 12; i++) person.animate(0.1, { speed: 0, height: 0, doing: "stand" }, () => 0);
+    for (let i = 0; i < 12 || person.blinks; i++) person.animate(0.1, { speed: 0, height: 0, doing: "stand" }, () => 0);
     const pieces = person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material }));
     person.dispose();
     await this.tailor.pictures.ready();

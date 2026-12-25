@@ -4,8 +4,8 @@ import { Button, IconButton } from "./Button";
 import "./Dialog.css";
 
 /** A modal window. The browser keeps the focus inside it and gives it back on close. */
-export function Dialog({ title, large, wide, bare, live, onClose, children, actions }: {
-  title: string; large?: boolean; wide?: boolean; onClose: () => void; children: ReactNode; actions?: ReactNode;
+export function Dialog({ title, large, wide, full, bare, live, onClose, children, actions }: {
+  title: string; large?: boolean; wide?: boolean; full?: boolean; onClose: () => void; children: ReactNode; actions?: ReactNode;
   /** The world behind it keeps drawing, so a change shows. */
   live?: boolean;
   /** Without its title bar, near the top of the window. */
@@ -22,7 +22,7 @@ export function Dialog({ title, large, wide, bare, live, onClose, children, acti
     return () => element?.close();
   }, []);
   return (
-    <dialog ref={dialog} tabIndex={-1} className={`dialog ${large ? "dialog--large" : ""} ${wide ? "dialog--wide" : ""} ${bare ? "dialog--bare" : ""}`}
+    <dialog ref={dialog} tabIndex={-1} className={`dialog ${large ? "dialog--large" : ""} ${wide ? "dialog--wide" : ""} ${full ? "dialog--full" : ""} ${bare ? "dialog--bare" : ""}`}
       aria-label={bare ? title : undefined} aria-labelledby={bare ? undefined : heading} data-live={live || undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => event.stopPropagation()}

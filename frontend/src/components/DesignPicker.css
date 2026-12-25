@@ -1,8 +1,3 @@
-.dialog:has(.designs) {
-  width: min(92rem, calc(100vw - var(--space-6)));
-  height: min(56rem, calc(100vh - var(--space-6)));
-}
-
 .designs {
   display: grid;
   gap: var(--space-4);
