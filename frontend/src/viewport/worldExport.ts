@@ -1,0 +1,206 @@
+import * as THREE from "three";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import type { SceneObject } from "../types";
+import { buildAssetGeometry, resolveAsset } from "./assets";
+import { BuildingModels } from "./buildings/models";
+import type { Wall } from "./buildings/wallSurfaces";
+import { exportTrees, treeKind } from "./forest";
+import { pbrMaterial, projectGeometry } from "./pbr";
+import type { SkyState } from "./skyModel";
+
+export interface WorldParts {
+  /** The ground you can edit, with a picture of its surface when that is drawn by the graphics card. */
+  terrain: THREE.Mesh | null;
+  ground: HTMLCanvasElement | null;
+  /** The hills or sea bed around it, and their picture. */
+  around: THREE.Mesh | null;
+  aroundGround: HTMLCanvasElement | null;
+  roads: THREE.Object3D;
+  water: THREE.Object3D;
+  /** Paving, kerbs and shrubs that the studio adds around buildings. */
+  dressing: THREE.Object3D[];
+  objects: SceneObject[];
+  /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
+  surfaces: Map<string, THREE.Material>;
+  /** Pictures of what walls and roofs are made of. */
+  walls: ((wall: Wall) => HTMLCanvasElement) | null;
+  sky: Pick<SkyState, "light" | "lightDirection" | "lightIntensity"> | null;
+}
+
+/** One copy of a mesh under a name of its own, sharing its shape and surface with the others. */
+function named(name: string, geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[]) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  return mesh;
+}
+
+function pictured(canvas: HTMLCanvasElement): THREE.Texture {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.userData.mimeType = "image/jpeg";
+  return texture;
+}
+
+/** glTF keeps how clear a surface is in its colour picture, so the two pictures become one. */
+function withClearness(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const mask = material.alphaMap?.image as CanvasImageSource & { width: number; height: number } | undefined;
+  if (!mask) return material;
+  const colour = material.map?.image as typeof mask | undefined, { width, height } = colour ?? mask;
+  const draw = (picture?: CanvasImageSource) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    if (picture) context.drawImage(picture, 0, 0, width, height);
+    return { canvas, context, picture: context.getImageData(0, 0, width, height) };
+  };
+  const { canvas, context, picture } = draw(colour), clear = draw(mask).picture.data;
+  for (let i = 0; i < clear.length; i += 4) picture.data[i + 3] = clear[i + 1];
+  context.putImageData(picture, 0, 0);
+  const copy = material.clone(), from = material.map ?? material.alphaMap!;
+  copy.map = new THREE.CanvasTexture(canvas);
+  copy.map.colorSpace = THREE.SRGBColorSpace;
+  copy.map.wrapS = from.wrapS; copy.map.wrapT = from.wrapT;
+  copy.alphaMap = null;
+  return copy;
+}
+
+/** The same surface without what only the studio's own shaders can draw. */
+function plain(material: THREE.Material): THREE.Material {
+  if (material instanceof THREE.MeshStandardMaterial) {
+    const copy = new THREE.MeshStandardMaterial({
+      color: material.color, map: material.map, roughness: material.roughness, metalness: material.metalness,
+      transparent: material.transparent, opacity: material.opacity, side: material.side, vertexColors: material.vertexColors,
+    });
+    copy.name = material.name;
+    return copy;
+  }
+  return material;
+}
+
+/** Copies of one shape as a single mesh, because few programs read glTF's instancing extension. */
+function spread(mesh: THREE.InstancedMesh): THREE.Mesh {
+  const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+  const { position, normal } = source.attributes, size = position.count;
+  const positions = new Float32Array(size * mesh.count * 3), normals = new Float32Array(size * mesh.count * 3), colors = new Float32Array(size * mesh.count * 3);
+  const matrix = new THREE.Matrix4(), turn = new THREE.Matrix3(), point = new THREE.Vector3(), tint = new THREE.Color(1, 1, 1);
+  for (let copy = 0; copy < mesh.count; copy++) {
+    mesh.getMatrixAt(copy, matrix);
+    turn.getNormalMatrix(matrix);
+    if (mesh.instanceColor) mesh.getColorAt(copy, tint);
+    for (let i = 0; i < size; i++) {
+      const at = (copy * size + i) * 3;
+      point.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(positions, at);
+      point.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(normals, at);
+      tint.toArray(colors, at);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const material = plain(mesh.material as THREE.Material) as THREE.MeshStandardMaterial;
+  material.vertexColors = true;
+  return new THREE.Mesh(geometry, material);
+}
+
+/** Builds objects as the viewport does, one node each, so that they can be picked and moved elsewhere. */
+export class ObjectModels {
+  private shapes = new Map<string, THREE.Mesh[]>();
+  private buildings: BuildingModels;
+  private surfaces: Record<string, THREE.Material> = {
+    structure: new THREE.MeshStandardMaterial({ name: "Structure", vertexColors: true, roughness: 0.48, metalness: 0.2 }),
+    metal: new THREE.MeshStandardMaterial({ name: "Metal", vertexColors: true, roughness: 0.32, metalness: 0.55 }),
+    wood: new THREE.MeshStandardMaterial({ name: "Wood", vertexColors: true, roughness: 0.82, metalness: 0.04 }),
+    foliage: new THREE.MeshStandardMaterial({ name: "Leaves", vertexColors: true, roughness: 0.96, side: THREE.DoubleSide }),
+  };
+  private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
+
+  constructor(walls: WorldParts["walls"], fine?: number) { this.buildings = new BuildingModels(walls, fine); }
+
+  model(object: SceneObject, own?: THREE.Material): THREE.Group {
+    const asset = resolveAsset(object);
+    const key = JSON.stringify([asset.archetype, asset.params, asset.materials, asset.custom_mesh, object.size, object.material, object.kind === "building" && [object.color, object.accent, object.emissive]]);
+    let shape = this.shapes.get(key);
+    if (!shape) this.shapes.set(key, shape = this.parts(object, own));
+    const group = new THREE.Group();
+    group.name = object.label;
+    group.add(...shape.map((part) => part.clone()));
+    group.position.set(...object.position);
+    group.rotation.y = object.rotation_y;
+    return group;
+  }
+
+  private parts(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
+    const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
+    if (object.kind === "building") return this.buildings.parts(object, custom);
+    const built = buildAssetGeometry(object), parts: THREE.Mesh[] = [];
+    if (built.solid) {
+      if (object.material) projectGeometry(built.solid, object.size, object.material);
+      parts.push(named(object.label, built.solid, custom ?? this.surfaces[built.bucket] ?? this.surfaces.structure));
+    }
+    if (built.glow) parts.push(named("Glow", built.glow, this.light));
+    return parts;
+  }
+}
+
+/** The whole world as plain meshes and surfaces that any 3D program reads. */
+export function worldScene(parts: WorldParts): THREE.Scene {
+  const scene = new THREE.Scene();
+  scene.name = "World";
+  const ground = (name: string, mesh: THREE.Mesh | null, picture: HTMLCanvasElement | null) => {
+    if (!mesh) return;
+    const material = picture ? new THREE.MeshStandardMaterial({ name, map: pictured(picture), roughness: 0.95, metalness: 0 })
+      : withClearness(mesh.material as THREE.MeshStandardMaterial);
+    scene.add(named(name, mesh.geometry, material));
+  };
+  ground("Terrain", parts.terrain, parts.ground);
+  ground("Land around", parts.around, parts.aroundGround);
+
+  const surfaces = new Map<THREE.Material, THREE.Material>();
+  const copied = (group: THREE.Object3D[], fallback: string) => {
+    for (const child of group) {
+      if (!(child instanceof THREE.Mesh)) continue; // spray, lights and other points
+      let mesh: THREE.Mesh;
+      if (child instanceof THREE.InstancedMesh) mesh = spread(child);
+      else {
+        const material = child.material as THREE.Material;
+        if (!surfaces.has(material)) surfaces.set(material, plain(material));
+        mesh = new THREE.Mesh(child.geometry, surfaces.get(material)!);
+        mesh.applyMatrix4(child.matrixWorld);
+      }
+      mesh.name = child.name || fallback;
+      scene.add(mesh);
+    }
+  };
+  copied(parts.roads.children, "Road");
+  copied(parts.water.children, "Water");
+  copied(parts.dressing, "Paving");
+
+  // Many buildings are looked at from further away, so they need fewer small parts each.
+  const models = new ObjectModels(parts.walls, parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2);
+  const trees = parts.objects.filter((object) => treeKind(object));
+  for (const object of parts.objects) if (!treeKind(object)) scene.add(models.model(object, parts.surfaces.get(object.id)));
+  if (trees.length) scene.add(...exportTrees(trees));
+
+  if (parts.sky) {
+    const sun = new THREE.DirectionalLight(new THREE.Color(...parts.sky.light), parts.sky.lightIntensity);
+    sun.name = "Sun";
+    const way = new THREE.Vector3(...parts.sky.lightDirection).normalize();
+    sun.position.copy(way).multiplyScalar(100);
+    // glTF lights shine along their own -Z.
+    sun.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), way);
+    sun.target.position.set(0, 0, -1);
+    sun.add(sun.target);
+    scene.add(sun);
+  }
+  scene.updateMatrixWorld(true);
+  return scene;
+}
+
+/** A binary glTF file of anything three.js can hold. */
+export async function toGlb(root: THREE.Object3D): Promise<Blob> {
+  const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false });
+  return new Blob([data as ArrayBuffer], { type: "model/gltf-binary" });
+}

@@ -2,9 +2,8 @@ import { useState } from "react";
 import type { Project, SystemInfo } from "../types";
 import type { DetailsTab } from "../lib/panels";
 import { Button, IconButton } from "../ui/Button";
-import { Menu } from "../ui/Menu";
 import { EditHistoryControls } from "./EditHistory";
-import { ChevronDown, Download, Play, Tower } from "./Icons";
+import { Download, Play, Tower } from "./Icons";
 import { UpdateButton } from "./UpdateButton";
 import { RenameDialog } from "./home/RenameDialog";
 import "./TopBar.css";
@@ -19,6 +18,7 @@ interface Props {
   onRename: (id: string, name: string) => void;
   onRestore: (cursor: number) => void;
   onDetails: (tab: DetailsTab) => void;
+  onExport: () => void;
 }
 
 /** The local model, shown only when there is one. A world made without AI says so beside its name. */
@@ -31,10 +31,9 @@ function localAi(system: SystemInfo | null): { tone: string; label: string } | n
   return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails }: Props) {
+export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport }: Props) {
   const ai = localAi(system);
   const engine = project?.preview ? project.engine : null;
-  const files = `/api/projects/${project?.id}`;
   const [renaming, setRenaming] = useState(false);
   return (
     <header className="topbar">
@@ -62,14 +61,9 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
           </Button>
         )}
-        {project && <Menu label="Export" disabled={!project.preview} items={[
-          { label: "3D model", note: "GLB, for Blender, Unreal and others. Buildings, trees and ground are simpler than here", href: `${files}/play/export/glb` },
-          { label: "Godot project", note: "Ready to open and play in Godot 4, with the same simpler shapes", href: `${files}/play/export/godot` },
-          { label: "Terrain", note: "Heightmap, masks and mesh", href: `${files}/terrain/export` },
-          { label: "Project file", note: "Everything the studio knows, as JSON", href: `${files}/export` },
-        ]}>
-          <Download size={16} /> Export <ChevronDown size={13} />
-        </Menu>}
+        {project && <Button kind="quiet" disabled={!project.preview || busy} onClick={onExport}>
+          <Download size={16} /> Export
+        </Button>}
       </div>
       {renaming && project && <RenameDialog name={project.name} onClose={() => setRenaming(false)}
         onRename={(name) => onRename(project.id, name)} />}

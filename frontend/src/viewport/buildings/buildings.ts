@@ -8,6 +8,7 @@ import { raiseApartments, raiseVilla } from "./blocks";
 import { raiseHouse } from "./house";
 import { createBuildingMaterials, type BuildingMaterials } from "./materials";
 import { planOf, type Plan } from "./plan";
+import { wallPicture } from "./models";
 import { Shape } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
@@ -20,7 +21,7 @@ type Part = "walls" | "panes" | "lights" | "clear";
 const SKIN = new Set<Wall>(["plaster", "brick", "siding", "stone", "concrete", "seam"]);
 
 /** The outer walls, which take a material someone chose, and everything else: roofs, frames and doors. */
-function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
+export function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
   const paint = walls.getAttribute("paint"), index = walls.index!, skin: number[] = [], others: number[] = [];
   for (let i = 0; i < index.count; i++) (SKIN.has(WALLS[paint.getW(index.getX(i))]) ? skin : others).push(index.getX(i));
   return [skin, others].map((corners) => {
@@ -119,6 +120,9 @@ export class Buildings extends THREE.Group {
       return [mesh];
     });
   }
+
+  /** A picture of one kind of wall, for programs that can't draw it themselves. */
+  readonly pictures = (wall: Wall) => wallPicture(this.renderer, this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize)), WALLS.indexOf(wall));
 
   light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); }
 

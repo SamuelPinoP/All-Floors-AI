@@ -2,7 +2,7 @@
 
 Starts the real backend with the built studio, then walks the main path the way
 a person would: open the studio, create a project, turn a prompt into a scene
-and download the terrain export plus one detailed per-object OBJ/MTL export.
+and download the terrain export and a Godot project.
 It uses a throwaway data folder, so your own projects are never touched.
 
 By default the local AI model is switched off, so the test is fast, needs no
@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import io
-import json
 import os
 import socket
 import subprocess
@@ -178,29 +177,18 @@ def main() -> int:
 
         steps.run("Terrain export", terrain_zip)
 
-        def asset_zip():
-            project = client.get(f"/api/projects/{project_id}").json()
-            obj = next((item for item in project["preview"]["objects"] if item.get("asset")), None)
-            assert obj is not None, "the scene has no detailed asset recipe"
-            response = client.get(
-                f"/api/projects/{project_id}/objects/{obj['id']}/asset", timeout=60.0
-            )
+        def godot_zip():
+            # The studio makes the world's file. Here an empty one shows that the project around it is whole.
+            world = b"glTF" + (2).to_bytes(4, "little") + (12).to_bytes(4, "little")
+            response = client.post(f"/api/projects/{project_id}/export/godot", content=world, timeout=60.0)
             assert response.status_code == 200, f"HTTP {response.status_code}: {response.text[:300]}"
             with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                 names = set(archive.namelist())
-                assert names == {"asset.obj", "asset.mtl", "metadata.json"}, names
-                metadata = json.loads(archive.read("metadata.json").decode("utf-8"))
-            assert metadata["triangles"] == obj["asset"]["triangles"], "export and preview counts differ"
-            assert metadata["triangles"] > 0
-            return (
-                (
-                    f"{obj['asset']['archetype']}, {metadata['triangles']:,} triangles, "
-                    f"{len(names)} files, {len(response.content) / 1024:,.1f} KB ZIP"
-                ),
-                None,
-            )
+                assert {"project.godot", "main.tscn", "world.gd", "player.gd"} <= names, names
+                assert archive.read("world.glb") == world, "the world's file changed on the way"
+            return f"{len(names)} files around the studio's world", None
 
-        steps.run("Object export", asset_zip)
+        steps.run("Godot project", godot_zip)
     finally:
         client.close()
         server.terminate()

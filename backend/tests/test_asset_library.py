@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import io
-import zipfile
 
 import pytest
 
@@ -53,10 +51,6 @@ def test_library_instances_group_and_restore_without_losing_source(client):
     grouped = edit({"type": "group_objects", "object_ids": [first, second], "name": "Triangles"})
     objects = grouped["project"]["preview"]["objects"]
     assert len({obj["group_id"] for obj in objects if obj["id"] in (first, second)}) == 1
-    archive = client.get(root + f"/objects/{first}/asset")
-    assert archive.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(archive.content)) as files:
-        assert any(name.endswith(".obj") for name in files.namelist())
     edit({"type": "delete_objects", "object_ids": [first, second]})
     assert any(item["id"] == asset["id"] for item in client.get(root + "/assets").json()["assets"])
     cursor = grouped["project"]["edit_history"]["cursor"]

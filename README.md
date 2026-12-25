@@ -21,7 +21,7 @@ Free, and everything runs on your own Windows PC.</p>
 
 - **Describe it.** "A small village in green hills with a lake" becomes land, water, houses, trees and light.
 - **Change it by chatting.** "Add a modern building 10 feet tall with white walls" puts exactly that in the scene. Undo works.
-- **Walk through it.** Press **Play world** to explore, then export to GLB, OBJ or a Godot project.
+- **Walk through it.** Press **Play world** to explore, then export it as a 3D model or a Godot project.
 
 A local AI model reads your words if you choose to install it (more than 6 GB, for NVIDIA cards with 8 GB). Without it, a built-in planner makes the world, and the studio says so. Your prompts and projects never leave the PC.
 

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Preview } from "../types";
 import { groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
+import { canvasOf } from "./picture";
 import type { Quality } from "./quality";
 import { hasSeaSurface } from "./water";
 
@@ -209,6 +210,8 @@ export interface TerrainSurface {
   material: THREE.MeshStandardMaterial;
   /** What the ground's shader reads, for others that follow the same rules. */
   uniforms: Record<string, THREE.IUniform>;
+  /** A picture of the ground from straight above, for programs that can't draw it themselves. */
+  picture: (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach?: number) => HTMLCanvasElement;
   /** Redraw what trees, roads and buildings do to the ground after an edit. */
   update: (preview: Preview) => void;
   dispose: () => void;
@@ -273,8 +276,31 @@ export function createTerrainSurface(
         reflectedLight.directDiffuse *= mix(1.0, groundShade, 0.35);`);
   };
   material.customProgramCacheKey = () => `terrain-surface-${quality.detailedGround}`;
+  const picture = (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach = size) => {
+    const flat = new THREE.MeshStandardMaterial({ fog: false, toneMapped: false, side: THREE.DoubleSide });
+    flat.onBeforeCompile = (shader, using) => {
+      material.onBeforeCompile(shader, using);
+      // The colour alone, without light, as seen from a little way off.
+      shader.fragmentShader = shader.fragmentShader.replace("groundSurface(length(vViewPosition))", "groundSurface(45.0)")
+        .replace("#include <opaque_fragment>", "gl_FragColor = sRGBTransferOETF(vec4(clamp(diffuseColor.rgb, 0.0, 1.0), 1.0));");
+    };
+    flat.customProgramCacheKey = () => `terrain-picture-${quality.detailedGround}`;
+    const scene = new THREE.Scene(), half = reach / 2, camera = new THREE.OrthographicCamera(-half, half, half, -half, 1, 20000);
+    for (const piece of ground) scene.add(new THREE.Mesh(piece, flat));
+    camera.up.set(0, 0, -1);
+    camera.position.set(0, 10000, 0);
+    camera.lookAt(0, 0, 0);
+    const target = new THREE.WebGLRenderTarget(side, side), before = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    const canvas = canvasOf(renderer, target);
+    renderer.setRenderTarget(before);
+    target.dispose();
+    flat.dispose();
+    return canvas;
+  };
   return {
-    material, uniforms,
+    material, uniforms, picture,
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next));
       wearMap.needsUpdate = true;

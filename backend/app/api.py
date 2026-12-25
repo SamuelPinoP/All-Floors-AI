@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 from contextlib import suppress
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -14,8 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
 from app.config import Settings
-from app.engines.assets import export_object_zip
-from app.engines.play_export import export_glb, export_godot
+from app.engines.play_export import export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
@@ -28,6 +27,8 @@ from app.services.scene_edits import SceneEditBatch, SceneEditError
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
 MAX_PICTURE_BYTES = 500_000
+# A dense city is about 60 MB.
+MAX_WORLD_BYTES = 400_000_000
 
 
 class PlayQuestRequest(BaseModel):
@@ -257,18 +258,23 @@ async def export_project(project_id: str, request: Request) -> Response:
     )
 
 
-@router.get("/projects/{project_id}/play/export/{format}")
-async def export_play_world(project_id: str, format: Literal["glb", "godot"], request: Request) -> Response:
-    project = request.app.state.store.get(project_id)
+@router.post("/projects/{project_id}/export/godot")
+async def export_godot_project(project_id: str, request: Request) -> Response:
+    """A Godot 4 project around the world the studio sends, so that both hold the same shapes and surfaces."""
+    world = bytearray()
+    async for chunk in request.stream():
+        world += chunk
+        if len(world) > MAX_WORLD_BYTES:
+            raise HTTPException(status_code=413, detail="The world is too large to export.")
+    project = await asyncio.to_thread(request.app.state.store.get, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     try:
-        content = await asyncio.to_thread(export_glb if format == "glb" else export_godot, project)
+        content = await asyncio.to_thread(export_godot, project, bytes(world))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    filename = "world.glb" if format == "glb" else "godot-world.zip"
-    return Response(content=content, media_type="model/gltf-binary" if format == "glb" else "application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return Response(content=content, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="godot-world.zip"'})
 
 
 @router.get("/projects/{project_id}/terrain/export")
@@ -288,32 +294,6 @@ async def export_terrain(project_id: str, request: Request) -> Response:
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{(filename or project_id)}-terrain.zip"'
-        },
-    )
-
-
-@router.get("/projects/{project_id}/objects/{object_id}/asset")
-async def export_object_asset(project_id: str, object_id: str, request: Request) -> Response:
-    """Download one detailed asset as OBJ + MTL + metadata."""
-    project = request.app.state.store.get(project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    objects = (project.get("preview") or {}).get("objects") or []
-    obj = next((item for item in objects if item.get("id") == object_id), None)
-    if obj is None:
-        raise HTTPException(status_code=404, detail="Object not found in this project.")
-    try:
-        content = await asyncio.to_thread(export_object_zip, project, object_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    label = "".join(
-        char if char.isalnum() or char in "-_" else "-" for char in str(obj.get("label") or object_id)
-    ).strip("-").lower()
-    return Response(
-        content=content,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{(label or object_id)}-asset.zip"'
         },
     )
 

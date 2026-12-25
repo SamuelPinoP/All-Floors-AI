@@ -6,7 +6,7 @@
 
 All Floors AI turns natural-language requests into editable 3D game environments. The first three milestones establish the application shell, the local AI prompt interpreter and the project's own procedural terrain and asset engines. Milestone 4 adds typed scene edits and parametric buildings; the [roadmap board](https://github.com/users/SamuelPinoP/projects/6) tracks the remaining work.
 
-The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP and per-object OBJ/MTL exports. It does not generate images or video.
+The long-term product direction includes images, video and other media. The current build produces a 3D terrain, detailed procedural assets, project JSON, a terrain ZIP, and the world or one object as a GLB model. It does not generate images or video.
 
 Hard constraints:
 
@@ -24,10 +24,10 @@ The product vision defines five subsystems. Their current state:
 | Subsystem | Current implementation | Future |
 |---|---|---|
 | **A. AI orchestrator** | Prompt parsing, local Qwen3-VL call, normalization, Pydantic validation, repair, semantic checks, registered planner, generation history, saved scene chat and deterministic fallback | Reference images (M9) |
-| **B. Terrain engine** | A grid of about 4 m (129 to 257 points a side), ten landforms cut by rain (stream-power, droplet and thermal erosion), priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | Collision meshes and GLB export (M8); LOD and streaming are planned |
-| **C. 3D asset engine** | M3 engine: 19 base archetypes plus the M4 parametric building recipe; art-directed materials; per-object OBJ + MTL export | Image-to-3D adapter (M9); PBR materials are planned |
+| **B. Terrain engine** | A grid of about 4 m (129 to 257 points a side), ten landforms cut by rain (stream-power, droplet and thermal erosion), priority-flood hydrology, D8 flow, rivers, lakes, masks, normals, curvature and ZIP export | LOD and streaming are planned |
+| **C. 3D asset engine** | M3 engine: 19 base archetypes plus the M4 parametric building recipe; art-directed materials | Image-to-3D adapter (M9); PBR materials are planned |
 | **D. Environment assembly** | Deterministic placement with slope, water, road and spacing constraints; road splines; stable object IDs; typed add, update, move and delete commands | Selective regeneration (M4), collision (M8); road splines as first-class data are planned |
-| **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, per-object asset ZIP | GLB export and a Godot project (M8); PBR materials and Unreal/Unity adapters are planned |
+| **E. Export and preview** | Three.js viewport with merged asset rendering, selection, hierarchy, project JSON, terrain ZIP, GLB models and a Godot project made from what the viewport draws | Unreal and Unity adapters are planned |
 
 ## 3. Runtime diagram
 
@@ -82,8 +82,8 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/erosion.py` | Hydraulic droplet erosion and thermal talus erosion with measured statistics |
 | `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river tracing |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
-| `app/engines/asset_mesh.py` | Python twin of the browser asset builders: 19 archetype mesh builders, shared shading rule, solid and glow meshes |
-| `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use, OBJ/MTL/metadata ZIP |
+| `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts and the pictures in the library |
+| `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. What it adds goes on the nearest open, dry ground |
@@ -170,11 +170,11 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 ### Asset engine (M3)
 
 - **Catalog:** the M3 base contains 19 archetypes in 12 category labels. Issue #23 adds a parametric building recipe with modern, classic, industrial and futuristic styles, adjustable floors and footprint, wall color and material, window grid, roof and door. Vegetation: pine, broadleaf, palm, dead tree. Props: streetlight, vehicle, neon sign, billboard, bench, planter, crate, vending machine, dumpster, antenna.
-- **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the browser and the Python exporter use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
+- **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the studio and the Python builder use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
 - **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
-- **Builders:** `frontend/src/viewport/assets.ts` builds the real-time geometry; `backend/app/engines/asset_mesh.py` mirrors it step for step for OBJ export. Both cover the 19 M3 archetypes and the parametric building. `scripts/check_asset_parity.py` compares both builders in CI on 43 direct cases and every saved sample object (588 objects, 1,176 meshes) using triangle counts, bounds, 1 mm-quantised positions and sRGB vertex colours.
+- **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. `backend/app/engines/asset_mesh.py` is an older Python builder of the same recipes. Only the triangle counts and the pictures in the library use it, so a new look needs no second version there.
 - **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
-- **Export:** `GET /api/projects/{id}/objects/{object_id}/asset` returns `asset.obj`, `asset.mtl` (one material per used surface group) and `metadata.json`. The handler runs the export in a worker thread.
+- **Export:** the studio makes the file, see [Exports](#exports).
 - **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.
 
 ### Placement and blockout
@@ -219,7 +219,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | DELETE | `/api/projects/{id}` | Delete |
 | GET | `/api/projects/{id}/export` | Download project JSON |
 | GET | `/api/projects/{id}/terrain/export` | Download terrain ZIP (heightmap, normal map, masks, OBJ, metadata) |
-| GET | `/api/projects/{id}/objects/{object_id}/asset` | Download one object as OBJ + MTL + metadata ZIP |
+| POST | `/api/projects/{id}/export/godot` | Send the world as GLB, get a Godot 4 project ZIP around it |
 | GET | `/api/projects/{id}/assets` | List reusable project assets with source and license metadata |
 | POST | `/api/projects/{id}/assets/import` | Import a local geometry-only OBJ with a name and license |
 | GET | `/api/projects/{id}/assets/{asset_id}/thumbnail` | Render an isometric thumbnail from the asset mesh |
@@ -233,7 +233,7 @@ An edit request is `{ "commands": [...] }`. Commands include `add_object`, `add_
 
 The Asset library opens from Scene objects. Generated recipes and imported geometry remain available after their instances are removed. Imported OBJ files support vertices and faces, up to 4 MB, 20,000 vertices and 40,000 triangles. Export geometry without external materials. Each instance has independent transforms and color. Grouping assigns a shared name and ID for organization. Undo and redo use the scene edit history.
 
-The library's Scene objects tab edits a selected object's surface material. Terrain material edits apply to the terrain surface. Materials support base color, roughness, metalness, normal and opacity PNG maps, plus UV scale, offset and rotation. Base color maps use sRGB. Other maps use linear values. Roughness and opacity use the green channel, and metalness uses the blue channel. The texture painter edits a 256 × 256 base color map. Imported maps support 8-bit non-interlaced PNGs up to 2048 × 2048 and 1 MB. OBJ downloads include UVs, MTL parameters and the source PNGs. GLB and Godot exports embed the maps in glTF textures.
+The library's Scene objects tab edits a selected object's surface material. Terrain material edits apply to the terrain surface. Materials support base color, roughness, metalness, normal and opacity PNG maps, plus UV scale, offset and rotation. Base color maps use sRGB. Other maps use linear values. Roughness and opacity use the green channel, and metalness uses the blue channel. The texture painter edits a 256 × 256 base color map. Imported maps support 8-bit non-interlaced PNGs up to 2048 × 2048 and 1 MB. GLB and Godot exports hold the maps as glTF textures.
 
 Chat edits take `{ "message": "...", "selected_object_id": "..." }`; the selection is optional. The local model receives up to 80 relevant scene objects and short river centerlines, and returns schema-constrained edit commands. The backend validates the proposal before applying it atomically, retries one invalid proposal, then tries a labelled deterministic parser for its supported simple phrases. Unsupported or still-invalid requests make no scene changes. The response contains the updated `project`, `changes`, and `engine` metrics including latency and token counts. Its `reply` is one plain sentence, `links` name the objects its words stand for, and `edited_at` is the step in the edit history that the message made, so the studio can undo that step from the answer.
 
@@ -272,7 +272,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - **Trying changes out:** `SceneView.tryOut(change)` and `tryObject(object)` draw a change before it is saved, and null goes back. `environment.ts` says which parts differ (world, ground, water, sky, objects), so a slider redraws only its own part and a save doesn't rebuild the terrain. In the panels, `lib/useDraft.ts` shows each value while a slider moves and saves once, as one undo step, when it is let go. `App` saves edits one after the other.
 - `brush.ts`: a ring on the ground that paints plants, clears them, or takes the points of a river. While it is out the left button paints and the right one turns the camera. A stroke is one `scatter_foliage` or `erase_foliage` command with up to 40 touches in `path`.
 - `lib/surfaces.ts`: draws the surfaces in the material panels (brick, wood, gravel and so on) as repeating pictures in the browser: colour, bumps and roughness. Nothing is downloaded. `lib/skies.ts` holds the sky looks.
-- `viewport/assets.ts`: builders for the props on screen, and for all 24 archetypes in the export and its parity check; mirrored by `backend/app/engines/asset_mesh.py`.
+- `viewport/assets.ts`: builders for the props, on screen and in exports.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
 - `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.
@@ -283,13 +283,23 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
 - `PromptBar.tsx`: the one place to type. On the home screen it makes a world in a project of its own; in a world it makes changes and shows the conversation.
-- `viewport/buildings/`: every building on screen. `plan.ts` reads the recipe and picks a look (house, villa, apartments, office, tower or works hall); `house.ts`, `blocks.ts` and `towers.ts` build it from `parts.ts` (walls with real openings, windows, doors, balconies, roofs) through `shape.ts`, which sorts parts by how they are drawn, so a world's buildings take four draw calls. `wallSurfaces.ts` draws brick, plaster, wood, stone, concrete, tiles and metal once on the graphics card, with the same painter as the ground (`surfaceTextures.ts`). `materials.ts` traces a furnished room behind each window, with curtains and lamps that go on at dusk. The export still writes the simpler shapes of `asset_mesh.py` (#165).
+- `viewport/buildings/`: every building on screen. `plan.ts` reads the recipe and picks a look (house, villa, apartments, office, tower or works hall); `house.ts`, `blocks.ts` and `towers.ts` build it from `parts.ts` (walls with real openings, windows, doors, balconies, roofs) through `shape.ts`, which sorts parts by how they are drawn, so a world's buildings take four draw calls. `wallSurfaces.ts` draws brick, plaster, wood, stone, concrete, tiles and metal once on the graphics card, with the same painter as the ground (`surfaceTextures.ts`). `materials.ts` traces a furnished room behind each window, with curtains and lamps that go on at dusk. `models.ts` gives the same building to an export, with a picture of each wall and plain dark glass: the rooms exist only in the shader.
 - Play fills the window. `playStart.ts` picks where it begins: it scores a few hundred dry, level, open spots and 16 directions at each for depth, a skyline, water, buildings that no hill hides, and light from the side. `walker.ts` moves the player with acceleration, slides along walls, stops below slopes steeper than about 47 degrees and falls off edges. `followCamera.ts` keeps the camera out of walls and the ground. The mouse looks around without a button (pointer lock), and Esc opens a menu (`PlayScreen.tsx`) with first and third person, daylight, a quest and one saved place. Quest text uses the local model when available and a labelled fallback otherwise.
-- The play export writes a GLB world or a Godot 4 project with a controller and generated collision shapes. The GLB contains terrain, object geometry, roads and water.
+
+#### Exports
+
+`viewport/worldExport.ts` makes the GLB file in the browser, from the same shapes and surfaces the viewport draws, so a new look is in the export without a second builder. three.js' `GLTFExporter` writes it.
+
+- Every object is a node with its own name, place and turn. Equal objects share one mesh, and trees share the studio's own tree shapes and leaf pictures.
+- The ground's surface is worked out by the graphics card, so `TerrainSurface.picture` draws it from straight above into a picture that the file carries. The land around the world gets one too.
+- Water, roads, paving, kerbs, shrubs and the sun go along. Materials that people made keep their maps.
+- For Godot, the studio sends that file to `POST /api/projects/{id}/export/godot`, and `engines/play_export.py` puts a project around it: a player, a sky in the world's colours, and collisions that Godot makes when it starts. Water and leaves have none.
+- The export window (`components/ExportDialog.tsx`) says what each format leaves out: grass and flowers, which are never stored, movement, and for a plain model the sky.
+
 
 The viewport adds a procedural sky, water reflections, shoreline foam, ground detail and building-site paving for presentation. These effects are preview rendering.
 
-Trees are drawn by `viewport/forest.ts`: copies of a few shapes per kind (`treeShapes.ts`, pine, broadleaf, palm and dead), with leaf pictures drawn in code (`treeTextures.ts`) and fewer, larger leaves further away. Each tree is still one object of the scene: `Forest.raycast` tells which one a click hits. When a world has a dozen trees or more, the same kinds also grow on the hills around it, as scenery that can't be picked. An OBJ export still writes the simpler tree from the shared recipe (`viewport/assets.ts` and the Python builder), and so does a tree with a material of its own.
+Trees are drawn by `viewport/forest.ts`: copies of a few shapes per kind (`treeShapes.ts`, pine, broadleaf, palm and dead), with leaf pictures drawn in code (`treeTextures.ts`) and fewer, larger leaves further away. Each tree is still one object of the scene: `Forest.raycast` tells which one a click hits. When a world has a dozen trees or more, the same kinds also grow on the hills around it, as scenery that can't be picked. A tree with a material of its own is drawn as the simpler tree of the shared recipe (`viewport/assets.ts`).
 
 Grass, flowers, ferns and stones grow around the camera and the player (`viewport/groundCover.ts`). Nothing is stored for them: the graphics card works out what stands at each spot from the terrain's height, its masks and what people built there (`viewport/groundUse.ts`), with the same rules the ground itself is drawn with. They follow the wind settings, bend away from the player, and are left out of exports. How thick and how far they grow is part of the quality level (`viewport/quality.ts`).
 
@@ -297,7 +307,7 @@ The people of Play are modelled in code too, in `viewport/character/`. `sculpt.t
 
 The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
 
-Light comes from one place. `viewport/skyModel.ts` turns the atmosphere settings (hour, cloud, haze and any colours someone picked) into the colours and strengths of the sun or moon, sky and haze. The stock colours mean "follow the sun". `viewport/lightRig.ts` applies them: the sky dome (`skyDome.ts`), reflections, and up to three shadow maps, each covering a wider area around the camera or player. `viewport/worldShading.ts` teaches every built-in material to use the sharpest map that covers it, and to fade into haze that meets the sky's horizon. From medium quality up, `viewport/postprocess.ts` adds contact shading, bloom and film-like colour. Building façades and roof details are part of the shared browser and OBJ geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
+Light comes from one place. `viewport/skyModel.ts` turns the atmosphere settings (hour, cloud, haze and any colours someone picked) into the colours and strengths of the sun or moon, sky and haze. The stock colours mean "follow the sun". `viewport/lightRig.ts` applies them: the sky dome (`skyDome.ts`), reflections, and up to three shadow maps, each covering a wider area around the camera or player. `viewport/worldShading.ts` teaches every built-in material to use the sharpest map that covers it, and to fade into haze that meets the sky's horizon. From medium quality up, `viewport/postprocess.ts` adds contact shading, bloom and film-like colour. Building façades and roof details are part of the objects' geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
 
 The viewport clears when a project has no preview, so an empty project never shows the previous scene. A viewport that draws nothing reports **Idle** in Details instead of a misleading frame rate.
 
@@ -328,7 +338,7 @@ The viewport clears when a project has no preview, so an empty project never sho
 | Blueprint + registered planner instead of model-generated code | Safety, determinism, testability |
 | Pure-Python terrain and erosion at 129×129 | No NumPy/Rust dependency yet; measured 1.16–1.32 s is acceptable for preview and keeps the build simple |
 | Terrain engine before detailed assets | Terrain drives placement, water, roads and masks; it is the base contract for every later asset |
-| Shared asset recipe, two mirrored builders | The browser needs real-time geometry; the export needs a file. The Python twin and a CI parity check keep both sides aligned without shipping a model runtime |
+| The studio builds the exports | What you see is what the file holds, and a look is written once. The price: an export needs the world open in the studio |
 | Merge geometry by material | Keeps draw calls at 8–24 in captured views while objects stay independent data; selective material edits wait for M4 |
 | Lake as a disc and sea as a plane | Keeps the preview readable; full water simulation is not required for M2 |
 | SQLite instead of a server database | Local-first, zero installation, inspectable |
