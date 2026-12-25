@@ -371,8 +371,10 @@ def _shoulders(land: Heightfield, flows: list[Flow], dry: Iterable[int], homes: 
     for flow in flows:
         for (x, level, z), width in zip(flow.points, flow.widths, strict=True):
             reach = width / 2 + SHOULDER_M
-            for iz in range(max(0, math.ceil((z - reach + half) / cell)), min(n - 1, int((z + reach + half) / cell)) + 1):
-                for ix in range(max(0, math.ceil((x - reach + half) / cell)), min(n - 1, int((x + reach + half) / cell)) + 1):
+            rows, columns = (range(max(0, math.ceil((v - reach + half) / cell)),
+                                   min(n - 1, int((v + reach + half) / cell)) + 1) for v in (z, x))
+            for iz in rows:
+                for ix in columns:
                     index = iz * n + ix
                     away = math.hypot(ix * cell - half - x, iz * cell - half - z) - width / 2
                     if away <= 0 or away > SHOULDER_M or index in skip:
@@ -382,7 +384,8 @@ def _shoulders(land: Heightfield, flows: list[Flow], dry: Iterable[int], homes: 
                         raised[index] = height
     for index, height in raised.items():
         x, z = index % n * cell - half, index // n * cell - half
-        free = min((smoothstep(radius, radius + 18, math.hypot(x - hx, z - hz)) for hx, hz, radius, _ in homes), default=1.0)
+        free = min((smoothstep(radius, radius + 18, math.hypot(x - hx, z - hz)) for hx, hz, radius, _ in homes),
+                   default=1.0)
         heights[index] = round(heights[index] + (height - heights[index]) * free, 2)
 
 
@@ -466,13 +469,17 @@ class Roads:
             self.ways.dear |= {index: 9.0 for index in self.ways.around(x, z, radius)}
         # Which of each road's points are new, and which ends want to go on.
         self.all: list[dict[str, Any]] = []
+        # Which points of each road are new, and under which the ground went up or down.
         self.new: dict[int, set[int]] = {}
+        self.shifted: dict[int, set[int]] = {}
         self.ends: list[tuple[int, int]] = []
 
-    def add(self, road: dict[str, Any], own: bool, first_cut: bool, last_cut: bool) -> None:
+    def add(self, road: dict[str, Any], own: bool, first_cut: bool, last_cut: bool, shifts: list[float]) -> None:
+        """One more road. ``shifts`` says how far the ground under each of its points went up or down."""
         self.all.append(road | {"own": own})
         key = len(self.all) - 1
         self.new[key] = set()
+        self.shifted[key] = {i for i, shift in enumerate(shifts) if abs(shift) > 0.15}
         self.ends += [(key, end) for end, cut in ((0, first_cut), (-1, last_cut)) if cut]
 
     def _spot(self, end: tuple[int, int]) -> Point:
@@ -598,36 +605,67 @@ class Roads:
             line = [*line[:last], path[-1]]
         kept = points[:max(1, len(points) - 4)] if len(points) > 4 else []
         added = [[x, 0.0, z] for x, z in (line if not kept else line[1:])]
-        fresh = {i for i in self.new[key] if i < len(kept)} | set(range(len(kept), len(kept) + len(added)))
-        points = kept + added
-        if side == 0:
-            points = points[::-1]
-            fresh = {len(points) - 1 - i for i in fresh}
-            self.ends = [(k, e) for k, e in self.ends]
-        road["points"], self.new[key] = points, fresh
+        old, points = len(points), kept + added
+        # Counted from the end that stays, whichever way the road runs.
+        for marks, more in ((self.new, set(range(len(kept), len(points)))), (self.shifted, set())):
+            stay = {old - 1 - i if side == 0 else i for i in marks[key]}
+            marked = {i for i in stay if i < len(kept)} | more
+            marks[key] = {len(points) - 1 - i for i in marked} if side == 0 else marked
+        road["points"] = points[::-1] if side == 0 else points
+
+    def _meetings(self, moving: dict[int, set[int]]) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+        """Where a road that moves lies on another one at another height: a point of each, which have to meet."""
+        found = []
+        for one, touched in moving.items():
+            for other, road in enumerate(self.all):
+                if other == one or not touched:
+                    continue
+                reach = max(5.0, (self.all[one]["width_m"] + road["width_m"]) / 2)
+                for i in touched:
+                    x, y, z = self.all[one]["points"][i]
+                    away, j = min((math.hypot(p[0] - x, p[2] - z), j) for j, p in enumerate(road["points"]))
+                    # Beside a point of a sloping road the road is a little higher or lower than there.
+                    beside = [road["points"][k][1] for k in (j - 1, j, j + 1) if 0 <= k < len(road["points"])]
+                    apart = max(min(beside) - y, y - max(beside))
+                    if away < reach and apart > 0.5 and not (other < one and j in moving[other]):
+                        found.append(((one, i), (other, j)))
+        # The road that is met gives way too, over a few points on either side.
+        for _, (other, j) in found:
+            moving[other] |= {k for k in range(j - 4, j + 5) if 0 <= k < len(self.all[other]["points"])}
+        return found
 
     def lay(self) -> list[dict[str, Any]]:
         """Set every road that changed on the ground, and shape the ground to it."""
         changed = []
+        heights: dict[int, list[float]] = {}
+        moving: dict[int, set[int]] = {}
         for key, road in enumerate(self.all):
-            near = {i for i, p in enumerate(road["points"]) if abs(self.seam.at(p[0], p[2])) < 90}
-            fresh = self.new[key]
-            if not near and not fresh:
+            fresh, near = self.new[key], self.shifted[key]
+            if fresh:
+                level = layout.level_profile(self.land, [(p[0], p[2]) for p in road["points"]])
+                for i in fresh:
+                    road["points"][i][1] = level[i]
+            heights[key] = [p[1] for p in road["points"]]
+            moving[key] = {j for i in fresh | near for j in range(i - 3, i + 4) if 0 <= j < len(road["points"])}
+        meetings = self._meetings(moving)
+        for _ in range(16 if meetings else 3):
+            for key, touched in moving.items():
+                line = heights[key]
+                heights[key] = [sum(line[max(0, i - 1):i + 2]) / len(line[max(0, i - 1):i + 2]) if i in touched else h
+                                for i, h in enumerate(line)]
+            for (one, i), (other, j) in meetings:
+                a, b = i in moving[one], j in moving[other]
+                mine, theirs = heights[one][i], heights[other][j]
+                level = (mine + theirs) / 2 if a and b else theirs if a else mine
+                heights[one][i] = heights[other][j] = level
+        for key, road in enumerate(self.all):
+            touched = moving[key]
+            if not touched:
                 continue
-            line = [(p[0], p[2]) for p in road["points"]]
-            level = layout.level_profile(self.land, line)
-            for i, point in enumerate(road["points"]):
-                if i in fresh:
-                    point[1] = level[i]
-            heights = [p[1] for p in road["points"]]
-            touched = {j for i in fresh | near for j in range(i - 3, i + 4) if 0 <= j < len(heights)}
-            for _ in range(6):
-                heights = [sum(heights[max(0, i - 1):i + 2]) / len(heights[max(0, i - 1):i + 2]) if i in touched else h
-                           for i, h in enumerate(heights)]
-            for i, (point, height) in enumerate(zip(road["points"], heights, strict=True)):
+            for i, (point, height) in enumerate(zip(road["points"], heights[key], strict=True)):
                 clearance, water = self.land.nearest_river(point[0], point[2])
                 point[1] = max(height, water + layout.DECK_M) if clearance < 1.0 and i in touched else height
-            for first, last in _runs(list(range(len(heights))), lambda i, touched=touched: i in touched):
+            for first, last in _runs(list(range(len(road["points"]))), lambda i, touched=touched: i in touched):
                 changed.append((road["points"][first:last + 1], road["width_m"]))
         if changed:
             layout.grade(self.land, changed, [])
@@ -743,7 +781,9 @@ def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
             upper = mask[k] * (1 - fu) + mask[k + 1] * fu
             value = upper * (1 - fv) + (mask[k + n] * (1 - fu) + mask[k + n + 1] * fu) * fv
             own = land.masks[name]
-            part = _thawed(x, z, side, value > own[there]) if name == "snow" and value != own[there] and side < 110 else share
+            part = share
+            if name == "snow" and value != own[there] and side < 110:
+                part = _thawed(x, z, side, value > own[there])
             own[there] = int(own[there] + (value - own[there]) * part + 0.5)
     # Where the land was bent, its steepness and its water say what lies on it.
     m, heights, masks = land.resolution, land.heights, land.masks
@@ -887,7 +927,7 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
 
     homes = _held({"objects": [obj for obj in result["objects"] if obj["kind"] == "building"]})
     _join_rivers(result, land, before, content, own, floor, seam, lift, homes)
-    _join_roads(result, land, before, content, floor, seam, homes)
+    _join_roads(result, land, before, content, floor, seam, lift, homes)
     _grounds(land, own, seam)
     _clear_the_way(result, land, seam)
 
@@ -934,7 +974,7 @@ def _join_rivers(
 
 def _join_roads(
     result: dict[str, Any], land: Heightfield, before: list[float], content: dict[str, Any], floor: Floor, seam: Seam,
-    homes: list[Held],
+    lift: float, homes: list[Held],
 ) -> None:
     n, size, place = land.resolution, land.size_m, floor.place
     mine, theirs = result.get("roads") or [], content.get("roads") or []
@@ -949,22 +989,24 @@ def _join_roads(
         points = copy.deepcopy(road["points"])
         for k, (first, last) in enumerate(_runs(points, lambda p: seam.at(p[0], p[2]) < 1.0)):
             piece = points[first:last + 1]
-            for point in piece:
-                point[1] += bent(point[0], point[2])
+            shifts = [bent(point[0], point[2]) for point in piece]
+            for point, shift in zip(piece, shifts, strict=True):
+                point[1] += shift
             roads.add(road | {"id": road["id"] if k == 0 else f"{road['id']}_{k + 1}", "points": piece}, False,
-                      first > 0, last < len(points) - 1)
+                      first > 0, last < len(points) - 1, shifts)
     own = content["terrain"]
     for road in theirs:
-        points = []
+        points, shifts = [], []
         for x, y, z in road["points"]:
             px, pz = place.out(x, z)
             was = rivers.height_at(own["heights"], own["resolution"], own["size_m"], x, z)
             points.append([px, y - was + rivers.height_at(land.heights, n, size, px, pz), pz])
+            shifts.append(points[-1][1] - y - lift)
         cut = [seam.inside(points[k][0], points[k][2]) < CUT_M for k in (0, -1)]
         for k, (first, last) in enumerate(_runs(points, lambda p: seam.at(p[0], p[2]) > -1.0)):
             name = floor.tag + road["id"]
             roads.add(road | {"id": name if k == 0 else f"{name}_{k + 1}", "points": points[first:last + 1]}, True,
-                      first > 0 or cut[0], last < len(points) - 1 or cut[1])
+                      first > 0 or cut[0], last < len(points) - 1 or cut[1], shifts[first:last + 1])
     roads.lead_on()
     result["roads"] = roads.lay()
 

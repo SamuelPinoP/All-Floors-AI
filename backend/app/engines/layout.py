@@ -397,8 +397,10 @@ def grade(
         dx, dz = b[0] - a[0], b[2] - a[2]
         t = clamp(((x - a[0]) * dx + (z - a[2]) * dz) / max(1e-9, dx * dx + dz * dz), 0.0, 1.0)
         aside = math.hypot(x - a[0] - t * dx, z - a[2] - t * dz)
-        # A little more than a plot asks for, so that a road wins where they meet.
-        return 1.01 * (1.0 - smoothstep(flat, flat + slope_m, aside)), a[1] + (b[1] - a[1]) * t - ROAD_LIFT_M
+        # A little more than a plot asks for, so that a road wins where they meet. Where two stretches of a road
+        # ask for the same spot the nearer one has it, or a steep road would climb in steps.
+        share = 1.01 * (1.0 - smoothstep(flat, flat + slope_m, aside)) - aside * 1e-4
+        return share, a[1] + (b[1] - a[1]) * t - ROAD_LIFT_M
 
     for points, width in strips:
         flat = width / 2 + cell * 0.75

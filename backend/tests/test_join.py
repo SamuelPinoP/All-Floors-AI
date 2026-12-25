@@ -142,6 +142,19 @@ def test_no_river_runs_on_top_of_a_wall(joined):
                 assert beside > level - 3.2, f"the land falls {level - beside:.1f} m beside {river['id']}"
 
 
+def test_roads_that_meet_are_at_one_height(joined):
+    _, _, _, result = joined
+    roads = result["roads"]
+    for one in roads:
+        for other in roads:
+            if one is other:
+                continue
+            for x, y, z in one["points"]:
+                for px, py, pz in other["points"]:
+                    if math.hypot(px - x, pz - z) < 2.5:
+                        assert abs(py - y) < 0.9, f"{one['id']} lies {abs(py - y):.1f} m over {other['id']}"
+
+
 def test_the_result_is_the_same_every_time(joined):
     master, own, place, result = joined
     again = join(json.loads(json.dumps(master)), [Floor(1, "Floor", place, json.loads(json.dumps(own)))])
