@@ -1,10 +1,11 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { PersonLook } from "../../types";
 import { EXPLORER } from "../character/look";
 import { build, type Built } from "./build";
 import { make } from "./make";
 import { library } from "./people.testing";
-import { picturesOf } from "./pictures";
+import { picturesOf, portionGeometry } from "./pictures";
 import { recipeOf } from "./recipe";
 
 const LOOK: PersonLook = { ...EXPLORER, age: "adult", carries: "nothing", top: "tee" }, files = library();
@@ -68,6 +69,23 @@ describe("making people", () => {
       }
     }
   });
+
+  it("shows skin in an open collar, not the back of the clothes", async () => {
+    const { meta } = await files.body(), outfits = Object.keys((await files.body()).arrays).filter((name) => name.endsWith(".gone")).map((name) => name.replace(".gone", ""));
+    expect(outfits.length).toBeGreaterThan(12);
+    for (const outfit of outfits) for (const body of BODIES) {
+      const { portions, joints } = await build(files, { ...recipeOf({ ...LOOK, body }, 1.8, "a", meta.skins), outfit }, "near"), looking = new THREE.Raycaster();
+      const group = new THREE.Group();
+      for (const portion of portions.filter(({ picture }) => /^(skin|outfit)/.test(picture))) group.add(new THREE.Mesh(portionGeometry(portion), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+      const holes: string[] = [];
+      for (let y = joints.neck[1] - 0.02; y > joints.hips[1] + 0.1; y -= 0.012) for (const x of [-0.021, -0.011, 0.001, 0.012, 0.022]) {
+        looking.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1));
+        const [first] = looking.intersectObject(group);
+        if (!first || first.face!.normal.z < 0 && first.point.z < 0) holes.push(`${x} ${y.toFixed(2)}`);
+      }
+      expect(holes, `${outfit} on a ${body}`).toEqual([]);
+    }
+  }, 60_000);
 
   it("flattens hair under a hat", async () => {
     const over = async (hat: PersonLook["hat"]) => { const { meta } = await files.body(), recipe = { ...recipeOf({ ...LOOK, hat }, 1.8, "a", meta.skins), hair: "afro" }; return (await build(files, recipe, "near")).portions.find(({ picture }) => picture === "hair-afro")!.position; };
