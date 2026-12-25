@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { FoliageSettings, Preview, WindSettings } from "../types";
+import { titleCase } from "../lib/format";
+import { Button } from "../ui/Button";
+import { ColorField, FieldGroup, NumberField, Select, Slider, Switch } from "../ui/Field";
+import "./Editor.css";
 
 type Brush = FoliageSettings & {
   radius: number; count: number; height: number; width: number; variation: number;
@@ -11,6 +15,10 @@ const initialBrush: Brush = {
   variation: 0.2, max_slope: 35, mask: "grass", color: "#598342",
 };
 const sizes = { pine: [9, 3], broadleaf: [6, 4], shrub: [1.2, 1.8], grass: [0.6, 0.8], moss: [0.2, 1.2] };
+export const PLANTS: ReadonlyArray<{ value: FoliageSettings["species"]; label: string }> = [
+  { value: "pine", label: "Pine" }, { value: "broadleaf", label: "Broadleaf tree" }, { value: "shrub", label: "Shrub" },
+  { value: "grass", label: "Grass" }, { value: "moss", label: "Moss" },
+];
 const defaultWind: WindSettings = { direction: 35, strength: 0.35, speed: 1, time: 0 };
 
 export function FoliageEditor({ preview, busy, edit }: {
@@ -44,43 +52,41 @@ export function FoliageEditor({ preview, busy, edit }: {
     ctx.beginPath(); ctx.arc(pixel(center[0]), pixel(center[1]), Math.max(3, brush.radius / terrain.size_m * size), 0, Math.PI * 2); ctx.stroke();
   }, [preview, center, brush.radius]);
   const fields = [
-    ["Seed", "seed", 0, 1000000, 1], ["Detail", "detail", 4, 24, 1], ["Count", "count", 1, 80, 1],
-    ["Radius (m)", "radius", 1, 200, 1], ["Height (m)", "height", 0.05, 40, 0.05],
-    ["Width (m)", "width", 0.05, 30, 0.05], ["Variation", "variation", 0, 0.8, 0.05],
-    ["Maximum slope", "max_slope", 0, 90, 1],
+    ["How many", "count", 1, 80, 1, ""], ["Brush size", "radius", 1, 200, 1, "m"],
+    ["Height", "height", 0.05, 40, 0.05, "m"], ["Width", "width", 0.05, 30, 0.05, "m"],
+    ["Variation", "variation", 0, 0.8, 0.05, ""], ["Steepest slope", "max_slope", 0, 90, 1, "°"],
+    ["Detail", "detail", 4, 24, 1, ""],
   ] as const;
-  return <section className="authoring-editor">
-    <div><span className="eyebrow">Vegetation</span><h3>Foliage brush</h3>
-      <canvas ref={canvas} width={320} height={320} className="authoring-map" aria-label="Foliage placement map"
+  return <div className="editor">
+    <FieldGroup title="Where" hint="Click the map to choose a spot. Dots are plants that are already there.">
+      <canvas ref={canvas} width={320} height={320} className="editor__map" role="img" aria-label="Foliage placement map"
         onPointerDown={(event) => {
           const rect = event.currentTarget.getBoundingClientRect(), size = preview.terrain.size_m;
           setCenter([((event.clientX - rect.left) / rect.width - 0.5) * size,
             ((event.clientY - rect.top) / rect.height - 0.5) * size]);
         }} />
-      <small>Click the map to position the brush. Green dots mark vegetation.</small>
-    </div>
-    <div className="authoring-fields">
-      <label>Species<select value={brush.species} onChange={(event) => {
-        const species = event.target.value as FoliageSettings["species"];
-        setBrush({ ...brush, species, height: sizes[species][0], width: sizes[species][1] });
-      }}>{Object.keys(sizes).map((species) => <option key={species}>{species}</option>)}</select></label>
-      <label>Terrain mask<select value={brush.mask} onChange={(event) => setBrush({ ...brush, mask: event.target.value as Brush["mask"] })}>
-        {["any", "grass", "rock", "sand", "snow"].map((mask) => <option key={mask}>{mask}</option>)}</select></label>
-      {fields.map(([label, key, min, max, step]) => <label key={key}>{label}<input type="number" min={min} max={max} step={step}
-        value={brush[key]} onChange={(event) => setBrush({ ...brush, [key]: Number(event.target.value) })} /></label>)}
-      <label>Color<input type="color" value={brush.color} onChange={(event) => setBrush({ ...brush, color: event.target.value })} /></label>
-      <label>Brush mode<select value={erase ? "erase" : "place"} onChange={(event) => setErase(event.target.value === "erase")}>
-        <option value="place">Place</option><option value="erase">Erase</option></select></label>
-      <button disabled={busy} onClick={() => edit(erase
+      <Select label="Grow only on" value={brush.mask} onChange={(mask) => setBrush({ ...brush, mask })}
+        options={(["any", "grass", "rock", "sand", "snow"] as const).map((value) =>
+          ({ value, label: value === "any" ? "Any ground" : titleCase(value) }))} />
+    </FieldGroup>
+    <FieldGroup title="Plant">
+      <Select label="Species" value={brush.species} options={PLANTS}
+        onChange={(species) => setBrush({ ...brush, species, height: sizes[species][0], width: sizes[species][1] })} />
+      <ColorField label="Color" value={brush.color} onChange={(color) => setBrush({ ...brush, color })} />
+      {fields.map(([label, key, min, max, step, unit]) => <Slider key={key} label={label} unit={unit || undefined}
+        min={min} max={max} step={step} value={brush[key]} onChange={(value) => setBrush({ ...brush, [key]: value })} />)}
+      <NumberField label="Seed" min={0} max={1000000} value={brush.seed}
+        onChange={(value) => setBrush({ ...brush, seed: Number(value) })} />
+      <Switch label="Erase instead" checked={erase} onChange={setErase} />
+      <Button kind="main" disabled={busy} onClick={() => edit(erase
         ? { type: "erase_foliage", center, radius: brush.radius }
-        : { type: "scatter_foliage", settings: { ...brush, center } })}>{erase ? "Erase vegetation" : "Paint vegetation"}</button>
-    </div>
-    <div className="authoring-wind"><h3>Wind animation</h3><div className="authoring-fields">
-      {([["Direction", "direction", -360, 360, 1], ["Strength", "strength", 0, 2, 0.05],
-        ["Speed", "speed", 0, 5, 0.1], ["Start time (s)", "time", 0, 86400, 1]] as const)
-        .map(([label, key, min, max, step]) => <label key={key}>{label}<input type="number" min={min} max={max} step={step}
-          value={wind[key]} onChange={(event) => setWind({ ...wind, [key]: Number(event.target.value) })} /></label>)}
-      <button disabled={busy} onClick={() => edit({ type: "set_wind", wind })}>Apply wind</button>
-    </div></div>
-  </section>;
+        : { type: "scatter_foliage", settings: { ...brush, center } })}>{erase ? "Erase plants" : "Plant here"}</Button>
+    </FieldGroup>
+    <FieldGroup title="Wind">
+      {([["Direction", "direction", -360, 360, 1], ["Strength", "strength", 0, 2, 0.05], ["Speed", "speed", 0, 5, 0.1]] as const)
+        .map(([label, key, min, max, step]) => <Slider key={key} label={label} min={min} max={max} step={step}
+          value={wind[key]} onChange={(value) => setWind({ ...wind, [key]: value })} />)}
+      <Button disabled={busy} onClick={() => edit({ type: "set_wind", wind })}>Apply wind</Button>
+    </FieldGroup>
+  </div>;
 }

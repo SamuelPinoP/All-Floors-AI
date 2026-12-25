@@ -1,0 +1,151 @@
+import { useId, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { ChevronDown, Upload } from "../components/Icons";
+import "./Field.css";
+
+type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value">;
+
+export function TextField({ label, value, onChange, ...rest }: InputProps & {
+  label: string; value: string; onChange: (value: string) => void;
+}) {
+  return (
+    <label className="field">
+      {label}
+      <input className="field__input" value={value} onChange={(event) => onChange(event.target.value)} {...rest} />
+    </label>
+  );
+}
+
+export function NumberField({ label, unit, value, onChange, ...rest }: InputProps & {
+  label: string; unit?: string; value: number | string; onChange: (value: string) => void;
+}) {
+  return (
+    <label className="field">
+      {label}
+      <span className="field__box">
+        <input type="number" className={`field__input ${unit ? "field__input--unit" : ""}`} value={value}
+          onChange={(event) => onChange(event.target.value)} {...rest} />
+        {unit && <span className="field__unit" aria-hidden="true">{unit}</span>}
+      </span>
+    </label>
+  );
+}
+
+/** X, Y and Z side by side. */
+export function VectorField({ label, values, onChange, disabled }: {
+  label: string; values: Array<number | string>; onChange: (index: number, value: string) => void; disabled?: boolean;
+}) {
+  return (
+    <div className="field" role="group" aria-label={label}>
+      <span>{label}</span>
+      <div className="field__vector">
+        {values.map((value, index) => (
+          <span className="field__box" key={index}>
+            <span className="field__axis" aria-hidden="true">{"XYZ"[index]}</span>
+            <input type="number" step="any" className="field__input field__input--axis" value={value} disabled={disabled}
+              aria-label={`${label} ${"XYZ"[index]}`} onChange={(event) => onChange(index, event.target.value)} />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Select<T extends string>({ label, value, options, onChange, hideLabel, disabled }: {
+  label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>;
+  onChange: (value: T) => void; hideLabel?: boolean; disabled?: boolean;
+}) {
+  return (
+    <label className="field">
+      {!hideLabel && label}
+      <span className="field__box">
+        <select className="field__input field__input--select" aria-label={label} value={value} disabled={disabled}
+          onChange={(event) => onChange(event.target.value as T)}>
+          {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        <ChevronDown size={14} className="field__chevron" />
+      </span>
+    </label>
+  );
+}
+
+const decimals = (step: number) => (String(step).split(".")[1] ?? "").length;
+
+/** A slider with a number you can also type. onCommit runs once, when the person lets go. */
+export function Slider({ label, value, min, max, step, unit, disabled, format, onChange, onCommit }: {
+  label: string; value: number; min: number; max: number; step: number; unit?: string; disabled?: boolean;
+  format?: (value: number) => string;
+  onChange: (value: number) => void; onCommit?: () => void;
+}) {
+  const id = useId();
+  const fill = `${Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100))}%`;
+  return (
+    <div className="field">
+      <div className="field__head">
+        <label htmlFor={id}>{label}{unit && ` (${unit})`}</label>
+        <input type="number" className="field__number" aria-label={`${label} value`} min={min} max={max} step={step}
+          value={Number(value.toFixed(decimals(step)))} disabled={disabled}
+          onChange={(event) => {
+            const next = Number(event.target.value);
+            if (event.target.value !== "" && next >= min && next <= max) onChange(next);
+          }}
+          onBlur={onCommit} onKeyDown={(event) => { if (event.key === "Enter") onCommit?.(); }} />
+      </div>
+      <input id={id} type="range" className="field__range" style={{ "--fill": fill } as CSSProperties}
+        min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={format?.(value)}
+        onChange={(event) => onChange(Number(event.target.value))}
+        onPointerUp={onCommit} onKeyUp={onCommit} />
+    </div>
+  );
+}
+
+export function ColorField({ label, value, disabled, onChange, onCommit }: {
+  label: string; value: string; disabled?: boolean; onChange: (value: string) => void; onCommit?: () => void;
+}) {
+  return (
+    <label className="field field--row">
+      {label}
+      <span className="field__color">
+        <span aria-hidden="true">{value}</span>
+        <input type="color" className="field__swatch" aria-label={label} value={value} disabled={disabled}
+          onChange={(event) => onChange(event.target.value)} onBlur={onCommit} />
+      </span>
+    </label>
+  );
+}
+
+export function Switch({ label, checked, disabled, onChange }: {
+  label: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="field field--row">
+      {label}
+      <input type="checkbox" role="switch" className="field__switch" checked={checked} disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)} />
+    </label>
+  );
+}
+
+export function FileField({ label, accept, fileName, onFile }: {
+  label: string; accept: string; fileName?: string; onFile: (file: File | null) => void;
+}) {
+  return (
+    <label className="field field--row">
+      {label}
+      <span className="field__box">
+        <input type="file" className="field__file" accept={accept} aria-label={label}
+          onChange={(event) => { onFile(event.target.files?.[0] ?? null); event.target.value = ""; }} />
+        <span className="field__filebutton"><Upload size={13} />{fileName ?? "Choose file"}</span>
+      </span>
+    </label>
+  );
+}
+
+export function FieldGroup({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <fieldset className="field-group">
+      <legend className="field-group__title">{title}</legend>
+      {hint && <p className="field-group__hint">{hint}</p>}
+      {children}
+    </fieldset>
+  );
+}

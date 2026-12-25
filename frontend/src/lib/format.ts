@@ -11,6 +11,11 @@ export function gb(megabytes: number | null | undefined): string {
   return `${(megabytes / 1024).toFixed(1)} GB`;
 }
 
+export function duration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return "—";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
+
 export function timeAgo(iso: string | null | undefined): string {
   if (!iso) return "—";
   const then = new Date(iso).getTime();
@@ -27,6 +32,13 @@ export function clockTime(iso: string | null | undefined): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** An hour of the day as a clock: 13.5 is 1:30 PM. */
+export function clock(hour: number): string {
+  const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
+  const h = Math.floor(minutes / 60);
+  return `${h % 12 || 12}:${String(minutes % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
 export function titleCase(value: string): string {

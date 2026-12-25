@@ -1,0 +1,57 @@
+.topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  height: 3.25rem;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+
+.topbar__side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.topbar__side--end {
+  justify-content: flex-end;
+}
+
+.topbar__mark {
+  color: var(--accent);
+}
+
+.topbar__name {
+  overflow: hidden;
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar__meta {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
+
+.topbar__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--text-3);
+}
+
+.topbar__dot--good {
+  background: var(--good);
+}
+
+.topbar__dot--warn {
+  background: var(--warn);
+}
+
+.topbar__dot--bad {
+  background: var(--bad);
+}

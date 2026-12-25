@@ -1,0 +1,82 @@
+/* The studio's design tokens. Every colour, text size, space, corner, shadow and
+   duration in the studio comes from this file; designTokens.test.ts checks it. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: neutral graphite, so the world is the most colourful thing on screen. */
+  --surface-0: #111113;
+  --surface-1: #1a1a1d;
+  --surface-2: #232327;
+  --surface-3: #2f2f34;
+  --surface-field: #131316;
+  --surface-glass: rgba(24, 24, 27, 0.9);
+  --surface-hover: rgba(255, 255, 255, 0.07);
+  --scrim: rgba(8, 8, 10, 0.62);
+  --line: #323237;
+  --line-strong: #4c4c53;
+
+  /* Text, each at 4.5:1 or better on surfaces 0 to 2. */
+  --text-1: #f3f1ed;
+  --text-2: #c2bfb8;
+  --text-3: #a09d96;
+
+  /* The one accent, from the tower icon. Only the main action and the selection use it. */
+  --accent: #e9b76b;
+  --accent-strong: #f5cc85;
+  --accent-soft: rgba(233, 183, 107, 0.15);
+  --on-accent: #231805;
+
+  /* States. Always shown with an icon or a word, never by colour alone. */
+  --good: #8fca9d;
+  --good-soft: rgba(143, 202, 157, 0.13);
+  --warn: #f2a368;
+  --warn-soft: rgba(242, 163, 104, 0.13);
+  --bad: #f49186;
+  --bad-soft: rgba(244, 145, 134, 0.13);
+
+  /* Type. rem, so the browser's text size setting scales all of it. */
+  --font: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, "DejaVu Sans Mono", monospace;
+  --type-xs: 0.75rem;
+  --type-s: 0.8125rem;
+  --type-m: 0.875rem;
+  --type-l: 1rem;
+  --type-xl: 1.25rem;
+  --type-2xl: 1.75rem;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+
+  /* Space, on a 4 px step. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --control: 2rem;
+  --control-large: 2.5rem;
+
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+  --radius-round: 999px;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 10px 32px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px var(--accent);
+
+  --motion-fast: 120ms;
+  --motion: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion: 0ms;
+  }
+}

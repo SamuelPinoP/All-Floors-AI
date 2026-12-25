@@ -192,3 +192,49 @@ export const Code = (p: IconProps) => (
     <path d="M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 4l-3 16" />
   </Svg>
 );
+
+export const Upload = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+  </Svg>
+);
+
+export const Undo = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" />
+  </Svg>
+);
+
+export const Redo = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3" />
+  </Svg>
+);
+
+export const ArrowUp = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </Svg>
+);
+
+export const Search = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20" />
+  </Svg>
+);
+
+export const Chat = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z" />
+  </Svg>
+);
+
+/** The studio's mark: the stepped tower from the app icon. */
+export const Tower = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M10 2.5h4l.6 3H9.4z" />
+    <path d="M8.3 6.7h7.4l.9 3.6H7.4z" />
+    <path d="M6.2 11.5h11.6l1 3.8H5.2z" />
+    <path d="M3.9 16.5h16.2l1.4 5h-19z" />
+  </svg>
+);

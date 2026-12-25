@@ -1,5 +1,9 @@
 import type { EditHistory as History } from "../types";
 import { timeAgo } from "../lib/format";
+import { IconButton } from "../ui/Button";
+import { Section } from "../ui/Panel";
+import { Redo, Undo } from "./Icons";
+import "./EditHistory.css";
 
 interface Props {
   history?: History;
@@ -11,11 +15,13 @@ export function EditHistoryControls({ history, busy, onRestore }: Props) {
   const cursor = history?.cursor ?? 0;
   const length = history?.entries.length ?? 0;
   return (
-    <div className="edit-history-controls">
-      <button className="btn btn-tiny" disabled={busy || cursor === 0} onClick={() => onRestore(cursor - 1)}
-        title="Undo edit (Ctrl+Z)">Undo</button>
-      <button className="btn btn-tiny" disabled={busy || cursor >= length} onClick={() => onRestore(cursor + 1)}
-        title="Redo edit (Ctrl+Y)">Redo</button>
+    <div className="edit-history">
+      <IconButton label="Undo" keys="Ctrl Z" disabled={busy || cursor === 0} onClick={() => onRestore(cursor - 1)}>
+        <Undo size={16} />
+      </IconButton>
+      <IconButton label="Redo" keys="Ctrl Y" disabled={busy || cursor >= length} onClick={() => onRestore(cursor + 1)}>
+        <Redo size={16} />
+      </IconButton>
     </div>
   );
 }
@@ -23,21 +29,19 @@ export function EditHistoryControls({ history, busy, onRestore }: Props) {
 export function EditHistoryList({ history, busy, onRestore }: Props) {
   const cursor = history?.cursor ?? 0;
   const entries = history?.entries ?? [];
+  const rows = [{ label: "World as generated", at: "" }, ...entries];
   return (
-    <section className="edit-history-list">
-      <div className="eyebrow">Scene edits</div>
-      <h3>{entries.length} edit {entries.length === 1 ? "batch" : "batches"}</h3>
-      <EditHistoryControls history={history} busy={busy} onRestore={onRestore} />
-      <button className="edit-history-row" disabled={busy || cursor === 0} onClick={() => onRestore(0)}>
-        <span>Original scene</span><small>{cursor === 0 ? "Current" : "Restore"}</small>
-      </button>
-      {entries.map((entry, index) => (
-        <button className="edit-history-row" key={index} disabled={busy || cursor === index + 1}
-          onClick={() => onRestore(index + 1)}>
-          <span>{entry.label}<small>{timeAgo(entry.at)}</small></span>
-          <small>{cursor === index + 1 ? "Current" : index >= cursor ? "Undone" : "Restore"}</small>
+    <Section title={`${entries.length} ${entries.length === 1 ? "change" : "changes"}`}>
+      {rows.map((entry, index) => (
+        <button type="button" key={index} disabled={busy || cursor === index} onClick={() => onRestore(index)}
+          aria-current={cursor === index || undefined}
+          className={`edit-history__row ${index > cursor ? "edit-history__row--undone" : ""}`}>
+          <span>{entry.label}</span>
+          <span className="edit-history__when">
+            {cursor === index ? "Now" : index > cursor ? "Undone" : entry.at && timeAgo(entry.at)}
+          </span>
         </button>
       ))}
-    </section>
+    </Section>
   );
 }

@@ -51,7 +51,7 @@ def main() -> None:
                         project_name = response.json()["project"]["name"]
                         page.goto(base)
                         page.get_by_role("button", name="Projects and objects").click()
-                        page.locator(".project-row").filter(has_text=project_name).first.click()
+                        page.locator(".rail__open").filter(has_text=project_name).first.click()
                         page.locator(".viewport canvas").first.wait_for(timeout=60_000)
                         page.wait_for_timeout(3000)
                         page.add_style_tag(content=".viewport > :not(.viewport-host), .stage-column > :not(.viewport) { display: none !important; }")

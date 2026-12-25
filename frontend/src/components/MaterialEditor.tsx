@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MaterialChannel, MaterialSettings } from "../types";
+import { Button } from "../ui/Button";
+import { ColorField, FieldGroup, FileField, NumberField, Slider } from "../ui/Field";
+import { Notice } from "../ui/Panel";
+import "./Editor.css";
 
 const CHANNELS: Array<[MaterialChannel, string]> = [
-  ["base_color", "Base color"], ["roughness", "Roughness"], ["metalness", "Metalness"],
-  ["normal", "Normal"], ["opacity", "Opacity"],
+  ["base_color", "Color"], ["roughness", "Roughness"], ["metalness", "Metal"],
+  ["normal", "Bumps"], ["opacity", "Opacity"],
 ];
 
 export function defaultMaterial(base_color = "#ffffff"): MaterialSettings {
@@ -92,51 +96,52 @@ export function MaterialEditor({ initial, busy, onApply, onReset }: Props) {
     reader.onerror = () => setError("The texture could not be read.");
     reader.readAsDataURL(file);
   }
-  return <div className="material-editor">
-    <label>Base color<input type="color" value={settings.base_color}
-      onChange={(event) => setSettings({ ...settings, base_color: event.target.value })} /></label>
-    {(["roughness", "metalness", "opacity"] as const).map((field) => <label key={field}>
-      {field} · {settings[field].toFixed(2)}
-      <input type="range" min="0" max="1" step="0.01" value={settings[field]}
-        onChange={(event) => setSettings({ ...settings, [field]: Number(event.target.value) })} />
-    </label>)}
-    <fieldset><legend>UV projection</legend>
-      {(["uv_scale", "uv_offset"] as const).map((field) => <div className="asset-vector" key={field}>
-        {settings[field].map((value, i) => <label key={i}>{field === "uv_scale" ? "Scale" : "Offset"} {i ? "V" : "U"}
-          <input type="number" step="0.1" value={value} onChange={(event) => {
-            const pair: [number, number] = [...settings[field]];
-            pair[i] = Number(event.target.value);
-            setSettings({ ...settings, [field]: pair });
-          }} />
-        </label>)}
-      </div>)}
-      <label>Rotation (degrees)<input type="number" value={settings.uv_rotation}
-        onChange={(event) => setSettings({ ...settings, uv_rotation: Number(event.target.value) })} /></label>
-    </fieldset>
-    <fieldset><legend>Local PNG maps</legend>
-      {CHANNELS.map(([channel, label]) => <label key={channel}>{label}
-        <input type="file" accept="image/png" onChange={(event) => void importMap(channel, event.target.files?.[0])} />
-        {settings.maps[channel] && <button onClick={() => {
+  return <div className="editor">
+    <FieldGroup title="Surface">
+      <ColorField label="Color" value={settings.base_color}
+        onChange={(base_color) => setSettings({ ...settings, base_color })} />
+      {([["Roughness", "roughness"], ["Metal", "metalness"], ["Opacity", "opacity"]] as const).map(([label, field]) =>
+        <Slider key={field} label={label} min={0} max={1} step={0.01} value={settings[field]}
+          onChange={(value) => setSettings({ ...settings, [field]: value })} />)}
+    </FieldGroup>
+    <FieldGroup title="Texture position">
+      {([["uv_scale", "Scale"], ["uv_offset", "Offset"]] as const).map(([field, label]) =>
+        <div className="editor__pair" key={field}>
+          {settings[field].map((value, i) => <NumberField key={i} label={`${label} ${i ? "V" : "U"}`} step="0.1" value={value}
+            onChange={(next) => {
+              const pair: [number, number] = [...settings[field]];
+              pair[i] = Number(next);
+              setSettings({ ...settings, [field]: pair });
+            }} />)}
+        </div>)}
+      <Slider label="Turn" unit="°" min={-180} max={180} step={1} value={settings.uv_rotation}
+        onChange={(uv_rotation) => setSettings({ ...settings, uv_rotation })} />
+    </FieldGroup>
+    <FieldGroup title="Your own textures" hint="PNG files up to 1 MB. They stay on this PC.">
+      {CHANNELS.map(([channel, label]) => <div key={channel}>
+        <FileField label={label} accept="image/png" fileName={settings.maps[channel] ? "Replace" : undefined}
+          onFile={(file) => void importMap(channel, file ?? undefined)} />
+        {settings.maps[channel] && <Button kind="quiet" onClick={() => {
           const maps = { ...settings.maps }; delete maps[channel]; setSettings({ ...settings, maps });
           if (channel === "base_color") {
             const context = canvas.current?.getContext("2d");
             if (context) { context.fillStyle = "#ffffff"; context.fillRect(0, 0, 256, 256); }
           }
-        }}>Remove map</button>}
-      </label>)}
-    </fieldset>
-    <fieldset><legend>Paint base texture</legend>
-      <canvas ref={canvas} width={256} height={256} className="material-paint"
+        }}>Remove {label.toLowerCase()}</Button>}
+      </div>)}
+    </FieldGroup>
+    <FieldGroup title="Paint the color">
+      <canvas ref={canvas} width={256} height={256} className="editor__map" role="img" aria-label="Texture to paint on"
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); paint(event); }}
         onPointerMove={(event) => { if (last.current) paint(event); }}
         onPointerUp={finishPaint} onPointerCancel={finishPaint} />
-      <label>Brush color<input type="color" value={brush} onChange={(event) => setBrush(event.target.value)} /></label>
-      <label>Brush radius<input type="range" min="2" max="60" value={radius}
-        onChange={(event) => setRadius(Number(event.target.value))} /></label>
-      <small>Painting uses a 256 × 256 texture.</small>
-    </fieldset>
-    {error && <p role="alert" className="asset-error">{error}</p>}
-    <button disabled={busy} onClick={() => onApply(settings)}>Apply material</button>
-    <button disabled={busy} onClick={onReset}>Restore original material</button>
+      <ColorField label="Brush color" value={brush} onChange={setBrush} />
+      <Slider label="Brush size" min={2} max={60} step={1} value={radius} onChange={setRadius} />
+    </FieldGroup>
+    <div className="editor__wide editor__actions">
+      <Button kind="main" disabled={busy} onClick={() => onApply(settings)}>Apply material</Button>
+      <Button disabled={busy} onClick={onReset}>Restore original</Button>
+    </div>
+    {error && <div className="editor__wide"><Notice tone="bad" role="alert">{error}</Notice></div>}
   </div>;
 }
