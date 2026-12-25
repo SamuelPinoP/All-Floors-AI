@@ -1,0 +1,36 @@
+.menu {
+  position: relative;
+  display: flex;
+}
+
+.menu__list {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  display: grid;
+  min-width: 15rem;
+  padding: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+}
+
+.menu__item {
+  display: grid;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  font-size: var(--type-s);
+}
+
+.menu__item:hover,
+.menu__item:focus-visible {
+  outline: 0;
+  background: var(--surface-3);
+}
+
+.menu__note {
+  color: var(--text-3);
+  font-size: var(--type-xs);
+}

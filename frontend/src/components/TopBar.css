@@ -4,7 +4,7 @@
   align-items: center;
   gap: var(--space-4);
   height: 3.25rem;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) 0 var(--space-4);
   border-bottom: 1px solid var(--line);
   background: var(--surface-1);
 }
@@ -21,23 +21,20 @@
 }
 
 .topbar__mark {
+  flex: none;
+  margin-right: var(--space-2);
   color: var(--accent);
 }
 
 .topbar__name {
   overflow: hidden;
-  font-weight: var(--weight-strong);
+  font-size: var(--type-m);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.topbar__meta {
-  flex: none;
-  color: var(--text-3);
-  font-size: var(--type-s);
-}
-
 .topbar__dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: var(--radius-round);
@@ -54,4 +51,10 @@
 
 .topbar__dot--bad {
   background: var(--bad);
+}
+
+@media (max-width: 900px) {
+  .topbar__maker {
+    display: none;
+  }
 }

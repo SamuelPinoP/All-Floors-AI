@@ -1,60 +1,70 @@
 import type { Project, SystemInfo } from "../types";
-import { number } from "../lib/format";
+import type { DetailsTab } from "../lib/panels";
 import { RELEASES_URL } from "../lib/releases";
-import { Button, ButtonLink, IconButton } from "../ui/Button";
+import { Button, ButtonLink } from "../ui/Button";
+import { Menu } from "../ui/Menu";
 import { EditHistoryControls } from "./EditHistory";
-import { Chat, Folder, Play, Tower, X } from "./Icons";
+import { ChevronDown, Download, Play, Plus, Tower, X } from "./Icons";
 import "./TopBar.css";
 
 interface Props {
   system: SystemInfo | null;
   project: Project | null;
   newRelease: string | null;
-  onOpenModel: () => void;
   playing: boolean;
-  canPlay: boolean;
-  panel: "objects" | "inspector" | null;
   busy: boolean;
-  onRestore: (cursor: number) => void;
   onPlay: () => void;
-  onPanel: (panel: "objects" | "inspector") => void;
+  onNewWorld: () => void;
+  onRestore: (cursor: number) => void;
+  onDetails: (tab: DetailsTab) => void;
 }
 
-function planner(system: SystemInfo | null): { tone: string; label: string } {
+/** The local model, shown only when there is one. A world made without AI says so beside its name. */
+function localAi(system: SystemInfo | null): { tone: string; label: string } | null {
   const model = system?.model;
-  if (!model) return { tone: "", label: "Connecting" };
-  if (!model.configured) return { tone: "", label: "Without AI" };
+  if (!model?.configured) return null;
   if (model.state === "ready") return { tone: "good", label: "Local AI ready" };
   if (model.state === "loading") return { tone: "warn", label: "Loading local AI" };
   if (model.state === "error") return { tone: "bad", label: "Local AI stopped" };
-  return { tone: "", label: "Local AI" };
+  return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, onOpenModel, playing, canPlay, panel, busy, onRestore, onPlay, onPanel }: Props) {
-  const engine = planner(system);
+export function TopBar({ system, project, newRelease, playing, busy, onPlay, onNewWorld, onRestore, onDetails }: Props) {
+  const ai = localAi(system);
+  const engine = project?.preview ? project.engine : null;
+  const files = `/api/projects/${project?.id}`;
   return (
     <header className="topbar">
       <div className="topbar__side">
         <span className="topbar__mark"><Tower /></span>
         <h1 className="topbar__name">{project?.name ?? "All Floors AI"}</h1>
-        {project?.preview && <span className="topbar__meta">{number(project.preview.stats.object_count)} objects</span>}
         {project?.preview && <EditHistoryControls history={project.edit_history} busy={busy || playing} onRestore={onRestore} />}
+        {engine && (
+          <Button kind="quiet" className="topbar__maker" disabled={playing} onClick={() => onDetails("checks")}>
+            {engine.ai ? "Built with local AI" : engine.provider === "bundled" ? "Sample, not AI" : "Built without AI"}
+          </Button>
+        )}
       </div>
-      <Button kind={playing ? "plain" : "main"} large onClick={onPlay} disabled={!playing && !canPlay}>
+      <Button kind={playing ? "plain" : "main"} large onClick={onPlay} disabled={!playing && (!project?.preview || busy)}>
         {playing ? <X size={16} /> : <Play size={16} />}
         {playing ? "Exit play" : "Play world"}
       </Button>
       <div className="topbar__side topbar__side--end">
-        {newRelease && (
-          <ButtonLink href={RELEASES_URL} target="_blank" rel="noreferrer">Update to {newRelease}</ButtonLink>
+        {newRelease && <ButtonLink href={RELEASES_URL} target="_blank" rel="noreferrer">Update to {newRelease}</ButtonLink>}
+        {ai && (
+          <Button kind="quiet" disabled={playing} onClick={() => onDetails("ai")}>
+            <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
+          </Button>
         )}
-        <Button kind="quiet" onClick={onOpenModel} disabled={playing}>
-          <span className={`topbar__dot ${engine.tone && `topbar__dot--${engine.tone}`}`} />{engine.label}
-        </Button>
-        <IconButton label="Projects and objects" aria-pressed={panel === "objects"} disabled={playing}
-          onClick={() => onPanel("objects")}><Folder size={18} /></IconButton>
-        <IconButton label="Inspector and chat" tip="left" aria-pressed={panel === "inspector"} disabled={playing}
-          onClick={() => onPanel("inspector")}><Chat size={18} /></IconButton>
+        <Button kind="quiet" disabled={busy || playing} onClick={onNewWorld}><Plus size={16} /> New world</Button>
+        <Menu label="Export" disabled={!project?.preview || playing} items={[
+          { label: "3D model", note: "GLB, for Blender, Unreal and others", href: `${files}/play/export/glb` },
+          { label: "Godot project", note: "Ready to open and play in Godot 4", href: `${files}/play/export/godot` },
+          { label: "Terrain", note: "Heightmap, masks and mesh", href: `${files}/terrain/export` },
+          { label: "Project file", note: "Everything the studio knows, as JSON", href: `${files}/export` },
+        ]}>
+          <Download size={16} /> Export <ChevronDown size={13} />
+        </Menu>
       </div>
     </header>
   );

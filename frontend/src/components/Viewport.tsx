@@ -1,12 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { Preview, SceneObject, StageRow } from "../types";
+import type { Preview, SceneObject } from "../types";
 import { api } from "../api";
 import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
 import type { PromptPreset } from "../lib/presets";
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
 import { Button, IconButton } from "../ui/Button";
 import { Orbit, Reset, Tower, TopView, Wireframe, X } from "./Icons";
-import { GenerationProgress } from "./GenerationProgress";
 import "./Viewport.css";
 
 export interface ViewportHandle {
@@ -15,14 +14,14 @@ export interface ViewportHandle {
   focus: (id: string) => void;
   startPlay: () => boolean;
   stopPlay: () => void;
+  /** The ground point at the middle of the view, as x and z. */
+  lookedAt: () => [number, number];
 }
 
 interface Props {
   preview: Preview | null;
   selectedId: string | null;
   busy: boolean;
-  stages: StageRow[];
-  headline: string;
   projectId: string | null;
   presets: PromptPreset[];
   onSelect: (id: string | null) => void;
@@ -38,8 +37,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     preview,
     selectedId,
     busy,
-    stages,
-    headline,
     projectId,
     presets,
     onSelect,
@@ -65,6 +62,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const [questBusy, setQuestBusy] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
+  const [drawn, setDrawn] = useState(false);
 
   selectRef.current = onSelect;
   statsRef.current = onStats;
@@ -123,7 +121,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     if (!host) return;
     const view = new SceneView(host, {
       onSelect: (id) => selectRef.current(id),
-      onStats: (value) => statsRef.current(value),
+      onStats: (value) => {
+        statsRef.current(value);
+        setDrawn(value.triangles > 0);
+      },
       onInteract: (object) => interactRef.current(object),
     });
     viewRef.current = view;
@@ -154,6 +155,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       return started;
     },
     stopPlay: () => viewRef.current?.stopPlay(),
+    lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
   }));
 
   const toggleWireframe = () => {
@@ -163,7 +165,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   };
 
   return (
-    <div className="viewport">
+    <div className="viewport" data-drawn={Boolean(preview) && drawn}>
       <div ref={hostRef} className="viewport__canvas viewport-host" />
 
       {preview && !playing && (
@@ -213,8 +215,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
           </div>
         </div>
       )}
-
-      {busy && <GenerationProgress stages={stages} headline={headline} />}
     </div>
   );
 });

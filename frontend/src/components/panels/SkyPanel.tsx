@@ -1,13 +1,14 @@
 import { useState } from "react";
-import type { AtmosphereSettings, AtmosphereTrack, Preview } from "../types";
-import { atmosphereFromLighting, sampleAtmosphere } from "../viewport/atmosphere";
-import { clock } from "../lib/format";
-import { Button } from "../ui/Button";
-import { ColorField, FieldGroup, NumberField, Select, Slider, Switch, TextField } from "../ui/Field";
-import "./Editor.css";
+import type { AtmosphereSettings, AtmosphereTrack, Preview } from "../../types";
+import { atmosphereFromLighting, sampleAtmosphere } from "../../viewport/atmosphere";
+import type { EditScene } from "../../lib/edits";
+import { clock } from "../../lib/format";
+import { Button } from "../../ui/Button";
+import { ColorField, FieldGroup, NumberField, Select, Slider, Switch, TextField } from "../../ui/Field";
+import "../Editor.css";
 
-export function AtmosphereEditor({ preview, busy, edit, close }: {
-  preview: Preview; busy: boolean; edit: (command: Record<string, unknown>) => Promise<boolean>; close: () => void;
+export function SkyPanel({ preview, busy, edit }: {
+  preview: Preview; busy: boolean; edit: EditScene;
 }) {
   const initial = (): AtmosphereTrack => preview.atmosphere ?? {
     settings: atmosphereFromLighting(preview.lighting, preview.wind), keyframes: [], duration: 60, cursor: 0, playing: false,
@@ -34,7 +35,7 @@ export function AtmosphereEditor({ preview, busy, edit, close }: {
     setFrame(keyframes.findIndex((f) => f.time === track.cursor));
   }
   const presets = [...new Set(["Sunlit valley", "Rainy forest", ...Object.keys(preview.atmosphere_presets ?? {})])];
-  return <div className="editor">
+  return <div className="editor editor--panel">
     <FieldGroup title="Looks">
       <Select label="Preset" value={preset} onChange={setPreset} options={presets.map((value) => ({ value, label: value }))} />
       <Button disabled={busy} onClick={() => void edit({ type: "apply_atmosphere_preset", name: preset })}>Apply preset</Button>
@@ -77,13 +78,11 @@ export function AtmosphereEditor({ preview, busy, edit, close }: {
         }}>Remove moment</Button>
       </div>
       <div className="editor__actions">
-        <Button disabled={busy} onClick={() => void edit({ type: "set_atmosphere", track: { ...track, playing: false } })
-          .then((ok) => { if (ok) close(); })}>Show this moment</Button>
-        <Button disabled={busy} onClick={() => void edit({ type: "set_atmosphere", track: { ...track, playing: !track.playing } })
-          .then((ok) => { if (ok) close(); })}>{track.playing ? "Pause" : "Play"}</Button>
+        <Button disabled={busy} onClick={() => void edit({ type: "set_atmosphere", track: { ...track, playing: false } })}>Show this moment</Button>
+        <Button disabled={busy} onClick={() => void edit({ type: "set_atmosphere", track: { ...track, playing: !track.playing } })}>{track.playing ? "Pause" : "Play"}</Button>
       </div>
     </FieldGroup>
-    <div className="editor__wide editor__actions">
+    <div className="editor__actions">
       <Button kind="main" disabled={busy} onClick={() => void edit({ type: "set_atmosphere", track })}>Apply atmosphere</Button>
       <span>{clock(sampleAtmosphere(track, track.cursor).hour)} at this moment</span>
     </div>

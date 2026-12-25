@@ -1,13 +1,8 @@
 .progress {
-  position: absolute;
-  z-index: 6;
-  top: var(--space-4);
-  left: 50%;
   display: grid;
   gap: var(--space-3);
-  width: min(24rem, calc(100% - var(--space-6)));
+  width: min(26rem, 100%);
   padding: var(--space-4);
-  transform: translateX(-50%);
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-glass);

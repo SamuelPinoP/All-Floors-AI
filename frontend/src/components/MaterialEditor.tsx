@@ -138,10 +138,10 @@ export function MaterialEditor({ initial, busy, onApply, onReset }: Props) {
       <ColorField label="Brush color" value={brush} onChange={setBrush} />
       <Slider label="Brush size" min={2} max={60} step={1} value={radius} onChange={setRadius} />
     </FieldGroup>
-    <div className="editor__wide editor__actions">
+    <div className="editor__actions">
       <Button kind="main" disabled={busy} onClick={() => onApply(settings)}>Apply material</Button>
       <Button disabled={busy} onClick={onReset}>Restore original</Button>
     </div>
-    {error && <div className="editor__wide"><Notice tone="bad" role="alert">{error}</Notice></div>}
+    {error && <Notice tone="bad" role="alert">{error}</Notice>}
   </div>;
 }

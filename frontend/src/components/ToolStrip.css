@@ -1,0 +1,20 @@
+.tools {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 3.25rem;
+  padding: var(--space-2) 6px;
+  border-right: 1px solid var(--line);
+  background: var(--surface-1);
+}
+
+.tools__gap {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--line);
+}
+
+.tools__end {
+  margin-top: auto;
+}

@@ -186,16 +186,12 @@ class Studio:
         return response.json()
 
     def wait_until_drawn(self) -> None:
-        self.page.locator(".status").get_by_text(re.compile(r"[1-9][\d,]* draw calls")).wait_for(timeout=30_000)
+        # The view sets this once the world's objects are built and a frame is drawn.
+        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=30_000)
         expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=30_000)
 
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
-
-    def open_library(self, tab: str) -> None:
-        self.button("Projects and objects").click()
-        self.button("Asset library").click()
-        self.tab(tab).click()
 
     def saves_edit(self, button: str, what: str) -> dict:
         """Press a button that saves an edit; return the command it sent."""
@@ -210,20 +206,13 @@ class Studio:
 def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
-    page.get_by_role("button", name="Projects and objects").click()
-    page.locator(".rail__project").first.wait_for(timeout=30_000)
-
     before = project_ids(base)
-    studio.button("New project").click()
-    # Opening the new project clears the prompt box, so type only after it opened.
-    page.get_by_text("New project created.").wait_for(timeout=15_000)
-    expect(page.get_by_role("button", name="Play world")).to_be_disabled()
-    page.get_by_label("Environment prompt").fill(PROMPT)
+    studio.button("New world").click()
+    page.get_by_label("Describe a world").fill(PROMPT)
     studio.button("Generate").click()
-    done = page.get_by_text(re.compile(r"Generated [\d,]+ objects in [\d,]+ ms"))
+    done = page.get_by_text(re.compile(r"Your world is ready: [\d,]+ objects"))
     done.wait_for(timeout=GENERATION_TIMEOUT_MS)
-    message = done.first.inner_text()
-    shown = number(re.search(r"Generated ([\d,]+) objects", message).group(1))
+    shown = number(re.search(r"([\d,]+) objects", done.first.inner_text()).group(1))
 
     created = project_ids(base) - before
     assert len(created) == 1, f"expected one new project, found {len(created)}"
@@ -231,15 +220,17 @@ def prompt_to_scene(studio: Studio) -> str:
     reported = project["preview"]["stats"]["object_count"]
     assert reported > 0, "the API reports an empty scene"
     assert shown == reported, f"the studio shows {shown} objects, the API reports {reported}"
-    top_bar = page.locator(".topbar").inner_text()
-    assert f"{reported:,} objects" in top_bar, f"the top bar doesn't show {reported:,} objects: {top_bar!r}"
+    # No model runs in this test, and the studio says so beside the world's name.
+    studio.button("Built without AI").wait_for(timeout=10_000)
 
     # Let the viewport build the detailed assets and draw a few frames.
     studio.wait_until_drawn()
     page.wait_for_timeout(2000)
-    perf = page.locator(".status").inner_text()
-    triangles = re.search(r"([\d,]+) triangles", perf)
-    draw_calls = re.search(r"([\d,]+) draw calls", perf)
+    studio.button("Details").click()
+    studio.tab("Speed").click()
+    perf = page.get_by_role("tabpanel", name="Speed").inner_text()
+    triangles = re.search(r"([\d,]+)\s*triangles", perf)
+    draw_calls = re.search(r"([\d,]+)\s*draw calls", perf)
     assert triangles and number(triangles.group(1)) > 0, f"no triangles drawn: {perf!r}"
     assert draw_calls and number(draw_calls.group(1)) > 0, f"no draw calls: {perf!r}"
 
@@ -291,18 +282,16 @@ def play_the_world(studio: Studio) -> str:
 def chat_and_undo(studio: Studio) -> str:
     page = studio.page
     studio.open_world()
-    page.get_by_role("button", name="Inspector and chat").click()
-    studio.tab("Chat").click()
-    page.get_by_label("Scene edit message").fill("Add a modern building 10 feet tall with white walls.")
-    page.get_by_label("Scene edit message").press("Enter")
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Add a modern building 10 feet tall with white walls.")
+    prompt.press("Enter")
     chip = page.locator("button.chip", has_text="Modern building").first
     chip.wait_for(timeout=GENERATION_TIMEOUT_MS)
     studio.shot("chat")
     chip.click()
-    page.locator(".inspector__selection", has_text="Modern building").wait_for(timeout=10_000)
+    page.get_by_role("complementary", name="Modern building").wait_for(timeout=10_000)
     page.reload()
-    page.get_by_role("button", name="Inspector and chat").click()
-    studio.tab("Chat").click()
+    studio.button("Conversation").click()
     page.locator("button.chip", has_text="Modern building").first.wait_for(timeout=15_000)
     studio.button("Undo").click()
     page.locator("button.chip", has_text="Modern building").first.wait_for(state="detached", timeout=30_000)
@@ -311,6 +300,7 @@ def chat_and_undo(studio: Studio) -> str:
     expect(studio.button("Redo")).to_be_enabled(timeout=30_000)
     page.keyboard.press("Control+y")
     page.locator("button.chip", has_text="Modern building").first.wait_for(timeout=30_000)
+    studio.button("Details").click()
     studio.tab("History").click()
     page.get_by_text("1 change", exact=True).wait_for(timeout=10_000)
     studio.shot("edit-history")
@@ -320,21 +310,23 @@ def chat_and_undo(studio: Studio) -> str:
 def surface_materials(studio: Studio) -> str:
     page = studio.page
     studio.open_world()
-    studio.open_library("Scene objects")
-    page.locator(".library__pick").first.click()
-    page.get_by_role("button", name="Edit surface material").click()
+    studio.button("Objects").click()
+    page.locator(".objects__row").first.click()
+    studio.button("Surface material").click()
     studio.shot("material-editor")
     page.get_by_role("img", name="Texture to paint on").click(position={"x": 30, "y": 30})
     command = studio.saves_edit("Apply material", "Object material")
     assert command["material"]["maps"]["base_color"], "the painted colour map wasn't sent"
-    studio.tab("Terrain material").click()
+    studio.button("Close objects").click()
+    page.keyboard.press("Escape")
+    studio.button("Ground").click()
     studio.saves_edit("Apply material", "Terrain material")
     return "a painted object material and a terrain material were saved"
 
 
 def foliage_and_wind(studio: Studio) -> str:
     studio.open_world()
-    studio.open_library("Plants and wind")
+    studio.button("Plants").click()
     studio.shot("foliage-editor")
     studio.saves_edit("Apply wind", "Wind settings")
     return "the brush and wind controls open and wind settings were saved"
@@ -342,7 +334,7 @@ def foliage_and_wind(studio: Studio) -> str:
 
 def water_features(studio: Studio) -> str:
     studio.open_world()
-    studio.open_library("Water")
+    studio.button("Water").click()
     studio.page.get_by_label("Water type", exact=True).select_option("waterfall")
     studio.shot("water-editor")
     studio.saves_edit("Save water", "Water feature")
@@ -352,14 +344,14 @@ def water_features(studio: Studio) -> str:
 def atmosphere(studio: Studio) -> str:
     page = studio.page
     studio.open_world()
-    studio.open_library("Sky")
+    studio.button("Sky").click()
     studio.shot("atmosphere-editor")
     studio.saves_edit("Apply preset", "Atmosphere preset")
     expect(page.get_by_label("Time of day", exact=True)).to_have_value("10", timeout=60_000)
     expect(studio.button("Save preset")).to_be_disabled()
     page.get_by_label("New preset name").fill("Test daylight")
     studio.saves_edit("Save preset", "Named atmosphere preset")
-    page.get_by_role("button", name="Close asset library").click()
+    studio.button("Close sky").click()
     return "a lighting preset was applied and a named preset was saved"
 
 

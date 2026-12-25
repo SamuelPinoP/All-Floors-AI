@@ -1,14 +1,11 @@
 /* Shared by the sky, water, plants and material editors. */
 .editor {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  align-items: start;
   gap: var(--space-5);
-  padding-top: var(--space-2);
 }
 
-.editor__wide {
-  grid-column: 1 / -1;
+.editor--panel {
+  padding: 0 var(--space-4) var(--space-5);
 }
 
 .editor__actions {
@@ -26,7 +23,6 @@
 
 .editor__map {
   width: 100%;
-  max-width: 20rem;
   height: auto;
   aspect-ratio: 1;
   border: 1px solid var(--line);

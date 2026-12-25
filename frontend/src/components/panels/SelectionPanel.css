@@ -1,0 +1,11 @@
+.selection {
+  display: grid;
+  gap: var(--space-5);
+  padding: 0 var(--space-4) var(--space-5);
+}
+
+.selection__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
