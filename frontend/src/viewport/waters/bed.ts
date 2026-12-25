@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
+import { shapeOf } from "../ground/shape";
 
 /** Points along each side of the coarse map of the land around the terrain, and how far it reaches in terrain sizes. */
 const FAR_SIDE = 160;
@@ -12,7 +13,7 @@ export function createBed(terrain: Preview["terrain"], outside: ((x: number, z: 
     map.needsUpdate = true;
     return map;
   };
-  const near = picture(terrain.heights, terrain.resolution), size = terrain.size_m, reach = size * FAR_REACH;
+  const shape = shapeOf(terrain), near = picture(shape?.heights ?? terrain.heights, shape?.side ?? terrain.resolution), size = terrain.size_m, reach = size * FAR_REACH;
   const far = picture(Array.from({ length: FAR_SIDE * FAR_SIDE }, (_, i) => {
     const x = (i % FAR_SIDE / (FAR_SIDE - 1) - 0.5) * reach, z = (Math.floor(i / FAR_SIDE) / (FAR_SIDE - 1) - 0.5) * reach;
     return Math.max(Math.abs(x), Math.abs(z)) < size / 2 ? 0 : outside?.(x, z) ?? -50;
