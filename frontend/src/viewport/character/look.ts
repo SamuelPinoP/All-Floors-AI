@@ -26,8 +26,3 @@ export const GUIDE: Look = {
   skin: "#8d5a3c", lips: "#7a3f37", hair: "#1d1512", eyes: "#5a3b22", jacket: "#b5482f", trim: "#efd9a7", shirt: "#f2e8d5",
   trousers: "#2f3a4d", boots: "#33261e", pack: "#6b4a2c", hatColor: "#6b4a2c",
 };
-
-/** Two people with the same shape differ only in colour, so their body is modelled once. */
-export function shapeOf(look: Look): string {
-  return [look.body, look.build, look.hairstyle, look.beard, look.hat, look.top, look.shoes, look.carries].join();
-}

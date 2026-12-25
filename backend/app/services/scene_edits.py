@@ -894,7 +894,9 @@ def apply_object_commands(
                 obj.pop("group_name", None)
                 if obj["kind"] == "person":
                     taken = {str(other.get("label")) for other in objects}
-                    obj["label"] = people.new_name(random.Random(object_id), obj["person"]["body"], taken)
+                    rng = random.Random(object_id)
+                    obj["label"] = people.new_name(rng, obj["person"]["body"], taken)
+                    obj["person"]["face"] = rng.randrange(1, 1_000_000)
             _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})

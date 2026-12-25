@@ -88,6 +88,8 @@ export interface SceneObject {
 /** What someone in the world looks like. The backend checks it (backend/app/engines/people.py). */
 export interface PersonLook extends Look {
   age: "child" | "adult" | "elder";
+  /** Which face, out of a million. People saved before faces had numbers go by their id. */
+  face?: number;
 }
 
 export interface FoliageSettings {

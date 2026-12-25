@@ -129,6 +129,16 @@ No candidate is presented as integrated or verified.
 
 The model seed is fixed, but token sampling and runtime versions can change output. The validated blueprint, not the raw text, is the reproducibility boundary. The deterministic engines produce the same preview from the same blueprint and seed.
 
+## Free art
+
+Art that ships with the studio and with the games made in it. Only public-domain (CC0) work from well-known sources goes in, and each source is one line here. The owner allowed CC0 art and free open-source libraries on December 25, 2026.
+
+| What | Files | From | License | Size |
+|---|---|---|---|---|
+| Bodies, faces, skin, eyes, hair, clothes and shoes of people | `frontend/public/people` ([its notice](../frontend/public/people/LICENSE.txt)) | [MakeHuman](http://www.makehumancommunity.org), by Data Collection AB, Joel Palmius and Jonas Hauquier, and the community packs suits01, dress01 and hair01, by Margaret Toigo, Elvaerwyn, culturalibre, RehmanPolanski, aethelraed and wdg. Taken from the npm package [`ara3d-data` 1.4.0](https://www.npmjs.com/package/ara3d-data/v/1.4.0) | **CC0-1.0** ([MakeHuman's statement](https://static.makehumancommunity.org/about/license.html)) | 13 MB |
+
+`scripts/people/bake.mjs` makes those files again from the package, whose integrity is `sha512-qgfC8Y6zxFBqHnEQpLPBw77ork592V7IMYHe+UEmNWWqC7qPsPvtYW8VvFeMNxkH7yOGXRmckuMUQL0u1udtGQ==`. It needs [`meshoptimizer`](https://github.com/zeux/meshoptimizer) (MIT) and [`sharp`](https://sharp.pixelplumbing.com) (Apache-2.0) on the computer that runs it; neither is part of the studio. The same package holds motion capture from Carnegie Mellon University, which isn't CC0 and isn't used: people move by the studio's own code.
+
 ## 9. Studio development tools
 
 These npm dev dependencies lint and test the studio. They are never part of the built studio, and they use no GPU. Together they add 110 packages, about 40 MB in `frontend/node_modules`.

@@ -1,0 +1,14 @@
+The bodies, faces, hair, clothes, shoes, eyes and their pictures in this folder
+are free for any use: they are in the public domain under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/). Nobody has to be named
+when a game or a film uses them.
+
+They come from MakeHuman (http://www.makehumancommunity.org), released under
+CC0 in September 2020 by Data Collection AB, Joel Palmius and Jonas Hauquier,
+and from the CC0 asset packs suits01, dress01 and hair01 of its community, by
+Margaret Toigo, Elvaerwyn, culturalibre, RehmanPolanski, aethelraed and wdg.
+All Floors AI took them from the npm package ara3d-data 1.4.0 and changed them:
+smaller files, pictures that take any colour, levels of detail, and a skeleton
+of 54 joints. Beards, hats, scarves and backpacks were made for All Floors AI.
+
+docs/MODELS.md in the project says more, and scripts/people makes the files again.
