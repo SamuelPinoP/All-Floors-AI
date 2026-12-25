@@ -64,6 +64,8 @@ export class Golem {
   private time = Math.random() * 20;
   private pace = 0;
   private awake = 0;
+  /** How much of its glow is left: it goes out when it can't see. */
+  private lit = 1;
   private roar = Infinity;
   private lean = new THREE.Vector2();
   private leaning = new THREE.Vector2();
@@ -120,7 +122,10 @@ export class Golem {
     look.soot.value += (foe.charred - look.soot.value) * (1 - Math.exp(-delta * 6));
     look.time.value += delta;
     if (foe.beaten) return this.lie(delta, ground);
+    this.lit += ((foe.blind ? 0.04 : 1) - this.lit) * (1 - Math.exp(-delta * 5));
     look.heat.value = 2.4 + 1.3 * Math.sin(this.time * 1.7) * 0.4 + (foe.doing === "strike" ? 2.5 * ease(0, BLOW.lands, foe.since) * (1 - ease(BLOW.lands, BLOW.over, foe.since)) : 0);
+    // In the dark its eyes and the fire inside go out.
+    look.heat.value *= this.lit;
     // A hit bends it over like a spring that swings back.
     this.leaning.x += foe.shaken.x * 2.6; this.leaning.y += foe.shaken.z * 2.6;
     foe.shaken.x = foe.shaken.z = 0;
