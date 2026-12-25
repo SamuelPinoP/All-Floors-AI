@@ -1,3 +1,4 @@
+import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Preview, Project, SceneObject } from "../types";
@@ -40,6 +41,10 @@ export interface ViewportHandle {
   inspect: (object: SceneObject) => Promise<Turntable | null>;
   /** The files a game engine wants of something that needn't be in the world. */
   packThing: (object: SceneObject) => Promise<Blob>;
+  /** The model of something that needn't be in the world, as a GLB file with its parts and names. */
+  modelFile: (object: SceneObject) => Promise<Blob>;
+  /** Draws a model that is being changed, and lets the pointer move its parts. */
+  workbench: (...args: Parameters<SceneView["workbench"]>) => Workbench | null;
   /** Looks at what is selected, or at the world, from one side. */
   look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
@@ -294,6 +299,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    workbench: (...args) => viewRef.current?.workbench(...args) ?? null,
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot) => viewRef.current?.goTo(spot),
     pointedAt: () => {

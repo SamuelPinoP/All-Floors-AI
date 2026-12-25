@@ -13,7 +13,8 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
-import { addables, addCommand, type Addable } from "./lib/starters";
+import { addables, addCommand, type Addable, copiesOf } from "./lib/starters";
+import { readPartTalk, type PartAsk } from "./lib/partTalk";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
@@ -54,6 +55,7 @@ import "./App.css";
 
 // three.js and the viewport load in their own chunk, so the studio's first
 // download stays small and the page draws while the 3D engine arrives.
+const ModelEditor = lazy(() => import("./components/ModelEditor").then((module) => ({ default: module.ModelEditor })));
 const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ default: module.Viewport })));
 
 /** The most objects one change can hold. */
@@ -104,6 +106,10 @@ export default function App() {
   const [kept, setKept] = useState<{ state: Saving; again?: () => void }>({ state: "saved" });
   const [exporting, setExporting] = useState(false);
   /** One model that is looked at by itself, and what puts it in the world if it isn't there. */
+  /** The model that is being changed, and whether it stands in the world. */
+  const [editing, setEditing] = useState<{ thing: SceneObject; placed: boolean } | null>(null);
+  /** Goes up when something was added to the library from outside its panel. */
+  const [libraryAt, setLibraryAt] = useState(0);
   const [closely, setClosely] = useState<{ thing: SceneObject; add?: string } | null>(null);
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
@@ -209,6 +215,7 @@ export default function App() {
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
+  const viewNow = useCallback(() => viewportRef.current, []);
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
@@ -529,6 +536,8 @@ export default function App() {
     // Finding it takes a moment, and only a spell needs an enemy near the start.
     const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
+      const part = selectedObject && !["person", "building", "tree"].includes(selectedObject.kind) ? readPartTalk(message) : null;
+      if (part && await changePart(selectedObject!, part, message)) return;
       await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
@@ -554,6 +563,26 @@ export default function App() {
       setBusy(false);
       api.system().then(setSystem).catch(() => undefined);
     }
+  }
+
+  /** Changes a part of a model by words. False leaves the message to the rest of the chat. */
+  async function changePart(thing: SceneObject, ask: PartAsk, message: string): Promise<boolean> {
+    const file = await viewportRef.current?.modelFile(thing);
+    if (!project || !file) return false;
+    const [{ openDraft }, { doPartTalk }, { writeDraft }] = await Promise.all([import("./viewport/editor/draft"), import("./viewport/editor/talk"), import("./viewport/editor/write")]);
+    const model = await openDraft(await file.arrayBuffer()).catch(() => null);
+    // Something in one piece is the thing itself, which the chat knows how to change.
+    if (!model || model.draft.length < 2) return false;
+    const answer = doPartTalk(model.draft, ask, thing.label);
+    if ("missing" in answer) {
+      if (ask.ours) setError(answer.missing);
+      return ask.ours;
+    }
+    const changed = new Blob([writeDraft(model.source, answer.draft, thing.label)], { type: "model/gltf-binary" });
+    const result = await api.bringBack(project.id, thing.id, changed, false, true, { message, reply: answer.reply });
+    flushSync(() => setProject(result.project));
+    await refreshProjects();
+    return true;
   }
 
   async function handleLoadModel() {
@@ -599,24 +628,34 @@ export default function App() {
   /** Puts something new where it makes sense, near what the view looks at. */
   const addThing = (id: string) => void queue([addCommand(id, [0, 0, 0])], lookedAt());
 
-  const save = async (projectId: string, commands: EditCommand[], near?: [number, number]) => {
+  const save = (projectId: string, commands: EditCommand[], near?: [number, number]) => settle(() => api.edit(projectId, commands, near), () => void queue(commands, near));
+  /** Puts a changed model where the old one stands. */
+  const bringBack = (id: string, file: File, every: boolean, exact = false) => {
+    if (!project || (busy && !saving.current)) return Promise.resolve(false);
+    const next = editQueue.current.then(() => settle(() => api.bringBack(project.id, id, file, every, exact), () => void bringBack(id, file, every, exact)));
+    editQueue.current = next;
+    return next.then((done) => { if (done) setNotice("The changed model is in its place."); return Boolean(done); });
+  };
+
+  /** Shows what a change came to. `again` tries the same once more. */
+  const settle = async (change: () => ReturnType<typeof api.edit>, again: () => void) => {
     saving.current = true;
     // Most changes are saved before anyone could notice, so the buttons only wait for slow ones.
     const slow = window.setTimeout(() => { setBusy(true); setKept({ state: "saving" }); }, 250);
     setError(null);
     try {
-      const result = await api.edit(projectId, commands, near);
+      const result = await change();
       setProject(result.project);
       setKept({ state: "saved" });
-      const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
+      const first = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
       // What is new gets selected. A change to some of what is selected keeps the rest.
       setSelected((ids) => (changed.some((id) => !ids.includes(id)) ? changed : ids.filter(here)));
       void refreshProjects();
-      return { objectId: change?.object_id, featureId: change?.feature_id };
+      return { objectId: first?.object_id, featureId: first?.feature_id };
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
-      setKept(cause instanceof Refused ? { state: "saved" } : { state: "failed", again: () => void queue(commands, near) });
+      setKept(cause instanceof Refused ? { state: "saved" } : { state: "failed", again });
       return null;
     } finally {
       window.clearTimeout(slow);
@@ -793,7 +832,7 @@ export default function App() {
     return [[
       { label: "Look at it", keys: KEYS.lookAt, run: () => viewportRef.current?.focus(selected[0]) },
       ...(one ? [{ label: "Rename", keys: KEYS.rename, disabled: busy, run: () => rename(one.id) }] : []),
-      ...(one && one.kind !== "person" ? [{ label: "Open the model", run: () => setClosely({ thing: one }) }] : []),
+      ...(one && one.kind !== "person" ? [{ label: "Edit the model", disabled: busy, run: () => setEditing({ thing: one, placed: true }) }, { label: "Look at the model", run: () => setClosely({ thing: one }) }] : []),
     ], [
       { label: "Copy", keys: KEYS.copy, run: copySelected },
       { label: "Duplicate", keys: KEYS.duplicate, disabled: busy, run: duplicateSelected },
@@ -918,7 +957,7 @@ export default function App() {
             {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
-            : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy}
+            : panels.tool === "library" ? <LibraryPanel key={`${project.id}-${libraryAt}`} project={project} busy={busy}
               onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
@@ -992,6 +1031,8 @@ export default function App() {
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
+              onEdit={() => setEditing({ thing: selectedObject, placed: true })}
+              onBringBack={(file, every) => bringBack(selectedObject.id, file, every)}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
@@ -1001,7 +1042,12 @@ export default function App() {
       {finder}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
-        onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)} />}
+        onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)}
+        onEdit={() => { setClosely(null); setEditing({ thing: closely.thing, placed: !closely.add }); }} />}
+      {editing && project && <Suspense fallback={null}><ModelEditor key={editing.thing.id} thing={editing.thing} placed={editing.placed} view={viewNow} onClose={() => setEditing(null)}
+        copies={copiesOf(editing.thing, preview?.objects ?? [])}
+        onPutBack={(file, every) => bringBack(editing.thing.id, file, every, true)}
+        onKeep={async (name, file) => { await api.importModel(project.id, name, "Yours, as the model it was made from", file); setLibraryAt((times) => times + 1); }} /></Suspense>}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}

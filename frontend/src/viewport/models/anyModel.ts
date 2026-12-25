@@ -65,5 +65,5 @@ export function anyModel(scene: THREE.Object3D, name: string): Model {
   for (const { levels } of parts) for (const level of levels) if (level.index!.count) { level.applyMatrix4(fit); level.boundingBox = null; }
   // What light passes through is drawn after what stands behind it.
   const [first, ...also] = parts.sort((a, b) => Number(a.material.transparent) - Number(b.material.transparent));
-  return also.length ? { ...first, also } : first;
+  return { ...first, ...(also.length ? { also } : {}), made: { size, foot } };
 }

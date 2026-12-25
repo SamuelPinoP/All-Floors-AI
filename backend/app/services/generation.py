@@ -628,11 +628,23 @@ class GenerationService:
                 scene_edits=project.get("scene_edits") or [],
             )
 
-    async def apply_edits(self, project_id: str, batch: SceneEditBatch) -> dict[str, Any]:
-        """Validate a command batch against one saved project and save it atomically."""
+    async def apply_edits(
+        self, project_id: str, batch: SceneEditBatch, said: tuple[str, str] | None = None
+    ) -> dict[str, Any]:
+        """Validate a command batch against one saved project and save it atomically.
+
+        ``said`` is a chat message that the studio carried out itself, and its answer.
+        """
         async with self.lock:
             asked = Asked("", looking_at=batch.near) if batch.near else None
-            return await self._apply_edits_unlocked(project_id, batch, asked=asked)
+            before = self.store.get(project_id) if said else None
+            applied = await self._apply_edits_unlocked(project_id, batch, said and said[0], asked=asked)
+            if not said or before is None:
+                return applied
+            engine = self._chat_fallback_engine(
+                [], duration_ms=0, reason="A sentence about a part of a model, which needs no local AI.")
+            return await self._record_chat(
+                project_id, said[0], self._chat_edit_result(applied, engine, before, said[1]))
 
     async def _apply_edits_unlocked(
         self, project_id: str, batch: SceneEditBatch, description: str | None = None, asked: Asked | None = None

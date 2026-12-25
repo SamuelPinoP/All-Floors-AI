@@ -90,13 +90,27 @@ Ask them to go somewhere, sit down, wave or wait, and they do it. That is a chan
 
 With the local AI they answer in their own words. Without it, simple rules answer from the same facts, and the window says which of the two it was. To write a character yourself, select a person and fill in **Character**: who they are, what they want and how they talk.
 
+## Change a model
+
+Every model can be changed right here: what the studio made, what you brought and what the AI made. Select a thing and press **Edit**, or right-click it and choose **Edit the model**. Click a part in the picture or in the list, then:
+
+- **Move**, **Turn** and **Resize** it with the handles (**W**, **E**, **R**), or type its position, size and turn. A car door turns at its hinge.
+- **Look** gives it another color, roughness, metal, glow, or makes it see-through. With **On every part with this surface**, everything of the same material changes.
+- **Sculpt** (**T**) shapes it with a brush: grab, pull, push, smooth or flatten. **Shape** makes the whole part thicker, narrower at one end, twisted, bent or smoother.
+- **Duplicate**, **Mirror** and **Delete** it, **Take apart** a part whose pieces don't touch, or **Add a shape**: a box, ball, cylinder, cone, ring or plate.
+- **Ctrl Z** and **Ctrl Y** go back and forth, and the eye hides a part while you work behind it.
+
+Or say it. With a car selected, type `Make the doors of this car red`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
+
+**Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it, and a changed tree stands still in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
+
 ## Make things do something
 
 Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
 
 - Drag the edge of a side panel to make it wider. A double click brings the usual width back.
 - **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel, a ball and a stone golem to fight. They work as soon as they are in the world.
-- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Open the model**.
+- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Look at the model**.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
 - **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.

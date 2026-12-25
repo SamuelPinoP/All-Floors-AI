@@ -10,6 +10,7 @@ import { exportTrees, treeKind, type TreeLooks } from "./forest";
 import type { SurfacePictures } from "./surfacePictures";
 import { pbrMaterial, projectGeometry } from "./pbr";
 import type { SkyState } from "./skyModel";
+import { closeGlb, openGlb, under, withNamedPictures, type Glb } from "./models/glbFile";
 import { isStreetThing } from "./streets/furniture";
 import { roadModels } from "./streets/roadModels";
 import { RoadHeights, type Lane } from "./streets/roads";
@@ -291,5 +292,11 @@ export function worldScene(parts: WorldParts): THREE.Scene {
 export async function toGlb(root: THREE.Object3D): Promise<Blob> {
   const restore = turnBumps(root);
   const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false }).finally(restore);
-  return new Blob([data as ArrayBuffer], { type: "model/gltf-binary" });
+  return new Blob([closeGlb(withNamedPictures(openGlb(data as ArrayBuffer)))], { type: "model/gltf-binary" });
+}
+
+/** A finished model's own file, as large as it is in the world and with its foot at the origin. */
+export function inWorldSize(file: Glb, name: string, scale: THREE.Vector3, foot: THREE.Vector3): Blob {
+  const same = scale.distanceTo(new THREE.Vector3(1, 1, 1)) < 1e-3 && foot.length() < 1e-4;
+  return new Blob([closeGlb(same ? file : under(file, name, scale.toArray(), foot.toArray().map((value) => -value)))], { type: "model/gltf-binary" });
 }

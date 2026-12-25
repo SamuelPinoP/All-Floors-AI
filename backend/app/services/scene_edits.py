@@ -237,6 +237,18 @@ class AddAssetInstance(EditModel):
     rotation_y: Angle = 0
 
 
+class ReplaceModel(EditModel):
+    """Another version of a model in the place of the one that is there. Everything else about the objects stays."""
+
+    type: Literal["replace_model"]
+    object_ids: list[str] = Field(min_length=1, max_length=MAX_SCENE_OBJECTS)
+    asset_id: str = Field(min_length=1, max_length=80)
+    was: Vec3 | None = None
+    """How large the old version is by itself, when an object may show it larger or smaller."""
+    offset: Vec3 = (0, 0, 0)
+    """From where the old version stands to where the new one does, before they are made larger or smaller."""
+
+
 class DuplicateObject(EditModel):
     type: Literal["duplicate_object"]
     object_id: str = Field(min_length=1, max_length=80)
@@ -400,8 +412,8 @@ class SetTerrain(EditModel):
 
 
 _Edit = (
-    AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetParts | GiveBehaviour
+    AddObject | AddAssetInstance | ReplaceModel | DuplicateObject | GroupObjects | UpdateObject | MoveObject
+    | DeleteObjects | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | SetSpell | RemoveSpell
@@ -1107,6 +1119,29 @@ def apply_object_commands(
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": object_id, "label": obj["label"]})
+        elif isinstance(command, ReplaceModel):
+            entry = (library or {}).get(command.asset_id)
+            if entry is None:
+                raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
+            ids = list(dict.fromkeys(command.object_ids))
+            for object_id in ids:
+                obj = objects[_object_index(objects, object_id)]
+                if obj["kind"] == "person":
+                    raise SceneEditError("A person moves with a skeleton, so their model can't be swapped.")
+                scale = [now / was for now, was in zip(obj["size"], command.was or obj["size"], strict=True)]
+                x, y, z = (value * by for value, by in zip(command.offset, scale, strict=True))
+                turn = obj["rotation_y"]
+                spot = [obj["position"][0] + x * math.cos(turn) + z * math.sin(turn), obj["position"][1] + y,
+                        obj["position"][2] - x * math.sin(turn) + z * math.cos(turn)]
+                new = instance(entry, [round(value, 4) for value in spot], turn, object_id)
+                new["size"] = [round(value * by, 4) for value, by in zip(entry["size"], scale, strict=True)]
+                _validate_bounds(blueprint, tuple(new["position"]), tuple(new["size"]))
+                kept = {name: obj[name] for name in ("label", "group_id", "group_name", "parts") if obj.get(name)}
+                obj.clear()
+                obj.update(new, **kept)
+                replay += [{"type": "delete_objects", "object_ids": [object_id]},
+                           {"type": "add_object", "object": copy.deepcopy(obj)}]
+            changes.append({"type": command.type, "object_ids": ids, "label": entry["label"]})
         elif isinstance(command, GroupObjects):
             ids = list(dict.fromkeys(command.object_ids))
             selected = [objects[_object_index(objects, object_id)] for object_id in ids]
