@@ -25,6 +25,34 @@
   color: var(--text-1);
 }
 
+.play__items {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--surface-glass);
+  color: var(--text-1);
+  font-size: var(--type-l);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  animation: play-took 320ms var(--ease);
+}
+
+.play__items svg {
+  color: var(--accent);
+}
+
+@keyframes play-took {
+  from {
+    transform: scale(1.18);
+  }
+}
+
 .play__caption {
   max-width: 34rem;
   padding: var(--space-3) var(--space-5);

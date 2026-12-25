@@ -13,6 +13,8 @@ import "./GameDialog.css";
 const AUTHOR_KEY = "p2w-game-author";
 /** How many places are tried before the game starts out without a goal. */
 const TRIES = 6;
+/** Picking up everything is a goal too. */
+const ALL = "*all";
 
 /** Asks for the few things a game needs beside its world, and hands over the ZIP. */
 export function GameDialog({ project, canReach, onBack, onClose }: {
@@ -22,7 +24,8 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
   const [title, setTitle] = useState(project.name);
   const [author, setAuthor] = useState(() => localStorage.getItem(AUTHOR_KEY) ?? "");
   const [about, setAbout] = useState("");
-  const [goal, setGoal] = useState("");
+  const items = project.preview?.objects.filter(({ parts }) => parts?.item).length ?? 0;
+  const [goal, setGoal] = useState(items ? ALL : "");
   const chosen = useRef(false);
   /** What is known about the way to each goal. */
   const [ways, setWays] = useState<Record<string, boolean>>({});
@@ -32,6 +35,7 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
 
   // Starts out with the first thing that a player can really get to.
   useEffect(() => {
+    if (items) return;
     const timer = window.setTimeout(() => {
       const known: Record<string, boolean> = {};
       const first = goals.slice(0, TRIES).find(({ id }) => (known[id] = canReach(id)));
@@ -40,12 +44,12 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
       if (first && !chosen.current) setGoal(first.id);
     }, 50);
     return () => window.clearTimeout(timer);
-  }, [goals, canReach]);
+  }, [goals, items, canReach]);
 
   function choose(id: string) {
     chosen.current = true;
     setGoal(id);
-    if (id && !(id in ways)) setWays({ ...ways, [id]: canReach(id) });
+    if (id && id !== ALL && !(id in ways)) setWays({ ...ways, [id]: canReach(id) });
   }
 
   async function make() {
@@ -54,7 +58,7 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
     localStorage.setItem(AUTHOR_KEY, author.trim());
     try {
       const people = await peopleFiles(project.preview!);
-      const file = await api.game(project.id, { people, models: modelFiles(project.preview!), title: title.trim(), author: author.trim(), about: about.trim(), goal: goal || null });
+      const file = await api.game(project.id, { people, models: modelFiles(project.preview!), title: title.trim(), author: author.trim(), about: about.trim(), goal: goal === ALL ? null : goal || null, collect: goal === ALL });
       saveFile(file, `${fileName(title, "game")}-game.zip`);
       setDone(true);
     } catch (error) {
@@ -76,7 +80,7 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
         <TextField label="Made by" value={author} maxLength={60} placeholder="Your name, shown on the title screen" onChange={setAuthor} />
         <TextField label="Opening words" value={about} maxLength={240} placeholder="What the player reads first" onChange={setAbout} />
         <Select label="What to find" value={goal} onChange={choose}
-          options={[{ value: "", label: "Nothing, just explore" }, ...goals.map(({ id, label }) => ({ value: id, label }))]} />
+          options={[{ value: "", label: "Nothing, just explore" }, ...(items ? [{ value: ALL, label: `Everything to pick up (${items})` }] : []), ...goals.map(({ id, label }) => ({ value: id, label }))]} />
         {goal && ways[goal] === false && (
           <p className="gamemaker__warn">A player can't walk there from the start. Move it, or pick something else.</p>
         )}

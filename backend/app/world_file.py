@@ -30,6 +30,8 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
+from app.services.parts import Parts as PlayParts
+from app.services.parts import read_parts
 from app.services.scene_edits import MAX_SCENE_OBJECTS
 from app.services.water_features import WaterFeature
 
@@ -246,7 +248,8 @@ def _picked(item: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
 
 def _write_object(item: dict[str, Any], writer: _Writer) -> dict[str, Any]:
     rest = dict(item)
-    parts: dict[str, Any] = {}
+    # What it does in Play is a few parts already.
+    parts: dict[str, Any] = dict(rest.pop("parts", None) or {})
     asset, material = rest.pop("asset", None), rest.pop("material", None)
     if asset is not None:
         parts["shape"] = {key: value for key, value in asset.items() if key != "custom_mesh"}
@@ -430,6 +433,11 @@ def _read_object(item: dict[str, Any], surfaces: dict[str, Any], shapes: dict[st
         result["asset"] = asset
     if surface := parts.pop("surface", None):
         result["material"] = surfaces[surface["surface"]]
+    if play := {name: parts.pop(name) for name in PlayParts.model_fields if name in parts}:
+        try:
+            result |= {"parts": saved} if (saved := read_parts(play).saved()) else {}
+        except ValidationError as exc:
+            raise WorldFileError(f"{item['name']}: {_problem(exc)}") from exc
     return result | parts
 
 

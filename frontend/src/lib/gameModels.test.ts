@@ -9,6 +9,8 @@ const world = (objects: SceneObject[], theme = "city", neon = false) => ({
   water: { visible: false, kind: "none", level_m: -5 },
 }) as unknown as Preview;
 
+const { readFile, readdir } = await import("node:fs/promises" as string) as { readFile: (path: string) => Promise<Uint8Array>; readdir: (path: string, options?: object) => Promise<string[]> };
+
 describe("the models a game takes along", () => {
   it("are the ones its world shows, each once", () => {
     expect(modelFiles(world([thing("bench", 0), thing("bench", 20), thing("billboard", 40)])).filter((file) => file === "props/bench.glb")).toHaveLength(1);
@@ -17,5 +19,26 @@ describe("the models a game takes along", () => {
   it("have the lamps of their own time", () => {
     expect(modelFiles(world([thing("streetlight", 0)]))).toEqual(["props/streetlight_old.glb"]);
     expect(modelFiles(world([thing("streetlight", 0)], "cyberpunk", true))).toEqual(["props/streetlight_modern.glb"]);
+  });
+  it("are the rocks that stand in the mountains, too", async () => {
+    const side = 65, heights = Array.from({ length: side * side }, (_, i) => Math.max(10, ((i % side) - 40) * 5));
+    const mountain = { theme: "natural", objects: [], lighting: { neon: false }, roads: [], rivers: [], paths: [], water: { visible: false, kind: "none", level_m: 0 },
+      terrain: { size_m: 400, resolution: side, heights, water_level_m: 0, relief_m: 130, preset: "mountains", seed: 7 } } as unknown as Preview;
+    const models = modelFiles(mountain), there = await readdir("public/models/rocks");
+    expect(models.length).toBeGreaterThan(0);
+    expect(new Set(models).size).toBe(models.length);
+    expect(models.every((file) => there.some((name) => file === `rocks/${name}`))).toBe(true);
+  });
+});
+
+describe("what the viewport fetches", () => {
+  it("is in every game too, because a page from the disk can't fetch", async () => {
+    const config = new TextDecoder().decode(await readFile("vite.game.config.js"));
+    const sources = (await readdir("src/viewport", { recursive: true })).filter((file) => /(?<!\.test)\.ts$/.test(file));
+    expect(sources.length).toBeGreaterThan(50);
+    for (const file of sources) {
+      const text = new TextDecoder().decode(await readFile(`src/viewport/${file}`));
+      if (/(?<![.\w]|async )fetch\(|\.loadAsync\(/.test(text)) expect(config, `${file} fetches something that games don't have`).toContain(`"/src/viewport/${file.split("\\").join("/")}"`);
+    }
   });
 });

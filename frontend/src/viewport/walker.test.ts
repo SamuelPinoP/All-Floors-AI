@@ -66,4 +66,56 @@ describe("walking", () => {
     expect(walker.jump.height).toBeGreaterThan(0.3);
     expect(walker.x - from).toBeGreaterThan(0.7);
   });
+
+  const box = (id: string, x: number, height: number, size = 4, y = 0) => ({ id, label: id, kind: "prop", category: "", asset: { archetype: "block", params: {}, materials: {} },
+    position: [x, y, 0], size: [size, height, 8], rotation_y: 0, color: "", accent: "", emissive: 0 }) as unknown as SceneObject;
+  const feet = (walker: Walker) => walker.floor! + walker.jump.height;
+
+  it("steps up onto something low and down again, without falling", () => {
+    const step = world(() => 0, [box("step", 5, 0.4)]);
+    let walker = run(standing(0, 0), 1, JOG, 0, step), highest = 0, fell = false;
+    for (let i = 0; i < 120; i++) {
+      walker = advance(walker, JOG, 0, false, 1 / 60, step);
+      highest = Math.max(highest, feet(walker));
+      fell ||= walker.jump.height > 0;
+    }
+    expect(highest).toBeCloseTo(0.4);
+    expect(walker.x).toBeGreaterThan(8);
+    expect([feet(walker), fell]).toEqual([0, false]);
+  });
+
+  it("stops at a crate, but can jump onto it and fall off the other side", () => {
+    const crate = world(() => 0, [box("crate", 5, 1.2)]);
+    expect(run(standing(0, 0), 2, JOG, 0, crate).x).toBeLessThan(2.7);
+    let walker = run(standing(0, 0), 0.45, JOG, 0, crate), stood = false, fell = false;
+    for (let i = 0; i < 180; i++) {
+      walker = advance(walker, JOG, 0, i === 0, 1 / 60, crate);
+      stood ||= walker.on === "crate" && walker.jump.height === 0;
+      fell ||= stood && walker.on === null && walker.jump.height > 0.5;
+    }
+    expect([stood, fell]).toEqual([true, true]);
+    expect(walker.x).toBeGreaterThan(8);
+    expect(feet(walker)).toBe(0);
+  });
+
+  it("walks under something that hangs high enough", () => {
+    expect(run(standing(0, 0), 3, JOG, 0, world(() => 0, [box("arch", 5, 1, 4, 2)])).x).toBeGreaterThan(9);
+    expect(run(standing(0, 0), 3, JOG, 0, world(() => 0, [box("beam", 5, 1, 4, 1)])).x).toBeLessThan(2.7);
+  });
+
+  it("rides a lift up and down", () => {
+    let walker = standing(5, 0);
+    const heights: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      const y = 3 * (1 - Math.abs(i / 120 - 1));
+      walker = advance(walker, 0, 0, false, 1 / 60, world(() => 0, [box("lift", 5, 0.2, 4, y)]));
+      heights.push(feet(walker) - y - 0.2);
+      expect(walker.on).toBe("lift");
+    }
+    expect(Math.max(...heights.map(Math.abs))).toBeLessThan(0.001);
+  });
+
+  it("can walk away from a door that closed on it", () => {
+    expect(run(standing(5, 0), 2, JOG, 0, world(() => 0, [box("door", 5, 3, 1)])).x).toBeGreaterThan(9);
+  });
 });
