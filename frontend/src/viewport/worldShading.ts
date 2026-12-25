@@ -9,25 +9,38 @@ const AIR = 0.2;
 
 let installed = false;
 
+/** Marks the spotlight that carries the clouds' shadows (clouds.ts) among those that carry maps. */
+export const CLOUD_MARK = 99;
+
+const mapLights = (code: string) => `
+#if ( NUM_SPOT_LIGHT_MAPS > 0 ) && defined( RE_Direct )
+  #pragma unroll_loop_start
+  for ( int i = 0; i < NUM_SPOT_LIGHT_MAPS; i ++ ) {
+    ${code}
+  }
+  #pragma unroll_loop_end
+#endif`;
+
+/** Clouds take a share of the sunlight where their shadow falls. */
+const CLOUD_SHADE = mapLights(`if ( spotLights[ i ].decay > ${(CLOUD_MARK / 2).toFixed(1)} )
+      sunShade *= 1.0 - vSpotLightCoord[ i ].z * ( 1.0 - texture2D( spotLightMap[ i ], vSpotLightCoord[ i ].xy ).r );`);
+
 /**
  * What the lamp map holds (streets/lampLight.ts): its left half the colour of the lamps' light on
  * the ground, its right half where that light comes from, as metres east and south and a height.
  */
-const LAMPS = `
-#if ( NUM_SPOT_LIGHT_MAPS > 0 ) && defined( RE_Direct )
-  {
-    vec2 lampAt = clamp( vSpotLightCoord[ 0 ].xy, 0.002, 0.998 ) * vec2( 0.5, 1.0 );
-    vec4 lampGlow = texture2D( spotLightMap[ 0 ], lampAt );
+const LAMPS = mapLights(`if ( spotLights[ i ].decay < ${(CLOUD_MARK / 2).toFixed(1)} ) {
+    vec2 lampAt = clamp( vSpotLightCoord[ i ].xy, 0.002, 0.998 ) * vec2( 0.5, 1.0 );
+    vec4 lampGlow = texture2D( spotLightMap[ i ], lampAt );
     if ( lampGlow.a > 0.001 ) {
-      vec3 lampFrom = texture2D( spotLightMap[ 0 ], lampAt + vec2( 0.5, 0.0 ) ).xyz;
-      float lampUp = lampFrom.y - vSpotLightCoord[ 0 ].z;
-      directLight.color = spotLights[ 0 ].color * lampGlow.rgb * smoothstep( -0.4, 0.8, lampUp );
+      vec3 lampFrom = texture2D( spotLightMap[ i ], lampAt + vec2( 0.5, 0.0 ) ).xyz;
+      float lampUp = lampFrom.y - vSpotLightCoord[ i ].z;
+      directLight.color = spotLights[ i ].color * lampGlow.rgb * smoothstep( -0.4, 0.8, lampUp );
       directLight.direction = normalize( mat3( viewMatrix ) * vec3( lampFrom.x, max( lampUp, 0.2 ), lampFrom.z ) );
       directLight.visible = true;
       RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
     }
-  }
-#endif`;
+  }`);
 
 /**
  * Teach every built-in material the world's haze and its layered sun shadows.
@@ -37,6 +50,7 @@ const LAMPS = `
  * first gives the light, and each brings a shadow map for a wider area. The sharpest map that
  * covers a point wins, so shadows are crisp near the camera and still reach the far hills.
  * The world's street lamps are one more light: a spotlight whose picture is a map of them all.
+ * The clouds' shadows travel the same way.
  */
 export function installWorldShading() {
   if (installed) return;
@@ -106,6 +120,7 @@ export function installWorldShading() {
   }
   #pragma unroll_loop_end
   #endif
+${CLOUD_SHADE}
   getDirectionalLightInfo( directionalLights[ 0 ], directLight );
   directLight.color *= sunShade;
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
