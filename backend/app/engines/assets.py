@@ -69,6 +69,7 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "block": ("Cut stone", "prop", "For games"),
     "ball": ("Striped ball", "prop", "For games"),
     "barrel": ("Oak barrel", "prop", "For games"),
+    "golem": ("Stone golem", "prop", "For games"),
 }
 
 PALETTE_MODIFIERS: dict[str, tuple[float, float, float]] = {

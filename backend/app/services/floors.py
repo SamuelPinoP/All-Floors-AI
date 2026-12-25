@@ -24,6 +24,7 @@ from app.engines.rivers import height_at
 from app.engines.seam import Place
 from app.schemas import EnvironmentBlueprint
 from app.services.scene_edits import BringFloor, SceneEditError, TakeOutFloor, apply_scene_edit_log
+from app.services.spells import FREE, MAX_SPELLS
 from app.store import Store
 
 SMALLEST_M = 100
@@ -32,7 +33,7 @@ MOST_FLOORS = 24
 CUT = "land"
 # What a master needs of a floor. Its sky, its picture and its undo steps stay with it.
 CONTENT = ("theme", "terrain", "terrain_material", "water", "rivers", "water_features", "hidden_water_ids", "roads",
-           "paths", "objects", "landmark")
+           "paths", "objects", "landmark", "spells")
 
 Kept = Callable[[str], dict[str, Any] | None]
 
@@ -148,13 +149,28 @@ def replay(
             then[number] = edit
             if number in now and starts[number] == index:
                 settle()
-                state = join(state, [_floor(now[number], kept)])
+                state = _with(state, _floor(now[number], kept))
         else:
             waiting.append(edit | {"_then": dict(then), "_theirs": {n for n, last in theirs.items() if index < last}})
     settle()
     if state is base:
         state = apply_scene_edit_log(blueprint, base, [])
     return state
+
+
+def _with(preview: dict[str, Any], floor: Floor) -> dict[str, Any]:
+    """The master with one more floor in it: its land and what stands there, and the spells that were made there."""
+    joined = join(preview, [floor])
+    spells = list(joined.get("spells") or [])
+    for spell in floor.preview.get("spells") or []:
+        # The master's spells keep their keys.
+        held = {other["key"] for other in spells}
+        key = next((key for key in (spell["key"], *FREE) if key not in held), None)
+        if key and len(spells) < MAX_SPELLS:
+            spells.append(spell | {"id": floor.tag + spell["id"], "key": key})
+    if spells:
+        joined["spells"] = spells
+    return joined
 
 
 def _floor(edit: dict[str, Any], kept: Kept) -> Floor:
@@ -185,6 +201,7 @@ def _adapted(
     terrain = state["terrain"]
     features = {feature["id"]: feature for feature in state.get("water_features") or []}
     hidden = list(state.get("hidden_water_ids") or [])
+    spells = list(state.get("spells") or [])
     fitted = []
 
     def stays(object_id: str, edit: dict[str, Any]) -> bool:
@@ -250,6 +267,17 @@ def _adapted(
                     features[name] = changed
                 hidden = [item for item in hidden if item != name] + ([name] if name in edit["hidden"] else [])
             edit |= {"features": list(features.values()), "hidden": hidden}
+        elif kind == "set_spells":
+            name = edit.pop("spell_id", None)
+            changed = next((spell for spell in edit["spells"] if spell["id"] == name), None)
+            if name is None:
+                spells = edit["spells"]
+            elif _owner(name) is None or _owner(name) in now:
+                # A changed spell takes its key from another one, as it did then.
+                key = (changed or {}).get("key")
+                spells = [spell for spell in spells if spell["id"] != name and spell["key"] != key]
+                spells += [changed] if changed else []
+            edit["spells"] = spells
         if edit.get("object_ids") != []:
             fitted.append(edit)
     return fitted
@@ -473,7 +501,7 @@ class Floors:
                   "things": len(content["objects"])}
         if old is None:
             # Nothing was changed on it yet, so it simply comes in on top of what is there.
-            return edit, change, join(preview, [Floor(command.floor, floor["name"], place_of(place), content)])
+            return edit, change, _with(preview, Floor(command.floor, floor["name"], place_of(place), content))
         before = self.store.kept_floor(old["version"]) or content
         change |= _compared(before, content, kept, f"f{command.floor}_", old["made"] == content["made"])
         change["moved"] = old["place"] != place

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Tool } from "../lib/panels";
 import { IconButton } from "../ui/Button";
-import { Droplet, Layers, Leaf, MapIcon, Mountain, Plus, Sliders, Sun } from "./Icons";
+import { Droplet, Layers, Leaf, MapIcon, Mountain, Plus, Sliders, Sun, Wand } from "./Icons";
 import "./ToolStrip.css";
 
 const ITEMS: Array<{ tool: Tool; label: string; icon: ReactNode; gap?: boolean }> = [
@@ -12,6 +12,7 @@ const ITEMS: Array<{ tool: Tool; label: string; icon: ReactNode; gap?: boolean }
   { tool: "water", label: "Water", icon: <Droplet size={20} /> },
   { tool: "plants", label: "Plants", icon: <Leaf size={20} /> },
   { tool: "ground", label: "Ground", icon: <Mountain size={20} /> },
+  { tool: "spells", label: "Spells", icon: <Wand size={20} />, gap: true },
 ];
 
 export const toolLabel = (tool: Tool) => ITEMS.find((item) => item.tool === tool)!.label;

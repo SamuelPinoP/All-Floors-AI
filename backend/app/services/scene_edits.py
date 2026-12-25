@@ -23,6 +23,7 @@ from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, W
 from app.services.materials import MaterialSettings
 from app.services.parts import Behaviour, Parts, behaviour
 from app.services.pieces import USUAL
+from app.services.spells import Spell, with_spell
 from app.services.water_features import WaterFeature
 from app.units import UnitParseError, parse_footprint, parse_length
 
@@ -57,12 +58,12 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
 ]
 
 
@@ -324,6 +325,18 @@ class ApplyAtmospherePreset(EditModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+class SetSpell(EditModel):
+    """A spell for the player: a new one, or the one with this ID changed."""
+
+    type: Literal["set_spell"]
+    spell: Spell
+
+
+class RemoveSpell(EditModel):
+    type: Literal["remove_spell"]
+    spell_id: str = Field(min_length=1, max_length=40)
+
+
 class DeleteObjects(EditModel):
     type: Literal["delete_objects"]
     object_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_SELECTED_OBJECTS)
@@ -406,6 +419,7 @@ _Edit = (
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
+    | SetSpell | RemoveSpell
 )
 SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
 
@@ -874,6 +888,8 @@ def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Pa
     if obj.get("kind") in ("tree", "person") and (
             parts.motion or parts.light or parts.item or parts.body):
         raise SceneEditError(f"{label} can speak and set other things off, but it can't move, shine or be picked up.")
+    if parts.foe and obj.get("prop_kind") != "golem":
+        raise SceneEditError(f"{label} can't be an enemy yet. Add a stone golem: it walks up to the player and fights.")
     present = {other.get("id") for other in objects}
     for rule in parts.rules:
         for action in rule.do:
@@ -932,6 +948,8 @@ def apply_scene_edit_log(
         elif edit_type == "set_water_features":
             result["water_features"] = copy.deepcopy(edit["features"])
             result["hidden_water_ids"] = list(edit["hidden"])
+        elif edit_type == "set_spells":
+            result["spells"] = copy.deepcopy(edit["spells"])
         else:
             raise SceneEditError("A saved scene edit has an unknown command type; edit history cannot be replayed.")
     _refresh_preview_stats(result)
@@ -1024,6 +1042,22 @@ def apply_object_commands(
                 changes.append({"type": command.type, "feature_id": command.feature_id})
             replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden),
                            "feature_id": changes[-1]["feature_id"]})
+        elif isinstance(command, (SetSpell, RemoveSpell)):
+            spells = list(result.get("spells") or [])
+            if isinstance(command, SetSpell):
+                try:
+                    spells, made = with_spell(spells, command.spell)
+                except ValueError as exc:
+                    raise SceneEditError(str(exc)) from exc
+                changes.append({"type": command.type, "spell_id": made["id"], "spell": copy.deepcopy(made)})
+            else:
+                gone = next((spell for spell in spells if spell["id"] == command.spell_id), None)
+                if gone is None:
+                    raise SceneEditError("That spell isn't in this world any more.")
+                spells.remove(gone)
+                changes.append({"type": command.type, "spell_id": gone["id"], "spell": copy.deepcopy(gone)})
+            result["spells"] = spells
+            replay.append({"type": "set_spells", "spells": copy.deepcopy(spells), "spell_id": changes[-1]["spell_id"]})
         elif isinstance(command, ScatterFoliage):
             touches = [command.settings.center, *command.path]
             if len(objects) + command.settings.count * len(touches) > most:

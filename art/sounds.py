@@ -641,6 +641,213 @@ def birds() -> dict:
     return {"bird": shelfful("birds", cuts, 112) | {"file": "birds"}}
 
 
+# ---- Ice -----------------------------------------------------------------------------------------
+
+def ice() -> dict:
+    """Shards of ice: they freeze out of the air, fly, strike and burst, and frost creeps over the ground."""
+    glass = {size: pick("kenney", f"impact-sounds/impactGlass_{size}") for size in ("light", "medium", "heavy")}
+    stone, creak = pick("kenney", "impact-sounds/impactMining"), pick("minetest", "default/sounds/default_snow_footstep")
+    ticks = [ends(sound[:int(0.09 * RATE)], 0.001, 0.05) for sound in glass["light"]]
+    listed = {}
+
+    def save(name: str, ways: int, length: float, level: float, made) -> None:
+        cuts = []
+        for n in range(ways):
+            parts = made(np.random.default_rng([71, n, len(name), ord(name[-1])]), n)
+            cuts.append(ends(held(loud(lay(parts, length), level), 0.8), 0.002, length * 0.25))
+        listed[name] = shelfful(name, cuts, 112)
+
+    def freezing(roll: np.random.Generator, n: int) -> list:
+        # Cracks come faster and higher while a shard grows, over the creak of snow that is pressed.
+        parts = [(0, loud(band(ends(faster(creak[n % len(creak)], 1.5), 0.1, 0.1), 1500, 11000), -9))]
+        for at in np.sort(roll.power(1.8, 26)) * 0.62:
+            parts.append((at, loud(band(faster(ticks[roll.integers(len(ticks))], roll.uniform(1.2, 1.9) + at), 1800, None), roll.uniform(-20, -7))))
+        return [*parts, (0.64, loud(faster(glass["light"][n % 5], roll.uniform(1.25, 1.5)), -3))]
+
+    def flying(roll: np.random.Generator, _: int) -> list:
+        # Air that is cut: a band of it that comes near, falls in pitch and goes, with a glint of ice on it.
+        size = int(0.6 * RATE)
+        t = np.arange(size) / size
+        air, out = roll.standard_normal(size), np.zeros(size)
+        for low, high, middle in ((2600, 6500, 0.3), (1300, 3000, 0.42), (600, 1500, 0.55)):
+            out += band(air, low, high) * np.exp(-((t - middle) / 0.17) ** 2) * 2600 / high
+        glint = sum(np.sin(2 * np.pi * pitch * np.cumsum(1.08 - 0.16 * t) / RATE) for pitch in roll.uniform(3800, 7200, 5)) * np.exp(-((t - 0.36) / 0.14) ** 2)
+        return [(0, loud(out, 0)), (0, loud(glint, -19))]
+
+    def striking(roll: np.random.Generator, n: int) -> list:
+        return [(0, loud(faster(glass["heavy"][n % 5], roll.uniform(0.82, 1.05)), 0)), (0.002, loud(band(faster(stone[(n + 2) % 5], roll.uniform(0.75, 0.9)), 60, 2500), -4)),
+                (0.03, loud(faster(glass["medium"][(n + 1) % 5], roll.uniform(1.1, 1.4)), -7))]
+
+    def bursting(roll: np.random.Generator, n: int) -> list:
+        parts = striking(roll, n)
+        for at in np.sort(roll.exponential(0.26, 34)):
+            size = ("light", "light", "medium")[roll.integers(3)]
+            parts.append((0.03 + at, loud(band(faster(glass[size][roll.integers(5)], roll.uniform(1.1, 2.1)), 900, None), -8 - at * 17 + roll.uniform(-6, 2))))
+        return parts
+
+    def frosting(roll: np.random.Generator, n: int) -> list:
+        parts = [(at, loud(band(faster(creak[(n + k) % len(creak)], roll.uniform(0.7, 1.3)), 500, 9000), -3 - at * 5)) for k, at in enumerate(np.arange(0, 1.3, 0.19))]
+        for at in roll.uniform(0, 1.5, 40):
+            parts.append((at, loud(band(faster(ticks[roll.integers(len(ticks))], roll.uniform(1.4, 2.4)), 2500, None), roll.uniform(-22, -9) - at * 4)))
+        return parts
+
+    save("ice-form", 4, 0.95, -15, freezing)
+    save("ice-fly", 4, 0.6, -17, flying)
+    save("ice-hit", 6, 0.6, -10, striking)
+    save("ice-break", 4, 1.5, -11, bursting)
+    save("ice-frost", 2, 1.8, -17, frosting)
+    return listed
+
+
+# ---- Enemies -------------------------------------------------------------------------------------
+
+def fights() -> dict:
+    """A golem of stone: it walks, roars, swings, strikes and falls apart. Fire, lightning, the end of a cast, and a blow that is felt."""
+    mining, plates = pick("kenney", "impact-sounds/impactMining"), pick("kenney", "impact-sounds/impactPlate_heavy")
+    soft, punch = pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactPunch_heavy")
+    gravel, glass = pick("cdogs", "footsteps/gravel/"), {size: pick("kenney", f"impact-sounds/impactGlass_{size}") for size in ("light", "medium", "heavy")}
+    storm = [recorded("wyzowl", f"cinematic-hits/cinematic-thunder-{size}.flac") for size in ("big", "massive")]
+    listed = {}
+
+    def save(name: str, ways: int, length: float, level: float, made) -> None:
+        cuts = []
+        for n in range(ways):
+            parts = made(np.random.default_rng([81, n, len(name), ord(name[-1])]), n)
+            cuts.append(ends(held(loud(lay(parts, length), level), 0.85), 0.002, length * 0.3))
+        listed[name] = shelfful(name, cuts, 112)
+
+    def boom(roll: np.random.Generator, slow: float, last: float) -> np.ndarray:
+        """The weight in a blow: a soft hit slowed down until only its body is left, over the start of a thunder.
+        It is rounded off hard, so that small speakers, which can't go that low, still have something of it."""
+        body = band(faster(soft[roll.integers(5)], slow), 52, 340)
+        rumble = band(storm[roll.integers(2)][:int(last * RATE)], 55, 420)
+        rumble = rumble * np.exp(-np.arange(len(rumble)) / RATE / (last * 0.32))
+        both = lay([(0, loud(body, 0)), (0, loud(ends(rumble, 0.004, last * 0.4), -4))], last)
+        return shelf(band(np.tanh(both * 2.6), 55, 2200), 170, 7)
+
+    def rubble(roll: np.random.Generator, count: int, spread: float, start: float, level: float) -> list:
+        """Stones that knock against each other, fewer and softer, with grit between them."""
+        parts = []
+        for at in np.sort(roll.exponential(spread, count)):
+            stone = faster(mining[roll.integers(5)], roll.uniform(0.55, 1.5))
+            parts.append((start + at, loud(band(stone, 90, 5200), level - at * 11 + roll.uniform(-9, 2))))
+            if roll.random() < 0.5:
+                parts.append((start + at, loud(band(faster(gravel[roll.integers(len(gravel))], roll.uniform(0.6, 1)), 400, 8000), level - 7 - at * 10)))
+        return parts
+
+    def walking(roll: np.random.Generator, n: int) -> list:
+        return [(0, loud(boom(roll, roll.uniform(0.66, 0.8), 0.5), 0)), (0.004, loud(band(faster(mining[n % 5], roll.uniform(0.6, 0.75)), 90, 3000), -4)),
+                *rubble(roll, 5, 0.09, 0.05, -11)]
+
+    def swinging(roll: np.random.Generator, _: int) -> list:
+        # Its arms go up with a grind of stone on stone, and come down through the air.
+        size = int(0.95 * RATE)
+        t = np.arange(size) / size
+        air = band(roll.standard_normal(size), 110, 620) * np.exp(-((t - 0.74) / 0.16) ** 2) + 0.3 * band(roll.standard_normal(size), 500, 1700) * np.exp(-((t - 0.8) / 0.1) ** 2)
+        grind = [(at, loud(band(ends(faster(gravel[roll.integers(len(gravel))], roll.uniform(0.32, 0.5)), 0.04, 0.12), 120, 2600), roll.uniform(-13, -7))) for at in np.arange(0, 0.6, 0.09)]
+        return [(0, loud(air, 0)), *grind]
+
+    def slamming(roll: np.random.Generator, n: int) -> list:
+        return [(0, loud(boom(roll, 0.6, 1.7), 0)), (0.002, loud(band(faster(mining[(n + 1) % 5], 0.62), 80, 4200), -1)), (0.006, loud(band(faster(plates[n % len(plates)], 0.42), 60, 900), -9)),
+                *rubble(roll, 26, 0.3, 0.05, -8)]
+
+    def roaring(roll: np.random.Generator, n: int) -> list:
+        # A throat of stone: a slow rattle that rings in two hollows, on a thunder that is slowed down.
+        last = 1.7
+        size = int(last * RATE)
+        t = np.arange(size) / size
+        pitch = 43 * (1 + 0.45 * np.sin(np.pi * np.minimum(1, t * 1.35)) ** 1.5) * (1 + 0.03 * np.cumsum(roll.standard_normal(size)) / np.sqrt(size))
+        turns = np.cumsum(pitch) / RATE
+        beats = np.flatnonzero(np.diff(np.floor(turns)) > 0)
+        throat = np.zeros(size)
+        for at in beats:
+            grain = roll.standard_normal(420) * np.exp(-np.arange(420) / 70)
+            end = min(size, at + 420)
+            throat[at:end] += (grain * roll.uniform(0.6, 1.2))[:end - at]
+        hollow = band(throat, 95, 240) * 1.6 + band(throat, 330, 620) * (0.5 + 0.7 * np.sin(np.pi * t) ** 2) + 0.35 * band(throat, 900, 1900) * np.sin(np.pi * t) ** 3
+        shape = np.minimum(1, t / 0.1) * (1 - t) ** 0.9
+        deep = band(faster(storm[n % 2], 0.6)[int(0.3 * RATE):int(0.3 * RATE) + size], 40, 420)
+        return [(0, loud(np.tanh(loud(hollow * shape, -3) * 1.6), 0)), (0, loud(ends(deep * shape[:len(deep)], 0.08, 0.5), -5)), *rubble(roll, 12, 0.5, 0.1, -17)]
+
+    def falling(roll: np.random.Generator, n: int) -> list:
+        parts = [(0, loud(band(faster(mining[n % 5], 0.62), 70, 6000), -1)), (0, loud(boom(roll, 0.5, 1.2), -5))]
+        for at in (0.16, 0.31, 0.42, 0.6, 0.85):
+            parts.append((at + roll.uniform(-0.03, 0.03), loud(boom(roll, roll.uniform(0.5, 0.75), 0.5), -4 - at * 7)))
+        return [*parts, *rubble(roll, 44, 0.45, 0.04, -6)]
+
+    def ending(roll: np.random.Generator, n: int) -> list:
+        """The last of the ice bursts at once: a blow, a sheet of glass, and bits that rain down."""
+        parts = [(0, loud(boom(roll, 0.7, 1.3), -3)), *((at, loud(faster(glass["heavy"][(n + k) % 5], roll.uniform(0.62, 0.9)), -1 - k)) for k, at in enumerate((0, 0.012, 0.03, 0.055)))]
+        for at in np.sort(roll.exponential(0.42, 70)):
+            size = ("light", "light", "medium")[roll.integers(3)]
+            parts.append((0.04 + at, loud(band(faster(glass[size][roll.integers(5)], roll.uniform(0.95, 2.1)), 900, None), -8 - at * 11 + roll.uniform(-8, 2))))
+        return parts
+
+    def roaring_fire(roll: np.random.Generator, last: float, flutter: float) -> np.ndarray:
+        """Flames: air that is torn, low and wide, and never steady."""
+        size = int(last * RATE)
+        gusts = np.clip(1 + flutter * np.interp(np.arange(size), np.linspace(0, size, int(last * 19) + 2), roll.standard_normal(int(last * 19) + 2)), 0.15, 2.2)
+        return (band(roll.standard_normal(size), 70, 420) * 1.5 + band(roll.standard_normal(size), 420, 1700) * 0.55 + band(roll.standard_normal(size), 1700, 6500) * 0.16) * gusts
+
+    def crackling(roll: np.random.Generator, count: int, last: float, level: float) -> list:
+        """Wood and fat that burst in the heat: short dry snaps, some of them louder."""
+        return [(at, loud(band(ends(faster(gravel[roll.integers(len(gravel))], roll.uniform(1.4, 2.6))[:int(roll.uniform(0.006, 0.03) * RATE)], 0.0005, 0.004), 900, 11000), level + roll.uniform(-14, 3)))
+                for at in roll.uniform(0, last, count)]
+
+    def flaring(roll: np.random.Generator, _: int) -> list:
+        # It catches: a soft thump, and flames that rise and settle.
+        fire = roaring_fire(roll, 0.85, 0.35)
+        return [(0, loud(fire * hill(len(fire), 0.32, 1.2), 0)), (0.02, loud(band(faster(soft[roll.integers(5)], 0.75), 60, 500), -6)), *crackling(roll, 9, 0.7, -13)]
+
+    def fire_flying(roll: np.random.Generator, _: int) -> list:
+        fire = roaring_fire(roll, 0.8, 0.45)
+        t = np.arange(len(fire)) / len(fire)
+        return [(0, loud(fire * np.exp(-((t - 0.34) / 0.2) ** 2), 0)), (0, loud(band(roll.standard_normal(len(fire)), 700, 2600) * np.exp(-((t - 0.26) / 0.12) ** 2), -9)), *crackling(roll, 8, 0.7, -14)]
+
+    def exploding(roll: np.random.Generator, n: int) -> list:
+        clap = faster(storm[n % 2], roll.uniform(1.15, 1.5))[:int(1.5 * RATE)]
+        clap = clap * np.exp(-np.arange(len(clap)) / RATE / 0.3)
+        fire = roaring_fire(roll, 1.5, 0.4)
+        return [(0, loud(boom(roll, roll.uniform(0.62, 0.78), 1.2), 0)), (0, loud(ends(clap, 0.002, 0.3), -2)), (0.03, loud(fire * hill(len(fire), 0.06, 2.4), -6)),
+                *rubble(roll, 9, 0.22, 0.1, -13), *crackling(roll, 26, 1.2, -13)]
+
+    def burning(roll: np.random.Generator, _: int) -> list:
+        fire = roaring_fire(roll, 3.3, 0.4)
+        return [(0, loud(fire * hill(len(fire), 0.1, 0.8), 0)), *crackling(roll, 80, 3.0, -8)]
+
+    def charging(roll: np.random.Generator, _: int) -> list:
+        """The air hums and crackles before it gives way."""
+        size = int(1.0 * RATE)
+        t = np.arange(size) / RATE
+        hum = np.sign(np.sin(2 * np.pi * 100 * t + 3 * np.sin(2 * np.pi * 7.3 * t))) * band(roll.standard_normal(size), 1200, 7000)
+        sparks = [(at, loud(band(roll.standard_normal(int(roll.uniform(0.002, 0.012) * RATE)), 1500, 14000), roll.uniform(-15, -1))) for at in roll.power(1.6, 60) * 0.92]
+        return [(0, loud(hum * (0.15 + 0.85 * (t / t[-1]) ** 2), -7)), *sparks]
+
+    def striking(roll: np.random.Generator, n: int) -> list:
+        """Close lightning: a tear, a crack that hurts, and the roll that comes back."""
+        clap = faster(storm[n % 2], (1.25, 1.1, 1.4)[n % 3])[:int(2.8 * RATE)]
+        tear = [(at, loud(band(roll.standard_normal(int(roll.uniform(0.003, 0.02) * RATE)), 900, 15000), roll.uniform(-11, 0))) for at in np.sort(roll.exponential(0.028, 22))]
+        return [*tear, (0.012, loud(boom(roll, 0.7, 1.6), -2)), (0.004, loud(ends(clap, 0.002, 0.8), 0)), (0.0, loud(band(faster(plates[n % len(plates)], 1.3), 1500, 12000), -9))]
+
+    def struck(roll: np.random.Generator, n: int) -> list:
+        return [(0, loud(band(faster(punch[n % 5], 0.7), 55, 1800), 0)), (0, loud(band(faster(soft[(n + 1) % 5], 0.6), 45, 400), -3))]
+
+    save("golem-step", 5, 0.6, -13, walking)
+    save("golem-swing", 3, 1.0, -15, swinging)
+    save("golem-slam", 3, 1.9, -7, slamming)
+    save("golem-roar", 2, 1.8, -10, roaring)
+    save("golem-fall", 2, 2.2, -8, falling)
+    save("ice-burst", 2, 2.6, -7, ending)
+    save("hurt", 3, 0.4, -11, struck)
+    save("fire-form", 3, 0.9, -15, flaring)
+    save("fire-fly", 3, 0.85, -13, fire_flying)
+    save("fire-hit", 4, 1.6, -7, exploding)
+    save("fire-burn", 2, 3.4, -17, burning)
+    save("bolt-charge", 2, 1.05, -17, charging)
+    save("bolt-hit", 3, 3.0, -6, striking)
+    return listed
+
+
 # ---- Chimes --------------------------------------------------------------------------------------
 
 def bell(pitch: float, last: float) -> np.ndarray:
@@ -666,7 +873,7 @@ def chimes() -> dict:
 
 
 MAKERS = {"steps": steps, "knocks": knocks, "stream": stream, "wind": wind, "leaves": leaves, "rain": rain, "shore": shore,
-          "crickets": crickets, "thunder": thunders, "birds": birds, "chimes": chimes}
+          "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
 
 
 def main() -> None:

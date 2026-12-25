@@ -13,6 +13,9 @@ export class FollowCamera {
   private height: number | null = null;
   private speed = 0;
   private bob = 0;
+  /** How much the view is about an enemy: 0 not at all, 1 while a spell is cast. The player moves aside, and it comes closer. */
+  focus = 0;
+  private focused = 0;
 
   /** Trees don't count: you can look through leaves, and trunks are thin. */
   setWalls(objects: SceneObject[]) {
@@ -51,6 +54,7 @@ export class FollowCamera {
     // Small bumps in the ground don't shake the view, but it never lags far behind a fall.
     this.height = this.height === null ? body.y : THREE.MathUtils.clamp(this.height + (body.y - this.height) * follow(11), body.y - 0.5, body.y + 0.5);
     this.speed += (speed - this.speed) * follow(5);
+    this.focused += (this.focus - this.focused) * follow(3.5);
     const field = FIELD + THREE.MathUtils.smoothstep(this.speed, 4.6, 7.5) * 6;
     if (Math.abs(camera.fov - field) > 0.01) {
       camera.fov = field;
@@ -67,8 +71,8 @@ export class FollowCamera {
     const shoulder = new THREE.Vector3(body.x, this.height + 1.46, body.z);
     // A little to the right, unless a wall is there, so the player doesn't hide what is ahead.
     const right = new THREE.Vector3(cos, 0, -sin);
-    shoulder.addScaledVector(right, Math.max(0, this.clear(shoulder, right, 0.55) - 0.1));
-    let room = this.clear(shoulder, back, 4.4);
+    shoulder.addScaledVector(right, Math.max(0, this.clear(shoulder, right, 0.55 + 0.5 * this.focused) - 0.1));
+    let room = this.clear(shoulder, back, 4.4 - 0.9 * this.focused);
     for (let i = 1; i <= 8; i++) {
       const away = room * i / 8, x = shoulder.x + back.x * away, z = shoulder.z + back.z * away;
       if (shoulder.y + back.y * away < ground(x, z) + 0.32) { room = Math.max(0.6, room * (i - 1) / 8); break; }

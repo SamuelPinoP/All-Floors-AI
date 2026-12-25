@@ -168,6 +168,28 @@ def test_a_floor_comes_in_again_without_losing_what_was_changed_in_the_master(cl
     assert mine in things(undo_to(client, master, 1)) and houses[3] in things(get(client, master))
 
 
+def test_a_spell_made_on_a_floor_comes_into_the_master_and_a_changed_one_stays(client, pair):
+    master, floor = pair
+    edit(client, master, {"type": "set_spell", "spell": {"id": "bolt", "element": "lightning", "key": "q"}})
+    made = edit(client, floor, {"type": "set_spell", "spell": {"id": "ice", "element": "ice", "key": "q", "count": 20}})
+
+    def spells():
+        return {spell["id"]: (spell["key"], spell["count"]) for spell in get(client, master)["preview"]["spells"]}
+
+    edit(client, master, bring(1))
+    assert spells() == {"bolt": ("q", 3), "f1_ice": ("r", 20)}  # Q is the master's own
+    edit(client, master, {"type": "set_spell", "spell": {"id": "f1_ice", "element": "ice", "key": "f", "count": 30}})
+    fire = {"id": "fire", "element": "fire", "key": "c", "count": 5}
+    edit(client, floor, {"type": "set_spell", "spell": fire})
+    done = edit(client, master, bring(1))["project"]
+    assert spells() == {"bolt": ("q", 3), "f1_ice": ("f", 30), "f1_fire": ("c", 5)}
+    undo_to(client, master, done["edit_history"]["cursor"] - 1)
+    assert spells() == {"bolt": ("q", 3), "f1_ice": ("f", 30)}
+    edit(client, master, {"type": "take_out_floor", "floor": 1})
+    assert spells() == {"bolt": ("q", 3)}
+    assert made["project"]["preview"]["spells"][0]["id"] == "ice"
+
+
 def test_a_floor_that_moves_takes_along_what_was_put_on_it(client, pair):
     master, village = pair
     joined = edit(client, master, bring(1))["project"]

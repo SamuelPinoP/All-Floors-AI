@@ -1,7 +1,7 @@
 import type { SceneObject } from "../types";
 import type { Act, Action, Parts, Rule, When } from "../engine/parts";
 
-export type Behaviour = "none" | "door" | "lift" | "moving" | "spins" | "pick_up" | "lamp" | "speaks" | "button" | "finish" | "danger" | "loose" | "own";
+export type Behaviour = "none" | "door" | "lift" | "moving" | "spins" | "pick_up" | "lamp" | "speaks" | "button" | "finish" | "danger" | "loose" | "enemy" | "own";
 
 /** What an object can do in Play, in the words of the panel. The backend fits each to the object's size. */
 export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
@@ -19,14 +19,19 @@ export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
   { value: "loose", label: "Falls and can be pushed" },
 ];
 
+/** What can walk up to the player and strike. */
+const ENEMY = { value: "enemy", label: "Is an enemy" } as const;
+const fights = ({ prop_kind }: SceneObject) => prop_kind === "golem";
+
 /** Plants and people stay where they are, so they only get what needs no moving. */
 const FIXED: Behaviour[] = ["none", "speaks", "button", "finish", "danger"];
 export const stays = ({ kind }: SceneObject) => kind === "tree" || kind === "person";
-export const behavioursOf = (object: SceneObject) => (stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : BEHAVIOURS);
+export const behavioursOf = (object: SceneObject) => (stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : fights(object) ? [BEHAVIOURS[0], ENEMY, ...BEHAVIOURS.slice(1)] : BEHAVIOURS);
 
 /** Which of the ready-made sets an object has, or "own" when somebody put its rules together. */
 export function behaviourOf(parts?: Parts): Behaviour {
   if (!parts) return "none";
+  if (parts.foe) return "enemy";
   const { motion, light, item, body, rules = [] } = parts, acts = rules.flatMap((rule) => rule.do.map(({ act }) => act)), whens = rules.map(({ when }) => when).join();
   const only = (when: string, ...wanted: Act[]) => whens === when && acts.join() === wanted.join();
   if (body) return !light && !item && !rules.length ? "loose" : "own";

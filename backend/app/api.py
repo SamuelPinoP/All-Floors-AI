@@ -160,6 +160,8 @@ class ChatEditRequest(BaseModel):
     selected_object_id: str | None = Field(default=None, min_length=1, max_length=80)
     # The ground in the middle of the view, as x and z. New things go near it.
     looking_at: tuple[Coordinate, Coordinate] | None = None
+    # Where Play begins and which way the player looks then, as x, z and the turn. An enemy to fight stands ahead of it.
+    play_from: tuple[Coordinate, Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -522,7 +524,7 @@ async def generate_blueprint(project_id: str, body: GenerateRequest, request: Re
         raise HTTPException(status_code=404, detail="Project not found.")
     service = request.app.state.generation
     try:
-        return await service.generate(project_id, body.prompt)
+        return await service.with_its_spell(await service.generate(project_id, body.prompt), body.prompt)
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except GenerationError as exc:
@@ -535,7 +537,11 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
     if store.get(project_id) is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     service = request.app.state.generation
-    return _made_step_by_step(request, lambda emit: service.generate(project_id, body.prompt, emit))
+
+    async def make(emit: EventEmitter) -> dict[str, Any]:
+        return await service.with_its_spell(await service.generate(project_id, body.prompt, emit), body.prompt, emit)
+
+    return _made_step_by_step(request, make)
 
 
 @router.post("/worlds/together/stream")
@@ -643,6 +649,7 @@ async def interpret_chat_edit(
             body.message,
             selected_object_id=body.selected_object_id,
             looking_at=body.looking_at,
+            play_from=body.play_from,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -670,6 +677,7 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
                 if len(body.message) < 8:
                     raise GenerationError("Say a little more about the world, in at least a few words.")
                 generated = await service.generate(project_id, body.message, emit)
+                await service.with_its_spell(generated, body.message, emit)
                 count = generated["preview"]["stats"]["object_count"]
                 reply = f"Made your world, with {count} things in it."
                 saved = await asyncio.to_thread(store.append_chat, project_id, {
@@ -679,7 +687,7 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
             else:
                 result = await service.chat_edit(
                     project_id, body.message, selected_object_id=body.selected_object_id,
-                    looking_at=body.looking_at, emit=emit
+                    looking_at=body.looking_at, play_from=body.play_from, emit=emit
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:

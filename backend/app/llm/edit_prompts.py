@@ -41,6 +41,11 @@ Allowed command objects:
   spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
   button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
   loose (it has weight: it falls, rolls, stacks and can be pushed), none.
+- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire or lightning), key (a
+  letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), aim (enemy or
+  look), optional name, damage of each one, reach in metres and cooldown in seconds. Include the id of a spell from
+  the scene to change that one.
+- remove_spell: type and spell_id from the scene.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,
   near (a place), doing (stand, talk, wave, sit, stroll, walk), visit (places to walk to, in order)
@@ -68,8 +73,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
-- For games there are door, platform, coin, button, flag, signpost, ball, barrel and block. They already do what they
-  are for;
+- For games there are door, platform, coin, button, flag, signpost, ball, barrel, block and golem (an enemy). They
+  already do what they are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
 - People never use add_object, update_object or move_object. Use add_person and direct_person with
   the user's own words for who, near, wearing and visit. Never work out positions for people.
@@ -116,6 +121,8 @@ Output: {"commands":[{"type":"add_person","who":"guard","near":"the front door",
 "visit":["the plaza"],"ends":"back"}]}
 Message: get Mara over to the lake, then she can sit down
 Output: {"commands":[{"type":"direct_person","who":"Mara","near":"the lake","doing":"sit"}]}
+Message: I want to pelt that monster with a dozen frozen spears whenever I hit F
+Output: {"commands":[{"type":"set_spell","spell":{"element":"ice","key":"f","count":12,"way":"throw","aim":"enemy"}}]}
 Message: set the time of day to night
 Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
 """
@@ -357,6 +364,7 @@ def compact_scene_summary(
         "objects_truncated": len(source_objects) > len(rows),
         "rivers": rivers,
         "water_features": (preview.get("water_features") or [])[:64],
+        "spells": preview.get("spells") or [],
         "atmosphere": preview.get("atmosphere"),
         "atmosphere_presets": list((preview.get("atmosphere_presets") or {}).keys()),
         "terrain": {

@@ -77,7 +77,8 @@ def _does(behaviour: str | None, name: str) -> str:
         "spins": f"made {name} spin", "pick_up": f"made {name} something to pick up",
         "lamp": f"made {name} light up when you come near", "speaks": f"gave {name} something to say",
         "button": f"made {name} a button", "finish": f"made {name} the finish",
-        "danger": f"made {name} dangerous to touch", "loose": f"gave {name} weight, so it falls and can be pushed",
+        "danger": f"made {name} dangerous to touch", "enemy": f"made {name} an enemy",
+        "loose": f"gave {name} weight, so it falls and can be pushed",
     }.get(behaviour or "", f"changed what {name} does in Play")
 
 
@@ -176,6 +177,11 @@ def describe(
             parts.append("changed the water")
         elif kind in {"set_atmosphere", "apply_atmosphere_preset"}:
             parts.append("changed the sky")
+        elif kind == "set_spell":
+            spell = change["spell"]
+            sentences.append(f"Press Play, then {spell['key'].upper()}, to cast {spell['name']}")
+        elif kind == "remove_spell":
+            parts.append(f"removed {change['spell']['name']}")
         elif kind == "set_wind":
             parts.append("changed the wind")
         elif kind == "set_terrain_material":
@@ -194,7 +200,8 @@ def links_in(reply: str, changes: list[dict[str, Any]], after: list[dict[str, An
     for obj in after:
         if obj.get("id") not in changed:
             continue
-        said = next((name for name in (str(obj.get("label")), str(obj.get("detail") or "").lower())
+        said = next((name for name in (str(obj.get("label")), str(obj.get("label")).lower(),
+                                         str(obj.get("detail") or "").lower())
                      if name and re.search(rf"\b{re.escape(name)}\b", reply)), None)
         if said and all(link["text"] != said for link in links):
             links.append({"text": said, "object_ids": [obj["id"]]})
