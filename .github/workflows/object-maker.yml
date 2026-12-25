@@ -2,9 +2,9 @@ name: Object maker
 
 # Runs only when the object maker changes. It fetches the free program that runs
 # its models (2 GB, no model), starts it on Windows and asks whether it knows
-# every step the studio sends. GitHub's runners are free for a public repository.
+# every step the studio sends, before a pull request or on one. GitHub's runners are free for a public repository.
 on:
-  pull_request:
+  push:
     paths:
       - "backend/app/maker/**"
       - "scripts/check_object_maker.py"
