@@ -17,6 +17,7 @@ import { IconButton } from "../ui/Button";
 import { Orbit, Reset, Wireframe } from "./Icons";
 import type { Facing } from "../lib/axisBall";
 import { AxisBall } from "./AxisBall";
+import { FirstSteps } from "./FirstSteps";
 import { PlayScreen } from "./PlayScreen";
 import "./Viewport.css";
 
@@ -62,6 +63,8 @@ interface Props {
   /** Objects that are out of sight in the editor. Play, exports and the world's picture still have them. */
   hidden: ReadonlySet<string>;
   settings: Settings;
+  /** Set while a new person is shown around. Called when they know the way. */
+  onWelcomed?: () => void;
   busy: boolean;
   edit: EditScene;
   projectId: string | null;
@@ -90,6 +93,7 @@ interface Props {
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   {
     preview,
+    onWelcomed,
     selected,
     hidden,
     settings,
@@ -316,6 +320,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       {preview && arriving && !playing && <ArrivalSteps parts={arrivalParts(preview)} now={arriving} />}
 
       {preview && !arriving && !playing && <TransformBar steps={settings} mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
+      {preview && !arriving && !playing && onWelcomed && <FirstSteps picked={selected.length > 0} onClose={onWelcomed} />}
 
       {preview && !playing && (
         <div className="viewport__corner">

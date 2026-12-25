@@ -27,6 +27,7 @@ import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
+import { firstStepsSeen, rememberFirstSteps } from "./lib/firstSteps";
 import { Finder } from "./components/Finder";
 import type { Saving } from "./components/SavedState";
 import { findables } from "./lib/studioActions";
@@ -80,6 +81,8 @@ export default function App() {
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
   const [finding, setFinding] = useState(false);
+  const [greeting, setGreeting] = useState(() => !firstStepsSeen(localStorage));
+  const welcomed = useCallback(() => { rememberFirstSteps(localStorage); setGreeting(false); }, []);
   const [offered, setOffered] = useState<{ project: string; things: Addable[] } | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
@@ -846,7 +849,7 @@ export default function App() {
   const settingsWindow = settingsTab && (
     <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system}
       quality={quality} level={project?.preview ? stats.level : undefined} onQuality={pickQuality}
-      onClose={() => setSettingsTab(null)} />
+      onGreet={() => { setGreeting(true); setSettingsTab(null); }} onClose={() => setSettingsTab(null)} />
   );
 
   // Offered over a world the person made. The window's menu opens it on the home screen too.
@@ -920,6 +923,7 @@ export default function App() {
             <Viewport
               ref={viewportRef}
               settings={settings}
+              onWelcomed={greeting ? welcomed : undefined}
               preview={preview}
               selected={selected}
               hidden={hidden}

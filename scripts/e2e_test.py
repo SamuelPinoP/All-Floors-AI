@@ -667,6 +667,39 @@ def handles(studio: Studio) -> str:
     return f"{cottage['label']} moved to {command['position']}, one thing dragged in, both undone"
 
 
+def first_steps(studio: Studio) -> str:
+    """Greet a new person, tick off turning, flying and clicking, and leave."""
+    page = studio.page
+    page.add_init_script("localStorage.removeItem('p2w-first-steps')")
+    world = studio.open_world()
+    card = page.get_by_role("complementary", name="First steps")
+    expect(card.get_by_role("listitem")).to_have_count(3)
+    studio.shot("first-steps")
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y, steps=3)
+    page.mouse.up()
+    expect(card.get_by_role("img", name="Done")).to_have_count(1)
+    page.mouse.down(button="right")
+    page.mouse.move(x + 70, y, steps=2)
+    page.keyboard.press("w")
+    page.mouse.up(button="right")
+    expect(card.get_by_role("img", name="Done")).to_have_count(2)
+    studio.button("Objects").click()
+    house = next(item["label"] for item in world["preview"]["objects"] if item["kind"] == "building")
+    page.get_by_role("tree", name="Objects in this world").get_by_role("treeitem", name=house, exact=True).click()
+    expect(card).to_contain_text("That's all you need")
+    expect(card).to_have_count(0, timeout=15_000)
+    studio.button("Settings").click()
+    page.get_by_role("tab", name="Shortcuts").click()
+    page.get_by_role("button", name="Show the first steps").click()
+    expect(card).to_be_visible()
+    return "turned, flew and picked a house, and the card went away; Settings brought it back"
+
+
 def object_list(studio: Studio) -> str:
     """Give a house a name, hide the trees while working, find a bench by typing, copy the house and line both up."""
     page = studio.page
@@ -1282,6 +1315,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "first-steps": ("First steps", first_steps),
     "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "game": ("A game without the studio", a_game),
@@ -1300,6 +1334,8 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
     context.add_init_script(HOLD_FRAMES)
+    # The greeting has a test of its own, and would lie over the world in the others.
+    context.add_init_script("localStorage.setItem('p2w-first-steps', '1')")
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
@@ -1318,7 +1354,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
-           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
+           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "first-steps": 40, "exports": 55,
            "game": 90, "local-ai": 110}
 
 
