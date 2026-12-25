@@ -607,6 +607,13 @@ def handles(studio: Studio) -> str:
     studio.button("Objects").click()
     page.locator(".objects__row", has_text=cottage["label"]).first.click()
     expect(page.locator(".transform [aria-pressed=true]").first).to_have_accessible_name("Move")
+    # The axis ball turns with the view: seen from above, the green end is in its middle.
+    page.get_by_role("button", name="Look from above").click()
+    page.wait_for_function("""() => {
+        const end = document.querySelector('.axes [data-end=above]').getBoundingClientRect(), ball = document.querySelector('.axes').getBoundingClientRect();
+        return Math.hypot(end.x + end.width / 2 - ball.x - ball.width / 2, end.y + end.height / 2 - ball.y - ball.height / 2) < 3;
+    }""", timeout=20_000)
+    studio.button("Look at it").click()
     box = page.locator(".viewport canvas").first.bounding_box()
     assert box is not None
     # Looking at a thing puts it in the middle of the view, so this holds the cottage itself.

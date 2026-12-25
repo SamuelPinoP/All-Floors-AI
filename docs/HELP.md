@@ -64,7 +64,7 @@ It works like Unreal, Unity and other game engines.
 | Right-click | See what you can do with a thing, or with the ground there |
 | Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
 
-The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
+The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world.
 
 ## Keep and share a world
 

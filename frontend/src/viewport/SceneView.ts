@@ -62,7 +62,8 @@ import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
-import { keyView } from "./keyView";
+import { keyView, orbited } from "./keyView";
+import type { Facing } from "../lib/axisBall";
 import { clearView, obstacle, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
 import { Marquee, type Frame } from "./marquee";
@@ -73,10 +74,13 @@ import { LiveMaterial } from "./liveMaterial";
 import { groundPoint, poseOf, type Pose } from "./poses";
 
 export interface MenuSpot { x: number; y: number; id: string | null; ground: [number, number, number] | null }
+/** How far the view turns for each pixel the axis ball is dragged. */
+const DRAG_TURN = 0.012;
+
 /** Things further apart than this, in metres, don't fit in one look. */
 const MOST_IN_SIGHT = 90;
 
-export type Side = "above" | "front" | "side";
+export type Side = "above" | "front" | "back" | "left" | "right";
 
 const plain = ({ min, max }: THREE.Box3): Box => ({ min: min.toArray(), max: max.toArray() });
 
@@ -99,6 +103,8 @@ interface Callbacks {
   onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
   /** Everything in a frame drawn over the world. */
   onFrame: (ids: string[], add: boolean) => void;
+  /** The camera faces another way. */
+  onTurned: (facing: Facing) => void;
   /** Objects were dragged from one set of poses to another. */
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
@@ -113,7 +119,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -198,6 +204,8 @@ export class SceneView {
   /** Makes things for their pictures in the Add panel. */
   private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
   private marquee: Marquee;
+  /** Which way the camera faced when that was last told. */
+  private faced = new THREE.Quaternion();
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -792,7 +800,7 @@ export class SceneView {
     const size = box?.getSize(new THREE.Vector3()), { size: across } = this.bounds;
     const far = size ? Math.max(size.x, size.y, size.z) * 2.3 + 4 : across * (side === "above" ? 1.35 : 0.8);
     const target = box?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3(0, side === "above" ? 0 : this.ground(0, 0), 0);
-    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], side: [1, 0.2, 0] }[side];
+    const way = { above: [0, 1, 0.001], front: [0, 0.2, 1], back: [0, 0.2, -1], right: [1, 0.2, 0], left: [-1, 0.2, 0] }[side];
     const camera = new THREE.Vector3(...way).setLength(far).add(target);
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), target.toArray()]);
@@ -1055,6 +1063,20 @@ export class SceneView {
     this.controls.target.set(...target);
     this.controls.update();
     return true;
+  }
+
+  /** Turns the view as far as the mouse was dragged, in pixels. */
+  turnBy(across: number, down: number) {
+    if (!this.preview || this.walker) return;
+    this.steering.settle();
+    this.camera.position.set(...orbited(this.camera.position.toArray(), this.controls.target.toArray(), -across * DRAG_TURN, -down * DRAG_TURN));
+    this.controls.update();
+  }
+
+  /** What is right, up and towards the viewer now. */
+  facing(): Facing {
+    const [right, up, back] = [0, 1, 2].map((column) => new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, column).toArray());
+    return { right, up, back };
   }
 
   toggleAutoRotate(): boolean {
@@ -2421,6 +2443,11 @@ export class SceneView {
     else if (!this.steering.update(delta)) {
       this.controls.update();
       this.keepCameraAboveGround();
+    }
+    if (!this.walker && 1 - Math.abs(this.camera.quaternion.dot(this.faced)) > 1e-7) {
+      this.faced.copy(this.camera.quaternion);
+      this.camera.updateMatrixWorld();
+      this.callbacks.onTurned(this.facing());
     }
     this.drawWeather(delta);
     const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;

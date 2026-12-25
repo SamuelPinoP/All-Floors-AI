@@ -14,15 +14,11 @@ import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
-import { AboveView, FrontView, Orbit, Reset, SideView, Wireframe } from "./Icons";
+import { Orbit, Reset, Wireframe } from "./Icons";
+import type { Facing } from "../lib/axisBall";
+import { AxisBall } from "./AxisBall";
 import { PlayScreen } from "./PlayScreen";
 import "./Viewport.css";
-
-const SIDES: Array<{ side: Side; label: string; icon: typeof FrontView }> = [
-  { side: "above", label: "Look from above", icon: AboveView },
-  { side: "front", label: "Look from the front", icon: FrontView },
-  { side: "side", label: "Look from the side", icon: SideView },
-];
 
 export interface ViewportHandle {
   /** Goes to a thing, or to where all of several are in sight. */
@@ -146,6 +142,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const posedRef = useRef<(from: Pose[], to: Pose[]) => void>(() => {});
 
   const getView = useCallback(() => viewRef.current, []);
+  const getFacing = useCallback(() => viewRef.current?.facing() ?? null, []);
+  const ballRef = useRef<((facing: Facing) => void) | null>(null);
 
   selectRef.current = onSelect;
   frameRef.current = onFrame;
@@ -178,6 +176,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     const view = new SceneView(host, {
       onSelect: (id, add, alone) => selectRef.current(id, add, alone),
       onFrame: (ids, add) => frameRef.current(ids, add),
+      onTurned: (facing) => ballRef.current?.(facing),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
       onMenu: (spot) => menuRef.current(spot),
@@ -319,14 +318,14 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       {preview && !arriving && !playing && <TransformBar steps={settings} mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}
 
       {preview && !playing && (
-        <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
-          <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
-          {SIDES.map(({ side, label, icon: Icon }) => (
-            <IconButton key={side} label={label} tip="left" onClick={() => viewRef.current?.viewFrom(side)}><Icon size={16} /></IconButton>
-          ))}
-          <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
-            onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
-          <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}><Wireframe size={16} /></IconButton>
+        <div className="viewport__corner">
+          <AxisBall facing={getFacing} turned={ballRef} onLook={(side) => viewRef.current?.viewFrom(side)} onTurn={(across, down) => viewRef.current?.turnBy(across, down)} />
+          <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
+            <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
+            <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
+              onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
+            <IconButton label="Wireframe" tip="left" aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}><Wireframe size={16} /></IconButton>
+          </div>
         </div>
       )}
 
