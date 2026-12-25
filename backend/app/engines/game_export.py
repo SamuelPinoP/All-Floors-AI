@@ -11,6 +11,7 @@ import base64
 import html
 import io
 import json
+import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,8 @@ VERSION = 1
 PLAYER = ("game.js", "game.css", "LICENSES.txt")
 # Only for worlds in which something can fall: the library is bigger than the rest of the player.
 PHYSICS = ("physics.js", "PHYSICS LICENSE.txt")
+# The window around a game that is a Windows app (packaging/windows/game). Only the installed studio has it.
+WINDOWS = ("WebView2Loader.dll", "WebView2 LICENSE.txt", "WebView2 notice.txt")
 # What the studio knows about a world and a player never sees.
 STUDIO_ONLY = {"stats", "stage_ms", "total_ms", "assets", "atmosphere_presets", "generator", "source"}
 STUDIO_ONLY_TERRAIN = {"engine", "erosion", "hydrology"}
@@ -42,6 +45,21 @@ On itch.io, choose "HTML" as the kind of project and upload the ZIP as it is.
 
 The world was made with All Floors AI. LICENSES.txt lists the free software inside.
 """
+READ_ME_WINDOWS = """{title}
+{line}
+
+To play, unzip this folder and double-click "{program}". It needs Windows 11, or
+Windows 10 with Microsoft Edge WebView2. There is no installation and it needs no
+internet. F11 fills the screen.
+
+The program isn't signed. Windows may stop it the first time and say that it
+protected your PC. If you trust who sent you this game, choose "More info" and
+"Run anyway". You can also play in a web browser: open the folder "game" and
+double-click index.html.
+
+The world was made with All Floors AI. LICENSES.txt and the folder "windows",
+both in "game", list the free software inside.
+"""
 
 
 class PlayerMissing(RuntimeError):
@@ -57,6 +75,8 @@ class GameOptions:
     goal: str | None = None
     # The game is won when everything is picked up.
     collect: bool = False
+    # A program with a window of its own, in place of a page for a browser.
+    windows: bool = False
     # The files its people are made from, or None for every file there is.
     people: list[str] | None = None
     # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
@@ -88,6 +108,17 @@ def game_file(project: dict[str, Any], options: GameOptions) -> dict[str, Any]:
             "preview": world}
 
 
+def program_name(title: str) -> str:
+    """A title as a file name that Windows takes."""
+    name = " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", title).split()).rstrip(". ")
+    reserved = re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name)
+    return f"{'Game ' if reserved else ''}{name or 'Game'}.exe"
+
+
+def makes_windows_apps(player: Path) -> bool:
+    return all((player.parent / "game-windows" / name).is_file() for name in ("Game.exe", *WINDOWS))
+
+
 def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
     """Files as one script, because a page opened from the disk may not read files beside it."""
     paths = [folder / name for name in names] if names is not None else [
@@ -98,7 +129,12 @@ def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple
 
 
 def export_game(project: dict[str, Any], options: GameOptions, player: Path, picture: bytes | None) -> bytes:
-    """Zip the player, the world and a page. index.html is at the top, where game sites look for it."""
+    """Zip the player, the world and a page. index.html is at the top, where game sites look for it.
+
+    A Windows app has the program there instead, and the same page in the folder "game".
+    """
+    if options.windows and not makes_windows_apps(player):
+        raise PlayerMissing("Only the installed studio can make Windows apps. Make a game for the browser here.")
     world = json.dumps(game_file(project, options), separators=(",", ":"))
     try:
         page = (player / "page.html").read_text(encoding="utf-8")
@@ -118,12 +154,23 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         page = page.replace("{{" + name + "}}", html.escape(value))
     result = io.BytesIO()
     with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("index.html", page)
+        folder = "game/" if options.windows else ""
+        archive.writestr(f"{folder}index.html", page)
         for name, content in files.items():
-            archive.writestr(name, content)
-        archive.writestr("world.js", f"window.ALL_FLOORS_GAME = {world};\n")
+            archive.writestr(folder + name, content)
+        archive.writestr(f"{folder}world.js", f"window.ALL_FLOORS_GAME = {world};\n")
         for name, content in scripts.items():
-            archive.writestr(name, content)
-        archive.writestr("picture.jpg", picture or NO_PICTURE, zipfile.ZIP_STORED)
-        archive.writestr("READ ME.txt", READ_ME.format(title=options.title, line="=" * len(options.title)))
+            archive.writestr(folder + name, content)
+        archive.writestr(f"{folder}picture.jpg", picture or NO_PICTURE, zipfile.ZIP_STORED)
+        read_me = {"title": options.title, "line": "=" * len(options.title)}
+        if options.windows:
+            program, window = program_name(options.title), player.parent / "game-windows"
+            archive.write(window / "Game.exe", program)
+            for name in WINDOWS:
+                archive.write(window / name, f"game/windows/{name}")
+            # Which folder keeps the saves, and the title of the window.
+            archive.writestr("game/windows/game.txt", f"{project['id']}\n{' '.join(options.title.split())}\n")
+            archive.writestr("READ ME.txt", READ_ME_WINDOWS.format(**read_me, program=program))
+        else:
+            archive.writestr("READ ME.txt", READ_ME.format(**read_me))
     return result.getvalue()
