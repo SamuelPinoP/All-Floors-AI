@@ -65,6 +65,17 @@ export class Brush {
     (this.dots.material as THREE.PointsMaterial).color.set(color);
   }
 
+  /** One touch of the brush, without a pointer. Returns false while the brush is away. */
+  touch(clientX: number, clientY: number): boolean {
+    if (!this.tool) return false;
+    const at = this.spot(clientX, clientY);
+    if (!at) return true;
+    this.ring.visible = true;
+    this.drawRing(at[0], at[2]);
+    this.onStroke([[at[0], at[2]]]);
+    return true;
+  }
+
   /** Takes the marks of the last stroke away, once what it planted is there. */
   clear() {
     this.ring.visible = this.dots.visible = false;

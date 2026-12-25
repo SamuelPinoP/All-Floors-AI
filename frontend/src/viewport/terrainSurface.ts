@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Preview } from "../types";
 import { groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
+import { canvasOf } from "./picture";
 import type { Quality } from "./quality";
 import { hasSeaSurface } from "./water";
 
@@ -292,17 +293,10 @@ export function createTerrainSurface(
     const target = new THREE.WebGLRenderTarget(side, side), before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
-    const pixels = new Uint8Array(side * side * 4);
-    renderer.readRenderTargetPixels(target, 0, 0, side, side, pixels);
+    const canvas = canvasOf(renderer, target);
     renderer.setRenderTarget(before);
     target.dispose();
     flat.dispose();
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = side;
-    const context = canvas.getContext("2d")!, image = context.createImageData(side, side);
-    // The graphics card starts at the bottom row, a picture at the top.
-    for (let y = 0; y < side; y++) image.data.set(pixels.subarray((side - 1 - y) * side * 4, (side - y) * side * 4), y * side * 4);
-    context.putImageData(image, 0, 0);
     return canvas;
   };
   return {

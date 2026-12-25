@@ -47,6 +47,7 @@ def test_execute_marks_only_implemented_tasks_done():
         "buildings": 9,
         "props": 1,
         "vegetation": 2,
+        "people": 1,
         "lighting": 0,
         "assemble": 1,
         "assets": 4,

@@ -50,7 +50,7 @@ export function PlantsPanel({ busy, edit, onBrush }: {
       <Button aria-pressed={!erase} onClick={() => setMode("paint")}>Plant</Button>
       <Button aria-pressed={erase} onClick={() => setMode("erase")}>Clear</Button>
     </div>
-    <p className="editor__note">{erase ? "Drag over plants in the world to clear them." : "Drag on the ground in the world to plant."} The right button turns the view.</p>
+    <p className="editor__note">{erase ? "Drag over plants in the world to clear them." : "Drag on the ground in the world to plant."} The right button turns the view. With the keyboard, go to the world and press Enter.</p>
     {!erase && <Swatches label="What to plant" picked={plant.species}
       items={PLANTS.map((item) => ({ id: item.value, label: item.label, picture: item.picture }))}
       onPick={(id) => {

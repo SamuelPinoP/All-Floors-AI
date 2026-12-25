@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { IconButton } from "../ui/Button";
 import { X } from "./Icons";
 import "./Dock.css";
@@ -7,6 +7,14 @@ import "./Dock.css";
 export function Dock({ side, title, action, onClose, children }: {
   side: "left" | "right"; title: string; action?: ReactNode; onClose: () => void; children: ReactNode;
 }) {
+  // Closing a panel gives the keyboard back to what opened it, unless the focus has moved on.
+  useEffect(() => {
+    const opener = document.activeElement;
+    return () => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
   return (
     <aside className={`dock dock--${side}`} aria-label={title}>
       <div className="dock__head">

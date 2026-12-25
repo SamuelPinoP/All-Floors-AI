@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, River, Road, SceneObject, WaterFeature } from "../types";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
+import { Buildings } from "./buildings/buildings";
+import { bush } from "./buildings/parts";
+import { planOf } from "./buildings/plan";
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
@@ -30,6 +33,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { keyView } from "./keyView";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
 import { Brush, type BrushTool, type GroundSpot } from "./brush";
@@ -133,7 +137,8 @@ export class SceneView {
   /** What is on screen. It differs from `saved` while a change is being tried out. */
   private preview: Preview | null = null;
   private saved: Preview | null = null;
-  private trial: { id: string; mesh: THREE.Mesh | null; dressed: boolean; material: LiveMaterial } | null = null;
+  /** An object that is being tried out: its meshes, the one with a chosen material first. */
+  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial } | null = null;
   private brush: Brush;
   private groundMesh: THREE.Mesh | null = null;
   private groundUV: THREE.BufferAttribute | null = null;
@@ -204,6 +209,7 @@ export class SceneView {
   private walkRayOrigin = new THREE.Vector3();
   private groundCover: GroundCover | null = null;
   private forest: Forest;
+  private buildings: Buildings;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
@@ -232,6 +238,7 @@ export class SceneView {
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
     this.cast = new Cast(this.quality.figureCoarse);
     this.crowd = new Crowd(this.quality.figureCoarse * 1.15, this.quality.level === "low");
+    this.buildings = new Buildings(this.renderer, this.quality);
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
@@ -360,13 +367,13 @@ export class SceneView {
     const saved = this.objectsById.get(id);
     if (object && saved && this.forest.has(id)) {
       this.forest.show(object);
-      this.trial ??= { id, mesh: null, dressed: false, material: new LiveMaterial() };
+      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial() };
       return;
     }
     if (saved && this.crowd.preview(object ?? saved)) return;
-    if (object?.material && this.trial?.id === id && this.trial.mesh && this.trial.dressed) {
-      projectGeometry(this.trial.mesh.geometry, object.size, object.material);
-      this.trial.mesh.material = this.trial.material.set(object.material);
+    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed) {
+      projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
+      this.trial.meshes[0].material = this.trial.material.set(object.material);
       return;
     }
     this.dropTrial();
@@ -377,24 +384,29 @@ export class SceneView {
       return;
     }
     this.mover.hide(id);
-    const built = buildAssetGeometry(object), material = new LiveMaterial();
-    this.trial = { id, mesh: null, dressed: Boolean(object.material), material };
-    if (!built.solid) return;
+    const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
+    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material };
+    if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
+    this.rig.invalidate();
+  }
+
+  private drawProp(object: SceneObject, own: THREE.Material | null): THREE.Mesh[] {
+    const built = buildAssetGeometry(object);
+    if (!built.solid) return [];
     if (object.material) projectGeometry(built.solid, object.size, object.material);
-    const mesh = new THREE.Mesh(built.solid, object.material ? material.set(object.material)
-      : this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
+    const mesh = new THREE.Mesh(built.solid, own ?? this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
     mesh.position.set(...object.position);
     mesh.rotation.y = object.rotation_y;
     mesh.castShadow = mesh.receiveShadow = true;
-    this.trial.mesh = mesh;
-    this.scene.add(mesh);
-    this.rig.invalidate();
+    return [mesh];
   }
 
   private dropTrial() {
     if (!this.trial) return;
-    this.trial.mesh?.removeFromParent();
-    this.trial.mesh?.geometry.dispose();
+    for (const mesh of this.trial.meshes) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
     this.trial.material.dispose();
     this.trial = null;
   }
@@ -757,6 +769,26 @@ export class SceneView {
     return Math.atan2(dz, dx);
   }
 
+  /** Looks around with the keyboard. Returns false for a key that means nothing here. */
+  lookByKey(key: string, move: boolean): boolean {
+    if (!this.preview || this.walker) return false;
+    if (key === "Enter") {
+      const { left, top, width, height } = this.container.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2;
+      if (this.brush.touch(x, y)) return true;
+      this.callbacks.onSelect(this.pick({ clientX: x, clientY: y })?.id ?? null, false);
+      return true;
+    }
+    const view = keyView(this.camera.position.toArray(), this.controls.target.toArray(), key, move);
+    if (!view) return false;
+    const [position, target] = view;
+    if (Math.hypot(...position.map((value, i) => value - target[i])) > this.controls.maxDistance) return true;
+    this.camera.position.set(...position);
+    this.controls.target.set(...target);
+    this.controls.update();
+    return true;
+  }
+
   topView() {
     const { size } = this.bounds;
     this.controls.target.set(0, 0, 0);
@@ -818,7 +850,7 @@ export class SceneView {
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
       terrain, around, roads: this.roadGroup, water: this.waterGroup, dressing: this.dressing, objects: preview.objects, people: (id) => this.crowd.still(id),
-      surfaces: this.ownSurfaces(), sky: this.rig.state,
+      surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
     })).finally(() => { if (natural) terrain.geometry.dispose(); });
@@ -828,7 +860,7 @@ export class SceneView {
   private ownSurfaces(): Map<string, THREE.Material> {
     const surfaces = new Map<string, THREE.Material>();
     for (const [mesh, [{ id }]] of this.pickRanges) {
-      if (this.objectsById.get(id)?.material && mesh.userData.kind === undefined) surfaces.set(id, mesh.material as THREE.Material);
+      if (this.objectsById.get(id)?.material && mesh.userData.kind === undefined && !surfaces.has(id)) surfaces.set(id, mesh.material as THREE.Material);
     }
     return surfaces;
   }
@@ -842,7 +874,7 @@ export class SceneView {
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
     const body = this.crowd.still(id);
     if (body) return toGlb(personModel(placed, body));
-    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels().model(placed, this.ownSurfaces().get(id)));
+    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(this.buildings.pictures).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** A small JPEG of the world as it looks now. */
@@ -1068,7 +1100,9 @@ export class SceneView {
     if (!this.walker || !this.preview) return;
     const has = (...keys: string[]) => keys.some((key) => this.playKeys.has(key)) ? 1 : 0;
     const forward = has("w", "arrowup") - has("s", "arrowdown");
-    const right = has("d", "arrowright") - has("a", "arrowleft");
+    const right = has("d") - has("a");
+    // Without a mouse, the left and right arrows turn.
+    this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
     const magnitude = Math.hypot(forward, right) || 1, speed = (this.playKeys.has("shift") ? SPRINT : JOG) / magnitude;
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.preview);
@@ -1119,6 +1153,7 @@ export class SceneView {
     this.clearScene();
     this.forest.dispose();
     this.crowd.dispose();
+    this.buildings.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
@@ -1222,6 +1257,7 @@ export class SceneView {
     }
     if (this.walker && (this.cycleTime || !track)) settings = { ...settings, hour: this.playTime * 24 };
     this.rig.apply(settings, gradual);
+    if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
     this.lampGlow?.color.setScalar(THREE.MathUtils.lerp(0.75, preview.lighting.neon ? 2.5 : 2.2, this.rig.state?.lamps ?? 0));
     if (this.rain) {
       this.rain.visible = settings.rain > 0.01;
@@ -1666,21 +1702,23 @@ export class SceneView {
     if (trees.size) this.objectGroup.add(this.forest);
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
+    const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
+    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep));
+    if (raised.size) this.objectGroup.add(this.buildings);
+    if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
+    for (const [mesh, ranges] of this.buildings.ranges) this.pickRanges.set(mesh, ranges);
     const buckets = new Map<string, MergedBuffers>();
     const glow: MergedBuffers = { positions: [], normals: [], colors: [], ranges: [] };
     for (const object of objects) {
       this.objectsById.set(object.id, object);
-      if (trees.has(object.id) || object.kind === "person") continue;
+      if (trees.has(object.id) || raised.has(object.id) || object.kind === "person") continue;
       const built = buildAssetGeometry(object);
       const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y);
       matrix.setPosition(object.position[0], object.position[1], object.position[2]);
       if (built.solid) {
         if (object.material) {
           projectGeometry(built.solid, object.size, object.material);
-          const material = pbrMaterial(object.material, (item) => {
-            this.objectDisposables.push(item);
-            return item;
-          });
+          const material = pbrMaterial(object.material, keep);
           const mesh = new THREE.Mesh(this.track(built.solid), material);
           mesh.applyMatrix4(matrix);
           mesh.castShadow = mesh.receiveShadow = true;
@@ -1789,7 +1827,8 @@ export class SceneView {
 
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
     this.dressing = [];
-    const buildings = objects.filter((object) => object.kind === "building");
+    // Houses stand in their gardens; the others get a paved strip and planted beds.
+    const buildings = objects.filter((object) => object.kind === "building" && planOf(object).look !== "house");
     if (!buildings.length) return;
     const heightAt = (x: number, z: number) => groundHeight(preview.terrain, x, z);
     const paving = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
@@ -1839,7 +1878,7 @@ export class SceneView {
           const u = centre + (i-1) * bedHalf * 0.52, v = (near+far) / 2;
           const sx = x + u*c + v*s, sz = z - u*s + v*c;
           shrubs.push({ x: sx, y: heightAt(sx, sz) + 0.28, z: sz, scale: Math.min(0.8, margin * 0.23) * (0.85 + random()*0.2),
-            tint: color(["#547449", "#708b54", "#486a45"][Math.floor(random()*3)]) });
+            tint: color(["#d8e6cf", "#ffffff", "#c9d8bd"][Math.floor(random()*3)]) });
         }
       }
       let nearest: [number, number, number] = [Infinity, 0, 0];
@@ -1880,8 +1919,8 @@ export class SceneView {
       color: "#50483a", roughness: 1, side: THREE.DoubleSide,
     })));
     if (!shrubs.length) return;
-    const shrubGeometry = this.track(new THREE.IcosahedronGeometry(1, 1));
-    const shrubMaterial = this.track(new THREE.MeshStandardMaterial({ roughness: 0.95 }));
+    const shrubGeometry = this.track(bush(this.quality.buildingDetail > 0 ? 420 : 120));
+    const shrubMaterial = this.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
     const planting = this.track(new THREE.InstancedMesh(shrubGeometry, shrubMaterial, shrubs.length));
     const transform = new THREE.Object3D();
     shrubs.forEach((shrub, index) => {
@@ -2065,9 +2104,9 @@ export class SceneView {
   };
 
   /** The nearest object or water under the pointer, and where the pointer touches it. */
-  private pick(event: PointerEvent): { id: string; point: THREE.Vector3 } | null {
+  private pick(event: { clientX: number; clientY: number }): { id: string; point: THREE.Vector3 } | null {
     this.aim(event.clientX, event.clientY);
-    const pickable = [...this.objectGroup.children, ...this.crowd.targets, ...this.waterGroup.children].filter((child) =>
+    const pickable = [...this.objectGroup.children, ...this.buildings.children, ...this.crowd.targets, ...this.waterGroup.children].filter((child) =>
       child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
     for (const hit of hits) {

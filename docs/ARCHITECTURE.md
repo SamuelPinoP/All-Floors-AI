@@ -85,6 +85,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts and the pictures in the library |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
+| `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. What it adds goes on the nearest open, dry ground |
 | `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
@@ -100,7 +101,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 5. **Extract and normalize.** Strip code fences, find the JSON object, repair enums, counts and prop names.
 6. **Validate.** `EnvironmentBlueprint.model_validate`. On failure, send the validation messages back once for a repair.
 7. **Semantic checks.** Object budget, road access, street props, placement, reproducibility, terrain output and generation scope.
-8. **Plan.** Build 11 registered tasks with dependencies. 10 are executable; 1 is reserved for PBR materials, which are planned.
+8. **Plan.** Build 12 registered tasks with dependencies. 11 are executable; 1 is reserved for PBR materials, which are planned.
 9. **Build preview.** Run the deterministic engines in a worker thread: terrain, erosion, hydrology, analysis, placement, detailed asset recipes, lighting and assembly. Measure each stage.
 10. **Execute plan.** Attach measured durations; only implemented tasks become `done`. Preview version 3 stores object recipes and asset statistics.
 11. **Save.** Write blueprint, plan, preview, validation, engine and a history entry to SQLite.
@@ -111,6 +112,8 @@ The terrain ZIP is generated on request from the saved preview. It is not part o
 The UI never invents progress. Stage timings come from the backend; the studio says each stage in plain words (`lib/stages.ts`).
 
 When the world arrives, `SceneView.arrive` builds and shows it one part at a time: land, water, plants, buildings (`viewport/arrival.ts`). Each part rises into place once it is built. With reduced motion, or for a world that was saved before, everything shows at once.
+
+Built for the keyboard and screen readers: a control that waits for a save is `aria-disabled` instead of `disabled`, so it keeps the focus (`pressable` in `ui/Button.tsx`, `held` in `ui/Field.tsx`); a closed panel gives the focus back to what opened it (`Dock.tsx`); the world view takes the arrow keys (`viewport/keyView.ts`). Text sizes and breakpoints follow the browser's text size.
 
 ## 6. Blueprint contract
 
@@ -123,6 +126,7 @@ When the world arrives, `SceneView.arrive` builds and shows it one part at a tim
 - `roads`: network, width, main roads, sidewalks.
 - `props`: up to 10 entries from a fixed prop enum, count 0–120 each.
 - `vegetation`: species, count 0–400.
+- `people`: count 0–60. Villages, towns and cities have some unless the prompt rules them out.
 - `water`: sea, river, lake.
 - `lighting`: time of day, weather, fog, neon.
 - `art_direction`: palette, accent colour and secondary colour. Supported palettes are cinematic, vivid, muted, noir, neon and pastel. Colours are normalized to hex.
@@ -141,12 +145,13 @@ Unknown fields are ignored. Out-of-range values are clamped by the normalizer or
 | `assets.buildings` | Asset Engine | Implemented (massing) |
 | `props.scatter` | Assembly Engine | Implemented (preview) |
 | `vegetation.scatter` | Assembly Engine | Implemented (preview) |
+| `people.settle` | Assembly Engine | Implemented |
 | `lighting.setup` | Export & Preview | Implemented |
 | `preview.assemble` | Export & Preview | Implemented |
 | `assets.detailed_mesh` | Asset Engine | Implemented (M3) |
 | `materials.pbr` | Asset Engine | Deferred (planned) |
 
-Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **10 implemented, 1 deferred**.
+Dependencies are explicit (`t04` depends on `t01` and `t03`, for example). The Plan tab shows the dependency graph, parameters, measured duration and deferred milestone. The summary is **11 implemented, 1 deferred**.
 
 ## 8. Engines
 
@@ -193,6 +198,13 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - Object budget: 320 preview objects; truncation is reported.
 
 Every object has a stable ID, label, category, position, size, rotation, colour and asset recipe. The viewport uses these IDs for selection and focus.
+
+### People
+
+- **Data:** a person is a scene object of kind `person` with a `person` block (`Person` in `app/engines/people.py`): age, body, build, hair, hat, top, shoes and colours. `wardrobe` picks clothes that suit the theme and the climate. The same seed gives the same people.
+- **Bodies:** `viewport/character/` models a body from its look on one skeleton of 17 joints (`skeleton.ts`): head, hair and hats in `head.ts`, clothes in `clothes.ts`. Nothing is downloaded.
+- **Crowd:** `viewport/people/crowd.ts` shows everyone in the world. `tailor.ts` models bodies in workers. People of the same shape share one body and differ only in their colours. Far away, people wear a simpler model.
+- **Exports:** a person is exported in the pose they stand in, without the skeleton. Animated exports are planned (#188).
 
 ## 9. Model manager
 
@@ -272,7 +284,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - **Trying changes out:** `SceneView.tryOut(change)` and `tryObject(object)` draw a change before it is saved, and null goes back. `environment.ts` says which parts differ (world, ground, water, sky, objects), so a slider redraws only its own part and a save doesn't rebuild the terrain. In the panels, `lib/useDraft.ts` shows each value while a slider moves and saves once, as one undo step, when it is let go. `App` saves edits one after the other.
 - `brush.ts`: a ring on the ground that paints plants, clears them, or takes the points of a river. While it is out the left button paints and the right one turns the camera. A stroke is one `scatter_foliage` or `erase_foliage` command with up to 40 touches in `path`.
 - `lib/surfaces.ts`: draws the surfaces in the material panels (brick, wood, gravel and so on) as repeating pictures in the browser: colour, bumps and roughness. Nothing is downloaded. `lib/skies.ts` holds the sky looks.
-- `viewport/assets.ts`: detailed builders for all 24 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
+- `viewport/assets.ts`: builders for the props, on screen and in exports.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
 - `components/home/`: where the studio opens. A prompt, ideas with pictures of what they really make, and the saved worlds with rename, duplicate and an undoable delete. `lib/route.ts` keeps the open world in the address, so Back and reload work.
@@ -283,6 +295,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
 - `PromptBar.tsx`: the one place to type. On the home screen it makes a world in a project of its own; in a world it makes changes and shows the conversation.
+- `viewport/buildings/`: every building on screen. `plan.ts` reads the recipe and picks a look (house, villa, apartments, office, tower or works hall); `house.ts`, `blocks.ts` and `towers.ts` build it from `parts.ts` (walls with real openings, windows, doors, balconies, roofs) through `shape.ts`, which sorts parts by how they are drawn, so a world's buildings take four draw calls. `wallSurfaces.ts` draws brick, plaster, wood, stone, concrete, tiles and metal once on the graphics card, with the same painter as the ground (`surfaceTextures.ts`). `materials.ts` traces a furnished room behind each window, with curtains and lamps that go on at dusk. `models.ts` gives the same building to an export, with a picture of each wall and plain dark glass: the rooms exist only in the shader.
 - Play fills the window. `playStart.ts` picks where it begins: it scores a few hundred dry, level, open spots and 16 directions at each for depth, a skyline, water, buildings that no hill hides, and light from the side. `walker.ts` moves the player with acceleration, slides along walls, stops below slopes steeper than about 47 degrees and falls off edges. `followCamera.ts` keeps the camera out of walls and the ground. The mouse looks around without a button (pointer lock), and Esc opens a menu (`PlayScreen.tsx`) with first and third person, daylight, a quest and one saved place. Quest text uses the local model when available and a labelled fallback otherwise.
 
 #### Exports

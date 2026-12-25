@@ -3,7 +3,7 @@ import { api } from "../../api";
 import type { LibraryAsset, Project } from "../../types";
 import { ASSET_DRAG, type EditScene } from "../../lib/edits";
 import { groundHeight } from "../../viewport/playWorld";
-import { Button } from "../../ui/Button";
+import { Button, pressable } from "../../ui/Button";
 import { FileField, TextField } from "../../ui/Field";
 import { Empty, Notice } from "../../ui/Panel";
 import "./LibraryPanel.css";
@@ -67,11 +67,11 @@ export function LibraryPanel({ project, busy, edit, center }: {
       {matches.length > 0 && <p className="library__hint">Drag one into the world, or click to put it where you're looking.</p>}
       <div className="library__grid">
         {matches.slice(page * PAGE, (page + 1) * PAGE).map((asset) => (
-          <button type="button" className="library__card" key={asset.id} disabled={busy} aria-label={`Add ${asset.label}`}
+          <button type="button" className="library__card" key={asset.id} aria-label={`Add ${asset.label}`}
             draggable={!busy} onDragStart={(event) => {
               event.dataTransfer.setData(ASSET_DRAG, asset.id);
               event.dataTransfer.effectAllowed = "copy";
-            }} onClick={() => place(asset)}>
+            }} {...pressable(busy, () => place(asset))}>
             <img className="library__picture" draggable={false} loading="lazy" alt="" src={`/api/projects/${project.id}/assets/${asset.id}/thumbnail`} />
             <span className="library__name">{asset.label}</span>
             <span className="library__kind">{asset.category}{asset.license !== "Project generated" && ` · ${asset.license}`}</span>

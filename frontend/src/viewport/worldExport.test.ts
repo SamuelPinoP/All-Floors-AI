@@ -13,7 +13,7 @@ function thing(id: string, x: number, archetype = "crate", more: Partial<SceneOb
 }
 
 const nothing = (): WorldParts => ({
-  terrain: null, ground: null, around: null, aroundGround: null, roads: new THREE.Group(), water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), sky: null,
+  terrain: null, ground: null, around: null, aroundGround: null, roads: new THREE.Group(), water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, sky: null,
 });
 const meshes = (root: THREE.Object3D) => root.children.flatMap((child) => child instanceof THREE.Mesh ? [child] : []);
 
@@ -39,6 +39,28 @@ describe("the exported world", () => {
     const built = buildAssetGeometry(objects[2]);
     expect(Array.from(meshes(c)[0].geometry.getAttribute("position").array)).toEqual(Array.from(built.solid!.getAttribute("position").array));
     expect(meshes(c).map((mesh) => mesh.name)).toEqual(["Thing c", "Glow"]);
+  });
+
+  it("gives buildings the walls, roofs and windows they have in the studio", () => {
+    const house = thing("home", 0, "house_modular", {
+      kind: "building", size: [10, 8, 9],
+      asset: { archetype: "house_modular", params: { floors: 2, roof: "gable", wall_material: "brick", seed: 3 }, materials: { body: "#a4553f", trim: "#eeeeee", glass: "#8899aa", glow: "#ffdd99" } },
+    } as unknown as Partial<SceneObject>);
+    const twin = { ...house, id: "twin", label: "Twin", position: [30, 2, 0] as [number, number, number] };
+    const scene = worldScene({ ...nothing(), objects: [house, twin] }), [a, b] = ["Thing home", "Twin"].map((name) => meshes(scene.getObjectByName(name)!));
+    const names = a.map((mesh) => mesh.name);
+    expect(names).toEqual(expect.arrayContaining(["Brick", "Windows"]));
+    expect(a[0].geometry).toBe(b[0].geometry);
+    const box = new THREE.Box3();
+    for (const mesh of a) {
+      // Nothing that only the studio's shaders can read is left in a file.
+      expect(Object.keys(mesh.geometry.attributes).filter((name) => !["position", "normal", "uv", "color"].includes(name))).toEqual([]);
+      const { index } = mesh.geometry, count = mesh.geometry.getAttribute("position").count;
+      expect(Math.max(...index!.array)).toBeLessThan(count);
+      box.union(new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute("position") as THREE.BufferAttribute));
+    }
+    expect(box.max.y).toBeGreaterThan(6);
+    expect(box.max.y).toBeLessThan(11);
   });
 
   it("uses the studio's own trees and few surfaces", () => {

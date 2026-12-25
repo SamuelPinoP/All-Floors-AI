@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { SceneObject } from "../../types";
 import type { EditScene } from "../../lib/edits";
 import { filterSceneObjects } from "../../lib/sceneObjects";
@@ -19,6 +19,7 @@ export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("All");
   const [group, setGroup] = useState("");
+  const [at, setAt] = useState<string | null>(null);
   const picked = selected.filter((id) => objects.some((object) => object.id === id));
   const filtering = Boolean(query) || kind !== "All";
   const kinds = useMemo(() => [...new Set(objects.map((object) => object.category))].sort(), [objects]);
@@ -33,6 +34,20 @@ export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {
     return [...map.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   }, [objects, query, kind]);
 
+  // One row takes part in Tab. The arrow keys walk the rest, so a big world isn't hundreds of stops.
+  const rows = groups.flatMap(([name, items]) => (!filtering && (closed[name] ?? CLOSED_AT_FIRST.has(name)) ? [] : items));
+  const current = rows.find((object) => object.id === at) ?? rows.find((object) => object.id === picked[0]) ?? rows[0];
+
+  function walk(event: KeyboardEvent<HTMLElement>) {
+    const all = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
+    const from = all.indexOf(document.activeElement as HTMLElement);
+    const to = event.key === "ArrowDown" ? from + 1 : event.key === "ArrowUp" ? from - 1
+      : event.key === "Home" ? 0 : event.key === "End" ? all.length - 1 : null;
+    if (to === null || from < 0) return;
+    event.preventDefault();
+    all[Math.min(all.length - 1, Math.max(0, to))].focus();
+  }
+
   function pick(event: MouseEvent, id: string) {
     onSelect(id, event.ctrlKey || event.metaKey || event.shiftKey);
   }
@@ -45,7 +60,7 @@ export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {
         <Select label="Kind of object" hideLabel value={kind} onChange={setKind}
           options={[{ value: "All", label: "All kinds" }, ...kinds.map((name) => ({ value: name, label: name }))]} />
       </div>
-      <div className="objects__list">
+      <div className="objects__list" role="group" aria-label="Objects in this world" onKeyDown={walk}>
         {!groups.length && <Empty title="Nothing here">{objects.length ? "Try another word." : "This world has no objects."}</Empty>}
         {groups.map(([name, items]) => {
           const isClosed = !filtering && (closed[name] ?? CLOSED_AT_FIRST.has(name));
@@ -58,7 +73,7 @@ export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {
               </button>
               {!isClosed && items.map((object) => (
                 <button type="button" key={object.id} onClick={(event) => pick(event, object.id)}
-                  aria-pressed={picked.includes(object.id)}
+                  aria-pressed={picked.includes(object.id)} tabIndex={object === current ? 0 : -1} onFocus={() => setAt(object.id)}
                   className={`objects__row ${picked.includes(object.id) ? "objects__row--picked" : ""}`}>
                   <span className="objects__swatch" style={{ background: object.color }} />{object.label}
                   {object.group_name && <span className="objects__group">{object.group_name}</span>}
@@ -78,7 +93,7 @@ export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {
             <Button disabled={busy} onClick={() => void edit({ type: "group_objects", object_ids: picked, name: null })}>Ungroup</Button>
           </div>
         </div>
-      ) : <p className="objects__hint">Hold Ctrl to pick several, here or in the world.</p>}
+      ) : <p className="objects__hint">Arrow keys move through the list. Hold Ctrl to pick several.</p>}
     </div>
   );
 }
