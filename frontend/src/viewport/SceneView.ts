@@ -64,7 +64,7 @@ import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
-import { shapeGround } from "./ground/shape";
+import { seated, shapeGround } from "./ground/shape";
 import { onSolidGround } from "./ground/pads";
 import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
@@ -1132,7 +1132,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects, people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -1166,7 +1166,7 @@ export class SceneView {
     this.settle();
     await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
-    const { objects } = this.preview, { buildings } = this;
+    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object), { buildings } = this;
     return worldPack(title, {
       objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
