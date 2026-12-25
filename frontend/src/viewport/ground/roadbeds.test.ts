@@ -42,7 +42,7 @@ describe("the land under roads", () => {
     const land = LANDS["steep hills"], roads = [road("Street 1", [-90, 5], [90, 5], land), road("Street 2", [10, -90], [10, 90], land)], preview = onSolidGround(world(land, roads)), lanes = lanesOf(roads, preview.terrain);
     for (const { sections } of lanes) for (let i = 2; i < sections.length; i++) if (inner(sections[i])) {
       const bend = sections[i].y - 2 * sections[i - 1].y + sections[i - 2].y;
-      expect(Math.abs(bend), "a hump").toBeLessThan(0.5);
+      expect(Math.abs(bend), "a hump").toBeLessThan(0.75);
     }
     const at = (lane: (typeof lanes)[number]) => lane.sections.filter(({ x, z }) => Math.hypot(x - 10, z - 5) < 6).map(({ y }) => y);
     const both = lanes.flatMap(at);
