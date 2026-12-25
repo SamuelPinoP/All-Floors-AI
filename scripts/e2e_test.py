@@ -697,7 +697,7 @@ def object_list(studio: Studio) -> str:
 
 
 def exports(studio: Studio) -> str:
-    """Download the world and one object as 3D models, a Godot project and a world file, and open that again."""
+    """Download the world and one object, plain and for games, a Godot project and a world file, and open that again."""
     page = studio.page
     world = studio.open_world()
 
@@ -706,20 +706,43 @@ def exports(studio: Studio) -> str:
             click()
         return saved.value.suggested_filename, Path(saved.value.path()).read_bytes()
 
-    def nodes(model: bytes) -> list[str]:
+    def contents(model: bytes) -> dict:
         assert model[:4] == b"glTF", "the 3D model is not a binary glTF file"
         length = int.from_bytes(model[12:16], "little")
-        return [node.get("name", "") for node in json.loads(model[20:20 + length])["nodes"]]
+        return json.loads(model[20:20 + length])
+
+    def nodes(model: bytes) -> list[str]:
+        return [node.get("name", "") for node in contents(model)["nodes"]]
 
     studio.button("Export").click()
     expect(page.get_by_role("dialog")).to_contain_text("Leaves out")
     studio.shot("export")
+    page.get_by_label("Pictures on walls and objects").select_option("512")
     name, model = download(studio.button("Download 3D model").click)
     assert name.endswith(".glb"), name
     names = nodes(model)
+    pictured = [material["name"] for material in contents(model)["materials"] if {"normalTexture", "occlusionTexture"} <= set(material)]
+    assert pictured, "no wall has bumps, shade, roughness and metal"
     assert {"Terrain", "Land around", "Sun"} <= set(names), names[:20]
     for item in world["preview"]["objects"]:
         assert item["label"] in names, f"{item['label']} is missing from the 3D model"
+
+    def pack(click: Callable[[], None]) -> dict[str, list[str]]:
+        """The names inside each model of a pack for game engines."""
+        name, content = download(click)
+        assert name.endswith("-models.zip"), name
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            models = {Path(file).stem: nodes(archive.read(file)) for file in archive.namelist() if file.endswith(".glb")}
+            placed = json.loads(archive.read("placements.json"))["placements"]
+            for model in models:
+                assert archive.read(f"Previews/{model}.png")[:4] == b"\x89PNG", f"{model} has no picture"
+        assert {place["model"] for place in placed} == set(models), "a model has no place, or a place has no model"
+        for model, inside in models.items():
+            assert f"{model}_LOD0" in inside and f"UCX_{model}_01" in inside, f"{model} holds {inside}"
+        return models
+
+    models = pack(studio.button("Download Game-ready models").click)
+    assert any(f"{model}_LOD2" in inside for model, inside in models.items()), "no model has lighter copies"
 
     name, project = download(studio.button("Download Godot project").click)
     with zipfile.ZipFile(io.BytesIO(project)) as archive:
@@ -733,6 +756,7 @@ def exports(studio: Studio) -> str:
     page.locator(".objects__row", has_text=building["label"]).first.click()
     _, single = download(studio.button("GLB").click)
     assert building["label"] in nodes(single)
+    assert len(pack(studio.button("For games").click)) == 1
 
     first = page.url
     studio.button("Home").click()
@@ -743,7 +767,8 @@ def exports(studio: Studio) -> str:
     assert page.url != first, "the world file replaced the world it came from"
     again = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
     assert again["preview"] == world["preview"], "the world changed on its way through the file"
-    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, one building, and a world file"
+    return (f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, {len(models)} models for game engines, "
+            "the same world in Godot's, one building, and a world file")
 
 
 def a_game(studio: Studio) -> str:

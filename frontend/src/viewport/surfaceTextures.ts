@@ -111,9 +111,9 @@ export interface SurfaceSet {
   roughness: readonly number[];
 }
 
-/** Draw a set of surfaces once on the graphics card. Nothing is downloaded. */
-export function drawSurfaces(renderer: THREE.WebGLRenderer, size: number, set: SurfaceSet): SurfaceTextures {
-  const count = set.relief.length;
+/** Draw a set of surfaces once on the graphics card, or `only` one of them. Nothing is downloaded. */
+export function drawSurfaces(renderer: THREE.WebGLRenderer, size: number, set: SurfaceSet, only?: number): SurfaceTextures {
+  const drawing = only === undefined ? set.relief.map((_, layer) => layer) : [only], count = drawing.length;
   const target = () => new THREE.WebGLArrayRenderTarget(size, size, count, {
     depthBuffer: false, generateMipmaps: true, colorSpace: THREE.NoColorSpace,
     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
@@ -141,7 +141,7 @@ export function drawSurfaces(renderer: THREE.WebGLRenderer, size: number, set: S
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   scene.add(quad);
   const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
-  for (let layer = 0; layer < count; layer++) {
+  for (const [slot, layer] of drawing.entries()) {
     paint.uniforms.layer.value = layer;
     quad.material = paint;
     renderer.setRenderTarget(drawn);
@@ -151,7 +151,7 @@ export function drawSurfaces(renderer: THREE.WebGLRenderer, size: number, set: S
     quad.material = finish;
     for (const [output, isShape] of [[colour, false], [shape, true]] as const) {
       finish.uniforms.shape.value = isShape;
-      renderer.setRenderTarget(output, layer);
+      renderer.setRenderTarget(output, slot);
       renderer.render(scene, camera);
     }
   }

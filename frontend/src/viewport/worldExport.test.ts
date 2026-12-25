@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SceneObject } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { lanesOf } from "./streets/roads";
+import { TreeLooks } from "./forest";
 import { worldScene, type WorldParts } from "./worldExport";
 
 function thing(id: string, x: number, archetype = "crate", more: Partial<SceneObject> = {}): SceneObject {
@@ -14,7 +15,7 @@ function thing(id: string, x: number, archetype = "crate", more: Partial<SceneOb
 }
 
 const nothing = (): WorldParts => ({
-  terrain: null, ground: null, around: null, aroundGround: null, roads: [], water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, sky: null,
+  terrain: null, ground: null, around: null, aroundGround: null, roads: [], water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, bark: new TreeLooks(), sky: null,
 });
 const meshes = (root: THREE.Object3D) => root.children.flatMap((child) => child instanceof THREE.Mesh ? [child] : []);
 
@@ -81,6 +82,7 @@ describe("the exported world", () => {
     const colour = (green: string) => ({ archetype: "pine_tree", params: {}, materials: { body: "#4a3628", trim: green } }) as unknown as SceneObject["asset"];
     const trees = Array.from({ length: 40 }, (_, i) => thing(String(i), i * 5, "pine_tree", { kind: "tree", size: [4, 9, 4], asset: colour(i % 2 ? "#487449" : "#497549") }));
     const scene = worldScene({ ...nothing(), objects: trees });
+    for (const mesh of scene.children.flatMap(meshes)) expect(Math.max(...(mesh.geometry.getAttribute("color")?.array ?? [0]))).toBeLessThanOrEqual(1);
     const shapes = new Set<THREE.BufferGeometry>(), surfaces = new Set<THREE.Material>();
     for (const tree of scene.children) {
       const [trunk, leaves] = meshes(tree);
