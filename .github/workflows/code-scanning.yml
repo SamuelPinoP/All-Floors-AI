@@ -28,6 +28,9 @@ jobs:
       security-events: write # to file findings in the Security tab
     strategy:
       fail-fast: false
+      # One after the other: this isn't a check to wait for, and four runners at
+      # once make other pull requests' tests wait.
+      max-parallel: 1
       matrix:
         include:
           - language: javascript-typescript
