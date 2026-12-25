@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -200,6 +201,7 @@ def check_folders(installer: Path, root: Path, screenshot: Path | None, pictures
         subprocess.run([str(folder / LAUNCHER), *map(str, options)], check=True, timeout=60)
     check_updates(installer, folder, root)
     check_desktop(folder, root, screenshot)
+    check_game(folder, root, pictures)
 
     # Uninstalling takes the studio and leaves the worlds and anything that isn't the studio's.
     (folder / "my notes.txt").write_text("mine", encoding="utf-8")
@@ -256,6 +258,34 @@ def check_desktop(folder: Path, root: Path, screenshot: Path | None) -> None:
     except OSError:
         return
     raise RuntimeError("The desktop window left its service running.")
+
+
+MAKE_GAME = """
+import sys
+from pathlib import Path
+from app.engines.game_export import GameOptions, export_game
+from app.sample import build_sample
+sample = build_sample()
+options = GameOptions(title='Lost: "Valley"?', about="Find your way.", windows=True)
+content = export_game(sample | {"id": "p_smoke"}, options, Path(sys.argv[2]), None)
+Path(sys.argv[1]).write_bytes(content)
+"""
+
+
+def check_game(folder: Path, root: Path, pictures: Path) -> None:
+    """The installed studio makes a Windows game, and the game opens by itself, far from the studio."""
+    archive, friend = root / "game.zip", root / "A friend's folder"
+    subprocess.run([str(folder / "python" / "python.exe"), "-c", MAKE_GAME, str(archive),
+                    str(folder / "frontend" / "dist" / "game")], check=True, timeout=120)
+    with zipfile.ZipFile(archive) as game:
+        game.extractall(friend)
+    program, result = friend / "Lost Valley.exe", root / "game-check.txt"
+    need(program.is_file(), f"The game has no program: {[path.name for path in friend.iterdir()]}")
+    subprocess.run([str(program), "--check", str(result), "--picture", str((pictures / "game-app.png").resolve())],
+                   check=False, timeout=180)
+    outcome = result.read_text(encoding="utf-8") if result.is_file() else "no result"
+    need(outcome == "ok", f"The game did not start: {outcome}")
+    proved(f"Game: made by the installed studio ({archive.stat().st_size / 1e6:.1f} MB) and opened as an app of its own.")
 
 
 def saved_worlds(folder: Path, add: str | None = None) -> list[str]:

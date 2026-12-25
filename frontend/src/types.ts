@@ -98,6 +98,8 @@ export interface PersonLook extends Look {
   route_ends?: "back" | "round" | "stop";
   /** Which face, out of a million. People saved before faces had numbers go by their id. */
   face?: number;
+  /** What was written about them, for when they talk. */
+  persona?: { about: string; wants: string; manner: string } | null;
 }
 
 export interface FoliageSettings {

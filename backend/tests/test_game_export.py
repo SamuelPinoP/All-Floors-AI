@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from app.engines.game_export import NO_PICTURE, GameOptions, export_game, game_file
+from app.engines.game_export import NO_PICTURE, GameOptions, export_game, game_file, program_name
 
 HEAD = "window.ALL_FLOORS_GAME = "
 
@@ -139,3 +139,29 @@ def test_a_game_that_cannot_be_made_says_why(client, player):
     assert client.post(f"/api/projects/{empty}/export/game", json={"title": "x"}).status_code == 400
     (player / "game.js").unlink()
     assert client.post(path, json={"title": "Valley"}).status_code == 503
+
+
+def test_a_windows_app_is_one_program_beside_its_game(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    ask = {"title": 'Lost: "Valley"?', "windows": True}
+    assert client.get("/api/games").json() == {"browser": True, "windows": False}
+    refused = client.post(f"/api/projects/{project}/export/game", json=ask)
+    assert refused.status_code == 503 and "installed studio" in refused.json()["detail"]
+    window = player.parent / "game-windows"
+    window.mkdir()
+    for name in ("Game.exe", "WebView2Loader.dll", "WebView2 LICENSE.txt", "WebView2 notice.txt"):
+        (window / name).write_text(name, encoding="utf-8")
+    assert client.get("/api/games").json()["windows"] is True
+    files = unpacked(client.post(f"/api/projects/{project}/export/game", json=ask).content)
+    assert {name for name in files if "/" not in name} == {"Lost Valley.exe", "READ ME.txt"}
+    assert {"game/index.html", "game/world.js", "game/windows/WebView2Loader.dll"} <= set(files)
+    assert files["game/windows/game.txt"].decode().splitlines() == [project, 'Lost: "Valley"?']
+    assert b'"Lost Valley.exe"' in files["READ ME.txt"] and b"isn't signed" in files["READ ME.txt"]
+
+
+@pytest.mark.parametrize(("title", "file"), [
+    ("Valley", "Valley.exe"), ("a/b\\c", "a b c.exe"), ("...", "Game.exe"), ("Con", "Game Con.exe"),
+    ("El baile de las sombras", "El baile de las sombras.exe"), ("End.", "End.exe"),
+])
+def test_a_title_becomes_a_file_name_that_windows_takes(title, file):
+    assert program_name(title) == file

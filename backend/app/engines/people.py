@@ -32,6 +32,16 @@ Doing = Literal["stand", "talk", "wave", "sit", "stroll", "walk"]
 Coordinate = Annotated[float, Field(ge=-20_000, le=20_000, allow_inf_nan=False)]
 
 
+class Persona(BaseModel):
+    """What somebody could tell you about themselves. Every line can be edited."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    about: str = Field("", max_length=500)
+    wants: str = Field("", max_length=240)
+    manner: str = Field("", max_length=160)
+
+
 class Person(BaseModel):
     """How one person looks. The names match `Look` in the studio."""
 
@@ -62,6 +72,7 @@ class Person(BaseModel):
         default_factory=list, max_length=24, description="For walk: where they go from home, x and z in metres."
     )
     route_ends: Literal["back", "round", "stop"] = Field("back", description="What they do at the last stop.")
+    persona: Persona | None = Field(None, description="What was written about them, for when they talk.")
     face: int = Field(0, ge=0, le=999_999, description="Which face. 0 goes by the object's id.")
 
     @field_validator(*COLORS)

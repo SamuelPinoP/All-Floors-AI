@@ -11,9 +11,9 @@ const REACH = [15, 60, 300];
 
 /**
  * The sculpted rock, with what the ground around it does to it: the same grain as the cliffs up
- * close, snow, sand or moss on its flat tops, and a dark wet edge at the water.
+ * close, snow, sand or moss on its flat tops, and a dark wet edge at the water. Fallen wood gets all but the grain.
  */
-function rockMaterial(model: Model, surface: TerrainSurface, fine: boolean): THREE.MeshStandardMaterial {
+function sculptedMaterial(model: Model, surface: TerrainSurface, fine: boolean, wood: boolean): THREE.MeshStandardMaterial {
   const source = model.material, material = new THREE.MeshStandardMaterial({
     map: source.map, normalMap: source.normalMap, roughnessMap: source.roughnessMap, aoMap: source.aoMap, roughness: 1, metalness: 0,
   });
@@ -23,7 +23,7 @@ function rockMaterial(model: Model, surface: TerrainSurface, fine: boolean): THR
     shader.vertexShader = "varying vec3 vGroundAt;\nvarying vec3 vGroundUp;\n" + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * mat3(instanceMatrix) * normal;`);
-    shader.fragmentShader = `${fine ? "#define GROUND_DETAILED\n" : ""}${GROUND_SURFACES}
+    shader.fragmentShader = `${fine ? "#define GROUND_DETAILED\n" : ""}${wood ? "#define FALLEN_WOOD\n" : ""}${GROUND_SURFACES}
       float rockCover = 0.0, rockWet = 0.0, rockRough = 0.9;
       vec3 rockGrain = vec3(0.0);
       vec3 rockSurface(vec3 carved, float shade, float away) {
@@ -33,9 +33,13 @@ function rockMaterial(model: Model, surface: TerrainSurface, fine: boolean): THR
         groundWeights(at, vec3(0.0, 1.0, 0.0), weight, broad, local, beyond, woods);
         vec4 colour; vec3 bump; vec2 finish;
         // Desert rock was sculpted in its own reds; grey rock takes the colour of this world's cliffs.
+        #ifdef FALLEN_WOOD
+        vec3 tone = carved * mix(0.82, 1.18, local);
+        #else
         vec3 tint = groundTint[2], tone = carved * mix(tint * tint, vec3(1.0), groundBase == 3 ? 0.8 : 0.0) * mix(0.92, 1.12, broad);
+        #endif
         float near = 1.0 - smoothstep(6.0, 34.0, away);
-        #ifdef GROUND_DETAILED
+        #if defined(GROUND_DETAILED) && !defined(FALLEN_WOOD)
         if (near > 0.0) {
           // Grain finer than the sculpted pictures can hold.
           groundSteep(2, at * 4.7, dx * 4.7, dy * 4.7, up, 0.0, colour, bump, finish);
@@ -82,41 +86,34 @@ function rockMaterial(model: Model, surface: TerrainSurface, fine: boolean): THR
         // Sky light comes from everywhere, so small bumps hardly change its colour.
         .replace("#if defined( RE_IndirectDiffuse )", "geometryNormal = normalize(mix(normal, rockSmooth, 0.55));\n#if defined( RE_IndirectDiffuse )"));
   };
-  material.customProgramCacheKey = () => `scenery-rock-${fine}`;
+  material.customProgramCacheKey = () => `scenery-rock-${fine}-${wood}`;
   return material;
 }
 
-/** Every rock of a world, drawn as copies of a few models that get lighter with distance. */
-export class Rocks extends THREE.Group {
+/** Sculpted models of one folder that lie about in a world, drawn as copies that get lighter with distance. */
+export class Sculpted<Name extends string> extends THREE.Group {
   /** Settles once the models have arrived, or couldn't. */
   ready: Promise<void> = Promise.resolve();
   /** Whether models are still on their way. */
   waiting = 0;
-  private batches = new Map<RockModel, Copies>();
-  private groups = new Map<RockModel, Copy[]>();
-  private asked = new Set<RockModel>();
+  private batches = new Map<Name, Copies>();
+  private groups = new Map<Name, Copy[]>();
+  private asked = new Set<Name>();
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private camera = new THREE.Vector3();
   private gone = false;
 
-  constructor(preview: Preview, private surface: TerrainSurface, private quality: Quality, private changed: () => void) {
-    super();
-    this.name = "Rocks";
-    this.place(preview);
-  }
+  constructor(private folder: "rocks" | "wood", private surface: TerrainSurface, private quality: Quality, private changed: () => void) { super(); }
 
-  private get plain() { return this.quality.level === "low"; }
+  protected get plain() { return this.quality.level === "low"; }
 
-  /** Takes the rocks of a world whose buildings, trees or roads may have changed. */
-  place(preview: Preview) {
-    this.groups.clear();
-    for (const rock of rocksOf(preview)) {
-      if (this.plain && rock.size < 0.5) continue;
-      const group = this.groups.get(rock.model);
-      const copy = { matrix: poseOf(rock, new THREE.Matrix4()), size: rock.size };
-      if (group) group.push(copy); else this.groups.set(rock.model, [copy]);
-    }
-    const missing = [...this.groups.keys()].filter((name) => !this.asked.has(name));
+  /** Whether a model is here to be drawn. */
+  has(name: Name) { return this.batches.has(name); }
+
+  /** Takes every copy there is now. */
+  show(groups: Map<Name, Copy[]>) {
+    this.groups = groups;
+    const missing = [...groups.keys()].filter((name) => !this.asked.has(name));
     if (missing.length) {
       this.waiting += 1;
       const before = this.ready;
@@ -130,18 +127,18 @@ export class Rocks extends THREE.Group {
     this.fill();
   }
 
-  private async open(name: RockModel) {
+  private async open(name: Name) {
     this.asked.add(name);
-    const model = await openModel("rocks", name);
+    const model = await openModel(this.folder, name);
     if (this.gone) return;
-    const material = this.plain ? model.material : rockMaterial(model, this.surface, this.quality.detailedGround);
+    const material = this.plain ? model.material : sculptedMaterial(model, this.surface, this.quality.detailedGround, this.folder === "wood");
     const copies = new Copies(model, material, REACH, this.plain ? 1 : 0);
     for (const mesh of copies.meshes) mesh.raycast = () => {};
     this.batches.set(name, copies);
     this.add(...copies.meshes);
   }
 
-  /** Call once per frame. Returns true when rocks changed their detail. */
+  /** Call once per frame. Returns true when copies changed their detail. */
   update(camera: THREE.Vector3): boolean {
     this.camera.copy(camera);
     if (!this.batches.size || camera.distanceToSquared(this.seenFrom) < 9) return false;
@@ -154,7 +151,7 @@ export class Rocks extends THREE.Group {
     for (const [name, copies] of this.batches) copies.fill(this.groups.get(name) ?? [], this.camera);
   }
 
-  /** One node for each rock, all sharing the finest model of their kind, for programs that open an exported world. */
+  /** One node for each copy, all sharing the finest model of their kind, for programs that open an exported world. */
   copies(): THREE.Mesh[] {
     const out: THREE.Mesh[] = [];
     for (const [name, { model }] of this.batches) for (const [i, { matrix }] of (this.groups.get(name) ?? []).entries()) {
@@ -176,6 +173,26 @@ export class Rocks extends THREE.Group {
       copies.dispose();
     }
     this.batches.clear();
+  }
+}
+
+/** Every rock of a world. */
+export class Rocks extends Sculpted<RockModel> {
+  constructor(preview: Preview, surface: TerrainSurface, quality: Quality, changed: () => void) {
+    super("rocks", surface, quality, changed);
+    this.name = "Rocks";
+    this.place(preview);
+  }
+
+  /** Takes the rocks of a world whose buildings, trees or roads may have changed. */
+  place(preview: Preview) {
+    const groups = new Map<RockModel, Copy[]>();
+    for (const rock of rocksOf(preview)) {
+      if (this.plain && rock.size < 0.5) continue;
+      const group = groups.get(rock.model), copy = { matrix: poseOf(rock, new THREE.Matrix4()), size: rock.size };
+      if (group) group.push(copy); else groups.set(rock.model, [copy]);
+    }
+    this.show(groups);
   }
 }
 

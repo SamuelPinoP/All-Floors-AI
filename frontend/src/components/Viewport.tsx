@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { Preview, SceneObject } from "../types";
+import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { SpeedResult } from "../viewport/speedTest";
@@ -75,6 +75,8 @@ interface Props {
   playing: boolean;
   onPlayEnded: () => void;
   onExitPlay: () => void;
+  /** Somebody in the world agreed to something, which is saved already. */
+  onPlayChange: (project: Project) => void;
   /** A world that was just made. It appears part by part instead of all at once. */
   newWorld: Preview | null;
   /** The new world is all there. */
@@ -104,6 +106,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     playing,
     onPlayEnded,
     onExitPlay,
+    onPlayChange,
     onPicture,
     newWorld,
     onArrived,
@@ -198,12 +201,14 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   useEffect(() => {
     if (!viewRef.current) return;
-    if (viewRef.current.isPlaying()) playEndedRef.current();
+    const played = viewRef.current.isPlaying();
     if (preview && preview === newWorldRef.current) {
       setDrawn(false);
       viewRef.current.arrive(preview);
     } else if (shown) viewRef.current.load(shown);
     else viewRef.current.clear();
+    // What people agree to do shows without leaving Play.
+    if (played && !viewRef.current.isPlaying()) playEndedRef.current();
     // Another quality shows the same world from the same place.
     if (preview && lookRef.current) viewRef.current.lookFrom(lookRef.current);
     lookRef.current = null;
@@ -325,7 +330,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       )}
 
       {playing && preview && projectId && (
-        <PlayScreen view={getView} preview={preview} projectId={projectId} onPicture={onPicture} onLeave={onExitPlay} />
+        <PlayScreen view={getView} preview={preview} projectId={projectId} onPicture={onPicture} onProject={onPlayChange} onLeave={onExitPlay} />
       )}
     </div>
   );
