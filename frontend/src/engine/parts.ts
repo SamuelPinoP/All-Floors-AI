@@ -1,0 +1,66 @@
+/**
+ * What an object does in Play. Parts are data, never code: the engine in this folder reads them,
+ * in the studio and in a game made with it. `backend/app/services/parts.py` checks them.
+ */
+export interface Parts {
+  motion?: Motion;
+  light?: LightPart;
+  item?: ItemPart;
+  rules?: Rule[];
+}
+
+export interface Motion {
+  way: "slide" | "swing" | "spin";
+  /** Slide: metres to its right, up, and to its front. */
+  by?: [number, number, number];
+  /** Swing: degrees around one of its upright edges. */
+  angle?: number;
+  hinge?: "left" | "right";
+  /** From one end to the other. A spin takes this long to go round once. */
+  seconds?: number;
+  /** Goes by itself. Otherwise it waits to be opened. */
+  always?: boolean;
+  /** Rests this long at each end. */
+  wait?: number;
+}
+
+export interface LightPart {
+  color?: string;
+  reach?: number;
+  power?: number;
+  on?: boolean;
+}
+
+export interface ItemPart {
+  name?: string;
+  worth?: number;
+}
+
+export type Act = "open" | "close" | "toggle" | "light_on" | "light_off" | "light_toggle" | "take" | "show" | "hide"
+  | "say" | "signal" | "send_player" | "win";
+
+export interface Action {
+  act: Act;
+  /** Which object does it. Without one, the object the rule belongs to. */
+  object?: string;
+  text?: string;
+  /** Where the player is sent. Without a place, back to the start. */
+  to?: [number, number, number];
+  /** Seconds to wait first. */
+  after?: number;
+}
+
+export type When = "start" | "near" | "leave" | "touch" | "use" | "signal" | "every" | "all_items";
+
+export interface Rule {
+  when: When;
+  /** Metres from its walls, for near, leave and use. */
+  within?: number;
+  signal?: string;
+  /** Between two times of `every`. */
+  seconds?: number;
+  once?: boolean;
+  /** Only when the player has picked up at least this much. */
+  needs?: number;
+  do: Action[];
+}

@@ -1,0 +1,46 @@
+"""Things that games are made of, ready to put in a world: doors, lifts, coins and more (#199)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.engines.asset_mesh import build_asset_mesh
+from app.engines.assets import ASSET_ARCHETYPES, ASSET_ENGINE
+from app.services.parts import behaviour
+
+# id: (kind, name, size in metres, colour, second colour, what it does, what it says)
+_READY: dict[str, tuple[str, str, tuple[float, float, float], str, str, str, str | None]] = {
+    "door": ("door", "Door", (1.2, 2.3, 0.2), "#8a5a34", "#c8a24e", "door", None),
+    "lift": ("platform", "Lift", (2.6, 0.3, 2.6), "#a9855a", "#f0b429", "lift", None),
+    "moving_platform": ("platform", "Moving platform", (2.6, 0.3, 2.6), "#a9855a", "#4fa3d8", "moving", None),
+    "coin": ("coin", "Coin", (0.8, 1.3, 0.12), "#f0b63a", "#ffd97a", "pick_up", "Coin"),
+    "button": ("button", "Button", (0.6, 1.0, 0.6), "#d8362f", "#ff8a5c", "button", None),
+    "flag": ("flag", "Finish", (1.7, 3.2, 0.5), "#d9dde1", "#e6b03c", "finish", None),
+    "sign": ("signpost", "Welcome", (1.5, 1.7, 0.16), "#a67c4e", "#5a3c22", "speaks", "Welcome!"),
+    "lamp": ("streetlight", "Night lamp", (0.45, 4.2, 0.45), "#3d444c", "#ffd9a1", "lamp", None),
+    "block": ("block", "Block", (2.0, 1.0, 2.0), "#b9b2a4", "#a7a39a", "none", None),
+}
+# How each kind behaves when nobody says otherwise.
+USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks"}
+SIZES = {kind: size for kind, _, size, *_ in _READY.values()}
+
+
+def _entry(name: str) -> dict[str, Any]:
+    kind, label, size, body, trim, does, text = _READY[name]
+    title, group, category = ASSET_ARCHETYPES[kind]
+    params = {"seed": 0, "detail_version": 3} | ({"banner": False} if kind == "streetlight" else {})
+    recipe = {
+        "engine": ASSET_ENGINE, "archetype": kind, "label": title, "group": group, "category": category,
+        "variant": 0, "params": params,
+        "materials": {"body": body, "trim": trim, "glass": "#101722", "glow": trim}, "triangles": 0,
+    }
+    recipe["triangles"] = len(build_asset_mesh(recipe, size).triangles)
+    parts = behaviour(does, list(size), text=text)
+    return {
+        "id": f"piece_{name}", "label": label, "source": "Built into the studio", "license": "Project generated",
+        "kind": "streetlight" if kind == "streetlight" else "prop", "prop_kind": kind, "category": "For games",
+        "size": list(size), "recipe": recipe, "parts": parts.saved() if parts else None,
+    }
+
+
+PIECES: dict[str, dict[str, Any]] = {entry["id"]: entry for entry in map(_entry, _READY)}

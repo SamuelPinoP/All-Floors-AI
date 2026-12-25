@@ -58,9 +58,20 @@ The buttons at the top right frame the world, or look at it from above, the fron
 
 **Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
 
+## Make things do something
+
+Things can open, move, light up, speak, be picked up or end the game when somebody plays the world.
+
+- **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp and a stone block. They work as soon as they are in the world.
+- Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
+- **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
+- Or type it: `Add five coins`, `Make the crate spin`, `Make the bench say "Sit down, stranger"`, `Make the crate a button that opens the door`.
+
+Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
+
 ## Make a game
 
-**Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
+**Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, or everything there is to pick up, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
 
 To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
 

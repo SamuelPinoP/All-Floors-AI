@@ -1,3 +1,4 @@
+import type { Parts } from "./engine/parts";
 import type { Look } from "./viewport/character/look";
 
 export type Theme =
@@ -82,6 +83,8 @@ export interface SceneObject {
   group_name?: string;
   material?: MaterialSettings;
   foliage?: FoliageSettings;
+  /** What it does in Play. */
+  parts?: Parts;
   person?: PersonLook;
 }
 
@@ -291,6 +294,8 @@ export interface Preview {
   };
   stage_ms: Record<string, number>;
   total_ms: number;
+  /** In Play, the world as it was drawn: rocks and street clutter stay where they lay when things move or go. Never saved. */
+  drawn?: Preview;
 }
 
 export interface PlanTask {
