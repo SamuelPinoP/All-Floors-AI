@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import type { Preview, SceneObject } from "../types";
+import { groundUse } from "./groundUse";
+import { levelForRenderer } from "./quality";
+import { groundLook } from "./terrainSurface";
+
+const object = (kind: string, position: [number, number, number], size: [number, number, number]) =>
+  ({ id: "a", label: "a", kind, category: kind, position, size, rotation_y: 0, color: "#fff", accent: "#fff", emissive: 0 }) as SceneObject;
+
+function use(objects: SceneObject[], roads: Preview["roads"] = []) {
+  const terrain = { size_m: 100 } as Preview["terrain"];
+  const data = groundUse({ objects, roads, terrain }, 101);
+  return (x: number, z: number) => Array.from(data.slice(((z + 50) * 101 + x + 50) * 4, ((z + 50) * 101 + x + 50) * 4 + 4));
+}
+
+describe("ground use", () => {
+  it("puts fallen leaves under trees and nothing further out", () => {
+    const at = use([object("tree", [10, 0, -5], [6, 9, 6])]);
+    expect(at(10, -5)[0]).toBe(255);
+    expect(at(10, 5)[0]).toBe(0);
+    expect(at(10, -5)[2]).toBe(0);
+  });
+
+  it("covers the ground under buildings and wears the soil beside them", () => {
+    const at = use([object("building", [0, 0, 0], [20, 10, 10])]);
+    expect(at(9, 4)[2]).toBe(255);
+    expect(at(13, 0)[1]).toBeGreaterThan(0);
+    expect(at(13, 0)[2]).toBe(0);
+    expect(at(20, 0)).toEqual([0, 0, 0, 255]);
+  });
+
+  it("follows a road along its whole length", () => {
+    const at = use([], [{ id: "r", width_m: 6, points: [[-30, 0, 0], [30, 0, 0]] } as Preview["roads"][number]]);
+    for (const x of [-30, -7, 0, 16, 30]) expect(at(x, 0)[2]).toBe(255);
+    expect(at(0, 6)[1]).toBeGreaterThan(0);
+    expect(at(0, 12)[1]).toBe(0);
+  });
+});
+
+describe("ground look", () => {
+  it("paves cities, spreads sand in canyons and grows grass elsewhere", () => {
+    expect(groundLook("cyberpunk", "flat").base).toBe(6);
+    expect(groundLook("natural", "canyon").base).toBe(3);
+    expect(groundLook("coastal", "island").base).toBe(0);
+    for (const theme of ["natural", "fantasy", "post_apocalyptic", "industrial"]) {
+      expect(groundLook(theme, "hills").tints).toHaveLength(7);
+    }
+  });
+});
+
+describe("quality level", () => {
+  it("gives software renderers the least work and dedicated cards the most", () => {
+    expect(levelForRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)")).toBe("low");
+    expect(levelForRenderer("ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)")).toBe("low");
+    expect(levelForRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU Direct3D11 vs_5_0 ps_5_0)")).toBe("high");
+    expect(levelForRenderer("ANGLE (Intel, Intel(R) UHD Graphics Direct3D11)")).toBe("medium");
+  });
+});

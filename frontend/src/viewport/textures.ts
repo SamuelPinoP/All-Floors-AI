@@ -15,26 +15,6 @@ function tileNoise(x: number, y: number, cells: number): number {
   );
 }
 
-export function terrainDetailTexture(sizeMetres: number): THREE.DataTexture {
-  const size = 256, pixels = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const u = x / size, v = y / size;
-    const n = tileNoise(u, v, 4) * 0.42 + tileNoise(u, v, 12) * 0.28
-      + tileNoise(u, v, 36) * 0.18 + tileNoise(u, v, 96) * 0.12;
-    const value = Math.round(166 + n * 89);
-    const index = (y * size + x) * 4;
-    pixels.set([value, value, value, 255], index);
-  }
-  const texture = new THREE.DataTexture(pixels, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(sizeMetres / 24, sizeMetres / 24);
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipMapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 export function pavingTexture(): THREE.DataTexture {
   const size = 128, pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
