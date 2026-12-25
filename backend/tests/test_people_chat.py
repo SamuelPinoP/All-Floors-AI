@@ -112,7 +112,7 @@ def test_clothes_come_from_words_and_unknown_ones_are_refused():
         dressed.trim,
         dressed.hair,
         dressed.beard,
-    ) == ("coat", "cap", "#4d7a4f", "scarf", "#ba3f3f", "#f2f0e8", "moustache")
+    ) == ("coat", "fedora", "#4d7a4f", "scarf", "#ba3f3f", "#f2f0e8", "moustache")
     with pytest.raises(CannotDirect):
         dress(look, "a crown")
 

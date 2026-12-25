@@ -72,9 +72,6 @@ export class Pictures {
   private common = new Map<string, THREE.Texture>();
 
   private painting = new Map<string, { material: THREE.MeshStandardMaterial; used: number }>();
-  /** Told when somebody's skin has changed after they were shown. */
-  onPainted: (() => void) | null = null;
-
   private reading = 0;
   private waiting: Array<() => void> = [];
 
@@ -135,7 +132,6 @@ export class Pictures {
       map.needsUpdate = true;
       material.map = map;
       material.needsUpdate = true;
-      this.onPainted?.();
     });
     return own;
   }

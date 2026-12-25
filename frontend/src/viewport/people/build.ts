@@ -109,9 +109,26 @@ function portion(sheets: Sheet[], plain: boolean, ground: number, size: number):
   return out;
 }
 
+/** Where the skin folds between the arms and the chest. Sleeves cover it, and with the arms down it would come out through them. */
+function armpits({ meta, arrays: { bones, pulls } }: Parts<BodyMeta>): number[] {
+  const names = meta.bones.map(({ name }) => name), out: number[] = [];
+  for (let v = 0; v < bones.length / 4; v++) {
+    let held = 0, all = 0;
+    for (let k = v * 4; k < v * 4 + 4; k++) {
+      const name = names[bones[k]];
+      // The elbow bends as well, and shows.
+      if (name.startsWith("fore")) continue;
+      all += pulls[k];
+      if (name.startsWith("arm")) held += pulls[k];
+    }
+    if (held > all * 0.1 && held < all * 0.9) out.push(v);
+  }
+  return out;
+}
+
 /** The triangles of the skin that an outfit leaves in sight. */
-function uncovered({ near, from }: Record<string, Numbers>, hidden: Numbers): Uint16Array {
-  const gone = new Set(Array.from(hidden)), out: number[] = [];
+function uncovered({ near, from }: Record<string, Numbers>, hidden: Numbers, more: number[]): Uint16Array {
+  const gone = new Set([...Array.from(hidden), ...more]), out: number[] = [];
   for (let t = 0; t < near.length; t += 3) if (!gone.has(from[near[t]]) && !gone.has(from[near[t + 1]]) && !gone.has(from[near[t + 2]])) out.push(near[t], near[t + 1], near[t + 2]);
   return Uint16Array.from(out);
 }
@@ -130,7 +147,7 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   };
   const far = detail === "far", { arrays } = body, cloth = pieces.get(names.outfit)!.arrays;
   // Outfits that came later say themselves what they hide.
-  const under = (part: string) => cloth[`skin.${part}`] ?? arrays[`${recipe.outfit}.${part}`], bare = uncovered(arrays, under("gone")), skin: Sheet = {
+  const under = (part: string) => cloth[`skin.${part}`] ?? arrays[`${recipe.outfit}.${part}`], bare = uncovered(arrays, under("gone"), /dress/.test(recipe.outfit) ? [] : armpits(body)), skin: Sheet = {
     picture: `skin-${recipe.skin}`, normal: false, cut: false, twoSided: false, places, from: arrays.from, uv: arrays.uv, fine: bare, index: detail === "near" ? bare : under(detail),
     bones: arrays.bones, pulls: arrays.pulls, shade: arrays[`shade.${recipe.skin}`], colour: tinted(body, recipe, far),
   };
@@ -151,13 +168,36 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   if (hair) underHat(wearing.hat, fitting, hair.position);
   const worn = extras(wearing, fitting, { near: 1, middle: 1.6, far: 3.2 }[detail], far), rig = { joints, bones: body.meta.bones, height: recipe.height, head: recipe.head };
   if (far) return { ...rig, portions: [together([lay([skin], true), clothes, lay([shoes, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...names.hat ? [lay([sheet(names.hat)], true)] : [], ...worn])] };
+  const beard = names.beard ? sheet(names.beard, "beard", recipe.colours.beard) : null;
+  if (beard && recipe.beard === "full" && recipe.figure.beardLength) hang(beard.places, recipe.figure.beardLength, places);
   const face = glasses(recipe.figure.glasses, { joints, bones: fitting.bones, places, ground, size, body }), paint = marksOf(body, recipe);
   const dark = (by: number) => recipe.colours.hair.map((value) => value * by) as Tone;
   return { ...rig, portions: [
     { ...lay([skin]), ...paint && { paint } }, clothes, lay([shoes]), lay([sheet(names.eyes, `eyes-${recipe.eyes}`, white)]), lay([sheet(names.brows, names.brows, dark(0.6))]), lay([sheet(names.lashes, names.lashes, dark(0.25))]),
-    ...hair ? [hair] : [], ...names.beard ? [lay([sheet(names.beard, "beard")])] : [], ...names.hat ? [lay([sheet(names.hat)])] : [], ...face,
+    ...hair ? [hair] : [], ...beard ? [lay([beard])] : [], ...names.hat ? [lay([sheet(names.hat)])] : [], ...face,
     ...[...new Set(worn.map(({ picture }) => picture))].map((picture) => together(worn.filter((one) => one.picture === picture))),
   ] };
+}
+
+/** Lets the beard around the chin grow down over the chest, narrower towards its end. */
+function hang(beard: Float32Array, length: number, body: Float32Array) {
+  let low = Infinity, high = -Infinity, chin = -Infinity;
+  for (let v = 1; v < beard.length; v += 3) { low = Math.min(low, beard[v]); high = Math.max(high, beard[v]); }
+  const from = low + (high - low) * 0.4, front = (y: number) => {
+    let z = -Infinity;
+    for (let v = 0; v < body.length; v += 3) if (Math.abs(body[v]) < 0.5 && Math.abs(body[v + 1] - y) < 0.12) z = Math.max(z, body[v + 2]);
+    return z;
+  };
+  for (let v = 0; v < beard.length; v += 3) if (Math.abs(beard[v]) < 0.3 && beard[v + 1] < from) chin = Math.max(chin, beard[v + 2]);
+  // It falls straight from the chin, and rests on the chest where that stands out further.
+  const end = low - length * 2.6, steps = Array.from({ length: 12 }, (_, i) => Math.max(chin - 0.12 * i / 11, front(from + (end - from) * (i / 11)) + 0.24));
+  for (let v = 0; v < beard.length; v += 3) {
+    if (beard[v + 1] >= from) continue;
+    const t = (from - beard[v + 1]) / (from - low), at = Math.min(10, Math.floor(t * 11)), rest = steps[at] + (steps[at + 1] - steps[at]) * (t * 11 - at), wide = Math.min(1, Math.abs(beard[v]) / 0.7);
+    beard[v] *= 1 - 0.4 * t * length;
+    beard[v + 1] = from + (end - from) * t * (1 - wide * 0.25);
+    beard[v + 2] += (rest - wide * 0.35 - beard[v + 2]) * Math.min(1, t * 1.8) * Math.min(1, length * 3) * (beard[v + 2] > rest ? 0.3 : 1);
+  }
 }
 
 /** Where the top of the skull is and how wide it is, next to the one hats are modelled on. */

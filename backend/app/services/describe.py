@@ -8,6 +8,7 @@ to is always worked out here, so the same words give the same person.
 from __future__ import annotations
 
 import colorsys
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -35,7 +36,7 @@ HAIR = {
     "auburn": "#6e2f1c", "black": "#17120f", "blond": "#d6b06c", "blonde": "#d6b06c", "brown": "#4d3020",
     "brunette": "#3a2418", "chestnut": "#5a3018", "dark": "#2b1b14", "fair": "#d6b06c", "ginger": "#a8512c",
     "golden": "#cf9f4e", "gray": "#a9a39b", "grey": "#a9a39b", "honey": "#b98a4e", "light": "#b98a4e",
-    "platinum": "#e6d9bd", "red": "#a8512c", "sandy": "#b98a4e", "silver": "#c4c2be", "white": "#e4e0d8",
+    "platinum": "#e6d9bd", "red": "#a8512c", "sandy": "#b98a4e", "silver": "#c4c2be", "white": "#f2f0e8",
 }  # fmt: skip
 EYES = {
     "amber": "#8a5a30", "black": "#20140e", "blue": "#4f7fa8", "brown": "#5a3b22", "dark": "#3a2416",
@@ -79,6 +80,8 @@ class Looks:
     marks: dict[str, Any] = field(default_factory=dict)
     # What gets darker or lighter than it is: a colour of the look, and by how much.
     tones: dict[str, float] = field(default_factory=dict)
+    # Clothes that are worn already, and the colour they get.
+    dyes: dict[str, str] = field(default_factory=dict)
     # "short", "tall" and the like, or metres.
     tall: str | float | None = None
     said: list[str] = field(default_factory=list)
@@ -87,7 +90,9 @@ class Looks:
     left: str = ""
 
     def __bool__(self) -> bool:
-        return bool(self.change or self.figure or self.shape or self.nudge or self.marks or self.tones or self.tall)
+        return bool(
+            self.change or self.figure or self.shape or self.nudge or self.marks or self.tones or self.dyes or self.tall
+        )
 
 
 _FILLER = (
@@ -96,7 +101,7 @@ _FILLER = (
     r"|wearing|wears?|wore|dressed|dress|carrying|carries|holding|holds|both|also|but|as|to|from|for|by|at|over|under"
     r"|person|man|woman|somebody|someone|character|make|give|please|should|old-looking|build|built|body|face|figure"
     r"|years?|age|aged|colou?red|colou?rs?|tone|complexion|all|nice|beautiful|handsome|pretty|good|hair|eyes|clothes"
-    r"|elegant|stylish|cool|cute|attractive|gorgeous|friendly-looking|ordinary|game|hero|lots|more|less"
+    r"|haircut|hairstyle|hairdo|hair-?cut|glowing|shining|shiny|friendly|elegant|stylish|cool|cute|attractive|gorgeous|friendly-looking|ordinary|game|hero|lots|more|less"
     r"|outfit|made|out|up|around|about|or|it|one|new|normal|average|medium|plain|simple|regular|typical|his|own"
 )
 _AMOUNT = {
@@ -257,6 +262,8 @@ def _ages(reader: _Reader) -> None:
     elif match := reader.take(rf"in (?:his|her|their|the) (?:(early|mid|late)[- ])?({'|'.join(_DECADES)}|\d0'?s)"):
         base = _DECADES.get(match[2]) or int(re.sub(r"\D", "", match[2])) + 5
         years = base + {"early": -3, "late": 3}.get(match[1] or "", 0)
+    elif match := reader.take(r"(?:about|around|nearly|almost|roughly) ([1-9]\d)(?=\s*(?:$|[,|]|and\b|with\b|who\b))"):
+        years = int(match[1])
     elif reader.take(r"(?:very|extremely|really) (?:old|elderly|aged)|ancient"):
         years = 88
     elif reader.take(r"middle[- ]aged|mature"):
@@ -325,6 +332,10 @@ def _bodies(reader: _Reader) -> None:
             looks.shape |= shape
             reader.say(match[0].strip())
             break
+    if reader.take(r"(?:big|large|huge|massive|enormous)(?=\s*(?:$|[,|]|and\b))"):
+        looks.figure |= {"weight": looks.figure.get("weight", 0.2), "muscle": looks.figure.get("muscle", 0.4)}
+        looks.tall = looks.tall or "tall"
+        reader.say("big")
     if match := reader.take(
         r"(?:(?:big|round|large|pot|beer|fat|huge)[- ]?)(?:belly|stomach|tummy|gut)|pot-?bellied|paunch"
     ):
@@ -440,6 +451,18 @@ def _hairs(reader: _Reader) -> None:
         reader.say(f"{word} hair")
 
 
+_BEARD_LENGTHS = {
+    "short": 0.0,
+    "shorter": 0.0,
+    "long": 0.7,
+    "longer": 0.7,
+    "big": 0.35,
+    "bigger": 0.4,
+    "huge": 0.9,
+    "thick": 0.2,
+}
+
+
 def _beards(reader: _Reader) -> None:
     looks = reader.looks
     if reader.take(
@@ -458,25 +481,20 @@ def _beards(reader: _Reader) -> None:
         words = match[0].removeprefix("a ").split()
         color, _ = _named_color(words, HAIR)
         if color:
-            looks.change["hair"] = color
+            looks.figure["beardColor"] = color
         reader.miss(_article(" ".join(words[-2:]) if len(words) > 1 and words[-1] != "goatee" else words[-1]))
         looks.change["beard"] = "moustache" if "stache" in match[0] else "full"
     for noun, how in reader.item(r"beards?|bearded|mou?stache|mou?stached|mou?stachioed"):
         looks.change["beard"] = "moustache" if noun.startswith("mo") or noun.startswith("mu") else "full"
         color, name = _named_color(how, HAIR)
         if color:
-            if (
-                "hair" in looks.change
-                and looks.change["hair"] != color
-                and any(word.endswith(" hair") for word in looks.said)
-            ):
-                reader.miss(f"a {name} beard with other hair, since both have one colour")
-            else:
-                looks.change["hair"] = color
-        if {"long", "longer", "big", "bigger", "huge", "thick", "full"} & set(how):
-            looks.figure["beardLong"] = True
+            looks.figure["beardColor"] = color
+        if noun.startswith("beard") and (word := next((word for word in how if word in _BEARD_LENGTHS), None)):
+            looks.figure["beardLength"] = _BEARD_LENGTHS[word] if "very" not in how else 1.0
         kind = "moustache" if looks.change["beard"] == "moustache" else "beard"
-        reader.say(" ".join(word for word in ("long" if "long" in how else "", name, kind) if word))
+        reader.say(
+            " ".join(word for word in (next((word for word in how if word in _BEARD_LENGTHS), ""), name, kind) if word)
+        )
 
 
 _NOSES: tuple[tuple[str, dict[str, float]], ...] = (
@@ -746,7 +764,7 @@ def _clothes(reader: _Reader) -> None:
             looks.figure["glasses"] = "none"
         reader.say(f"no {match[1]}")
     for match in reader.every(rf"(?P<how>(?:{_DESCRIBING})*)(?P<noun>{_NOT_YET})"):
-        reader.miss(_article(match["noun"]))
+        reader.miss(_article(re.sub(r"^suit of |armor", lambda m: "armour" if m[0] == "armor" else "", match["noun"])))
     for pattern, name, look, figure, dyes in _CLOTHES:
         for _noun, how in reader.item(pattern):
             if not name:
@@ -766,7 +784,7 @@ def _clothes(reader: _Reader) -> None:
             if isinstance(wanted, str) and wanted not in OUTFITS:
                 # The nearest thing there is keeps the colour, and the reply says what it isn't.
                 reader.miss(_article(name))
-                called, look["top"], figure["outfit"] = "jacket", "jacket", "jacket"
+                called, figure["outfit"] = "jacket", "jacket"
             if called == "jumper without its hood":
                 called = "jumper"
                 reader.miss("a hood")
@@ -810,12 +828,27 @@ def _dye(looks: Looks, slot: str, name: str, colors: list[tuple[str, str]]) -> N
 # --- Reading ---------------------------------------------------------------------------------------------
 
 
-def read_looks(words: str) -> Looks:
-    """Everything some words say about how somebody looks."""
+def read_looks(words: str, worn: bool = False) -> Looks:
+    """Everything some words say about how somebody looks. `worn` is for somebody who is there, in clothes already."""
     reader = _Reader(words)
-    for step in (_turned, _origins, _phrases, _beards, _hairs, _faces, _clothes, _ages, _heights, _bodies):
+    reader.text = re.sub(rf"\bface (?:painted )?({_COLOR})\b", r"\1 face paint", reader.text)
+    for step in (
+        *((_dyed,) if worn else ()),
+        _turned,
+        _origins,
+        _phrases,
+        _beards,
+        _hairs,
+        _faces,
+        _clothes,
+        _ages,
+        _heights,
+        _bodies,
+    ):
         step(reader)
     looks = reader.looks
+    if not worn and "beardColor" in looks.figure and "hair" not in looks.change:
+        looks.change["hair"] = looks.figure.pop("beardColor")
     if plain := re.search(rf"(?<![\w-])in ({_COLOR})(?=\s*(?:$|[,.|]|and\b|who\b))", reader.text):
         reader.text = reader.text.replace(plain[0], " | ", 1)
         looks.change |= {"jacket": COLORS[plain[1]], "shirt": COLORS[plain[1]]}
@@ -866,6 +899,16 @@ _SLOTS = {
     "skirt": "trousers", "shorts": "trousers", "dungarees": "trousers", "boots": "boots", "shoes": "boots", "hat": "hatColor",
     "cap": "hatColor", "beanie": "hatColor", "scarf": "trim", "backpack": "pack",
 }  # fmt: skip
+
+
+def _dyed(reader: _Reader) -> None:
+    """ "His coat green" is about the coat that he has on, and "a green coat" is about another one."""
+    worn = "|".join(name for name, slot in _SLOTS.items() if slot not in ("hair", "skin", "eyes"))
+    for match in reader.every(
+        rf"({worn}) (?:(?:is|are|should be|to|into) )?(?:({'|'.join(SHADES)}) )?({'|'.join(COLORS)})(?! (?:{_PARTS}))"
+    ):
+        reader.looks.dyes[match[1]] = shaded(COLORS[match[3]], match[2])
+        reader.say(" ".join(word for word in (match[2], match[3], match[1]) if word))
 
 
 def _phrases(reader: _Reader) -> None:
@@ -936,6 +979,9 @@ def now(person: people.Person, face: str) -> dict[str, float]:
     old = 0.55 + roll() * 0.4 if person.age == "elder" else 0.0
     weight = max(-1.0, min(1.0, (person.build - 1) / 0.12 + (roll() - 0.5) * 0.7)) * 0.8
     muscle = roll() * (0.45 if person.body == "man" else 0.25) * (1 - abs(weight))
+    if abs(weight) > 0.5:
+        # The studio's sliders go further from here on (`PAST` in recipe.ts).
+        weight = math.copysign(0.5 + (abs(weight) - 0.5) / (3.8 if weight > 0 else 2.0), weight)
     years = figure.years or {"child": 9, "adult": 25, "elder": round(25 + old * 62)}[person.age]
     return shape | {
         "weight": figure.weight if figure.weight is not None else weight,
@@ -957,24 +1003,35 @@ def wear(person: people.Person, height: float, looks: Looks, face: str) -> tuple
     man, before = person.body == "man", now(person, face)
     change, figure = dict(looks.change), (person.figure or Figure()).model_dump()
     for name, value in looks.figure.items():
-        if name == "beardLong":
-            continue
         figure[name] = value[0 if man else 1] if isinstance(value, tuple) else value
     if "hairstyle" in change and "cut" not in looks.figure:
         figure["cut"] = None
     figure["shape"] = {**figure["shape"], **looks.shape}
     marks = (figure["marks"] or Marks().model_dump()) | looks.marks
+    if not man or person.age == "child":
+        marks["stubble"] = 0.0
     figure["marks"] = marks if marks != Marks().model_dump() else None
     for name, step in looks.nudge.items():
-        if name == "height":
-            height *= 1 + step
-        elif name == "years":
+        if name == "years":
             figure["years"] = max(4, min(100, round(before["years"] + step)))
         elif name in ("weight", "muscle"):
             low = -1 if name == "weight" else 0
             figure[name] = round(max(low, min(1, before[name] + step)), 2)
-        else:
+        elif name != "height":
             figure["shape"][name] = round(max(-1.0, min(1.0, before.get(name, 0.0) + step)), 2)
+    for noun, color in looks.dyes.items():
+        slot = _SLOTS[noun]
+        if (
+            noun in ("shirt", "blouse")
+            and person.top in ("jacket", "coat")
+            and figure["outfit"] not in ("jumper", "long-tee")
+        ):
+            slot = "shirt"
+        elif noun == "suit" or (slot == "jacket" and person.shirt == person.jacket):
+            change["trousers" if noun == "suit" else "shirt"] = color
+        change[slot] = color
+    if "outfit" in looks.figure and "footwear" not in looks.figure and figure["footwear"] == "slippers":
+        figure["footwear"] = None
     for slot, step in looks.tones.items():
         change[slot] = _toned(getattr(person, slot), step)
         if slot == "jacket" and person.shirt == person.jacket:
@@ -995,6 +1052,7 @@ def wear(person: people.Person, height: float, looks: Looks, face: str) -> tuple
         height = looks.tall
     elif looks.tall:
         height = (people.usual_height(person.body) if age != "child" else height) * _TALL[looks.tall]
+    height *= 1 + looks.nudge.get("height", 0)
     if change.get("beard", person.beard) != "none" and (not man or age == "child"):
         change["beard"] = "none"
     changed = person.model_dump() | change | {"age": age, "figure": figure}

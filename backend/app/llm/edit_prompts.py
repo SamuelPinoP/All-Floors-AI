@@ -48,10 +48,13 @@ Allowed command objects:
 - remove_spell: type and spell_id from the scene.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,
+  looks (everything else said about their body, face, hair, skin and age, in the user's own words),
   near (a place), doing (stand, talk, wave, sit, stroll, walk), visit (places to walk to, in order)
   and ends (back, round or stop) for what they do at the last place.
 - direct_person: type, who (a name from the scene, "everyone" or an object ID) and one or more of
-  name (a new one), wearing, near (go and stay there), doing, visit, ends.
+  name (a new one), wearing, looks (what should change about their body, face, hair, skin, age or clothes,
+  in the user's own words), again (true for somebody else made from the same words), near (go and stay
+  there), doing, visit, ends.
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
   cursor from 0 to 1 and playing. Settings include hour, azimuth, elevation, sun_intensity, sky_intensity,
@@ -120,6 +123,10 @@ Message: get Mara over to the lake, then she can sit down
 Output: {"commands":[{"type":"direct_person","who":"Mara","near":"the lake","doing":"sit"}]}
 Message: I want to pelt that monster with a dozen frozen spears whenever I hit F
 Output: {"commands":[{"type":"set_spell","spell":{"element":"ice","key":"f","count":12,"way":"throw","aim":"enemy"}}]}
+Message: I want a tired old sailor with a white beard and a scar by the boat, and make Mara's nose smaller
+Output: {"commands":[{"type":"add_person","who":"sailor","looks":"tired old, a white beard and a scar",
+"near":"the boat"},
+{"type":"direct_person","who":"Mara","looks":"a smaller nose"}]}
 Message: set the time of day to night
 Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
 """

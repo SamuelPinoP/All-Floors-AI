@@ -18,6 +18,10 @@ export interface Figure {
   footwear?: Footwear | null;
   brows?: 1 | 2 | 3 | 4 | 5 | null;
   glasses?: Glasses | null;
+  /** How far a full beard hangs down, from 0 to 1, which reaches the chest. */
+  beardLength?: number | null;
+  /** The colour of the beard, when it isn't that of the hair. */
+  beardColor?: string | null;
   marks?: Marks | null;
 }
 export type Roots = "african" | "asian" | "european";
@@ -112,8 +116,8 @@ export function features(figure: Figure | null | undefined, roll: () => number):
 }
 
 /** The moves of the body that make the parts so. */
-export function moves(shape: Record<Feature, number>): [name: string, amount: number][] {
-  return FEATURE_NAMES.map((name): [string, number] => [FEATURES[name].move[shape[name] < 0 ? 0 : 1], Math.abs(shape[name])]).filter(([name, amount]) => name && amount > 0.001);
+export function moves(shape: Partial<Record<Feature, number>>): [name: string, amount: number][] {
+  return FEATURE_NAMES.map((name): [string, number] => { const amount = shape[name] ?? 0; return [FEATURES[name].move[amount < 0 ? 0 : 1], Math.abs(amount)]; }).filter(([name, amount]) => name && amount > 0.001);
 }
 
 /** How much of a child, of a young grown-up and of an old one there is in somebody. */

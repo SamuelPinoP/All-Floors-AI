@@ -74,11 +74,16 @@ export function chosen(look: Being, face: string) {
   };
 }
 
+/** The data's heaviest body is only stout, so the last half of the sliders goes on past it, and the dice stay before it. */
+const PAST = { heavy: 3.8, thin: 2, strong: 1.8 };
+const beyond = (value: number, by: number) => value <= 0.5 ? value : 0.5 + (value - 0.5) * by;
+const mass = (weight: number) => Math.sign(weight) * beyond(Math.abs(weight), weight > 0 ? PAST.heavy : PAST.thin);
+
 /** How old, heavy and strong somebody is, whether it was set or thrown by the dice, which go on for the rest of the body. */
 function build(look: Being, face: string) {
   const roll = dice(`${face}/body`), figure = look.figure ?? {}, old = look.age === "elder" ? 0.55 + roll() * 0.4 : 0;
   const heavy = Math.max(-1, Math.min(1, (look.build - 1) / 0.12 + (roll() - 0.5) * 0.7)) * 0.8, strong = roll() * (look.body === "man" ? 0.45 : 0.25) * (1 - Math.abs(heavy));
-  return { roll, old, weight: figure.weight ?? heavy, muscle: figure.muscle ?? strong };
+  return { roll, old, weight: figure.weight ?? Math.sign(heavy) * beyond(Math.abs(heavy), 1 / (heavy > 0 ? PAST.heavy : PAST.thin)), muscle: figure.muscle ?? strong };
 }
 
 /** The body and face somebody has now, for whoever wants to change them. `now` in describe.py says the same. */
@@ -100,20 +105,24 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
   const { roll: more, old, weight, muscle } = build(look, face);
   const young = age === "child" ? Math.min(0.9, Math.max(0, (height - 1.0) / 0.75)) : 1 - old;
   const ages: Record<string, number> = figure.years ? agesOf(figure.years) : age === "child" ? { child: 1 - young, young } : { young, old };
+  const pounds = mass(weight), power = beyond(muscle, PAST.strong);
   for (const [years, share] of Object.entries(ages)) {
     const proportion = 0.05 + more() * 0.30;
     if (!share) continue;
     for (const [from, amount] of Object.entries(kin)) add(`${from}-${sex}-${years}`, amount * share);
     const body = (kind: string, amount: number) => add(`universal-${sex}-${years}-${kind}`, amount * share);
-    body("maxmuscle-averageweight", muscle);
-    body("averagemuscle-averageweight", 1 - Math.abs(weight) - muscle);
-    body(weight > 0 ? "averagemuscle-maxweight" : "averagemuscle-minweight", Math.abs(weight));
+    body("maxmuscle-averageweight", power);
+    body("averagemuscle-averageweight", 1 - Math.abs(pounds) - power);
+    body(pounds > 0 ? "averagemuscle-maxweight" : "averagemuscle-minweight", Math.abs(pounds));
     add(`${sex}-${years}-averagemuscle-averageweight-idealproportions`, share * proportion);
   }
   roll = dice(`${face}/face`);
   add(pickOne(face, "head", HEADS), 0.25 + roll() * 0.5);
   const shape = features(figure, roll);
   shapes.push(...moves(shape));
+  // Weight shows in the face and round the middle first.
+  const extra = Math.max(0, Math.abs(weight) - 0.5) * 2;
+  if (extra) shapes.push(...moves(weight > 0 ? { belly: extra * 0.55, fullness: extra * 0.5, doubleChin: extra * 0.45, neckWidth: extra * 0.4 } : { fullness: extra * -0.5, cheeks: extra * -0.4 }));
   add("mouth-corner-puller", 0.12 + roll() * 0.3);
   const years = figure.years ? skinAge(figure.years) : age === "elder" ? "old" : dice(`${face}/years`)() < 0.35 && age === "adult" ? "middleage" : "young", main = (Object.keys(kin) as Kin[]).reduce((a, b) => kin[b] > kin[a] ? b : a);
   const worn = skins.find((file) => file.age === years && file.kin === main && file.sex === sex) ?? skins[0], base = worn.tone.map((value) => channel(value / 255)) as Tone;
@@ -122,6 +131,6 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
     wearing: look, shapes, shape, figure, face, height, head: age === "child" || (figure.years ?? 30) < 18 ? 1 + Math.max(0, 1.62 - height) * 0.38 : 1, skin: worn.id,
     ...choices, brows: `${choices.brows}`, beard: look.beard === "none" ? null : look.beard, lashes: sex === "female" ? "2" : "1",
     eyes: EYES.reduce((a, b) => apart(toneOf(b[1]), eyes) < apart(toneOf(a[1]), eyes) ? b : a)[0],
-    colours: { own: [1, 1, 1], skin: tint, hair, jacket: toneOf(look.jacket), trim: toneOf(look.trim), shirt: toneOf(look.shirt), trousers: toneOf(look.trousers), boots: toneOf(look.boots), hat: toneOf(look.hatColor) },
+    colours: { own: [1, 1, 1], skin: tint, hair, beard: figure.beardColor ? toneOf(figure.beardColor) : hair, jacket: toneOf(look.jacket), trim: toneOf(look.trim), shirt: toneOf(look.shirt), trousers: toneOf(look.trousers), boots: toneOf(look.boots), hat: toneOf(look.hatColor) },
   };
 }

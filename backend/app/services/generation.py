@@ -809,7 +809,7 @@ class GenerationService:
             model_error: str | None = None
             await progress("Reading your words…")
 
-            # So are sentences about spells: twenty shards on Q are twenty shards on Q.
+            # Sentences about spells are read exactly: twenty shards on Q are twenty shards on Q.
             spell = await asyncio.to_thread(spell_chat.read, message, project)
             if spell is not None:
                 applied: dict[str, Any] = {"project": project, "changes": []}
@@ -828,25 +828,30 @@ class GenerationService:
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
 
-            # Simple directions for people are read exactly, whether or not there is a local AI.
-            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
-            if direction is not None:
-                applied = {"project": project, "changes": []}
+            async def directed(direction: people_chat.Direction | str, reason: str) -> dict[str, Any]:
+                """Carries out what was asked of people, or only answers when it is an answer."""
+                applied: dict[str, Any] = {"project": project, "changes": []}
                 try:
-                    directed = await asyncio.to_thread(
+                    if isinstance(direction, str):
+                        raise SceneEditError(direction)
+                    done = await asyncio.to_thread(
                         people_chat.carry_out, direction, project, selected_object_id, looking_at
                     )
-                    applied = await self._apply_edits_unlocked(project_id, directed.batch, message)
-                    reply = directed.reply
+                    applied = await self._apply_edits_unlocked(project_id, done.batch, message)
+                    reply = done.reply
                 except SceneEditError as exc:
                     reply = str(exc)
                 engine = self._chat_fallback_engine(
-                    [], duration_ms=int((time.perf_counter() - started) * 1000),
-                    reason="A simple direction for people, which needs no local AI.",
+                    model_results, duration_ms=int((time.perf_counter() - started) * 1000), reason=reason
                 )
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
+
+            # Simple directions for people are read exactly, whether or not there is a local AI.
+            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
+            if direction is not None:
+                return await directed(direction, "A simple direction for people, which needs no local AI.")
 
             if self.settings.model_configured:
                 try:
@@ -916,6 +921,11 @@ class GenerationService:
                 )
 
             await progress("Trying it without the AI…")
+            # The words about people that can be read, with a reply that names the others.
+            without = model_error or "Read without the local AI."
+            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id, False)
+            if direction is not None:
+                return await directed(direction, without)
             fallback_batch = deterministic_edit(message, project, selected_object_id)
             if fallback_batch is not None:
                 try:
@@ -923,6 +933,8 @@ class GenerationService:
                 except (ValidationError, SceneEditError) as exc:
                     model_error = f"The deterministic fallback could not safely apply that edit: {exc}"
                     applied = {"project": project, "changes": []}
+            elif answer := people_chat.not_a_person(message):
+                return await directed(answer, without)
             else:
                 applied = {"project": project, "changes": []}
 

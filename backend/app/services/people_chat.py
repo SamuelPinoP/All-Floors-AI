@@ -134,6 +134,28 @@ _ROLES = {
     "goblin": "1.2 m, very thin, bald, green skin, big hooked nose, big ears, pointed ears, brown tunic",
     "zombie": "gaunt, pale grey skin, dirty face, bags under the eyes",
     "vampire": "pale skin, slicked back black hair, high cheekbones, black suit",
+    "pirate": "weathered face, stubble, long dark hair, white shirt, brown trousers, boots, scarf, an eye patch",
+    "captain": "navy jacket, navy cap, white beard",
+    "sheriff": "brown jacket, brown felt hat, boots",
+    "cowboy": "brown jacket, brown felt hat, blue trousers, boots, a cowboy hat",
+    "knight": "athletic, grey tunic, boots, armour",
+    "warrior": "muscular, brown tunic, boots, a sword",
+    "viking": "burly, long hair, blond beard, brown tunic, boots, an axe",
+    "samurai": "athletic, black hair in a bun, dark red robe, a sword",
+    "ninja": "slim, black jumper, black trousers, a mask",
+    "archer": "slim, green tunic, boots, a bow",
+    "king": "red robe, beard, a crown",
+    "queen": "purple long dress, high cheekbones, a crown",
+    "prince": "blue tunic, boots",
+    "princess": "pink long dress, long blond hair",
+    "firefighter": "athletic, red jacket, black trousers, boots, a helmet",
+    "astronaut": "white jumper, white trousers, boots, a space suit",
+    "pilot": "brown jacket, sunglasses, cap",
+    "athlete": "athletic, white t-shirt, shorts, trainers",
+    "boxer": "muscular, bald, shorts, crooked nose",
+    "bride": "white long dress, hair in a bun, a veil",
+    "granny": "very old, white hair in a bun, glasses, purple dress",
+    "grandpa": "very old, bald, white moustache, glasses, brown jumper",
     "alien": "slim, bald, blue skin, very big eyes, small nose, small mouth, white tunic",
 }
 _PLURAL = {
@@ -170,9 +192,25 @@ _BODIES: dict[str, people.Body] = {
     "butler": "man",
     "lumberjack": "man",
     "blacksmith": "man",
+    "king": "man",
+    "queen": "woman",
+    "prince": "man",
+    "princess": "woman",
+    "bride": "woman",
+    "cowboy": "man",
+    "viking": "man",
+    "knight": "man",
+    "granny": "woman",
+    "grandpa": "man",
     "dwarf": "man",
     "orc": "man",
 }
+# What people ask for as a character that isn't a person, and that the studio has no body for.
+_NO_BODY = (
+    "robot|android|cyborg|dragon|monster|beast|giant|troll|ogre|skeleton|ghost|demon|angel|mermaid|centaur|minotaur"
+    "|unicorn|dinosaur|animal|dog|cat|horse|cow|pig|sheep|goat|wolf|bear|lion|tiger|fox|rabbit|bird|chicken|duck|fish"
+    "|snake|spider|baby"
+)
 _COUNTS = {
     "a": 1,
     "an": 1,
@@ -192,6 +230,34 @@ _COUNTS = {
 }
 _NOUNS = sorted([*_KINDS, *_ROLES, *_PLURAL, *(f"{noun}s" for noun in (*_KINDS, *_ROLES))], key=len, reverse=True)
 _NOUN = "|".join(re.escape(noun) for noun in _NOUNS)
+
+
+def _body_of(words: str) -> people.Body | None:
+    """Whether the words say that somebody is a man or a woman: "his", "a beard", "a businesswoman"."""
+    said = words.casefold()
+    for noun, body in _BODIES.items():
+        if re.search(rf"\b{noun}\b", said):
+            return body
+    if re.search(r"\b(?:she|her|hers|female|lady|woman|girl|lipstick|dress|skirt|gown)\b", said):
+        return "woman"
+    return (
+        "man"
+        if re.search(r"\b(?:he|his|him|male|man|boy|\w*beard(?:ed)?|mou?stache|stubble|goatee|sideburns)\b", said)
+        else None
+    )
+
+
+def _without_nouns(words: str) -> str:
+    """A description without the word for who it is about, which the rest of this file knows already."""
+    words = re.sub(
+        r"\b(black|brown|white) "
+        r"(?=(?:man|men|woman|women|guy|lady|person|people|boy|girl|kid|child|teenager|gentleman)\b)",
+        r"\1 skin, ",
+        words,
+        flags=re.I,
+    )
+    return re.sub(rf"(?<![\w-])(?:{_NOUN}|npc|character|hero(?:ine)?)(?![\w'-])", " ", words, flags=re.I)
+
 
 # --- Clothes -----------------------------------------------------------------------------------------
 
@@ -439,9 +505,11 @@ _ELSE = re.compile(
     r"\b(?:of|for|to|with|by|near|in|on|at|from|like|house|building|statue|tree|car|spell|sound|music|song|sign|world|map)\b",
     re.I,
 )
+# "Go", "goes" and "sitting", and not the start of "golden".
+_DOES_IT = rf"{_VERB}(?:s|es|ing|[a-z]?ting|ping)?"
 _SPLIT = re.compile(
     r"(\s*,\s*(?:and\s+)?|\s+and\s+|\s+(?=(?:with|wearing|who|that|dressed|carrying|holding|in|by|near|beside|next to"
-    rf"|close to|in front of|outside|behind|at|on|under|around|{_VERB})\b))",
+    rf"|close to|in front of|outside|behind|at|on|under|around|{_DOES_IT})\b))",
     re.I,
 )
 _ON_BODY = re.compile(
@@ -452,7 +520,7 @@ _ON_BODY = re.compile(
 
 
 def _pieces(words: str) -> tuple[str, str]:
-    """Splits what follows a person into how they look, and where they are and what they do."""
+    """Splits what follows a person into how they look, in the same words, and where they are and what they do."""
     words = _ON_BODY.sub(lambda m: f"{m[1]}~{m[2]}~{m[3].replace(' ', '~')}", words)
     parts, looks, does, busy = _SPLIT.split(words), [], [], False
     for at in range(0, len(parts), 2):
@@ -461,16 +529,16 @@ def _pieces(words: str) -> tuple[str, str]:
             continue
         bare = re.sub(r"^(?:who|that|and|is|are|'s|he|she|they|stands? out)\s+", "", part, flags=re.I)
         bare = re.sub(r"^(?:is|are)\s+", "", bare, flags=re.I)
-        verb = re.match(rf"{_VERB}\w*\b", bare, re.I)
-        there = re.match(rf"{_NEAR}\s+\w", bare, re.I)
+        verb = re.match(rf"{_DOES_IT}\b", bare, re.I)
         wish = read_looks(part)
+        there = re.match(rf"{_NEAR}\s+\w", bare, re.I) and not (wish.missing and re.match(r"in\s", bare, re.I))
         if verb or (there and not (wish and not wish.left)) or (busy and not wish and not wish.missing):
             does.append(joint + part)
             busy = True
         else:
-            looks.append(part)
+            looks.append(joint + part)
             busy = False
-    return ", ".join(looks), re.sub(r"\s+", " ", "".join(does)).strip(" ,")
+    return "".join(looks), re.sub(r"\s+", " ", "".join(does)).strip(" ,")
 
 
 def _where(rest: str) -> dict[str, Any] | None:
@@ -478,7 +546,9 @@ def _where(rest: str) -> dict[str, Any] | None:
     values: dict[str, Any] = {}
     rest = re.sub(r"\s+", " ", rest).strip(" ,")
     action = ""
-    if doing := _WHO_DOES.search(f" {rest}"):
+    if re.match(rf"{_DOES_IT}\b", rest, re.I):
+        rest, action = "", rest
+    elif doing := _WHO_DOES.search(f" {rest}"):
         rest, action = f" {rest}"[: doing.start()].strip(" ,"), doing["action"]
     elif bare := re.search(rf"(?:^|\s)(?P<action>{_VERB}\w*\b.*)$", rest):
         rest, action = rest[: bare.start()].strip(" ,"), bare["action"]
@@ -501,12 +571,22 @@ def _where(rest: str) -> dict[str, Any] | None:
 
 def _read_described(text: str, strict: bool) -> AddPerson | None:
     """Somebody new from any description. When `strict`, only one in which every word is known."""
-    match = _MAKE.match(re.sub(r"[.;]\s+", ", ", text))
+    text = re.sub(r"[.;]\s+", ", ", text)
+    match = _MAKE.match(text) or (None if strict else re.match(r"(?P<count>an?) (?P<rest>.+)$", text, re.I))
     if not match:
         return None
-    rest = match["rest"]
+    # "A character: a tired detective" is about the detective.
+    rest = re.sub(
+        r"^(?:(?:new|different|playable|game) )*(?:character|person|npc)"
+        r"(?:\s*[:,]\s*|\s+(?:who is|who's|that is|(?:who |that )?(?:looks|looking) like|like|of) )(?=an? )an? ",
+        "",
+        match["rest"],
+        flags=re.I,
+    )
     found = re.search(rf"(?<![\w-])(?P<who>{_NOUN})(?![\w-])", rest, re.I)
     if not found or _ELSE.search(re.sub(r"\bin (?:his|her|their) \w+(?: \w+)?", "", rest[: found.start()], flags=re.I)):
+        return None
+    if re.match(r"'s?\s+\w", rest[found.end() :]):
         return None
     before, after, noun = rest[: found.start()], rest[found.end() :], found["who"].casefold()
     said = (match["count"] or "a").casefold()
@@ -521,25 +601,20 @@ def _read_described(text: str, strict: bool) -> AddPerson | None:
         values["name"] = named["name"][0].upper() + named["name"][1:]
         after = after[: named.start()] + after[named.end() :]
     looks, does = _pieces(after)
-    before = re.sub(r"\b(?:another|other|more|new|friendly|local|a|an|the)\b", " ", before, flags=re.I)
-    # A word like "teenager" or "policewoman" says something about them too.
-    values["looks"] = " ".join(
-        f"{before} {noun if noun in ('teen', 'teenager') else ''}{',' if looks else ''} {looks}".split()
-    )
+    before = re.sub(r"\b(?:another|other|more|new|different|random|friendly|local|a|an|the)\b", " ", before, flags=re.I)
+    # A word like "teenager" says something about them too, and the others are left out when it is read.
+    described = re.sub(r"\s+([,.])", r"\1", " ".join(f"{before} {noun} {looks}".split())).strip(" ,")
     done = _where(does)
     if done is None:
         if strict:
             return None
-        done, values["looks"] = {}, f"{values['looks']}, {does}"
-    if strict and read_looks(values["looks"]).left:
+        done, described = {}, f"{described} {does}"
+    if strict and read_looks(_without_nouns(described)).left:
         return None
-    if noun in _BODIES and not re.search(r"\b(?:female|woman|male|man)\b", before, re.I):
-        values["body"] = _BODIES[noun]
-    if sex := re.search(r"\b(female|woman|lady|male)\b", before, re.I):
-        values["body"] = "man" if sex[1].casefold() == "male" else "woman"
-        values["looks"] = re.sub(r"\b(?:female|woman|lady|male)\b\s*", "", values["looks"], flags=re.I)
-    if not values["looks"].strip(" ,"):
-        del values["looks"]
+    if body := _body_of(described):
+        values["body"] = body
+    if described.casefold() not in (noun, who):
+        values["looks"] = described[:600]
     return AddPerson(type="add_person", **(values | done))
 
 
@@ -559,7 +634,7 @@ def _read_changed(text: str, known: Callable[[str], bool], chosen: bool, strict:
     # "Mara's nose" is Mara and a nose, and "remove his beard" is him without one.
     text = re.sub(
         r"^(?:remove|take off|shave off|lose|take away|delete)\s+(his|her|their|the|[\w' ]+?'s)\s+(\w+)$",
-        r"make \1 without \2",
+        lambda m: f"no {m[2]}" if m[1].casefold() == "the" else f"make {m[1]} without {m[2]}",
         text,
         flags=re.I,
     )
@@ -590,16 +665,29 @@ def _read_changed(text: str, known: Callable[[str], bool], chosen: bool, strict:
             looks,
             flags=re.I,
         )
-        wish = read_looks(looks)
+        wish = read_looks(looks, worn=True)
         if (wish or wish.missing) and not (strict and wish.left):
             return DirectPerson(type="direct_person", who=who, looks=looks)
         return None
     # Nobody is named, but somebody is picked: "a bigger nose", "older", "make the coat green".
     looks = re.sub(r"^(?:the)\s+", "", match["rest"], flags=re.I)
-    wish = read_looks(looks)
+    wish = read_looks(looks, worn=True)
     if chosen and wish and not wish.left:
         return DirectPerson(type="direct_person", who="them", looks=looks)
     return None
+
+
+def not_a_person(message: str) -> str | None:
+    """What to answer to "make a robot with a laser", which the studio has no body for."""
+    text = _clean(message)
+    made = _MAKE.match(text)
+    found = made and re.search(rf"\b(?P<who>{_NO_BODY})s?\b", made["rest"], re.I)
+    if not made or not found:
+        return None
+    before = made["rest"][: found.start()]
+    if _ELSE.search(before) or re.search(rf"\b(?:{_NOUN})\b", before, re.I):
+        return None
+    return f"I can only make people so far, so I can't make a {found['who'].casefold()} yet. Nothing changed."
 
 
 def _read_direct(text: str, known: Callable[[str], bool]) -> DirectPerson | None:
@@ -1152,8 +1240,13 @@ def _made(
         age = "child" if years < 14 else "elder" if years > 64 else "adult"
     look, height = people.new_person(rng, clothes, age, body)
     face = str(look.face)
+    if wish:
+        # Nobody asked for the hat, or the backpack, that the dice would put on them.
+        look = look.model_copy(update={"hat": "none", "carries": "nothing"})
     if role in _ROLES:
-        look, height = wear(look, height, read_looks(_ROLES[role]), face)
+        usual = read_looks(_ROLES[role])
+        look, height = wear(look, height, usual, face)
+        wish.missing += [what for what in usual.missing if what not in wish.missing]
     return wear(look, height, wish, face)
 
 
@@ -1181,13 +1274,15 @@ def _add(ask: AddPerson, world: _World, blueprint: EnvironmentBlueprint) -> Dire
     seat: Place | None = None
     talk = ask.count > 1 and (ask.doing == "talk" or ask.doing is None)
     words = ", ".join(part for part in ("old" if old else "", ask.looks or "", ask.wearing or "") if part)
-    wish = read_looks(words)
+    wish = read_looks(_without_nouns(words))
     if not old and not role and age == "child" and "years" not in wish.figure:
         age = "child"
-    described = f"{who}, {words}" if role and words else words or role or ""
+    said = f"old {who}" if old else who
+    described = ask.looks or (f"{said} {ask.wearing}" if ask.wearing else said if old or role else "")
+    body = ask.body or body or _BODIES.get(who) or _body_of(words)
     for number in range(ask.count):
         rng = random.Random(uuid.uuid4().hex)
-        look, height = _made(rng, people.wardrobe(blueprint), age, ask.body or body, role, wish)
+        look, height = _made(rng, people.wardrobe(blueprint), age, body, role, wish)
         look = look.model_copy(update={"described": described[:600]})
         name = (
             ask.name
@@ -1233,7 +1328,7 @@ def _add(ask: AddPerson, world: _World, blueprint: EnvironmentBlueprint) -> Dire
     if role and not many and not ask.name:
         who_words = f"{'an' if role[0] in 'aeiou' else 'a'} {role}"
     told = [words for words in wish.said if words != role]
-    reply = f"Added {who_words}{where}{f': {_listed(told)}' if told and ask.looks else ''}."
+    reply = f"Added {who_words}{where}{f': {_listed(told)}' if told and (ask.looks or wish.missing) else ''}."
     if ask.doing or ask.visit:
         now = _now("walk" if ask.visit else ask.doing, routes, ask.ends, seat, many)
         reply += f" {'They' if many else f'The {role}' if role and not ask.name else names[0]} {now}."
@@ -1243,7 +1338,7 @@ def _add(ask: AddPerson, world: _World, blueprint: EnvironmentBlueprint) -> Dire
 
 def _somebody_else(look: people.Person, role: str, blueprint: EnvironmentBlueprint) -> tuple[people.Person, float]:
     """Another person from the same words, who goes on with what this one was doing."""
-    wish, rng = read_looks(look.described), random.Random(uuid.uuid4().hex)
+    wish, rng = read_looks(_without_nouns(look.described)), random.Random(uuid.uuid4().hex)
     other, height = _made(rng, people.wardrobe(blueprint), look.age, look.body, role if role in _ROLES else None, wish)
     keep = {name: getattr(look, name) for name in ("doing", "route", "route_ends", "persona", "described")}
     return other.model_copy(update=keep), height
@@ -1254,7 +1349,7 @@ def _direct(ask: DirectPerson, world: _World, selected_id: str | None, blueprint
     if not who:
         raise CannotDirect(f"I don't know who {ask.who.strip()} is. Use a name, or click somebody first.")
     words = ", ".join(part for part in (ask.looks, ask.wearing) if part)
-    wish = read_looks(words)
+    wish = read_looks(words, worn=True)
     if words and not wish:
         plain = dress(people.Person.model_validate(who[0]["person"]), words)
         wish.change["jacket"] = plain.jacket

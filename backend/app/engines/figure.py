@@ -38,6 +38,12 @@ Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Either = Annotated[float, Field(ge=-1, le=1, allow_inf_nan=False)]
 
 
+def _color(value: str | None) -> str | None:
+    if value is not None and not HEX_COLOR.fullmatch(value):
+        raise ValueError("colours must be six-digit hex values such as #57c7ff")
+    return value.lower() if value else None
+
+
 class Marks(BaseModel):
     """What is on the skin. A colour that is missing means none of that make-up."""
 
@@ -52,12 +58,7 @@ class Marks(BaseModel):
     shadow: str | None = None
     paint: str | None = None
 
-    @field_validator("lipstick", "shadow", "paint")
-    @classmethod
-    def _color(cls, value: str | None) -> str | None:
-        if value is not None and not HEX_COLOR.fullmatch(value):
-            raise ValueError("colours must be six-digit hex values such as #57c7ff")
-        return value.lower() if value else None
+    _colors = field_validator("lipstick", "shadow", "paint")(_color)
 
 
 class Figure(BaseModel):
@@ -75,4 +76,8 @@ class Figure(BaseModel):
     footwear: Footwear | None = None
     brows: Literal[1, 2, 3, 4, 5] | None = None
     glasses: Glasses | None = None
+    beardLength: Share | None = Field(None, description="1 reaches the chest.")
+    beardColor: str | None = Field(None, description="When it isn't the colour of the hair.")
     marks: Marks | None = None
+
+    _colors = field_validator("beardColor")(_color)
