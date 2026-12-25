@@ -248,7 +248,7 @@ def deterministic_edit(
     delete = re.fullmatch(r"(?:please\s+)?(?:remove|delete)\s+(?:the\s+)?(?P<target>.+?)\s*[.!]?", text, re.I)
     if delete:
         target = delete.group("target").strip()
-        if target.casefold() in {"all trees", "all of the trees"}:
+        if re.fullmatch(r"(?:all\s+(?:of\s+)?(?:the\s+)?)?trees", target, re.I):
             return SceneEditBatch.model_validate({"commands": [{"type": "delete_objects", "kind": "tree"}]})
         obj = _target_object(target, objects, selected_object_id)
         if obj:

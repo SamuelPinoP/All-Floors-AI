@@ -110,6 +110,7 @@ export function lantern(side: Side, u: number, v: number, colour = LAMP) {
   side.box(u - 0.06, v + 0.2, 0.06, u + 0.06, v + 0.24, 0.18, DARK);
   side.light(u - 0.05, v, u + 0.05, v + 0.2, 0.17, colour);
   const { at } = { at: side.at.bind(side) };
+  side.shape.glow(at(u, v + 0.1, 0.5), colour, 3.2, 6);
   side.shape.light([at(u + 0.05, v, 0.17), at(u + 0.05, v, 0.07), at(u + 0.05, v + 0.2, 0.07), at(u + 0.05, v + 0.2, 0.17)], colour);
   side.shape.light([at(u - 0.05, v, 0.07), at(u - 0.05, v, 0.17), at(u - 0.05, v + 0.2, 0.17), at(u - 0.05, v + 0.2, 0.07)], colour);
 }

@@ -60,6 +60,12 @@ PROP_DIMS: dict[str, tuple[float, float, float]] = {
     "streetlight": (0.45, 8.0, 0.45),
 }
 
+# Paint as seen in a real street: mostly white, black and greys, then a few colours.
+CAR_PAINTS = (
+    "#e8e9e6", "#f2f1ec", "#aeb4b9", "#7e868d", "#3f454b", "#1c1f23", "#24262a",
+    "#1d3f73", "#2f6fa8", "#a3272b", "#2f5a45", "#c9a45c",
+)
+
 PROP_PRIMITIVE = {
     "streetlight": "streetlight",
     "vehicle": "vehicle",
@@ -581,7 +587,8 @@ def _road_samples(
                 x = pts[i][0] + nx * (road["width_m"] / 2 + 1.4) * side
                 z = pts[i][2] + nz * (road["width_m"] / 2 + 1.4) * side
                 if lanes.gap(x, z) > 0.9:
-                    samples.append({"x": x, "z": z, "angle": math.atan2(dx, dz)})
+                    # Facing the road, so a lamp reaches over it.
+                    samples.append({"x": x, "z": z, "angle": math.atan2(-nx * side, -nz * side)})
     return sorted(samples, key=lambda spot: (math.dist((spot["x"], spot["z"]), middle), spot["x"]))
 
 
@@ -659,7 +666,7 @@ def _props(
                         "position": [round(x, 2), round(_deck_height(hf, x, z) + 0.15, 2), round(z, 2)],
                         "size": [dims[0], dims[1], dims[2]],
                         "rotation_y": round(angle, 3),
-                        "color": rng.choice(palette),
+                        "color": rng.choice(CAR_PAINTS),
                         "accent": "#1b2230",
                         "emissive": 0.9 if bp.lighting.time_of_day == "night" else 0.1,
                         "detail": "Blockout vehicle · final model in M3",

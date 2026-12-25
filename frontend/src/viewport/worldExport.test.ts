@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SceneObject } from "../types";
 import { buildAssetGeometry } from "./assets";
+import { lanesOf } from "./streets/roads";
 import { worldScene, type WorldParts } from "./worldExport";
 
 function thing(id: string, x: number, archetype = "crate", more: Partial<SceneObject> = {}): SceneObject {
@@ -13,7 +14,7 @@ function thing(id: string, x: number, archetype = "crate", more: Partial<SceneOb
 }
 
 const nothing = (): WorldParts => ({
-  terrain: null, ground: null, around: null, aroundGround: null, roads: new THREE.Group(), water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, sky: null,
+  terrain: null, ground: null, around: null, aroundGround: null, roads: [], water: new THREE.Group(), dressing: [], objects: [], surfaces: new Map(), walls: null, sky: null,
 });
 const meshes = (root: THREE.Object3D) => root.children.flatMap((child) => child instanceof THREE.Mesh ? [child] : []);
 
@@ -30,7 +31,7 @@ describe("the exported world", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("holds every object as the viewport builds it, by name, and shares equal shapes", () => {
-    const objects = [thing("a", 0), thing("b", 10), thing("c", 20, "vehicle")];
+    const objects = [thing("a", 0), thing("b", 10), thing("c", 20, "rock")];
     const scene = worldScene({ ...nothing(), objects });
     const [a, b, c] = objects.map(({ label }) => scene.getObjectByName(label)!);
     expect(b.position.toArray()).toEqual([10, 2, -10]);
@@ -38,7 +39,19 @@ describe("the exported world", () => {
     expect(meshes(a)[0].geometry).toBe(meshes(b)[0].geometry);
     const built = buildAssetGeometry(objects[2]);
     expect(Array.from(meshes(c)[0].geometry.getAttribute("position").array)).toEqual(Array.from(built.solid!.getAttribute("position").array));
-    expect(meshes(c).map((mesh) => mesh.name)).toEqual(["Thing c", "Glow"]);
+    expect(meshes(c).map((mesh) => mesh.name)).toEqual(["Thing c"]);
+  });
+
+  it("puts a car on the road it leans with, and a bench upright beside it", () => {
+    const sloping = { points: [[-40, 0, 0], [40, 8, 0]], width_m: 8, label: "Street 1", id: "s" } as unknown as Parameters<typeof lanesOf>[0][number];
+    const flat = { size_m: 100, resolution: 2, heights: [0, 8, 0, 8] } as unknown as Parameters<typeof lanesOf>[1];
+    const objects = [thing("car", 0, "vehicle", { kind: "vehicle", position: [0, 4, 0] }), thing("seat", 0, "bench", { position: [0, 4, 3] })];
+    const scene = worldScene({ ...nothing(), roads: lanesOf([sloping], flat), objects }), [car, seat] = ["Thing car", "Thing seat"].map((name) => scene.getObjectByName(name)!);
+    const up = (thing: THREE.Object3D) => new THREE.Vector3(0, 1, 0).applyQuaternion(thing.quaternion);
+    expect(up(car).x).toBeCloseTo(-0.1, 1);
+    expect(up(seat).y).toBeCloseTo(1);
+    expect(car.position.y).toBeGreaterThan(4);
+    expect(scene.getObjectByName("Road")).toBeDefined();
   });
 
   it("gives buildings the walls, roofs and windows they have in the studio", () => {

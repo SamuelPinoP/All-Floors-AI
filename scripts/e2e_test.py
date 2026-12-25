@@ -369,6 +369,11 @@ def chat_and_undo(studio: Studio) -> str:
     link = page.locator(".prompt__link", has_text="Modern building")
     link.wait_for(timeout=GENERATION_TIMEOUT_MS)
     expect(page.locator(".prompt__answer")).to_have_text("Added Modern building.")
+    # The new building is looked at right away, so it is what a click in the middle selects.
+    world = page.locator(".viewport canvas").first.bounding_box()
+    page.mouse.click(world["x"] + world["width"] / 2, world["y"] + world["height"] * 0.47)
+    page.get_by_role("complementary", name="Modern building").wait_for(timeout=10_000)
+    studio.button("Clear selected object").click()
     studio.shot("chat")
     link.click()
     page.get_by_role("complementary", name="Modern building").wait_for(timeout=10_000)

@@ -629,10 +629,6 @@ def _select_objects(objects: list[dict[str, Any]], command: DeleteObjects) -> li
         selected.append(str(obj.get("id", "")))
     if not selected:
         raise SceneEditError("There is nothing like that here to remove.")
-    if len(selected) > MAX_SELECTED_OBJECTS:
-        raise SceneEditError(
-            f"The delete selector matched {len(selected)} objects; narrow it to {MAX_SELECTED_OBJECTS} or fewer."
-        )
     return selected
 
 
@@ -948,8 +944,7 @@ def apply_object_commands(
                 change["rotation_y"] = command.rotation_y
             changes.append(change)
         elif isinstance(command, DeleteObjects):
-            object_ids = _select_objects(objects, command)
-            removed = {obj.get("id") for obj in objects if obj.get("id") in object_ids}
+            removed = set(_select_objects(objects, command))
             objects[:] = [obj for obj in objects if obj.get("id") not in removed]
             replay.append({"type": "delete_objects", "object_ids": sorted(str(value) for value in removed)})
             changes.append({"type": command.type, "object_ids": sorted(str(value) for value in removed)})

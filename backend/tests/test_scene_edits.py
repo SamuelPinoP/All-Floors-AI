@@ -389,18 +389,6 @@ def test_scene_object_budget_returns_422_without_saving(client):
         record_history=False,
     )
     before = client.get(f"/api/projects/{project['id']}").json()
-    selector = _edit(
-        client,
-        project["id"],
-        {
-            "type": "delete_objects",
-            "kind": "building",
-            "area": {"minimum": [-2000, -2000, -2000], "maximum": [2000, 2000, 2000]},
-        },
-    )
-    assert selector.status_code == 422
-    assert str(MAX_SELECTED_OBJECTS) in selector.json()["detail"]
-
     response = _edit(
         client,
         project["id"],

@@ -1,4 +1,4 @@
-import type { Preview, SceneObject } from "../types";
+import type { Preview, Road, SceneObject } from "../types";
 import { canWalk, findSpawn, groundHeight } from "./playWorld";
 import { inRiver, waterLevelAt } from "./water";
 
@@ -32,6 +32,17 @@ function land(preview: Preview, outside: ((x: number, z: number) => number) | nu
 interface Near { x: number; z: number; tall: number; wide: number; tree: boolean; building: boolean; person: boolean }
 const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
+/** Metres from a spot to the edge of the nearest road, and which way that road runs. */
+function nearestRoad(roads: Road[], x: number, z: number): { away: number; way: [number, number] } {
+  let nearest = { away: Infinity, way: [0, 0] as [number, number] };
+  for (const { points, width_m } of roads) for (let i = 1; i < points.length; i++) {
+    const [ax, , az] = points[i - 1], dx = points[i][0] - ax, dz = points[i][2] - az, length = Math.hypot(dx, dz) || 1;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / length ** 2, 0, 1), away = Math.hypot(ax + dx * t - x, az + dz * t - z) - width_m / 2;
+    if (away < nearest.away) nearest = { away, way: [dx / length, dz / length] };
+  }
+  return nearest;
+}
+
 /** Spots worth looking at: all over the terrain, in front of buildings and along roads. */
 function spots(preview: Preview): { x: number; z: number }[] {
   const size = preview.terrain.size_m, list: { x: number; z: number }[] = [];
@@ -41,7 +52,13 @@ function spots(preview: Preview): { x: number; z: number }[] {
     const angle = rotation_y + (k - 2.5) * 0.45, away = Math.max(w, d) / 2 + (k % 2 ? 20 : 34);
     list.push({ x: position[0] + Math.sin(angle) * away, z: position[2] + Math.cos(angle) * away });
   }
-  for (const road of preview.roads.slice(0, 12)) road.points.forEach(([x, , z], i) => { if (i % 4 === 1) list.push({ x, z }); });
+  // On the pavement at each side, and in the middle.
+  for (const { points, width_m } of preview.roads.slice(0, 12)) points.forEach(([x, , z], i) => {
+    const next = points[i + 1];
+    if (i % 2 !== 1 || !next) return;
+    const [dx, dz] = [next[0] - x, next[2] - z], length = Math.hypot(dx, dz) || 1;
+    for (const side of [-1, 0, 1]) list.push({ x: x - dz / length * side * (width_m / 2 + 0.9), z: z + dx / length * side * (width_m / 2 + 0.9) });
+  });
   return list;
 }
 
@@ -68,7 +85,11 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
     if (slope > 0.22) continue;
     const near = things.filter((thing) => gap(thing, spot) < 260), closest = Math.min(40, ...near.map((thing) => gap(thing, spot) - (thing.tree ? 1.5 : thing.wide)));
     if (closest < 3.2) continue;
+    // A wall right beside the player fills half the view.
+    const wall = 1 - ease(3.5, 8, Math.min(40, ...near.map((thing) => thing.building ? gap(thing, spot) - thing.wide : 40)));
     const eye = here + EYE;
+    // A town is seen from its streets.
+    const road = nearestRoad(preview.roads, spot.x, spot.z), street = town * (1 - ease(1, 9, road.away));
     // How much of the view each building fills, if a hill doesn't hide it: 0 to 1.
     const shown = new Map<Near, number>();
     for (const thing of near) if (thing.building) {
@@ -118,7 +139,7 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
       const light = Math.atan2(-sun[0], -sun[2]) - yaw, fromSide = Math.abs(Math.atan2(Math.sin(light), Math.cos(light)));
       const score = vista * 1.2 + ease(0.0, 0.10, middle) * (1 - ease(0.28, 0.5, middle)) * 0.5 + relief * 0.9 + ease(0, 0.25, water / Math.max(1, seen)) * 1.5
         + ease(0, 2.2, built) * (0.6 + 1.2 * town) + ease(0, 9, trees) * 0.35 + ease(0, 2.5, folk) * 0.7 + (1 - Math.abs(fromSide - 1.5) / 1.65) * 0.45
-        - blocked * 9 - crowded - slope * 1.5 - (shaded ? 0.8 : 0) - edge * (0.3 + 1.3 * town) - uneven * 3;
+        - blocked * 9 - crowded - slope * 1.5 - (shaded ? 0.8 : 0) - edge * (0.3 + 1.3 * town) - uneven * 3 + street * (0.7 + 0.8 * (ahead[0] * road.way[0] + ahead[1] * road.way[1]) ** 4) - wall * 0.6;
       if (score > most) { most = score; best = { ...spot, yaw }; }
     }
   }
