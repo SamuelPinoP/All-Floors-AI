@@ -102,6 +102,8 @@ class VegetationSpec(StrictModel):
 class WaterSpec(StrictModel):
     sea: bool = False
     river: bool = False
+    # How many rivers, the largest first. Only used when ``river`` is on.
+    river_count: int = Field(default=2, ge=1, le=5)
     lake: bool = False
 
 

@@ -213,11 +213,12 @@ def export_glb(project: dict[str, Any]) -> bytes:
         path = road.get("points") or []
         if len(path) < 2:
             continue
-        width = float(road.get("width_m") or 2) / 2
+        widths = road.get("widths_m") or [float(road.get("width_m") or 2)] * len(path)
         for i, p in enumerate(path):
             before, after = path[max(0, i - 1)], path[min(len(path) - 1, i + 1)]
             dx, dz = after[0] - before[0], after[2] - before[2]
             length = math.hypot(dx, dz) or 1
+            width = widths[i] / 2
             for sign in (-1, 1):
                 points.extend((p[0] + sign * dz / length * width, p[1] + 0.08, p[2] - sign * dx / length * width))
                 normals.extend((0, 1, 0))

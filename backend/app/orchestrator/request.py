@@ -300,6 +300,14 @@ def tree_count(request: Request, default: int) -> int:
     return default if asked is None else asked
 
 
+def river_count(wish: Request) -> int | None:
+    """How many rivers a prompt asks for, or None when it names none."""
+    asked = how_many(wish.text, r"rivers|streams|creeks|brooks", few=2, many=4, plain=3)
+    if asked is None and mentions(wish.text, r"rivers?|stream|creek|brook|riverside|riverbank"):
+        return 1
+    return min(5, asked) if asked else None
+
+
 A_FEW_TREES = 8
 SPARSE_TREES = 45
 DENSE_TREES = 280
@@ -410,6 +418,9 @@ def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
     for body in ("sea", "river", "lake"):
         if wish.leaves_out(body):
             change(water, body, False, f"water: {body} left out")
+    count = river_count(wish)
+    if count and water["river"]:
+        change(water, "river_count", count, f"water: {count} river" + "s" * (count > 1))
     if wish.leaves_out("neon"):
         change(plan["lighting"], "neon", False, "lighting: neon left out")
     snow = snow_cover(wish)

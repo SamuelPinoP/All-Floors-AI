@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any, Callable
 
-from app.engines import hydrology
+from app.engines import hydrology, rivers
 from app.engines.erosion import hydraulic_erosion, thermal_erosion
 from app.engines.noise import clamp, fbm_perlin, perlin, ridged, smoothstep
 from app.schemas import TerrainSpec, WaterSpec
@@ -75,6 +75,8 @@ class Heightfield:
 
         Bridges, and later piers, pass ``over_rivers`` to stand across a river.
         """
+        if self.nearest_river(x, z)[0] <= margin_m:
+            return over_rivers
         height = self.height_at(x, z)
         if self.water_kind.startswith("sea") and height <= self.water_level_m + margin_m:
             return False
@@ -82,21 +84,24 @@ class Heightfield:
             reach = math.hypot(x - body["center"][0], z - body["center"][1])
             if reach <= body["radius_m"] and height <= body["level_m"] + margin_m:
                 return False
-        return over_rivers or self.river_clearance(x, z) > margin_m
+        return True
 
-    def river_clearance(self, x: float, z: float) -> float:
-        """Metres to the edge of the nearest river, negative in the river, at most ``RIVER_REACH_M``."""
-        if not self.rivers:
-            return RIVER_REACH_M
+    def nearest_river(self, x: float, z: float) -> tuple[float, float]:
+        """Metres to the edge of the nearest river, negative in it, and its water level there.
+
+        It looks ``RIVER_REACH_M`` far. The level is minus infinity when no river is that near.
+        """
         if self._river_buckets is None:
             self._river_buckets = _bucket_rivers(self.rivers)
-        nearest = RIVER_REACH_M
+        nearest, level = RIVER_REACH_M, -math.inf
         square = (int(x // RIVER_REACH_M), int(z // RIVER_REACH_M))
-        for ax, az, bx, bz, half_width in self._river_buckets.get(square, ()):
+        for ax, ay, az, bx, by, bz, half_width in self._river_buckets.get(square, ()):
             dx, dz = bx - ax, bz - az
             t = clamp(((x - ax) * dx + (z - az) * dz) / max(1e-9, dx * dx + dz * dz), 0.0, 1.0)
-            nearest = min(nearest, math.hypot(x - ax - t * dx, z - az - t * dz) - half_width)
-        return nearest
+            distance = math.hypot(x - ax - t * dx, z - az - t * dz) - half_width
+            if distance < nearest:
+                nearest, level = distance, ay + (by - ay) * t
+        return nearest, level
 
     def slope(self, x: float, z: float) -> float:
         d = max(1.0, self.size_m / self.resolution)
@@ -119,14 +124,15 @@ class Heightfield:
         return self.normals[iz * n + ix]
 
 
-def _bucket_rivers(rivers: list[dict[str, Any]]) -> dict[tuple[int, int], list[tuple[float, ...]]]:
+def _bucket_rivers(described: list[dict[str, Any]]) -> dict[tuple[int, int], list[tuple[float, ...]]]:
     """River segments by the squares of ``RIVER_REACH_M`` whose spots they can be nearest to."""
     buckets: dict[tuple[int, int], list[tuple[float, ...]]] = {}
-    for river in rivers:
-        half_width = river["width_m"] / 2
-        reach = RIVER_REACH_M + half_width
-        for a, b in pairwise(river["points"]):
-            segment = (a[0], a[2], b[0], b[2], half_width)
+    for river in described:
+        widths = river.get("widths_m") or [river["width_m"]] * len(river["points"])
+        for (a, b), width in zip(pairwise(river["points"]), widths[1:], strict=True):
+            half_width = width / 2
+            reach = RIVER_REACH_M + half_width
+            segment = (*a, *b, half_width)
             for i in range(int((min(a[0], b[0]) - reach) // RIVER_REACH_M),
                            int((max(a[0], b[0]) + reach) // RIVER_REACH_M) + 1):
                 for j in range(int((min(a[2], b[2]) - reach) // RIVER_REACH_M),
@@ -145,6 +151,13 @@ def _shape_noise(u: float, v: float, seed: int, roughness: float) -> tuple[float
     fbm = fbm_perlin(x, y, seed, octaves=4, gain=0.52)
     ridge = ridged(x * 1.15 + 4.0, y * 1.15 + 9.0, seed + 157, octaves=4)
     return fbm, ridge
+
+
+def _floor_centre(preset: str, u: float, seed: int) -> float:
+    """Where the floor of a valley or canyon runs, as v for each u."""
+    if preset == "valley":
+        return 0.5 - fbm_perlin(u * 2.2, 3.7, seed + 19, octaves=2) * 0.04
+    return 0.5 + 0.10 * math.sin(u * 6.2 + (seed % 29) * 0.11) + 0.035 * fbm_perlin(u * 4.0, 2.3, seed + 73, octaves=2)
 
 
 def _shape(preset: str, u: float, v: float, seed: int, roughness: float) -> float:
@@ -172,15 +185,10 @@ def _shape(preset: str, u: float, v: float, seed: int, roughness: float) -> floa
     elif preset == "hills":
         value = 0.32 + 0.34 * base + 0.08 * crest
     elif preset == "valley":
-        corridor = 1.0 - smoothstep(
-            0.06, 0.40, abs(v - 0.5 + fbm_perlin(u * 2.2, 3.7, seed + 19, octaves=2) * 0.04)
-        )
+        corridor = 1.0 - smoothstep(0.06, 0.40, abs(v - _floor_centre(preset, u, seed)))
         value = 0.14 + 0.56 * crest * (1.0 - corridor * 0.78) + 0.20 * base
     elif preset == "canyon":
-        centre = 0.5 + 0.10 * math.sin(u * 6.2 + (seed % 29) * 0.11) + 0.035 * fbm_perlin(
-            u * 4.0, 2.3, seed + 73, octaves=2
-        )
-        gorge = 1.0 - smoothstep(0.012, 0.085, abs(v - centre))
+        gorge = 1.0 - smoothstep(0.012, 0.085, abs(v - _floor_centre(preset, u, seed)))
         terrace = round(base * 6.0) / 6.0
         value = 0.58 + 0.24 * terrace + 0.10 * crest - gorge * 0.54
     elif preset == "plateau":
@@ -362,6 +370,7 @@ def _analysis(
     has_water: bool,
     preset: str,
     snow_cover: str,
+    river_cells: dict[int, float],
 ) -> tuple[list[tuple[float, float, float]], list[float], dict[str, list[int]], dict[str, float]]:
     raw_normals, raw_curvature, raw_slopes = surface_maps(heights, n, size_m)
     normals: list[tuple[float, float, float]] = []
@@ -398,7 +407,8 @@ def _analysis(
             world_z = (y / (n - 1)) * size_m - half
             in_lake = lake is not None and math.hypot(world_x - lake_cx, world_z - lake_cz) <= lake_radius
             local_water = lake_level if in_lake else sea_level_m
-            submerged = has_water and height <= local_water + 0.05
+            in_river = index in river_cells
+            submerged = in_river or (has_water and height <= local_water + 0.05)
             above = height - local_water
             water = 255 if submerged else 0
             shore = (
@@ -407,6 +417,8 @@ def _analysis(
                 else 0.0
             )
             sand = 0.0 if submerged or not has_water else shore * 220.0
+            if in_river or (warm and any(i in river_cells for i in (index - 1, index + 1, index - n, index + n))):
+                sand = 190.0  # a sandy bed everywhere, and sandy banks in warm places
             snow = (
                 smoothstep(snowline, snow_end, height) * (1.0 - smoothstep(1.5, 2.6, slope))
                 if height > snowline and not submerged
@@ -436,6 +448,63 @@ def _analysis(
         "water_fraction": round(sum(1 for value in masks["water"] if value > 127) / count, 3),
     }
     return normals, curvature, masks, summary
+
+
+def _lay_rivers(
+    heights: list[float],
+    n: int,
+    size_m: float,
+    spec: TerrainSpec,
+    water: WaterSpec,
+    sea_level: float | None,
+    lake: dict[str, Any] | None,
+) -> tuple[list[dict[str, Any]], dict[int, float]]:
+    """Shape a bed for each river the scene asks for. Returns the rivers and the cells they cover."""
+    wet: dict[int, float] = {}
+    if not water.river:
+        return [], wet
+    courses: list[rivers.Course] = []
+    if spec.preset in ("valley", "canyon") and lake is None:
+        courses.append(_floor_river(heights, n, size_m, spec))
+    natural = rivers.natural_courses(heights, n, size_m, water.river_count, sea_level, lake)
+    courses += natural[: max(0, water.river_count - len(courses))] if courses else natural
+    sea, pond = rivers.flooded_cells(heights, n, size_m, sea_level, lake)
+    described: list[dict[str, Any]] = []
+    for course in courses:
+        points, widths = rivers.lay_river(heights, n, size_m, course, wet, sea | pond)
+        dx, dz = points[-1][0] - points[0][0], points[-1][2] - points[0][2]
+        length = math.hypot(dx, dz) or 1.0
+        index = len(described) + 1
+        described.append({
+            "id": f"river_{index}",
+            "label": f"River {index}",
+            "width_m": max(widths),
+            "widths_m": widths,
+            "points": points,
+            "flow": "downhill",
+            "flow_direction": [round(dx / length, 3), round(dz / length, 3)],
+            "length_m": round(sum(math.hypot(b[0] - a[0], b[2] - a[2]) for a, b in pairwise(points)), 1),
+        })
+    for river in described:
+        rivers.clear_the_line(heights, n, size_m, river["points"])
+    return described, wet
+
+
+def _floor_river(heights: list[float], n: int, size_m: float, spec: TerrainSpec) -> rivers.Course:
+    """The main river of a valley or canyon: along its floor, from the higher end to the lower."""
+    steps = max(24, round(size_m / 9))
+    swing = 0.045 if spec.preset == "valley" else 0.008
+    line = []
+    for k in range(steps + 1):
+        u = k / steps
+        v = _floor_centre(spec.preset, u, spec.seed) + rivers.meander(size_m, u, spec.seed, swing)
+        line.append(((u - 0.5) * size_m, (v - 0.5) * size_m))
+    quarter = steps // 4
+    if sum(rivers.height_at(heights, n, size_m, *p) for p in line[:quarter]) < sum(
+        rivers.height_at(heights, n, size_m, *p) for p in line[-quarter:]
+    ):
+        line.reverse()
+    return rivers.Course(line=line, flow=[0.35 + 0.65 * k / steps for k in range(steps + 1)])
 
 
 def build_terrain(
@@ -475,15 +544,6 @@ def build_terrain(
         _depress_lake(heights, n, lake_centre, lake_radius_norm, lake_depth * 0.45)
     stage_ms["erosion"] = int((time.perf_counter() - tick) * 1000)
 
-    tick = time.perf_counter()
-    flow = hydrology.analyse(
-        heights,
-        n,
-        max_rivers=3 if water.river else 0,
-        carve_depth=0.012,
-    )
-    stage_ms["hydrology"] = int((time.perf_counter() - tick) * 1000)
-
     low = min(heights)
     high = max(heights)
     span = max(1e-9, high - low)
@@ -518,6 +578,13 @@ def build_terrain(
             heights_m, n, size_m, (centre_x, centre_z), radius_m, lake_level, sea_level if water.sea else None
         )
 
+    tick = time.perf_counter()
+    river_lines, river_cells = _lay_rivers(
+        heights_m, n, size_m, spec, water, sea_level if water.sea else None, lake_body
+    )
+    min_height, max_height = min(heights_m), max(heights_m)
+    stage_ms["hydrology"] = int((time.perf_counter() - tick) * 1000)
+
     water_visible = bool(water.sea or water.lake)
     water_level = sea_level if water.sea else (lake_body["level_m"] if lake_body else 0.0)
     if water.sea and water.lake:
@@ -543,33 +610,9 @@ def build_terrain(
         water_visible,
         spec.preset,
         spec.snow,
+        river_cells,
     )
     stage_ms["analysis"] = int((time.perf_counter() - tick) * 1000)
-
-    rivers: list[dict[str, Any]] = []
-    if water.river:
-        for index, path in enumerate(flow.paths):
-            points = hydrology.path_points(path, heights_m, n, size_m, flow.accumulation)
-            if len(points) < 2:
-                continue
-            dx = points[-1][0] - points[0][0]
-            dz = points[-1][2] - points[0][2]
-            length = math.hypot(dx, dz) or 1.0
-            rivers.append(
-                {
-                    "id": f"river_{index + 1}",
-                    "label": f"River {index + 1}",
-                    "width_m": hydrology.river_width(flow.accumulation[path[0]], flow.max_flow, size_m),
-                    "points": points,
-                    "flow": "downhill",
-                    "flow_direction": [round(dx / length, 3), round(dz / length, 3)],
-                    "source_accumulation": round(flow.accumulation[path[0]], 1),
-                    "length_m": round(sum(
-                        math.hypot(points[i + 1][0] - points[i][0], points[i + 1][2] - points[i][2])
-                        for i in range(len(points) - 1)
-                    ), 1),
-                }
-            )
 
     cell_area = (size_m / max(1, n - 1)) ** 2
     erosion_stats = {
@@ -582,10 +625,8 @@ def build_terrain(
     }
     hydrology_stats = {
         "method": "priority-flood + D8",
-        "river_count": len(rivers),
+        "river_count": len(river_lines),
         "flow_direction": "downhill",
-        "max_flow": round(flow.max_flow, 1),
-        "river_threshold": flow.threshold,
         "lake_count": 1 if lake_body else 0,
         "mask_summary": mask_summary,
     }
@@ -602,7 +643,7 @@ def build_terrain(
         max_height_m=round(max_height, 2),
         water_kind=water_kind,
         water_bodies=[lake_body] if lake_body else [],
-        rivers=rivers,
+        rivers=river_lines,
         masks=masks,
         normals=normals,
         curvature=curvature,
