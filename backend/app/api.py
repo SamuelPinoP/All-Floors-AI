@@ -21,6 +21,7 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj, thumbnail
+from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
@@ -81,6 +82,8 @@ class ChatEditRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=1200)
     selected_object_id: str | None = Field(default=None, min_length=1, max_length=80)
+    # The ground in the middle of the view, as x and z. New things go near it.
+    looking_at: tuple[Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -513,6 +516,7 @@ async def interpret_chat_edit(
             project_id,
             body.message,
             selected_object_id=body.selected_object_id,
+            looking_at=body.looking_at,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -548,7 +552,8 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
                 result = {"project": saved, "reply": reply, "changes": [], "engine": generated.get("engine")}
             else:
                 result = await service.chat_edit(
-                    project_id, body.message, selected_object_id=body.selected_object_id, emit=emit
+                    project_id, body.message, selected_object_id=body.selected_object_id,
+                    looking_at=body.looking_at, emit=emit
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:
