@@ -43,7 +43,10 @@ export function useFloors({ project, projects, open, busy, run, show, say, goTo,
   const [asking, setAsking] = useState<{ master?: string; moving?: FloorInfo } | null>(null);
   const [naming, setNaming] = useState<FloorInfo | null>(null);
   const [version, setVersion] = useState(0);
-  const id = project?.id, saved = project?.updated_at, made = Boolean(project?.preview);
+  const id = project?.id, made = Boolean(project?.preview);
+  // Most worlds have no floors. A change in one of those can't change its maps, so nothing is asked.
+  const known = maps && (maps.master.id === id || maps.floors.some((floor) => floor.id === id)), family = known && maps.floors.length > 0;
+  const saved = open || family ? project?.updated_at : "";
 
   useEffect(() => {
     if (!id) return;
