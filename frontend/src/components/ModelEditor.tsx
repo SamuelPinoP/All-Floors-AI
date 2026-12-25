@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import * as THREE from "three";
 import type { SceneObject } from "../types";
 import { Clay, formed, NO_FORM, type Brush, type Form } from "../viewport/editor/clay";
-import { added, boxOf, copied, lookOf, mirrored, openDraft, painted, posed, renamed, reshaped, SHAPES, split, stepBy, stepOn, stepsFrom, unpainted, without, type Draft, type Look, type Part, type Steps, type Vec3 } from "../viewport/editor/draft";
+import { added, boxOf, copied, cut, lookOf, mirrored, openDraft, painted, posed, renamed, reshaped, SHAPES, split, stepBy, stepOn, stepsFrom, unpainted, without, type Draft, type Look, type Marks, type Part, type Steps, type Vec3 } from "../viewport/editor/draft";
 import type { BenchView, Tool, Workbench } from "../viewport/editor/workbench";
 import { writeDraft } from "../viewport/editor/write";
 import type { Glb } from "../viewport/models/glbFile";
@@ -12,12 +12,12 @@ import { Button, IconButton, Spinner } from "../ui/Button";
 import { ColorField, FieldGroup, Select, Slider, Switch, TextField, VectorField } from "../ui/Field";
 import { ConfirmDialog, Dialog } from "../ui/Dialog";
 import { Notice, Tabs } from "../ui/Panel";
-import { Copy, Eye, EyeOff, Move, Redo, Resize, Sparkles, Trash, Turn, Undo } from "./Icons";
+import { Copy, Eye, EyeOff, Layers, Move, Redo, Resize, Sparkles, Trash, Turn, Undo } from "./Icons";
 import "./ModelEditor.css";
 
 const TOOLS = [
   { tool: "move", label: "Move", keys: KEYS.move, icon: Move }, { tool: "turn", label: "Turn", keys: KEYS.turn, icon: Turn }, { tool: "resize", label: "Resize", keys: KEYS.resize, icon: Resize },
-  { tool: "sculpt", label: "Sculpt", keys: "T", icon: Sparkles },
+  { tool: "sculpt", label: "Sculpt", keys: "T", icon: Sparkles }, { tool: "cut", label: "Cut out", keys: "C", icon: Layers },
 ] as const;
 const BRUSHES: ReadonlyArray<{ id: Brush; label: string }> = [{ id: "grab", label: "Grab" }, { id: "pull", label: "Pull" }, { id: "push", label: "Push" }, { id: "smooth", label: "Smooth" }, { id: "flatten", label: "Flatten" }];
 const FORMS: ReadonlyArray<{ key: keyof Form; label: string; min: number; max: number; step: number; unit?: string }> = [
@@ -67,18 +67,18 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
   onClose: () => void;
 }) {
   const [steps, setSteps] = useState<Steps | null>(null), [trying, setTrying] = useState<Draft | null>(null), [picked, setPicked] = useState<{ id: string; skin: number } | null>(null);
-  const [tool, setTool] = useState<Tool>("move"), [brush, setBrush] = useState({ brush: "grab" as Brush, reach: 0.25, strength: 0.5 }), [form, setForm] = useState(NO_FORM);
+  const [tool, setTool] = useState<Tool>("move"), [brush, setBrush] = useState({ brush: "grab" as Brush, reach: 0.25, strength: 0.5 }), [form, setForm] = useState(NO_FORM), [marks, setMarks] = useState<Marks | null>(null), [erasing, setErasing] = useState(false);
   const [everywhere, setEverywhere] = useState(false), [every, setEvery] = useState(false), [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState(""), [saving, setSaving] = useState(false), [opened, setOpened] = useState<Draft | null>(null), [saved, setSaved] = useState<Draft | null>(null), [leaving, setLeaving] = useState(false), [said, setSaid] = useState(""), [name, setName] = useState<string | null>(null);
   const stage = useRef<HTMLCanvasElement>(null), bench = useRef<Workbench | null>(null), source = useRef<Glb | null>(null), look = useRef(START), stale = useRef(true);
-  const hold = useRef<{ x: number; y: number; moved: boolean; way: "turn" | "slide" | "sculpt" } | null>(null);
+  const hold = useRef<{ x: number; y: number; moved: boolean; way: "turn" | "slide" | "sculpt" | "cut" } | null>(null);
   const draft = steps?.all[steps.at] ?? null, part = draft?.find(({ id }) => id === picked?.id) ?? null, skin = part ? Math.min(picked!.skin, part.skins.length - 1) : 0;
 
   const step = useCallback((change: (draft: Draft) => Draft) => {
-    setTrying(null); setForm(NO_FORM); setSaid("");
+    setTrying(null); setForm(NO_FORM); setSaid(""); setMarks(null);
     setSteps((now) => now && stepOn(now, change(now.all[now.at])));
   }, []);
-  const go = (by: number) => { setTrying(null); setForm(NO_FORM); setSteps((now) => now && stepBy(now, by)); };
+  const go = (by: number) => { setTrying(null); setForm(NO_FORM); setMarks(null); setSteps((now) => now && stepBy(now, by)); };
 
   useEffect(() => {
     let live = true;
@@ -125,6 +125,8 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
 
   useEffect(() => { if (draft) { bench.current?.show(trying ?? draft, picked?.id ?? null, tool, hidden); stale.current = true; } }, [draft, trying, picked, tool, hidden]);
 
+  useEffect(() => { bench.current?.showMarks(tool === "cut" ? marks : null); stale.current = true; }, [draft, picked, tool, marks]);
+
   function turn(by: number, tilt: number, near: number) {
     const now = look.current;
     look.current = { ...now, turn: now.turn + by, tilt: THREE.MathUtils.clamp(now.tilt + tilt, -1.2, 1.5), near: THREE.MathUtils.clamp(now.near * near, 0.4, 14) };
@@ -135,10 +137,25 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
     return [((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2];
   };
+  /** Marks what is under the brush, or takes its mark away. False when the brush isn't over the part. */
+  function mark(x: number, y: number): boolean {
+    const found = bench.current?.under(x, y, brush.reach);
+    if (!found) return false;
+    setMarks((was) => found.map((faces, k) => { const next = new Set(was?.[k]); for (const face of faces) if (erasing) next.delete(face); else next.add(face); return next; }));
+    return true;
+  }
+  function cutOut() {
+    const next = draft && part && marks && cut(draft, part.id, marks);
+    if (!next) { setSaid("Mark a share of this part first, and leave some of it."); return; }
+    step(() => next.draft);
+    setPicked({ id: next.id, skin: 0 }); setTool("move");
+  }
   function down(event: PointerEvent<HTMLCanvasElement>) {
     const table = bench.current;
     // The handles have the pointer already.
     if (!table || table.busy) return;
+    if (tool === "cut" && event.button === 0 && !event.shiftKey && mark(...spot(event))) hold.current = { x: event.clientX, y: event.clientY, moved: true, way: "cut" };
+    if (hold.current?.way === "cut") return event.currentTarget.setPointerCapture(event.pointerId);
     const slide = event.button !== 0 || event.shiftKey, sculpting = !slide && tool === "sculpt" && table.touch(...spot(event), brush, true);
     hold.current = { x: event.clientX, y: event.clientY, moved: sculpting, way: slide ? "slide" : sculpting ? "sculpt" : "turn" };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -148,10 +165,11 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
     const table = bench.current, held = hold.current;
     if (!table) return;
     stale.current = true;
-    if (!held) { if (tool === "sculpt") table.hover(...spot(event), brush.reach); return; }
+    if (!held) { if (tool === "sculpt" || tool === "cut") table.hover(...spot(event), brush.reach); return; }
     const x = event.clientX - held.x, y = event.clientY - held.y;
     if (!held.moved && Math.hypot(x, y) < 4) return;
     held.moved = true;
+    if (held.way === "cut") { mark(...spot(event)); table.hover(...spot(event), brush.reach); return; }
     if (held.way === "sculpt") { table.touch(...spot(event), brush, false); table.hover(...spot(event), brush.reach); return; }
     held.x = event.clientX; held.y = event.clientY;
     if (held.way === "turn") return turn(-x * 0.008, y * 0.007, 1);
@@ -166,7 +184,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
     stale.current = true;
   }
 
-  const make = (change: (draft: Draft) => { draft: Draft; id: string }) => { if (!draft) return; const next = change(draft); step(() => next.draft); setPicked({ id: next.id, skin: 0 }); if (tool === "sculpt") setTool("move"); };
+  const make = (change: (draft: Draft) => { draft: Draft; id: string }) => { if (!draft) return; const next = change(draft); step(() => next.draft); setPicked({ id: next.id, skin: 0 }); if (tool === "sculpt" || tool === "cut") setTool("move"); };
   const remove = () => { if (part && draft && draft.length > 1) { step((now) => without(now, part.id)); setPicked(null); } };
   function key(event: KeyboardEvent) {
     const typing = event.target instanceof HTMLInputElement && event.target.type !== "range" && event.target.type !== "checkbox", control = event.ctrlKey || event.metaKey, letter = event.key.toLowerCase();
@@ -217,7 +235,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
             <ul className="bench__list" aria-labelledby="bench-parts">
               {draft?.map(({ id, name: called }) => (
                 <li key={id} className="bench__row" data-picked={id === part?.id || undefined} data-hidden={hidden.has(id) || undefined}>
-                  <button type="button" className="bench__part" aria-pressed={id === part?.id} onClick={() => setPicked({ id, skin: 0 })}>{called}</button>
+                  <button type="button" className="bench__part" aria-pressed={id === part?.id} onClick={() => { setMarks(null); setPicked({ id, skin: 0 }); }}>{called}</button>
                   <IconButton label={hidden.has(id) ? `Show ${called}` : `Hide ${called}`} tip="left" onClick={() => setHidden((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; })}>{hidden.has(id) ? <EyeOff size={14} /> : <Eye size={14} />}</IconButton>
                 </li>
               ))}
@@ -238,7 +256,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
             <IconButton label="Undo" keys="Ctrl+Z" disabled={!steps?.at} onClick={() => go(-1)}><Undo size={16} /></IconButton>
             <IconButton label="Redo" keys="Ctrl+Y" disabled={!steps || steps.at === steps.all.length - 1} onClick={() => go(1)}><Redo size={16} /></IconButton>
           </div>}
-          {draft && <p className="bench__hint">{!part ? "Click a part to change it. Drag to turn, scroll to go closer, right-drag to slide." : tool === "sculpt" ? `Drag on ${part.name} to shape it` : `Pull the handles, or type numbers for ${part.name}`}</p>}
+          {draft && <p className="bench__hint">{!part ? "Click a part to change it. Drag to turn, scroll to go closer, right-drag to slide." : tool === "sculpt" ? `Drag on ${part.name} to shape it` : tool === "cut" ? `Drag over what should come out of ${part.name}` : `Pull the handles, or type numbers for ${part.name}`}</p>}
         </div>
         <div className="bench__side">
           {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
@@ -255,6 +273,14 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
               <Tabs label="What the brush does" value={brush.brush} tabs={BRUSHES} onChange={(next) => setBrush((was) => ({ ...was, brush: next }))} />
               <Slider label="Size" min={0.02} max={1} step={0.01} value={brush.reach} onChange={(reach) => setBrush((was) => ({ ...was, reach }))} />
               {brush.brush !== "grab" && <Slider label="Strength" min={0.05} max={1} step={0.05} value={brush.strength} onChange={(strength) => setBrush((was) => ({ ...was, strength }))} />}
+            </FieldGroup>}
+            {tool === "cut" && <FieldGroup title="Cut out" hint="Mark an area, then make it a part of its own. It keeps its pictures, and can have a color of its own.">
+              <Slider label="Size" min={0.02} max={1} step={0.01} value={brush.reach} onChange={(reach) => setBrush((was) => ({ ...was, reach }))} />
+              <Switch label="Take marks away" checked={erasing} onChange={setErasing} />
+              <div className="bench__buttons">
+                <Button kind="main" disabled={!marks?.some(({ size }) => size)} onClick={cutOut}>Make it a part</Button>
+                <Button disabled={!marks} onClick={() => setMarks(null)}>Clear</Button>
+              </div>
             </FieldGroup>}
             <FieldGroup title="Look">
               {part.skins.length > 1 && <Select label="Surface" value={String(skin)} options={part.skins.map(({ surface }, i) => ({ value: String(i), label: surface.name.replace(/^M_/, "").replaceAll("_", " ") }))} onChange={(value) => { setTrying(null); setPicked({ id: part.id, skin: Number(value) }); }} />}
