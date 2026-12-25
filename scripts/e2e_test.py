@@ -362,6 +362,15 @@ def play_the_world(studio: Studio) -> str:
     page.get_by_role("button", name="Play world").click()
     page.get_by_role("list", name="Controls").wait_for(timeout=10_000)
     expect(page.get_by_role("button", name="Play world")).to_have_count(0)
+    # A narrow window keeps every hint inside it, each on one line.
+    page.set_viewport_size({"width": 390, "height": 844})
+    hints = page.evaluate("""() => [...document.querySelectorAll('.play__hints li')].map((hint) => {
+        const { left, right } = hint.getBoundingClientRect(), key = hint.querySelector('kbd');
+        return { text: hint.textContent, inside: left >= 0 && right <= innerWidth, tall: key.offsetHeight };
+    })""")
+    assert hints and all(hint["inside"] and hint["tall"] < 28 for hint in hints), hints
+    studio.shot("play-narrow")
+    page.set_viewport_size({"width": 1600, "height": 900})
     page.keyboard.press("e")
     page.get_by_text("Guide: Welcome!").wait_for()
     page.keyboard.down("w")
