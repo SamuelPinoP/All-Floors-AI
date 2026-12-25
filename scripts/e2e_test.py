@@ -374,7 +374,10 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
 
 def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | None, str]:
     """Run one test on a page of its own. Returns the failure, if any, and what it proved."""
-    context = browser.new_context(viewport={"width": 1600, "height": 900})
+    # Half a pixel per point: the same studio at the same size, with a quarter of
+    # the 3D pixels. A processor draws them, and at full size one frame in play
+    # mode can take longer than a click may wait.
+    context = browser.new_context(viewport={"width": 1600, "height": 900}, device_scale_factor=0.5)
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
