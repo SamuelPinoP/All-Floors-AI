@@ -136,6 +136,13 @@ export class LightRig {
     for (const layer of this.layers) layer.radius = 0;
   }
 
+  /** Draw the sharpest shadows again in the next picture, though nothing moved. */
+  refresh() {
+    if (!this.layers.length || !this.state) return;
+    this.layers[0].light.shadow.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   /** Call once per frame. `near` is the radius in metres that gets the sharpest shadows. */
   update(delta: number, camera: THREE.Camera, focus: THREE.Vector3, near: number, moving: boolean, wind: THREE.Vector2) {
     this.dome.position.copy(camera.position);
