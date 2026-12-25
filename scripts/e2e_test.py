@@ -748,6 +748,16 @@ def object_list(studio: Studio) -> str:
     trees = [item for item in world["preview"]["objects"] if item["category"] == "Vegetation"]
     studio.button("Objects").click()
     tree = page.get_by_role("tree", name="Objects in this world")
+    # The panel's edge follows the mouse, and a double click brings the usual width back.
+    edge, panel = page.get_by_role("separator", name="Width of the panel"), page.locator(".dock--left")
+    usual, at = panel.bounding_box()["width"], edge.bounding_box()
+    page.mouse.move(at["x"] + at["width"] / 2, at["y"] + 300)
+    page.mouse.down()
+    page.mouse.move(at["x"] + at["width"] / 2 + 100, at["y"] + 300, steps=4)
+    page.mouse.up()
+    assert abs(panel.bounding_box()["width"] - usual - 100) < 6, f"the panel is {panel.bounding_box()['width']} wide, it was {usual}"
+    edge.dblclick()
+    assert panel.bounding_box()["width"] == usual, "a double click did not bring the usual width back"
     house = next(item["label"] for item in world["preview"]["objects"] if item["kind"] == "building")
     tree.get_by_role("treeitem", name=house, exact=True).dblclick()
     name = page.get_by_label(f"New name for {house}")
