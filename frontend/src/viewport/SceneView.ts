@@ -10,6 +10,7 @@ import { insideOf } from "./buildings/rooms";
 import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
+import { roadsBeyond } from "./streets/beyond";
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
@@ -318,6 +319,7 @@ export class SceneView {
   /** 0 when roads are dry, 1 in heavy rain. */
   private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
+  private outsideGround: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
@@ -2203,6 +2205,7 @@ export class SceneView {
   private buildSurroundings(preview: Preview, terrain: GroundTiles, material: THREE.Material) {
     const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing);
     this.outsideHeight = land.heightAt;
+    this.outsideGround = land.drawnAt;
     const geometry = this.track(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.BufferAttribute(land.positions, 3));
     geometry.setIndex(new THREE.BufferAttribute(land.indices, 1));
@@ -2240,9 +2243,13 @@ export class SceneView {
     const lanes = this.lanes = lanesOf(roads, preview.terrain);
     this.roadHeights = new RoadHeights(lanes);
     this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, this.reflections.uniforms, !this.quality.detailedGround);
-    const mesh = new THREE.Mesh(this.track(roadGeometry(lanes)), this.roadMaterial);
-    mesh.receiveShadow = true;
-    this.roadGroup.add(mesh);
+    const beyond = this.outsideGround ? roadsBeyond(roads, preview.terrain.size_m, this.outsideGround) : [];
+    for (const drawn of [lanes, beyond]) {
+      if (!drawn.length) continue;
+      const mesh = new THREE.Mesh(this.track(roadGeometry(drawn)), this.roadMaterial);
+      mesh.receiveShadow = true;
+      this.roadGroup.add(mesh);
+    }
   }
 
   private mergeGeometry(
