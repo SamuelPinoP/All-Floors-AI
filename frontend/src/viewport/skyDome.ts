@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { SkyState } from "./skyModel";
+import { CLOUDS_GLSL, createCloudUniforms } from "./clouds";
 import { HAZE_SUN } from "./worldShading";
 
 const colour = () => ({ value: new THREE.Vector3() });
@@ -10,6 +11,7 @@ export function createSkyUniforms() {
     sunDirection: colour(), moonDirection: colour(), lightDirection: colour(),
     night: { value: 0 }, cloud: { value: 0.3 }, rain: { value: 0 },
     cloudTime: { value: 0 }, cloudWind: { value: new THREE.Vector2(0.82, 0.57) },
+    ...createCloudUniforms(),
   };
 }
 export type SkyUniforms = ReturnType<typeof createSkyUniforms>;
@@ -24,10 +26,11 @@ export function applySky(uniforms: SkyUniforms, state: SkyState) {
   uniforms.rain.value = state.rain;
 }
 
-export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean): THREE.ShaderMaterial {
+/** With `deep`, clouds come from clouds.ts. Without, they are a flat layer drawn here. */
+export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean, deep = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
-    defines: { HAZE_SUN: HAZE_SUN.toFixed(3), CLOUD_STEPS: detailed ? 5 : 3, ...(detailed ? { DETAILED: "" } : {}) },
+    defines: { HAZE_SUN: HAZE_SUN.toFixed(3), CLOUD_STEPS: detailed ? 5 : 3, ...(detailed ? { DETAILED: "" } : {}), ...(deep ? { DEEP_CLOUDS: "" } : {}) },
     vertexShader: `
       varying vec3 skyRay;
       void main() {
@@ -40,6 +43,9 @@ export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean):
       uniform float night, cloud, rain, cloudTime;
       uniform vec2 cloudWind;
       varying vec3 skyRay;
+      #ifdef DEEP_CLOUDS
+        ${CLOUDS_GLSL}
+      #endif
       float hash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * 0.1031);
         q += dot(q, q.yzx + 33.33);
@@ -101,6 +107,14 @@ export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean):
         float disc = smoothstep(0.99985, 0.99994, toSun) * (1.0 - smoothstep(0.55, 0.9, cloud));
         sky += light * (disc * 26.0 + pow(toSun, 900.0) * 1.6) * day * smoothstep(-0.02, 0.02, ray.y);
 
+        #ifdef DEEP_CLOUDS
+          float above = smoothstep(0.015, 0.20, ray.y);
+          vec4 clouds = cloudsAt(ray);
+          vec2 q = ray.xz / (ray.y + 0.16) + cloudWind * cloudTime * 0.002;
+          float streaks = puffs(vec2(q.x * 0.5 + q.y * 0.2, q.y * 1.5 - q.x * 0.3) * 0.9 + 31.0) * noise(q * 0.7 + 5.0);
+          sky += light * smoothstep(0.22, 0.62, streaks) * 0.12 * above * mix(1.0, 0.2, night) * (1.0 - greyness(cloud));
+          sky = sky * clouds.a + clouds.rgb;
+        #else
         // Clouds on a flat layer, shaded by how much cloud lies between them and the light.
         float veil = smoothstep(0.015, 0.20, ray.y);
         if (veil > 0.0) {
@@ -122,6 +136,7 @@ export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean):
           float streak = puffs(vec2(p.x * 0.35 + p.y * 0.12, p.y * 1.7) * 0.8 + 31.0);
           sky += light * smoothstep(0.52, 0.86, streak) * 0.10 * veil * (1.0 - amount) * mix(1.0, 0.2, night) * (1.0 - grey);
         }
+        #endif
         // The same haze that covers far ground, so the two meet without a line.
         vec3 far = haze + sunlight * pow(max(dot(ray, lightDirection), 0.0), 4.0) * HAZE_SUN;
         sky = mix(far, sky, smoothstep(-0.01, 0.085, ray.y));
