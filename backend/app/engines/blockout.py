@@ -25,6 +25,13 @@ from app.engines.terrain import RIVER_REACH_M, Heightfield, build_terrain
 from app.schemas import EnvironmentBlueprint
 
 MAX_OBJECTS = 1500
+# A land of more than a kilometre has room for more, most of it woods.
+MOST_OBJECTS = 4000
+
+
+def object_budget(size_m: float) -> int:
+    """How many things the studio puts on a land of this size."""
+    return MAX_OBJECTS if size_m <= 1000 else min(MOST_OBJECTS, round(MAX_OBJECTS * (size_m / 1000) ** 1.4))
 
 STYLE_PALETTE: dict[str, tuple[list[str], list[str]]] = {
     "futuristic": (["#2b3548", "#323d53", "#243043"], ["#4fd8ff", "#78e6ff", "#3fb9ff"]),
@@ -984,7 +991,7 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
     fences, paths = _gardens(hf, town)
     stage_ms["buildings"] = tick()
 
-    budget = MAX_OBJECTS - len(buildings) - len(fences) - bp.people.count
+    budget = object_budget(hf.size_m) - len(buildings) - len(fences) - bp.people.count
     tick = _timer()
     props = _props(bp, hf, roads, lanes, town, budget)
     stage_ms["props"] = tick()
@@ -1062,7 +1069,7 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
             "by_category": dict(counts),
             "requested_objects": requested,
             "truncated_objects": truncated,
-            "object_budget": MAX_OBJECTS,
+            "object_budget": object_budget(hf.size_m),
             "terrain_triangles": (hf.resolution - 1) ** 2 * 2,
             "asset_engine": ASSET_ENGINE,
             "asset_triangles": assets["triangles"],

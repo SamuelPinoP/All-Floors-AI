@@ -456,6 +456,8 @@ def groves(
     steps = max(4, int(2 * half / spacing))
     found: list[tuple[float, float, float]] = []
     offset = seed % 997 * 0.37
+    # On a land of more than a kilometre the woods lie all over it, not round one spot.
+    pull = 1.1 * min(1.0, 1000 / hf.size_m) ** 2
     for iz in range(steps):
         for ix in range(steps):
             # Every other row is shifted, and every tree a little off its place.
@@ -467,7 +469,7 @@ def groves(
             grove += 0.35 * perlin(x / 41 - offset, z / 41 + offset, seed + 72)
             clearing = perlin(x / 63 + offset, z / 63 + offset, seed + 73)
             grove -= 1.2 * max(0.0, clearing - 0.24)
-            grove -= 1.1 * math.dist((x, z), focus) / hf.size_m
+            grove -= pull * math.dist((x, z), focus) / hf.size_m
             found.append((grove + liking(x, z), x, z))
     found.sort(reverse=True)
     # The best ground, a little more of it than there are trees, so that the edge can thin out.

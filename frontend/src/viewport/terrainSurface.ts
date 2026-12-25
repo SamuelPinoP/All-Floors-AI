@@ -203,7 +203,7 @@ export const GROUND_SURFACES = /* glsl */ `
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
   const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0;
+  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   // A surface's colour here, between the kinds of land that meet.
   vec3 groundTint(int layer) {
@@ -233,6 +233,11 @@ export const GROUND_SURFACES = /* glsl */ `
       colour.rgb = mix(colour.rgb, other.rgb, far * 0.65);
       shape.xy = mix(shape.xy, otherShape.xy, far * 0.8);
     #endif
+    // From high up even the larger copy shows as a grid, so only its own colour is left of it.
+    if (groundVast > 0.0) {
+      colour.rgb = mix(colour.rgb, textureLod(groundColour, vec3(0.5, 0.5, float(layer)), 12.0).rgb, groundVast * 0.9);
+      shape.xy *= 1.0 - groundVast * 0.8;
+    }
     bump = vec3(shape.x, 0.0, shape.y);
     finish = shape.zw;
   }
@@ -262,6 +267,7 @@ export const GROUND_SURFACES = /* glsl */ `
   vec3 groundSurface(float distance) {
     vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
     float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
+    groundVast = smoothstep(80.0, 380.0, distance);
     float weight[7], broad, local, beyond, woods;
     groundWeights(at, up, weight, broad, local, beyond, woods);
 

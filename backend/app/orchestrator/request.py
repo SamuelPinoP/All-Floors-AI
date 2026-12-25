@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from app.orchestrator.signals import mentions, prepare
+from app.schemas import MAX_TREES
 
 HOMES = (
     r"houses?|homes?|cabins?|cottages?|huts?|sheds?|barns?|villas?|chalets?|lodges?|bungalows?|farmhouses?"
@@ -293,18 +294,24 @@ def building_count(wish: Request, theme: str) -> BuildingCount:
     return BuildingCount(min(60, count), homely)
 
 
-def tree_count(request: Request, default: int) -> int:
-    """How many trees to plant. The default is for a place whose prompt doesn't say."""
+def on_land(trees: int, size_m: float) -> int:
+    """As many trees as make a land of this size look the way that many do on 800 m."""
+    return min(MAX_TREES, round(trees * max(1.0, size_m / 900) ** 2))
+
+
+def tree_count(request: Request, default: int, size_m: float = 800.0) -> int:
+    """How many trees to plant. The default is for a place of 800 m whose prompt doesn't say."""
+    default, dense, sparse = on_land(default, size_m), on_land(DENSE_TREES, size_m), on_land(SPARSE_TREES, size_m)
     if request.leaves_out("trees"):
         return 0
     if mentions(request.text, r"densely (?:forested|wooded)|heavily (?:forested|wooded)|overgrown"):
-        return DENSE_TREES
+        return dense
     if mentions(request.text, r"sparsely (?:forested|wooded)|barren"):
-        return SPARSE_TREES
-    few = SPARSE_TREES if mentions(request.text, r"sparse|sparsely|scattered|light") else A_FEW_TREES
-    asked = how_many(request.text, TREES, few=few, many=DENSE_TREES, plain=default)
+        return sparse
+    few = sparse if mentions(request.text, r"sparse|sparsely|scattered|light") else A_FEW_TREES
+    asked = how_many(request.text, TREES, few=few, many=dense, plain=default)
     if asked == 1 and mentions(request.text, r"forests?|woods|woodlands?|jungles?|groves?|orchards?"):
-        return max(default, A_FOREST)  # "a forest" is one forest, not one tree
+        return max(default, on_land(A_FOREST, size_m))  # "a forest" is one forest, not one tree
     return default if asked is None else asked
 
 
@@ -420,16 +427,22 @@ def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
     if wish.leaves_out("trees"):
         change(trees, "count", 0, "vegetation: left out")
     else:
+        size = plan["terrain"]["size_m"]
+        dense = on_land(DENSE_TREES, size)
         amount = how_many(wish.text, TREES, few=-1, many=DENSE_TREES, plain=0)
         if amount == -1:
-            most = tree_count(wish, SPARSE_TREES)
+            most = tree_count(wish, SPARSE_TREES, size)
             if trees["count"] > most:
                 change(trees, "count", most, f"vegetation: thinned to {most}")
         elif amount == DENSE_TREES:
-            if trees["count"] < 500:
-                change(trees, "count", DENSE_TREES, f"vegetation: thickened to {DENSE_TREES}")
+            if trees["count"] < dense * 0.55:
+                change(trees, "count", dense, f"vegetation: thickened to {dense}")
         elif amount and amount > 1:
             change(trees, "count", amount, f"vegetation: set to {amount}")
+        elif trees["count"] and size > 1000 and on_land(trees["count"], size) > trees["count"]:
+            # The model thinks of a usual world, and that many are lost on a big one.
+            more = on_land(trees["count"], size)
+            change(trees, "count", more, f"vegetation: {more} for a land this big")
         named = [species for species, words in _SPECIES if mentions(wish.text, words)]
         if len(named) == 1:
             change(trees, "species", named[0], f"vegetation: {named[0]}")

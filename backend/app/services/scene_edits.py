@@ -30,9 +30,8 @@ MAX_COMMANDS_PER_BATCH = 50
 # Planting saves each plant, so one brush stroke can be dozens of edits.
 MAX_PERSISTED_OBJECT_EDITS = 5000
 MAX_SELECTED_OBJECTS = 100
-# A generated world stops at 320 objects. People can plant and place more than that by hand.
 MAX_SCENE_OBJECTS = 1500
-# A master has room for what its floors bring.
+# A land of more than a kilometre has more room, and so has a master for what its floors bring.
 MAX_MASTER_OBJECTS = 6000
 MAX_BRUSH_TOUCHES = 40
 MAX_PEOPLE = 120
@@ -954,7 +953,8 @@ def apply_object_commands(
     objects = result.setdefault("objects", [])
     replay: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
-    most = MAX_MASTER_OBJECTS if preview.get("floors") else MAX_SCENE_OBJECTS
+    big = preview.get("floors") or preview["terrain"]["size_m"] > 1000
+    most = MAX_MASTER_OBJECTS if big else MAX_SCENE_OBJECTS
     # What was copied together, as old ID and new one.
     copies: dict[str, str] = {}
 
