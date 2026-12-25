@@ -161,6 +161,16 @@ class Runner:
         saved = answer.json()
         return f"{saved['subfolder']}/{saved['name']}" if saved.get("subfolder") else str(saved["name"])
 
+    async def _ask(self, client: httpx.AsyncClient, path: str) -> httpx.Response:
+        """Asks again when no answer comes: while a model works, the whole PC can be too busy for a minute."""
+        for _ in range(4):
+            try:
+                return await client.get(self.url + path)
+            except httpx.TimeoutException:
+                if not self.running:
+                    break
+        return await client.get(self.url + path)
+
     async def run(self, graph: Graph, suffix: str, passed: Callable[[int], None] = lambda _: None) -> bytes:
         """Carries out some steps and returns the file they end in. `passed` hears how many passes are done."""
         self._from = await asyncio.to_thread(lambda: self.log_path.stat().st_size if self.log_path.is_file() else 0)
@@ -172,7 +182,7 @@ class Runner:
                     raise RunnerError(reason(answer))
                 run, deadline = answer["prompt_id"], time.monotonic() + self.run_timeout_s
                 while True:
-                    done = (await client.get(f"{self.url}/history/{run}")).json().get(run)
+                    done = (await self._ask(client, f"/history/{run}")).json().get(run)
                     if done and (done.get("status") or {}).get("completed", True):
                         break
                     if done and (done["status"]).get("status_str") == "error":

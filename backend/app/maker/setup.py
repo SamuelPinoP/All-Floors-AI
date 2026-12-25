@@ -21,7 +21,7 @@ from app.model_transfer import stage
 RUNNER = File(
     "object-runner.7z",
     "https://github.com/Comfy-Org/ComfyUI/releases/download/v0.49.0/ComfyUI_windows_portable_nvidia.7z",
-    "",
+    "e9b0c0ca2cb171082f814489e106e377aaa20034aa3a9acb3ffd32667e95405d",
 )
 HUB = "https://huggingface.co/Comfy-Org"
 
