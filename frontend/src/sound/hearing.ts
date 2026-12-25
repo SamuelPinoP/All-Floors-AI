@@ -1,7 +1,7 @@
 import type { Preview, SceneObject } from "../types";
 import { groundHeight } from "../viewport/playWorld";
 import { inRiver, waterLevelAt } from "../viewport/water";
-import type { Ground, Loop } from "./recipes";
+import type { Ground, Loop, Stuff } from "./recordings";
 
 /** Where the player hears from, and what the weather is like there. */
 export interface Ear {
@@ -95,6 +95,8 @@ export class Hearing {
     const height = clamp((groundHeight(this.preview.terrain, x, z) - this.low) / this.relief), open = 1 - green * 0.4;
     return {
       wind: { volume: clamp((0.1 + 0.6 * wind) * (0.55 + 0.45 * height) * open + height * 0.12), side: 0 },
+      // Leaves move in the lightest wind, long before the wind itself is heard.
+      leaves: { volume: green * clamp(0.12 + 0.95 * wind) * (0.6 + 0.4 * dry), side: 0 },
       stream: this.water("stream", ear),
       shore: this.water("shore", ear),
       rain: { volume: clamp(rain), side: 0 },
@@ -107,7 +109,15 @@ export class Hearing {
 /** What the ground is covered with, by share from 0 to 255 for each point of the terrain. */
 export type Cover = Partial<Record<"grass" | "sand" | "rock" | "snow", Uint8Array | null>>;
 
-/** What an object sounds like when it's stood on or falls. */
+/** What an object sounds like when it falls. */
+export function stuffOf({ kind, label, prop_kind }: SceneObject): Stuff {
+  const words = `${label} ${prop_kind ?? ""}`;
+  if (kind === "vehicle" || /metal|steel|iron|vehicle|\bcar\b|dumpster|bin\b|hydrant|vending|lamp|coin|flag/i.test(words)) return "metal";
+  if (kind === "building" || /stone|rock|boulder|concrete|brick|block|statue/i.test(words)) return "stone";
+  return kind === "tree" || /ball|hay|bush|sack|cushion|cone|plant/i.test(words) ? "soft" : "wood";
+}
+
+/** What an object sounds like under one's feet. */
 export const madeOf = ({ kind, label, prop_kind }: SceneObject): Ground =>
   (kind === "building" || kind === "vehicle" || /stone|rock|metal|concrete|steel/i.test(`${label} ${prop_kind ?? ""}`) ? "stone" : "wood");
 
