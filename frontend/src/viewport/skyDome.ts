@@ -123,7 +123,7 @@ export function createSkyDomeMaterial(uniforms: SkyUniforms, detailed: boolean):
           sky += light * smoothstep(0.52, 0.86, streak) * 0.10 * veil * (1.0 - amount) * mix(1.0, 0.2, night) * (1.0 - grey);
         }
         // The same haze that covers far ground, so the two meet without a line.
-        vec3 far = haze + sunlight * pow(max(dot(ray, lightDirection), 0.0), 6.0) * HAZE_SUN;
+        vec3 far = haze + sunlight * pow(max(dot(ray, lightDirection), 0.0), 4.0) * HAZE_SUN;
         sky = mix(far, sky, smoothstep(-0.01, 0.085, ray.y));
         gl_FragColor = vec4(sky, 1.0);
         #include <tonemapping_fragment>

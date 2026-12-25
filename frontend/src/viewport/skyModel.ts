@@ -47,8 +47,8 @@ interface Hour { at: number; zenith: RGB; horizon: RGB; glow: RGB; light: RGB; s
 const HOURS: Hour[] = [
   { at: -14, zenith: rgb("#171f42", 0.62), horizon: rgb("#3b4566", 0.62), glow: rgb("#2c3c60", 0.3), light: rgb("#a9c0ff"), sun: 1.15, sky: 2.5, exposure: 1.75 },
   { at: -6, zenith: rgb("#26397a", 0.8), horizon: rgb("#8a6c98", 0.9), glow: rgb("#e0785a", 0.9), light: rgb("#a8b4ee"), sun: 0.8, sky: 2.0, exposure: 1.6 },
-  { at: 0, zenith: rgb("#3f5fa4", 0.85), horizon: rgb("#f0a27c", 1.0), glow: rgb("#ff7632", 1.7), light: rgb("#ff8f52"), sun: 2.0, sky: 1.65, exposure: 1.35 },
-  { at: 11, zenith: rgb("#4676ba", 0.9), horizon: rgb("#f6c398", 1.0), glow: rgb("#ff9a48", 1.6), light: rgb("#ffb673"), sun: 4.2, sky: 1.5, exposure: 1.15 },
+  { at: 0, zenith: rgb("#3f5fa4", 0.85), horizon: rgb("#f0a27c", 1.0), glow: rgb("#ff7632", 1.7), light: rgb("#ff9f66"), sun: 2.05, sky: 1.65, exposure: 1.35 },
+  { at: 11, zenith: rgb("#4676ba", 0.9), horizon: rgb("#f6c398", 1.0), glow: rgb("#ff9a48", 1.6), light: rgb("#ffc895"), sun: 4.2, sky: 1.5, exposure: 1.15 },
   { at: 30, zenith: rgb("#2466c6", 0.95), horizon: rgb("#b9daf2", 1.0), glow: rgb("#ffe9c4", 0.8), light: rgb("#ffecd0"), sun: 4.7, sky: 1.4, exposure: 0.98 },
   { at: 60, zenith: rgb("#1c5cc2", 0.95), horizon: rgb("#b4d8f4", 1.0), glow: rgb("#fff6e2", 0.5), light: rgb("#fff6e8"), sun: 4.9, sky: 1.4, exposure: 0.92 },
 ];
@@ -84,7 +84,8 @@ export function skyState(settings: AtmosphereSettings, worldSize: number): SkySt
   horizon = mixRgb(horizon, [overcast * 0.98, overcast * 1.03, overcast * 1.08], grey * 0.8);
   glow = mixRgb(glow, [0, 0, 0], grey * 0.85);
   light = mixRgb(light, [0.86, 0.92, 1], grey * 0.7);
-  let haze = mixRgb(mixRgb(horizon, zenith, 0.2), glow, 0.06);
+  // Low sun warms the haze in front of it; the rest of the horizon stays cool.
+  let haze = mixRgb(horizon, zenith, mix(0.45, 0.2, smooth(6, 28, elevation)));
   haze = chosen(settings.fog_color, haze, 0.6);
 
   const sunDirection = direction(elevation, azimuth);
