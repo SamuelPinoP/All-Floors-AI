@@ -88,6 +88,11 @@ describe("roads in an exported world", () => {
 });
 
 describe("street things", () => {
+  it("never takes a person for a crate", () => {
+    const person = { id: "a", kind: "person", category: "People", label: "Ada", position: [0, 0, 0], size: [0.5, 1.7, 0.4], rotation_y: 0, color: "#445566", accent: "#ffffff", emissive: 0 } as SceneObject;
+    expect(isStreetThing(person)).toBe(false);
+  });
+
   it("are drawn within the size they are given, with fewer parts on slow computers", () => {
     for (const archetype of ["vehicle", "bench", "planter", "crate", "dumpster", "vending_machine", "neon_sign", "billboard"]) {
       const object = thing(archetype), counts = [0, 1, 2].map((fine) => {
