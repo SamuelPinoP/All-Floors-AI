@@ -256,6 +256,23 @@ def speed_test(page: Page, timeout_ms: int = 90_000) -> dict:
     return json.loads(result.get_attribute("data-speed") or "null")
 
 
+def what_is_slow(page: Page, timeout_ms: int = 90_000) -> dict:
+    """Let the open Speed tab find what the picture is made of, and check that every line says what to do."""
+    page.get_by_role("button", name="Find what's slow").click()
+    found = page.locator("[data-costs]")
+    found.wait_for(timeout=timeout_ms)
+    costs = json.loads(found.get_attribute("data-costs") or "null")
+    # A processor draws here, so the times themselves mean nothing. The triangles don't depend on it.
+    triangles = {part["name"]: part["triangles"] for part in costs["parts"]}
+    assert costs["frame"] > 0 and triangles.get("ground", 0) > 0, f"the ground costs nothing: {costs}"
+    assert 0 < len(costs["things"]) <= 10, f"the list of heavy things is off: {costs['things']}"
+    assert all(line["tip"] for line in [*costs["parts"], *costs["things"]]), f"a line without a suggestion: {costs}"
+    first = page.get_by_role("list", name="The heaviest things").get_by_role("button").first
+    first.click()
+    page.get_by_role("button", name="Look again").wait_for()
+    return costs
+
+
 def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
@@ -301,6 +318,8 @@ def prompt_to_scene(studio: Studio) -> str:
     assert stats["dominant"] < 0.85, f"one colour fills the canvas: {stats}"
     assert stats["lumaStd"] >= 8, f"the canvas has almost no contrast: {stats}"
     studio.shot("studio")
+    what_is_slow(page)
+    studio.shot("what-is-slow")
     return (
         f"{reported:,} objects in the studio and the API, {triangles.group(1)} triangles, "
         f"{draw_calls.group(1)} draw calls, {stats['colours']} colours on the canvas"
