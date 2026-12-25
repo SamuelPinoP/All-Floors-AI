@@ -196,5 +196,21 @@ function barrel(shape: Shape, { w, h, d, body, trim, fine }: Piece) {
   }
 }
 
+/** A golem of rough blocks. It stands in for the sculpted one in models/props until that has arrived. */
+function golem(shape: Shape, { w, h, d, body }: Piece) {
+  const stone = (light: number) => tinted("stone", body, light);
+  const block = (x: number, y: number, z: number, wide: number, high: number, deep: number, light: number) =>
+    shape.box((x - wide / 2) * w, y * h, (z - deep / 2) * d, (x + wide / 2) * w, (y + high) * h, (z + deep / 2) * d, stone(light), { bottom: true });
+  for (const side of [-1, 1]) {
+    block(side * 0.13, 0, 0, 0.17, 0.1, 0.6, 0.7);
+    block(side * 0.13, 0.1, 0, 0.14, 0.27, 0.36, 1);
+    block(side * 0.38, 0.18, 0.06, 0.2, 0.36, 0.5, 0.9);
+    block(side * 0.34, 0.54, 0, 0.18, 0.28, 0.46, 1);
+  }
+  block(0, 0.34, 0, 0.32, 0.18, 0.5, 0.7);
+  block(0, 0.5, 0, 0.52, 0.36, 0.72, 1);
+  block(0, 0.72, 0.3, 0.2, 0.16, 0.4, 0.85);
+}
+
 /** What games are made of, by the recipe's name. */
-export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel };
+export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel, golem };

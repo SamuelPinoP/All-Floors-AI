@@ -42,6 +42,7 @@ import { PlantsPanel } from "./components/panels/PlantsPanel";
 import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
+import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
 import { Button, IconButton } from "./ui/Button";
@@ -195,6 +196,7 @@ export default function App() {
     setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it in Settings.`);
   }, []);
   const measure = useCallback(() => viewportRef.current?.measure() ?? Promise.resolve(null), []);
+  const findCosts = useCallback(() => viewportRef.current?.findCosts() ?? Promise.resolve(null), []);
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
@@ -508,8 +510,10 @@ export default function App() {
     setError(null);
     setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
+    // Finding it takes a moment, and only a spell needs an enemy near the start.
+    const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
-      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), (event) => {
+      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
@@ -893,6 +897,7 @@ export default function App() {
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
+            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
@@ -944,7 +949,8 @@ export default function App() {
         {!playing && (panels.details ? (
           <Dock side="right" title="Details" onClose={() => show({ details: false })}>
             <DetailsPanel tab={panels.detailsTab} onTab={(detailsTab) => show({ detailsTab })} project={project} system={system}
-              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure}
+              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure} onFindCosts={findCosts}
+              onSelect={(ids) => selectNamed(ids.slice(0, MOST_SELECTED))}
               connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
               onRestore={restoreEditHistory} onLoadModel={handleLoadModel} onUnloadModel={handleUnloadModel} />
           </Dock>

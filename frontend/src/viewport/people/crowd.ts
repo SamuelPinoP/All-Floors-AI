@@ -362,6 +362,13 @@ export class Crowd {
     return fresh;
   }
 
+  /** How many triangles each person has from where the camera is. */
+  weights(): Array<{ id: string; triangles: number }> {
+    return [...this.members].map(([id, { worn }]) => ({
+      id, triangles: (worn?.worn ?? []).reduce((sum, { geometry }) => sum + (geometry.index ?? geometry.getAttribute("position")).count / 3, 0),
+    }));
+  }
+
   /** Resolves when everybody has a body and its pictures are read. */
   async ready(): Promise<void> {
     if (this.making) await new Promise<void>((resolve) => this.waiting.push(resolve));

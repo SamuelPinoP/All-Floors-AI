@@ -334,6 +334,12 @@ export const Droplet = (p: IconProps) => (
   </Svg>
 );
 
+export const Wand = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 20L14.5 9.5M12.6 7.6l3.8 3.8M18 2.8v3.4M16.3 4.5h3.4M20 11.6v2.8M18.6 13h2.8M8.6 3.2v2.8M7.2 4.6H10" />
+  </Svg>
+);
+
 export const Leaf = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 19c0-9 5-14 15-15 0 10-5 15-12.5 14.5M5 21c.5-4 3-8 8-10.5" />
