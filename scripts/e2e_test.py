@@ -326,7 +326,9 @@ def home_screen(studio: Studio) -> str:
     expect(cards).to_have_count(before + 1, timeout=15_000)
     studio.button(f"{world['name']} copy options").click()
     page.get_by_role("menuitem", name="Rename").click()
-    page.get_by_label("Name", exact=True).fill("Second meadow")
+    name = page.get_by_label("Name", exact=True)
+    expect(name).to_be_focused()  # ready to type over
+    name.fill("Second meadow")
     studio.button("Rename").click()
     worlds.get_by_text("Second meadow", exact=True).wait_for(timeout=15_000)
     studio.button("Second meadow options").click()
@@ -341,7 +343,9 @@ def home_screen(studio: Studio) -> str:
     page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=15_000)
 
     page.keyboard.press("?")
-    page.get_by_role("dialog", name="Settings").get_by_text("Paste at the pointer").wait_for(timeout=10_000)
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.get_by_text("Paste at the pointer").wait_for(timeout=10_000)
+    expect(settings).to_be_focused()  # not its close button, which would show a ring and a hint
     studio.shot("settings-shortcuts")
     studio.tab("View").click()
     page.get_by_label("Field of view value").fill("70")
