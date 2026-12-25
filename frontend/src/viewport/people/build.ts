@@ -124,7 +124,8 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   };
   const far = detail === "far", beard = recipe.beard ? body.arrays[`beard.${recipe.beard}`] : null, { arrays } = body, bare = uncovered(arrays, recipe.outfit), skin: Sheet = {
     picture: `skin-${recipe.skin}`, normal: false, cut: false, twoSided: false, places, from: arrays.from, uv: arrays.uv, fine: bare, index: detail === "near" ? bare : arrays[`${recipe.outfit}.${detail}`],
-    bones: arrays.bones, pulls: arrays.pulls, shade: arrays[`shade.${recipe.skin}`], colour: far && beard ? (vertex) => recipe.colours.skin.map((value, k) => value + (recipe.colours.hair[k] * 0.8 - value) * (beard[vertex] / 255)) as Tone : () => recipe.colours.skin,
+    bones: arrays.bones, pulls: arrays.pulls, shade: arrays[`shade.${recipe.skin}`], // Under a beard the skin is darker, and from far away that is all there is of it.
+    colour: beard ? (vertex) => recipe.colours.skin.map((value, k) => value + (recipe.colours.hair[k] * 0.8 - value) * (beard[vertex] / 255) * (far ? 1 : 0.6)) as Tone : () => recipe.colours.skin,
   };
   const outfit = sheet(names.outfit), shoes = sheet(names.shoes);
   let ground = Infinity, top = -Infinity;
@@ -141,12 +142,12 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   const clothes = lay([outfit], far), hair = names.hair ? lay([sheet(names.hair)], far) : null, { wearing } = recipe;
   const fitting: Fitting = { bones: body.meta.bones.map(({ name }) => name), ...skullOf(body, places, ground, size), neck: joints.neck, girth: recipe.height / 1.785, chest: clothes, spine: joints.chest };
   if (hair) underHat(wearing.hat, fitting, hair.position);
-  const more = extras(wearing, fitting, { near: 1, middle: 1.6, far: 3.2 }[detail]), rig = { joints, bones: body.meta.bones, height: recipe.height, head: recipe.head };
+  const more = extras(wearing, fitting, { near: 1, middle: 1.6, far: 3.2 }[detail], far), rig = { joints, bones: body.meta.bones, height: recipe.height, head: recipe.head };
   if (far) return { ...rig, portions: [together([lay([skin], true), clothes, lay([shoes, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...more])] };
   const dark = (by: number) => recipe.colours.hair.map((value) => value * by) as Tone;
   return { ...rig, portions: [
     lay([skin]), clothes, lay([shoes]), lay([sheet(names.eyes, `eyes-${recipe.eyes}`, white)]), lay([sheet(names.brows, names.brows, dark(0.6))]), lay([sheet(names.lashes, names.lashes, dark(0.25))]),
-    ...hair ? [hair] : [], ...names.beard ? [lay([sheet(names.beard, "beard")])] : [], ...more.length ? [together(more)] : [],
+    ...hair ? [hair] : [], ...names.beard ? [lay([sheet(names.beard, "beard")])] : [], ...[...new Set(more.map(({ picture }) => picture))].map((picture) => together(more.filter((one) => one.picture === picture))),
   ] };
 }
 
@@ -164,9 +165,9 @@ function skullOf({ meta, arrays }: Parts<BodyMeta>, places: Float32Array, ground
   return { crown: [0, (top - ground) * size - 0.008, ((front + back) / 2) * size], skull: (wide * size) / 0.0755 };
 }
 
-/** Several plain portions as one, so somebody far away is drawn in one go. */
+/** Several portions with the same picture, or none, as one, so that they are drawn in one go. */
 function together(list: Portion[]): Portion {
-  const join = (key: "position" | "normals" | "color") => { const out = new Float32Array(list.reduce((sum, one) => sum + one[key].length, 0)); let at = 0; for (const one of list) { out.set(one[key], at); at += one[key].length; } return out; };
+  const join = (key: "position" | "normals" | "color" | "uv") => { const out = new Float32Array(list.reduce((sum, one) => sum + one[key].length, 0)); let at = 0; for (const one of list) { out.set(one[key], at); at += one[key].length; } return out; };
   const pulls = (key: "skinIndex" | "skinWeight") => { const out = new Uint8Array(list.reduce((sum, one) => sum + one[key].length, 0)); let at = 0; for (const one of list) { out.set(one[key], at); at += one[key].length; } return out; };
   const index = new Uint32Array(list.reduce((sum, one) => sum + one.index.length, 0));
   let at = 0, start = 0;
@@ -174,5 +175,5 @@ function together(list: Portion[]): Portion {
     for (let i = 0; i < one.index.length; i++) index[at++] = one.index[i] + start;
     start += one.position.length / 3;
   }
-  return { ...list[0], twoSided: list.some(({ twoSided }) => twoSided), position: join("position"), normals: join("normals"), color: join("color"), skinIndex: pulls("skinIndex"), skinWeight: pulls("skinWeight"), index };
+  return { ...list[0], twoSided: list.some(({ twoSided }) => twoSided), position: join("position"), normals: join("normals"), uv: join("uv"), color: join("color"), skinIndex: pulls("skinIndex"), skinWeight: pulls("skinWeight"), index };
 }
