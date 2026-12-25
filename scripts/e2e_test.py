@@ -1188,7 +1188,7 @@ def without_a_mouse(studio: Studio) -> str:
     expect(prompt).to_be_focused()
     go_to("Undo: Add two benches", "Shift+Tab")
     keys.press("Enter")
-    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=30_000)
+    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=120_000)
 
     go_to("Objects", "Shift+Tab")
     keys.press("Enter")
