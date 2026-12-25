@@ -2005,7 +2005,7 @@ export class SceneView {
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     if (this.forest.update(this.camera.position)) this.rig.invalidate();
-    if (this.crowd.update(delta, this.camera.position)) this.rig.invalidate();
+    if (this.crowd.update(delta, this.camera.position, this.walker?.position ?? null)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

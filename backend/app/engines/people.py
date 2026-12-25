@@ -28,6 +28,9 @@ Carries = Literal["nothing", "pack", "scarf"]
 COLORS = ("skin", "lips", "hair", "eyes", "jacket", "trim", "shirt", "trousers", "boots", "pack", "hatColor")
 
 
+Doing = Literal["stand", "talk", "wave", "sit"]
+
+
 class Person(BaseModel):
     """How one person looks. The names match `Look` in the studio."""
 
@@ -53,6 +56,7 @@ class Person(BaseModel):
     boots: str
     pack: str = "#8a6236"
     hatColor: str = "#8a6236"
+    doing: Doing = Field("stand", description="What they do while they stay where they are.")
     face: int = Field(0, ge=0, le=999_999, description="Which face. 0 goes by the object's id.")
 
     @field_validator(*COLORS)
@@ -371,18 +375,29 @@ def settle(
             and all(math.dist((x, z), (other["position"][0], other["position"][2])) > 1.0 for other in people)
         )
 
-    def join(x: float, z: float, turn: float) -> None:
+    def join(x: float, z: float, turn: float, doing: Doing = "stand") -> None:
         for _ in range(12):
             person, height = new_person(rng, clothes)
             look = (person.body, person.age, person.hairstyle, person.hat, person.top, person.jacket)
             if look not in looks:
                 break
         looks.add(look)
+        person.doing = doing
         name = new_name(rng, person.body, names)
         names.add(name)
         position = [round(x, 2), round(hf.height_at(x, z), 2), round(z, 2)]
         people.append(person_object(person, height, name, f"person_{len(people) + 1:03d}", position, turn))
 
+    # Benches are for sitting on, and some of them are taken.
+    for bench in standing:
+        if (bench.get("asset") or {}).get("archetype") != "bench" or len(people) >= bp.people.count * 0.4:
+            continue
+        if rng.random() < 0.6:
+            (x, _, z), turn, room = bench["position"], bench["rotation_y"], bench["size"][0]
+            seats = rng.choice(((-0.26,), (0.26,), (-0.24, 0.24))) if room > 1.7 else (0.0,)
+            for at in seats:
+                if len(people) < bp.people.count:
+                    join(x + math.cos(turn) * at * room, z - math.sin(turn) * at * room, turn, "sit")
     spots = _spots(homes, green, streets, site, rng)
     for _ in range(bp.people.count * 60):
         left = bp.people.count - len(people)
@@ -400,5 +415,5 @@ def settle(
         ]
         if all(open_at(px, pz) for px, pz, _ in around):
             for spot in around:
-                join(*spot)
+                join(*spot, "talk")
     return people

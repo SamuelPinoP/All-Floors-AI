@@ -1,6 +1,6 @@
 import type { PersonLook, SceneObject } from "../types";
 import type { EditScene } from "../lib/edits";
-import { BEARDS, CARRIES, HAIR, HATS, SHOES, SKINS, surprise, TOPS } from "../lib/people";
+import { BEARDS, CARRIES, DOINGS, HAIR, HATS, SHOES, SKINS, surprise, TOPS } from "../lib/people";
 import { useDraft } from "../lib/useDraft";
 import { Button } from "../ui/Button";
 import { ColorField, FieldGroup, Select } from "../ui/Field";
@@ -22,6 +22,9 @@ export function PersonEditor({ object, person, busy, edit, onTry }: {
       onChange={(value) => draft.change({ ...look, [name]: value, ...(name === "jacket" && look.shirt === look.jacket ? { shirt: value } : {}) })} />
   );
   return (<>
+    <FieldGroup title="Doing">
+      <Select label="Now" value={look.doing ?? "stand"} options={DOINGS} disabled={busy} onChange={(doing) => wear({ doing })} />
+    </FieldGroup>
     <FieldGroup title="Looks">
       <div className="skins" role="group" aria-label="Skin">
         {SKINS.map(({ skin, lips }, index) => (
