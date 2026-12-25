@@ -62,10 +62,11 @@ export const PLANT = /* glsl */ `
     vec2 way = coverSun.xz / flat2;
     // Blades between here and the open sky: the lower the sun, the longer its way through them.
     float light = exp(-max(0.0, coverTop(at.xz) * 0.92 - high) / climb * 1.5);
-    // Tall bunches towards the sun.
+    // Tall bunches towards the sun, which lean with the wind.
+    vec2 lean = coverSway(coverMown * 0.8);
     if (coverAway < 26.0) for (int i = 0; i < 3; i++) {
       float far = i == 0 ? 0.32 : i == 1 ? 0.85 : 1.9;
-      float over = coverTop(at.xz + way * far) - dot(coverUp.xz, way) / coverUp.y * far - high - far * climb / flat2;
+      float over = coverTop(at.xz + way * far - lean) - dot(coverUp.xz, way) / coverUp.y * far - high - far * climb / flat2;
       light *= 1.0 - 0.60 * smoothstep(-0.04, 0.14, over) * (1.0 - smoothstep(16.0, 26.0, coverAway));
     }
     return mix(1.0, mix(0.10, 1.0, light), stands);

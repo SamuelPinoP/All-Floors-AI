@@ -253,11 +253,12 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
 
 function palm(random: () => number, detail: TreeDetail, variant: number): TreeShape {
   const { height: H, width } = NATURAL_SIZE.palm, wood = new Sheet(), leaves = new Sheet();
-  const lean = 0.5 + random() * 1.5, turn = random() * TAU, head = H * 0.82, swayAt = (y: number) => (y / H) ** 2;
+  // Fan palms are the low, stout ones: a thick straight trunk under wide leaves.
+  const fan = variant % 5 === 3, lean = (0.5 + random() * 1.5) * (fan ? 0.35 : 1), turn = random() * TAU, head = H * 0.82, swayAt = (y: number) => (y / H) ** 2;
   const trunkAt = (t: number) => new THREE.Vector3(Math.cos(turn) * lean * t ** 1.8, -0.2 + (head + 0.2) * t, Math.sin(turn) * lean * t ** 1.8);
   const steps = [9, 5, 3][detail];
-  limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps)), (t) => lerp(0.19, 0.125, t) + 0.17 * Math.exp(-t * 14) + 0.05 * ease(t, 0.93, 1), [9, 6, 4][detail], swayAt);
-  const top = trunkAt(1), sway = swayAt(top.y), fan = variant % 5 === 3;
+  limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps)), (t) => (lerp(0.19, 0.125, t) + 0.17 * Math.exp(-t * 14) + 0.05 * ease(t, 0.93, 1)) * (fan ? 1.7 : 1), [9, 6, 4][detail], swayAt);
+  const top = trunkAt(1), sway = swayAt(top.y);
   /** A narrow strip of the pictured stem, for the stems of fronds. */
   const stem = (points: THREE.Vector3[], side: THREE.Vector3, wide: number, tone: [number, number, number], shade: number) => {
     let before: number[] | null = null;
@@ -276,7 +277,7 @@ function palm(random: () => number, detail: TreeDetail, variant: number): TreeSh
     const dry = age > (fan ? 0.70 : 0.86), tone: [number, number, number] = dry ? [1.85, 0.56, 1.10] : [1, 1, 1];
     let pitch = lerp(1.30, fan ? -1.15 : -0.50, age ** 0.85) + (random() - 0.5) * 0.18;
     leaves.hinge = { at: top, beat: random() };
-    const at = top.clone().addScaledVector(out, 0.06), length = fan ? lerp(0.9, 1.35, random()) * (detail === 2 ? 0.55 : 1) : width * (0.66 + random() * 0.14) * lerp(0.78, 1, Math.min(1, age * 2.2));
+    const at = top.clone().addScaledVector(out, 0.06), length = fan ? lerp(1.15, 1.75, random()) * (detail === 2 ? 0.55 : 1) : width * (0.66 + random() * 0.14) * lerp(0.78, 1, Math.min(1, age * 2.2));
     const line = [at.clone()], ways: THREE.Vector3[] = [], bend = (fan ? 0.5 : lerp(1.15, 1.45, age)) / joints;
     for (let j = 0; j <= joints; j++) {
       const way = out.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(UP, Math.sin(pitch));
@@ -289,7 +290,7 @@ function palm(random: () => number, detail: TreeDetail, variant: number): TreeSh
     if (fan) {
       if (detail < 2) stem(line, side, 0.024, tone, lit(0.6));
       // A round leaf that is folded along its middle and hangs at its edges.
-      const way = ways[joints], over = overAt(joints), size = 1.55 * (0.85 + random() * 0.3), start = line[joints].clone().addScaledVector(way, -size * 0.24), columns = [6, 4, 2][detail], rows = [3, 2, 1][detail], hang = dry ? 0.5 : 0.24;
+      const way = ways[joints], over = overAt(joints), size = 2.15 * (0.85 + random() * 0.3), start = line[joints].clone().addScaledVector(way, -size * 0.24), columns = [6, 4, 2][detail], rows = [3, 2, 1][detail], hang = dry ? 0.5 : 0.24;
       let before: number[] | null = null;
       for (let r = 0; r <= rows; r++) {
         const v = r / rows, row = Array.from({ length: columns + 1 }, (_, c) => {
