@@ -19,6 +19,7 @@ from app.engines.play_export import export_godot
 from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
+from app.clearing import build_clearing
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj
 from app.services.foliage import Coordinate
@@ -379,6 +380,19 @@ async def open_world_file(request: Request) -> dict[str, Any]:
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await asyncio.to_thread(request.app.state.store.add, project, picture)
+
+
+@router.post("/samples/clearing", status_code=201)
+async def open_clearing(request: Request) -> dict[str, Any]:
+    """A copy of the clearing that ships with the studio, to walk through and to change."""
+    store = request.app.state.store
+
+    def make() -> dict[str, Any]:
+        world = build_clearing()
+        project = store.create(name=world["name"], prompt=world["prompt"])
+        return store.save_generation(project["id"], **world)
+
+    return await asyncio.to_thread(make)
 
 
 @router.post("/projects/{project_id}/export/godot")

@@ -1,3 +1,4 @@
+import clearing from "../../assets/starts/clearing.jpg";
 import scene from "../../assets/starts/scene.jpg";
 import { useState, type ReactNode, type Ref } from "react";
 import { pictureUrl } from "../../api";
@@ -16,7 +17,7 @@ import "./Home.css";
 const FEW = 8;
 
 /** Where the studio opens: a place to type, ideas to start from, and the saved worlds. */
-export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile }: {
+export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile, onClearing }: {
   mainRef: Ref<HTMLElement>; projects: ProjectSummary[]; presets: PromptPreset[]; busy: boolean;
   /** The prompt bar, or the progress while a world is built. */
   prompt: ReactNode;
@@ -24,6 +25,8 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
   onDuplicate: (id: string) => void; onDelete: (id: string) => void;
   /** A world file that was chosen or dropped here. */
   onOpenFile: (file: File) => void;
+  /** Opens a copy of the small place that ships with the studio. */
+  onClearing: () => void;
 }) {
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
   const [typed, setTyped] = useState("");
@@ -51,6 +54,7 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
             <span className="home__note">Pictures of worlds this studio made</span>
           </div>
           <div className="home__grid">
+            <WorldCard name="The clearing" meta="Ready made: a cottage, an old tree, a stone path" picture={clearing} busy={busy} onOpen={onClearing} />
             {presets.map((preset) => (
               <WorldCard key={preset.title} name={preset.title} meta={preset.tag} picture={preset.picture} busy={busy}
                 onOpen={() => onStart(preset.text)} />

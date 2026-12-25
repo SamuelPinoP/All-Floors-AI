@@ -107,6 +107,8 @@ export const api = {
   openWorld: (file: Blob) => request<Project>("/api/worlds", {
     method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
   }),
+  /** A copy of the clearing, a small place that ships with the studio. */
+  openClearing: () => request<Project>("/api/samples/clearing", { method: "POST" }),
   /** What a world can become in this studio. */
   gameKinds: () => request<{ browser: boolean; windows: boolean }>("/api/games"),
   /** The world as a game that plays without the studio, zipped. */
