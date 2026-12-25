@@ -195,6 +195,11 @@ export class Finish {
     this.composer.setSize(width, height);
   }
 
+  /** Leaves out the shading in corners and the glow, or brings them back. */
+  plain(on: boolean) {
+    for (const pass of this.passes.slice(1, -1)) pass.enabled = !on;
+  }
+
   render(night: number) {
     this.bloom.strength = 0.14 + night * 0.18;
     this.bloom.threshold = 1.05 - night * 0.2;
