@@ -23,11 +23,12 @@ Repo: SamuelPinoP/All-Floors-AI. Read AGENTS.md and CONTRIBUTING.md first. These
 - A finished job's log can be read with `gh api repos/SamuelPinoP/All-Floors-AI/actions/jobs/<job id>/logs` (worked Dec 24, 22:20). The job id is the check run's id. `.../check-runs/<id>/annotations` is shorter.
 - Commits need a GitHub noreply address (`<id>+<login>@users.noreply.github.com`), anybody's own, set for the clone. CI rejects any other address.
 - `main` needs a pull request and four green checks. The owner asked on Dec 24 to watch CI and merge.
-- CI's browser tests (after PR #205): Linux, software drawing, seven small tests in `scripts/e2e_test.py` split over three jobs; `--list` names them. A new tool gets its own function and a line in TESTS. Keep the "low" quality level cheap.
+- CI's browser tests (after PR #205): Linux, software drawing, small tests in `scripts/e2e_test.py` split over five jobs; `--list` names them. A new tool gets its own function and a line in TESTS. Keep the "low" quality level cheap.
 - Backend tests: `python scripts/run_backend_tests.py` uses every core (about 1 min instead of 3 to 6).
 - Since PR #210, a workflow action must name a full commit (`uses: actions/x@<40 characters> # v1.2.3`); copy one from `.github/workflows/ci.yml`. The guard check fails `@v7`. An open pull request that adds one needs this before it merges.
 - `test_water_placement.py` and `test_rivers.py` take about 85 s of processor time each on this machine. A few seeds at `resolution=49` prove as much; every pull request waits for them. Keep a new test file under 60 s; none should go over 60 s.
 - The next pull requests that touch the look get a comment with before and after pictures (#180). CSS class names aren't needed for it, but the buttons "Play world", "Exit play" and "Objects" and `.viewport[data-drawn=true]` are: change `scripts/capture_look.py` with them.
+- Browser tests run in five parts since #488 (`SECONDS` in `scripts/e2e_test.py` shares them out; `matrix.part` in `ci.yml`). Releases publish themselves after a green `main` (#488).
 - The final check is called "All checks passed". Wait for it before merging.
 - Repository settings (description, topics, ruleset, auto-delete of branches) can't be written from here; the owner does those.
 - `scripts/check_roadmap.py` compares the README with milestones whose title starts with M and a number. Other milestone names are ignored.

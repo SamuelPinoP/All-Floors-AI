@@ -16,7 +16,7 @@ Read `AGENTS.md`, `CONTRIBUTING.md` and `docs/QUALITY.md` in the repository firs
 6. **Smart exports:** suggest another program for an asset, with "Recommended" for the best and "Popular" for the widely used, and bring the improved file back as a new item. The first one stays.
 7. **It must run on a PC like his:** Windows 11, RTX 4070 Laptop with 8 GB, 32 GB of RAM. A heavier version comes later.
 8. **Floors:** one master world on top, separate maps under it, and each floor's work is brought into the master.
-9. Finished, related changes may share a pull request. Watch the checks, fix what fails, merge when green. After merges a new version is published automatically (#488; `CONTRIBUTING.md`, "Releases").
+9. Finished, related changes may share a pull request. Watch the checks, fix what fails, merge when green. After merges a new version is published automatically (`CONTRIBUTING.md`, "Releases").
 10. Whatever can't be done now goes on a ticket. Where something needs his decision, write a ticket and go on with something else.
 11. Free things only: CC0 models and textures and free open-source libraries, with their source and licence listed, and only licences that allow games that are sold.
 12. He wants plain, honest reports: what works, what doesn't, what nobody has tried.
@@ -34,12 +34,13 @@ Read `AGENTS.md`, `CONTRIBUTING.md` and `docs/QUALITY.md` in the repository firs
 - **Pictures of the present state:** `pictures/`.
 
 ## 4. Unfinished work that was only on our machines, now in branches
-All of these are on GitHub. None has a pull request yet. "Fits" was checked against `main` at 1d1ae0e.
+All of these are on GitHub. None has a pull request yet. "Fits" was checked against `main` at 1d1ae0e; #488, which came after it, only touched the checks, the release scripts and three lines of `game/Game.tsx`.
 
 | Branch | What it holds | State |
 |---|---|---|
-| `handover/sound-joined` | #472 (volumes, music, own sounds) joined with `main` and #488 | tested whole: 1,025 backend and 917 studio tests pass. Push it onto #472's branch, see `open-pull-requests.md` |
-| `handover/checks` | React 19, three.js 0.188, the world drawn before the Add panel's pictures (#366), on top of #488 | 880 studio tests, types, lint and build pass. Needs before and after pictures |
+| `handover/steady-tests` | The browser tests get 90 seconds instead of 30 to find and press things on slow machines | **first of all**: `main` is red without it, and no version is published while `main` is red. One small change in `scripts/e2e_test.py` |
+| `handover/sound-joined` | #472 (volumes, music, own sounds) joined with `main` after #488 and with `steady-tests` | 1,025 backend tests passed before the last join (which changed no backend code), 917 studio tests and the build after it. Push it onto #472's branch, see `open-pull-requests.md` |
+| `handover/checks` | The package updates of #212 and #214: React 19 and three.js 0.188, with the world drawn before the Add panel's pictures (#366). Joined with `main` after #488 and with `steady-tests` | 880 studio tests and the build pass. Needs before and after pictures |
 | `handover/ghost-ship` | Ghost ship spell, 20 feet tall, editable (#433), clearer edges on the dark glass | finished, fits `main`. After #472 it meets it in `edit_prompts.py` and `WORLD_FORMAT.md` |
 | `handover/cut-parts` | Cut a part out of a model, by hand and by chat (#421) | finished, fits |
 | `handover/trunks` | Tree trunks with roots and deep bark (#267) | finished, fits, holds `cut-parts` |
@@ -51,10 +52,11 @@ All of these are on GitHub. None has a pull request yet. "Fits" was checked agai
 | `handover/stone-path` | Stone paths with moss (#480), holds #487 | finished, after #487 |
 | `handover/clearing` | The showcase place on the home screen (#479), and two new rules for the standard | in work, holds `stone-path` |
 | `handover/people-234` | What is left of #234 | small and old (many conflicts). Take the idea, not the branch |
+| `handover/people-bodies`, `handover/people-hair` | Early drafts of today's bodies and hair | finished versions are in `main`. Only for looking something up |
 | `handover/people-cast` | The four characters that were turned down | keep for its code only (costume layers, own skeleton). Never merge the designs |
 | `claude/best-ai-models-2htnaw` | The comparison of three local AIs (#463) and its 28 requests | runs on GitHub, see 5 |
 
-Open pull requests hold the rest: #488, #472, #482, #460, #487 (#350 is already in `main` through #372, so it only needs closing).
+Open pull requests hold the rest: #472, #482, #460, #487 (#350 is already in `main` through #372, so it only needs closing).
 
 ## 5. Running or waiting outside the code
 - **AI comparison** (#463): Qwen3-VL-8B (today's model), Qwen3.5-9B and Gemma 4 E4B answer the same 28 requests on GitHub's machines. The answers are saved as files of that run. Read them, fill in the table in #463, recommend one, change nothing without the owner's yes.
@@ -68,7 +70,7 @@ Bodies and clothes made by code on the MakeHuman base don't reach the owner's le
 Windows with any of today's work, a real graphics card (speed is unmeasured everywhere), the sounds by ear, and the exported files in Unreal, Unity or Godot.
 
 ## 8. What I would do first
-1. Look at the checks of the newest `main`. If they're red, fix that first.
+1. `handover/steady-tests` as a pull request of its own, merged when green. `main` (c4ac938) is red only because two browser tests ran out of time on a slow machine. When `main` turns green, the next version (0.5.1) publishes itself: check that it did, on the Releases page.
 2. `open-pull-requests.md` from top to bottom: #472 (volumes), the package updates, #487, #482, #460.
 3. The finished branches of section 4: `ghost-ship`, `cut-parts` with `trunks`, `foothills`, `stone-path`, then smart exports and `export-plants`.
 4. Install the newest version on a real Windows PC and write a ticket for everything that is slow or ugly.
