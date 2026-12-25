@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import math
 import re
-from itertools import pairwise
 from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
-from app.services.foliage import ground
 from app.services.scene_edits import PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
 
@@ -52,6 +49,8 @@ _SKIES = {
     **{word: ("time_of_day", word) for word in ("dawn", "day", "dusk", "night")},
     "sunrise": ("time_of_day", "dawn"), "sunset": ("time_of_day", "dusk"),
 }
+# ``placing`` finds the real place.
+NOWHERE = (0, 0, 0)
 _COUNTS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
     "nine": 9, "ten": 10,
@@ -89,45 +88,8 @@ def _scene_objects(project: dict[str, Any]) -> list[dict[str, Any]]:
     return list((project.get("preview") or {}).get("objects") or [])
 
 
-def _open_spot(
-    project: dict[str, Any], width: float, depth: float, selected_object_id: str | None
-) -> tuple[float, float]:
-    """The nearest dry, free ground to what is selected, or else to the middle of the built-up part."""
-    preview, objects = project.get("preview") or {}, _scene_objects(project)
-    terrain = preview["terrain"]
-    beside = next((obj for obj in objects if obj["id"] == selected_object_id), None) or min(
-        (obj for obj in objects if obj["kind"] == "building"),
-        key=lambda obj: math.hypot(obj["position"][0], obj["position"][2]), default=None)
-    x0, z0 = (beside["position"][0], beside["position"][2]) if beside else (0.0, 0.0)
-    reach, edge = math.hypot(width, depth) / 2, terrain["size_m"] / 2
-    taken = [(obj["position"][0], obj["position"][2], math.hypot(obj["size"][0], obj["size"][2]) / 2)
-             for obj in objects]
-    for road in [*(preview.get("roads") or []), *(preview.get("rivers") or [])]:
-        for (ax, _, az), (bx, _, bz) in pairwise(road["points"]):
-            steps = max(1, math.ceil(math.hypot(bx - ax, bz - az) / 4))
-            taken += [(ax + (bx - ax) * i / steps, az + (bz - az) * i / steps, road["width_m"] / 2)
-                      for i in range(steps + 1)]
-    for ring in range(60):
-        for turn in range(max(1, ring * 6)):
-            angle = turn * math.tau / max(1, ring * 6) + 0.4
-            x, z = x0 + math.cos(angle) * ring * 3, z0 + math.sin(angle) * ring * 3
-            if max(abs(x), abs(z)) + reach > edge:
-                continue
-            if any(math.hypot(x - ox, z - oz) < reach + radius + 0.5 for ox, oz, radius in taken):
-                continue
-            if ground(terrain, x, z)[0] > terrain["water_level_m"] + 0.3:
-                return round(x, 2), round(z, 2)
-    return round(x0, 2), round(z0, 2)
-
-
-def _on_ground(project: dict[str, Any], x: float, z: float) -> list[float]:
-    return [round(x, 2), round(ground(project["preview"]["terrain"], x, z)[0], 2), round(z, 2)]
-
-
-def _add_things(
-    match: re.Match[str], project: dict[str, Any], selected_object_id: str | None
-) -> SceneEditBatch | None:
-    """Put a few everyday things in a row, on open ground."""
+def _add_things(match: re.Match[str]) -> SceneEditBatch | None:
+    """A few everyday things."""
     said = (match.group("count") or "").casefold()
     count = int(said) if said.isdigit() else _COUNTS.get(said)
     name = match.group("name").strip().casefold()
@@ -138,14 +100,11 @@ def _add_things(
     if found is None or not 1 <= count <= 20:
         return None
     kind, size, color = _THINGS[found]
-    gap = max(size[0], size[2]) + (1 if kind == "person" else 3)
-    x, z = _open_spot(project, gap * (count - 1) + size[0], size[2], selected_object_id)
     return SceneEditBatch.model_validate({"commands": [{
-        "type": "add_object", "kind": kind, "label": found.capitalize(), "color": color,
+        "type": "add_object", "kind": kind, "label": found.capitalize(), "color": color, "position": NOWHERE,
         **({"size": size} if kind != "person" else {}),
-        "position": _on_ground(project, x + (index - (count - 1) / 2) * gap, z),
         **({"species": found} if kind == "tree" else {}),
-    } for index in range(count)]})
+    }] * count})
 
 
 def _target_object(
@@ -208,7 +167,7 @@ def deterministic_edit(
                    if entry["label"].casefold() == label or entry["id"].casefold() == label]
         if len(matches) == 1:
             return SceneEditBatch.model_validate({"commands": [{
-                "type": "add_asset_instance", "asset_id": matches[0]["id"], "position": [0, 0, 0],
+                "type": "add_asset_instance", "asset_id": matches[0]["id"], "position": NOWHERE,
             }]})
         return None
 
@@ -225,15 +184,14 @@ def deterministic_edit(
         footprint = footprint_match.group("value") if footprint_match else "10 by 10 m"
         style = (add.group("style") or "modern").casefold()
         try:
-            width, depth = parse_footprint(footprint)
+            parse_footprint(footprint)
         except UnitParseError:
             return None
-        spot = _on_ground(project, *_open_spot(project, width, depth, selected_object_id))
         command = {
             "type": "add_object",
             "kind": "building",
             "label": f"{style.title()} building",
-            "position": spot,
+            "position": NOWHERE,
             "height": height,
             "footprint": footprint,
             "style": style,
@@ -243,7 +201,7 @@ def deterministic_edit(
 
     things = _ADD_THINGS.fullmatch(text)
     if things:
-        return _add_things(things, project, selected_object_id)
+        return _add_things(things)
 
     delete = re.fullmatch(r"(?:please\s+)?(?:remove|delete)\s+(?:the\s+)?(?P<target>.+?)\s*[.!]?", text, re.I)
     if delete:

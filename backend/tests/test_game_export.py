@@ -17,7 +17,17 @@ def player(settings):
     (folder / "page.html").write_text("<title>{{title}}</title><meta content=\"{{description}}\">", encoding="utf-8")
     for name in ("game.js", "game.css", "LICENSES.txt"):
         (folder / name).write_text(name, encoding="utf-8")
+    people = settings.frontend_dist / "people"
+    people.mkdir()
+    for name in ("body.bin", "hair-bun.bin", "hair-bun.webp", "LICENSE.txt"):
+        (people / name).write_text(name, encoding="utf-8")
     return folder
+
+
+def people_in(files: dict[str, bytes]) -> dict[str, str]:
+    script = files["people.js"].decode("ascii")
+    assert script.startswith("window.ALL_FLOORS_PEOPLE = ") and script.endswith(";\n")
+    return {name: base64.b64decode(value).decode() for name, value in json.loads(script[27:-2]).items()}
 
 
 def unpacked(content: bytes) -> dict[str, bytes]:
@@ -40,7 +50,9 @@ def test_a_game_holds_a_page_the_player_and_the_world(client, player):
     assert made.status_code == 200, made.text
     files = unpacked(made.content)
     assert set(files) == {"index.html", "game.js", "game.css", "LICENSES.txt", "world.js", "people.js",
-                          "picture.jpg", "READ ME.txt"}
+                          "PEOPLE LICENSE.txt", "picture.jpg", "READ ME.txt"}
+    # Nobody said who is in it, so everybody goes along.
+    assert people_in(files) == {name: name for name in ("body.bin", "hair-bun.bin", "hair-bun.webp")}
     assert files["picture.jpg"] == NO_PICTURE
     assert b"<title>Lost &amp; Found</title>" in files["index.html"] and b"{{" not in files["index.html"]
     assert b"double-click index.html" in files["READ ME.txt"]
@@ -49,23 +61,6 @@ def test_a_game_holds_a_page_the_player_and_the_world(client, player):
         "all-floors-game", 1, "Lost & Found", "Ana", goal["id"])
     assert game["preview"]["terrain"]["heights"] == world["preview"]["terrain"]["heights"]
     assert len(game["preview"]["objects"]) == len(world["preview"]["objects"])
-
-
-def test_a_game_takes_the_files_of_its_people_along(client, player):
-    project = client.get("/api/projects").json()["projects"][0]["id"]
-    folder = player.parent / "people"
-    folder.mkdir()
-    for name in ("body.bin", "hair-long.webp", "LICENSE.txt"):
-        (folder / name).write_bytes(name.encode())
-    path = f"/api/projects/{project}/export/game"
-    files = unpacked(client.post(path, json={"title": "Valley", "people": ["body.bin", "hair-long.webp"]}).content)
-    script = files["people.js"].decode("ascii")
-    people = json.loads(script.removeprefix("window.ALL_FLOORS_PEOPLE = ").removesuffix(";\n"))
-    assert {name: base64.b64decode(data) for name, data in people.items()} == {
-        "body.bin": b"body.bin", "hair-long.webp": b"hair-long.webp"}
-    assert files["LICENSES.txt"].endswith(b"LICENSE.txt")
-    assert client.post(path, json={"title": "Valley", "people": ["../game/game.js"]}).status_code == 422
-    assert client.post(path, json={"title": "Valley", "people": ["gone.bin"]}).status_code == 503
 
 
 def test_a_game_tells_nobody_how_its_world_was_made(client):
@@ -77,6 +72,16 @@ def test_a_game_tells_nobody_how_its_world_was_made(client):
     assert world["prompt"] not in text
     for word in ("stage_ms", "erosion", "generator", "chat"):
         assert f'"{word}"' not in text
+
+
+def test_a_game_takes_only_the_people_it_shows(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    ask = lambda *people: client.post(  # noqa: E731
+        f"/api/projects/{project}/export/game", json={"title": "Valley", "people": people})
+    assert set(people_in(unpacked(ask("body.bin").content))) == {"body.bin"}
+    assert ask("../game/game.js").status_code == 422
+    missing = ask("body.bin", "hair-mohawk.bin")
+    assert missing.status_code == 503 and "Run setup again" in missing.json()["detail"]
 
 
 def test_the_studios_picture_of_the_world_goes_along(client, player):

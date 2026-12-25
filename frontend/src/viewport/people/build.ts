@@ -14,7 +14,7 @@ export interface Portion {
   color: Float32Array;
   skinIndex: Uint8Array; skinWeight: Uint8Array; index: Uint32Array;
 }
-export interface Built extends Rig { portions: Portion[]; /** What they were made from. */ files: string[] }
+export interface Built extends Rig { portions: Portion[] }
 
 type Numbers = ArrayLike<number>;
 /** Numbers from -8 to 8 are kept in two bytes. */
@@ -122,8 +122,6 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
       bones: arrays.bones, pulls: arrays.pulls, shade: arrays.shade, alpha: arrays.alpha, colour: colour ? () => colour : (vertex) => recipe.colours[slots[arrays.slot[vertex]]] ?? white,
     };
   };
-  const filesFor = (portions: Portion[]) => ["body.bin", ...[...pieces.keys()].map((name) => `${name}.bin`),
-    ...portions.flatMap(({ picture, normal }) => [...picture ? [`${picture}.webp`] : [], ...normal ? [`${picture}-normal.webp`] : []])];
   const far = detail === "far", beard = recipe.beard ? body.arrays[`beard.${recipe.beard}`] : null, { arrays } = body, bare = uncovered(arrays, recipe.outfit), skin: Sheet = {
     picture: `skin-${recipe.skin}`, normal: false, cut: false, twoSided: false, places, from: arrays.from, uv: arrays.uv, fine: bare, index: detail === "near" ? bare : arrays[`${recipe.outfit}.${detail}`],
     bones: arrays.bones, pulls: arrays.pulls, shade: arrays[`shade.${recipe.skin}`], colour: far && beard ? (vertex) => recipe.colours.skin.map((value, k) => value + (recipe.colours.hair[k] * 0.8 - value) * (beard[vertex] / 255)) as Tone : () => recipe.colours.skin,
@@ -144,13 +142,12 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
   const fitting: Fitting = { bones: body.meta.bones.map(({ name }) => name), ...skullOf(body, places, ground, size), neck: joints.neck, girth: recipe.height / 1.785, chest: clothes, spine: joints.chest };
   if (hair) underHat(wearing.hat, fitting, hair.position);
   const more = extras(wearing, fitting, { near: 1, middle: 1.6, far: 3.2 }[detail]), rig = { joints, bones: body.meta.bones, height: recipe.height, head: recipe.head };
-  if (far) return { ...rig, files: filesFor([]), portions: [together([lay([skin], true), clothes, lay([shoes, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...more])] };
+  if (far) return { ...rig, portions: [together([lay([skin], true), clothes, lay([shoes, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...more])] };
   const dark = (by: number) => recipe.colours.hair.map((value) => value * by) as Tone;
-  const portions = [
+  return { ...rig, portions: [
     lay([skin]), clothes, lay([shoes]), lay([sheet(names.eyes, `eyes-${recipe.eyes}`, white)]), lay([sheet(names.brows, names.brows, dark(0.6))]), lay([sheet(names.lashes, names.lashes, dark(0.25))]),
     ...hair ? [hair] : [], ...names.beard ? [lay([sheet(names.beard, "beard")])] : [], ...more.length ? [together(more)] : [],
-  ];
-  return { ...rig, portions, files: filesFor(portions) };
+  ] };
 }
 
 /** Where the top of the skull is and how wide it is, next to the one hats are modelled on. */

@@ -8,6 +8,7 @@ import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
 import type { Settings } from "../lib/settings";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
+import { addCommand } from "../lib/starters";
 import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
@@ -28,6 +29,8 @@ export interface ViewportHandle {
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
+  /** A picture of something, as it would look in the world. Null while it can't be drawn. */
+  portrait: (object: SceneObject) => string | null;
   /** Goes over to a spot on the ground. */
   goTo: (spot: [number, number, number]) => void;
   /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
@@ -43,8 +46,6 @@ export interface ViewportHandle {
   /** The whole world, or one object, as a binary glTF file. */
   exportModel: () => Promise<Blob>;
   exportObject: (id: string) => Promise<Blob>;
-  /** The names of the files that a game of this world needs for its people. */
-  peopleFiles: () => Promise<string[]>;
   /** Whether a player can walk to this object from where Play begins. */
   canReach: (id: string) => boolean;
 }
@@ -242,6 +243,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       if (shown && shown !== preview) viewRef.current?.load(shown);
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
+    portrait: (object) => viewRef.current?.portrait(object) ?? null,
     goTo: (spot) => viewRef.current?.goTo(spot),
     pointedAt: () => {
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
@@ -255,7 +257,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       try { return await view.exportModel(); } finally { view.load(shown); }
     },
     exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
-    peopleFiles: () => viewRef.current?.peopleFiles() ?? Promise.reject(new Error("The 3D view isn't ready.")),
     canReach: (id: string) => viewRef.current?.canReach(id) ?? false,
     tryOut: (change) => viewRef.current?.tryOut(change),
     tryObject: (object) => viewRef.current?.tryObject(object),
@@ -275,7 +276,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         const position = viewRef.current?.groundAt(event.clientX, event.clientY, false);
         if (!asset || !position) return;
         event.preventDefault();
-        void edit({ type: "add_asset_instance", asset_id: asset, position });
+        void edit(addCommand(asset, position));
       }}>
       <div ref={hostRef} className="viewport__canvas viewport-host" role="application" tabIndex={preview ? 0 : -1}
         aria-label={playing ? "World exploration" : "World view"} aria-describedby="viewport-keys"

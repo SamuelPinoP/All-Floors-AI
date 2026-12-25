@@ -6,7 +6,7 @@ import type { Detail } from "./build";
 import type { Ground, Spot } from "./ground";
 import { dice } from "./recipe";
 import { Stroller, type Body } from "./stroll";
-import type { Order, Outfit, Tailor } from "./tailor";
+import type { Outfit, Tailor } from "./tailor";
 
 /** Metres of ground height at a place, roads and pavements included. */
 export type Surface = (x: number, z: number) => number;
@@ -17,7 +17,7 @@ const NOTICE = 5;
 const FAR = 90;
 
 const walks = ({ person }: SceneObject) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));
-const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
+export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
 const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
 type Model = "near" | "far";
@@ -305,11 +305,6 @@ export class Crowd {
   async ready(): Promise<void> {
     if (this.making) await new Promise<void>((resolve) => this.waiting.push(resolve));
     await this.tailor.pictures.ready();
-  }
-
-  /** What it takes to make everybody here. */
-  orders(): Order[] {
-    return [...this.members.values()].map(({ object }) => orderOf(object, "near"));
   }
 
   /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */

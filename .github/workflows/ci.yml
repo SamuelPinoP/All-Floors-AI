@@ -19,6 +19,13 @@ concurrency:
 permissions:
   contents: read
 
+# GitHub's own download of the repository sometimes stands still until the job
+# runs out of time (twice on #300). This makes git give up after 20 seconds
+# without data, and the checkout step then tries again by itself.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 # If a ruleset requires these checks before merging, it matches them by job
 # name. Renaming a job means updating the ruleset too, or pull requests wait
 # for a check that never reports.
@@ -43,6 +50,10 @@ jobs:
       # beyond 127.0.0.1. See "The three rules that never bend" in AGENTS.md.
       - name: Check that nothing costs money or leaves the PC
         run: python scripts/check_local_only.py
+      # Fails on a model with a wrong scale, a missing map, detail level or
+      # collision shape, or too many KB. See art/README.md.
+      - name: Check every 3D model
+        run: python art/catalog.py --check
       # Fails when docs/ROADMAP.md disagrees with the
       # milestones and epics on GitHub: the board is the plan (#43).
       - name: Check that the roadmap matches the board

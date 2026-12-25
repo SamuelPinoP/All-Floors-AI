@@ -1,5 +1,6 @@
 import type { Preview, SceneObject } from "../../types";
 import { groundHeight } from "../playWorld";
+import { ROCK_REACH, hitsRock, rocksOf } from "../scenery/rockPlaces";
 import { waterLevelAt } from "../water";
 
 export type Spot = readonly [x: number, z: number];
@@ -44,6 +45,12 @@ export class Ground {
     for (const road of world.roads) this.lay(road.points, road.width_m / 2 + 1.9, PAVED, road.width_m / 2, ROAD);
     for (const path of world.paths ?? []) this.lay(path.points, path.width_m / 2, PAVED);
     for (const object of world.objects) if (object.kind !== "person") this.block(object);
+    // A small rock can fall between the middles of two cells, so rocks get a little more room.
+    const berth = ROOM + this.cell / 2;
+    for (const { x, z, model, size: scale } of rocksOf(world as Preview)) {
+      const reach = scale * ROCK_REACH[model] + berth;
+      this.each(x - reach, z - reach, x + reach, z + reach, (index, cx, cz) => { if (this.cost[index] && hitsRock({ x: cx, z: cz }, world as Preview, berth)) this.cost[index] = BLOCKED; });
+    }
     this.stretch = this.stretches();
   }
 

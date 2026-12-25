@@ -1,8 +1,8 @@
-import type { Order, Outfit, Tailor } from "../people/tailor";
+import type { Outfit, Tailor } from "../people/tailor";
 import { EXPLORER, GUIDE } from "./look";
 import { Person } from "./person";
 
-const ROLES = { explorer: { look: EXPLORER, height: 1.80, face: "explorer" }, guide: { look: GUIDE, height: 1.70, face: "guide" } };
+export const ROLES = { explorer: { look: EXPLORER, height: 1.80, face: "explorer" }, guide: { look: GUIDE, height: 1.70, face: "guide" } };
 export type Role = keyof typeof ROLES;
 
 /** The people of Play. Each is made once and kept until the studio closes. */
@@ -15,11 +15,6 @@ export class Cast {
   /** Start early, so they are ready when someone presses Play. */
   prepare() {
     for (const role of Object.keys(ROLES) as Role[]) this.outfit(role).catch(() => {});
-  }
-
-  /** What it takes to make them. */
-  orders(): Order[] {
-    return Object.values(ROLES).map((role) => ({ ...role, detail: this.detail }));
   }
 
   private outfit(role: Role): Promise<Outfit> {

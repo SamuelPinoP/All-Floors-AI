@@ -92,7 +92,7 @@ def test_single_add_keeps_explicit_color_on_the_new_object(client, tmp_path):
     assert len(result["changes"]) == 1
     assert result["engine"]["kind"] == "llm"
     assert result["engine"]["normalizations"]
-    assert result["reply"] == "Added Pine."
+    assert result["reply"] == "Added a pine."
 
 
 def test_single_prop_height_gets_a_default_footprint(client, tmp_path):
@@ -169,7 +169,7 @@ def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):
     assert result["engine"]["kind"] == "llm"
     assert result["engine"]["completion_tokens"] == 41
     assert result["engine"]["duration_ms"] == 850
-    assert result["reply"] == "Added White modern studio."
+    assert result["reply"] == "Added a white modern studio."
     assert manager.schemas[0] is not None
     assert manager.schemas[0]["properties"]["commands"]["type"] == "array"
     encoded_schema = json.dumps(manager.schemas[0])
@@ -260,7 +260,7 @@ def test_invalid_model_reply_uses_labelled_simple_command_fallback(client, tmp_p
     assert result["engine"]["ai"] is False
     assert result["engine"]["attempts"] == 2
     assert result["engine"]["completion_tokens"] == 82
-    assert result["reply"] == "Added Modern building."
+    assert result["reply"] == "Added a modern building."
     assert any(
         obj["label"] == "Modern building"
         for obj in result["project"]["preview"]["objects"]

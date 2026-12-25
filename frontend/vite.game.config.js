@@ -1,6 +1,7 @@
 // Builds the player that goes into every exported game: one script, one stylesheet and the page around them.
 // `npm run build` runs it after the studio's own build. The backend adds a world to it (game_export.py).
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -24,6 +25,21 @@ function workersInside() {
   };
 }
 
+/** What the studio fetches lies in scripts beside the page of a game, for the same reason. */
+const BESIDE = { "/src/viewport/people/files.ts": "src/game/peopleFiles.ts" };
+
+function filesBeside() {
+  return {
+    name: "files-beside", enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (!importer || !source.startsWith(".")) return;
+      const found = await this.resolve(source, importer, { ...options, skipSelf: true });
+      const own = found && Object.entries(BESIDE).find(([path]) => found.id.split("\\").join("/").endsWith(path));
+      return own ? fileURLToPath(here(own[1])) : found;
+    },
+  };
+}
+
 /** The page, and the licences of the libraries inside the script, which have to travel with it. */
 function pageAndLicences() {
   return {
@@ -43,10 +59,10 @@ function pageAndLicences() {
 }
 
 export default defineConfig({
-  plugins: [workersInside(), react(), pageAndLicences()],
+  plugins: [filesBeside(), workersInside(), react(), pageAndLicences()],
   base: "./",
   publicDir: false,
-  worker: { format: "iife" },
+  worker: { format: "iife", plugins: () => [filesBeside()] },
   build: {
     outDir: "dist/game",
     cssCodeSplit: false,

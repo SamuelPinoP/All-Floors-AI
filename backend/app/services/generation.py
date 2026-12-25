@@ -29,6 +29,7 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services.chat_edit_fallback import deterministic_edit
+from app.services.placing import Asked, settle
 from app.services.replies import describe, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
@@ -59,6 +60,7 @@ from app.services.scene_edits import (
     object_delta,
     restore_object_deltas,
 )
+from app.services.starters import starters
 from app.store import Store
 from app.world_file import OPENED
 
@@ -607,11 +609,13 @@ class GenerationService:
     async def apply_edits(self, project_id: str, batch: SceneEditBatch) -> dict[str, Any]:
         """Validate a command batch against one saved project and save it atomically."""
         async with self.lock:
-            return await self._apply_edits_unlocked(project_id, batch)
+            asked = Asked("", looking_at=batch.near) if batch.near else None
+            return await self._apply_edits_unlocked(project_id, batch, asked=asked)
 
     async def _apply_edits_unlocked(
-        self, project_id: str, batch: SceneEditBatch, description: str | None = None
+        self, project_id: str, batch: SceneEditBatch, description: str | None = None, asked: Asked | None = None
     ) -> dict[str, Any]:
+        """Apply one batch as one undo step. What was ``asked`` for in chat also gets a place to stand."""
         project = self.store.get(project_id)
         if project is None:
             raise ProjectNotFound("Project not found.")
@@ -649,8 +653,11 @@ class GenerationService:
                                     ScatterFoliage, EraseFoliage, SetWind, UpsertWater, RemoveWater,
                                     SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting))
         ]
+        library = {**starters(), **(project.get("asset_library") or {})}
+        if asked:
+            object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)
         preview, new_edits, object_changes = await asyncio.to_thread(
-            apply_object_commands, blueprint, preview, object_commands, project.get("asset_library") or {},
+            apply_object_commands, blueprint, preview, object_commands, library,
             await asyncio.to_thread(self._copied_from, project_id, object_commands),
         )
         if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
@@ -759,6 +766,7 @@ class GenerationService:
         message: str,
         *,
         selected_object_id: str | None = None,
+        looking_at: tuple[float, float] | None = None,
         emit: EventEmitter | None = None,
     ) -> dict[str, Any]:
         """Interpret a user message, validate every command, then atomically save its edits."""
@@ -790,6 +798,7 @@ class GenerationService:
                 if previous_id and any(obj.get("id") == previous_id for obj in objects):
                     selected_object_id = previous_id
 
+            asked = Asked(message, selected_object_id, looking_at)
             started = time.perf_counter()
             model_results: list[dict[str, Any]] = []
             model_status = None
@@ -829,7 +838,7 @@ class GenerationService:
                                 )
                             batch = SceneEditBatch(commands=proposal.commands)
                             await progress("Making the change…")
-                            applied = await self._apply_edits_unlocked(project_id, batch, message)
+                            applied = await self._apply_edits_unlocked(project_id, batch, message, asked)
                             engine = self._chat_model_engine(model_status, model_results, notes)
                             result = self._chat_edit_result(applied, engine, project)
                             return await self._record_chat(project_id, message, result)
@@ -859,7 +868,7 @@ class GenerationService:
             fallback_batch = deterministic_edit(message, project, selected_object_id)
             if fallback_batch is not None:
                 try:
-                    applied = await self._apply_edits_unlocked(project_id, fallback_batch, message)
+                    applied = await self._apply_edits_unlocked(project_id, fallback_batch, message, asked)
                 except (ValidationError, SceneEditError) as exc:
                     model_error = f"The deterministic fallback could not safely apply that edit: {exc}"
                     applied = {"project": project, "changes": []}

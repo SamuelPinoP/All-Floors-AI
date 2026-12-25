@@ -1,13 +1,9 @@
 import { make, type Order } from "./make";
-import { Library, readFrom } from "./library";
+import { Library } from "./library";
 
-let library = new Library();
+const library = new Library();
 
-self.onmessage = async (event: MessageEvent<(Order & { id: number }) | { files: Record<string, ArrayBuffer> }>) => {
-  if ("files" in event.data) {
-    library = new Library(readFrom(event.data.files));
-    return;
-  }
+self.onmessage = async (event: MessageEvent<Order & { id: number }>) => {
   const { id, ...order } = event.data;
   try {
     const built = await make(library, order);

@@ -8,7 +8,7 @@ export interface GameOptions {
   about: string;
   /** The id of the thing a player has to find. */
   goal: string | null;
-  /** The files its people are made from. */
+  /** The files that its people are made from. */
   people: string[];
 }
 
@@ -43,14 +43,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  starters: () => request<{ starters: LibraryAsset[] }>("/api/starters"),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),
   importAsset: (id: string, name: string, license: string, text: string) =>
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
-  edit: (id: string, commands: Array<Record<string, unknown>>) =>
+  /** With `near`, the backend finds a good place close to it for what the commands add. */
+  edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
-      method: "POST", body: JSON.stringify({ commands }),
+      method: "POST", body: JSON.stringify({ commands, near }),
     }),
   system: () => request<SystemInfo>("/api/system"),
   projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),
@@ -122,10 +124,12 @@ export async function chatStream(
   projectId: string,
   message: string,
   selectedObjectId: string | null,
+  /** The ground in the middle of the view, as x and z. New things go near it. */
+  lookingAt: [number, number] | undefined,
   onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/chat/stream`, {
-    message, selected_object_id: selectedObjectId,
+    message, selected_object_id: selectedObjectId, looking_at: lookingAt,
   }, onEvent);
 }
 
