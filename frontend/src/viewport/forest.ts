@@ -4,9 +4,10 @@ import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
 import { drawSprigs, LEAF_COLOUR, sprigPictures } from "./foliage/sprigs";
 import { drawPictures, pictureMaps, type SurfacePictures } from "./surfacePictures";
+import { GROUND_NOISE } from "./terrainSurface";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
 import { leafTexture, type DrawnLeaf } from "./treeTextures";
-import type { Wind } from "./wind";
+import { WIND_GLSL, type Wind } from "./wind";
 
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead" };
 const SPECIES: Record<string, TreeKind> = { palm: "palm", broadleaf: "broadleaf", dead: "dead" };
@@ -62,19 +63,29 @@ function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain
 }
 
 const SWAY = /* glsl */ `
-  attribute float sway;
+  attribute vec2 sway;
+  attribute vec4 hinge;
   uniform float treeTime, treeWind;
   uniform vec2 treeWay;
+  ${GROUND_NOISE}
+  ${WIND_GLSL}
   vec3 swayed(vec3 at, mat4 placed) {
-    vec2 root = placed[3].xz;
-    float tall = length(placed[1].xyz), wide = length(placed[0].xyz);
-    float gust = sin(treeTime * 1.25 + dot(root, vec2(0.083, 0.061))) * 0.6 + sin(treeTime * 2.3 + root.x * 0.21) * 0.25 + 0.55;
-    vec2 push = treeWay * treeWind * gust * sway * tall * 0.028;
-    // Leaves tremble on their own, each a little later than the next.
-    push += vec2(sin(treeTime * 4.1 + at.x * 9.0 + at.y * 31.0), cos(treeTime * 3.6 + at.z * 9.0 + at.y * 27.0)) * treeWind * min(sway, 1.0) * 0.045;
+    vec2 root = placed[3].xz, here = (placed * vec4(at, 1.0)).xz;
+    float tall = length(placed[1].xyz), wide = length(placed[0].xyz), gust = windGust(here, treeTime, treeWay);
+    // The trunk leans with the gust and rocks back on its own time.
+    float rock = sin(treeTime * 1.05 + dot(root, vec2(0.083, 0.061)));
+    vec3 push = vec3(treeWay.x, 0.0, treeWay.y) * treeWind * sway.x * tall * (0.004 + gust * 0.030 + rock * (0.003 + gust * 0.007));
+    // Each limb swings around the place where it's joined: along the wind, up and down, a little to the side.
+    float reach = length((at - hinge.xyz) * vec3(wide, tall, wide)), beat = hinge.w * 6.283, swing = treeWind * (0.18 + gust) * min(reach, 5.0);
+    push += vec3(treeWay.x, 0.0, treeWay.y) * swing * (0.022 * reach + 0.030 * sin(treeTime * (1.3 + hinge.w * 0.7) + beat));
+    push += vec3(-treeWay.y, 0.0, treeWay.x) * swing * 0.022 * sin(treeTime * (1.0 + hinge.w * 0.9) + beat * 1.7);
+    push.y += swing * 0.045 * sin(treeTime * (1.6 + hinge.w * 0.8) + beat * 2.3) - swing * 0.010 * reach;
+    // Leaves tremble on their twigs, each a little later than the next.
+    vec3 late = at * vec3(61.0, 83.0, 71.0);
+    push += vec3(sin(treeTime * 7.3 + late.x + late.y), sin(treeTime * 6.1 + late.y + late.z), sin(treeTime * 6.7 + late.z + late.x)) * treeWind * (0.25 + gust) * sway.y * 0.040;
     // The instance matrix turns and scales, so undo both before adding metres.
     vec2 east = placed[0].xz / wide, north = placed[2].xz / wide;
-    return at + vec3(dot(push, east) / wide, 0.0, dot(push, north) / wide);
+    return at + vec3(dot(push.xz, east) / wide, push.y / tall, dot(push.xz, north) / wide);
   }
 `;
 

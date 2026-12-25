@@ -54,4 +54,19 @@ describe("leaves", () => {
       for (let i = 0; i < uv.count; i++) expect(uv.getY(i) > 0.5).toBe(detail > 0);
     }
   });
+
+  it("swing with the limb they grow on, around a place on thicker wood", () => {
+    const { wood, leaves } = treeShape("broadleaf", 2, 0), at = new THREE.Vector3(), root = new THREE.Vector3();
+    const joints = Array.from({ length: wood.getAttribute("position").count }, (_, i) => new THREE.Vector3().fromBufferAttribute(wood.getAttribute("position"), i));
+    const hinges = leaves!.getAttribute("hinge"), seen = new Map<number, THREE.Vector3>();
+    let still = 0;
+    for (let i = 0; i < hinges.count; i++) {
+      root.fromBufferAttribute(hinges, i);
+      if (root.distanceTo(at.fromBufferAttribute(leaves!.getAttribute("position"), i)) === 0) still += 1;
+      else seen.set(hinges.getW(i), root.clone());
+    }
+    expect(still / hinges.count).toBeLessThan(0.05);
+    expect(seen.size).toBeGreaterThan(6);
+    for (const place of seen.values()) expect(Math.min(...joints.map((joint) => joint.distanceTo(place)))).toBeLessThan(0.03);
+  });
 });
