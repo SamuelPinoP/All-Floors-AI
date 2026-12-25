@@ -177,7 +177,7 @@ jobs:
       matrix:
         part: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,10 +201,12 @@ jobs:
       # --list), each on a page of its own, so a failure names what broke.
       # Chromium draws WebGL in software, so no graphics card is needed. That is
       # slow, so five machines share the tests; a new test joins a part by itself.
-      # One machine can take twice as long as the next, so the limit is far above
-      # the usual five minutes. It only stops a test that hangs.
+      # One machine can take twice as long as the next: on Dec 25 parts of about the
+      # same size took 6 minutes on one and 14 on another, a minute short of the old
+      # 15-minute limit. So the limit is two and a half times the slowest part on a
+      # fast machine. It only stops a test that hangs.
       - name: Use the studio in a browser
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: python scripts/e2e_test.py --shard ${{ matrix.part }}/5 --out e2e-artifacts
       - name: Upload the screenshots, and the trace of a failed test
         id: upload

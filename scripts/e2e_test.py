@@ -62,6 +62,9 @@ from playwright.sync_api import (
 # A machine without a graphics card can stand still for half a minute while the world
 # is drawn, so what a test expects to see gets longer than Playwright's own 5 seconds.
 expect.set_options(timeout=60_000)
+# A click or a wait with no time of its own gets a minute and a half, not Playwright's 30 seconds:
+# on Dec 25 a slow machine needed longer than that to finish the click that downloads a GLB.
+WAIT_MS = 90_000
 
 
 def save_screenshot(page: Page, path: Path) -> None:
@@ -217,8 +220,9 @@ class Studio:
 
     def wait_until_drawn(self) -> None:
         # The view sets this once the world's objects are built and a frame is drawn.
-        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=30_000)
-        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=30_000)
+        # A slow machine took longer than 30 seconds to draw the first frame on Dec 25.
+        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=WAIT_MS)
+        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=WAIT_MS)
 
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
@@ -1067,6 +1071,7 @@ def a_game(studio: Studio) -> str:
 
     context = studio.page.context.browser.new_context(
         viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         page = context.new_page()
         errors: list[str] = []
@@ -1168,6 +1173,7 @@ def things_that_fall(studio: Studio) -> str:
         archive.extractall(folder)
     page.goto("about:blank")
     context = page.context.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         game = context.new_page()
         errors: list[str] = []
@@ -1741,6 +1747,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # the 3D pixels. A processor draws them, and at full size one frame in play
     # mode can take longer than a click may wait.
     context = browser.new_context(viewport={"width": 1600, "height": 900}, device_scale_factor=0.5)
+    context.set_default_timeout(WAIT_MS)
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
