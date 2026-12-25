@@ -383,9 +383,18 @@ def play_the_world(studio: Studio) -> str:
     expect(menu).to_have_count(0)
     page.get_by_role("complementary", name="Quest").wait_for()
     page.keyboard.press("Escape")
+    menu.get_by_role("button", name="Take a photo").click()
+    photo = page.get_by_role("complementary", name="Photo")
+    photo.get_by_role("slider", name="Lens").fill("85")
+    photo.get_by_role("slider", name="Blur").fill("60")
+    photo.get_by_text("Double-click something to focus on it.").wait_for()
+    studio.shot("photo")
+    page.keyboard.press("Escape")
+    expect(photo).to_have_count(0)
+    page.keyboard.press("Escape")
     menu.get_by_role("button", name="Leave the world").click()
     expect(page.get_by_role("button", name="Play world")).to_be_enabled()
-    return "movement, jump, the menu, camera, daylight, quest, save and load, and leaving"
+    return "movement, jump, the menu, camera, daylight, quest, save and load, photo mode, and leaving"
 
 
 def chat_and_undo(studio: Studio) -> str:

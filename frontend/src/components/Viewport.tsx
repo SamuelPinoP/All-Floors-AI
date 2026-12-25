@@ -7,6 +7,7 @@ import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
 import type { Settings } from "../lib/settings";
+import { hasChosenPicture } from "../lib/chosenPicture";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { addCommand } from "../lib/starters";
 import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
@@ -223,7 +224,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   // Not while something is selected or being played: the picture is of the world alone.
   useEffect(() => {
-    if (!preview || !projectId || !drawn || selected.length || playing || shown !== preview) return;
+    if (!preview || !projectId || !drawn || selected.length || playing || shown !== preview || hasChosenPicture(projectId)) return;
     const timer = window.setTimeout(async () => {
       const picture = await viewRef.current?.picture();
       if (picture) pictureRef.current(projectId, picture);
@@ -313,7 +314,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       )}
 
       {playing && preview && projectId && (
-        <PlayScreen view={getView} preview={preview} projectId={projectId} onLeave={onExitPlay} />
+        <PlayScreen view={getView} preview={preview} projectId={projectId} onPicture={onPicture} onLeave={onExitPlay} />
       )}
     </div>
   );

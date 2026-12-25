@@ -288,6 +288,13 @@ export class Weather {
     this.stale();
   }
 
+  /** Take over what lies on the land, and every drop where it is, from another view of the same world. */
+  follow(other: Weather) {
+    this.lying = { ...other.lying };
+    this.shared.clock.value = other.shared.clock.value;
+    this.fresh = false;
+  }
+
   /** Something in the world moved, so what keeps the rain off has to be found again. */
   stale() { this.mapped.x = Infinity; }
 
