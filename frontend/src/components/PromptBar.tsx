@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import type { ChatTurn, EditHistory, Project, SceneObject } from "../types";
 import { answeredBy, answerParts, answerStep } from "../lib/answers";
 import { Button, IconButton, Spinner } from "../ui/Button";
-import { ArrowUp, Chat, Sparkles, X } from "./Icons";
+import { joined, pictureIn } from "../lib/pictures";
+import { usePicture } from "../lib/usePicture";
+import { ArrowUp, Chat, Picture, Sparkles, X } from "./Icons";
+import { PictureNote } from "./PictureNote";
 import "./PromptBar.css";
 
 export interface PendingChat {
@@ -56,7 +59,13 @@ export function PromptBar({
 }: Props) {
   const [talk, setTalk] = useState<"closed" | "latest" | "all">("closed");
   const [ideas, setIdeas] = useState(false);
+  const [over, setOver] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const files = useRef<HTMLInputElement>(null);
+  // Typing goes on while a picture is read, so its words join what is there by then.
+  const typed = useRef(value);
+  useEffect(() => { typed.current = value; });
+  const { state: picture, look, clear } = usePicture(({ prompt }) => { onChange(joined(typed.current, prompt)); input.current?.focus(); });
   const log = useRef<HTMLDivElement>(null);
   const turns = project?.chat_messages ?? [];
   const objects = new Set((project?.preview?.objects ?? []).map((object) => object.id));
@@ -93,6 +102,13 @@ export function PromptBar({
     submit();
   }
 
+  function take(event: ClipboardEvent | DragEvent, from: DataTransfer | null) {
+    const file = changing || busy ? null : pictureIn(from?.files);
+    if (!file) return;
+    event.preventDefault();
+    void look(file);
+  }
+
   return (
     <div className="prompt">
       <div role="status">{notice && <div className="prompt__notice">{notice}</div>}</div>
@@ -108,7 +124,10 @@ export function PromptBar({
           )}
         </div>
       )}
-      <div className="prompt__box">
+      <div className={`prompt__box ${over ? "prompt__box--over" : ""}`}
+        onDragOver={(event) => { if (!changing && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setOver(true); } }}
+        onDragLeave={() => setOver(false)} onDrop={(event) => { setOver(false); take(event, event.dataTransfer); }}>
+        {!changing && <PictureNote state={picture} onClear={clear} />}
         {(ideas || selected) && (
           <div className="prompt__extras">
             {ideas && CHANGES.map((idea) => (
@@ -127,10 +146,17 @@ export function PromptBar({
             <IconButton label="Conversation" tip="top" large aria-expanded={talk === "all"}
               onClick={() => setTalk(talk === "all" ? "closed" : "all")}><Chat size={18} /></IconButton>
           )}
+          {!changing && <>
+            <input ref={files} type="file" hidden accept="image/*" aria-label="Picture for a new world"
+              onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void look(file); }} />
+            <IconButton label="Start from a photo or a sketch" tip="top" large disabled={busy || picture.at === "reading"}
+              onClick={() => files.current?.click()}><Picture size={18} /></IconButton>
+          </>}
           <textarea ref={input} className="prompt__input" rows={1} maxLength={changing ? 1200 : 2000}
             aria-label={changing ? "Change this world" : "Describe a world"} aria-keyshortcuts="/"
             placeholder={changing ? (selected ? `Change ${selected.label}…` : "Change this world…") : "Describe a world…"}
-            value={value} readOnly={busy} aria-busy={busy} onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
+            value={value} readOnly={busy} aria-busy={busy} onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown}
+            onPaste={(event) => take(event, event.clipboardData)} />
           {changing
             ? <IconButton label="Send" kind="main" large tip="top" disabled={!ready} onClick={submit}><ArrowUp size={18} /></IconButton>
             : <Button kind="main" large disabled={!ready} onClick={submit}>Generate</Button>}
