@@ -52,7 +52,7 @@ describe("forest", () => {
   const preview = { terrain: { size_m: 200, preset: "hills", relief_m: 20 }, water: { visible: false, kind: "none" } } as unknown as Preview;
 
   it("tells which tree a click hits, and forgets trees that are gone", () => {
-    const forest = new Forest(quality("low"), wind, 1);
+    const forest = new Forest(quality("low"), wind);
     const drawn = forest.plant([tree("near", 0, 0), tree("behind", 0, -30), tree("side", 40, 0)], preview, null);
     expect([...drawn]).toEqual(["near", "behind", "side"]);
     const pick = (x: number, y: number) => {

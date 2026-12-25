@@ -1,0 +1,36 @@
+.picture {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1);
+  font-size: var(--type-s);
+}
+
+.picture__thumb {
+  width: 4.5rem;
+  height: 3.25rem;
+  object-fit: cover;
+  border-radius: var(--radius-m);
+}
+
+.picture__words {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.picture__busy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.picture__by {
+  color: var(--text-3);
+  font-size: var(--type-xs);
+}
+
+.picture--failed {
+  padding-left: var(--space-2);
+  color: var(--bad);
+}

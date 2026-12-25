@@ -446,6 +446,11 @@ def normalize_blueprint(
         repairs,
     )
 
+    # Colours that the request names win over the planner's.
+    named = signals.accent_colours(prompt)
+    if named:
+        accent, secondary = named[0], named[1] if len(named) > 1 else secondary
+
     name = _text(raw.get("name"))[:60] or {
         "cyberpunk": "Neon Harbor", "coastal": "Tidefall Isle", "mountains": "Highland Reach",
         "natural": "Wildland Basin", "industrial": "Ironworks District",

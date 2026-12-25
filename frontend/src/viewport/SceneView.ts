@@ -372,7 +372,7 @@ export class SceneView {
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
-    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.forest = new Forest(this.quality, this.foliageWind, this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
@@ -1211,7 +1211,7 @@ export class SceneView {
     return surfaces;
   }
 
-  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side)); }
+  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side), this.renderer); }
 
   /** One object as a binary glTF file, standing at the origin. */
   async exportObject(id: string, side: number = PICTURE_SIDE): Promise<Blob> {

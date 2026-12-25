@@ -24,6 +24,7 @@ from app.services.asset_library import import_obj
 from app.services.designs import NoDesign
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
+from app.services.picture_prompt import Grid
 from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
@@ -115,6 +116,17 @@ class RenameProjectRequest(BaseModel):
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
+
+
+class PictureRequest(BaseModel):
+    """A picture to look at, and the same picture as a small grid of colours, from the top left."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    picture: str = Field(max_length=4_000_000, pattern=r"^data:image/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$")
+    width: int = Field(ge=8, le=64)
+    height: int = Field(ge=8, le=64)
+    pixels: str = Field(max_length=20_000)
 
 
 class GameRequest(BaseModel):
@@ -466,6 +478,16 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.post("/pictures/read")
+async def read_picture(body: PictureRequest, request: Request) -> dict[str, Any]:
+    """Say what a photo or a sketch shows, in words that can make a world. The picture isn't kept."""
+    try:
+        grid = Grid.read(body.width, body.height, body.pixels)
+        return await request.app.state.generation.read_picture(body.picture, grid)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/projects/{project_id}/blueprint")
