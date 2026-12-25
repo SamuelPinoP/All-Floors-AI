@@ -24,6 +24,5 @@ describe("hair", () => {
     // The ends lie over what is there and hide nothing themselves.
     expect([ends.transparent, ends.depthWrite, ends.depthFunc]).toEqual([true, false, THREE.LessDepth]);
     expect(thick.userData).toEqual({});
-    expect(person.still([{ geometry, material: thick }])).toHaveLength(1);
   });
 });

@@ -18,7 +18,7 @@ import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
-import { Crowd } from "./people/crowd";
+import { Crowd, free } from "./people/crowd";
 import { Ground } from "./people/ground";
 import { Tailor } from "./people/tailor";
 import { Trail } from "./people/trail";
@@ -1112,7 +1112,7 @@ export class SceneView {
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
-    const people = await this.crowd.still("middle");
+    const people = await this.crowd.outfits("middle");
     const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
@@ -1125,7 +1125,10 @@ export class SceneView {
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
-    })).finally(() => terrain.geometry.dispose());
+    })).finally(() => {
+      terrain.geometry.dispose();
+      for (const outfit of people.values()) free(outfit);
+    });
   }
 
   /** Surfaces that were made for a single object, by its id. */
@@ -1145,8 +1148,12 @@ export class SceneView {
     const object = this.objectsById.get(id);
     if (!object) throw new Error("This object is no longer in the world.");
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
-    if (body) return toGlb(personModel(placed, body));
+    const body = object.kind === "person" && (await this.crowd.outfits("near", id)).get(id);
+    if (body) {
+      const { group, clips } = personModel(placed, body);
+      group.animations = clips;
+      return toGlb(group).finally(() => free(body));
+    }
     return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side))[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 

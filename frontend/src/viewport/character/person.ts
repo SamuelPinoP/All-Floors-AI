@@ -35,7 +35,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 const mix = THREE.MathUtils.lerp, ease = (from: number, to: number, value: number) => THREE.MathUtils.smoothstep(value, from, to);
 const around = (axis: THREE.Vector3, angle: number) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
 /** The height that every length and speed below was tuned for. */
-const MODEL = 1.785;
+export const MODEL = 1.785;
 /** A number from -1 to 1 that wanders smoothly with time. */
 const drift = (time: number, seed: number) => (Math.sin(time + seed * 7.1) + Math.sin(time * 1.73 + seed * 3.7) * 0.7 + Math.sin(time * 0.61 + seed * 11.3) * 0.6) / 2.3;
 /** The same number from 0 to 1 for the same whole number. */
@@ -121,6 +121,9 @@ export class Person {
     this.bones[`thumb3${side}`].quaternion.setFromAxisAngle(axis, 0.16);
   }
 
+  /** Every joint, the hips first. */
+  get joints(): readonly THREE.Bone[] { return this.skeleton.bones; }
+
   /** Put on another set of things to show, such as a simpler one for far away. Takes the old ones off without freeing them. */
   wear(things: readonly Worn[]) {
     for (const mesh of this.meshes) mesh.removeFromParent();
@@ -142,32 +145,6 @@ export class Person {
     if (on === this.shaded) return;
     this.shaded = on;
     for (const mesh of this.meshes) mesh.castShadow = on && !(mesh.material as THREE.Material).transparent;
-  }
-
-  /** Things made for this body as they would hang on it now, without its skeleton. */
-  still(worn: readonly Worn[]): Worn[] {
-    this.group.updateMatrixWorld(true);
-    this.skeleton.update();
-    const { bound } = this, back = new THREE.Matrix4(), point = new THREE.Vector3(), sum = new THREE.Matrix4(), turn = new THREE.Matrix3(), bones = this.skeleton.boneMatrices!;
-    const local = this.group.matrixWorld.clone().invert();
-    return worn.map(({ geometry, material }) => {
-      const result = geometry.clone(), { position, normal, skinIndex, skinWeight } = result.attributes;
-      for (let i = 0; i < position.count; i++) {
-        sum.elements.fill(0);
-        for (let k = 0; k < 4; k++) {
-          const weight = skinWeight.getComponent(i, k);
-          if (weight) for (let e = 0, from = skinIndex.getComponent(i, k) * 16; e < 16; e++) sum.elements[e] += bones[from + e] * weight;
-        }
-        sum.multiply(bound).premultiply(back.copy(local));
-        point.fromBufferAttribute(position, i).applyMatrix4(sum);
-        position.setXYZ(i, point.x, point.y, point.z);
-        point.fromBufferAttribute(normal, i).applyMatrix3(turn.setFromMatrix4(sum)).normalize();
-        normal.setXYZ(i, point.x, point.y, point.z);
-      }
-      result.deleteAttribute("skinIndex");
-      result.deleteAttribute("skinWeight");
-      return { geometry: result, material };
-    });
   }
 
   /** How far through two steps they are, from 0 to 1. The left foot comes down at 0, the right one at 0.5. */
