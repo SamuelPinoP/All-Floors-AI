@@ -1,10 +1,11 @@
 # Models
 
-The studio's rocks and street things are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
+The studio's rocks, fallen wood and street things are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
 
 | File | What it does |
 |---|---|
 | `rocks.py` | Sculpts each rock as a solid on a fine grid, paints it, and makes the game model |
+| `wood.py` | Grows fallen logs, stumps and branches: bark in plates, torn and sawn ends, hollow hearts, roots |
 | `props.py` | Builds street and yard things out of parts: benches, crates, lamps, a drinks machine |
 | `kit.py` | The parts: blocks, turned shapes, tubes and plates with rounded edges, bolts and letters |
 | `surfaces.py` | What they are made of: paint that chips and rusts, wood, iron, plastic, concrete, leaves |

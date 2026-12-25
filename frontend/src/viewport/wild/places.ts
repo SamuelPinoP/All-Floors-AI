@@ -4,7 +4,7 @@ import { groundHeight } from "../playWorld";
 import { BANK_REACH } from "../groundUse";
 import type { TreeKind } from "../treeShapes";
 
-export type WildKind = "log" | "stump" | "driftwood" | "cactus" | "bush";
+export type WildKind = "log" | "stump" | "driftwood" | "cactus" | "bush" | "branch";
 
 /** One thing that lies or grows in the wild. It is scenery, like grass: it follows the ground and can't be picked. */
 export interface WildThing {
@@ -14,7 +14,7 @@ export interface WildThing {
   tone: number;
   x: number; y: number; z: number;
   turn: number;
-  /** Metres: a log's length, anything else's height. */
+  /** Metres: how long a log or a branch is, anything else's height. */
   size: number;
   /** Which tree a log, stump or bush comes from. */
   tree: TreeKind;
@@ -31,9 +31,11 @@ export interface Ground {
 }
 
 /** Metres between tries for each kind, before chance decides. */
-const GAP: Record<WildKind, number> = { log: 13, stump: 15, driftwood: 11, cactus: 13, bush: 6.5 };
+const GAP: Record<WildKind, number> = { log: 13, stump: 15, driftwood: 11, cactus: 13, bush: 6.5, branch: 6 };
 const KINDS = Object.keys(GAP) as WildKind[];
 const DRY = ["canyon", "plateau"];
+/** What lies along the ground. */
+export const LYING: WildKind[] = ["log", "driftwood", "branch"];
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const ease = (from: number, to: number, value: number) => { const t = clamp((value - from) / (to - from), 0, 1); return t * t * (3 - 2 * t); };
@@ -97,10 +99,10 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
   const things: WildThing[] = [];
   const place = (kind: WildKind, x: number, z: number, big: number, shape: number, tone: number, turn: number, tree: TreeKind) => {
     // Long things rest on the ground at their ends, so the slope is read that far out.
-    const reach = kind === "log" || kind === "driftwood" ? big * 0.4 : Math.max(0.5, big * 0.4);
+    const reach = LYING.includes(kind) ? big * 0.4 : Math.max(0.5, big * 0.4);
     const up = [height(x - reach, z) - height(x + reach, z), reach * 2, height(x, z - reach) - height(x, z + reach)], long = Math.hypot(...up);
     const cos = Math.cos(turn) * reach, sin = -Math.sin(turn) * reach;
-    const y = kind === "log" || kind === "driftwood" ? Math.min(height(x, z), (height(x + cos, z + sin) + height(x - cos, z - sin)) / 2) : height(x, z);
+    const y = LYING.includes(kind) ? Math.min(height(x, z), (height(x + cos, z + sin) + height(x - cos, z - sin)) / 2) : height(x, z);
     things.push({ kind, shape: Math.floor(shape * 60), tone, x, y, z, turn, size: big, tree, up: [up[0] / long, up[1] / long, up[2] / long] });
   };
   const free = (x: number, z: number, reach: number) => {
@@ -132,6 +134,10 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
           && near.every((other) => Math.hypot(other.x - x - dx * t, other.z - z - dz * t) > 0.75))) continue;
         if (kind === "stump" && (!free(x, z, 0.5) || near[0].away < 1.6)) continue;
         place(kind, x, z, length, e, a, turn, tree);
+      } else if (kind === "branch") {
+        const near = treesNear(x, z);
+        if (chance > 0.5 * ease(0, 4, near.length) * (0.35 + grouped) || slope > 0.7 || y < sea + 1.2 || bank < 1 || !free(x, z, 0.8) || near[0]?.away < 0.7) continue;
+        place(kind, x, z, 1.1 + c * 1.5, d, e, b * 6.28, near[0].kind);
       } else if (kind === "driftwood") {
         const rise = y - sea;
         if (rise < 0.45 || rise > 2.1 || sand < 0.45 || slope > 0.4 || chance > 0.42 * (0.3 + grouped) || !free(x, z, 1.2)) continue;
@@ -155,14 +161,14 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
 
 interface Post { x: number; z: number; reach: number }
 
-/** Tells where trunks and cacti stand in a walker's way. Low bushes don't. */
+/** Tells where trunks and cacti stand in a walker's way. Low bushes and branches don't. */
 export class WildBlocks {
   private cells = new Map<string, Post[]>();
   private static CELL = 6;
 
   constructor(things: WildThing[]) {
     for (const { kind, x, z, size, turn } of things) {
-      if (kind === "bush") continue;
+      if (kind === "bush" || kind === "branch") continue;
       if (kind === "stump") { this.add({ x, z, reach: 0.32 }); continue; }
       if (kind === "cactus") { this.add({ x, z, reach: 0.22 }); continue; }
       // A trunk is a row of posts closer together than a person is wide.
