@@ -71,6 +71,16 @@ class Item(PartModel):
     worth: int = Field(default=1, ge=1, le=1000)
 
 
+class Body(PartModel):
+    """It has weight: it falls, rolls, stacks and can be pushed (#200)."""
+
+    # Kilograms. A person can push about 140 of them over the ground.
+    weight: float = Field(default=20, ge=0.05, le=100_000, allow_inf_nan=False)
+    # 0 stops dead, 1 comes back up as far as it fell.
+    bounce: float = Field(default=0.05, ge=0, le=0.95, allow_inf_nan=False)
+    shape: Literal["box", "ball", "barrel"] = "box"
+
+
 Act = Literal[
     "open", "close", "toggle", "light_on", "light_off", "light_toggle",
     "take", "show", "hide", "say", "signal", "send_player", "win",
@@ -120,7 +130,14 @@ class Parts(PartModel):
     motion: Motion | None = None
     light: Light | None = None
     item: Item | None = None
+    body: Body | None = None
     rules: list[Rule] = Field(default_factory=list, max_length=MAX_RULES)
+
+    @model_validator(mode="after")
+    def _one_way_to_move(self) -> Parts:
+        if self.motion and self.body:
+            raise ValueError("an object either moves by itself or falls and is pushed, not both.")
+        return self
 
     def saved(self) -> dict | None:
         """The parts as they are kept in a project, or None when there are none."""
@@ -135,7 +152,8 @@ def read_parts(saved: dict[str, Any]) -> Parts:
     def known(model: type[PartModel], value: Any) -> Any:
         if not isinstance(value, dict):
             return value
-        inner = {"motion": Motion, "light": Light, "item": Item, "rules": Rule, "do": Action}
+        inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "rules": Rule,
+                 "do": Action}
         return {name: [known(inner[name], item) for item in part] if isinstance(part, list) and name in inner
                 else known(inner[name], part) if name in inner else part
                 for name, part in value.items() if name in model.model_fields}
@@ -144,11 +162,25 @@ def read_parts(saved: dict[str, Any]) -> Parts:
 
 Behaviour = Literal[
     "none", "door", "lift", "moving", "spins", "pick_up", "lamp", "speaks", "button", "finish", "danger",
+    "loose",
 ]
+# What rolls. Everything else falls like a box.
+ROUND = {"ball": "ball", "barrel": "barrel"}
+# Kilograms in a cubic metre of its box. Crates are empty.
+_DENSITY = {"crate": 16, "vehicle": 90}
+
+
+def _weight(size: list[float], kind: str | None) -> float:
+    """About what a thing of this size weighs: an empty crate of a metre 16 kg, a car a bit over a ton."""
+    width, height, depth = size
+    if kind == "ball":
+        return round(max(0.4, 3 * width ** 2), 1)
+    return round(min(5000, max(0.5, width * height * depth * _DENSITY.get(kind or "", 40))), 1)
 
 
 def behaviour(
-    name: str, size: list[float], *, text: str | None = None, target: str | None = None, shines: bool = False
+    name: str, size: list[float], *, text: str | None = None, target: str | None = None, shines: bool = False,
+    kind: str | None = None
 ) -> Parts | None:
     """A ready-made set of parts, fitted to the size of an object. A button's target opens, or `shines`."""
     width, height, depth = size
@@ -176,6 +208,8 @@ def behaviour(
         "button": {"rules": [{"when": "use", "within": 2, "do": [
             {"act": "light_toggle" if shines else "toggle", "object": target} if target
             else {"act": "say", "text": text or "Click!"}]}]},
+        "loose": {"body": {"weight": _weight(size, kind), "bounce": 0.7 if kind == "ball" else 0.05,
+                           "shape": ROUND.get(kind or "", "box")}},
         "finish": {"rules": [{"when": "touch", "do": [{"act": "win", "text": text or "You made it!"}]}]},
         "danger": {"rules": [{"when": "touch", "do": [
             {"act": "say", "text": text or "Ouch! Back to the start."}, {"act": "send_player"}]}]},

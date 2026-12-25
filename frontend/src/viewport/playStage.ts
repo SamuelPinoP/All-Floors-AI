@@ -1,8 +1,40 @@
 import type * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
-import { changing, GameWorld, type GameState, type Host, type Live } from "../engine/gameWorld";
+import { changing, GameWorld, type GameState, type Host, type Live, type PlayerState } from "../engine/gameWorld";
+import type { Ground, Physics } from "../engine/physics";
+import { loadRapier } from "../engine/rapier";
 import { LiveObjects, type Drawn } from "./liveObjects";
+import { standOn } from "./buildings/buildings";
+import { groundHeight } from "./playWorld";
 import type { Walker } from "./walker";
+import { waterLevelAt } from "./water";
+import catalog from "./models/catalog.json";
+import { rocksOf } from "./scenery/rockPlaces";
+import { clutterOf } from "./streets/clutter";
+
+/** The streets of the world on the screen. */
+export interface Streets {
+  at: (x: number, z: number) => { y: number; up: [number, number, number] } | null;
+  shape: () => THREE.BufferGeometry | null;
+}
+
+/** Things on a street are drawn on its surface, a little above the land they were put on. In Play what moves is really there. */
+function onStreets(preview: Preview, streets: Streets): Preview {
+  const live = changing(preview.objects), objects = preview.objects.map((object) => {
+    const on = live.has(object.id) && object.kind !== "tree" && object.kind !== "person" ? standOn(object, streets.at) : null;
+    return on ? { ...object, position: [object.position[0], on.y, object.position[2]] as SceneObject["position"] } : object;
+  });
+  return { ...preview, objects };
+}
+
+/** The boulders and the small things around streets, as boxes a little narrower than they are, because they are round. */
+function lying(preview: Preview, height: (x: number, z: number) => number): NonNullable<Ground["lying"]> {
+  const box = (foot: [number, number, number], [w, h, d]: number[], scale: number, turn: number) => ({ foot, size: [w * scale * 0.86, h * scale * 0.94, d * scale * 0.86] as [number, number, number], turn });
+  return [
+    ...rocksOf(preview).map(({ model, x, y, z, size, turn }) => box([x, y, z], catalog.rocks[model].size, size, turn)),
+    ...clutterOf(preview).map(({ model, x, z, up, turn }) => box([x, height(x, z) + up, z], catalog.props[model].size, 1, turn)),
+  ];
+}
 
 /** A world while it's played: the rules that run in it, and the objects they move. */
 export class PlayStage {
@@ -11,32 +43,71 @@ export class PlayStage {
   readonly apart: Set<string>;
   readonly objects: LiveObjects;
   private around: Preview | null = null;
+  private physics: Physics | null = null;
+  private over = false;
+  private busy = false;
+
+  private preview: Preview;
 
   /** `draws` says which objects can be drawn apart: plants and people can't. */
-  constructor(private preview: Preview, host: Host, draws: (object: SceneObject) => boolean, draw: (object: SceneObject) => Drawn, glow: () => THREE.Texture) {
+  constructor(private saved: Preview, host: Host, private streets: Streets, draws: (object: SceneObject) => boolean, draw: (object: SceneObject) => Drawn, glow: () => THREE.Texture) {
+    const preview = this.preview = onStreets(saved, streets);
     this.game = new GameWorld(preview.objects, host);
     const moving = changing(preview.objects), lives = [...this.game.live.values()].filter(({ home }) => moving.has(home.id) && draws(home));
     this.apart = new Set(lives.map(({ home }) => home.id));
     this.objects = new LiveObjects(lives, draw, glow());
+    if (preview.objects.some(({ parts }) => parts?.body)) void this.addWeight(host);
   }
 
-  static needed = ({ objects }: Preview) => objects.some(({ parts }) => parts && (parts.motion || parts.light || parts.item || parts.rules?.length));
+  /** Until the physics library is there, everything stands as it was placed. */
+  private async addWeight(host: Host) {
+    try {
+      const [library, { Physics }] = await Promise.all([loadRapier(), import("../engine/physics")]);
+      if (this.over) return;
+      const { terrain } = this.preview, streets = this.streets.shape();
+      const height = (x: number, z: number) => Math.max(groundHeight(terrain, x, z), this.streets.at(x, z)?.y ?? -Infinity);
+      this.physics = new Physics(library, this.game, this.preview.objects, {
+        size: terrain.size_m, resolution: terrain.resolution, heights: terrain.heights,
+        streets: streets?.index ? { corners: new Float32Array(streets.getAttribute("position").array), triangles: new Uint32Array(streets.index.array) } : null,
+        height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height),
+      });
+    } catch (reason) {
+      if (!this.over) host.trouble(`Nothing can fall or be pushed: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
+  }
+
+  static needed = ({ objects }: Preview) => objects.some(({ parts }) => parts && (parts.motion || parts.light || parts.item || parts.body || parts.rules?.length));
 
   /** The world with everything where it is now, to walk through. */
   get world(): Preview {
     const { solid } = this.game;
-    return this.around?.objects === solid ? this.around : (this.around = { ...this.preview, objects: solid, drawn: this.preview });
+    return this.around?.objects === solid ? this.around : (this.around = { ...this.preview, objects: solid, drawn: this.saved });
   }
 
-  /** One frame, before the player moves. Returns the player, carried by whatever they stand on. */
-  update(delta: number, walk: Walker, feet: number): Walker {
-    const moved = this.game.update(delta, { x: walk.x, y: feet, z: walk.z, on: walk.on ?? null });
-    return moved ? { ...walk, x: walk.x + moved.x, z: walk.z + moved.z } : walk;
+  /** One frame, before the player moves. `wish` is where they want to go. Returns the player, carried by whatever they stand on. */
+  update(delta: number, walk: Walker, feet: number, wish: { x: number; z: number }): Walker {
+    const player: PlayerState = { x: walk.x, y: feet, z: walk.z, on: walk.on ?? null, wish }, moved = this.game.update(delta, player);
+    const under = player.on ? this.game.live.get(player.on) : undefined, from = under && [...under.object.position];
+    this.physics?.update(delta, player);
+    const x = (moved?.x ?? 0) + (from ? under!.object.position[0] - from[0] : 0), z = (moved?.z ?? 0) + (from ? under!.object.position[2] - from[2] : 0);
+    return x || z ? { ...walk, x: walk.x + x, z: walk.z + z } : walk;
+  }
+
+  /** Put everything where it is now, seen from `eye`. Says whether shadows far from the player have to be drawn again. */
+  draw(eye: THREE.Vector3): boolean {
+    const settled = this.busy && !this.physics?.busy;
+    this.busy = this.physics?.busy ?? false;
+    return this.objects.update(eye) || settled;
   }
 
   usable(): Live | null { return this.game.usable(); }
   use(): boolean { return this.game.use(); }
   save(): GameState { return this.game.save(); }
   load(state: GameState) { this.game.load(state); }
-  dispose() { this.objects.dispose(); }
+  dispose() {
+    this.over = true;
+    this.physics?.dispose();
+    this.physics = null;
+    this.objects.dispose();
+  }
 }

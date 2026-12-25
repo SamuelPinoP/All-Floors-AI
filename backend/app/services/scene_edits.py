@@ -54,12 +54,12 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
-    "door", "platform", "coin", "button", "flag", "signpost", "block",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
-    "door", "platform", "coin", "button", "flag", "signpost", "block",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel",
 ]
 
 
@@ -575,7 +575,7 @@ def _behave(
 ) -> Parts | None:
     """A ready-made behaviour. A button without a target works the nearest thing that opens or shines."""
     if name != "button":
-        return behaviour(name, obj["size"], text=text)
+        return behaviour(name, obj["size"], text=text, kind=obj.get("prop_kind") or obj.get("kind"))
 
     def away(other: dict[str, Any]) -> float:
         return math.dist(other["position"][::2], obj["position"][::2])
@@ -810,7 +810,8 @@ def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Pa
     if parts is None:
         return None
     label = obj.get("label") or "This"
-    if obj.get("kind") in ("tree", "person") and (parts.motion or parts.light or parts.item):
+    if obj.get("kind") in ("tree", "person") and (
+            parts.motion or parts.light or parts.item or parts.body):
         raise SceneEditError(f"{label} can speak and set other things off, but it can't move, shine or be picked up.")
     present = {other.get("id") for other in objects}
     for rule in parts.rules:

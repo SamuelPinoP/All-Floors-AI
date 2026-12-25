@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { SceneObject } from "../types";
 import type { Live } from "../engine/gameWorld";
 import type { Glow } from "./buildings/shape";
+import { GAME_PIECES } from "./pieces/gamePieces";
 
 /** How an object is drawn, standing where it was placed: its meshes, and the lamps in it. One marked `still` stays when the rest moves, like a door's frame. */
 export interface Drawn { meshes: THREE.Mesh[]; glows: Glow[] }
@@ -19,9 +20,17 @@ const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1), GONE = 
 const placed = ({ position, rotation_y }: SceneObject, into: THREE.Matrix4) =>
   into.compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromAxisAngle(UP, rotation_y), ONE);
 
-/** Things that look the same share their shape, so a hundred coins cost as much as one. */
-const looksOf = ({ asset, size, color, accent, emissive, material, prop_kind, kind, neon }: SceneObject) =>
-  JSON.stringify([kind, prop_kind, size, color, accent, emissive, neon, material, asset]);
+/** Where a live object is now. One that fell turns around its middle; one that didn't stands on its foot. */
+function standsNow({ object, home, fallen }: Live, into: THREE.Matrix4): THREE.Matrix4 {
+  if (!fallen) return placed(object, into);
+  const turn = new THREE.Quaternion(...fallen.turned), foot = new THREE.Vector3(0, -home.size[1] / 2, 0).applyQuaternion(turn);
+  return into.compose(foot.add(new THREE.Vector3(...fallen.middle)), turn, ONE);
+}
+
+/** Things that look the same share their shape, so a hundred coins cost as much as one. Pieces for games and crates look the same whatever their seed. */
+const plain = (asset: SceneObject["asset"]) => (asset && (asset.archetype === "crate" || asset.archetype in GAME_PIECES) ? { ...asset, variant: 0, params: { ...asset.params, seed: 0 } } : asset);
+const looksOf = ({ asset, size, color, accent, emissive, material, prop_kind, kind, neon, label }: SceneObject) =>
+  JSON.stringify([kind, prop_kind, size, color, accent, emissive, neon, material, plain(asset), asset?.archetype === "signpost" && label]);
 
 /** The objects that move, shine or go away in Play, drawn apart from the world that stands still. */
 export class LiveObjects extends THREE.Group {
@@ -104,7 +113,7 @@ export class LiveObjects extends THREE.Group {
     for (const { lives, pieces, seen } of this.bunches) lives.forEach((live, i) => {
       if (seen[i] === live.changes) return;
       seen[i] = live.changes;
-      if (live.shown) placed(live.object, now); else now.copy(GONE);
+      if (live.shown) standsNow(live, now); else now.copy(GONE);
       for (const { mesh, from, still } of pieces) {
         matrix.multiplyMatrices(still && live.shown ? placed(live.home, home) : now, from);
         if (mesh instanceof THREE.InstancedMesh) {
@@ -126,7 +135,7 @@ export class LiveObjects extends THREE.Group {
     if (!this.halos) return;
     const matrix = new THREE.Matrix4(), { position, color } = this.halos.geometry.attributes;
     const lit = this.lamps.map((lamp, i) => {
-      const shine = lamp.live.shown ? lamp.live.lit ?? 0 : 0, at = lamp.at.clone().applyMatrix4(placed(lamp.live.object, matrix));
+      const shine = lamp.live.shown ? lamp.live.lit ?? 0 : 0, at = lamp.at.clone().applyMatrix4(standsNow(lamp.live, matrix));
       position.setXYZ(i, at.x, at.y, at.z);
       color.setXYZ(i, lamp.colour.r * shine, lamp.colour.g * shine, lamp.colour.b * shine);
       if (lamp.shown !== shine) lamp.bulbs?.color.setScalar(0.12 + shine * 2.3);

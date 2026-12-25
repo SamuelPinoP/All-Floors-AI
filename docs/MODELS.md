@@ -138,6 +138,16 @@ No candidate is presented as integrated or verified.
 
 The model seed is fixed, but token sampling and runtime versions can change output. The validated blueprint, not the raw text, is the reproducibility boundary. The deterministic engines produce the same preview from the same blueprint and seed.
 
+## Free libraries
+
+Libraries that run inside the studio and the games made in it, beside React and three.js. The owner allowed free open-source libraries on December 25, 2026, when their license lets a game be sold and closed.
+
+| Library | Version | License | Size | Used for |
+|---|---|---|---|---|
+| [`@dimforge/rapier3d-deterministic-compat`](https://www.npmjs.com/package/@dimforge/rapier3d-deterministic-compat) | `0.21.0` | **Apache-2.0** | 4.4 MB, 1.7 MB compressed. Loaded only for a world in which something can fall | Falling, rolling, stacking and pushing in Play |
+
+To take it out: remove the package, `frontend/src/engine/physics.ts`, `rapier.ts`, `frontend/vite.physics.config.js` and the `body` part.
+
 ## Free art
 
 Art that ships with the studio and with the games made in it. Only public-domain (CC0) work from well-known sources goes in, and each source is one line here. The owner allowed CC0 art and free open-source libraries on December 25, 2026.

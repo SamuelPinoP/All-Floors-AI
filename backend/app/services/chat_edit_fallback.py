@@ -7,7 +7,7 @@ from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
-from app.services.play_words import does_wanted, named, piece, pieces_wanted
+from app.services.play_words import does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
 
@@ -131,7 +131,17 @@ def _in_play(
     text: str, project: dict[str, Any], objects: list[dict[str, Any]], selected_object_id: str | None
 ) -> SceneEditBatch | None:
     """Things for a game, and what things do in it: "add five coins", "make the crate spin"."""
-    wanted = pieces_wanted(text)
+    stack = stack_wanted(text)
+    if stack:
+        name, places = stack
+        width, height, _ = piece(name)["size"]
+        # Where each stands next to the others. The whole stack gets its place later.
+        return SceneEditBatch.model_validate({"commands": [
+            {"type": "add_asset_instance", "asset_id": f"piece_{name}",
+             "position": [round(side * (width + 0.02), 3), round(level * height, 3), 0]}
+            for side, level in places]})
+    loose = loose_wanted(text)
+    wanted = (*loose, None) if loose else pieces_wanted(text)
     if wanted:
         name, count, said = wanted
         if said:

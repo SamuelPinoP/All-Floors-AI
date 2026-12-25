@@ -39,7 +39,8 @@ Allowed command objects:
 - give_behaviour: type, object_ids, behaviour, optional text and target. It says what objects do when the world
   is played: door (opens when the player comes near), lift (goes up with the player), moving (back and forth),
   spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
-  button (works the object whose ID is target), finish (the game ends there), danger (back to the start), none.
+  button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
+  loose (it has weight: it falls, rolls, stacks and can be pushed), none.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
@@ -59,7 +60,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
-- For games there are door, platform, coin, button, flag, signpost and block. They already do what they are for;
+- For games there are door, platform, coin, button, flag, signpost, ball, barrel and block. They already do what they
+  are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
 - For a person use kind "person" with label and position only. Label them with their name,
   or "Person" when it isn't given.
