@@ -41,8 +41,8 @@ describe("what can be set about somebody", () => {
     expect(after.shapes.filter(([name]) => !name.startsWith("nose-scale-vert"))).toEqual(before.shapes.filter(([name]) => !name.startsWith("nose-scale-vert")));
     expect(after.shapes).not.toEqual(before.shapes);
     // Setting everything to what it is now changes nothing.
-    const { years: _, ...rest } = now;
-    expect(recipeOf({ ...LOOK, figure: rest }, 1.8, "4211", meta.skins).shapes).toEqual(before.shapes);
+    const { shape, weight, muscle } = now;
+    expect(recipeOf({ ...LOOK, figure: { shape, weight, muscle } }, 1.8, "4211", meta.skins).shapes).toEqual(before.shapes);
   });
 
   it("makes somebody older, heavier and with a longer beard", async () => {

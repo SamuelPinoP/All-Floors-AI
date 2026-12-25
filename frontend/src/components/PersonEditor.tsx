@@ -9,7 +9,7 @@ import { Button, IconButton } from "../ui/Button";
 import { FieldGroup, Select, TextField } from "../ui/Field";
 import { Tabs } from "../ui/Panel";
 import { faceOf } from "../viewport/people/crowd";
-import { BodyTab, ClothesTab, FaceTab, HairTab, SkinTab } from "./person/FigureTabs";
+import { BodyTab, ClothesTab, FaceTab, HairTab, SkinTab, type Draft } from "./person/FigureTabs";
 import { Trash } from "./Icons";
 import "./Editor.css";
 import "./PersonEditor.css";
@@ -35,8 +35,12 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
   /** Says something about them in the chat. */
   onSay: (message: string) => void | Promise<void>;
 }) {
-  const save = (look: PersonLook) => edit({ type: "update_object", object_id: object.id, person: look });
-  const draft = useDraft(person, (look) => onTry(look && { ...object, color: look.jacket, person: look }), save);
+  const [width, height, depth] = object.size;
+  const draft = useDraft<Draft>({ ...person, tall: height }, (now) => {
+    if (!now) return onTry(null);
+    const { tall, ...look } = now;
+    onTry({ ...object, color: look.jacket, person: look, size: [width, tall, depth] });
+  }, ({ tall, ...look }) => edit({ type: "update_object", object_id: object.id, person: look, ...(tall !== height ? { size: [width, tall, depth] as [number, number, number] } : {}) }));
   const look = draft.value;
   const wear = (change: Partial<PersonLook>) => {
     draft.change({ ...look, ...change });

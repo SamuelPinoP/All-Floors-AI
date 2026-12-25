@@ -46,6 +46,17 @@ People do what you tell them, with or without the local AI:
 - `Tom, sit on the bench.` and then `Give him a red coat.`
 - `Make everyone wave.`
 
+Describe somebody and they stand in the world a moment later. Then change them until they are right:
+
+- `Make an old fisherman with a grey beard, a yellow jacket and a big nose by the house.`
+- `Create a tall teenager with curly black hair, freckles, round glasses and a green T-shirt.`
+- `Make him older.` `Give him a scar on his cheek.` `His jacket green.` for whoever is selected.
+- `Make a different one` makes somebody else from the same words.
+
+You can name age, height, build, skin, every part of the face, hair and beard, clothes, shoes, hats, glasses, make-up, freckles, wrinkles and scars, and about 80 kinds of work. The reply says what can't be made yet, such as armour, a cloak or a sword.
+
+To shape somebody by hand, select them. **Body**, **Face**, **Hair**, **Clothes** and **Skin** have a slider or a list for everything above, and **Life** is what they do and who they are. The world shows each change while you make it, and **Ctrl Z** takes it back. Nothing you set by hand changes when you ask for something else in words.
+
 A place is a thing in the world (the house, the bench, the big tree, Residence 03), the plaza, the lake, the river, the road, or `here` for what you selected. Walking starts when you press Play. To draw a route yourself, select somebody and pick **Doing > Walking a route**.
 
 ## Moving around a world

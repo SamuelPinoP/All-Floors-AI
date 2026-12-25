@@ -159,6 +159,15 @@ export const GLASSES: readonly Choice<Glasses>[] = [{ value: "none", label: "Non
 export const BROWS: readonly Choice<1 | 2 | 3 | 4 | 5>[] = [{ value: 1, label: "Natural" }, { value: 2, label: "Straight" }, { value: 3, label: "Arched" }, { value: 4, label: "Bushy" }, { value: 5, label: "Thin" }];
 export const ROOTS: readonly Choice<Roots>[] = [{ value: "african", label: "African" }, { value: "asian", label: "Asian" }, { value: "european", label: "European" }];
 
+/** How tall children are by their years. The backend's `_GROWING` says the same. */
+const GROWING = [1.02, 1.09, 1.15, 1.21, 1.27, 1.33, 1.38, 1.43, 1.49, 1.56, 1.63, 1.68, 1.71];
+/** How tall somebody is at another age: children grow, and grown-ups stay as they are. */
+export function tallAt(years: number, body: "man" | "woman", height: number): number {
+  const grown = body === "man" ? 1.77 : 1.65;
+  if (years > 16) return height > 1.45 ? height : grown;
+  return Number((GROWING[Math.max(0, years - 4)] * (body === "man" ? 1 : 0.985)).toFixed(2));
+}
+
 /** The simple hairstyle and top that go with an exact haircut and outfit, for whatever only knows the simple ones. */
 export const styleOf = (cut: Cut): "short" | "tousled" | "long" | "ponytail" | "bun" | "curly" =>
   cut === "afro" || cut === "dreads" ? "curly" : cut.includes("bun") ? "bun" : cut.includes("braid") || cut === "ponytail" ? "ponytail" : cut === "swept" || cut === "long" ? "long" : cut === "cropped" ? "tousled" : "short";
