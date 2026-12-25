@@ -1,35 +1,29 @@
 import * as THREE from "three";
-import type { Preview } from "../types";
+import { skyColour, type Direction, type SkyState } from "./skyModel";
 
-export function createReflectionSky(lighting: Preview["lighting"]): THREE.DataTexture {
-  const width = 256, height = 128;
+/** The sky and the ground under it as one picture, for reflections and soft light from all sides. */
+export function createReflectionSky(state: SkyState, width = 128): THREE.DataTexture {
+  const height = width / 2;
   const pixels = new Uint16Array(width * height * 4);
-  const top = new THREE.Color(lighting.sky_top);
-  const horizon = new THREE.Color(lighting.sky_horizon);
-  const ground = new THREE.Color(lighting.ambient).multiplyScalar(0.26);
-  const sun = new THREE.Color(lighting.sun);
-  const direction = new THREE.Vector3(...lighting.direction).normalize();
-  const shade = new THREE.Color();
+  const bounce = Math.max(0.05, state.lightDirection[1]) * state.lightIntensity * 0.055;
+  const ground = [0, 1, 2].map((i) => state.haze[i] * 0.13 * [1, 1.05, 0.8][i] + state.light[i] * bounce * [1, 1.02, 0.66][i]);
+  const half = THREE.DataUtils.toHalfFloat;
   for (let y = 0; y < height; y++) {
     const latitude = ((y + 0.5) / height - 0.5) * Math.PI;
     const dy = Math.sin(latitude), ring = Math.cos(latitude);
     for (let x = 0; x < width; x++) {
       const longitude = ((x + 0.5) / width - 0.5) * Math.PI * 2;
-      const dx = Math.cos(longitude) * ring, dz = Math.sin(longitude) * ring;
-      const blend = THREE.MathUtils.smoothstep(Math.abs(dy), 0, 0.85);
-      shade.copy(horizon).lerp(dy >= 0 ? top : ground, blend);
-      const sunDot = Math.max(0, dx * direction.x + dy * direction.y + dz * direction.z);
-      const radiance = Math.pow(sunDot, 160) * (lighting.time_of_day === "night" ? 0.2 : 3);
-      const index = (y * width + x) * 4;
-      pixels[index] = THREE.DataUtils.toHalfFloat(shade.r + sun.r * radiance);
-      pixels[index + 1] = THREE.DataUtils.toHalfFloat(shade.g + sun.g * radiance);
-      pixels[index + 2] = THREE.DataUtils.toHalfFloat(shade.b + sun.b * radiance);
-      pixels[index + 3] = THREE.DataUtils.toHalfFloat(1);
+      const ray: Direction = [Math.cos(longitude) * ring, dy, Math.sin(longitude) * ring];
+      const sky = skyColour(state, ray), index = (y * width + x) * 4;
+      const below = THREE.MathUtils.smoothstep(-dy, -0.02, 0.12);
+      for (let c = 0; c < 3; c++) pixels[index + c] = half(THREE.MathUtils.lerp(sky[c], ground[c], below));
+      pixels[index + 3] = half(1);
     }
   }
   const texture = new THREE.DataTexture(pixels, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
   texture.mapping = THREE.EquirectangularReflectionMapping;
   texture.colorSpace = THREE.LinearSRGBColorSpace;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
 }

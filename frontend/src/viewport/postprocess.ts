@@ -1,0 +1,138 @@
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+
+const VERTEX = "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
+const DEPTH = `
+  uniform sampler2D depthMap;
+  uniform mat4 unproject;
+  uniform vec2 pixel;
+  varying vec2 at;
+  vec3 viewAt(vec2 uv) {
+    vec4 p = unproject * vec4(vec3(uv, texture2D(depthMap, uv).x) * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+  }`;
+
+/** Soft darkening in corners and where things touch, worked out from the depth of the picture alone. */
+class ContactShadePass extends Pass {
+  private target: THREE.WebGLRenderTarget;
+  private shade: THREE.ShaderMaterial;
+  private blend: THREE.ShaderMaterial;
+  private quad = new FullScreenQuad();
+
+  constructor(private camera: THREE.PerspectiveCamera, samples: number) {
+    super();
+    this.target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, format: THREE.RedFormat });
+    const uniforms = () => ({
+      depthMap: { value: null }, unproject: { value: new THREE.Matrix4() }, pixel: { value: new THREE.Vector2() },
+    });
+    this.shade = new THREE.ShaderMaterial({
+      uniforms: { ...uniforms(), scale: { value: 1 } }, defines: { SAMPLES: samples }, vertexShader: VERTEX,
+      fragmentShader: `${DEPTH}
+        uniform float scale;
+        void main() {
+          // This runs at half size, so aim at the middle of a full-size pixel.
+          vec2 spot = (floor(at / pixel) + 0.5) * pixel;
+          if (texture2D(depthMap, spot).x >= 0.99999) { gl_FragColor = vec4(1.0); return; }
+          vec3 p = viewAt(spot);
+          vec3 r = viewAt(spot + vec2(pixel.x, 0.0)) - p, l = p - viewAt(spot - vec2(pixel.x, 0.0));
+          vec3 u = viewAt(spot + vec2(0.0, pixel.y)) - p, d = p - viewAt(spot - vec2(0.0, pixel.y));
+          vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
+          float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
+          float reach = clamp(-p.z * 0.09, 0.45, 9.0), hidden = 0.0;
+          for (int i = 0; i < SAMPLES; i++) {
+            float t = (float(i) + 0.5) / float(SAMPLES), angle = spin + float(i) * 2.39996;
+            vec2 hop = vec2(cos(angle), sin(angle)) * t * t * reach * scale / -p.z;
+            vec3 v = viewAt(spot + hop * vec2(pixel.x / pixel.y, 1.0)) - p;
+            float far = dot(v, v);
+            hidden += max(0.0, dot(v, n) - 0.015 * -p.z * 0.12 - 0.01) / (far + 0.06 * reach) * step(far, reach * reach * 2.0);
+          }
+          float open = max(0.0, 1.0 - hidden * 2.1 * sqrt(reach) / float(SAMPLES));
+          gl_FragColor = vec4(mix(open, 1.0, smoothstep(180.0, 520.0, -p.z)));
+        }`,
+    });
+    this.blend = new THREE.ShaderMaterial({
+      uniforms: { ...uniforms(), picture: { value: null }, shadeMap: { value: null } }, vertexShader: VERTEX,
+      fragmentShader: `${DEPTH}
+        uniform sampler2D picture, shadeMap;
+        void main() {
+          vec4 colour = texture2D(picture, at);
+          float here = viewAt(at).z, sum = 0.0, total = 0.0;
+          for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) {
+            vec2 spot = at + (vec2(x, y) + 0.5) * pixel * 2.0;
+            float weight = 1.0 / (0.02 + abs(viewAt(spot).z - here) / max(1.0, -here * 0.02));
+            sum += texture2D(shadeMap, spot).r * weight;
+            total += weight;
+          }
+          float shade = sum / total;
+          // Bright, sunlit places keep more of their light than places already in shadow.
+          float light = dot(colour.rgb, vec3(0.2126, 0.7152, 0.0722));
+          gl_FragColor = vec4(colour.rgb * mix(shade, 1.0, smoothstep(0.35, 2.4, light) * 0.55), colour.a);
+        }`,
+    });
+  }
+
+  setSize(width: number, height: number) {
+    this.target.setSize(Math.max(1, width >> 1), Math.max(1, height >> 1));
+    for (const material of [this.shade, this.blend]) material.uniforms.pixel.value.set(1 / width, 1 / height);
+  }
+
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    for (const material of [this.shade, this.blend]) {
+      material.uniforms.depthMap.value = readBuffer.depthTexture;
+      material.uniforms.unproject.value.copy(this.camera.projectionMatrixInverse);
+    }
+    this.shade.uniforms.scale.value = 0.5 / Math.tan(this.camera.fov * Math.PI / 360);
+    this.blend.uniforms.picture.value = readBuffer.texture;
+    this.blend.uniforms.shadeMap.value = this.target.texture;
+    this.quad.material = this.shade;
+    renderer.setRenderTarget(this.target);
+    this.quad.render(renderer);
+    this.quad.material = this.blend;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+
+  dispose() {
+    this.target.dispose();
+    this.shade.dispose();
+    this.blend.dispose();
+    this.quad.dispose();
+  }
+}
+
+/** The finishing steps after the scene is drawn: contact shading, glow around bright things, and film-like colour. */
+export class Finish {
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private passes: Pass[];
+
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, {
+      type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
+    }));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
+    this.passes = [new RenderPass(scene, camera), new ContactShadePass(camera, samples), this.bloom, new OutputPass()];
+    for (const pass of this.passes) this.composer.addPass(pass);
+  }
+
+  setSize(width: number, height: number, pixelRatio: number) {
+    this.composer.setPixelRatio(pixelRatio);
+    this.composer.setSize(width, height);
+  }
+
+  render(night: number) {
+    this.bloom.strength = 0.14 + night * 0.18;
+    this.bloom.threshold = 1.05 - night * 0.2;
+    this.composer.render();
+  }
+
+  dispose() {
+    for (const pass of this.passes) pass.dispose();
+    this.composer.dispose();
+  }
+}
