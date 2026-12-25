@@ -210,15 +210,16 @@ describe("the rooms behind them", () => {
 
   it("keeps the camera in the room with the player", () => {
     for (const [, home] of EVERY) {
-      const inside = insideOf(home)!, room = rooms(inside)[0], follow = new FollowCamera(), camera = new THREE.PerspectiveCamera(58, 1.6), preview = world([home]);
+      const inside = insideOf(home)!, all = rooms(inside), room = all[0], follow = new FollowCamera(), camera = new THREE.PerspectiveCamera(58, 1.6), preview = world([home]);
       follow.setWalls([home]);
       follow.setDoors(doorObjects(home));
       const door = room.openings.find(({ sort }) => sort === "door")!, body = new THREE.Vector3((door.a + door.b) / 2, inside.floor, room.z1 - 1.1);
       for (let i = 0; i < 16; i++) {
         follow.jump();
         follow.update(camera, 0, body, i * Math.PI / 8, 0.2, 0, false, (x, z) => groundHeight(preview.terrain, x, z));
-        const { x, y, z } = camera.position, all = rooms(inside);
+        const { x, y, z } = camera.position;
         expect(y).toBeLessThan(inside.ceiling);
+        for (const [lx, ly, lz] of all.flatMap(({ lamps }) => lamps)) expect(Math.hypot(x - lx, y - ly, z - lz), "a lamp in the view").toBeGreaterThan(0.3);
         expect(all.some((one) => x > one.x0 - 0.2 && x < one.x1 + 0.2 && z > one.z0 - 0.2 && z < one.z1 + 0.2)).toBe(true);
       }
     }

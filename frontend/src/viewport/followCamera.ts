@@ -12,11 +12,15 @@ function wallAt({ position: [x, y, z], rotation_y }: SceneObject, { x0, y0, z0, 
 
 const FIELD = 58;
 const EYES = 1.62;
+/** A lamp close by fills the whole view, so the camera stays this far below them, in metres. */
+const UNDER_LAMPS = 0.55;
 
 /** The camera of Play: behind the player's shoulder, or in their eyes. Never in the ground or a wall. */
 export class FollowCamera {
   private walls: Wall[] = [];
   private doors: Wall[] = [];
+  /** Rooms, up to where their lamps hang. */
+  private rooms: Wall[] = [];
   private distance = 4.4;
   private height: number | null = null;
   private speed = 0;
@@ -29,6 +33,8 @@ export class FollowCamera {
       // A building that can be walked into is its walls, what is over them, and tall furniture.
       return inside ? inside.blocks.filter(({ y0, y1 }) => y1 - y0 > 1.2 || y0 > 1.5).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
     });
+    this.rooms = objects.flatMap((object) => (insideOf(object)?.rooms ?? []).map(({ x0, z0, x1, z1, lamps }) =>
+      wallAt(object, { x0, z0, x1, z1, y0: 0, y1: Math.min(...lamps.map(([, y]) => y)) - UNDER_LAMPS })));
     this.height = null;
   }
 
@@ -91,6 +97,10 @@ export class FollowCamera {
     this.distance = room < this.distance ? room : this.distance + (room - this.distance) * follow(3.2);
     camera.position.copy(shoulder).addScaledVector(back, this.distance);
     camera.position.y = Math.max(camera.position.y, surface(camera.position.x, camera.position.z) + 0.3);
+    for (const { x, y, z, cos: c, sin: s, half } of this.rooms) {
+      const dx = camera.position.x - x, dz = camera.position.z - z, over = camera.position.y - (y + half.y);
+      if (over > 0 && over < 3 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
+    }
     camera.lookAt(shoulder);
   }
 }

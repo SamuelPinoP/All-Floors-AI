@@ -127,7 +127,7 @@ export function lobbyFrame(plan: Plan) {
     doors.push(door);
     windows[0].push(...[{ ...hole, u1: door.u0 }, { ...hole, u0: door.u1 }, { u0: door.u0, u1: door.u1, v0: door.v1, v1: hole.v1 }].filter(({ u0, u1, v0, v1 }) => u1 - u0 > 0.1 && v1 - v0 > 0.1));
   }));
-  return { x: 0, z: 0, w, d, thick: 0.46, floor: 0.05, ceiling: tall - 0.4, doors, windows, crown, top, step, tall, holes };
+  return { x: 0, z: 0, w, d, thick: 0.42, floor: 0.05, ceiling: tall - 0.4, doors, windows, crown, top, step, tall, holes };
 }
 
 export function hallFrame(plan: Plan) {
