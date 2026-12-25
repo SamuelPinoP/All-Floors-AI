@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import type { LeafKind } from "./treeShapes";
 
 type Pen = { ink: (light: number, warm: number) => void; ctx: CanvasRenderingContext2D; size: number; random: () => number };
 
@@ -39,39 +38,6 @@ function needles({ ctx, size: S, random, ink }: Pen) {
   twig(S / 2, S * 0.98, Math.PI / 2, S * 0.94, 0.82);
 }
 
-/** A bunch of oval leaves on a few twigs, all around the middle. */
-function leaves({ ctx, size: S, random, ink }: Pen) {
-  ctx.lineCap = "round";
-  // Leaves sit along a few forked twigs, so the bunch has an uneven edge and holes to look through.
-  const spots: [number, number, number][] = [];
-  for (let i = 0; i < 7; i++) {
-    const angle = i / 7 * Math.PI * 2 + random() * 0.7, reach = S * (0.24 + random() * 0.17), bend = (random() - 0.5) * 0.9;
-    ink(0.36, 1); ctx.lineWidth = S * 0.006;
-    ctx.beginPath(); ctx.moveTo(S / 2, S / 2);
-    for (let k = 1; k <= 8; k++) {
-      const t = k / 8, turn = angle + bend * t, x = S / 2 + Math.cos(turn) * reach * t, y = S / 2 + Math.sin(turn) * reach * t;
-      ctx.lineTo(x, y);
-      if (k > 1) spots.push([x, y, turn + (k % 2 ? 0.95 : -0.95) + (random() - 0.5) * 0.7]);
-    }
-    ctx.stroke();
-    spots.push([S / 2 + Math.cos(angle + bend) * reach * 1.04, S / 2 + Math.sin(angle + bend) * reach * 1.04, angle + bend]);
-  }
-  for (const [startX, startY, turn] of spots) {
-    const long = S * (0.080 + random() * 0.045), wide = long * (0.42 + random() * 0.14), light = 0.58 + random() * 0.42, warm = random();
-    const x = startX + Math.cos(turn) * long * 0.55, y = startY + Math.sin(turn) * long * 0.55;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(turn);
-    const half = (side: number, shade: number) => {
-      ink(shade, warm);
-      ctx.beginPath(); ctx.moveTo(-long * 0.5, 0);
-      ctx.bezierCurveTo(-long * 0.15, side * wide, long * 0.25, side * wide * 0.8, long * 0.55, 0); ctx.closePath(); ctx.fill();
-    };
-    half(1, light); half(-1, light * 0.84);
-    ink(light * 1.2, warm); ctx.lineWidth = S * 0.0022;
-    ctx.beginPath(); ctx.moveTo(-long * 0.5, 0); ctx.lineTo(long * 0.45, 0); ctx.stroke();
-    ctx.restore();
-  }
-}
-
 /** A palm frond: a stem with long narrow leaflets on both sides. */
 function frond({ ctx, size: S, random, ink }: Pen) {
   const pairs = 54;
@@ -90,14 +56,16 @@ function frond({ ctx, size: S, random, ink }: Pen) {
   ctx.beginPath(); ctx.moveTo(S / 2 - S * 0.013, S); ctx.lineTo(S / 2 + S * 0.013, S); ctx.lineTo(S / 2, S * 0.03); ctx.closePath(); ctx.fill();
 }
 
-const DRAWINGS: Record<LeafKind, (pen: Pen) => void> = { pine: needles, broadleaf: leaves, palm: frond };
+const DRAWINGS = { pine: needles, palm: frond };
+/** Kinds whose leaves are drawn here. Broad leaves are modelled instead (foliage/sprigs.ts). */
+export type DrawnLeaf = keyof typeof DRAWINGS;
 
 /**
  * One leafy picture, drawn in code. Its colours are only light and dark: the tree's own colour
  * is multiplied in, so recolouring works. The colour carries on where the picture is see-through,
  * or dark edges would show around every leaf.
  */
-export function leafTexture(kind: LeafKind, size: number, anisotropy: number): THREE.Texture {
+export function leafTexture(kind: DrawnLeaf, size: number, anisotropy: number): THREE.Texture {
   const layer = (mask: boolean) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
