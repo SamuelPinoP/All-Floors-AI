@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SceneObject } from "../types";
-import type { Buildings } from "./buildings/buildings";
+import type { Buildings, Own } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
 import { exportTrees, treeKind, treeModel, type TreeLooks } from "./forest";
 import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, type PackFile, type Placement } from "./gamePack";
@@ -17,7 +17,7 @@ export interface PackSource {
   /** Pictures of what trees wear. */
   bark: TreeLooks;
   /** Surfaces that people made for single objects, by object id. */
-  surfaces: Map<string, THREE.Material>;
+  surfaces: Map<string, Own>;
   /** Bins, barrels and the like around its streets, from the finest level to the lightest. */
   small: THREE.Mesh[][];
   /** Rocks that nature left there, one mesh each, named after their model. */

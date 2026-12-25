@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import type { Preview, SceneObject } from "../../types";
+import type { MaterialSettings, Preview, SceneObject } from "../../types";
 import type { PickRange } from "../mover";
-import { projectGeometry } from "../pbr";
+import { projectGeometry, projectRoof } from "../pbr";
 import type { Quality } from "../quality";
 import type { SkyState } from "../skyModel";
 import { raiseApartments, raiseVilla } from "./blocks";
@@ -23,16 +23,49 @@ const RAISE: Record<Plan["look"], (shape: Shape, plan: Plan, fine: number) => vo
 type Part = "walls" | "panes" | "lights" | "clear";
 const SKIN = new Set<Wall>(["plaster", "brick", "siding", "stone", "concrete", "seam", "enamel", "planks"]);
 
-/** The outer walls, which take a material someone chose, and everything else: roofs, frames and doors. */
-export function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
-  const paint = walls.getAttribute("paint"), index = walls.index!, skin: number[] = [], others: number[] = [];
-  for (let i = 0; i < index.count; i++) (SKIN.has(WALLS[paint.getW(index.getX(i))]) ? skin : others).push(index.getX(i));
-  return [skin, others].map((corners) => {
+const COVER = new Set<Wall>(["tiles", "slate", "gravel"]);
+
+/** The parts of a thing that can have a surface of its own. Only buildings have a roof. */
+export type Clad = "walls" | "roof";
+export type Own<T = THREE.Material> = Partial<Record<Clad, T>>;
+
+/** The surfaces someone chose for a thing. */
+export const chosen = ({ kind, material, roof_material }: SceneObject): Own<MaterialSettings> => ({
+  ...(material && { walls: material }), ...(kind === "building" && roof_material && { roof: roof_material }),
+});
+
+/** Which side a painted face belongs to, or neither: frames, doors and what stands on the roof. */
+function sideOf(wall: Wall, up: number): Clad | null {
+  if (COVER.has(wall)) return "roof";
+  if (wall === "seam" && up > 0.15) return up < 0.99 ? "roof" : null; // Metal walls stand, and metal roofs slope.
+  return SKIN.has(wall) ? "walls" : null;
+}
+
+/** Lays the chosen surfaces on a building's walls and roof, and gives back everything else as `rest`. */
+export function dress(painted: THREE.BufferGeometry, object: SceneObject, own: Own) {
+  const paint = painted.getAttribute("paint"), normal = painted.getAttribute("normal"), index = painted.index!, settings = chosen(object);
+  const corners: Record<Clad | "rest", number[]> = { walls: [], roof: [], rest: [] };
+  for (let i = 0; i < index.count; i += 3) {
+    const at = index.getX(i), side = sideOf(WALLS[paint.getW(at)], normal.getY(at));
+    corners[side && own[side] && settings[side] ? side : "rest"].push(at, index.getX(i + 1), index.getX(i + 2));
+  }
+  const cut = (from: number[]) => {
     const part = new THREE.BufferGeometry();
-    for (const [name, attribute] of Object.entries(walls.attributes)) part.setAttribute(name, attribute);
-    part.setIndex(corners);
-    return part;
-  }) as [THREE.BufferGeometry, THREE.BufferGeometry];
+    for (const [name, attribute] of Object.entries(painted.attributes)) part.setAttribute(name, attribute);
+    return part.setIndex(from);
+  };
+  const dressed = (["walls", "roof"] as const).filter((side) => corners[side].length).map((side) => {
+    const geometry = cut(corners[side]);
+    lay(geometry, object, side, settings[side]!);
+    return { side, geometry, material: own[side]! };
+  });
+  return { dressed, rest: cut(corners.rest) };
+}
+
+/** Puts a surface's pictures in their places on the walls or the roof. */
+export function lay(geometry: THREE.BufferGeometry, object: SceneObject, side: Clad, settings: MaterialSettings) {
+  if (side === "roof") projectRoof(geometry, Math.max(object.size[0], object.size[2]), settings);
+  else projectGeometry(geometry, object.size, settings);
 }
 
 /** Where something stands on a road, and the way up there. */
@@ -87,10 +120,10 @@ export class Buildings extends THREE.Group {
   get surfaces() { return this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize)); }
 
   /**
-   * Draw the buildings and street things among `objects`. One with a material of its own is drawn
-   * apart, with that material on its walls; `own` makes it. `old` picks iron lamps over modern ones.
+   * Draw the buildings and street things among `objects`. One with a surface of its own is drawn
+   * apart, with that surface on its walls or roof; `own` makes it. `old` picks iron lamps over modern ones.
    */
-  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material, old = false, surface?: Surface, clutter: (Clutter & { y: number })[] = []): Set<string> {
+  build(objects: SceneObject[], own: (object: SceneObject) => Own, old = false, surface?: Surface, clutter: (Clutter & { y: number })[] = []): Set<string> {
     this.clearMeshes();
     this.old = old;
     this.surface = surface;
@@ -109,7 +142,7 @@ export class Buildings extends THREE.Group {
     const shape = new Shape(), ranges: Record<string, PickRange[]> = { walls: [], panes: [], lights: [], clear: [] };
     for (const object of ours) {
       const detail = object.kind === "building" ? fine : small;
-      if (object.material) {
+      if (Object.keys(chosen(object)).length) {
         for (const mesh of this.alone(object, own(object), detail)) {
           this.ranges.set(mesh, [{ start: 0, count: mesh.geometry.index!.count / 3, id: object.id }]);
           this.add(mesh);
@@ -149,8 +182,8 @@ export class Buildings extends THREE.Group {
   /** Whether an object is drawn here, or by assets.ts. */
   draws(object: SceneObject) { return object.kind === "building" || isStreetThing(object); }
 
-  /** One object by itself. A `material` goes on its outer walls, which are then the first mesh. */
-  alone(object: SceneObject, material: THREE.Material | null, fine: number = this.quality.buildingDetail): THREE.Mesh[] {
+  /** One object by itself. The meshes that `own` dresses say which side they are. */
+  alone(object: SceneObject, own: Own = {}, fine: number = this.quality.buildingDetail): THREE.Mesh[] {
     this.materials ??= createBuildingMaterials(this.surfaces);
     const { position: [x, y, z] } = object, shape = new Shape();
     const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(x, standOn(object, this.surface)?.y ?? y, z);
@@ -158,11 +191,10 @@ export class Buildings extends THREE.Group {
     const body = this.props.alone(object, this.old);
     raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old, undefined, Boolean(body));
     this.glows.push(...shape.glows.map((glow) => ({ ...glow, id: object.id, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
-    const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material][] = [];
-    if (walls && material && object.material) {
-      const [skin, others] = splitWalls(walls);
-      projectGeometry(skin, object.size, object.material);
-      parts.push(["walls", skin, material], ["walls", others, this.materials.walls]);
+    const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material, Clad?][] = [];
+    if (walls && (own.walls || own.roof)) {
+      const { dressed, rest: others } = dress(walls, object, own);
+      parts.push(...dressed.map(({ side, geometry, material }): (typeof parts)[number] => ["walls", geometry, material, side]), ["walls", others, this.materials.walls]);
       walls.dispose();
     } else parts.push(["walls", walls, this.materials.walls]);
     for (const [name, geometry] of Object.entries(rest)) parts.push([name as Part, geometry, this.materials[name as Part]]);
@@ -171,9 +203,10 @@ export class Buildings extends THREE.Group {
       mesh.geometry = mesh.geometry.clone();
       mesh.applyMatrix4(matrix);
     }
-    return (body ?? []).concat(parts.flatMap(([part, geometry, look]) => {
+    return (body ?? []).concat(parts.flatMap(([part, geometry, look, side]) => {
       if (!geometry?.index?.count) return [];
       const mesh = this.mesh(part, geometry, look);
+      if (side) mesh.userData.own = side;
       mesh.applyMatrix4(matrix);
       return [mesh];
     }));

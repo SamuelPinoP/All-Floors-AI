@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../../types";
-import { raise } from "./buildings";
+import { chosen, dress, raise } from "./buildings";
 import { planOf } from "./plan";
 import { Shape } from "./shape";
 import { WALLS } from "./wallSurfaces";
@@ -88,6 +88,30 @@ describe("buildings", () => {
     expect(main("brick", "#ffffff").body.getHexString()).toBe("ffffff");
     expect(main("timber").wall).toBe("siding");
     expect(main("metal").wall).toBe("seam");
+  });
+
+  it.each(EVERY.slice(0, 13))("covers the roof of the %s and nothing else with a surface chosen for it", (_, plain) => {
+    const look = { base_color: "#ffffff", roughness: 1, metalness: 0, opacity: 1, uv_scale: [10, 10] as [number, number], uv_offset: [0, 0] as [number, number], uv_rotation: 0, maps: {} };
+    const object = { ...plain, roof_material: look }, painted = drawn(object).walls!, material = new THREE.MeshStandardMaterial();
+    expect(Object.keys(chosen({ ...object, kind: "prop" }))).toEqual([]);
+    const { dressed: [roof, ...more], rest } = dress(painted, object, { roof: material });
+    expect(roof.side).toBe("roof");
+    expect(more).toEqual([]);
+    expect(roof.geometry.index!.count + rest.index!.count).toBe(painted.index!.count);
+    const layers = new Set(Array.from(roof.geometry.index!.array, (at) => WALLS[painted.getAttribute("paint").getW(at)]));
+    for (const layer of layers) expect(["tiles", "slate", "gravel", "seam"]).toContain(layer);
+    // The pictures keep their size on a slope: a metre of roof is as much of the picture everywhere.
+    const { position, uv } = roof.geometry.attributes, [a, b, c] = Array.from(roof.geometry.index!.array.slice(0, 3)), at = (i: number) => new THREE.Vector3().fromBufferAttribute(position, i);
+    const span = Math.max(object.size[0], object.size[2]), flat = (i: number) => new THREE.Vector2(uv.getX(i), uv.getY(i));
+    for (const [from, to] of [[a, b], [b, c]]) expect(flat(from).distanceTo(flat(to))).toBeCloseTo(at(from).distanceTo(at(to)) / span * 10, 3);
+  });
+
+  it("covers walls and roof apart, and leaves the frames and doors", () => {
+    const look = { base_color: "#ffffff", roughness: 1, metalness: 0, opacity: 1, uv_scale: [1, 1] as [number, number], uv_offset: [0, 0] as [number, number], uv_rotation: 0, maps: {} };
+    const object = { ...EVERY[0][1], material: look, roof_material: look }, walls = new THREE.MeshStandardMaterial(), roof = new THREE.MeshStandardMaterial();
+    const { dressed, rest } = dress(drawn(object).walls!, object, { walls, roof });
+    expect(dressed.map(({ side, material }) => [side, material === (side === "roof" ? roof : walls)])).toEqual([["walls", true], ["roof", true]]);
+    expect(rest.index!.count).toBeGreaterThan(0);
   });
 
   it("draws far fewer parts on slow computers", () => {

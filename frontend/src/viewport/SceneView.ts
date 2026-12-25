@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
-import { Buildings, ironLamps } from "./buildings/buildings";
+import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
@@ -214,8 +214,8 @@ export class SceneView {
   /** What is on screen. It differs from `saved` while a change is being tried out. */
   private preview: Preview | null = null;
   private saved: Preview | null = null;
-  /** An object that is being tried out: its meshes, the one with a chosen material first. */
-  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial; pose: string } | null = null;
+  /** An object that is being tried out: its meshes, and the surfaces chosen for them. */
+  private trial: { id: string; meshes: THREE.Mesh[]; own: Own<LiveMaterial>; pose: string } | null = null;
   private brush: Brush;
   private land: GroundTiles | null = null;
   private trail = new Trail((x, z) => this.walkSurface(x, z));
@@ -516,7 +516,7 @@ export class SceneView {
     if (stands && this.selected.length === 1 && this.selected[0] === id) this.handles.select([poseOf(stands)], { ground: this.ground, half: this.bounds.size / 2 });
     if (object && saved && this.forest.has(id)) {
       this.forest.show(object);
-      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial(), pose: "" };
+      this.trial ??= { id, meshes: [], own: {}, pose: "" };
       return;
     }
     if (saved && this.crowd.preview(object ?? saved)) {
@@ -524,9 +524,14 @@ export class SceneView {
       return;
     }
     const pose = object ? JSON.stringify(poseOf(object)) : "";
-    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed && this.trial.pose === pose) {
-      projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
-      this.trial.meshes[0].material = this.trial.material.set(object.material);
+    const looks = object ? chosen(object) : {}, sides = Object.keys(looks) as Clad[], trial = this.trial;
+    if (object && sides.length && trial?.id === id && trial.meshes.length && trial.pose === pose && String(sides) === String(Object.keys(trial.own))) {
+      for (const mesh of trial.meshes) {
+        const side = mesh.userData.own as Clad | undefined;
+        if (!side) continue;
+        lay(mesh.geometry, object, side, looks[side]!);
+        mesh.material = trial.own[side]!.set(looks[side]!);
+      }
       return;
     }
     this.dropTrial();
@@ -539,18 +544,20 @@ export class SceneView {
     }
     this.mover.hide(id);
     this.buildings.props.hide(id);
-    const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
-    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material, pose };
+    const live: Own<LiveMaterial> = {}, own: Own = {};
+    for (const side of sides) own[side] = (live[side] = new LiveMaterial()).set(looks[side]!);
+    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own.walls), own: live, pose };
     if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
     this.rig.invalidate();
   }
 
-  private drawProp(object: SceneObject, own: THREE.Material | null): THREE.Mesh[] {
+  private drawProp(object: SceneObject, own?: THREE.Material): THREE.Mesh[] {
     const built = buildAssetGeometry(object);
     if (!built.solid) return [];
     if (object.material) projectGeometry(built.solid, object.size, object.material);
     const mesh = new THREE.Mesh(built.solid, own ?? this.materialCache.get(built.bucket) ?? this.materialCache.get("structure"));
     mesh.castShadow = mesh.receiveShadow = true;
+    if (own) mesh.userData.own = "walls";
     const meshes = [mesh];
     if (built.glow && this.lampGlow) {
       meshes.push(new THREE.Mesh(built.glow, this.lampGlow));
@@ -565,8 +572,8 @@ export class SceneView {
 
   /** One object by itself, as it looks in the world. */
   private drawAlone(object: SceneObject): Drawn {
-    const own = object.material ? this.ownSurfaces().get(object.id) ?? null : null, { glows } = this.buildings, before = glows.length;
-    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own));
+    const own = this.ownSurfaces().get(object.id), { glows } = this.buildings, before = glows.length;
+    const draw = (item: SceneObject) => (this.buildings.draws(item) ? this.buildings.alone(item, own) : this.drawProp(item, own?.walls));
     if (object.asset?.archetype !== "door") return { meshes: draw(object), glows: glows.splice(before) };
     // A door's frame stays where it is.
     const part = (only: string) => draw({ ...object, asset: { ...object.asset!, params: { ...object.asset!.params, only } } }), frame = part("frame");
@@ -580,7 +587,7 @@ export class SceneView {
       mesh.removeFromParent();
       mesh.geometry.dispose();
     }
-    this.trial.material.dispose();
+    for (const surface of Object.values(this.trial.own)) surface.dispose();
     this.trial = null;
   }
 
@@ -1173,10 +1180,11 @@ export class SceneView {
   }
 
   /** Surfaces that were made for a single object, by its id. */
-  private ownSurfaces(): Map<string, THREE.Material> {
-    const surfaces = new Map<string, THREE.Material>();
+  private ownSurfaces(): Map<string, Own> {
+    const surfaces = new Map<string, Own>();
     for (const [mesh, [{ id }]] of this.pickRanges) {
-      if (this.objectsById.get(id)?.material && mesh.userData.kind === undefined && !surfaces.has(id)) surfaces.set(id, mesh.material as THREE.Material);
+      const side = mesh.userData.own as Clad | undefined;
+      if (side) surfaces.set(id, { ...surfaces.get(id), [side]: mesh.material as THREE.Material });
     }
     return surfaces;
   }
@@ -2146,7 +2154,7 @@ export class SceneView {
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
-    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
+    const raised = this.buildings.build(objects, (object) => Object.fromEntries(Object.entries(chosen(object)).map(([side, settings]) => [side, pbrMaterial(settings, keep)])),
       ironLamps(preview), (x, z) => this.roadHeights?.at(x, z) ?? null,
       clutterOf(preview).map((thing) => ({ ...thing, y: this.roadHeights?.at(thing.x, thing.z)?.y ?? this.ground(thing.x, thing.z) })));
     if (raised.size) this.objectGroup.add(this.buildings);
@@ -2167,6 +2175,7 @@ export class SceneView {
           const mesh = new THREE.Mesh(this.track(built.solid), material);
           mesh.applyMatrix4(matrix);
           mesh.castShadow = mesh.receiveShadow = true;
+          mesh.userData.own = "walls";
           this.pickRanges.set(mesh, [{ start: 0, count: built.solid.getAttribute("position").count / 3, id: object.id }]);
           this.objectGroup.add(mesh);
         } else {
