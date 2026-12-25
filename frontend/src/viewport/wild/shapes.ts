@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { dice, type TreeDetail } from "../treeShapes";
+import { dice } from "../dice";
+import type { TreeDetail } from "../treeShapes";
 
 const TAU = Math.PI * 2, lerp = THREE.MathUtils.lerp, ease = THREE.MathUtils.smoothstep;
 type Random = () => number;

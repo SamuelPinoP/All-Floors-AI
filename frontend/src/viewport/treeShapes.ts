@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import { dice } from "./dice";
+import { branchesOf, depthIn, growCrown, type Mass } from "./foliage/crown";
+import { BOUGH, cellAt, SPRIG } from "./foliage/photograph";
+
+export { dice };
 
 export type TreeKind = "pine" | "broadleaf" | "palm" | "dead" | "bush" | "scrub";
 /** Kinds with leaves and bark of their own. Bushes borrow them. */
@@ -18,33 +23,40 @@ export const NATURAL_SIZE: Record<TreeKind, { height: number; width: number }> =
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
 
-export function dice(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Where a limb is joined to thicker wood. All that grows on it swings around this place together; `beat` tells it from other limbs. */
+export interface Hinge { at: THREE.Vector3; beat: number }
+
+/** Shrinks a shape, the places that its limbs swing around included. */
+function resize(geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
+  const hinge = geometry.getAttribute("hinge");
+  for (let i = 0; i < hinge.count; i++) hinge.setXYZ(i, hinge.getX(i) * x, hinge.getY(i) * y, hinge.getZ(i) * z);
+  return geometry.scale(x, y, z);
 }
 
-/** Collects points; `sway` is how far wind moves each one, `shade` how much light reaches it. */
+/**
+ * Collects points. `sway` is how far the whole tree carries each one in the wind, `flutter` how
+ * loosely it hangs on its twig (0 to 1), `shade` how much light reaches it. Points swing around `hinge`.
+ */
 export class Sheet {
+  hinge: Hinge | null = null;
   private position: number[] = [];
   private normal: number[] = [];
   private uv: number[] = [];
   private color: number[] = [];
   private sway: number[] = [];
+  private hinges: number[] = [];
   private index: number[] = [];
 
   get count() { return this.position.length / 3; }
 
-  point(at: THREE.Vector3, normal: THREE.Vector3, u: number, v: number, shade: number, sway: number, tone: [number, number, number] = [1, 1, 1]) {
+  point(at: THREE.Vector3, normal: THREE.Vector3, u: number, v: number, shade: number, sway: number, tone: [number, number, number] = [1, 1, 1], flutter = 0) {
+    const { at: pivot, beat } = this.hinge ?? { at, beat: 0 };
     this.position.push(at.x, at.y, at.z);
     this.normal.push(normal.x, normal.y, normal.z);
     this.uv.push(u, v);
     this.color.push(shade * tone[0], shade * tone[1], shade * tone[2]);
-    this.sway.push(sway);
+    this.sway.push(sway, flutter);
+    this.hinges.push(pivot.x, pivot.y, pivot.z, beat);
     return this.count - 1;
   }
 
@@ -56,16 +68,16 @@ export class Sheet {
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
-    geometry.setAttribute("sway", new THREE.Float32BufferAttribute(this.sway, 1));
+    geometry.setAttribute("sway", new THREE.Float32BufferAttribute(this.sway, 2));
+    geometry.setAttribute("hinge", new THREE.Float32BufferAttribute(this.hinges, 4));
     geometry.setIndex(this.index);
     // Normals are scaled back by the same factors when an instance is drawn.
-    geometry.scale(1 / width, 1 / height, 1 / width);
-    return geometry;
+    return resize(geometry, 1 / width, 1 / height, 1 / width);
   }
 }
 
-/** A round limb along some points, thinner towards its end. */
-export function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) => number, sides: number, swayAt: (y: number) => number) {
+/** A round limb along some points, thinner towards its end. `ring` is called before each point is drawn. */
+export function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) => number, sides: number, swayAt: (y: number) => number, ring: (i: number) => void = () => {}) {
   const rings: number[][] = [], last = points.length - 1;
   let along = 0, across = new THREE.Vector3(1, 0, 0);
   points.forEach((point, i) => {
@@ -75,6 +87,7 @@ export function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) =
     across = side;
     if (i) along += point.distanceTo(points[i - 1]);
     const radius = thick(i / last);
+    ring(i);
     rings.push(Array.from({ length: sides + 1 }, (_, k) => {
       const turn = k / sides * TAU, out = side.clone().multiplyScalar(Math.cos(turn)).addScaledVector(other, Math.sin(turn));
       return sheet.point(point.clone().addScaledVector(out, radius), out, k / sides, along, 1, swayAt(point.y));
@@ -86,56 +99,49 @@ export function limb(sheet: Sheet, points: THREE.Vector3[], thick: (t: number) =
   }
 }
 
-/** A leafy strip from its stem outwards. The picture's stem is at v = 0. */
-function spray(
-  sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, across: THREE.Vector3, length: number, width: number, joints: number,
-  droop: number, normalAt: (at: THREE.Vector3) => THREE.Vector3, shadeAt: (t: number) => number, sway: (t: number) => number,
-) {
-  let previous: [number, number] | null = null;
-  for (let i = 0; i <= joints; i++) {
-    const t = i / joints, middle = base.clone().addScaledVector(way, length * t);
-    middle.y -= droop * length * t * t;
-    const pair = [-0.5, 0.5].map((side) => {
-      const at = middle.clone().addScaledVector(across, side * width);
-      at.y = Math.max(0.05, at.y);
-      return sheet.point(at, normalAt(at), side + 0.5, t, shadeAt(t), sway(t));
-    }) as [number, number];
-    if (previous) sheet.face(previous[0], previous[1], pair[1], previous[0], pair[1], pair[0]);
-    previous = pair;
-  }
-}
-
 function pine(random: () => number, detail: TreeDetail): TreeShape {
   const { height: H, width } = NATURAL_SIZE.pine, R = width / 2, wood = new Sheet(), leaves = new Sheet();
   const lean = (random() - 0.5) * 0.5, turn = random() * TAU, full = 0.92 + random() * 0.32, bareTo = 0.05 + random() * 0.09;
   const trunkAt = (t: number) => new THREE.Vector3(Math.cos(turn) * lean * t * t, H * t, Math.sin(turn) * lean * t * t);
   const steps = [7, 4, 2][detail];
   limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps * 0.97)), (t) => lerp(0.23, 0.02, t ** 0.8) + 0.09 * Math.exp(-t * 26), [8, 5, 3][detail], (y) => (y / H) ** 2);
-  const whorls = [31, 20, 13][detail], wide = [1, 1.4, 2.3][detail];
+  const whorls = [20, 27, 21][detail], normalAt = (at: THREE.Vector3) => new THREE.Vector3(at.x, 0, at.z).normalize().multiplyScalar(0.75).add(new THREE.Vector3(0, 0.62, 0)).normalize();
   for (let i = 0; i < whorls; i++) {
-    const t = bareTo + (0.97 - bareTo) * (i / (whorls - 1)) ** 0.92, count = Math.round(lerp([7, 5, 4][detail], 3, t));
+    const t = bareTo + (0.965 - bareTo) * (i / (whorls - 1)) ** 0.92, count = Math.round(lerp([7, 6, 4][detail], [4, 4, 3][detail], t));
     // Fuller in the middle, with a ragged skirt.
     const reach = R * full * Math.min(1.12, (1 - t) ** 0.82 * 1.18 + 0.05) * (t < 0.2 ? lerp(0.72, 1, (t - bareTo) / (0.2 - bareTo + 0.01)) : 1);
     const spin = i * 2.4 + random();
     for (let k = 0; k < count; k++) {
-      const angle = spin + (k + (random() - 0.5) * 0.55) / count * TAU, length = Math.max(0.35, reach * (0.80 + random() * 0.38));
-      const pitch = lerp(-0.30, 0.62, t) + (random() - 0.5) * 0.2, out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-      const way = out.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(UP, Math.sin(pitch));
-      const flat = new THREE.Vector3(-out.z, 0, out.x), over = way.clone().cross(flat).normalize();
-      const base = trunkAt(t).addScaledVector(out, 0.03), breadth = (length * 0.72 + 0.32) * wide;
-      const normalAt = (at: THREE.Vector3) => new THREE.Vector3(at.x, 0, at.z).normalize().multiplyScalar(0.75).add(new THREE.Vector3(0, 0.62, 0)).normalize();
-      const shadeAt = (s: number) => lerp(0.34, 1.05, s ** 0.8) * lerp(0.78, 1.06, t), swayAt = (s: number) => t * t + s * 0.16;
-      const cards = detail === 2 ? [0.55 - (k % 2) * 1.1] : detail === 1 ? [0.35, -0.5] : [0.22, -0.62];
-      cards.forEach((roll, card) => {
-        const across = flat.clone().multiplyScalar(Math.cos(roll)).addScaledVector(over, Math.sin(roll));
-        spray(leaves, base, way, across, length * (card ? 0.86 : 1), breadth * (card ? 0.85 : 1), detail === 0 ? 2 : 1, detail === 2 ? 0 : 0.14, normalAt, shadeAt, swayAt);
-      });
+      const angle = spin + (k + (random() - 0.5) * 0.55) / count * TAU, length = Math.max(0.35, reach * (0.74 + random() * 0.44)), out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+      // Old branches hang from the trunk and turn up at their ends, young ones reach for the light.
+      const pitch = lerp(-0.30, 0.62, t) + (random() - 0.5) * 0.24, flat = new THREE.Vector3(-out.z, 0, out.x), base = trunkAt(t + (random() - 0.5) * 0.02).addScaledVector(out, 0.03);
+      const at = (s: number) => base.clone().addScaledVector(out, length * Math.cos(pitch) * s).addScaledVector(UP, length * (Math.sin(pitch) * s + 0.16 * s ** 3 - 0.10 * Math.sin(Math.PI * s)));
+      const wayAt = (s: number) => at(Math.min(1, s + 0.05)).sub(at(Math.max(0, s - 0.05))).normalize(), shadeAt = (s: number) => lerp(0.36, 1.05, s ** 0.8) * lerp(0.80, 1.06, t);
+      wood.hinge = leaves.hinge = { at: trunkAt(t), beat: random() };
+      const spray = (s: number, turn: number, size: number, cell: number, fold: number, roll = 0) => {
+        const along = wayAt(s), over = flat.clone().cross(along).normalize(), way = along.multiplyScalar(Math.cos(turn)).addScaledVector(flat, Math.sin(turn)), warm = random();
+        way.y -= Math.abs(turn) * 0.16;
+        way.normalize();
+        const face = over.addScaledVector(flat, roll).add(new THREE.Vector3((random() - 0.5) * 0.4, 0, (random() - 0.5) * 0.4));
+        face.addScaledVector(way, -face.dot(way)).normalize();
+        frond(leaves, at(s), way, face, size, cell, random() > 0.5, normalAt, shadeAt(Math.min(1, s + 0.35)) * lerp(0.88, 1.08, random()), [0.94 + warm * 0.12, 1, 1.02 - warm * 0.12], (place) => (place.y / H) ** 2, fold);
+      };
+      if (detail === 2) { spray(0, 0, length * 1.12, BOUGH + k % 2, 0, (k % 2 - 0.5) * 1.5); continue; }
+      if (detail === 1) { spray(0, 0, length * 1.08, BOUGH + k % 2, -0.5, (random() - 0.5) * 0.9); continue; }
+      // The wood ends inside its last spray.
+      const last = Math.max(0.1, 1 - 0.7 / length);
+      limb(wood, [0, 0.3, 0.55, 0.8, 1].map((s) => at(s * (last + 0.03))), (s) => lerp(0.012 + length * 0.011, 0.006, s), 3, (y) => (y / H) ** 2);
+      const sides = Math.max(1, Math.round(length / 0.30));
+      for (let j = 0; j < sides; j++) {
+        const s = 0.10 + (j + random() * 0.5) / sides * 0.78, side = j % 2 ? 1 : -1;
+        spray(s, side * (0.92 - s * 0.35 + random() * 0.15), Math.max(0.42, Math.min(1.15, length * 0.62) * (1.05 - s * 0.55)) * (0.86 + random() * 0.3), SPRIG + j % 2, -0.5, side * -0.25);
+      }
+      spray(last, 0, Math.min(0.95, length * 0.8 + 0.2), SPRIG + k % 2, -0.4);
     }
   }
-  for (const roll of [0, Math.PI / 2]) {
-    spray(leaves, trunkAt(0.92), UP.clone(), new THREE.Vector3(Math.cos(roll), 0, Math.sin(roll)), H * 0.085, 0.7 * wide, 1, 0,
-      () => new THREE.Vector3(0, 1, 0), () => 1.05, () => 1);
-  }
+  // The leader at the top.
+  leaves.hinge = null;
+  for (const roll of [0, Math.PI / 2]) frond(leaves, trunkAt(0.91), UP.clone(), new THREE.Vector3(Math.cos(roll), 0, Math.sin(roll)), H * 0.095, detail ? BOUGH : SPRIG, false, () => new THREE.Vector3(0, 1, 0), 1.0, [1, 1, 1], () => 1, 0);
   return { wood: wood.finish(NATURAL_SIZE.pine), leaves: leaves.finish(NATURAL_SIZE.pine) };
 }
 
@@ -147,42 +153,99 @@ function curve(from: THREE.Vector3, to: THREE.Vector3, lift: number, steps: numb
   return path.getPoints(steps);
 }
 
+/**
+ * A leafy card, folded along its stem so that it shows leaves from the side too: its edges stand up by `fold`, hang when that is below 0, and 0 makes a flat card of half the triangles. The
+ * picture's stem starts at `base` and runs along `way`; `face` is the side the leaves turn to the light.
+ */
+function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, mirrored: boolean, normalAt: (at: THREE.Vector3) => THREE.Vector3, shade: number, tone: [number, number, number], swayAt: (at: THREE.Vector3) => number, fold = 0.34) {
+  const across = way.clone().cross(face).normalize(), up = across.clone().cross(way).normalize(), rows: number[][] = [];
+  for (const v of [0, 1]) rows.push((fold ? [-0.5, 0, 0.5] : [-0.5, 0.5]).map((x) => {
+    const at = base.clone().addScaledVector(way, size * v).addScaledVector(across, x * size).addScaledVector(up, size * (Math.abs(x) * fold - (fold && v * 0.10)));
+    at.y = Math.max(0.05, at.y);
+    return sheet.point(at, normalAt(at), ...cellAt(cell, (mirrored ? -x : x) + 0.5, v), shade, swayAt(at), tone, v);
+  }));
+  for (let k = 0; k < rows[0].length - 1; k++) sheet.face(rows[0][k], rows[0][k + 1], rows[1][k + 1], rows[0][k], rows[1][k + 1], rows[1][k]);
+}
+
+/** Where a sprig of leaves grows, which way it points and which way its leaves face. */
+interface Sprig { at: THREE.Vector3; way: THREE.Vector3; face: THREE.Vector3; size: number; hinge: Hinge | null }
+
 function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
   const { height: H, width } = NATURAL_SIZE.broadleaf, R = width / 2, wood = new Sheet(), leaves = new Sheet();
-  const fork = H * (0.26 + random() * 0.1), crown = new THREE.Vector3((random() - 0.5) * 0.5, H * 0.65, (random() - 0.5) * 0.5);
-  const tall = H * (0.31 + random() * 0.05), swayAt = (y: number) => (y / H) ** 2;
+  const fork = H * (0.24 + random() * 0.08), crown = new THREE.Vector3((random() - 0.5) * 0.5, H * 0.63, (random() - 0.5) * 0.5);
+  const tall = H * (0.33 + random() * 0.05), swayAt = (y: number) => (y / H) ** 2;
   const wobble = () => (random() - 0.5) * 0.7;
   const top = new THREE.Vector3(wobble() * 0.6, fork, wobble() * 0.6);
   limb(wood, curve(new THREE.Vector3(0, -0.15, 0), top, 0, [5, 3, 2][detail], () => (random() - 0.5) * 0.3),
     (t) => lerp(0.27, 0.19, t) + 0.16 * Math.exp(-t * 9), [9, 6, 4][detail], swayAt);
   // The crown is a handful of leafy masses, the way real crowns break up.
-  const masses = Array.from({ length: 11 }, (_, i) => {
-    const angle = i * 2.4 + random() * 0.8, level = i < 2 ? 0.72 : lerp(-0.62, 0.6, (i - 2) / 8 + (random() - 0.5) * 0.12);
-    const out = i < 2 ? 0.18 : Math.sqrt(Math.max(0, 1 - level * level)) * (0.62 + random() * 0.14);
-    return {
-      at: new THREE.Vector3(crown.x + Math.cos(angle) * out * R, crown.y + level * tall, crown.z + Math.sin(angle) * out * R),
-      size: R * (0.36 + random() * 0.14) * (level < -0.35 ? 0.82 : 1),
+  const masses: Mass[] = Array.from({ length: 10 }, (_, i) => {
+    const angle = i * 2.4 + random() * 0.8, level = i < 2 ? 0.66 : lerp(-0.60, 0.55, (i - 2) / 7 + (random() - 0.5) * 0.12);
+    const out = i < 2 ? 0.20 : Math.sqrt(Math.max(0, 1 - level * level)) * (0.58 + random() * 0.18);
+    return { at: new THREE.Vector3(crown.x + Math.cos(angle) * out * R, crown.y + level * tall, crown.z + Math.sin(angle) * out * R), size: R * (0.32 + random() * 0.15) * (level < -0.35 ? 0.84 : 1) };
+  });
+  // Two to four main limbs rise out of the trunk and lean apart.
+  const root = top.clone().addScaledVector(UP, -0.12), main = [0, 5, 7, 9].slice(0, 2 + Math.floor(random() * 2.99)).map((i) => masses[i]);
+  const leaders = main.map(({ at }) => {
+    const long = root.distanceTo(at) * 0.92, end = root.clone().lerp(at, 0.92), rise = root.clone().addScaledVector(UP, long * 0.42).add(new THREE.Vector3(wobble(), 0, wobble()).multiplyScalar(0.6));
+    return new THREE.QuadraticBezierCurve3(root, rise, end).getPoints(Math.round(long / 0.34)).slice(1);
+  });
+  const joints = growCrown(root, leaders, masses, random, { buds: 380, step: 0.34, reach: 2.2, close: 0.44, stem: [0.185, 0.008] });
+  // Limbs swing where they leave the thick wood, and carry all that grows on them.
+  const hinges: (Hinge | null)[] = [];
+  for (const { parent, thick } of joints) hinges.push(parent < 0 ? null : hinges[parent] ?? (thick < 0.085 ? { at: joints[parent].at, beat: random() } : null));
+  branchesOf(joints).forEach((branch, first) => {
+    const thick = joints[branch[1]].thick;
+    if (first && thick < [0, 0.035, 0.11][detail]) return;
+    const path = detail ? branch.filter((_, i) => i % (detail * 3) === 0 || i === branch.length - 1) : branch;
+    // The first one goes on from the trunk. Others start no thicker than themselves where they leave their parent.
+    const wide = (i: number) => Math.min(thick, joints[path[i]].thick) + (first ? 0 : Math.max(0, 0.19 - thick) * Math.max(0, 1 - i * (detail ? 0.7 : 0.2)));
+    limb(wood, path.map((i) => joints[i].at), (t) => wide(Math.round(t * (path.length - 1))), [!first ? 9 : thick > 0.07 ? 7 : thick > 0.03 ? 5 : 3, first ? 3 : 4, 3][detail], swayAt, (i) => { wood.hinge = hinges[path[i]]; });
+  });
+  // Sprigs sit on the young wood, turned round it one after the other.
+  const sprigs: Sprig[] = [], order: number[] = [0];
+  while (order.length) {
+    const index = order.pop()!, joint = joints[index];
+    order.push(...joint.children);
+    if (joint.tips > 6 || joint.parent < 0) continue;
+    const along = joint.at.clone().sub(joints[joint.parent].at).normalize(), side = along.clone().cross(Math.abs(along.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : UP).normalize(), other = along.clone().cross(side);
+    const grow = (turn: number, open: number) => {
+      const out = side.clone().multiplyScalar(Math.cos(turn)).addScaledVector(other, Math.sin(turn)), way = along.clone().multiplyScalar(Math.cos(open)).addScaledVector(out, Math.sin(open));
+      way.y -= 0.12;
+      way.normalize();
+      const away = joint.at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R)).normalize();
+      const face = away.multiplyScalar(0.75).add(new THREE.Vector3((random() - 0.5) * 1.3, 0.50 + (random() - 0.5) * 0.7, (random() - 0.5) * 1.3));
+      face.addScaledVector(way, -face.dot(way));
+      if (face.lengthSq() < 0.05) face.copy(out);
+      sprigs.push({ at: joint.at.clone().addScaledVector(along, (random() - 0.5) * 0.3), way, face: face.normalize(), size: 0.62 + random() * 0.30, hinge: hinges[index] });
     };
-  });
-  masses.forEach((mass, i) => {
-    if (detail === 2 && i % 3) return;
-    limb(wood, curve(top.clone().addScaledVector(UP, -0.05 - (i % 4) * 0.22), mass.at, 0.35, [5, 3, 1][detail], wobble),
-      (t) => lerp(0.12, 0.025, t ** 0.7), [6, 4, 3][detail], swayAt);
-  });
-  const cards = [52, 17, 5][detail], big = [1.15, 1.85, 3.1][detail];
-  for (const mass of masses) for (let k = 0; k < cards; k++) {
-    const y = 1 - 2 * (k + random()) / cards, angle = k * 2.4 + random() * 0.9, flat = Math.sqrt(Math.max(0, 1 - y * y));
-    const out = new THREE.Vector3(Math.cos(angle) * flat, y, Math.sin(angle) * flat);
-    const at = mass.at.clone().addScaledVector(out, mass.size * (detail === 2 ? 0.45 : 0.62 + random() * 0.36) * 1.02);
-    at.y -= mass.size * 0.1;
-    const facing = out.clone().add(new THREE.Vector3(random() - 0.5, random() * 0.8 - 0.1, random() - 0.5).multiplyScalar(1.1)).normalize();
-    const side = facing.clone().cross(Math.abs(facing.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : UP).normalize(), roll = random() * TAU;
-    const across = side.clone().multiplyScalar(Math.cos(roll)).addScaledVector(facing.clone().cross(side), Math.sin(roll));
-    const way = facing.clone().cross(across).normalize(), size = big * (0.8 + random() * 0.45);
-    const whole = at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R));
-    const deep = clamp(whole.length(), 0, 1), lit = lerp(0.42, 1, deep ** 1.6) * lerp(0.66, 1.08, clamp(whole.y * 0.5 + 0.55, 0, 1)) * lerp(0.86, 1.08, random());
-    const normal = out.clone().multiplyScalar(0.55).add(whole.normalize().multiplyScalar(0.75)).add(new THREE.Vector3(0, 0.22, 0)).normalize();
-    spray(leaves, at.clone().addScaledVector(way, -size / 2), way, across, size, size, 1, 0, () => normal, () => lit, () => swayAt(at.y) + 0.14);
+    const count = joint.tips > 3 ? 2 : 3, first = index * 2.4 + random();
+    for (let i = 0; i < count; i++) grow(first + i * Math.PI * 2 / count + (random() - 0.5) * 0.9, 0.7 + random() * 0.5);
+    if (!joint.children.length) grow(first, random() * 0.3);
+  }
+  const look = (at: THREE.Vector3) => {
+    const whole = at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R)), deep = clamp(Math.max(whole.length(), 1 - Math.max(0, 1.05 - depthIn(masses, at)) * 1.4), 0, 1);
+    return lerp(0.40, 1.04, deep ** 1.7) * lerp(0.74, 1.06, clamp(whole.y * 0.5 + 0.55, 0, 1));
+  };
+  const normalAt = (at: THREE.Vector3) => {
+    // A crown is lit mass by mass: each spot faces away from the middle of the mass it belongs to.
+    const near = masses.reduce((best, mass) => (at.distanceTo(mass.at) / mass.size < at.distanceTo(best.at) / best.size ? mass : best));
+    return at.clone().sub(near.at).normalize().multiplyScalar(0.6).add(at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R)).normalize().multiplyScalar(0.6)).add(new THREE.Vector3(0, 0.25, 0)).normalize();
+  };
+  // Further away one bough stands for many sprigs that grow beside each other.
+  const bunch = [1, 4, 22][detail];
+  for (let i = 0; i < sprigs.length; i += bunch) {
+    const group = sprigs.slice(i, i + bunch), mean = (pick: (sprig: Sprig) => THREE.Vector3) => group.reduce((sum, sprig) => sum.add(pick(sprig)), new THREE.Vector3());
+    const middle = mean(({ at, way, size }) => at.clone().addScaledVector(way, size / 2)).divideScalar(group.length), way = mean((sprig) => sprig.way), face = mean((sprig) => sprig.face);
+    if (way.lengthSq() < 0.01) way.copy(group[0].way);
+    way.normalize();
+    face.addScaledVector(way, -face.dot(way));
+    if (face.lengthSq() < 0.01) face.copy(group[0].face).addScaledVector(way, -group[0].face.dot(way));
+    face.normalize();
+    const size = detail ? [0, 1.6, 2.9][detail] * (0.85 + random() * 0.3) * (0.7 + 0.3 * group.length / bunch) : group[0].size, base = middle.clone().addScaledVector(way, -size / 2);
+    const warm = random(), light = look(middle) * lerp(0.88, 1.08, random());
+    leaves.hinge = group[0].hinge;
+    frond(leaves, base, way, face, size, (detail ? BOUGH : SPRIG) + (i / bunch) % 2, random() > 0.5, normalAt, light, [0.94 + warm * 0.14, 1, 1.02 - warm * 0.14], (at) => swayAt(at.y), detail === 2 ? 0 : 0.34);
   }
   return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf) };
 }
@@ -202,13 +265,14 @@ function palm(random: () => number, detail: TreeDetail): TreeShape {
     const bend = lerp(1.15, 1.45, age) / joints, breadth = [0.50, 0.58, 0.8][detail], dry = age > 0.88 && random() < 0.75;
     const tone: [number, number, number] = dry ? [1.75, 1.05, 0.55] : [1, 1, 1], at = top.clone().addScaledVector(out, 0.06);
     let previous: number[] | null = null;
+    leaves.hinge = { at: top, beat: random() };
     for (let j = 0; j <= joints; j++) {
       const t = j / joints, way = out.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(UP, Math.sin(pitch)), over = way.clone().cross(side).multiplyScalar(-1);
       if (over.y < 0 && pitch > -1.4) over.multiplyScalar(-1);
-      const shade = lerp(0.55, 1.04, Math.min(1, t * 2.4)) * lerp(1.05, 0.78, age), sway = swayAt(top.y) + t * t * 0.55;
+      const shade = lerp(0.55, 1.04, Math.min(1, t * 2.4)) * lerp(1.05, 0.78, age), sway = swayAt(top.y);
       const normal = over.clone().multiplyScalar(0.8).addScaledVector(out, 0.25).add(new THREE.Vector3(0, 0.25, 0)).normalize();
       const row = [-1, 0, 1].map((edge) => sheetPoint(leaves, at.clone().addScaledVector(side, edge * breadth).addScaledVector(over, -Math.abs(edge) * breadth * lerp(0.25, 0.75, t)),
-        normal.clone().addScaledVector(side, edge * 0.35).normalize(), edge * 0.5 + 0.5, t, shade, sway, tone));
+        normal.clone().addScaledVector(side, edge * 0.35).normalize(), edge * 0.5 + 0.5, t, shade, sway, tone, t * 0.5));
       if (previous) for (const k of [0, 1]) leaves.face(previous[k], previous[k + 1], row[k + 1], previous[k], row[k + 1], row[k]);
       previous = row;
       at.addScaledVector(way, length / joints);
@@ -227,7 +291,8 @@ const sheetPoint = (sheet: Sheet, ...rest: Parameters<Sheet["point"]>) => sheet.
 
 function dead(random: () => number, detail: TreeDetail): TreeShape {
   const { height: H, width } = NATURAL_SIZE.dead, wood = new Sheet(), deepest = [4, 3, 2][detail], swayAt = (y: number) => clamp(y / H, 0, 1) ** 2 * 0.5;
-  const grow = (from: THREE.Vector3, way: THREE.Vector3, length: number, thick: number, level: number) => {
+  const grow = (from: THREE.Vector3, way: THREE.Vector3, length: number, thick: number, level: number, hinge: Hinge | null = null) => {
+    wood.hinge = hinge;
     const points = [from.clone()], steps = Math.max(1, [5, 3, 2][detail] - level), heading = way.clone();
     for (let i = 0; i < steps; i++) {
       heading.add(new THREE.Vector3(random() - 0.5, (random() - 0.4) * 0.5, random() - 0.5).multiplyScalar(0.42)).normalize();
@@ -240,7 +305,7 @@ function dead(random: () => number, detail: TreeDetail): TreeShape {
     for (let k = 0; k < forks; k++) {
       const t = level === 0 ? 0.45 + 0.55 * (k + 1) / forks : 0.4 + 0.6 * (k + 1) / forks, start = points[Math.min(steps, Math.max(1, Math.round(t * steps)))];
       const angle = k * 2.4 + random() * 1.4, away = new THREE.Vector3(Math.cos(angle), lerp(0.25, 0.75, random()), Math.sin(angle));
-      grow(start, heading.clone().multiplyScalar(0.5).add(away).normalize(), length * lerp(0.42, 0.66, random()), thick * lerp(0.4, 0.55, random()), level + 1);
+      grow(start, heading.clone().multiplyScalar(0.5).add(away).normalize(), length * lerp(0.42, 0.66, random()), thick * lerp(0.4, 0.55, random()), level + 1, hinge ?? { at: start, beat: random() });
     }
   };
   grow(new THREE.Vector3(0, -0.15, 0), new THREE.Vector3((random() - 0.5) * 0.25, 1, (random() - 0.5) * 0.25), H * 0.56, 0.24, 0);
@@ -248,7 +313,7 @@ function dead(random: () => number, detail: TreeDetail): TreeShape {
   const geometry = wood.finish(NATURAL_SIZE.dead);
   geometry.computeBoundingBox();
   const box = geometry.boundingBox as THREE.Box3, across = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
-  geometry.scale(0.5 / across, 1 / box.max.y, 0.5 / across);
+  resize(geometry, 0.5 / across, 1 / box.max.y, 0.5 / across);
   void width;
   return { wood: geometry, leaves: null };
 }
@@ -262,6 +327,7 @@ function shrub(size: { height: number; width: number }, airy: boolean) {
       const angle = i * 2.4 + random() * 0.7, wide = Math.sqrt((i + 0.4) / stems) * (0.72 + random() * 0.5), tall = H * lerp(1, 0.5, wide ** 2) * (0.62 + random() * 0.46);
       const tip = new THREE.Vector3(Math.cos(angle) * wide * R * 0.8, tall * 0.86, Math.sin(angle) * wide * R * 0.8);
       const path = curve(new THREE.Vector3(Math.cos(angle) * 0.05, -0.06, Math.sin(angle) * 0.05), tip, tall * 0.16, [4, 2, 1][detail], () => (random() - 0.5) * 0.12);
+      wood.hinge = leaves.hinge = { at: path[0], beat: random() };
       if (detail < 2 || airy) limb(wood, path, (t) => lerp(airy ? 0.014 : 0.02, 0.005, t), [5, 3, 3][detail], swayAt);
       for (let k = 0; k < each; k++) {
         const t = lerp(airy ? 0.45 : 0.22, 1, (k + random()) / each), at = path[Math.min(path.length - 1, Math.floor(t * (path.length - 1)))].clone()
@@ -274,7 +340,7 @@ function shrub(size: { height: number; width: number }, airy: boolean) {
         const side = facing.clone().cross(Math.abs(facing.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : UP).normalize(), roll = random() * TAU;
         const across = side.clone().multiplyScalar(Math.cos(roll)).addScaledVector(facing.clone().cross(side), Math.sin(roll)), way = facing.clone().cross(across).normalize();
         const wide2 = big * (0.75 + random() * 0.5), lit = lerp(0.5, 1.05, deep ** 1.2) * lerp(0.66, 1.1, clamp(at.y / H, 0, 1)) * lerp(0.86, 1.1, random());
-        spray(leaves, at.clone().addScaledVector(way, -wide2 / 2), way, across, wide2, wide2, 1, 0, () => normal, () => lit, () => swayAt(at.y) + 0.2);
+        frond(leaves, at.clone().addScaledVector(way, -wide2 / 2), way, facing, wide2, (detail ? BOUGH : SPRIG) + k % 2, random() > 0.5, () => normal, lit, [1, 1, 1], () => swayAt(at.y));
       }
     }
     return { wood: wood.finish(size), leaves: leaves.finish(size) };

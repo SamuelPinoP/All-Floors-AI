@@ -1,0 +1,85 @@
+import * as THREE from "three";
+import { dice } from "../dice";
+import { Cut, LOOKS, twig, type Foliage } from "./photograph";
+
+const ACROSS = [-1, -0.55, 0, 0.55, 1], ALONG = 9;
+
+/** One leaf: folded along its middle, wavy at its edge and bent down at its tip. */
+function leaf(cut: Cut, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, long: number, wide: number, random: () => number) {
+  const side = way.clone().cross(face).normalize(), up = side.clone().cross(way).normalize();
+  const light = 0.62 + random() * 0.42, warm = random(), fold = 0.18 + random() * 0.30, bend = 0.10 + random() * 0.38, wave = random() * 6;
+  let before: number[] | null = null;
+  for (let i = 0; i <= ALONG; i++) {
+    const t = i / ALONG, half = wide / 2 * Math.sin(Math.PI * Math.min(1, t * 0.985 + 0.015) ** 0.78) ** 0.85;
+    const row = ACROSS.map((x) => {
+      const lift = Math.abs(x) * half * fold - bend * long * t * t + Math.sin(t * 9 + wave + x * 1.5) * Math.abs(x) * long * 0.018;
+      return cut.point(base.clone().addScaledVector(way, long * t * (1 - bend * 0.18 * t)).addScaledVector(side, x * half).addScaledVector(up, lift), way, x, t, light, warm);
+    });
+    if (before) cut.join(before, row);
+    before = row;
+  }
+}
+
+/** Leaves on both sides of a twig, from `from` on, with one at its end. */
+function leaves(cut: Cut, at: (t: number) => THREE.Vector3, from: number, count: number, size: number, first: number, random: () => number) {
+  for (let i = 0; i < count; i++) {
+    const t = from + (1 - from) * (i / (count - 1)), here = at(t), way = at(Math.min(1, t + 0.02)).sub(at(Math.max(0, t - 0.02))).normalize();
+    const turn = i === count - 1 ? (random() - 0.5) * 0.5 : ((i + first) % 2 ? 1 : -1) * (0.75 + random() * 0.55);
+    way.applyAxisAngle(new THREE.Vector3(0, 0, 1), turn).add(new THREE.Vector3(0, -0.10, (random() - 0.45) * 0.9)).normalize();
+    // Most leaves show their face, but each one is turned its own way.
+    const face = new THREE.Vector3((random() - 0.5) * 1.3, (random() - 0.35) * 1.1, 1).normalize(), long = size * (0.78 + random() * 0.44);
+    const base = here.clone().addScaledVector(way, long * 0.16);
+    twig(cut, [here, base], 0.0028);
+    leaf(cut, base, way, face, long, long * (0.52 + random() * 0.14), random);
+  }
+}
+
+/** A sprig from (0, 0) upwards, one tall and at most one wide: a stem with side shoots, and leaves on all of them. */
+export function sprigShape(look: number): THREE.BufferGeometry {
+  const cut = new Cut(), random = dice(977 + look * 31), lean = (random() - 0.5) * 0.16;
+  const stem = (t: number) => new THREE.Vector3(lean * Math.sin(t * 2.6), t * 0.84, Math.sin(t * 3) * 0.05);
+  twig(cut, Array.from({ length: 9 }, (_, i) => stem(i / 8)), 0.0085);
+  for (let shoot = 0; shoot < 9; shoot++) {
+    const t = 0.10 + shoot * 0.092, side = shoot % 2 ? 1 : -1, from = stem(t), long = (0.47 - Math.abs(t - 0.30) * 0.42) * (0.86 + random() * 0.24), angle = 1.12 + random() * 0.25 - t * 0.5;
+    const away = new THREE.Vector3(side * Math.sin(angle), Math.cos(angle), (random() - 0.5) * 0.9), bow = side * -0.08;
+    const at = (s: number) => from.clone().addScaledVector(away, long * s).add(new THREE.Vector3(bow * s * s, 0.05 * s * s, 0));
+    twig(cut, [0, 0.25, 0.5, 0.75, 1].map(at), 0.0048);
+    leaves(cut, at, 0.18, 7, 0.130, shoot, random);
+  }
+  leaves(cut, stem, 0.40, 8, 0.135, 0, random);
+  const geometry = cut.finish();
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox as THREE.Box3, fit = Math.min(0.485 / Math.max(max.x, -min.x), 0.985 / max.y);
+  return geometry.scale(fit, fit, fit);
+}
+
+/** Where the sprigs of a bough grow, in a square of one by one whose lower middle is (0, 0), and the branch that carries them. */
+function boughShape(look: number): { wood: THREE.BufferGeometry; sprigs: THREE.Matrix4[] } {
+  const cut = new Cut(), random = dice(411 + look * 57), lean = (random() - 0.5) * 0.2, sprigs: THREE.Matrix4[] = [], size = 0.40;
+  const stem = (t: number) => new THREE.Vector3(lean * Math.sin(t * 2.4), t * 0.66, -0.12 + Math.sin(t * 2.6) * 0.08);
+  const grow = (at: THREE.Vector3, turn: number) => {
+    const tilt = new THREE.Euler((random() - 0.5) * 0.9, (random() - 0.5) * 1.3, turn, "ZXY"), scale = size * (0.82 + random() * 0.3);
+    // Every other one is mirrored, so that the same sprig doesn't show twice.
+    sprigs.push(new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromEuler(tilt), new THREE.Vector3(scale * (sprigs.length % 2 ? -1 : 1), scale, scale)));
+  };
+  twig(cut, Array.from({ length: 9 }, (_, i) => stem(i / 8)), 0.0095);
+  for (let shoot = 0; shoot < 8; shoot++) {
+    const t = 0.10 + shoot * 0.108, side = shoot % 2 ? 1 : -1, from = stem(t), long = (0.34 - Math.abs(t - 0.35) * 0.26) * (0.85 + random() * 0.3), angle = 1.12 + random() * 0.3 - t * 0.45;
+    const away = new THREE.Vector3(side * Math.sin(angle), Math.cos(angle), (random() - 0.35) * 0.9), at = (s: number) => from.clone().addScaledVector(away, long * s);
+    twig(cut, [0, 0.33, 0.66, 1].map(at), 0.0052);
+    for (const s of [0.25, 0.62, 0.95]) grow(at(s), -side * (angle * (0.35 + random() * 0.75)) + (random() - 0.5) * 0.5);
+  }
+  for (const t of [0.45, 0.7, 1]) grow(stem(t), (random() - 0.5) * 0.7);
+  // Keep all of it inside the square.
+  const box = new THREE.Box3(), leafy = new THREE.Box3(new THREE.Vector3(-0.40, 0, 0), new THREE.Vector3(0.40, 0.94, 0));
+  for (const sprig of sprigs) box.union(leafy.clone().applyMatrix4(sprig));
+  const fit = Math.min(0.49 / Math.max(box.max.x, -box.min.x), 0.985 / box.max.y), smaller = new THREE.Matrix4().makeScale(fit, fit, 1);
+  for (const sprig of sprigs) sprig.premultiply(smaller);
+  return { wood: cut.finish().applyMatrix4(smaller), sprigs };
+}
+
+/** Leaves of a broadleaf tree, like those of an elm or a hornbeam. */
+export const broadLeaves = (): Foliage => {
+  const looks = Array.from({ length: LOOKS }, (_, look) => look);
+  return { ribbed: true, sprigs: looks.map(sprigShape), boughs: looks.map(boughShape), depths: [[-0.16, 0.10], [-0.24, 0.10]] };
+};
