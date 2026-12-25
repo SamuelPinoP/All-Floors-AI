@@ -361,8 +361,8 @@ def normalize_blueprint(
     if not vegetation_raw and isinstance(raw.get("vegetation"), (int, float)):
         vegetation_raw = {"count": raw.get("vegetation")}
     default_vegetation = {
-        "natural": 240, "coastal": 100, "fantasy": 160, "cyberpunk": 45,
-        "modern": 80, "industrial": 35, "post_apocalyptic": 25,
+        "natural": 480, "coastal": 180, "fantasy": 360, "cyberpunk": 45,
+        "modern": 120, "industrial": 35, "post_apocalyptic": 25,
     }.get(theme, 80)
     vegetation_count = int(_number(vegetation_raw.get("count"), default_vegetation))
     species = _pick(

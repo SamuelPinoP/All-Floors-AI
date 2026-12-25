@@ -276,8 +276,8 @@ def _fit_lake(
                 bed = wanted_level - depth * 1.6 * (1.0 - distance * distance)
                 heights[index] = round(min(heights[index], bed), 2)
                 sea.discard(index)
-            elif distance < 1.5:
-                bank = wanted_level + LAKE_FREEBOARD_M * (3.0 - 2.0 * distance)
+            elif distance < 3.0:
+                bank = wanted_level + LAKE_FREEBOARD_M - max(0.0, distance - 1.3) * radius_m * 0.28
                 heights[index] = round(max(heights[index], bank), 2)
         start, levels, level = hollow()
 
@@ -292,8 +292,9 @@ def _fit_lake(
         # The shore floods at its own height; a hollow behind a pass floods above it.
         if flooded_at <= level or flooded_at <= heights[index] or heights[index] >= bank:
             continue
-        if math.hypot(xs[index] - cx, zs[index] - cz) < radius + cell * 1.5:
-            heights[index] = bank
+        # Past the shore the bank falls away in a slope, not a wall.
+        beyond = math.hypot(xs[index] - cx, zs[index] - cz) - radius - cell * 1.5
+        heights[index] = round(max(heights[index], bank - max(0.0, beyond) * 0.28), 2)
     return {
         "kind": "lake",
         "level_m": level,

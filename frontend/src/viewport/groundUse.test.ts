@@ -30,6 +30,15 @@ describe("ground use", () => {
     expect(at(20, 0)).toEqual([0, 0, 0, 255]);
   });
 
+  it("wears a footpath into the ground", () => {
+    const terrain = { size_m: 100 } as Preview["terrain"];
+    const paths = [{ id: "p", kind: "path", width_m: 1.5, points: [[-20, 0, 0], [20, 0, 0]] }] as Preview["paths"];
+    const data = groundUse({ objects: [], roads: [], paths, terrain }, 201);
+    const soil = (x: number, z: number) => data[((z * 2 + 100) * 201 + x * 2 + 100) * 4 + 1];
+    expect(soil(5, 0)).toBeGreaterThan(200);
+    expect(soil(5, 4)).toBe(0);
+  });
+
   it("follows a road along its whole length", () => {
     const at = use([], [{ id: "r", width_m: 6, points: [[-30, 0, 0], [30, 0, 0]] } as Preview["roads"][number]]);
     for (const x of [-30, -7, 0, 16, 30]) expect(at(x, 0)[2]).toBe(255);

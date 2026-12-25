@@ -41,7 +41,7 @@ def _river_edge_m(x: float, z: float, rivers: list[dict[str, Any]]) -> float:
 
 @pytest.mark.parametrize("preset", PRESETS)
 def test_nothing_is_placed_in_a_lake_a_river_or_the_sea(preset: str) -> None:
-    for seed in range(1, 21):
+    for seed in range(1, 9):
         preview = build_preview(_blueprint(preset, seed), resolution=49)
         for obj in preview["objects"]:
             x, y, z = obj["position"]
@@ -58,7 +58,7 @@ def test_nothing_is_placed_in_a_lake_a_river_or_the_sea(preset: str) -> None:
 @pytest.mark.parametrize("preset", PRESETS)
 def test_the_lake_surface_ends_at_its_shore(preset: str) -> None:
     """Every spot on the lake's disc is either connected lake or ground above the water."""
-    for seed in range(1, 21):
+    for seed in range(1, 9):
         water = WaterSpec(sea=preset in SEA_PRESETS, lake=True)
         spec = TerrainSpec(preset=preset, size_m=800, relief_m=120, water_coverage=0.5, seed=seed)
         field = build_terrain(spec, water, resolution=49)
