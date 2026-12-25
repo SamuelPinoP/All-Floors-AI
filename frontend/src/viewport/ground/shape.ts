@@ -39,6 +39,17 @@ export function gridHeight(heights: ArrayLike<number>, n: number, size: number, 
 
 /** An object that stands on the ground, moved with the finer ground under it. */
 export function seated<T extends { position: [number, number, number] }>(object: T, terrain: Grid): T {
+  const saved = (BEFORE.get(object) ?? object) as T, placed = seat(saved, terrain);
+  if (placed === saved) return saved;
+  if (placed.position[1] === object.position[1]) return object;
+  BEFORE.set(placed, saved);
+  return placed;
+}
+
+/** What a thing was before it was put on the ground, so that putting it there again starts from the height that was saved. */
+const BEFORE = new WeakMap<object, object>();
+
+function seat<T extends { position: [number, number, number] }>(object: T, terrain: Grid): T {
   const shape = shapeOf(terrain), [x, y, z] = object.position;
   if (!shape) return object;
   const before = gridHeight(terrain.heights, terrain.resolution, terrain.size_m, x, z), now = gridHeight(shape.heights, shape.side, terrain.size_m, x, z);
