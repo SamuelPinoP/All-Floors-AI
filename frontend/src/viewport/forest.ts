@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
 import type { Wind } from "./groundCover";
+import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
 import { leafTexture } from "./treeTextures";
@@ -44,7 +45,8 @@ function hash(text: string) {
   return (value ^ (value >>> 15)) >>> 0;
 }
 
-function treeOf(object: SceneObject, kind: TreeKind): Tree {
+function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain"]): Tree {
+  const object = terrain ? seated(planted, terrain) : planted;
   const mark = hash(object.id), vary = (shift: number, by: number) => 1 + (((mark >>> shift) & 255) / 255 - 0.5) * by;
   const leaf = new THREE.Color(object.asset?.materials.trim ?? object.accent), bark = new THREE.Color(object.asset?.materials.body ?? "#4a3628");
   leaf.setRGB(leaf.r * vary(2, 0.34), leaf.g * vary(6, 0.16), leaf.b * vary(10, 0.30));
@@ -136,14 +138,17 @@ export class Forest extends THREE.Object3D {
     this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction };
   }
 
+  private terrain: Preview["terrain"] | undefined;
+
   /** Replace all trees. `wild` ones are scenery that can't be picked. Returns the objects that are drawn here. */
   plant(objects: SceneObject[], preview: Preview, outside: ((x: number, z: number) => number) | null, wild: Growing[] = []): Set<string> {
     const drawn = new Set<string>();
     this.trees = [];
+    this.terrain = preview.terrain;
     for (const object of objects) {
       const kind = treeKind(object);
       if (!kind) continue;
-      this.trees.push(treeOf(object, kind));
+      this.trees.push(treeOf(object, kind, preview.terrain));
       drawn.add(object.id);
     }
     if (outside && drawn.size >= 12) this.trees.push(...this.beyond(preview, outside));
@@ -160,7 +165,7 @@ export class Forest extends THREE.Object3D {
   show(object: SceneObject): boolean {
     const index = this.trees.findIndex((tree) => tree.id === object.id), kind = treeKind(object);
     if (index < 0 || !kind) return false;
-    this.trees[index] = treeOf(object, kind);
+    this.trees[index] = treeOf(object, kind, this.terrain);
     this.fill();
     return true;
   }

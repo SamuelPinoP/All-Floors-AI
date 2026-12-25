@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
+import { shapeOf } from "./ground/shape";
 import type { Quality } from "./quality";
 import { GROUND_RULES, type TerrainSurface } from "./terrainSurface";
 
@@ -407,14 +408,27 @@ export class GroundCover {
     const { resolution: n, size_m: size, heights } = preview.terrain, cell = size / (n - 1);
     // The map runs past the terrain's edge, so the meadow doesn't stop there either.
     const margin = Math.ceil(120 / cell), side = n + margin * 2, corner = -size / 2 - margin * cell;
-    const map = new Float32Array(side * side);
+    let map = new Float32Array(side * side);
     for (let iz = 0; iz < side; iz++) for (let ix = 0; ix < side; ix++) {
       const x = ix - margin, z = iz - margin;
       map[iz * side + ix] = x >= 0 && z >= 0 && x < n && z < n ? heights[z * n + x] ?? 0 : outside(corner + ix * cell, corner + iz * cell);
     }
-    this.heights = new THREE.DataTexture(map, side, side, THREE.RedFormat, THREE.FloatType);
+    // Inside the world plants stand on its finer ground (ground/shape.ts).
+    const shape = shapeOf(preview.terrain), times = shape?.times ?? 1, wide = (side - 1) * times + 1;
+    if (shape && times > 1) {
+      const coarse = map, first = margin * times;
+      map = new Float32Array(wide * wide);
+      for (let iz = 0; iz < wide; iz++) for (let ix = 0; ix < wide; ix++) {
+        const x = ix - first, z = iz - first;
+        if (x >= 0 && z >= 0 && x < shape.side && z < shape.side) { map[iz * wide + ix] = shape.heights[z * shape.side + x]; continue; }
+        const cx = Math.min(side - 2, Math.floor(ix / times)), cz = Math.min(side - 2, Math.floor(iz / times)), fx = ix / times - cx, fz = iz / times - cz;
+        const a = coarse[cz * side + cx], d = coarse[cz * side + cx + 1], b = coarse[(cz + 1) * side + cx], c = coarse[(cz + 1) * side + cx + 1];
+        map[iz * wide + ix] = fx + fz <= 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+      }
+    }
+    this.heights = new THREE.DataTexture(map, wide, wide, THREE.RedFormat, THREE.FloatType);
     this.heights.needsUpdate = true;
-    const place = { coverHeights: { value: this.heights }, coverMap: { value: new THREE.Vector3(corner, cell, side) }, sun };
+    const place = { coverHeights: { value: this.heights }, coverMap: { value: new THREE.Vector3(corner, cell / times, wide) }, sun };
     const tint = (index: number) => ({ value: (surface.uniforms.groundTint.value as THREE.Vector3[])[index].clone() });
     const petals = plants.flowers.map((colour) => new THREE.Color(colour)).map(({ r, g, b }) => new THREE.Vector3(r, g, b));
 
