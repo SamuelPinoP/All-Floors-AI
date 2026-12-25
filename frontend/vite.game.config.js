@@ -25,10 +25,14 @@ function workersInside() {
   };
 }
 
-/** What the studio fetches lies in scripts beside the page of a game, for the same reason. */
+/**
+ * What the studio fetches or loads later lies in scripts beside the page of a game, for the same reason.
+ * Physics has a build of its own (vite.physics.config.js), because it's big and most games don't need it.
+ */
 const BESIDE = {
   "/src/viewport/people/files.ts": "src/game/peopleFiles.ts",
   "/src/viewport/models/files.ts": "src/game/modelFiles.ts",
+  "/src/engine/rapier.ts": "src/game/rapier.ts",
 };
 
 function filesBeside() {

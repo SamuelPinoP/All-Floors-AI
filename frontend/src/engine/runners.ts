@@ -1,6 +1,7 @@
 import type { SceneObject } from "../types";
 import { poseAt } from "./motion";
 import type { Parts, Rule } from "./parts";
+import { moved, poseOf } from "./tumble";
 import type { PlayerState, Runner, Running } from "./gameWorld";
 
 /** Metres between the player's body and an object's walls, on the ground and up or down. */
@@ -86,6 +87,16 @@ const item: Runner<"item"> = (_part, me, world) => ({
   },
 });
 
+/** The falling itself is in physics.ts, which moves everything with weight at once. This keeps where it ended up. */
+const body: Runner<"body"> = (_part, me) => ({
+  save: () => (me.fallen && moved(poseOf(me.home), me.fallen) ? [...me.fallen.middle, ...me.fallen.turned].map((value) => Number(value.toFixed(3))) : undefined),
+  load(saved) {
+    if (!Array.isArray(saved) || saved.length !== 7 || !saved.every(Number.isFinite)) return;
+    const [x, y, z, ...turned] = saved as number[];
+    if (Math.hypot(...turned) > 0.5) me.tumble({ middle: [x, y, z], turned: turned as [number, number, number, number] });
+  },
+});
+
 const rules: Runner<"rules"> = (list, me, world) => {
   // For each rule: whether it was true the last time, how often it ran, and how long since.
   const states = list.map(() => ({ inside: false, ran: 0, since: 0 }));
@@ -147,4 +158,4 @@ const rules: Runner<"rules"> = (list, me, world) => {
 };
 
 /** Every kind of part, in the order they run each frame: rules before things are picked up, so a coin can still say something. A new kind is one more line here. */
-export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, rules, item };
+export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, body, rules, item };

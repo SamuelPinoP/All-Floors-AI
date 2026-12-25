@@ -1262,7 +1262,7 @@ export class SceneView {
   /** Take the objects that can move out of the world's own meshes, and set the rules going. */
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
-    const stage = this.stage = new PlayStage(preview, this.host, ({ kind }) => kind !== "tree" && kind !== "person",
+    const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
       (object) => this.drawAlone(object), () => this.glowTexture());
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
@@ -1459,12 +1459,12 @@ export class SceneView {
     // A stick that is only half pushed walks slowly.
     const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
+    const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
-      this.walk = this.stage.update(delta, this.walk, this.walker.position.y);
-      if (this.stage.objects.update(this.camera.position)) this.rig.invalidate();
+      this.walk = this.stage.update(delta, this.walk, this.walker.position.y, wish);
+      if (this.stage.draw(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around, this.inTheWay,
-      (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
+    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
     this.jumpAsked = false;
     if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;

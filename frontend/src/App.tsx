@@ -244,6 +244,15 @@ export default function App() {
     if (wanted && wanted !== opened) void openWorld(wanted);
   }, [wanted, opened, openWorld]);
 
+  // A world that was made or changed in another window is there when somebody comes home.
+  const atHome = route.view === "home";
+  useEffect(() => {
+    if (!atHome) return;
+    let active = true;
+    api.projects().then((list) => { if (active) setProjects(list.projects); }, () => {});
+    return () => { active = false; };
+  }, [atHome]);
+
   useEffect(() => {
     let active = true;
     (async () => {

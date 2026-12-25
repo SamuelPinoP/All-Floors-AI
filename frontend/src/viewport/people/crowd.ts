@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
+import { walksAbout } from "../../lib/people";
 import { Person, type Doing, type Motion, type Worn } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
@@ -16,7 +17,6 @@ const NOTICE = 5;
 /** Further than this, nobody can see a shadow or a breath. */
 const FAR = 90;
 
-const walks = ({ person }: SceneObject) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));
 export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
 const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
@@ -194,11 +194,11 @@ export class Crowd {
 
   /** Lets people walk about in a world, or with null sends everyone back to where they belong. */
   play(ground: (() => Ground) | null) {
-    this.streets = ground && [...this.members.values()].some(({ object }) => walks(object)) ? ground() : null;
+    this.streets = ground && [...this.members.values()].some(({ object }) => walksAbout(object)) ? ground() : null;
     for (const member of this.members.values()) {
       const { object, place } = member, person = object.person!, home: Spot = [object.position[0], object.position[2]];
       const pace = (person.age === "elder" ? 0.95 : person.age === "child" ? 1.35 : 1.25) + dice(`${object.id}/pace`)() * 0.2;
-      member.stroll = this.streets && walks(object) ? new Stroller(place.position.x, place.position.z, object.rotation_y, pace, person.doing === "walk" ? { points: [home, ...(person.route ?? [])], ends: person.route_ends ?? "back" } : null, dice(`${object.id}/stroll`)) : null;
+      member.stroll = this.streets && walksAbout(object) ? new Stroller(place.position.x, place.position.z, object.rotation_y, pace, person.doing === "walk" ? { points: [home, ...(person.route ?? [])], ends: person.route_ends ?? "back" } : null, dice(`${object.id}/stroll`)) : null;
       if (!ground) this.stand(member, object);
     }
   }

@@ -94,6 +94,11 @@ class Place:
         return (height > terrain["water_level_m"] + 0.4 and slope < _STEEPEST
                 and all(_from_line(x, z, a, b) > half + 0.5 for a, b, half in self.wet))
 
+    def level(self, rect: Rect) -> bool:
+        """Whether the ground is as good as flat there, so that things can stand on each other."""
+        here = ground(self.preview["terrain"], rect.x, rect.z)[0]
+        return all(abs(ground(self.preview["terrain"], x, z)[0] - here) < 0.15 for x, z in rect.corners())
+
     def free(self, rect: Rect, on_road: bool = False, apart: float = 0.0) -> bool:
         """Whether nothing is in the way, with ``apart`` metres to what the same message added."""
         half = self.preview["terrain"]["size_m"] / 2
@@ -160,14 +165,19 @@ def _nearest(spots: Iterable[Spot], near: Point, reach: float) -> list[Spot]:
 
 def find_spot(
     place: Place, kind: str, size: Sequence[float], near: Point, *, by_road: bool = False, exact: bool = False,
-    yaw: float = 0.0, rng: random.Random | None = None,
+    yaw: float = 0.0, level: bool = False, rng: random.Random | None = None,
 ) -> Spot | None:
-    """A free, dry place for a thing. ``exact`` keeps it as close to ``near`` as it can be."""
+    """A free, dry place for a thing. ``exact`` keeps it as close to ``near`` as it can be.
+
+    ``level`` asks for ground that is as good as flat.
+    """
     rng = rng or random.Random(0)
 
     def fits(spot: Spot, on_road: bool = False) -> bool:
-        return place.free(_footprint(spot.x, spot.z, size, yaw or spot.yaw, kind), on_road,
-                          0.0 if exact else _APART_M.get(kind, 0.0))
+        stands = _footprint(spot.x, spot.z, size, yaw or spot.yaw, kind)
+        if level and not place.level(stands):
+            return False
+        return place.free(stands, on_road, 0.0 if exact else _APART_M.get(kind, 0.0))
 
     if not exact:
         if kind == "streetlight" or by_road or kind in _BESIDE_ROADS:
@@ -212,6 +222,31 @@ def _middle(preview: dict[str, Any]) -> Point:
     return min(homes, key=lambda spot: math.hypot(*spot), default=(0.0, 0.0))
 
 
+def _is_stack(commands: Sequence[Any]) -> bool:
+    """Whether these are copies of one thing that stand on each other."""
+    return (all(isinstance(command, AddAssetInstance) for command in commands)
+            and len({command.asset_id for command in commands}) == 1
+            and any(command.position[1] > 0 for command in commands))
+
+
+def _settle_stack(
+    place: Place, library: dict[str, Any], commands: Sequence[Any], near: Point, rng: random.Random
+) -> list[Any]:
+    """A stack keeps its shape and gets one place, on ground that is as flat as it can be."""
+    size = library.get(commands[0].asset_id, {}).get("size") or (2.0, 2.0, 2.0)
+    wide = 2 * max(abs(command.position[0]) for command in commands) + size[0]
+    whole = (wide, size[1], size[2])
+    spot = (find_spot(place, "stack", whole, near, level=True, rng=rng)
+            or find_spot(place, "stack", whole, near, rng=rng) or Spot(*near, 0.0))
+    foot = ground(place.preview["terrain"], spot.x, spot.z)[0]
+    cos, sin = math.cos(spot.yaw), math.sin(spot.yaw)
+    return [command.model_copy(update={
+        "position": (round(spot.x + cos * command.position[0], 3), round(foot + command.position[1], 3),
+                     round(spot.z - sin * command.position[0], 3)),
+        "rotation_y": round(math.remainder(spot.yaw, math.tau), 3),
+    }) for command in commands]
+
+
 def settle(preview: dict[str, Any], library: dict[str, Any], commands: Sequence[Any], asked: Asked) -> list[Any]:
     """The same commands, with everything they add standing where it makes sense."""
     if not any(isinstance(command, (AddObject, AddAssetInstance, DuplicateObject, MoveObject)) for command in commands):
@@ -228,6 +263,8 @@ def settle(preview: dict[str, Any], library: dict[str, Any], commands: Sequence[
     says_where = bool(_SAYS_WHERE.search(message)) and not by_road
     rng = random.Random(message)
     settled = []
+    if _is_stack(commands):
+        return _settle_stack(place, library, commands, near, rng)
     for command in commands:
         if any(command is known for known in asked.placed):
             settled.append(command)

@@ -833,6 +833,44 @@ def a_game(studio: Studio) -> str:
     return f"a {Path(saved.value.path()).stat().st_size / 1e6:.1f} MB game played from the disk, offline, to its ending"
 
 
+def things_that_fall(studio: Studio) -> str:
+    """A crate in the air falls in a game that was opened from the disk, with no network."""
+    page, world = studio.page, studio.open_world()
+    project = world["id"]
+    edits = f"{studio.base}/api/projects/{project}/edits"
+    guide = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
+    x, y, z = guide["position"]
+    made = page.request.post(edits, data={"commands": [{"type": "add_asset_instance", "asset_id": "piece_crate",
+                                                        "position": [x, y + guide["size"][1] + 6, z]}]})
+    assert made.ok, made.text()
+    crate = made.json()["project"]["preview"]["objects"][-1]
+    assert crate["parts"]["body"]["weight"] == 16, crate["parts"]
+    exported = page.request.post(f"{studio.base}/api/projects/{project}/export/game", data={"title": "Falling"})
+    assert exported.ok, exported.text()
+    folder = Path(tempfile.mkdtemp(prefix="p2w-falling-"))
+    with zipfile.ZipFile(io.BytesIO(exported.body())) as archive:
+        archive.extractall(folder)
+    page.goto("about:blank")
+    context = page.context.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=0.5, offline=True)
+    try:
+        game = context.new_page()
+        errors: list[str] = []
+        game.on("pageerror", lambda error: errors.append(str(error)))
+        game.goto((folder / "index.html").as_uri())
+        game.get_by_role("button", name="Play", exact=True).click(timeout=60_000)
+        # The game saves every few seconds, with the place of everything that moved. On a slow machine a fall takes longer.
+        height = game.wait_for_function("""([id, below]) => {
+          const key = Object.keys(localStorage).find((name) => name.endsWith("-save"));
+          const body = key && JSON.parse(localStorage.getItem(key)).world?.objects?.[id]?.parts?.body;
+          return body && body[1] < below && body[1];
+        }""", arg=[crate["id"], crate["position"][1] - 1], timeout=90_000).json_value()
+        assert not errors, f"uncaught errors in the game: {errors}"
+        save_screenshot(game, studio.out / "game-falling.png")
+    finally:
+        context.close()
+    return f"a crate fell {crate['position'][1] + 0.5 - height:.1f} m in a game played from the disk, offline"
+
+
 def local_ai(studio: Studio) -> str:
     """The offer after the first world. The download itself is answered by the test."""
     page = studio.page
@@ -1107,6 +1145,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "game": ("A game without the studio", a_game),
+    "falling": ("Things that fall", things_that_fall),
     "local-ai": ("Local AI offer", local_ai),
 }
 

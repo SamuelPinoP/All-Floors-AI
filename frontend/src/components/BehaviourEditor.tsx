@@ -36,7 +36,7 @@ function Words({ label, value, max = 240, disabled, onSave }: { label: string; v
 
 /** What an object does in Play: a ready-made behaviour, its numbers, and rules of one's own. */
 export function BehaviourEditor({ object, objects, busy, edit }: { object: SceneObject; objects: SceneObject[]; busy: boolean; edit: EditScene }) {
-  const parts: Parts = object.parts ?? {}, now = behaviourOf(object.parts), { motion, light, item, rules = [] } = parts;
+  const parts: Parts = object.parts ?? {}, now = behaviourOf(object.parts), { motion, light, item, body, rules = [] } = parts;
   const [vector, setVector] = useState<string[] | null>(null);
   const [colour, setColour] = useState<string | null>(null);
   const others = objects.filter(({ id }) => id !== object.id);
@@ -44,6 +44,7 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
   const setMotion = (change: Partial<NonNullable<Parts["motion"]>>) => save({ ...parts, motion: { ...motion!, ...change } });
   const setLight = (change: Partial<NonNullable<Parts["light"]>>) => save({ ...parts, light: { ...light, ...change } });
   const setItem = (change: Partial<NonNullable<Parts["item"]>>) => save({ ...parts, item: { ...item, ...change } });
+  const setBody = (change: Partial<NonNullable<Parts["body"]>>) => save({ ...parts, body: { ...body, ...change } });
   const setRules = (next: Rule[]) => save({ ...parts, rules: next.map(readyRule) });
 
   function choose(behaviour: Behaviour) {
@@ -81,6 +82,14 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
         <Amount label="Shines" unit="m" value={light.reach ?? 12} min={1} max={60} disabled={busy} onSave={(reach) => setLight({ reach })} />
         <Amount label="Brightness" value={light.power ?? 1} min={0.05} max={10} disabled={busy} onSave={(power) => setLight({ power })} />
       </div>
+    </>}
+    {body && <>
+      <div className="rule__pair">
+        <Amount label="Weighs" unit="kg" value={body.weight ?? 20} min={0.05} max={100000} disabled={busy} onSave={(weight) => setBody({ weight })} />
+        <Amount label="Bounces" unit="%" value={(body.bounce ?? 0.05) * 100} max={95} disabled={busy} onSave={(bounce) => setBody({ bounce: bounce / 100 })} />
+      </div>
+      <Select label="Rolls like" value={body.shape ?? "box"} disabled={busy} onChange={(shape) => setBody({ shape })}
+        options={[{ value: "box", label: "A box: it doesn't roll" }, { value: "barrel", label: "A barrel" }, { value: "ball", label: "A ball" }]} />
     </>}
     {item && (
       <div className="rule__pair">
