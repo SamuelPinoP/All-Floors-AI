@@ -310,13 +310,19 @@ def on_foot(gap: float) -> bool:
     return 0.5 < gap < 1.3 or gap > 2.3
 
 
+def tree_width(tree: dict[str, Any]) -> float:
+    """How wide a tree is where people stand. A pine's branches reach down to them, other crowns are overhead."""
+    pine = "pine" in (tree.get("species"), (tree.get("foliage") or {}).get("species"))
+    return tree["size"][0] * 0.7 if pine else min(1.6, tree["size"][0] * 0.2)
+
+
 def _clear_of(objects: list[dict[str, Any]]) -> Callable[[float, float, float], bool]:
     """Whether a spot is a given distance away from everything that stands in the world."""
     solid = []
     for obj in objects:
         (x, _, z), (w, _, d) = obj["position"], obj["size"]
         if obj["kind"] == "tree":
-            w = d = min(1.6, w * 0.2)
+            w = d = tree_width(obj)
         solid.append((math.hypot(w, d) / 2, layout.Rect(x, z, w, d, obj.get("rotation_y", 0.0))))
     return lambda x, z, gap: all(
         math.hypot(x - rect.x, z - rect.z) > reach + gap or rect.distance(x, z) > gap for reach, rect in solid

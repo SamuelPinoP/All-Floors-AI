@@ -1,4 +1,5 @@
-import type { AtmosphereSettings } from "../types";
+import type { AtmosphereSettings, AtmosphereTrack, Preview } from "../types";
+import { atmosphereFromLighting } from "../viewport/atmosphere";
 
 export interface SkyLook {
   label: string;
@@ -34,3 +35,8 @@ export const SKIES: SkyLook[] = [
   { label: "Mist", picture: "linear-gradient(#b8c4cd, #dfe5e8 55%, #cfd7da 70%, #b4c0bf 81%, #9dada6)",
     settings: { ...NATURAL, hour: 8, cloud: 0.6, fog: 0.72, rain: 0, snow: 0 } },
 ];
+
+/** The world's sky as it is saved, or as its light makes it. */
+export const skyOf = (preview: Preview): AtmosphereTrack => preview.atmosphere ?? {
+  settings: atmosphereFromLighting(preview.lighting, preview.wind), keyframes: [], duration: 60, cursor: 0, playing: false,
+};

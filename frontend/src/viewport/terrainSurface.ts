@@ -253,6 +253,8 @@ export interface TerrainSurface {
   /** Grass, sand, rock and snow at each terrain point, and what groundUse() found, 0 to 255 each. */
   cover: Uint8Array;
   use: Uint8Array;
+  /** What covers this kind of land, and its colours. */
+  look: Look;
   /** A picture of the ground from straight above, for programs that can't draw it themselves. */
   picture: (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach?: number) => HTMLCanvasElement;
   /** Redraw what trees, roads and buildings do to the ground after an edit. */
@@ -354,7 +356,7 @@ export function createTerrainSurface(
     return canvas;
   };
   return {
-    material, uniforms, picture, cover, use: wearMap.image.data as Uint8Array,
+    material, uniforms, picture, cover, look, use: wearMap.image.data as Uint8Array,
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
