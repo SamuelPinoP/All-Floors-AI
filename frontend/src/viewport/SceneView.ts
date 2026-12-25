@@ -75,6 +75,9 @@ interface Callbacks {
   onArriving?: (part: ArrivalPart | null) => void;
 }
 
+/** For a page that only plays, and so never selects, drags or paints. */
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onStroke() {}, onStats() {} };
+
 export interface PlayListener {
   /** The player pressed E next to something. */
   use: (object: SceneObject) => void;
@@ -235,9 +238,9 @@ export class SceneView {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
   } | null = null;
 
-  constructor(container: HTMLElement, callbacks: Callbacks) {
+  constructor(container: HTMLElement, callbacks: Partial<Callbacks>) {
     this.container = container;
-    this.callbacks = callbacks;
+    this.callbacks = { ...UNHEARD, ...callbacks };
     this.arrival = new Arrival((part) => this.callbacks.onArriving?.(part));
 
     this.quality = chooseQuality();

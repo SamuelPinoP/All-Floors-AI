@@ -100,7 +100,6 @@ export function Game({ game }: { game: GameFile }) {
     const timer = window.setTimeout(() => {
       try {
         world = view.current = new SceneView(host.current!, {
-          onSelect: () => {}, onPosed: () => {}, onNote: () => {}, onStroke: () => {},
           onStats: ({ triangles }) => {
             if (ready || !triangles) return;
             ready = true;
