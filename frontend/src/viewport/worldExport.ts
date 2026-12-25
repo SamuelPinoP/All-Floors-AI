@@ -39,7 +39,7 @@ export interface WorldParts {
   /** Iron street lamps instead of modern ones. */
   old?: boolean;
   /** The finished model of a street thing that has one. */
-  body?: (object: SceneObject) => THREE.Mesh | null;
+  body?: (object: SceneObject) => THREE.Mesh[] | null;
   sky: Pick<SkyState, "light" | "lightDirection" | "lightIntensity"> | null;
 }
 

@@ -14,7 +14,16 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from noise import block, cells, fbm, gradient, ridged, smooth_max, smooth_min, smoothstep  # noqa: E402
+from noise import (
+    block,
+    cells,
+    fbm,
+    gradient,
+    ridged,
+    smooth_max,
+    smooth_min,
+    smoothstep,
+)
 
 OUT = Path(__file__).resolve().parent.parent / "frontend" / "public" / "models" / "rocks"
 
@@ -202,8 +211,8 @@ def tone(points, faces, spec):
     raised = smoothstep(0.08, 0.5, broad) * 0.6 + smoothstep(0.05, 0.35, fine) * 0.5
     patch = 0.5 + 0.9 * fbm(points, 1.1 / size, 4, seed)
     grain = rng.random(n).astype(np.float32)
-    colour = lambda *c: np.array(c, np.float32)[None]  # noqa: E731
-    mix = lambda a, b, t: a + (b - a) * np.clip(t, 0, 1)[:, None]  # noqa: E731
+    colour = lambda *c: np.array(c, np.float32)[None]
+    mix = lambda a, b, t: a + (b - a) * np.clip(t, 0, 1)[:, None]
     if spec["kind"] is sandstone:
         height = points[:, 2] + 0.05 * points[:, 0] + 0.03 * size * gradient(points * (0.9 / size), spec["seed"] + 9)
         band = np.floor(height * (15 / size) + 0.8 * gradient(points * (1.3 / size), seed + 3))
