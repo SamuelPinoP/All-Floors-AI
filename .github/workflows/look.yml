@@ -3,10 +3,15 @@ name: Look
 # Shows what a change does to the worlds and the studio: before and after
 # pictures in one comment on the pull request, and the pictures of `main` kept on
 # the `look` branch. It asks for a look; it is not a required check.
+#
+# On a pull request it runs when somebody asks for it, by adding the label
+# `pictures`: a set takes a machine for about half an hour, and the tests of every
+# other pull request need the machines more. The label goes away when the pictures
+# are there, so adding it again takes a new set.
 on:
   push:
     branches: [main]
-    paths: &look
+    paths:
       - 'frontend/**'
       - 'backend/app/engines/**'
       - 'backend/app/orchestrator/**'
@@ -15,13 +20,13 @@ on:
       - 'scripts/e2e_test.py'
       - '.github/workflows/look.yml'
   pull_request:
-    paths: *look
+    types: [labeled]
   workflow_dispatch:
 
 # On main only the newest merge waits its turn: when several land close together,
 # the ones in between are skipped instead of holding nine runners.
 concurrency:
-  group: look-${{ github.ref }}
+  group: look-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -38,6 +43,7 @@ jobs:
   # Runs the pull request's code, so it can only read.
   capture:
     name: Take the pictures (part ${{ matrix.part }} of 3)
+    if: github.event_name != 'pull_request' || github.event.label.name == 'pictures'
     strategy:
       fail-fast: false
       # One part after the other: the pictures can come later, but the tests of
@@ -46,7 +52,7 @@ jobs:
       matrix:
         part: [1, 2, 3]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +84,7 @@ jobs:
           fi
           ls before | wc -l
       - name: Take the pictures and compare them
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: python scripts/capture_look.py --shard ${{ matrix.part }}/3 --out look --before before
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -94,7 +100,7 @@ jobs:
     name: Show the pictures
     needs: capture
     if: >-
-      !cancelled() && needs.capture.result != 'cancelled' &&
+      !cancelled() && needs.capture.result != 'cancelled' && needs.capture.result != 'skipped' &&
       (github.event_name != 'pull_request' ||
        (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-latest
@@ -124,3 +130,9 @@ jobs:
             exit 0
           fi
           python3 scripts/publish_look.py --pictures "$PICTURES" --commit "$COMMIT" ${PULL:+--pull "$PULL"}
+      - name: Take the label off, so that adding it again asks for new pictures
+        if: always() && github.event.pull_request.number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PULL/labels/pictures" || true
