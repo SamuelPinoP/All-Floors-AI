@@ -69,16 +69,22 @@ function outline({ position, index }: Fitting["chest"], x: number, middle: V3, t
 function straps(look: Wearing, fitting: Fitting): Portion {
   const turns = 72, middle: V3 = [0, fitting.spine[1], fitting.spine[2]], colour = lit(toneOf(look.pack), 0.55), size = fitting.girth, position: number[] = [], index: number[] = [];
   for (const side of [1, -1]) {
-    const x = side * 0.092 * size, reach = outline(fitting.chest, x, middle, turns), wide = 0.019 * size;
-    const smooth = Array.from(reach, (_, i) => { let best = 0; for (let k = -1; k <= 1; k++) best = Math.max(best, reach[(i + k + turns) % turns]); return best; });
+    // The chest falls back towards the arms, so the way over it is measured in a few places.
+    const x = side * 0.092 * size, wide = 0.019 * size, reaches = [0, 0.03, 0.06, 0.09].map((more) => {
+      const reach = outline(fitting.chest, x + side * more * size, middle, turns);
+      return Array.from(reach, (_, i) => { let best = 0; for (let k = -1; k <= 1; k++) best = Math.max(best, reach[(i + k + turns) % turns]); return best; });
+    });
+    const over = (i: number, more: number) => { const at = Math.min(2.999, Math.max(0, more / 0.03)), low = Math.floor(at), a = reaches[low][(i + turns) % turns], b = reaches[low + 1][(i + turns) % turns]; return a && b ? a + (b - a) * (at - low) : a || b; };
     const start = position.length / 3;
     let rows = 0;
     // From the small of the back up over the shoulder and down to the ribs. Turning counts from straight up towards the front.
     for (let i = -22; i <= 21; i++) {
-      const at = (i + turns) % turns, turn = (i / turns) * Math.PI * 2, far = (smooth[(at + turns - 1) % turns] + 2 * smooth[at] + smooth[(at + 1) % turns]) / 4;
+      const turn = (i / turns) * Math.PI * 2, more = ease(i < 0 ? 7 : 9, 21, Math.abs(i)) * (i < 0 ? 0.045 : 0.086), far = (over(i - 1, more) + 2 * over(i, more) + over(i + 1, more)) / 4;
       if (far < 0.05) continue;
-      const lean = x + side * ease(7, 21, Math.abs(i)) * 0.055 * size;
-      for (const [across, off] of [[-1, 0.001], [-0.8, 0.011], [0.8, 0.011], [1, 0.001]]) {
+      const lean = x + side * more * size;
+      // Its lower end goes in under the arm.
+      const sunk = ease(18, 21, i) * 0.016;
+      for (const [across, off] of [[-1, 0.001 - sunk], [-0.8, 0.011 - sunk], [0.8, 0.011 - sunk], [1, 0.001 - sunk]]) {
         position.push(lean + across * wide, middle[1] + Math.cos(turn) * (far + off), middle[2] + Math.sin(turn) * (far + off));
       }
       if (rows++) for (let k = 0; k < 3; k++) { const a = start + (rows - 2) * 4 + k; index.push(a, a + 4, a + 1, a + 1, a + 4, a + 5); }
@@ -131,11 +137,31 @@ function model(parts: Part[], coarse: number, bones: string[], put: (x: number, 
 
 const moved = (from: V3, to: V3, size: number) => (x: number, y: number, z: number): V3 => [(x - from[0]) * size + to[0], (y - from[1]) * size + to[1], (z - from[2]) * size + to[2]];
 
+/** Where a place on a scarf goes: around the neck, and with its end on whatever is worn on the chest. */
+function lying({ neck, girth, chest: { position } }: Fitting) {
+  const put = moved(NECK, neck, girth), STEP = 0.01, front = new Map<number, number>(), [, high, deep] = put(0, 1.48, 0.098), [, low] = put(0, 1.225, 0);
+  for (let v = 0; v < position.length; v += 3) {
+    if (position[v] < 0 || position[v] > 0.105 * girth) continue;
+    const row = Math.round(position[v + 1] / STEP);
+    front.set(row, Math.max(front.get(row) ?? -1, position[v + 2]));
+  }
+  // The end hangs down from the furthest place above it, as cloth does.
+  const hang = new Map<number, number>();
+  let far = -1;
+  for (let row = Math.round(high / STEP); row >= Math.round(low / STEP) - 3; row--) { far = Math.max(far - 0.0012, front.get(row) ?? -1); hang.set(row, far); }
+  return (x: number, y: number, z: number): V3 => {
+    const place = put(x, y, z), down = ease(1.475, 1.44, y);
+    if (!down) return place;
+    const t = (1.48 - y) / 0.255, own = deep + (ease(0, 0.5, t) * 0.036 + ease(0.5, 1, t) * 0.012) * girth, rows = place[1] / STEP, a = hang.get(Math.floor(rows)) ?? -1, b = hang.get(Math.ceil(rows)) ?? a;
+    return [place[0], place[1], place[2] + down * Math.max(0, a + (b - a) * (rows - Math.floor(rows)) + 0.011 - own)];
+  };
+}
+
 /** Whatever somebody wears or carries besides clothes. `coarse` above 1 saves triangles, and `plain` leaves the pictures out. */
 export function extras(look: Wearing, fitting: Fitting, coarse: number, plain: boolean): Portion[] {
-  const { bones, crown, skull, neck, girth, spine } = fitting, out: Portion[] = [];
+  const { bones, crown, skull, girth, spine } = fitting, out: Portion[] = [];
   if (look.hat !== "none") out.push(...hat(look.hat, look, coarse, plain, bones.indexOf("head"), moved(CROWN, crown, skull)));
-  if (look.carries === "scarf") out.push(...wrap(look, coarse, plain, bones.indexOf("chest"), bones.indexOf("neck"), moved(NECK, neck, girth)));
+  if (look.carries === "scarf") out.push(...wrap(look, coarse, plain, bones.indexOf("chest"), bones.indexOf("neck"), lying(fitting)));
   if (look.carries === "pack") {
     const back = outline(fitting.chest, 0.004, [0, spine[1], spine[2]], 72), behind = Math.max(...back.slice(52, 57));
     out.push(model(packParts(look), coarse, bones, moved([0, 1.265, -0.116], [0, spine[1] + 0.02, spine[2] - behind], girth)), straps(look, fitting));

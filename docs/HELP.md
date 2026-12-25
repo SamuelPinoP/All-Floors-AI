@@ -82,11 +82,27 @@ With the local AI they answer in their own words. Without it, simple rules answe
 
 Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
 
-- **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel and a ball. They work as soon as they are in the world.
+- **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel, a ball and a stone golem to fight. They work as soon as they are in the world.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
 - **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
 - Or type it: `Add five coins`, `Make the crate spin`, `Make the bench say "Sit down, stranger"`, `Make the crate a button that opens the door`, `Add a stack of 50 crates`, `Let me push the bench`.
+
+### Enemies and spells
+
+Say what a spell should do, and it's on that key the next time you press Play:
+
+- `Create an ice spell that with Q lands 20 ice shards on the target enemy`
+- `Add a frost spell on R that rains 40 icicles on the enemy every 8 seconds`
+- `Create a fire spell that throws 5 fireballs with R`
+- `A lightning spell on F that strikes the enemy three times`
+- `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
+
+You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
+
+**Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
+
+A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
 
@@ -124,6 +140,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Enter** in the world | Select what is in the middle, or use the brush there |
 | **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
 | **Esc** | Open the menu in Play, close a menu, clear the selection |
+| Your spells' keys, **Tab** in Play | Cast, and aim at the next enemy |
 | **Mouse**, **Space**, **Shift**, **E**, **V** in Play | Look around, jump, run, talk or look closer, see through your eyes |
 | **?** | Show every shortcut |
 | **Ctrl ,** | Open Settings: field of view, mouse speed, sound and snapping steps |

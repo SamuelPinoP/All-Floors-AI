@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
 import { changing, GameWorld, type GameState, type Host, type Live, type PlayerState } from "../engine/gameWorld";
+import { Fight, type Look, type Place } from "../engine/fight";
 import type { Ground, Physics } from "../engine/physics";
 import { loadRapier } from "../engine/rapier";
 import { LiveObjects, type Drawn } from "./liveObjects";
@@ -53,6 +54,9 @@ function solids(object: SceneObject): NonNullable<Ground["lying"]> | null {
   });
 }
 
+/** Whether there is anybody to fight, or anything to fight with. */
+const fights = ({ objects, spells }: Preview) => Boolean(spells?.length) || objects.some(({ parts }) => parts?.foe);
+
 /** A world while it's played: the rules that run in it, and the objects they move. */
 export class PlayStage {
   readonly game: GameWorld;
@@ -70,21 +74,27 @@ export class PlayStage {
   private over = false;
   private busy = false;
 
+  /** Enemies, spells and the player's health, in a world that has any of them. */
+  readonly fight: Fight | null;
+
   private preview: Preview;
 
   /** `draws` says which objects can be drawn apart: plants and people can't. */
   constructor(private saved: Preview, host: Host, private streets: Streets, draws: (object: SceneObject) => boolean, draw: (object: SceneObject) => Drawn, glow: () => THREE.Texture,
     /** Builds a building's door, and takes it out of the building or puts it back. */
-    leaves: { draw: (id: string) => THREE.Mesh[]; hide: (id: string, hidden: boolean) => void }) {
+    leaves: { draw: (id: string) => THREE.Mesh[]; hide: (id: string, hidden: boolean) => void },
+    /** Where people who fight can go. */
+    place: () => Place) {
     const preview = this.preview = withDoors(onStreets(saved, streets));
     this.game = new GameWorld(preview.objects, host);
     const moving = changing(preview.objects), all = [...this.game.live.values()], lives = all.filter(({ home }) => moving.has(home.id) && draws(home) && !doorOf(home.id));
     this.apart = new Set(lives.map(({ home }) => home.id));
-    this.objects = new LiveObjects(lives, draw, glow());
+    this.objects = new LiveObjects(lives.filter(({ foe }) => !foe), draw, glow());
     this.doors = new OpenDoors(all.filter(({ home }) => doorOf(home.id)), leaves.draw, (id, hidden) => {
       leaves.hide(id, hidden);
       this.swung?.(this.game.live.get(id)!.object, hidden);
     });
+    this.fight = fights(preview) ? new Fight(this.game, preview.spells ?? [], place(), () => { host.sendPlayer(null); host.say("You were beaten. Back to the start!", null); }) : null;
     if (preview.objects.some(({ parts }) => parts?.body)) void this.addWeight(host);
   }
 
@@ -106,7 +116,7 @@ export class PlayStage {
     }
   }
 
-  static needed = ({ objects }: Preview) => objects.some(({ parts }) => parts && (parts.motion || parts.light || parts.item || parts.body || parts.rules?.length)) || objects.some((object) => insideOf(object));
+  static needed = (preview: Preview) => preview.objects.some((object) => { const { parts } = object; return parts && (parts.motion || parts.light || parts.item || parts.body || parts.rules?.length) || insideOf(object); }) || fights(preview);
 
   /** The world with everything where it is now, to walk through. */
   get world(): Preview {
@@ -115,9 +125,10 @@ export class PlayStage {
   }
 
   /** One frame, before the player moves. `wish` is where they want to go. Returns the player, carried by whatever they stand on. */
-  update(delta: number, walk: Walker, feet: number, wish: { x: number; z: number }): Walker {
+  update(delta: number, walk: Walker, feet: number, wish: { x: number; z: number }, look: Look): Walker {
     const player: PlayerState = { x: walk.x, y: feet, z: walk.z, on: walk.on ?? null, wish }, moved = this.game.update(delta, player);
     const under = player.on ? this.game.live.get(player.on) : undefined, from = under && [...under.object.position];
+    this.fight?.update(delta, player, look);
     this.physics?.update(delta, player);
     const x = (moved?.x ?? 0) + (from ? under!.object.position[0] - from[0] : 0), z = (moved?.z ?? 0) + (from ? under!.object.position[2] - from[2] : 0);
     return x || z ? { ...walk, x: walk.x + x, z: walk.z + z } : walk;

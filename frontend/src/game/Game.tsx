@@ -5,6 +5,7 @@ import { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Check, Play } from "../components/Icons";
+import { FightHud, fightKeys } from "../components/FightHud";
 import { ItemCount } from "../components/ItemCount";
 import { ControlsDialog, SettingsDialog } from "./dialogs";
 import type { GameFile } from "./gameFile";
@@ -55,6 +56,8 @@ export function Game({ game }: { game: GameFile }) {
   const now = useRef({ open: null as Window, stage: "opening" as Stage, found: false, seconds: 0, held: false });
   /** Where to go on when the world has been built again. */
   const resume = useRef<GameSave | null>(null);
+
+  const seen = useCallback(() => view.current, []);
 
   const show = useCallback((next: Window) => {
     now.current.open = next;
@@ -246,6 +249,11 @@ export function Game({ game }: { game: GameFile }) {
         if (pad.pressed.has("jump")) world?.jump();
         if (pad.pressed.has("use")) world?.useNearby();
         if (pad.pressed.has("view")) turnView();
+        if (pad.pressed.has("aim")) world?.aimNext();
+        for (const [at, button] of (["cast", "back"] as const).entries()) {
+          const spell = pad.pressed.has(button) && world?.fight?.spells[at];
+          if (spell) world?.castSpell(spell.key);
+        }
         if (pad.pressed.has("menu")) pause("menu");
         return;
       }
@@ -319,6 +327,7 @@ export function Game({ game }: { game: GameFile }) {
       {stage === "playing" && (
         <div className="play">
           <ItemCount {...items} />
+          <FightHud view={seen} preview={game.preview} touch={touch} />
           {goal && (
             <div className="game__goal">
               {found ? <><Check size={16} /> You found {named(goal.label)}</> : <>
@@ -335,7 +344,7 @@ export function Game({ game }: { game: GameFile }) {
             {!open && !holding && !touch && <p className="play__prompt play__fades">Click to look around with the mouse</p>}
             {!touch && (
               <ul className="play__hints play__fades" aria-label="Controls">
-                {HINTS.map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
+                {[...HINTS, ...fightKeys(game.preview)].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}
               </ul>
             )}
           </div>
@@ -356,7 +365,7 @@ export function Game({ game }: { game: GameFile }) {
         </Dialog>
       )}
       {open === "settings" && <SettingsDialog settings={settings} onChange={change} onClose={closeSettings} />}
-      {open === "controls" && <ControlsDialog onClose={() => show(now.current.stage === "playing" ? "menu" : null)} />}
+      {open === "controls" && <ControlsDialog spells={game.preview.spells ?? []} onClose={() => show(now.current.stage === "playing" ? "menu" : null)} />}
       {open === "ending" && (
         <Dialog title={ending !== null || !(goal || game.collect) ? "You did it!" : goal ? `You found ${named(goal.label)}!` : "You found everything!"} onClose={goOn}>
           {ending && <p>{ending}</p>}
