@@ -11,10 +11,12 @@ The placement code keeps the same queries: ``height_at``, ``slope`` and
 
 from __future__ import annotations
 
+import heapq
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from itertools import pairwise
+from typing import Any, Callable
 
 from app.engines import hydrology
 from app.engines.erosion import hydraulic_erosion, thermal_erosion
@@ -22,6 +24,10 @@ from app.engines.noise import clamp, fbm_perlin, perlin, ridged, smoothstep
 from app.schemas import TerrainSpec, WaterSpec
 
 DEFAULT_RESOLUTION = 129
+# The farthest a river is looked for around a spot, in metres. It covers the widest footprint.
+RIVER_REACH_M = 48.0
+# How far a lake stays below the lowest pass out of its basin.
+LAKE_FREEBOARD_M = 0.8
 MASK_NAMES = ("water", "sand", "grass", "rock", "snow")
 
 
@@ -45,6 +51,7 @@ class Heightfield:
     erosion: dict[str, Any] = field(default_factory=dict)
     hydrology: dict[str, Any] = field(default_factory=dict)
     stage_ms: dict[str, int] = field(default_factory=dict)
+    _river_buckets: dict[tuple[int, int], list[tuple[float, ...]]] | None = None
 
     def height_at(self, x: float, z: float) -> float:
         """Bilinear sample in world metres (terrain centred on the origin)."""
@@ -63,8 +70,33 @@ class Heightfield:
         bottom = h01 + (h11 - h01) * fx
         return top + (bottom - top) * fz
 
-    def is_land(self, x: float, z: float, margin_m: float = 1.0) -> bool:
-        return self.water_visible is False or self.height_at(x, z) > self.water_level_m + margin_m
+    def is_land(self, x: float, z: float, margin_m: float = 1.0, *, over_rivers: bool = False) -> bool:
+        """Dry ground at least ``margin_m`` above every sea or lake, and off every river.
+
+        Bridges, and later piers, pass ``over_rivers`` to stand across a river.
+        """
+        height = self.height_at(x, z)
+        if self.water_kind.startswith("sea") and height <= self.water_level_m + margin_m:
+            return False
+        for body in self.water_bodies:
+            reach = math.hypot(x - body["center"][0], z - body["center"][1])
+            if reach <= body["radius_m"] and height <= body["level_m"] + margin_m:
+                return False
+        return over_rivers or self.river_clearance(x, z) > margin_m
+
+    def river_clearance(self, x: float, z: float) -> float:
+        """Metres to the edge of the nearest river, negative in the river, at most ``RIVER_REACH_M``."""
+        if not self.rivers:
+            return RIVER_REACH_M
+        if self._river_buckets is None:
+            self._river_buckets = _bucket_rivers(self.rivers)
+        nearest = RIVER_REACH_M
+        square = (int(x // RIVER_REACH_M), int(z // RIVER_REACH_M))
+        for ax, az, bx, bz, half_width in self._river_buckets.get(square, ()):
+            dx, dz = bx - ax, bz - az
+            t = clamp(((x - ax) * dx + (z - az) * dz) / max(1e-9, dx * dx + dz * dz), 0.0, 1.0)
+            nearest = min(nearest, math.hypot(x - ax - t * dx, z - az - t * dz) - half_width)
+        return nearest
 
     def slope(self, x: float, z: float) -> float:
         d = max(1.0, self.size_m / self.resolution)
@@ -78,6 +110,22 @@ class Heightfield:
         ix = int(clamp((x + half) / self.size_m, 0.0, 1.0) * (n - 1))
         iz = int(clamp((z + half) / self.size_m, 0.0, 1.0) * (n - 1))
         return self.normals[iz * n + ix]
+
+
+def _bucket_rivers(rivers: list[dict[str, Any]]) -> dict[tuple[int, int], list[tuple[float, ...]]]:
+    """River segments by the squares of ``RIVER_REACH_M`` whose spots they can be nearest to."""
+    buckets: dict[tuple[int, int], list[tuple[float, ...]]] = {}
+    for river in rivers:
+        half_width = river["width_m"] / 2
+        reach = RIVER_REACH_M + half_width
+        for a, b in pairwise(river["points"]):
+            segment = (a[0], a[2], b[0], b[2], half_width)
+            for i in range(int((min(a[0], b[0]) - reach) // RIVER_REACH_M),
+                           int((max(a[0], b[0]) + reach) // RIVER_REACH_M) + 1):
+                for j in range(int((min(a[2], b[2]) - reach) // RIVER_REACH_M),
+                               int((max(a[2], b[2]) + reach) // RIVER_REACH_M) + 1):
+                    buckets.setdefault((i, j), []).append(segment)
+    return buckets
 
 
 def _shape_noise(u: float, v: float, seed: int, roughness: float) -> tuple[float, float]:
@@ -169,6 +217,100 @@ def _depress_lake(
                 heights[y * n + x] -= depth * math.exp(-((distance / radius_norm) ** 2) * 1.5)
 
 
+def _basin(
+    heights: list[float], n: int, start: int, inside: Callable[[int], bool]
+) -> tuple[dict[int, float], float]:
+    """The hollow around ``start``: for each cell, the lowest level that floods it, and the spill level.
+
+    It walks outwards over the lowest passes until one leaves the ``inside`` area.
+    """
+    levels: dict[int, float] = {}
+    queue = [(heights[start], start)]
+    seen = {start}
+    while queue:
+        level, index = heapq.heappop(queue)
+        if not inside(index):
+            return levels, level
+        levels[index] = level
+        for neighbor in hydrology.neighbors(index, n):
+            if neighbor not in seen:
+                seen.add(neighbor)
+                heapq.heappush(queue, (max(level, heights[neighbor]), neighbor))
+    return levels, math.inf
+
+
+def _fit_lake(
+    heights: list[float],
+    n: int,
+    size_m: float,
+    centre: tuple[float, float],
+    radius_m: float,
+    wanted_level: float,
+    sea_level: float | None,
+) -> dict[str, Any]:
+    """Fill the hollow at ``centre`` to at most ``wanted_level`` and return the lake.
+
+    The lake is drawn as a disc, so its surface must meet rising ground all the way
+    round. The water stays below the lowest pass out of the hollow, and lower ground
+    that the disc would cover without being part of the lake is raised to a bank.
+    """
+    cell = size_m / (n - 1)
+    half = size_m / 2.0
+    cx, cz = centre
+    xs = [(index % n) * cell - half for index in range(n * n)]
+    zs = [(index // n) * cell - half for index in range(n * n)]
+    reach = [math.hypot(x - cx, z - cz) / radius_m for x, z in zip(xs, zs, strict=True)]
+    sea = {i for i, height in enumerate(heights) if sea_level is not None and height <= sea_level}
+
+    def inside(index: int) -> bool:
+        x, y = index % n, index // n
+        return (
+            0 < x < n - 1
+            and 0 < y < n - 1
+            and reach[index] * radius_m < size_m * 0.28
+            and index not in sea
+        )
+
+    def hollow() -> tuple[int, dict[int, float], float]:
+        start = min((i for i in range(n * n) if reach[i] <= 0.6), key=lambda i: (heights[i], i))
+        levels, spill = _basin(heights, n, start, inside)
+        return start, levels, round(min(wanted_level, spill - LAKE_FREEBOARD_M), 2)
+
+    depth = clamp(radius_m * 0.05, 2.0, 12.0)
+    start, levels, level = hollow()
+    if level < heights[start] + depth:
+        # Hardly a hollow, so the lake would be a puddle: dig its bed and close its bank.
+        for index, distance in enumerate(reach):
+            if distance < 1.0:
+                bed = wanted_level - depth * 1.6 * (1.0 - distance * distance)
+                heights[index] = round(min(heights[index], bed), 2)
+                sea.discard(index)
+            elif distance < 1.5:
+                bank = wanted_level + LAKE_FREEBOARD_M * (3.0 - 2.0 * distance)
+                heights[index] = round(max(heights[index], bank), 2)
+        start, levels, level = hollow()
+
+    lake = [index for index, flooded_at in levels.items() if flooded_at <= level]
+    cx = (min(xs[i] for i in lake) + max(xs[i] for i in lake)) / 2
+    cz = (min(zs[i] for i in lake) + max(zs[i] for i in lake)) / 2
+    radius = max(math.hypot(xs[i] - cx, zs[i] - cz) for i in lake) + cell * 1.5
+
+    bank = round(level + LAKE_FREEBOARD_M, 2)
+    for index in range(n * n):
+        flooded_at = levels.get(index, math.inf)
+        # The shore floods at its own height; a hollow behind a pass floods above it.
+        if flooded_at <= level or flooded_at <= heights[index] or heights[index] >= bank:
+            continue
+        if math.hypot(xs[index] - cx, zs[index] - cz) < radius + cell * 1.5:
+            heights[index] = bank
+    return {
+        "kind": "lake",
+        "level_m": level,
+        "center": [round(cx, 1), round(cz, 1)],
+        "radius_m": round(radius, 1),
+    }
+
+
 def _quantile(values: list[float], ratio: float) -> float:
     if not values:
         return 0.0
@@ -238,7 +380,7 @@ def _analysis(
             slope = raw_slopes[index]
             world_x = (x / (n - 1)) * size_m - half
             world_z = (y / (n - 1)) * size_m - half
-            in_lake = lake is not None and math.hypot(world_x - lake_cx, world_z - lake_cz) <= lake_radius * 1.12
+            in_lake = lake is not None and math.hypot(world_x - lake_cx, world_z - lake_cz) <= lake_radius
             local_water = lake_level if in_lake else sea_level_m
             submerged = has_water and height <= local_water + 0.05
             above = height - local_water
@@ -307,7 +449,7 @@ def build_terrain(
     stage_ms["terrain"] = int((time.perf_counter() - tick) * 1000)
 
     tick = time.perf_counter()
-    droplets = min(18000, max(5000, int(n * n * 0.55)))
+    droplets = min(18000, int(n * n * 0.55))
     hydraulic = hydraulic_erosion(heights, n, seed + 101, droplets)
     thermal = thermal_erosion(hydraulic.heights, n, iterations=2, talus=0.018)
     heights = thermal.heights
@@ -354,22 +496,9 @@ def build_terrain(
         if water.sea:
             lake_level = max(lake_level, sea_level + relief_m * 0.02)
         lake_level = clamp(lake_level, min_height + relief_m * 0.01, max_height - relief_m * 0.01)
-        below = []
-        for y in range(n):
-            for x in range(n):
-                wx = (x / (n - 1)) * size_m - size_m / 2
-                wz = (y / (n - 1)) * size_m - size_m / 2
-                distance = math.hypot(wx - centre_x, wz - centre_z)
-                if distance <= radius_m * 1.7 and heights_m[y * n + x] <= lake_level:
-                    below.append(distance)
-        if below:
-            radius_m = clamp(max(below) * 1.02, size_m * 0.045, size_m * 0.30)
-        lake_body = {
-            "kind": "lake",
-            "level_m": round(lake_level, 2),
-            "center": [round(centre_x, 1), round(centre_z, 1)],
-            "radius_m": round(radius_m, 1),
-        }
+        lake_body = _fit_lake(
+            heights_m, n, size_m, (centre_x, centre_z), radius_m, lake_level, sea_level if water.sea else None
+        )
 
     water_visible = bool(water.sea or water.lake)
     water_level = sea_level if water.sea else (lake_body["level_m"] if lake_body else 0.0)

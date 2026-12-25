@@ -83,6 +83,8 @@ def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings) -> li
     mask = base64.b64decode(masks[settings.mask]) if settings.mask in masks else None
     if settings.mask != "any" and mask is None:
         return []
+    # The water mask covers lakes above the sea, which the sea level alone misses.
+    flooded = base64.b64decode(masks["water"]) if "water" in masks else b""
     half = terrain["size_m"] / 2
     placed: list[dict] = []
     for _ in range(settings.count * 30):
@@ -96,7 +98,10 @@ def scatter(terrain: dict, objects: list[dict], settings: ScatterSettings) -> li
         y, slope, index = ground(terrain, x, z)
         if slope > settings.max_slope or (mask is not None and (index >= len(mask) or mask[index] < 100)):
             continue
-        if y < terrain.get("water_level_m", -1000):
+        if index < len(flooded):
+            if flooded[index] > 127:
+                continue
+        elif y < terrain.get("water_level_m", -1000):
             continue
         if any(obj.get("kind") == "building" and abs(x - obj["position"][0]) < obj["size"][0] / 2
                and abs(z - obj["position"][2]) < obj["size"][2] / 2 for obj in objects):

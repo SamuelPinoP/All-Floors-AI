@@ -103,7 +103,7 @@ def _road_runs(
     runs: list[list[list[float]]] = []
     current: list[list[float]] = []
     for x, z in raw:
-        if hf.is_land(x, z, 0.4):
+        if hf.is_land(x, z, 0.4, over_rivers=True):
             current.append([round(x, 2), round(hf.height_at(x, z) + 0.25, 2), round(z, 2)])
         else:
             if len(current) >= 2:
@@ -309,6 +309,8 @@ def _buildings(
                        for u in (-w / 2, w / 2) for v in (-d / 2, d / 2)]
         if not all(hf.is_land(cx, cz, water_margin) for cx, cz in corners):
             continue
+        if hf.river_clearance(x, z) < math.hypot(w, d) / 2 + water_margin:
+            continue
         if hf.slope(x, z) > slope_limit:
             continue
         if _near_road(x, z, roads, max(w, d) / 2):
@@ -373,7 +375,7 @@ def _props(
 ) -> list[dict[str, Any]]:
     if not bp.props or budget <= 0:
         return []
-    lights = _road_samples(roads, step=4)
+    lights = [spot for spot in _road_samples(roads, step=4) if hf.is_land(spot["x"], spot["z"], 0.8)]
     objects: list[dict[str, Any]] = []
     palette = ["#d94f6a", "#4f8fd9", "#d9c14f", "#8f4fd9", "#4fd9b5", "#c7cdd6"]
     rng = _rng(bp.terrain.seed, "props")
@@ -389,8 +391,6 @@ def _props(
                     break
                 spot = lights[light_index % len(lights)]
                 light_index += 1
-                if not hf.is_land(spot["x"], spot["z"], 0.8):
-                    continue
                 dims = PROP_DIMS[kind]
                 objects.append(
                     {
@@ -579,12 +579,12 @@ def _lighting(bp: EnvironmentBlueprint) -> dict[str, Any]:
     return preset
 
 
-def build_preview(bp: EnvironmentBlueprint) -> dict[str, Any]:
+def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> dict[str, Any]:
     total_start = time.perf_counter()
     stage_ms: dict[str, int] = {}
 
     tick = _timer()
-    hf = build_terrain(bp.terrain, bp.water)
+    hf = build_terrain(bp.terrain, bp.water, resolution=resolution)
     stage_ms["terrain"] = hf.stage_ms.get("terrain", tick())
     stage_ms["erosion"] = hf.stage_ms.get("erosion", 0)
     stage_ms["hydrology"] = hf.stage_ms.get("hydrology", 0)

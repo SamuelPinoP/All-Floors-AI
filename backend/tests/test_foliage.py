@@ -1,3 +1,4 @@
+import base64
 from copy import deepcopy
 
 from app.services.foliage import ScatterSettings, foliage_asset, ground, scatter
@@ -53,3 +54,9 @@ def test_foliage_edits_replay_and_erase():
     assert final["objects"] == []
     assert apply_scene_edit_log(blueprint, deepcopy(preview), log + more)["wind"] == final["wind"]
     assert apply_scene_edit_log(blueprint, deepcopy(preview), log + more)["objects"] == []
+
+
+def test_scatter_stays_out_of_a_lake_above_the_sea():
+    lake = {**terrain(), "masks": {"water": base64.b64encode(bytes([255] * 9)).decode("ascii")}}
+    settings = ScatterSettings(center=(0, 0), radius=20, count=8, mask="any", seed=42)
+    assert not scatter(lake, [], settings)
