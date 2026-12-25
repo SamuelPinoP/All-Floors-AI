@@ -243,9 +243,13 @@ def settle(preview: dict[str, Any], library: dict[str, Any], commands: Sequence[
         if not isinstance(command, (AddObject, AddAssetInstance)):
             settled.append(command)
             continue
-        kind = command.kind if isinstance(command, AddObject) else "asset"
-        size = (command.size or _PERSON) if isinstance(command, AddObject) else (
-            library.get(command.asset_id, {}).get("size") or (2.0, 2.0, 2.0))
+        if isinstance(command, AddObject):
+            kind, size = command.kind, command.size or _PERSON
+        else:
+            entry = library.get(command.asset_id, {})
+            kind, size = entry.get("kind", "prop"), entry.get("size") or (2.0, 2.0, 2.0)
+            if kind == "prop":  # A bench is a prop called bench.
+                kind = entry.get("recipe", {}).get("archetype", kind)
         x, y, z = command.position
         # The local AI answers with the middle of the world when it doesn't know.
         chosen = says_where and (x, z) != (0, 0)
