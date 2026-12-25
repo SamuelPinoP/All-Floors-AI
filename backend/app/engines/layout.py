@@ -156,9 +156,9 @@ class Lanes:
 class Routes:
     """The easiest ways over the land: round lakes and hills, and straight across a river."""
 
-    def __init__(self, hf: Heightfield) -> None:
+    def __init__(self, hf: Heightfield, points: int = 65) -> None:
         self.hf = hf
-        self.n = 65
+        self.n = points
         self.cell = hf.size_m / (self.n - 1)
         self.half = hf.size_m / 2
         spots = [(i % self.n * self.cell - self.half, i // self.n * self.cell - self.half) for i in range(self.n**2)]
@@ -166,6 +166,8 @@ class Routes:
         self.dry = [hf.is_land(x, z, 1.0, over_rivers=True) for x, z in spots]
         self.river = [hf.nearest_river(x, z)[0] < self.cell * 0.4 for x, z in spots]
         self.used: set[int] = set()
+        # Places a road would rather go round, and how many times more they cost.
+        self.dear: dict[int, float] = {}
 
     def index(self, x: float, z: float) -> int:
         column = round(clamp((x + self.half) / self.cell, 0, self.n - 1))
@@ -173,6 +175,15 @@ class Routes:
 
     def spot(self, index: int) -> Point:
         return index % self.n * self.cell - self.half, index // self.n * self.cell - self.half
+
+    def around(self, x: float, z: float, reach: float) -> Iterator[int]:
+        """The places within ``reach`` metres of a spot."""
+        first, last = ([round(clamp((v + way * reach + self.half) / self.cell, 0, self.n - 1)) for v in (x, z)]
+                       for way in (-1, 1))
+        for iz in range(first[1], last[1] + 1):
+            for ix in range(first[0], last[0] + 1):
+                if math.hypot(ix * self.cell - self.half - x, iz * self.cell - self.half - z) <= reach:
+                    yield iz * self.n + ix
 
     def spread(self, start: int, reuse: float = 1.0) -> tuple[dict[int, float], dict[int, int]]:
         """What it costs to reach every place from ``start``, and the step before each one.
@@ -201,6 +212,8 @@ class Routes:
                     step += self.cell * 5
                 if to in self.used:
                     step *= reuse
+                if to in self.dear:
+                    step *= self.dear[to]
                 if spent + step < cost.get(to, math.inf):
                     cost[to] = spent + step
                     came[to] = at

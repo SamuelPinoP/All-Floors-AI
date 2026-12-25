@@ -92,11 +92,7 @@ class Heightfield:
             margin_m = 0.0
         if self.water_kind.startswith("sea") and height <= self.water_level_m + margin_m:
             return False
-        for body in self.water_bodies:
-            reach = math.hypot(x - body["center"][0], z - body["center"][1])
-            if reach <= body["radius_m"] and height <= body["level_m"] + margin_m:
-                return False
-        return True
+        return not any(height <= body["level_m"] + margin_m and covers(body, x, z) for body in self.water_bodies)
 
     def nearest_river(self, x: float, z: float) -> tuple[float, float]:
         """Metres to the edge of the nearest river, negative in it, and its water level there.
@@ -134,6 +130,20 @@ class Heightfield:
         ix = int(clamp((x + half) / self.size_m, 0.0, 1.0) * (n - 1))
         iz = int(clamp((z + half) / self.size_m, 0.0, 1.0) * (n - 1))
         return self.normals[iz * n + ix]
+
+
+def covers(body: dict[str, Any], x: float, z: float) -> bool:
+    """Whether a lake can stand at this spot, where the ground is low enough.
+
+    A lake that came into a master with a floor keeps to that floor's square, ``area``, and the
+    master's own lakes keep out of the squares in ``apart``. Both are x and z from and to.
+    """
+    if math.hypot(x - body["center"][0], z - body["center"][1]) > body["radius_m"]:
+        return False
+    area = body.get("area")
+    if area and not (area[0] <= x <= area[2] and area[1] <= z <= area[3]):
+        return False
+    return not any(x0 < x < x1 and z0 < z < z1 for x0, z0, x1, z1 in body.get("apart") or ())
 
 
 def _bucket_rivers(described: list[dict[str, Any]]) -> dict[tuple[int, int], list[tuple[float, ...]]]:
