@@ -110,6 +110,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 |---|---|
 | **Ctrl K** | Find any action, sky, thing or world by typing its name |
 | **/** | Go to the prompt |
+| **Ctrl S** | Check that everything is saved. Every change is saved by itself, and the top bar says so |
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
 | **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |
 | **H** | Hide what is selected while you work. **Show all** is at the bottom of Objects; Play and exports still have it |

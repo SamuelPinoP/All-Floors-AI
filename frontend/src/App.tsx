@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { api, chatStream, generateStream } from "./api";
+import { api, chatStream, generateStream, Refused } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
@@ -28,6 +28,7 @@ import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
 import { Finder } from "./components/Finder";
+import type { Saving } from "./components/SavedState";
 import { findables } from "./lib/studioActions";
 import { skyOf } from "./lib/skies";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
@@ -94,6 +95,8 @@ export default function App() {
   const [stages, setStages] = useState<StageRow[]>(initialStages);
   const [headline, setHeadline] = useState(saying("parse"));
   const [notice, setNotice] = useState("");
+  /** Whether the last change is kept, and what to send again when it isn't. */
+  const [kept, setKept] = useState<{ state: Saving; again?: () => void }>({ state: "saved" });
   const [exporting, setExporting] = useState(false);
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
@@ -211,6 +214,7 @@ export default function App() {
     setSelection(null);
     setPrompt("");
     setNotice("");
+    setKept({ state: "saved" });
     try {
       setProject(await api.project(id));
     } catch (cause) {
@@ -582,11 +586,12 @@ export default function App() {
   const save = async (projectId: string, commands: EditCommand[], near?: [number, number]) => {
     saving.current = true;
     // Most changes are saved before anyone could notice, so the buttons only wait for slow ones.
-    const slow = window.setTimeout(() => setBusy(true), 250);
+    const slow = window.setTimeout(() => { setBusy(true); setKept({ state: "saving" }); }, 250);
     setError(null);
     try {
       const result = await api.edit(projectId, commands, near);
       setProject(result.project);
+      setKept({ state: "saved" });
       const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
       // What is new gets selected. A change to some of what is selected keeps the rest.
@@ -595,6 +600,7 @@ export default function App() {
       return { objectId: change?.object_id, featureId: change?.feature_id };
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
+      setKept(cause instanceof Refused ? { state: "saved" } : { state: "failed", again: () => void queue(commands, near) });
       return null;
     } finally {
       window.clearTimeout(slow);
@@ -682,6 +688,12 @@ export default function App() {
         setFinding(true);
         return;
       }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (kept.state === "saved" && worldId) setNotice("Everything is saved on this PC.");
+        else kept.again?.();
+        return;
+      }
       const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, select");
       const tab = (event.ctrlKey || event.metaKey) && event.key === "," ? "view" : event.key === "?" && !typing ? "shortcuts" : null;
       if (!tab) return;
@@ -690,7 +702,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [playing]);
+  }, [playing, kept, worldId]);
 
   useEffect(() => {
     if (!copied || playing || busy || route.view !== "world") return;
@@ -811,7 +823,8 @@ export default function App() {
   const topBar = (
     <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)} />
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)}
+      saving={kept.state} onSaveAgain={() => kept.again?.()} />
   );
   const shownProject = route.view === "world" ? project : null;
   const finder = finding && (

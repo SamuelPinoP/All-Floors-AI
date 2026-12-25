@@ -715,6 +715,7 @@ def object_list(studio: Studio) -> str:
     with page.expect_response(lambda response: response.url.endswith("/edits")) as sky:
         find.press("Enter")
     assert sky.value.ok, f"the sky was not saved (HTTP {sky.value.status}): {sky.value.text()}"
+    expect(page.get_by_text("Saved", exact=True)).to_be_visible()
     page.keyboard.press("Control+k")
     find.fill("bench 02")
     find.press("Enter")
