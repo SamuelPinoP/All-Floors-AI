@@ -42,14 +42,7 @@ const VERTEX = `varying vec3 vGroundAt;
 varying vec3 vGroundUp;
 `;
 
-/** What grows or lies where. The terrain draws it, and plants and stones follow it. */
-export const GROUND_RULES = /* glsl */ `
-  uniform sampler2D groundMasks, groundWear;
-  uniform vec4 groundLake; // centre x and z, radius, level
-  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods, groundShore, groundFresh;
-  uniform vec4 groundEdge;
-  uniform int groundBase;
-
+export const GROUND_NOISE = /* glsl */ `
   float groundHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -61,6 +54,24 @@ export const GROUND_RULES = /* glsl */ `
     return mix(mix(groundHash(i), groundHash(i + vec2(1, 0)), f.x),
                mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
   }
+`;
+
+export const GROUND_MEADOW = /* glsl */ `
+  // Meadows run from cool dark green to warm light green.
+  vec3 groundMeadow(float broad, float local) {
+    return mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
+  }
+`;
+
+/** What grows or lies where. The terrain draws it, and plants and stones follow it. */
+export const GROUND_RULES = /* glsl */ `
+  uniform sampler2D groundMasks, groundWear;
+  uniform vec4 groundLake; // centre x and z, radius, level
+  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods, groundShore, groundFresh;
+  uniform vec4 groundEdge;
+  uniform int groundBase;
+
+  ${GROUND_NOISE}
   // How much of the ground is grass, soil, rock, sand, snow, litter and paving.
   // How high the water stands at this spot. A lake's level counts only at the lake.
   float groundWaterAt(vec2 at) {
@@ -119,10 +130,7 @@ export const GROUND_RULES = /* glsl */ `
     }
     weight[groundBase] += rest;
   }
-  // Meadows run from cool dark green to warm light green.
-  vec3 groundMeadow(float broad, float local) {
-    return mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
-  }
+  ${GROUND_MEADOW}
 `;
 
 /** Colour, bumps and finish of every ground surface at any place in the world, for materials that lie on it. */
