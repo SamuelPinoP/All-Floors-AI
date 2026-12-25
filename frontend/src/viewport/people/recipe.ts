@@ -37,8 +37,8 @@ export function dice(name: string): () => number {
 }
 
 const HAIRCUTS: Record<Look["body"], Record<Look["hairstyle"], readonly (string | null)[]>> = {
-  man: { short: ["short", "buzz", "side", "short"], tousled: ["cropped", "short", "swept"], curly: ["afro", "dreads"], long: ["swept", "long"], ponytail: ["ponytail"], bun: ["bun"], bald: [null] },
-  woman: { short: ["blunt", "blunt-fringe", "cropped"], tousled: ["blunt-fringe", "curled"], curly: ["afro"], long: ["long", "swept", "curled"], ponytail: ["ponytail", "braid", "double-braid"], bun: ["bun", "braided-bun"], bald: [null] },
+  man: { short: ["short", "buzz", "side", "short"], tousled: ["cropped", "short"], curly: ["afro", "dreads"], long: ["long", "curled"], ponytail: ["ponytail"], bun: ["bun"], bald: [null] },
+  woman: { short: ["blunt", "blunt-fringe", "cropped"], tousled: ["blunt-fringe", "curled"], curly: ["afro"], long: ["long", "curled"], ponytail: ["ponytail", "braid", "double-braid"], bun: ["bun", "braided-bun"], bald: [null] },
 };
 const OUTFITS: Record<Look["body"], Record<Look["top"], readonly string[]>> = {
   man: { shirt: ["plain-shirt", "shirt"], tee: ["tee", "loose-tee", "long-tee", "overalls"], jacket: ["jacket", "jumper"], coat: ["suit"], dress: ["tunic"] },
