@@ -12,7 +12,7 @@ import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } fro
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
-import { chooseQuality, type Quality, type QualityLevel } from "./quality";
+import { chooseQuality, quality, type Quality, type QualityLevel } from "./quality";
 import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
@@ -57,11 +57,13 @@ import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { seated, shapeGround } from "./ground/shape";
 import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
+import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
 import { Steering } from "./steering";
+import { Marquee, type Frame } from "./marquee";
 import { Handles, type HandleMode } from "./handles";
 import { Mover, type PickRange } from "./mover";
 import { Brush, type BrushTool, type GroundSpot } from "./brush";
@@ -88,7 +90,10 @@ export interface Look { position: THREE.Vector3; target: THREE.Vector3 }
 
 interface Callbacks {
   /** `add` keeps what was selected and adds this, or takes it out. */
-  onSelect: (id: string | null, add: boolean) => void;
+  /** A click: on what, whether to add it, and whether it alone is meant when it is in a group. */
+  onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
+  /** Everything in a frame drawn over the world. */
+  onFrame: (ids: string[], add: boolean) => void;
   /** Objects were dragged from one set of poses to another. */
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
@@ -103,7 +108,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onStroke() {}, onStats() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -187,6 +192,7 @@ export class SceneView {
   private steering: Steering;
   /** Makes things for their pictures in the Add panel. */
   private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
+  private marquee: Marquee;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -194,7 +200,7 @@ export class SceneView {
   private preview: Preview | null = null;
   private saved: Preview | null = null;
   /** An object that is being tried out: its meshes, the one with a chosen material first. */
-  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial } | null = null;
+  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial; pose: string } | null = null;
   private brush: Brush;
   private land: GroundTiles | null = null;
   private trail = new Trail((x, z) => this.walkSurface(x, z));
@@ -291,12 +297,20 @@ export class SceneView {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
   } | null = null;
 
-  constructor(container: HTMLElement, callbacks: Partial<Callbacks>) {
+  /** What someone chose in photo mode, or null outside it. The world stands still meanwhile. */
+  private photo: PhotoSettings | null = null;
+  private photoChanged: (settings: PhotoSettings) => void = () => {};
+  private flight = { yaw: 0, pitch: 0 };
+  /** While another view borrows the people to draw a photo of them. */
+  private lending = false;
+
+  /** With `still`, a view of that many pixels for a single picture, at the highest quality: nothing moves in it by itself. */
+  constructor(container: HTMLElement, callbacks: Partial<Callbacks>, private still: [number, number] | null = null) {
     this.container = container;
     this.callbacks = { ...UNHEARD, ...callbacks };
     this.arrival = new Arrival((part) => this.callbacks.onArriving?.(part));
 
-    this.quality = chooseQuality();
+    this.quality = still ? quality("ultra") : chooseQuality();
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
@@ -364,10 +378,17 @@ export class SceneView {
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
+    this.marquee = new Marquee(container, {
+      ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding && !this.steering.flying,
+      hold: (on) => { this.controls.enabled = !on; },
+      within: (frame) => this.within(frame),
+      onPick: (ids, add) => this.callbacks.onFrame(ids, add),
+    });
+
     this.resizeObserver = new ResizeObserver(() => this.resize());
-    this.resizeObserver.observe(container);
+    if (!still) this.resizeObserver.observe(container);
     this.resize();
-    this.renderer.setAnimationLoop(this.animate);
+    if (!still) this.renderer.setAnimationLoop(this.animate);
   }
 
   // ------------------------------------------------------------------ public
@@ -455,17 +476,20 @@ export class SceneView {
   tryObject(object: SceneObject | null) {
     const id = object?.id ?? this.trial?.id;
     if (!id) return;
-    const saved = this.objectsById.get(id);
+    const saved = this.objectsById.get(id), stands = object ?? saved;
+    // The handles and the outline come along.
+    if (stands && this.selected.length === 1 && this.selected[0] === id) this.handles.select([poseOf(stands)], { ground: this.ground, half: this.bounds.size / 2 });
     if (object && saved && this.forest.has(id)) {
       this.forest.show(object);
-      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial() };
+      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial(), pose: "" };
       return;
     }
     if (saved && this.crowd.preview(object ?? saved)) {
       this.trail.show(object ?? saved, this.streets);
       return;
     }
-    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed) {
+    const pose = object ? JSON.stringify(poseOf(object)) : "";
+    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed && this.trial.pose === pose) {
       projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
       this.trial.meshes[0].material = this.trial.material.set(object.material);
       return;
@@ -481,7 +505,7 @@ export class SceneView {
     this.mover.hide(id);
     this.buildings.props.hide(id);
     const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
-    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material };
+    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material, pose };
     if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
     this.rig.invalidate();
   }
@@ -740,6 +764,16 @@ export class SceneView {
   /** Asks for the menu of what is at a point of the window. */
   openMenu(x: number, y: number) {
     this.callbacks.onMenu({ x, y, id: this.pick({ clientX: x, clientY: y })?.id ?? null, ground: this.groundAt(x, y, false) });
+  }
+
+  /** The objects whose middle shows inside a frame of the window. */
+  private within({ left, top, right, bottom }: Frame): string[] {
+    const rect = this.renderer.domElement.getBoundingClientRect(), at = new THREE.Vector3();
+    return (this.preview?.objects ?? []).filter(({ position: [x, y, z], size }) => {
+      at.set(x, y + size[1] / 2, z).project(this.camera);
+      const across = rect.left + (at.x + 1) / 2 * rect.width, down = rect.top + (1 - at.y) / 2 * rect.height;
+      return at.z < 1 && across >= left && across <= right && down >= top && down <= bottom;
+    }).map(({ id }) => id);
   }
 
   /** Goes over to a spot on the ground, looking the way it does now. */
@@ -1133,6 +1167,124 @@ export class SceneView {
     return pictureOf(this.renderer.domElement);
   }
 
+  /** Stop the world and free the camera. `changed` hears what a click on the picture sets. */
+  startPhoto(changed: (settings: PhotoSettings) => void): PhotoSettings | null {
+    if (!this.walker || !this.preview || this.photo) return null;
+    this.playKeys.clear();
+    const look = new THREE.Euler().setFromQuaternion(this.camera.quaternion, "YXZ");
+    this.flight = { yaw: look.y, pitch: look.x };
+    this.photoChanged = changed;
+    this.renderer.domElement.addEventListener("dblclick", this.onFocusHere);
+    const away = this.camera.position.distanceTo(this.walker.position.clone().setY(this.walker.position.y + 1.4));
+    this.photo = {
+      lens: Math.round(THREE.MathUtils.clamp(lensOf(this.camera.fov), LENSES.min, LENSES.max)), focus: Math.max(0.5, Math.round(away * 10) / 10),
+      blur: 0, hour: this.playTime * 24, exposure: 0, people: true,
+    };
+    this.setPhoto(this.photo);
+    return this.photo;
+  }
+
+  setPhoto(settings: PhotoSettings) {
+    if (!this.photo) return;
+    this.photo = settings;
+    for (const body of [this.walker, this.guide]) if (body) body.visible = settings.people;
+    this.applyAtmosphere();
+    this.hover(0);
+  }
+
+  stopPhoto() {
+    if (!this.photo) return;
+    this.photo = null;
+    this.playKeys.clear();
+    this.dragPointer = null;
+    this.renderer.domElement.removeEventListener("dblclick", this.onFocusHere);
+    this.finish?.lens.set(1, 0);
+    if (this.guide) this.guide.visible = true;
+    this.applyAtmosphere();
+    this.updateWalker(0);
+  }
+
+  /** Fly the camera of photo mode, and give it its lens. */
+  private hover(delta: number) {
+    const { photo, camera, preview, flight } = this;
+    if (!photo || !preview) return;
+    const reach = preview.terrain.size_m * 0.75;
+    fly(camera, this.playKeys, delta, (x, z) => this.walkSurface(x, z), reach, this.bounds.relief + reach);
+    if (!this.still) camera.quaternion.setFromEuler(new THREE.Euler(flight.pitch, flight.yaw, 0, "YXZ"));
+    camera.fov = fieldOfView(photo.lens);
+    camera.updateProjectionMatrix();
+    this.finish?.lens.set(photo.focus, blurSize(photo));
+  }
+
+  /** A double click makes that place sharp. */
+  private onFocusHere = (event: MouseEvent) => {
+    if (!this.photo) return;
+    const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect(), caster = new THREE.Raycaster();
+    caster.setFromCamera(new THREE.Vector2((event.clientX - left) / width * 2 - 1, 1 - (event.clientY - top) / height * 2), this.camera);
+    const seen = [this.terrainGroup, this.objectGroup, this.roadGroup, ...[this.walker, this.guide].filter((body) => body?.visible)] as THREE.Object3D[];
+    const hit = caster.intersectObjects(seen, true)[0];
+    if (!hit) return;
+    // Lenses focus on a plane, not on a sphere.
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3()), away = hit.point.sub(this.camera.position).dot(ahead);
+    const settings = { ...this.photo, focus: Math.round(Math.max(0.3, away) * 10) / 10, blur: this.photo.blur || 0.5 };
+    this.setPhoto(settings);
+    this.photoChanged(settings);
+  };
+
+  /** The photo as it is framed now, up to 4K, drawn by a second view at the highest quality. `cover` is a small copy. */
+  async takePhoto(): Promise<{ photo: Blob; cover: Blob | null }> {
+    if (!this.photo || !this.preview) throw new Error("Photo mode isn't on.");
+    // A graphics card with little memory gets a smaller picture rather than none.
+    for (const across of [3840, 2560, 1920]) {
+      const still = new SceneView(document.createElement("div"), {}, photoSize(this.camera.aspect, across, across * 9 / 16));
+      this.lending = true;
+      try {
+        const taken = await still.develop(this);
+        if (taken) return taken;
+      } finally {
+        this.lending = false;
+        for (const body of [this.walker, this.guide]) if (body) this.scene.add(body);
+        this.objectGroup.add(this.crowd.group);
+        still.dispose();
+      }
+    }
+    throw new Error("The graphics card could not draw this photo. Close other programs that use it and try again.");
+  }
+
+  /** Draw the very moment another view shows, with its people in it. Null when the graphics card gave up. */
+  private async develop(from: SceneView): Promise<{ photo: Blob; cover: Blob | null } | null> {
+    const world = from.preview!, { camera, foliageWind: wind } = this;
+    this.photo = { ...from.photo! };
+    this.atmosphereElapsed = from.atmosphereElapsed;
+    // Doors, lifts and coins as the game has them now.
+    const now = (object: SceneObject) => { const live = from.stage?.game.live.get(object.id); return !live ? [object] : live.shown ? [live.object] : []; };
+    this.open({ ...world, objects: world.objects.filter((object) => object.kind !== "person").flatMap(now) });
+    this.weather.follow(from.weather);
+    if (this.rig.clouds && from.rig.clouds) this.rig.clouds.follow(from.rig.clouds);
+    wind.time.value = from.foliageWind.time.value;
+    camera.position.copy(from.camera.position);
+    camera.quaternion.copy(from.camera.quaternion);
+    camera.near = from.camera.near;
+    for (const body of [from.walker, from.guide]) if (body) this.scene.add(body);
+    this.objectGroup.add(from.crowd.group);
+    await this.rocks?.ready;
+    // Pictures that people put on their own objects load by themselves.
+    for (let i = 0; i < 3; i++) {
+      this.hover(0);
+      this.frame(0);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    this.rig.clouds?.finish();
+    this.bounce?.finish();
+    this.rig.invalidate();
+    this.frame(0);
+    const canvas = this.renderer.domElement;
+    if (this.renderer.getContext().isContextLost()) return null;
+    const cover = pictureOf(canvas), photo = new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    const taken = await photo;
+    return taken && { photo: taken, cover: await cover };
+  }
+
   /** Where the camera is and what it looks at, for a view that takes over from this one. */
   viewpoint(): Look { return { position: this.camera.position.clone(), target: this.controls.target.clone() }; }
 
@@ -1332,6 +1484,7 @@ export class SceneView {
 
   stopPlay() {
     if (!this.walker) return;
+    this.stopPhoto();
     window.removeEventListener("keydown", this.onPlayKeyDown);
     window.removeEventListener("keyup", this.onPlayKeyUp);
     window.removeEventListener("blur", this.onPlayBlur);
@@ -1408,6 +1561,14 @@ export class SceneView {
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
+    if (this.photo) {
+      const key = event.key.toLowerCase(), arrow = key.startsWith("arrow");
+      // Arrows belong to the slider someone is moving.
+      if (event.ctrlKey || event.metaKey || !["w", "a", "s", "d", "q", "e", "shift"].includes(key) && !(arrow && !(event.target instanceof HTMLInputElement))) return;
+      event.preventDefault();
+      this.playKeys.add(key);
+      return;
+    }
     if (this.paused) return;
     if (event.code === "KeyE" && !event.repeat) return this.useNearby();
     if (event.code === "Space") {
@@ -1424,14 +1585,14 @@ export class SceneView {
   private onPlayKeyUp = (event: KeyboardEvent) => { this.playKeys.delete(event.key.toLowerCase()); };
   private onPlayBlur = () => { this.playKeys.clear(); this.dragPointer = null; };
   private onPlayPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || this.paused) return;
+    if (event.button !== 0 || this.paused && !this.photo) return;
     if (this.holdsPointer()) return;
-    this.capturePointer();
+    if (!this.photo) this.capturePointer();
     this.dragPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   };
   private onPlayPointerMove = (event: PointerEvent) => {
-    if (this.paused) return;
+    if (this.paused && !this.photo) return;
     let across: number, down: number;
     if (this.holdsPointer()) {
       across = event.movementX * 0.55;
@@ -1443,7 +1604,11 @@ export class SceneView {
       this.dragPointer.x = event.clientX;
       this.dragPointer.y = event.clientY;
     }
-    this.lookBy(across, down);
+    if (!this.photo) return this.lookBy(across, down);
+    // A long lens turns slowly, so the picture follows the hand.
+    const turn = 0.0052 * this.camera.fov / 58;
+    this.flight.yaw += across * turn;
+    this.flight.pitch = THREE.MathUtils.clamp(this.flight.pitch + down * turn, -1.5, 1.5);
   };
   private onPlayPointerUp = () => { this.dragPointer = null; };
 
@@ -1552,6 +1717,7 @@ export class SceneView {
     this.rig.dispose();
     this.groundTextures?.dispose();
     this.steering.dispose();
+    this.marquee.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1645,8 +1811,10 @@ export class SceneView {
       else this.foliageWind.time.value = settings.wind.time;
       this.liveAtmosphere = settings;
     }
-    if (this.walker && (this.cycleTime || !track)) settings = { ...settings, hour: this.playTime * 24 };
+    if (this.photo) settings = { ...settings, hour: this.photo.hour };
+    else if (this.walker && (this.cycleTime || !track)) settings = { ...settings, hour: this.playTime * 24 };
     this.rig.apply(settings, gradual);
+    if (this.photo) this.renderer.toneMappingExposure *= 2 ** this.photo.exposure;
     if (this.rig.state) {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
@@ -2080,7 +2248,7 @@ export class SceneView {
     const distance = Math.hypot(event.clientX - this.pointerStart.x, event.clientY - this.pointerStart.y);
     if (distance > 6) return;
     const add = event.shiftKey || event.ctrlKey || event.metaKey, found = this.pick(event)?.id ?? null;
-    if (found || !add) this.callbacks.onSelect(found, add);
+    if (found || !add) this.callbacks.onSelect(found, add, event.altKey);
   };
 
   /** The nearest object or water under the pointer, and where the pointer touches it. */
@@ -2109,9 +2277,8 @@ export class SceneView {
 
   // ------------------------------------------------------------------ loop
   private resize = () => {
-    const width = this.container.clientWidth || 1;
-    const height = this.container.clientHeight || 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio) * this.sharpness);
+    const [width, height] = this.still ?? [this.container.clientWidth || 1, this.container.clientHeight || 1];
+    this.renderer.setPixelRatio(this.still ? 1 : Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio) * this.sharpness);
     this.renderer.setSize(width, height, false);
     this.finish?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;
@@ -2119,10 +2286,17 @@ export class SceneView {
   };
 
   private animate = () => {
-    if (this.disposed) return;
+    if (this.disposed || this.lending) return;
     const delta = Math.min(0.05, this.clock.getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
     if (document.querySelector("dialog[open]:not([data-live])")) return;
+    if (this.photo) this.hover(delta);
+    // In photo mode the world stands still, and only the camera moves.
+    this.frame(this.photo ? 0 : delta);
+  };
+
+  /** Move everything on by `delta` seconds and draw it. */
+  private frame(delta: number) {
     const track = this.preview?.atmosphere;
     if (track?.playing) {
       this.atmosphereElapsed += delta;
@@ -2139,7 +2313,8 @@ export class SceneView {
     this.foliageWind.strength.value = wind?.strength ?? 0.35;
     const windAngle = (wind?.direction ?? 35) * Math.PI / 180;
     this.foliageWind.direction.value.set(Math.cos(windAngle), Math.sin(windAngle));
-    if (this.walker) {
+    if (this.photo) this.controls.target.copy(this.camera.position);
+    else if (this.walker) {
       if (this.cycleTime) this.playTime = (this.playTime + delta / PLAY_DAY_SECONDS) % 1;
       this.updateWalker(delta);
       if (performance.now() - this.lastPlayLight > 200) {
@@ -2152,9 +2327,9 @@ export class SceneView {
       this.keepCameraAboveGround();
     }
     this.drawWeather(delta);
-    const focus = this.walker ? this.walker.position : this.controls.target;
-    const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
-    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;
+    const near = this.walker || this.photo ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
+    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null || this.photo !== null, this.foliageWind.direction.value);
     this.bounce?.update(focus, near, this.weather.lying.snow, this.weather.lightning);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     const { position } = this.camera, player = this.walker?.position ?? null;
@@ -2195,8 +2370,8 @@ export class SceneView {
         calls: this.renderer.info.render.calls,
         objects: this.preview?.stats.object_count ?? 0,
         level: this.quality.level,
-        settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test,
+        settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test && !this.photo,
       });
     }
-  };
+  }
 }
