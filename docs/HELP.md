@@ -145,7 +145,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 ## What it can't do yet
 
-- Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
+- The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
 - No pictures as input. People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.

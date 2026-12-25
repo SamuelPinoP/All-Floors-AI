@@ -314,7 +314,7 @@ export const isStreetThing = (object: SceneObject) => {
   // People have no recipe, and anything without one would be taken for a crate.
   if (object.kind === "person") return false;
   const { archetype } = resolveAsset(object);
-  return archetype === "vehicle" || archetype in BUILD;
+  return archetype === "vehicle" || archetype === "own_model" || archetype in BUILD;
 };
 
 /** The wheels of a car as parts of their own, or none for anything else. */
@@ -326,6 +326,11 @@ export function wheelsOf(object: SceneObject, fine: number) {
 export function raiseStreetThing(shape: Shape, object: SceneObject, fine: number, old: boolean, modelled: boolean | "wheels" = false) {
   const { archetype, params, materials } = resolveAsset(object), [w, h, d] = object.size, seed = Math.trunc(Number(params.seed) || 1) + 1;
   const body = new THREE.Color(materials.body || object.color);
+  if (archetype === "own_model") {
+    // Until its file is here, or when it can't be read, a plain box shows where it stands.
+    if (!modelled) shape.box(-w / 2, 0, -d / 2, w / 2, h, d / 2, paint("enamel", body));
+    return;
+  }
   if (archetype === "vehicle") { if (modelled !== true) buildCar(shape, object.size, body, seed, params.type === "van", fine, modelled === "wheels"); return; }
   BUILD[archetype](shape, {
     w, h, d, body, trim: new THREE.Color(materials.trim || object.accent), glow: new THREE.Color(materials.glow || object.accent), seed, fine, old, params, label: object.label, modelled: modelled === true,

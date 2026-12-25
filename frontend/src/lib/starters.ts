@@ -15,6 +15,9 @@ const YOURS = "Your models", HERE = "In this world";
 /** People come after the trees. */
 const GROUPS = ["Homes", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
 
+/** Whether someone brought this model or had it made, instead of the studio building it from a recipe. */
+const brought = ({ recipe }: LibraryAsset) => Boolean(recipe.custom_mesh) || recipe.archetype === "own_model";
+
 const thingOf = (entry: LibraryAsset): SceneObject => ({
   id: entry.id, label: entry.label, kind: entry.kind, category: entry.category, position: [0, 0, 0], size: entry.size, rotation_y: 0,
   color: entry.recipe.materials.body, accent: entry.recipe.materials.trim, emissive: 0.1, asset: entry.recipe,
@@ -32,7 +35,7 @@ export function addables(starters: LibraryAsset[], library: LibraryAsset[], obje
   const made = (recipe: unknown, size: unknown) => JSON.stringify([recipe, size]);
   const standing = new Set(objects.map(({ asset, size }) => made(asset, size)));
   for (const entry of library) {
-    if (entry.recipe.custom_mesh || !standing.has(made(entry.recipe, entry.size))) continue;
+    if (brought(entry) || !standing.has(made(entry.recipe, entry.size))) continue;
     const name = entry.label.replace(/\s*\d+$/, ""), key = entry.kind === "building" ? entry.label : `${entry.kind} ${name}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -43,7 +46,7 @@ export function addables(starters: LibraryAsset[], library: LibraryAsset[], obje
     { id: PERSON, label: "Somebody new", group: "People", thing: null },
   ];
   return [
-    ...library.filter((entry) => entry.recipe.custom_mesh).map((entry) => addable(entry, YOURS)),
+    ...library.filter(brought).map((entry) => addable(entry, YOURS)),
     ...offered.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)),
     ...here,
   ];

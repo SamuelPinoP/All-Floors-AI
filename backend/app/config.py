@@ -43,6 +43,11 @@ class Settings:
         return self.data_dir / "prompt2world.db"
 
     @property
+    def models_dir(self) -> Path:
+        """The models that people brought or had made, each once."""
+        return self.data_dir / "models"
+
+    @property
     def llama_url(self) -> str:
         return f"http://127.0.0.1:{self.llama_port}"
 

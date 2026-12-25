@@ -81,6 +81,8 @@ class GameOptions:
     people: list[str] | None = None
     # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
     models: list[str] | None = None
+    # Where the models are kept that people brought.
+    own_models: Path | None = None
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -119,11 +121,17 @@ def makes_windows_apps(player: Path) -> bool:
     return all((player.parent / "game-windows" / name).is_file() for name in ("Game.exe", *WINDOWS))
 
 
-def files_script(shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...]) -> str:
-    """Files as one script, because a page opened from the disk may not read files beside it."""
+def files_script(
+    shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...], own: Path | None = None,
+) -> str:
+    """Files as one script, because a page opened from the disk may not read files beside it.
+
+    `own` is where the models that people brought are, which a world names as own/<model>.glb.
+    """
     paths = [folder / name for name in names] if names is not None else [
         path for path in folder.rglob("*.*") if path.suffix in kinds]
-    files = {path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+    files = {path.relative_to(folder).as_posix(): base64.b64encode(
+                 (own / path.name if own and path.parent == folder / "own" else path).read_bytes()).decode("ascii")
              for path in sorted(set(paths))}
     return f"window.{shelf} = {json.dumps(files, separators=(',', ':'))};\n"
 
@@ -143,7 +151,8 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         scripts = {
             "people.js": files_script(
                 "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),
-            "models.js": files_script("ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",)),
+            "models.js": files_script(
+                "ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",), options.own_models),
         }
         files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:

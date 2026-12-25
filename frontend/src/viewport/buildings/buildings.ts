@@ -109,7 +109,8 @@ export class Buildings extends THREE.Group {
     const shape = new Shape(), ranges: Record<string, PickRange[]> = { walls: [], panes: [], lights: [], clear: [] };
     for (const object of ours) {
       const detail = object.kind === "building" ? fine : small;
-      if (object.material) {
+      // A model that somebody brought keeps its own pictures.
+      if (object.material && object.asset?.archetype !== "own_model") {
         for (const mesh of this.alone(object, own(object), detail)) {
           this.ranges.set(mesh, [{ start: 0, count: mesh.geometry.index!.count / 3, id: object.id }]);
           this.add(mesh);

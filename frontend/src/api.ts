@@ -65,6 +65,11 @@ export const api = {
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
+  /** A GLB file with its own pictures. */
+  importModel: (id: string, name: string, license: string, file: Blob) =>
+    request<LibraryAsset>(`/api/projects/${id}/assets/model?${new URLSearchParams({ name, license })}`, {
+      method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
+    }),
   /** With `near`, the backend finds a good place close to it for what the commands add. */
   edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {

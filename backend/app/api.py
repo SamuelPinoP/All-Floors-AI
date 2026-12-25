@@ -8,8 +8,8 @@ import logging
 from contextlib import suppress
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
@@ -20,6 +20,7 @@ from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
+from app.services import own_models
 from app.services.asset_library import import_obj
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
@@ -27,7 +28,7 @@ from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
-from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, write_world
+from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, take_models, write_world
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
@@ -344,7 +345,7 @@ async def save_world_file(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     try:
-        content = await asyncio.to_thread(write_world, project, picture)
+        content = await asyncio.to_thread(write_world, project, picture, _settings(request).models_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -362,6 +363,7 @@ async def open_world_file(request: Request) -> dict[str, Any]:
             raise HTTPException(status_code=413, detail="This world file is too large to open.")
     try:
         project, picture = await asyncio.to_thread(read_world, bytes(raw))
+        await asyncio.to_thread(take_models, bytes(raw), project, _settings(request).models_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await asyncio.to_thread(request.app.state.store.add, project, picture)
@@ -401,7 +403,8 @@ async def export_playable_game(project_id: str, body: GameRequest, request: Requ
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
-    options, player = GameOptions(**body.model_dump()), _settings(request).frontend_dist / "game"
+    options = GameOptions(**body.model_dump(), own_models=_settings(request).models_dir)
+    player = _settings(request).frontend_dist / "game"
     try:
         content = await asyncio.to_thread(export_game, project, options, player, picture)
     except ValueError as exc:
@@ -463,6 +466,50 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.post("/projects/{project_id}/assets/model")
+async def import_model(
+    project_id: str,
+    request: Request,
+    name: Annotated[str, Query(min_length=1, max_length=80)],
+    license: Annotated[str, Query(min_length=1, max_length=100)],
+    height_m: Annotated[float | None, Query(gt=0, le=own_models.MAX_SIZE_M, allow_inf_nan=False)] = None,
+) -> dict[str, Any]:
+    """A GLB file with its own pictures, for this project's library."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > own_models.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=own_models.TOO_LARGE)
+    folder, content, label, rights = _settings(request).models_dir, bytes(raw), name.strip(), license.strip()
+    if not label or not rights:
+        raise HTTPException(status_code=422, detail="A name and license are required.")
+
+    def take() -> dict[str, Any]:
+        size, triangles = own_models.inspect(content)
+        entry = own_models.model_entry(own_models.name_of(content), label, rights, size, triangles, height_m=height_m)
+        own_models.keep(folder, content)
+        return entry
+
+    try:
+        entry = await asyncio.to_thread(take)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    project = await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.get("/models/{name}.glb")
+async def own_model(name: str, request: Request) -> FileResponse:
+    """A model that somebody brought. Its name says what is in it, so it never changes."""
+    path = own_models.path_of(_settings(request).models_dir, name)
+    if path is None or not await asyncio.to_thread(path.is_file):
+        raise HTTPException(status_code=404, detail="This model is gone.")
+    return FileResponse(path, media_type="model/gltf-binary",
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("/projects/{project_id}/blueprint")
