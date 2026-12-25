@@ -24,6 +24,9 @@ import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
 import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { Handles, type HandleMode } from "./handles";
+import { Mover, type PickRange } from "./mover";
+import { groundPoint, poseOf, type Pose } from "./poses";
 
 export interface ViewportStats {
   fps: number;
@@ -33,15 +36,14 @@ export interface ViewportStats {
 }
 
 interface Callbacks {
-  onSelect: (id: string | null) => void;
+  /** `add` keeps what was selected and adds this, or takes it out. */
+  onSelect: (id: string | null, add: boolean) => void;
+  /** Objects were dragged from one set of poses to another. */
+  onPosed: (from: Pose[], to: Pose[]) => void;
+  /** What a drag has done so far, or null when it is over. */
+  onNote: (note: string | null) => void;
   onStats: (stats: ViewportStats) => void;
   onInteract?: (object: SceneObject) => void;
-}
-
-interface PickRange {
-  start: number;
-  count: number;
-  id: string;
 }
 
 interface MergedBuffers {
@@ -101,8 +103,11 @@ export class SceneView {
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
   private preview: Preview | null = null;
-  private selectedId: string | null = null;
+  private selected: string[] = [];
   private selectionHelper: THREE.Box3Helper | null = null;
+  private handles: Handles;
+  private mover: Mover;
+  private shadowsDue = 0;
   private disposed = false;
   private wireframe = false;
 
@@ -202,6 +207,13 @@ export class SceneView {
       this.objectGroup,
     );
 
+    this.mover = new Mover(this.pickRanges, this.objectsById);
+    this.handles = new Handles(this.camera, this.renderer.domElement, this.controls, {
+      onChange: (poses) => this.showPoses(poses),
+      onDone: (from, to) => this.callbacks.onPosed(from, to),
+      onCancel: () => this.resetPoses(),
+      onNote: (note) => this.callbacks.onNote(note),
+    });
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
@@ -228,7 +240,7 @@ export class SceneView {
       this.buildWeather(display);
       this.applyAtmosphere();
       this.rig.invalidate();
-      if (this.selectedId) this.setSelection(this.selectedId);
+      this.setSelection(this.selected);
       return;
     }
     const keepView = this.preview &&
@@ -260,14 +272,14 @@ export class SceneView {
       this.controls.target.copy(view.target);
       this.controls.update();
     }
-    if (this.selectedId) this.setSelection(this.selectedId);
+    this.setSelection(this.selected);
     this.cast.prepare();
   }
 
   clear() {
     this.stopPlay();
     this.preview = null;
-    this.selectedId = null;
+    this.setSelection([]);
     this.clearScene();
     this.rig.hide();
     this.scene.background = new THREE.Color("#070a0f");
@@ -276,23 +288,77 @@ export class SceneView {
     this.controls.update();
   }
 
-  setSelection(id: string | null) {
-    this.selectedId = id;
+  setSelection(ids: string[]) {
+    this.selected = ids;
+    const objects = ids.flatMap((id) => this.objectsById.get(id) ?? []);
+    this.handles.select(objects.map(poseOf), { ground: this.ground, half: this.bounds.size / 2 });
     if (this.selectionHelper) {
       this.scene.remove(this.selectionHelper);
       this.selectionHelper.geometry.dispose();
       (this.selectionHelper.material as THREE.Material).dispose();
       this.selectionHelper = null;
     }
-    if (!id) return;
-    const box = this.selectionBox(id);
+    // Objects get handles. Water only gets a box around it.
+    const box = ids.length === 1 && !objects.length ? this.selectionBox(ids[0]) : null;
     if (!box) return;
     box.expandByScalar(Math.max(1.5, this.bounds.size * 0.004));
-    const material = new THREE.LineBasicMaterial({ color: 0x8ce9ff, transparent: true, opacity: 0.95 });
-    this.selectionHelper = new THREE.Box3Helper(box, 0x8ce9ff);
+    const material = new THREE.LineBasicMaterial({ color: 0xe9b76b, transparent: true, opacity: 0.95 });
+    this.selectionHelper = new THREE.Box3Helper(box);
     this.selectionHelper.material = material;
     this.selectionHelper.renderOrder = 3;
     this.scene.add(this.selectionHelper);
+  }
+
+  setHandleMode(mode: HandleMode) {
+    this.handles.setMode(mode);
+  }
+
+  setSnap(on: boolean) {
+    this.handles.setSnap(on);
+  }
+
+  /** Off while a change is being saved. */
+  setHandlesEnabled(on: boolean) {
+    this.handles.setEnabled(on);
+  }
+
+  /** Gives up a drag that is going on. Returns false when there is none. */
+  cancelDrag(): boolean {
+    return this.handles.cancel();
+  }
+
+  /** Puts dragged objects back where they are saved. */
+  resetPoses() {
+    this.mover.reset();
+    for (const id of this.selected) {
+      const object = this.objectsById.get(id);
+      if (object) this.forest.show(object);
+    }
+    this.rig.invalidate();
+    this.setSelection(this.selected);
+  }
+
+  /** The ground under a point of the page, marked with a ring until `mark` is false. */
+  groundAt(clientX: number, clientY: number, mark = true): [number, number, number] | null {
+    if (!this.preview) return null;
+    this.aim(clientX, clientY);
+    const { origin, direction } = this.raycaster.ray;
+    const point = groundPoint(origin.toArray(), direction.toArray(), this.ground, this.bounds.size);
+    this.handles.mark(mark ? point : null);
+    return point;
+  }
+
+  private ground = (x: number, z: number) => (this.preview ? groundHeight(this.preview.terrain, x, z) : 0);
+
+  private showPoses(poses: Pose[]) {
+    const solid = poses.filter((pose) => {
+      const object = this.objectsById.get(pose.id);
+      return !object || !this.forest.show({ ...object, ...pose });
+    });
+    this.mover.show(solid);
+    if (performance.now() < this.shadowsDue) return;
+    this.rig.invalidate();
+    this.shadowsDue = performance.now() + 90;
   }
 
   focus(id: string) {
@@ -576,6 +642,7 @@ export class SceneView {
     this.controls.enabled = false;
     this.controls.autoRotate = false;
     if (this.selectionHelper) this.selectionHelper.visible = false;
+    this.handles.select([], { ground: this.ground, half: 1 });
     this.walkPosition = spawn;
     const nearby = this.preview.objects.filter((object) => object.kind === "building")
       .sort((a, b) => Math.hypot(a.position[0] - spawn.x, a.position[2] - spawn.z)
@@ -668,7 +735,7 @@ export class SceneView {
       this.controls.update();
     }
     this.editorCamera = null;
-    if (this.selectionHelper) this.selectionHelper.visible = true;
+    this.setSelection(this.selected);
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
@@ -794,6 +861,7 @@ export class SceneView {
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
+    this.handles.dispose();
     this.clearScene();
     this.forest.dispose();
     this.finish?.dispose();
@@ -806,6 +874,7 @@ export class SceneView {
 
   // ------------------------------------------------------------------ build
   private clearObjects() {
+    this.mover.clear();
     const released = new Set<{ dispose: () => void }>();
     for (const child of this.objectGroup.children) {
       if (child instanceof THREE.Mesh || child instanceof THREE.Points) {
@@ -842,6 +911,7 @@ export class SceneView {
       (this.selectionHelper.material as THREE.Material).dispose();
       this.selectionHelper = null;
     }
+    this.mover.clear();
     this.objectsById.clear();
     this.pickRanges.clear();
     this.waterNormal = null;
@@ -1676,47 +1746,49 @@ export class SceneView {
   // ------------------------------------------------------------------ interaction
   private onPointerDown = (event: PointerEvent) => {
     this.pointerStart = { x: event.clientX, y: event.clientY };
+    if (this.walker || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || this.handles.holding || !this.selected.length) return;
+    const hit = this.pick(event);
+    if (hit && this.selected.includes(hit.id) && this.objectsById.has(hit.id)) this.handles.grab(event, hit.point);
   };
 
+  private aim(clientX: number, clientY: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
   private onPointerUp = (event: PointerEvent) => {
-    if (this.walker) return;
+    if (this.handles.took() || this.walker || event.button !== 0) return;
     const distance = Math.hypot(event.clientX - this.pointerStart.x, event.clientY - this.pointerStart.y);
     if (distance > 6) return;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const add = event.shiftKey || event.ctrlKey || event.metaKey, found = this.pick(event)?.id ?? null;
+    if (found || !add) this.callbacks.onSelect(found, add);
+  };
+
+  /** The nearest object or water under the pointer, and where the pointer touches it. */
+  private pick(event: PointerEvent): { id: string; point: THREE.Vector3 } | null {
+    this.aim(event.clientX, event.clientY);
     const pickable = [...this.objectGroup.children, ...this.waterGroup.children].filter((child) =>
       child === this.forest || this.pickRanges.has(child as THREE.Mesh) || child.userData.objectId || child.userData.waterId);
     const hits = this.raycaster.intersectObjects(pickable, false);
-    let found: string | null = null;
     for (const hit of hits) {
       if (hit.object === this.forest) {
-        found = this.forest.idOf(hit.instanceId);
-        break;
+        const id = this.forest.idOf(hit.instanceId);
+        return id ? { id, point: hit.point } : null;
       }
       const ranges = this.pickRanges.get(hit.object as THREE.Mesh);
       if (ranges && hit.faceIndex != null) {
         const range = ranges.find(
           (item) => hit.faceIndex! >= item.start && hit.faceIndex! < item.start + item.count,
         );
-        if (range) {
-          found = range.id;
-          break;
-        }
+        if (range) return { id: range.id, point: hit.point };
       }
-      if (hit.object.userData.objectId) {
-        found = hit.object.userData.objectId as string;
-        break;
-      }
-      if (hit.object.userData.waterId) {
-        found = hit.object.userData.waterId as string;
-        break;
-      }
+      const id = (hit.object.userData.objectId ?? hit.object.userData.waterId) as string | undefined;
+      if (id) return { id, point: hit.point };
     }
-    this.callbacks.onSelect(found);
-    this.setSelection(found);
-  };
+    return null;
+  }
 
   // ------------------------------------------------------------------ loop
   private resize = () => {
@@ -1802,6 +1874,7 @@ export class SceneView {
     this.renderer.info.reset();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
+    if (!this.walker) this.handles.render(this.renderer);
     this.frames += 1;
     const now = performance.now();
     if (now - this.lastStats > 700) {

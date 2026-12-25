@@ -29,6 +29,31 @@ export const Sparkles = (p: IconProps) => (
   </Svg>
 );
 
+export const Move = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+  </Svg>
+);
+
+export const Turn = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+    <path d="M20.5 3v4.5H16" />
+  </Svg>
+);
+
+export const Resize = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 13v7h7M4 20l7-7M13 4h7v7M20 4l-7 7" />
+  </Svg>
+);
+
+export const Magnet = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0V4zM5 8h4M15 8h4" />
+  </Svg>
+);
+
 export const Plus = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 5v14M5 12h14" />

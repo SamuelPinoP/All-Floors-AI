@@ -12,8 +12,9 @@ const degrees = (radians: number) => Math.round((radians * 180) / Math.PI);
 const rounded = (values: number[]) => values.map((value) => String(Number(value.toFixed(2))));
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a new key per saved state. */
-export function SelectionPanel({ project, object, busy, edit, onFocus }: {
+export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplicate, onDelete }: {
   project: Project; object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
+  onDuplicate: () => void; onDelete: () => void;
 }) {
   const [position, setPosition] = useState(rounded(object.position));
   const [size, setSize] = useState(rounded(object.size));
@@ -37,12 +38,8 @@ export function SelectionPanel({ project, object, busy, edit, onFocus }: {
     <div className="selection">
       <div className="selection__actions">
         <IconButton label="Look at it" keys="F" onClick={onFocus}><Focus size={16} /></IconButton>
-        <IconButton label="Duplicate" disabled={busy} onClick={() => {
-          const [x, y, z] = object.position;
-          void edit({ type: "duplicate_object", object_id: object.id, position: [x + object.size[0] + 1, y, z] });
-        }}><Copy size={16} /></IconButton>
-        <IconButton label="Delete" disabled={busy}
-          onClick={() => void edit({ type: "delete_objects", object_ids: [object.id] })}><Trash size={16} /></IconButton>
+        <IconButton label="Duplicate" keys="Ctrl D" disabled={busy} onClick={onDuplicate}><Copy size={16} /></IconButton>
+        <IconButton label="Delete" keys="Del" disabled={busy} onClick={onDelete}><Trash size={16} /></IconButton>
         {object.asset && (
           <ButtonLink kind="quiet" href={`/api/projects/${project.id}/objects/${object.id}/asset`}>
             <Download size={16} /> OBJ

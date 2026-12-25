@@ -9,3 +9,8 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
+
+.selection__hint {
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
