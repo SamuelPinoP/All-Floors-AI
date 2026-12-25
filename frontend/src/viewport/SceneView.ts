@@ -199,7 +199,7 @@ export class SceneView {
   private preview: Preview | null = null;
   private saved: Preview | null = null;
   /** An object that is being tried out: its meshes, the one with a chosen material first. */
-  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial } | null = null;
+  private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial; pose: string } | null = null;
   private brush: Brush;
   private land: GroundTiles | null = null;
   private trail = new Trail((x, z) => this.walkSurface(x, z));
@@ -467,17 +467,20 @@ export class SceneView {
   tryObject(object: SceneObject | null) {
     const id = object?.id ?? this.trial?.id;
     if (!id) return;
-    const saved = this.objectsById.get(id);
+    const saved = this.objectsById.get(id), stands = object ?? saved;
+    // The handles and the outline come along.
+    if (stands && this.selected.length === 1 && this.selected[0] === id) this.handles.select([poseOf(stands)], { ground: this.ground, half: this.bounds.size / 2 });
     if (object && saved && this.forest.has(id)) {
       this.forest.show(object);
-      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial() };
+      this.trial ??= { id, meshes: [], dressed: false, material: new LiveMaterial(), pose: "" };
       return;
     }
     if (saved && this.crowd.preview(object ?? saved)) {
       this.trail.show(object ?? saved, this.streets);
       return;
     }
-    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed) {
+    const pose = object ? JSON.stringify(poseOf(object)) : "";
+    if (object?.material && this.trial?.id === id && this.trial.meshes.length && this.trial.dressed && this.trial.pose === pose) {
       projectGeometry(this.trial.meshes[0].geometry, object.size, object.material);
       this.trial.meshes[0].material = this.trial.material.set(object.material);
       return;
@@ -493,7 +496,7 @@ export class SceneView {
     this.mover.hide(id);
     this.buildings.props.hide(id);
     const material = new LiveMaterial(), own = object.material ? material.set(object.material) : null;
-    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material };
+    this.trial = { id, meshes: this.buildings.draws(object) ? this.buildings.alone(object, own) : this.drawProp(object, own), dressed: Boolean(own), material, pose };
     if (this.trial.meshes.length) this.scene.add(...this.trial.meshes);
     this.rig.invalidate();
   }

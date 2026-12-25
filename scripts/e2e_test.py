@@ -653,7 +653,21 @@ def object_list(studio: Studio) -> str:
     with page.expect_response(lambda response: response.url.endswith("/edits")) as renamed:
         name.press("Enter")
     assert renamed.value.ok, f"the name was not saved (HTTP {renamed.value.status})"
-    page.get_by_role("complementary", name="Grandma's house").wait_for(timeout=10_000)
+    panel = page.get_by_role("complementary", name="Grandma's house")
+    panel.wait_for(timeout=10_000)
+
+    # Pulling the X beside its number moves it, as one change.
+    letter, across = panel.locator(".field__axis").first, panel.get_by_label("Position (m) X")
+    letter.scroll_into_view_if_needed()
+    start, grip = float(across.input_value()), letter.bounding_box()
+    assert grip is not None
+    page.mouse.move(grip["x"] + 8, grip["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 48, grip["y"] + 8, steps=4)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as pulled:
+        page.mouse.up()
+    assert pulled.value.ok, f"the pull was not saved (HTTP {pulled.value.status}): {pulled.value.text()}"
+    expect(across).to_have_value(f"{start + 2:g}", timeout=10_000)
 
     tree.get_by_role("treeitem", name=f"Vegetation, {len(trees)}", exact=True).hover()
     page.get_by_role("button", name="Hide Vegetation").click()

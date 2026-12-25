@@ -1,5 +1,6 @@
 import { useId, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Upload } from "../components/Icons";
+import { useScrub } from "./useScrub";
 import "./Field.css";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value">;
@@ -27,12 +28,15 @@ const commitOn = (onCommit?: () => void) => ({
   onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter") onCommit?.(); },
 });
 
-export function NumberField({ label, unit, value, disabled, onChange, onCommit, ...rest }: InputProps & {
+export function NumberField({ label, unit, value, disabled, pull, onChange, onCommit, ...rest }: InputProps & {
   label: string; unit?: string; value: number | string; onChange: (value: string) => void; onCommit?: () => void;
+  /** How much each pixel changes when someone pulls the label sideways. */
+  pull?: number;
 }) {
+  const scrub = useScrub({ value, step: pull, min: rest.min === undefined ? undefined : Number(rest.min), disabled, onChange, onCommit });
   return (
     <label className="field">
-      {label}
+      <span className="field__label" {...scrub}>{label}</span>
       <span className="field__box">
         <input type="number" className={`field__input ${unit ? "field__input--unit" : ""}`} value={value}
           readOnly={disabled} {...held(disabled)} onChange={(event) => onChange(event.target.value)} {...commitOn(onCommit)} {...rest} />
@@ -42,21 +46,34 @@ export function NumberField({ label, unit, value, disabled, onChange, onCommit, 
   );
 }
 
+function AxisField({ axis, name, value, disabled, pull, min, onChange, onCommit }: {
+  axis: string; name: string; value: number | string; disabled?: boolean; pull?: number; min?: number;
+  onChange: (value: string) => void; onCommit?: () => void;
+}) {
+  const id = useId(), scrub = useScrub({ value, step: pull, min, disabled, onChange, onCommit });
+  return (
+    <span className="field__box">
+      <label className="field__axis" htmlFor={id} {...scrub}>{axis}</label>
+      <input id={id} type="number" step="any" min={min} className="field__input field__input--axis" value={value} readOnly={disabled} {...held(disabled)}
+        aria-label={name} onChange={(event) => onChange(event.target.value)} {...commitOn(onCommit)} />
+    </span>
+  );
+}
+
 /** X, Y and Z side by side. */
-export function VectorField({ label, values, onChange, onCommit, disabled }: {
+export function VectorField({ label, values, onChange, onCommit, disabled, pull, min }: {
   label: string; values: Array<number | string>; onChange: (index: number, value: string) => void;
   onCommit?: () => void; disabled?: boolean;
+  /** How much each pixel changes when someone pulls a letter sideways. */
+  pull?: number; min?: number;
 }) {
   return (
     <div className="field" role="group" aria-label={label}>
       <span>{label}</span>
       <div className="field__vector">
         {values.map((value, index) => (
-          <span className="field__box" key={index}>
-            <span className="field__axis" aria-hidden="true">{"XYZ"[index]}</span>
-            <input type="number" step="any" className="field__input field__input--axis" value={value} readOnly={disabled} {...held(disabled)}
-              aria-label={`${label} ${"XYZ"[index]}`} onChange={(event) => onChange(index, event.target.value)} {...commitOn(onCommit)} />
-          </span>
+          <AxisField key={index} axis={"XYZ"[index]} name={`${label} ${"XYZ"[index]}`} value={value} disabled={disabled} pull={pull} min={min}
+            onChange={(next) => onChange(index, next)} onCommit={onCommit} />
         ))}
       </div>
     </div>
