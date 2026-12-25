@@ -88,6 +88,11 @@ export function installWorldShading() {
   getDirectionalLightInfo( directionalLights[ 0 ], directLight );
   directLight.color *= sunShade;
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  #ifdef LEAF_THROUGH
+    // Sun behind a leaf shines through it.
+    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * RECIPROCAL_PI * float( LEAF_THROUGH )
+      * pow( saturate( dot( -geometryViewDir, directLight.direction ) * 0.5 + 0.5 ), 3.0 );
+  #endif
 #endif
 
 ${lights.slice(end)}`;

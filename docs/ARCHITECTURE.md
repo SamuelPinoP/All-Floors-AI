@@ -268,6 +268,8 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 
 The viewport adds a procedural sky, water reflections, shoreline foam, ground detail and building-site paving for presentation. These effects are preview rendering.
 
+Trees are drawn by `viewport/forest.ts`: copies of a few shapes per kind (`treeShapes.ts`, pine, broadleaf, palm and dead), with leaf pictures drawn in code (`treeTextures.ts`) and fewer, larger leaves further away. Each tree is still one object of the scene: `Forest.raycast` tells which one a click hits. When a world has a dozen trees or more, the same kinds also grow on the hills around it, as scenery that can't be picked. An OBJ export still writes the simpler tree from the shared recipe (`viewport/assets.ts` and the Python builder), and so does a tree with a material of its own.
+
 Grass, flowers, ferns and stones grow around the camera and the player (`viewport/groundCover.ts`). Nothing is stored for them: the graphics card works out what stands at each spot from the terrain's height, its masks and what people built there (`viewport/groundUse.ts`), with the same rules the ground itself is drawn with. They follow the wind settings, bend away from the player, and are left out of exports. How thick and how far they grow is part of the quality level (`viewport/quality.ts`).
 
 The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
