@@ -261,9 +261,8 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setError(null);
+        // In Play, Esc opens the menu of PlayScreen.
         if (!playing) setSelection(null);
-        viewportRef.current?.stopPlay();
-        setPlaying(false);
       } else if (event.key.toLowerCase() === "f" && selection && !playing && !event.ctrlKey && !event.metaKey &&
         !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
         viewportRef.current?.focus(selection);
@@ -579,7 +578,7 @@ export default function App() {
     </div>
   );
   const topBar = (
-    <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} playing={playing} busy={busy}
+    <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
       onDetails={(detailsTab) => show({ details: true, detailsTab })} />
   );
@@ -608,8 +607,8 @@ export default function App() {
 
   const preview = project && project.id === route.id ? project.preview : null;
   return (
-    <div className="app">
-      {topBar}
+    <div className={playing ? "app app--play" : "app"}>
+      {!playing && topBar}
 
       <main className="workspace">
         {!playing && (

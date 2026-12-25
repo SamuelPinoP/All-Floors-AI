@@ -1,0 +1,125 @@
+import type { Preview, SceneObject } from "../types";
+import { canWalk, findSpawn, groundHeight } from "./playWorld";
+import { inRiver, waterLevelAt } from "./water";
+
+export interface Opening { x: number; z: number; yaw: number }
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const ease = (from: number, to: number, value: number) => {
+  const t = clamp((value - from) / (to - from), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const TURNS = 16;
+/** Directions looked at around the middle of a view, in radians, and distances along them in metres. */
+const FAN = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6];
+const STEPS = [6, 10, 16, 25, 40, 60, 90, 140, 220, 350, 550, 850, 1300];
+const EYE = 2.3;
+
+/** Heights in and around the terrain. Outside is read from a coarse map, because it is asked for so often. */
+function land(preview: Preview, outside: ((x: number, z: number) => number) | null) {
+  const { terrain } = preview, half = terrain.size_m / 2, SIDE = 56, reach = Math.max(terrain.size_m * 1.5, 1700), cell = reach * 2 / (SIDE - 1);
+  const map = new Map<number, number>();
+  return (x: number, z: number) => {
+    if (Math.abs(x) <= half && Math.abs(z) <= half) return groundHeight(terrain, x, z);
+    if (!outside) return groundHeight(terrain, x, z);
+    const ix = clamp(Math.round((x + reach) / cell), 0, SIDE - 1), iz = clamp(Math.round((z + reach) / cell), 0, SIDE - 1), key = iz * SIDE + ix;
+    let height = map.get(key);
+    if (height === undefined) map.set(key, height = outside(ix * cell - reach, iz * cell - reach));
+    return height;
+  };
+}
+
+interface Near { x: number; z: number; tall: number; wide: number; tree: boolean; building: boolean }
+const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Spots worth looking at: all over the terrain, in front of buildings and along roads. */
+function spots(preview: Preview): { x: number; z: number }[] {
+  const size = preview.terrain.size_m, list: { x: number; z: number }[] = [];
+  for (let i = 0; i < 420; i++) list.push({ x: ((i * 0.7548776662) % 1 - 0.5) * size * 0.86, z: ((i * 0.5698402910) % 1 - 0.5) * size * 0.86 });
+  const buildings = preview.objects.filter((object) => object.kind === "building");
+  for (const { position, size: [w, , d], rotation_y } of buildings.slice(0, 24)) for (let k = 0; k < 6; k++) {
+    const angle = rotation_y + (k - 2.5) * 0.45, away = Math.max(w, d) / 2 + (k % 2 ? 20 : 34);
+    list.push({ x: position[0] + Math.sin(angle) * away, z: position[2] + Math.cos(angle) * away });
+  }
+  for (const road of preview.roads.slice(0, 12)) road.points.forEach(([x, , z], i) => { if (i % 4 === 1) list.push({ x, z }); });
+  return list;
+}
+
+/**
+ * Where Play begins, and which way it looks: a dry, level, open spot whose view has depth, a
+ * skyline, water or buildings in it, lit from the side. `sun` is the direction of the light.
+ */
+export function openingView(preview: Preview, outside: ((x: number, z: number) => number) | null = null, sun: readonly number[] = [0.6, 0.5, 0.6]): Opening | null {
+  const fallback = findSpawn(preview);
+  const height = land(preview, outside), { terrain } = preview;
+  const things: Near[] = preview.objects.filter((object: SceneObject) => !(object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)))
+    .map(({ position, size, kind }) => ({ x: position[0], z: position[2], tall: size[1], wide: Math.max(size[0], size[2]) / 2, tree: kind === "tree", building: kind === "building" }));
+  const buildings = preview.objects.filter((object) => object.kind === "building"), town = ease(2, 9, buildings.length);
+  const wet = (x: number, z: number) => {
+    const level = Math.abs(x) <= terrain.size_m / 2 && Math.abs(z) <= terrain.size_m / 2 ? waterLevelAt(preview, x, z)
+      : preview.water.visible && preview.water.kind.startsWith("sea") ? terrain.water_level_m : null;
+    return level !== null && height(x, z) < level;
+  };
+  let best: Opening | null = fallback && { ...fallback, yaw: 0 }, most = -Infinity;
+  for (const spot of fallback ? [...spots(preview), fallback] : spots(preview)) {
+    if (!canWalk(spot, preview) || inRiver(preview, spot.x, spot.z)) continue;
+    const here = height(spot.x, spot.z);
+    const slope = Math.max(...[[4, 0], [-4, 0], [0, 4], [0, -4]].map(([dx, dz]) => Math.abs(height(spot.x + dx, spot.z + dz) - here))) / 4;
+    if (slope > 0.22) continue;
+    const near = things.filter((thing) => gap(thing, spot) < 260), closest = Math.min(40, ...near.map((thing) => gap(thing, spot) - (thing.tree ? 1.5 : thing.wide)));
+    if (closest < 3.2) continue;
+    const eye = here + EYE;
+    // How much of the view each building fills, if a hill doesn't hide it: 0 to 1.
+    const shown = new Map<Near, number>();
+    for (const thing of near) if (thing.building) {
+      const away = Math.max(1, gap(thing, spot)), foot = height(thing.x, thing.z), looks = thing.tall / away;
+      let hidden = 0;
+      for (let i = 1; i < 10; i++) {
+        const t = i / 10 * Math.max(0, 1 - thing.wide / away), over = height(spot.x + (thing.x - spot.x) * t, spot.z + (thing.z - spot.z) * t);
+        hidden = Math.max(hidden, ((over - eye) / t + eye - foot) / thing.tall);
+      }
+      shown.set(thing, ease(0.01, 0.3, looks) * (1 - 0.5 * ease(0.5, 1.1, looks)) * clamp(1 - hidden, 0, 1));
+    }
+    const flat = Math.hypot(sun[0], sun[2]) || 1, shaded = [12, 30, 60, 110, 190, 320].some((away) =>
+      height(spot.x + sun[0] / flat * away, spot.z + sun[2] / flat * away) > here + 1 + away * sun[1] / flat);
+    const edge = ease(0.3, 0.45, Math.max(Math.abs(spot.x), Math.abs(spot.z)) / terrain.size_m);
+    for (let turn = 0; turn < TURNS; turn++) {
+      const yaw = turn / TURNS * Math.PI * 2, ahead = [-Math.sin(yaw), -Math.cos(yaw)];
+      const back = { x: spot.x - ahead[0] * 4.6, z: spot.z - ahead[1] * 4.6 };
+      if (height(back.x, back.z) > eye - 0.7 || wet(back.x - ahead[0] * 2, back.z - ahead[1] * 2) || near.some((thing) => gap(thing, back) < (thing.tree ? 1.5 : thing.wide) + 0.8)) continue;
+      let vista = 0, water = 0, seen = 0, blocked = 0, uneven = 0;
+      const skyline = FAN.map((offset) => {
+        const dx = -Math.sin(yaw + offset), dz = -Math.cos(yaw + offset);
+        let highest = -1, far = 0;
+        for (const step of STEPS) {
+          const x = spot.x + dx * step, z = spot.z + dz * step, rise = (height(x, z) - eye) / step;
+          if (step <= 16) uneven = Math.max(uneven, Math.abs(height(x, z) - here) / step - 0.1);
+          if (step <= 25 && rise > 0.06) blocked = Math.max(blocked, rise);
+          if (rise < highest) continue;
+          highest = rise; far = step; seen += 1;
+          if (wet(x, z)) water += 1;
+        }
+        vista += Math.log(far / 6) / Math.log(STEPS[STEPS.length - 1] / 6) / FAN.length;
+        return highest;
+      });
+      const middle = skyline.reduce((sum, value) => sum + value, 0) / FAN.length, peak = Math.max(...skyline);
+      const relief = ease(0.01, 0.07, peak - Math.min(...skyline)) * (1 - ease(0.35, 0.6, peak));
+      let built = 0, trees = 0, crowded = 0;
+      for (const thing of near) {
+        const away = gap(thing, spot), side = Math.atan2(-(thing.x - spot.x), -(thing.z - spot.z)) - yaw, off = Math.abs(Math.atan2(Math.sin(side), Math.cos(side)));
+        if (off > 0.75 + thing.wide / away) continue;
+        if (thing.tree) { if (off < Math.min(0.4, 4 / away) && away < 30) crowded += 0.9 - away * 0.02; else if (away < 70) trees += 1; }
+        else if (thing.building) {
+          built += shown.get(thing)! * (1 - off * 0.6);
+          if (away - thing.wide < 9 && off < 0.4) crowded += 0.9;
+        }
+      }
+      const light = Math.atan2(-sun[0], -sun[2]) - yaw, fromSide = Math.abs(Math.atan2(Math.sin(light), Math.cos(light)));
+      const score = vista * 1.2 + ease(0.0, 0.10, middle) * (1 - ease(0.28, 0.5, middle)) * 0.5 + relief * 0.9 + ease(0, 0.25, water / Math.max(1, seen)) * 1.5
+        + ease(0, 2.2, built) * (0.6 + 1.2 * town) + ease(0, 9, trees) * 0.35 + (1 - Math.abs(fromSide - 1.5) / 1.65) * 0.45
+        - blocked * 9 - crowded - slope * 1.5 - (shaded ? 0.8 : 0) - edge * (0.3 + 1.3 * town) - uneven * 3;
+      if (score > most) { most = score; best = { ...spot, yaw }; }
+    }
+  }
+  return best;
+}

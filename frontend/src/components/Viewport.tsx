@@ -1,15 +1,14 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Preview, SceneObject } from "../types";
-import { api } from "../api";
-import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
 import type { HandleMode } from "../viewport/handles";
 import { poseEdits, type Pose } from "../viewport/poses";
 import type { BrushTool, GroundSpot } from "../viewport/brush";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { TransformBar } from "./TransformBar";
-import { Button, IconButton } from "../ui/Button";
-import { Orbit, Reset, TopView, Wireframe, X } from "./Icons";
+import { IconButton } from "../ui/Button";
+import { Orbit, Reset, TopView, Wireframe } from "./Icons";
+import { PlayScreen } from "./PlayScreen";
 import "./Viewport.css";
 
 export interface ViewportHandle {
@@ -69,13 +68,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const statsRef = useRef(onStats);
   const playEndedRef = useRef(onPlayEnded);
   const pictureRef = useRef(onPicture);
-  const questRef = useRef<PlayQuest | null>(null);
-  const interactRef = useRef<(object: SceneObject) => void>(() => {});
-  const [quest, setQuest] = useState<PlayQuest | null>(null);
-  const [firstPerson, setFirstPerson] = useState(false);
-  const [cycle, setCycle] = useState(true);
-  const [playNotice, setPlayNotice] = useState("");
-  const [questBusy, setQuestBusy] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [orbiting, setOrbiting] = useState(false);
   const [drawn, setDrawn] = useState(false);
@@ -85,58 +77,13 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const brushRef = useRef<WorldBrush | null>(null);
   const posedRef = useRef<(from: Pose[], to: Pose[]) => void>(() => {});
 
+  const getView = useCallback(() => viewRef.current, []);
+
   selectRef.current = onSelect;
   statsRef.current = onStats;
   playEndedRef.current = onPlayEnded;
   pictureRef.current = onPicture;
 
-  function updateQuest(next: PlayQuest | null) {
-    questRef.current = next;
-    setQuest(next);
-  }
-
-  function interact(object: SceneObject) {
-    const current = questRef.current;
-    if (object.id === "play-guide") {
-      setPlayNotice(current?.completed ? "Guide: Well done, explorer!" : current
-        ? `Guide: ${current.description}` : "Guide: Welcome! Create a quest to explore this world.");
-    } else if (current && current.targetId === object.id && !current.completed) {
-      updateQuest({ ...current, completed: true });
-      setPlayNotice("Quest completed.");
-    } else setPlayNotice(`Interacted with ${object.label}.`);
-  }
-
-  function savePlay() {
-    const position = viewRef.current?.getPlayPosition();
-    if (!position || !projectId || !preview) return;
-    const save: PlaySave = { version: 1, seed: preview.terrain.seed, position, quest: questRef.current };
-    try { localStorage.setItem(`p2w-play-${projectId}`, JSON.stringify(save)); setPlayNotice("Play state saved."); }
-    catch { setPlayNotice("Could not save play state in this browser."); }
-  }
-
-  function loadPlay() {
-    if (!projectId || !preview) return;
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(`p2w-play-${projectId}`) ?? "null");
-      if (!validPlaySave(saved, preview) || !viewRef.current?.restorePlayPosition(saved.position)) {
-        setPlayNotice("No compatible play state is saved for this world."); return;
-      }
-      setFirstPerson(saved.position.firstPerson); setCycle(saved.position.cycle);
-      updateQuest(saved.quest); setPlayNotice("Play state loaded.");
-    } catch { setPlayNotice("Could not read the saved play state."); }
-  }
-
-  async function makeQuest() {
-    if (!projectId || !preview || questBusy) return;
-    const target = viewRef.current?.getPlayTarget() ?? preview.objects.find((item) => item.kind === "building");
-    if (!target) { setPlayNotice("This world has no quest targets."); return; }
-    setQuestBusy(true); setPlayNotice("Creating a local quest…");
-    try { updateQuest(await api.playQuest(projectId, target.id)); setPlayNotice("Quest added."); }
-    catch (error) { setPlayNotice(error instanceof Error ? error.message : "Could not create a quest."); }
-    finally { setQuestBusy(false); }
-  }
-
-  interactRef.current = interact;
   posedRef.current = async (from, to) => {
     const changes = poseEdits(from, to);
     if (!changes.length || !await edit(...changes)) viewRef.current?.resetPoses();
@@ -154,7 +101,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         statsRef.current(value);
         setDrawn(value.triangles > 0);
       },
-      onInteract: (object) => interactRef.current(object),
     });
     viewRef.current = view;
     return () => {
@@ -201,11 +147,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     reset: () => viewRef.current?.resetView(),
     top: () => viewRef.current?.topView(),
     focus: (id: string) => viewRef.current?.focus(id),
-    startPlay: () => {
-      const started = viewRef.current?.startPlay() ?? false;
-      if (started) { setFirstPerson(false); setCycle(true); updateQuest(null); setPlayNotice(""); }
-      return started;
-    },
+    startPlay: () => viewRef.current?.startPlay() ?? false,
     stopPlay: () => viewRef.current?.stopPlay(),
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     tryOut: (change) => viewRef.current?.tryOut(change),
@@ -247,30 +189,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         </div>
       )}
 
-      {playing && <>
-        <IconButton className="viewport__exit" kind="plain" large label="Exit world exploration" keys="Esc" tip="left"
-          onClick={onExitPlay}><X size={18} /></IconButton>
-        <div className="viewport__hud" role="status">
-          <span className="viewport__hudtitle">World exploration</span>
-          <span className="viewport__keys">
-            <kbd className="viewport__key">W A S D</kbd> move, <kbd className="viewport__key">Space</kbd> jump,{" "}
-            <kbd className="viewport__key">E</kbd> interact, drag to look, <kbd className="viewport__key">Esc</kbd> exit
-          </span>
-          <div className="viewport__actions">
-            <Button kind="quiet" onClick={() => { setFirstPerson(!firstPerson); viewRef.current?.setPlayOptions(!firstPerson, cycle); }}>
-              {firstPerson ? "Third person" : "First person"}
-            </Button>
-            <Button kind="quiet" onClick={() => { setCycle(!cycle); viewRef.current?.setPlayOptions(firstPerson, !cycle); }}>
-              {cycle ? "Pause daylight" : "Run daylight"}
-            </Button>
-            <Button kind="quiet" onClick={savePlay}>Save</Button>
-            <Button kind="quiet" onClick={loadPlay}>Load</Button>
-            <Button kind="quiet" disabled={questBusy} onClick={() => void makeQuest()}>{questBusy ? "Creating…" : "Create quest"}</Button>
-          </div>
-          {quest && <span>{quest.completed ? "✓ " : ""}{quest.title} · {quest.description} ({quest.source})</span>}
-          {playNotice && <span>{playNotice}</span>}
-        </div>
-      </>}
+      {playing && preview && projectId && (
+        <PlayScreen view={getView} preview={preview} projectId={projectId} onLeave={onExitPlay} />
+      )}
     </div>
   );
 });
