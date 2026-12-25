@@ -5,7 +5,9 @@ import "./Dialog.css";
 
 /** A modal window. The browser keeps the focus inside it and gives it back on close. */
 export function Dialog({ title, large, wide, full, bare, live, onClose, children, actions }: {
-  title: string; large?: boolean; wide?: boolean; full?: boolean; onClose: () => void; children: ReactNode; actions?: ReactNode;
+  title: string; large?: boolean; wide?: boolean; onClose: () => void; children: ReactNode; actions?: ReactNode;
+  /** As large as the window allows, for work that needs room. */
+  full?: boolean;
   /** The world behind it keeps drawing, so a change shows. */
   live?: boolean;
   /** Without its title bar, near the top of the window. */

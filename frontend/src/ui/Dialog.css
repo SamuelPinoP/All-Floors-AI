@@ -30,8 +30,9 @@
 }
 
 .dialog--full {
-  width: min(92rem, calc(100vw - var(--space-6)));
-  height: min(56rem, calc(100vh - var(--space-6)));
+  width: calc(100vw - var(--space-6));
+  max-width: none;
+  height: calc(100vh - var(--space-6));
 }
 
 .dialog--bare {

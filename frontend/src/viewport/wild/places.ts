@@ -1,5 +1,6 @@
 import type { Preview } from "../../types";
-import { hasSeaSurface } from "../water";
+import { hasSeaSurface, inBody } from "../water";
+import { landsOf, type Land } from "../lands";
 import { groundHeight } from "../playWorld";
 import { BANK_REACH } from "../groundUse";
 import type { TreeKind } from "../treeShapes";
@@ -72,10 +73,15 @@ const TREES: Record<string, TreeKind> = { palm_tree: "palm", broadleaf_tree: "br
  * woods and to damp ground, driftwood lies along a beach. Nothing lands on a road, in a river
  * inside a building or in one of the rocks of scenery/rockPlaces.ts, and the same world always gets the same things.
  */
-export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water" | "theme">, ground: Ground): WildThing[] {
-  const { terrain, theme } = preview;
+export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water" | "theme" | "floors">, ground: Ground): WildThing[] {
+  // A floor has what lay and grew on it as a world of its own, at the same places.
+  return landsOf(preview).flatMap((land) => wildOn(preview, ground, land));
+}
+
+function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground: Ground, land: Land): WildThing[] {
+  const { terrain } = preview, { theme, preset } = land;
   if (theme === "cyberpunk" || theme === "industrial") return [];
-  const { size_m: size, resolution: n, preset } = terrain, dry = DRY.includes(preset);
+  const { size_m: size, resolution: n } = terrain, dry = DRY.includes(preset);
   const sea = hasSeaSurface(preview.water) ? preview.water.level_m : -Infinity, side = Math.round(Math.sqrt(ground.use.length / 4));
   const lakes = preview.water.visible ? (preview.water.bodies ?? []).filter((body) => body.kind === "lake") : [];
   const height = (x: number, z: number) => groundHeight(terrain, x, z), half = size / 2 - 2;
@@ -108,21 +114,23 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
   const free = (x: number, z: number, reach: number) => {
     if (Math.abs(x) > half || Math.abs(z) > half) return false;
     const y = height(x, z);
-    if (y < sea + 0.25 || lakes.some((lake) => Math.hypot(x - lake.center[0], z - lake.center[1]) < lake.radius_m && y < lake.level_m + 0.15)) return false;
+    if (y < sea + 0.25 || lakes.some((lake) => inBody(lake, x, z) && y < lake.level_m + 0.15)) return false;
     return [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].every(([dx, dz]) => read(ground.use, side, x + dx, z + dz)[2] < 0.1);
   };
 
   KINDS.forEach((kind, salt) => {
     if (kind === "cactus" && !dry) return;
     if (kind === "driftwood" && sea === -Infinity) return;
-    const gap = GAP[kind], count = Math.floor(half / gap);
+    const gap = GAP[kind], count = Math.floor((land.size / 2 - 2) / gap);
     for (let iz = -count; iz <= count; iz++) for (let ix = -count; ix <= count; ix++) {
-      const [a, b, chance, c, d, e] = dice(ix, iz, salt * 131 + terrain.seed % 9973 + 7), x = (ix + a - 0.5) * gap, z = (iz + b - 0.5) * gap;
+      const [a, b, chance, c, d, e] = dice(ix, iz, salt * 131 + land.seed % 9973 + 7), u = (ix + a - 0.5) * gap, v = (iz + b - 0.5) * gap;
+      const [x, z] = land.out(u, v);
+      if (!land.holds(x, z)) continue;
       const [litter, , taken, mark] = read(ground.use, side, x, z);
       if (taken > 0.1) continue;
       const [grass, sand, rock, snow] = read(ground.cover, n, x, z), bank = (mark - 0.5) * BANK_REACH * 2, y = height(x, z);
       const slope = Math.hypot(height(x + 1.5, z) - height(x - 1.5, z), height(x, z + 1.5) - height(x, z - 1.5)) / 3;
-      const grouped = patch(x, z, 34, salt + 40);
+      const grouped = patch(u, v, 34, salt + 40);
       if (kind === "log" || kind === "stump") {
         const near = treesNear(x, z), wooded = ease(1, 5, near.length);
         if (chance > (kind === "log" ? 0.42 : 0.24) * wooded * (0.4 + grouped) || slope > 0.5 || y < sea + 1.2 || bank < 2) continue;

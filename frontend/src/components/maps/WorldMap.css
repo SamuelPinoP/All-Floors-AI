@@ -1,0 +1,89 @@
+.world-map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+
+.world-map__land {
+  width: 100%;
+  height: 100%;
+}
+
+/* Where a floor lies. The line is light with a dark edge, so it shows on snow and on forest alike. */
+.world-map__frame {
+  position: absolute;
+  border: 2px solid var(--text-1);
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--scrim), inset 0 0 0 1px var(--scrim);
+  transition: background var(--motion-fast), border-color var(--motion-fast);
+}
+
+.world-map__frame--new,
+.world-map__frame--empty {
+  border-style: dashed;
+}
+
+button.world-map__frame:hover,
+.world-map__frame--picked {
+  background: var(--surface-hover);
+  border-color: var(--accent-strong);
+}
+
+.world-map__frame--here {
+  border-color: var(--accent);
+}
+
+.world-map__number {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  min-width: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: 4px;
+  background: var(--surface-glass);
+  color: var(--text-1);
+  font-size: var(--type-xs);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.world-map__frame--here .world-map__number,
+.world-map__frame--draft .world-map__number {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.world-map__frame--draft {
+  z-index: 2;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  cursor: move;
+  touch-action: none;
+}
+
+.world-map__frame--blocked {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+}
+
+.world-map__frame--blocked .world-map__number {
+  background: var(--bad);
+}
+
+.world-map__north {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  color: var(--text-1);
+  font-size: var(--type-xs);
+  font-weight: var(--weight-strong);
+  text-shadow: var(--shadow-text);
+  pointer-events: none;
+}

@@ -137,7 +137,9 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Browser end-to-end test (four parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
 | All checks passed | Every job above succeeded. A failed, skipped or cancelled job fails it |
 
-[`look.yml`](.github/workflows/look.yml) runs when a change touches the studio or the worlds. It takes pictures of the six audit worlds and the main screens, and shows them before and after in one comment on the pull request. The pictures of `main` are on the [`look` branch](https://github.com/SamuelPinoP/All-Floors-AI/tree/look). It asks for a look and isn't a required check. To take them yourself: `.\.venv\Scripts\python.exe scripts\capture_look.py --out look`.
+[`look.yml`](.github/workflows/look.yml) runs on `main`, and on a pull request when it gets the label `pictures` (add it once, with the last change: a set takes about half an hour). It takes pictures of the six audit worlds and the main screens, and shows them before and after in one comment on the pull request. The pictures of `main` are on the [`look` branch](https://github.com/SamuelPinoP/All-Floors-AI/tree/look). It asks for a look and isn't a required check. To take them yourself: `.\.venv\Scripts\python.exe scripts\capture_look.py --out look`.
+
+[`portable-windows.yml`](.github/workflows/portable-windows.yml) packs the app, installs it and opens it on Windows: on `main` once CI has passed there, to release it, and on a pull request that changes how it's packed or its packages.
 
 [`code-scanning.yml`](.github/workflows/code-scanning.yml) runs GitHub's free scanner, CodeQL, on the same events and once a week. [Dependabot](.github/dependabot.yml) opens grouped update pull requests every Monday for npm, pip and the actions; they go through the same checks.
 
@@ -163,11 +165,13 @@ Every setting has a default; override it with an environment variable.
 
 ## Releases
 
-Each milestone ends with a release, so there's always something to install (AGENTS.md, "Always demoable"). An agent drafts the notes from CI's numbers and updates `docs/DEMO_SCRIPT.md`; the owner records the video and publishes the release.
+**Every change to the app is released by itself.** When CI has passed on `main`, [`portable-windows.yml`](.github/workflows/portable-windows.yml) takes the next number (0.5.1, 0.5.2, …), builds the installer, installs it and opens the studio on Windows, then publishes the release with the installer, its SHA-256 and the titles of the merged pull requests as notes. So give a pull request a title that says what changes for the user. When several merges land close together, only the newest becomes a version. A change to docs, tests or checks makes none, and when a build or test fails nothing is published. The number isn't written back to `backend/app/__init__.py`: the build stamps it.
+
+**A milestone** gets a number and notes of its own (AGENTS.md, "Always demoable"):
 
 1. Every issue in the milestone is closed, and CI on `main` is green.
-2. In a pull request, set `__version__` in `backend/app/__init__.py`, the only place the version is written, and write `portfolio/release_notes/v<version>.md`: what works, how to install and the honest limits. The packaging build fails while the notes are missing.
-3. After it merges, the owner tags that commit on `main` with `v<version>`. [`portable-windows.yml`](.github/workflows/portable-windows.yml) builds the installer, installs it and opens the studio, waits for CI on the commit, then publishes the release with the notes, the installer and its SHA-256. A version with a suffix, such as `0.6.0-preview.1`, becomes a pre-release and doesn't replace the latest one.
+2. In a pull request, set `__version__` in `backend/app/__init__.py` to a number above the newest release, and write `portfolio/release_notes/v<version>.md`: what works, how to install and the honest limits. The packaging build fails while the notes are missing. After the merge it's published like any other version.
+3. A version with a suffix, such as `0.6.0-preview.1`, is published when the owner tags its commit on `main` with `v<version>`. It becomes a pre-release and doesn't replace the latest one.
 4. Attach screenshots and the 60–90 s recording to the release.
 
 A published file is never replaced: fix a bad release with a new version.

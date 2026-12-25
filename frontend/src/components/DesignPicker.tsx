@@ -107,6 +107,8 @@ export function DesignPicker({ request, rounds, question, busy, problem, picked 
           <p className="designs__request">{request}</p>
           {tall && <Tabs label="How close" value={view} tabs={VIEWS} onChange={setView} />}
         </div>
+        {/* The owner turned down the look of today's people, so nothing may show them as finished designs. */}
+        {tall && <Notice>These people are simple stand-ins, not finished characters.</Notice>}
         {rounds.length > 1 && <div className="designs__rounds" role="group" aria-label="Earlier designs">
           {rounds.map(({ title }, index) => (
             <Button key={index} kind="quiet" aria-pressed={index === round} onClick={() => setRound(index)}>{index + 1}. {title}</Button>

@@ -62,6 +62,12 @@ export class Mover {
     for (const part of this.partsOf(id)) this.write(part, new THREE.Matrix4().makeScale(0, 0, 0));
   }
 
+  /** Puts one object back where it is saved. */
+  bring(id: string) {
+    for (const part of this.parts.get(id) ?? []) this.write(part, null);
+    this.parts.delete(id);
+  }
+
   /** Puts everything back where it is saved. */
   reset() {
     for (const parts of this.parts.values()) for (const part of parts) this.write(part, null);

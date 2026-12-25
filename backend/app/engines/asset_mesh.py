@@ -1353,6 +1353,10 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
     if archetype == "shrub":
         _build_ground_foliage(solid, params, colors, w, h, d, archetype)
         return solid, glow
+    if archetype == "own_model":
+        # Its own file has the shape. Here it is the box it fills.
+        solid.box(0, 0, 0, w, h, d, colors["body"])
+        return solid, glow
     if archetype == "imported_mesh":
         custom = recipe["custom_mesh"]
         vertices = [tuple(v[i] * size[i] for i in range(3)) for v in custom["vertices"]]

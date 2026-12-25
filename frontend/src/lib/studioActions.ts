@@ -31,6 +31,7 @@ export interface Studio {
 }
 
 const TOOLS: Array<[Tool, string, string]> = [
+  ["maps", "Maps", "floors master merge join bring combine bigger world split"],
   ["objects", "Objects", "list outliner scene search hide rename"], ["library", "Add", "library assets new place insert import model"],
   ["sky", "Sky", "light weather time day night fog clouds rain sun atmosphere wind"], ["water", "Water", "river lake sea waterfall ocean stream"],
   ["plants", "Plants", "trees forest brush paint shrubs grass foliage"], ["ground", "Ground", "terrain surface material sand gravel texture"],

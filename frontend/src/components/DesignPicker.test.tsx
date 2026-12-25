@@ -12,6 +12,11 @@ const panel = (props: Partial<Parameters<typeof DesignPicker>[0]> = {}) => rende
     onPick={never} onMoreLike={never} onOthers={never} onAnswer={never} onClose={never} {...props} />);
 
 describe("picking a design", () => {
+  it("says that people are stand-ins, and says nothing of the kind for other designs", () => {
+    expect(panel({ tall: true })).toContain("These people are simple stand-ins, not finished characters.");
+    expect(panel()).not.toContain("stand-ins");
+  });
+
   it("shows every design with its name, how it differs, and its two buttons, and asks only after them", () => {
     const html = panel();
     expect(html.match(/<img/g)).toHaveLength(4);

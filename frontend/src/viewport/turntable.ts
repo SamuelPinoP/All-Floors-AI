@@ -65,14 +65,14 @@ export class Turntable {
   private booth: Booth;
   private camera = new THREE.PerspectiveCamera(LENS, 1, 0.05, 5000);
   private levels: THREE.Mesh[];
-  private solid: THREE.Object3D | null;
+  private solid: THREE.Object3D[];
 
-  constructor(renderer: THREE.WebGLRenderer, name: string, levels: THREE.Mesh[][], size: [number, number, number]) {
-    this.model = packScene({ name, levels });
+  constructor(renderer: THREE.WebGLRenderer, name: string, levels: THREE.Mesh[][], size: [number, number, number], solids?: THREE.BufferGeometry[]) {
+    this.model = packScene({ name, levels, solids });
     this.levels = this.model.children.filter((child) => /_LOD\d$/.test(child.name)) as THREE.Mesh[];
-    this.solid = this.model.children.find((child) => child.name.startsWith("UCX_")) ?? null;
+    this.solid = this.model.children.filter((child) => child.name.startsWith("UCX_"));
     this.booth = new Booth(renderer, this.model);
-    this.facts = { size, triangles: trianglesOf(this.model), pictures: picturesOf(this.levels[0]), solid: Boolean(this.solid) };
+    this.facts = { size, triangles: trianglesOf(this.model), pictures: picturesOf(this.levels[0]), solid: this.solid.length > 0 };
   }
 
   draw(view: AssetView, wide: number, tall: number): HTMLCanvasElement {
@@ -88,7 +88,7 @@ export class Turntable {
     camera.position.set(0, middle.y + Math.sin(view.tilt) * away, Math.cos(view.tilt) * away);
     camera.lookAt(0, middle.y, 0);
     this.levels.forEach((level, i) => { level.visible = i === view.level; });
-    if (this.solid) this.solid.visible = view.solid;
+    for (const part of this.solid) part.visible = view.solid;
     applyLook(this.levels[view.level], view.look);
     return this.booth.take(camera, wide, tall);
   }

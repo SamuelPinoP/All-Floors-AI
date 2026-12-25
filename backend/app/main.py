@@ -18,6 +18,7 @@ from app.config import Settings, default_settings
 from app.first_run_model import LocalAiSetup
 from app.hardware import snapshot, start_gpu_refresh
 from app.llm.client import LocalModelManager
+from app.maker.jobs import ObjectMaker
 from app.sample import ensure_sample
 from app.security import LocalHostOnlyMiddleware
 from app.services.generation import GenerationService
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     manager = LocalModelManager(settings)
     service = GenerationService(settings, store, manager)
     local_ai = LocalAiSetup(settings)
+    maker = ObjectMaker(settings, store, manager)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -53,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         # A download that is under way stops between two pieces and keeps what it has.
         await asyncio.to_thread(local_ai.pause, 5)
+        await maker.shutdown()
         await manager.shutdown()
 
     app = FastAPI(
@@ -66,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.manager = manager
     app.state.generation = service
     app.state.local_ai = local_ai
+    app.state.maker = maker
 
     app.add_middleware(
         CORSMiddleware,

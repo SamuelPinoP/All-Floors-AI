@@ -1,6 +1,8 @@
 import type { Stand } from "../lib/designs";
+import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import type { FieldShape } from "../engine/fields";
 import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
@@ -16,6 +18,7 @@ import { hasChosenPicture } from "../lib/chosenPicture";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { addCommand } from "../lib/starters";
 import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
+import { groundHeight } from "../viewport/playWorld";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
@@ -45,10 +48,16 @@ export interface ViewportHandle {
   meet: (object: SceneObject) => Promise<Stand | null>;
   /** The files a game engine wants of something that needn't be in the world. */
   packThing: (object: SceneObject) => Promise<Blob>;
+  /** The model of something that needn't be in the world, as a GLB file with its parts and names. */
+  modelFile: (object: SceneObject) => Promise<Blob>;
+  /** Draws a model that is being changed, and lets the pointer move its parts. */
+  workbench: (...args: Parameters<SceneView["workbench"]>) => Workbench | null;
   /** Looks at what is selected, or at the world, from one side. */
   look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
-  goTo: (spot: [number, number, number]) => void;
+  goTo: (spot: [number, number, number], far?: number) => void;
+  /** How high the ground is at a place. */
+  groundAt: (x: number, z: number) => number;
   /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
   pointedAt: () => [number, number];
   /** Shows changes that aren't saved yet. Null goes back to what is saved. */
@@ -59,6 +68,10 @@ export interface ViewportHandle {
   measure: () => Promise<SpeedResult | null>;
   /** Says what each part of the picture on screen costs, or null when that wasn't possible. */
   findCosts: () => Promise<Costs | null>;
+  /** Shows a field spell in the world while it is set up. Null takes it away. */
+  showField: (shape: FieldShape | null) => void;
+  /** Draws what an enemy and what a friend sees inside the field that is shown. */
+  fieldViews: (enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => void;
   /** Takes a brush out over the ground, or puts it away with null. */
   setBrush: (brush: WorldBrush | null) => void;
   /** The whole world, or one object, as a binary glTF file. */
@@ -301,8 +314,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
     meet: async (object) => (await viewRef.current?.meet(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    workbench: (...args) => viewRef.current?.workbench(...args) ?? null,
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
-    goTo: (spot) => viewRef.current?.goTo(spot),
+    goTo: (spot, far) => viewRef.current?.goTo(spot, far),
+    groundAt: (x, z) => (preview ? groundHeight(preview.terrain, x, z) : 0),
     pointedAt: () => {
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
       return spot ? [spot[0], spot[2]] : viewRef.current?.lookedAt() ?? [0, 0];
@@ -315,6 +331,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     tryObject: (object) => viewRef.current?.tryObject(object),
     measure: () => viewRef.current?.measure() ?? Promise.resolve(null),
     findCosts: () => viewRef.current?.findCosts() ?? Promise.resolve(null),
+    showField: (shape) => viewRef.current?.showField(shape),
+    fieldViews: (enemy, friend) => viewRef.current?.fieldViews(enemy, friend),
     setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },
   }));
 

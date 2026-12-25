@@ -13,6 +13,10 @@ You need Windows 11 and nothing else: Python and everything the studio needs are
 
 **Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
 
+### Objects from a picture
+
+**Add > Make something new with AI** turns a picture of one thing into a 3D object with its own colours and surfaces. It runs on your PC, free and offline, and needs an NVIDIA card with 8 GB of memory. The first time, it downloads 12 GB. To start from words instead of a picture, it needs 12 GB more. A clear picture of one whole thing, seen a little from above, works best. While it works, the local AI rests: both need the whole graphics card.
+
 ### Local AI
 
 The studio works without it: a built-in planner reads the prompt with fixed rules, and the studio says **Built without AI**. The local model (Qwen3-VL 8B, more than 6 GB) understands much more. It needs an NVIDIA card with 8 GB of memory. On a PC with such a card, the studio offers the download after your first world. You can pause it and carry on later. **Local AI** in the window's menu opens the offer again, and **Details > AI** shows its state.
@@ -92,9 +96,24 @@ The first time a world opens, a small card shows how to get around. **Settings >
 
 The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
+## Build a big world from floors
+
+A **master** is a world with other worlds under it. Each of those is a **floor**: a map with a place of its own on the master's land. You work on one floor at a time, as on any world, and bring it into the master when you like it.
+
+1. Make the land of the master, for example `Green hills with a river, 2 km across`.
+2. Open **Maps**, the first tool on the left, and pick **New floor**. Start it from words, from the master's own land at that place, or from a world you made before. Drag the square on the map to its place.
+3. Work on the floor. The bar over the picture says which floor of which master you are on, and leads back.
+4. Pick **Bring in**, or type `Bring floor 1 into the master`. The land, rivers and roads of the two are joined, and the floor keeps its own ground, rocks and plants.
+
+When you change the floor later, **Maps** says so, and **Update master** brings the new work in. What you changed on it in the master stays: if both changed the same thing, the master keeps its version, and **Use the floor's version** in the floor's menu does the opposite. Something you deleted on the floor goes from the master too. Every one of these steps can be undone. **Take out of the master** brings back the land that was there.
+
+**Put worlds together** on the home screen does it the other way round: pick two saved worlds or more, drag them where they belong, and say what lies between them. The studio makes that land, up to 2 km wide, and joins the worlds in it. A harbor whose sea has no other sea to meet becomes a town on a lake.
+
+You can also type `Bring all the floors in`, `Update Mill Village in the master` or `Take floor 2 out of the master`, on the master or on a floor. Floors can touch, but not lie on each other, and a floor has no floors of its own.
+
 ## Keep and share a world
 
-**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
+**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat, and with all its floors when it is a master. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
 
 ## Talk to people
 
@@ -104,13 +123,27 @@ Ask them to go somewhere, sit down, wave or wait, and they do it. That is a chan
 
 With the local AI they answer in their own words. Without it, simple rules answer from the same facts, and the window says which of the two it was. To write a character yourself, select a person and fill in **Character**: who they are, what they want and how they talk.
 
+## Change a model
+
+Every model can be changed right here: what the studio made, what you brought and what the AI made. Select a thing and press **Edit**, or right-click it and choose **Edit the model**. Click a part in the picture or in the list, then:
+
+- **Move**, **Turn** and **Resize** it with the handles (**W**, **E**, **R**), or type its position, size and turn. A car door turns at its hinge.
+- **Look** gives it another color, roughness, metal, glow, or makes it see-through. With **On every part with this surface**, everything of the same material changes.
+- **Sculpt** (**T**) shapes it with a brush: grab, pull, push, smooth or flatten. **Shape** makes the whole part thicker, narrower at one end, twisted, bent or smoother.
+- **Duplicate**, **Mirror** and **Delete** it, **Take apart** a part whose pieces don't touch, or **Add a shape**: a box, ball, cylinder, cone, ring or plate.
+- **Ctrl Z** and **Ctrl Y** go back and forth, and the eye hides a part while you work behind it.
+
+Or say it. With a car selected, type `Make the doors of this car red`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
+
+**Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it, and a changed tree stands still in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
+
 ## Make things do something
 
 Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
 
 - Drag the edge of a side panel to make it wider. A double click brings the usual width back.
 - **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel, a ball and a stone golem to fight. They work as soon as they are in the world.
-- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Open the model**.
+- Point at a thing in **Add** and press the magnifier to see it by itself: turn it around, go closer, compare its levels of detail and its collision shape, and save it for a game engine. For something in the world, right-click it and choose **Look at the model**.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
 - **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
@@ -124,17 +157,22 @@ Say what a spell should do, and it's on that key the next time you press Play:
 - `Add a frost spell on R that rains 40 icicles on the enemy every 8 seconds`
 - `Create a fire spell that throws 5 fireballs with R`
 - `A lightning spell on F that strikes the enemy three times`
+- `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
 **Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
 
+A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
+
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
 
 ## Hear a world
+
+Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. Upper floors can't be reached yet. A building without a door stays closed.
 
 In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
@@ -192,7 +230,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 ## What it can't do yet
 
-- Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
+- The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
 - A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
 - People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.

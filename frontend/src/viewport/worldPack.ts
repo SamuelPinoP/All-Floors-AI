@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { SceneObject } from "../types";
 import type { Buildings, Own } from "./buildings/buildings";
+import { insideOf } from "./buildings/rooms";
 import { PlainWalls } from "./buildings/models";
 import { exportTrees, treeKind, treeModel, type TreeLooks } from "./forest";
 import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, type PackFile, type Placement } from "./gamePack";
@@ -36,6 +37,13 @@ function treeParts(object: SceneObject, looks: TreeLooks, detail: 0 | 1 | 2): TH
   return (tree.children as THREE.Mesh[]).map((part) => { part.scale.copy(tree.scale); return part; });
 }
 
+/** The walls, floors and furniture of a building that can be walked into, as boxes. */
+export function solidsOf(object: SceneObject): THREE.BufferGeometry[] | undefined {
+  const inside = insideOf(object);
+  return inside ? [...inside.blocks, ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) =>
+    new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)) : undefined;
+}
+
 /** What a model looks like up close, by itself. */
 const finest = (model: THREE.Group) => model.children[0].clone();
 
@@ -45,7 +53,7 @@ export class PackMaker {
 
   constructor(private buildings: Buildings, side: number, private bark: TreeLooks) {
     const { props, old } = buildings, walls = new PlainWalls(buildings.pictures(side));
-    this.makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level)));
+    this.makers = [2, 1, 0].map((fine, level) => new ObjectModels(walls, undefined, fine, old, (object) => props.alone(object, old, level), level > 0));
   }
 
   levels(object: SceneObject, own?: Own): THREE.Mesh[][] {
@@ -59,8 +67,8 @@ export class PackMaker {
 export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, height, picture }: PackSource): Promise<Blob> {
   const { props, old } = buildings, maker = new PackMaker(buildings, side, bark), names = new PackNames();
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
-  const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][]) => {
-    const model = { name: names.take(label), size }, group = packScene({ name: model.name, levels });
+  const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][], solids?: THREE.BufferGeometry[]) => {
+    const model = { name: names.take(label), size }, group = packScene({ name: model.name, levels, solids });
     files.push({ name: model.name, bytes: new Uint8Array(await (await toGlb(group)).arrayBuffer()), picture: await picture(finest(group)) });
     lines.push(`  ${model.name}: ${trianglesOf(group).join(" / ")} triangles`);
     known.set(key, model);
@@ -85,7 +93,7 @@ export async function worldPack(world: string, { objects, buildings, side, bark,
     const tree = treeKind(object), stands = buildings.draws(object), key = tree ? treeModel(object, tree) : props.lookOf(object, old) ?? sameModel(object);
     let model = known.get(key);
     if (!model) {
-      model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size, maker.levels(object, surfaces.get(object.id)));
+      model = await add(key, tree ? `Tree ${tree}` : object.label.replace(/[ _-]*\d+$/, ""), object.size, maker.levels(object, surfaces.get(object.id)), solidsOf(object));
     }
     const [x, y, z] = object.position, wide = tree ? Math.max(object.size[0], object.size[2]) / Math.max(model.size[0], model.size[2]) : 1;
     placements.push(placementOf(model.name, object.label, new THREE.Matrix4().compose(
