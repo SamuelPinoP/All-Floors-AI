@@ -232,27 +232,32 @@ _ROAM = r"(?:stroll(?:s|ing)?|wander(?:s|ing)?|roam(?:s|ing)?|explor(?:e|es|ing)
 _PATROL = r"(?:patrol(?:s|ling)?|pac(?:e|es|ing)|" + _WALK[3:]
 
 
+def squeezed(words: str) -> str:
+    """The words with single spaces between them. The patterns here count on it, and stay fast however long the gaps."""
+    return " ".join(words.split())
+
+
 def _places(words: str) -> list[str]:
-    parts = re.split(r"\s*,?\s*(?:\band\s+then\b|\bthen\b|\band\b|,|\bvia\b)\s*", words)
+    parts = re.split(r" ?,? ?(?:\band then\b|\bthen\b|\band\b|,|\bvia\b) ?", words)
     return [re.sub(r"^(?:to|over to|past|on to|onto|towards?)\s+", "", part).strip() for part in parts if part.strip()]
 
 
-def _action(words: str) -> dict[str, Any] | None:
+def read_action(words: str) -> dict[str, Any] | None:
     """What somebody is asked to do, or None when the words say something else."""
-    text = words.strip()
+    text = squeezed(words)
     if not text:
         return {}
     ends: Ends = "stop"
     again = re.search(
-        r"\s*,?\s*(?:and\s+|then\s+)*(?:(?:walks?|goes|go|comes?|runs?)\s+)?"
-        r"(?:(?:straight\s+)?back(?:\s+(?:again|home))?|home)$",
+        r" ?,? ?(?:(?:and|then) ){0,2}(?:(?:walks?|goes|go|comes?|runs?) )?"
+        r"(?:(?:straight )?back(?: (?:again|home))?|home)$",
         text,
     )
     loop = re.search(
-        r"\s*,?\s*(?:and\s+)?(?:in a (?:loop|circle)|round and round|again and again|over and over|forever|all day)$",
+        r" ?,? ?(?:and )?(?:in a (?:loop|circle)|round and round|again and again|over and over|forever|all day)$",
         text,
     )
-    stay = re.search(r"\s*,?\s*(?:and\s+)?(?:stays?|stops?|waits?|stands?)(?:\s+there)?$", text)
+    stay = re.search(r" ?,? ?(?:and )?(?:stays?|stops?|waits?|stands?)(?: there)?$", text)
     if again and re.match(_PATROL, text):
         ends, text = "back", text[: again.start()]
     elif loop and re.match(rf"{_PATROL}|{_ROAM}", text):
@@ -287,7 +292,7 @@ def _action(words: str) -> dict[str, Any] | None:
         ),
     ):
         if match := re.fullmatch(
-            rf"{verb}(?:\s+(?:hello|goodbye))?"
+            rf"{verb}(?:\s+(?:hello|goodbye|here|there|for me|right here))?"
             r"(?:\s+(?:to|at|with)\s+(?:me|us|you|everyone|people|the player|each other|one another))?",
             text,
         ):
@@ -382,7 +387,7 @@ def _read_add(text: str) -> AddPerson | None:
         rest, action = f" {rest}"[: doing.start()].strip(" ,"), doing["action"]
     elif bare := re.search(rf"(?:^|\s)(?P<action>{_VERB}\w*\b.*)$", rest):
         rest, action = rest[: bare.start()].strip(" ,"), bare["action"]
-    done = _action(action.casefold())
+    done = read_action(action.casefold())
     if done is None:
         return None
     if rest:
@@ -420,7 +425,7 @@ def _read_direct(text: str, known: Callable[[str], bool]) -> DirectPerson | None
             r"(?:make|have|let)\s+(?P<who>.+?)\s+wear\s+(?P<clothes>.+)",
             lambda m: {"wearing": m["clothes"]} if _ITEM.search(m["clothes"]) else None,
         ),
-        (r"send\s+(?P<who>.+?)\s+(?P<to>(?:over\s+)?to\s+.+)", lambda m: _action(f"walk {m['to']}".casefold())),
+        (r"send\s+(?P<who>.+?)\s+(?P<to>(?:over\s+)?to\s+.+)", lambda m: read_action(f"walk {m['to']}".casefold())),
         (r"stop\s+(?P<who>.+?)", lambda m: {"doing": "stand"}),
         (
             r"(?:move|put|place|bring)\s+(?P<who>.+?)\s+(?:over\s+)?(?P<place>(?:to|" + _NEAR[3:] + r"\s+.+)",
@@ -429,7 +434,7 @@ def _read_direct(text: str, known: Callable[[str], bool]) -> DirectPerson | None
         (
             r"(?:(?:tell|ask|make|have|let|get|order)\s+)?(?P<who>.+?)\s*,?\s+(?:to\s+|should\s+|must\s+|can\s+)?"
             rf"(?P<action>{_VERB}\w*\b.*)",
-            lambda m: _action(m["action"].casefold()),
+            lambda m: read_action(m["action"].casefold()),
         ),
     )
     for pattern, read in patterns:
@@ -462,7 +467,7 @@ def _objects(project: Object) -> list[Object]:
 
 
 def _bare(words: str) -> str:
-    return re.sub(r"^(?:the|a|an|my|our|that|this|one of the|nearest|closest)\s+", "", words.strip().casefold())
+    return re.sub(r"^(?:the|a|an|my|our|that|this|one of the|nearest|closest) ", "", squeezed(words).casefold())
 
 
 def _who(words: str, here: list[Object], selected_id: str | None) -> list[Object]:
@@ -501,7 +506,7 @@ def _who(words: str, here: list[Object], selected_id: str | None) -> list[Object
         chosen = [obj for obj in here if obj["id"] == selected_id]
         if chosen or said in ("him", "her", "them", "he", "she", "they", "it"):
             return chosen
-    parts = re.split(r"\s*(?:,|\band\b)\s*(?:the\s+)?", said)
+    parts = re.split(r" ?(?:,|\band\b) ?(?:the )?", said)
     if len(parts) > 1:
         each = [_who(part, here, selected_id) for part in parts if part]
         return [obj for group in each for obj in group] if all(each) else []
@@ -761,10 +766,11 @@ class _World:
         if labels:
             obj = nearest(labels)
             return self._at(obj, self._called(obj), near)
-        if match := re.fullmatch(r"(.+?)\s+(?:number\s+)?0*(\d+)", said):
-            kinds = self._matching(match[1])
-            if kinds and 1 <= int(match[2]) <= len(kinds):
-                obj = kinds[int(match[2]) - 1]
+        kind, _, number = said.rpartition(" ")
+        if kind and number.isdecimal() and len(number) <= 6:
+            kinds = self._matching(kind.removesuffix(" number"))
+            if kinds and 1 <= int(number) <= len(kinds):
+                obj = kinds[int(number) - 1]
                 return self._at(obj, self._called(obj), near)
         if said in _MIDDLE:
             x, z = self.middle()
@@ -845,6 +851,12 @@ class _World:
             px, pz = self.beside(x + drawn[0]["width"] / 2 + 1.5, z)
             return Place(px, pz, math.atan2(x - px, z - pz), words)
         raise CannotDirect(f"There is no {words.removeprefix('the ')} in this world.")
+
+
+def find_place(project: Object, words: str, near: tuple[float, float]) -> tuple[float, float]:
+    """Where a place is that somebody names, seen from `near`. Raises CannotDirect when it isn't there."""
+    place = _World(project, None).find(words, near)
+    return place.x, place.z
 
 
 # --- Doing it ------------------------------------------------------------------------------------------

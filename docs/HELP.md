@@ -70,6 +70,14 @@ The buttons at the top right frame the world, or look at it from above, the fron
 
 **Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
 
+## Talk to people
+
+In Play, walk up to somebody and press **E**. They stop, turn to you and answer what you type: who they are, what there is to see, where something is, who else lives here. They know the world as it is now, and they remember what you told them the next time, also after a restart. **Forget what I said** clears it.
+
+Ask them to go somewhere, sit down, wave or wait, and they do it. That is a change to the world like any other, so **Ctrl Z** takes it back after Play.
+
+With the local AI they answer in their own words. Without it, simple rules answer from the same facts, and the window says which of the two it was. To write a character yourself, select a person and fill in **Character**: who they are, what they want and how they talk.
+
 ## Make things do something
 
 Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
@@ -90,7 +98,9 @@ In Play, wind, water, rain, birds by day, crickets at night and your own steps c
 
 **Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, or everything there is to pick up, a menu, settings, sound, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
 
-To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
+In the installed studio, **Play it** also offers **As a Windows app**: the download then holds a program with the title of your game, which opens in a window of its own and fills the screen with **F11**. The program isn't signed, so Windows may ask your friend the first time whether to run it.
+
+To share it, send the ZIP to a friend, or upload it as it is to a site that hosts browser games. On itch.io, choose **HTML** as the kind of project for a game in the browser. The game holds the world, its picture and the words you typed for it, never your prompts or chat.
 
 ## Keyboard
 
@@ -137,7 +147,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 - Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
 - A world is one piece of land without caves or overhangs, not an endless one.
-- No pictures as input, and no talking characters. People walk about and talk among themselves, but they don't answer you yet.
+- No pictures as input. People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 
