@@ -69,6 +69,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/world_file.py` | World files: writes, checks and reads the open format of [WORLD_FORMAT.md](WORLD_FORMAT.md) |
 | `app/schemas.py` | `EnvironmentBlueprint`, plan, validation and engine contracts |
 | `app/llm/client.py` | Managed `llama-server` lifecycle, health probe, inference, unload |
+| `app/maker/` | Objects from pictures and words, see [Making objects](#making-objects) |
 | `app/llm/prompts.py` | System prompt, JSON schema description, example blueprint |
 | `app/llm/edit_prompts.py` | Schema-constrained chat-edit prompt and compact scene summary |
 | `app/orchestrator/signals.py` | Prompt signals, seed derivation, count parsing |
@@ -195,6 +196,7 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the studio and the Python builder use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
 - **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
 - **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. `backend/app/engines/asset_mesh.py` is an older Python builder of the same recipes. Only the triangle counts use it, so a new look needs no second version there.
+- **Models that people bring:** the Add panel takes GLB files with their pictures from any 3D program. `app/services/own_models.py` checks one (it must be whole, uncompressed and hold triangles), measures it, and keeps the file once in `models` in the data folder, named after its content. `viewport/models/anyModel.ts` turns it into one shape for each of its materials, uses `_LOD1` and on for further away, and leaves out `UCX_` shapes. `streets/props.ts` draws it like the studio's own finished models, so it is in every export, in games and in world files.
 - **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
 - **Export:** the studio makes the file, see [Exports](#exports).
 - **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.
@@ -227,6 +229,17 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 - **Walking about:** in Play, whoever has `stroll` walks here and there near home, and whoever has `walk` follows a `route` of up to 24 stops and then turns back, goes round or stays. `people/ground.ts` lays a grid over the world that knows walls, trees, steep and wet ground, roads, pavements and paths, and finds the cheapest way over it. `people/stroll.ts` moves one body along that way and round everyone else. A route is drawn with clicks on the ground, and `people/trail.ts` shows the way it really takes.
 - **Talking to the player:** `services/characters.py` answers for one person. It gives the local model who they are (`persona` in the `person` block, or one made up from their name, clothes and world), the hour, the places and people around them with distance and direction, and what was said before. The answer is a sentence and, when they agree to do something, a `DirectPerson` command, which is checked and saved like a chat edit. A plain request such as "go to the well" is understood without the model, and without a model every answer comes from rules over the same facts. Talks are kept in the `talks` table, by project and person. In the studio, `TalkPanel.tsx` shows the talk, `Crowd.talk` holds the person still and turns them to the player, and `SceneView.redirect` shows what they agreed to without leaving Play.
 - **Exports:** a person is exported in the pose they stand in, with their pictures and without the skeleton. Animated exports are planned (#188).
+
+
+### Making objects
+
+The Add panel can make an object from a picture, or from words by drawing a picture first. It is an optional download, and off on a PC without Windows and an 8 GB NVIDIA card, where the panel says why.
+
+- `app/maker/setup.py` names the files, their makers' addresses and their checksums. The download is the same as the local AI's: it pauses, resumes and checks.
+- `app/maker/recipe.py` holds the steps, as ComfyUI takes them: cut the thing out, see how the camera stood, find its shape, work out its form, paint it, then make a closed shape of up to 60,000 triangles with its colour, roughness, metal, bumps and shade baked from the dense one.
+- `app/maker/runner.py` starts ComfyUI for one object, on a free port of this PC only, without internet and without add-ons, and ends it afterwards.
+- `app/maker/jobs.py` makes one object at a time. An 8 GB card holds the local AI or this, so the local AI is unloaded first and can't load until the object is done (`LocalModelManager.lend`). The result is kept like a model somebody brought, with its source in the library.
+- `scripts/check_object_maker.py` checks the steps against the real program. CI runs it on Windows when any of this changes.
 
 ## 9. Model manager
 

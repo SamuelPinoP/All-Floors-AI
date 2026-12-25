@@ -13,6 +13,10 @@ You need Windows 11 and nothing else: Python and everything the studio needs are
 
 **Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
 
+### Objects from a picture
+
+**Add > Make something new with AI** turns a picture of one thing into a 3D object with its own colours and surfaces. It runs on your PC, free and offline, and needs an NVIDIA card with 8 GB of memory. The first time, it downloads 12 GB. To start from words instead of a picture, it needs 12 GB more. A clear picture of one whole thing, seen a little from above, works best. While it works, the local AI rests: both need the whole graphics card.
+
 ### Local AI
 
 The studio works without it: a built-in planner reads the prompt with fixed rules, and the studio says **Built without AI**. The local model (Qwen3-VL 8B, more than 6 GB) understands much more. It needs an NVIDIA card with 8 GB of memory. On a PC with such a card, the studio offers the download after your first world. You can pause it and carry on later. **Local AI** in the window's menu opens the offer again, and **Details > AI** shows its state.
@@ -176,7 +180,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 ## What it can't do yet
 
-- Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
+- The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
 - A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
 - People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.

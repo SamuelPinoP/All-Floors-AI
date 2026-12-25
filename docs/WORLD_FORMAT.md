@@ -11,6 +11,7 @@ A `.allfloors` file is an ordinary ZIP:
 | `land/<cover>.u8` | How much `grass`, `rock`, `sand`, `snow` or `water` covers each of the same points, 0 to 255 |
 | `surfaces/<id>.png` | Pictures of surfaces |
 | `shapes/<id>.obj` | Imported shapes, as Wavefront OBJ with triangles only. They fill a box one metre wide and are scaled to the object's `size` |
+| `models/<id>.glb` | Models with their own pictures, as glTF 2.0 files, unchanged. An object with the `own_model` archetype names one in `params.model`. It is scaled so that the box around it is the object's `size`. Shapes named `UCX_…` are only for collisions, and `_LOD1` and on are lighter copies. The id is `m` and the first 24 digits of the file's SHA-256 |
 | `picture.jpg` | A picture of the world, optional |
 | `studio.json` | What only All Floors AI needs to go on editing: the plan, the undo steps and the chat. Other programs can ignore it or leave it out |
 

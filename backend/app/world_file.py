@@ -20,6 +20,7 @@ import sys
 import zipfile
 import zlib
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -30,6 +31,7 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
+from app.services.own_models import NAME, inspect, keep, models_in
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_SCENE_OBJECTS
@@ -287,7 +289,8 @@ def _heights(values: list[float]) -> tuple[bytes, int]:
     return packed.tobytes(), decimals
 
 
-def write_world(project: dict[str, Any], picture: bytes | None = None) -> bytes:
+def write_world(project: dict[str, Any], picture: bytes | None = None, models: Path | None = None) -> bytes:
+    """`models` is where the models that people brought are kept."""
     preview = project.get("preview") or {}
     terrain = dict(preview.get("terrain") or {})
     count = int(terrain.get("resolution") or 0)
@@ -324,6 +327,10 @@ def write_world(project: dict[str, Any], picture: bytes | None = None) -> bytes:
         archive.writestr("world.json", json.dumps(world, indent=1, ensure_ascii=False))
         for name, content in writer.files.items():
             archive.writestr(name, content)
+        for name in sorted(models_in(project)) if models else ():
+            if (models / f"{name}.glb").is_file():
+                # Its pictures are packed already.
+                archive.write(models / f"{name}.glb", f"models/{name}.glb", zipfile.ZIP_STORED)
         if picture:
             archive.writestr("picture.jpg", picture, zipfile.ZIP_STORED)
         archive.writestr("studio.json", json.dumps(studio, separators=(",", ":"), ensure_ascii=False))
@@ -530,6 +537,24 @@ def read_world(raw: bytes) -> tuple[dict[str, Any], bytes | None]:
     picture = archive.read("picture.jpg") if archive.sizes.get("picture.jpg", 0) in range(4, 500_000) else None
     project = _project(world["name"], studio.get("prompt"), preview, studio)
     return project, picture if picture and picture.startswith(b"\xff\xd8\xff") else None
+
+
+def take_models(raw: bytes, project: dict[str, Any], folder: Path) -> None:
+    """Keeps the models that a world file brought along, once each of them has been checked."""
+    if raw[:1] == b"{" or not (needed := models_in(project)):
+        return
+    archive = _Archive(raw)
+    for name in needed:
+        inside = f"models/{name}.glb"
+        if not NAME.match(name) or inside not in archive.sizes:
+            continue
+        model = archive.read(inside)
+        try:
+            inspect(model)
+        except ValueError as exc:
+            raise WorldFileError(f"This world file is damaged: {exc}") from exc
+        if keep(folder, model) != name:
+            raise WorldFileError("This world file is damaged: a model isn't the one it says.")
 
 
 def _read_project(data: Any) -> dict[str, Any]:

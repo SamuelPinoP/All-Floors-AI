@@ -67,6 +67,9 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
     onNaming();
   }, [naming, onNaming]);
 
+  // A model that somebody brought has its own colours and surfaces.
+  const brought = object.asset?.archetype === "own_model";
+
   async function download(what: "GLB" | "game") {
     setSaving(what);
     try { await onDownload(what === "game"); } finally { setSaving(null); }
@@ -149,13 +152,13 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       </FieldGroup>
       {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
-      {!object.person && <><FieldGroup title="Look">
+      {!object.person && <>{!brought && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
-      </FieldGroup>
+      </FieldGroup>}
       <FieldGroup folded={!object.parts} title="In Play">
         <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
       </FieldGroup>
-      <FieldGroup folded title="Surface">
+      {!brought && <FieldGroup folded title="Surface">
         {object.kind === "building" && <Tabs label="Which part" value={covered} onChange={setCovered}
           tabs={[{ id: "walls", label: "Walls" }, { id: "roof", label: "Roof" }]} />}
         {covered === "roof" && object.kind === "building"
@@ -167,7 +170,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
             covers={[span, object.size[1]]}
             onTry={(material) => onTry(material && { ...object, material })}
             onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />}
-      </FieldGroup></>}
+      </FieldGroup>}</>}
       {object.kind === "tree" && (
         <FieldGroup title="Plant">
           <Select label="Species" value={plant.species} options={PLANTS} onChange={(species) => setPlant({ ...plant, species })} />
