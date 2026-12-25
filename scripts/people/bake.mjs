@@ -240,7 +240,10 @@ function unseen(item) {
       if (!met) { seen.add(v); break look; }
     }
   }
-  const back = new Set([...seen].flatMap((v) => [...beside.get(v)]));
+  // Openings start where skin shows. A gap further in is a seam, and skin there would only poke through.
+  const back = new Set(), edge = [...beside.keys()].filter((v) => !gone.has(v));
+  while (edge.length) for (const v of beside.get(edge.pop())) if (gone.has(v) && !back.has(v)) { back.add(v); if (seen.has(v)) edge.push(v); }
+  for (const v of [...back]) if (!seen.has(v) && ![...beside.get(v)].some((other) => seen.has(other) && back.has(other))) back.delete(v);
   const left = arrays.deleteVerts.filter((v) => !back.has(v));
   report[`skin back under ${item.id}`] = `${arrays.deleteVerts.length - left.length} of ${arrays.deleteVerts.length} points`;
   return left;
