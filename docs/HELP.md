@@ -39,6 +39,15 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
 
+People do what you tell them, with or without the local AI:
+
+- `Add a guard named Tom by the door who walks to the plaza and back.`
+- `Add two children playing by the lake.`
+- `Tom, sit on the bench.` and then `Give him a red coat.`
+- `Make everyone wave.`
+
+A place is a thing in the world (the house, the bench, the big tree, Residence 03), the plaza, the lake, the river, the road, or `here` for what you selected. Walking starts when you press Play. To draw a route yourself, select somebody and pick **Doing > Walking a route**.
+
 ## Moving around a world
 
 It works like Unreal, Unity and other game engines.

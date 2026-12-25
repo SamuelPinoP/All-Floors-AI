@@ -51,11 +51,13 @@ class Spot:
 
 @dataclass(frozen=True)
 class Asked:
-    """A chat message, what was selected when it was sent, and the ground in the middle of the view."""
+    """A chat message, what was selected when it was sent, the ground in the middle of the view, and the edits
+    that have the right place already."""
 
     message: str
     selected_object_id: str | None = None
     looking_at: Point | None = None
+    placed: tuple[Any, ...] = ()
 
 
 @dataclass
@@ -227,6 +229,9 @@ def settle(preview: dict[str, Any], library: dict[str, Any], commands: Sequence[
     rng = random.Random(message)
     settled = []
     for command in commands:
+        if any(command is known for known in asked.placed):
+            settled.append(command)
+            continue
         moved = objects.get(command.object_id) if isinstance(command, (DuplicateObject, MoveObject)) else None
         if isinstance(command, MoveObject) and moved:
             (x, y, z), (x0, y0, z0) = command.position, moved["position"]

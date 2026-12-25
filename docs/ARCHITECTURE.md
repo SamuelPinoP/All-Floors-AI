@@ -91,6 +91,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
+| `app/services/people_chat.py` | People in the chat. Simple sentences ("Send Mara to the lake and back") are read here first, exactly and without the model. The model may answer with the same two directions, `add_person` and `direct_person`, in words. `carry_out` finds the places and people they mean and turns them into ordinary edits |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid. |
 | `app/services/placing.py` | Where the things that chat adds stand, whoever planned them: along the nearest road, on free, dry ground, near what is selected or looked at. It keeps a place that the message asks for, and moves it only as far as it takes to be free |
 | `app/services/replies.py` | The one plain sentence that answers a chat edit, and which of its words stand for which objects |
