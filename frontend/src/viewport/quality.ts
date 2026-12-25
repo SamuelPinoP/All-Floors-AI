@@ -15,13 +15,15 @@ export interface Quality {
   surfaceSize: number;
   /** Side-projected rock and a second, larger scale that hides tiling. */
   detailedGround: boolean;
+  /** Gap between points in the hills around the terrain, in terrain sizes. */
+  horizonSpacing: number;
 }
 
 const LEVELS: Record<QualityLevel, Omit<Quality, "level">> = {
-  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false },
-  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true },
-  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true },
-  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true },
+  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, surfaceSize: 128, detailedGround: false, horizonSpacing: 0.3 },
+  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13 },
+  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08 },
+  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06 },
 };
 
 export const QUALITY_KEY = "p2w-quality";

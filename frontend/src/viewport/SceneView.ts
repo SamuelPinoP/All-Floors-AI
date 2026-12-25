@@ -7,6 +7,7 @@ import { pavingTexture } from "./textures";
 import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
+import { SEA_REACH, surroundings } from "./surroundings";
 import { hasSeaSurface } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
@@ -48,6 +49,8 @@ interface MergedBuffers {
 
 /** Real seconds one day lasts in Play. */
 const PLAY_DAY_SECONDS = 900;
+/** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
+const VIEW_REACH = 26;
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -144,6 +147,7 @@ export class SceneView {
   private walkGroundRay = new THREE.Raycaster();
   private walkDown = new THREE.Vector3(0, -1, 0);
   private walkRayOrigin = new THREE.Vector3();
+  private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; autoRotate: boolean;
@@ -350,7 +354,7 @@ export class SceneView {
       this.controls.target.set(tx, ty, tz);
       this.camera.position.set(cx, cy, cz);
       this.camera.near = Math.max(0.4, size * 0.0005);
-      this.camera.far = size * 12;
+      this.camera.far = size * VIEW_REACH;
       this.camera.updateProjectionMatrix();
       this.controls.update();
       return;
@@ -368,7 +372,7 @@ export class SceneView {
       this.controls.target.set(cx, cy, cz);
       this.camera.position.set(cx - distance * 0.72, cy + distance * 0.22, cz + distance * 0.72);
       this.camera.near = Math.max(0.4, size * 0.0005);
-      this.camera.far = size * 12;
+      this.camera.far = size * VIEW_REACH;
       this.camera.updateProjectionMatrix();
       this.controls.update();
       return;
@@ -417,9 +421,21 @@ export class SceneView {
       this.camera.position.set(cx - distance * 0.72, distance * lift, cz + distance * 0.72);
     }
     this.camera.near = Math.max(0.4, size * 0.0005);
-    this.camera.far = size * 12;
+    this.camera.far = size * VIEW_REACH;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+  }
+
+  /** Orbiting or zooming out must not end inside a hill, in the terrain or around it. */
+  private keepCameraAboveGround() {
+    if (!this.preview || !this.outsideHeight) return;
+    const { x, z } = this.camera.position, half = this.bounds.size / 2;
+    const inside = Math.abs(x) < half && Math.abs(z) < half;
+    const ground = inside ? groundHeight(this.preview.terrain, x, z) : this.outsideHeight(x, z);
+    const lowest = ground + this.camera.near + (inside ? 1.5 : 6);
+    if (this.camera.position.y >= lowest) return;
+    this.camera.position.y = lowest;
+    this.camera.lookAt(this.controls.target);
   }
 
   private densestCluster(buildings: SceneObject[], count: number): SceneObject[] {
@@ -813,6 +829,7 @@ export class SceneView {
     this.pickRanges.clear();
     this.waterNormal = null;
     this.terrainSurface = null;
+    this.outsideHeight = null;
     this.lampGlow = null;
     this.waterEffects = [];
     this.rain = null;
@@ -861,7 +878,7 @@ export class SceneView {
   }
 
   private buildTerrain(preview: Preview) {
-    const { resolution, size_m, heights, relief_m } = preview.terrain;
+    const { resolution, size_m, heights } = preview.terrain;
     const geometry = this.track(new THREE.PlaneGeometry(size_m, size_m, resolution - 1, resolution - 1));
     geometry.rotateX(-Math.PI / 2);
     const position = geometry.attributes.position;
@@ -880,48 +897,27 @@ export class SceneView {
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     this.terrainGroup.add(mesh);
-    if (hasSeaSurface(preview.water)) return;
+    this.buildSurroundings(preview, geometry, surface.material);
+  }
 
-    const floorY = heights.reduce((lowest, height) => Math.min(lowest, height), Infinity) - 0.5;
-    const floorGeometry = this.track(new THREE.PlaneGeometry(size_m * 20, size_m * 20));
-    floorGeometry.rotateX(-Math.PI / 2);
-    const floor = new THREE.Mesh(floorGeometry, surface.material);
-    floor.position.y = floorY;
-    floor.receiveShadow = true;
-    this.terrainGroup.add(floor);
-    const positions: number[] = [], indices: number[] = [];
-    const edges = [
-      Array.from({ length: resolution }, (_, i) => i),
-      Array.from({ length: resolution }, (_, i) => i * resolution + resolution - 1),
-      Array.from({ length: resolution }, (_, i) => (resolution - 1) * resolution + i),
-      Array.from({ length: resolution }, (_, i) => i * resolution),
-    ];
-    for (const [side, edge] of edges.entries()) {
-      const start = positions.length / 3;
-      for (let ring = 0; ring <= 24; ring++) {
-        const t = ring / 24, blend = THREE.MathUtils.smoothstep(t, 0, 0.6);
-        for (const index of edge) {
-          const x = position.getX(index), z = position.getZ(index);
-          const ax = x * (1 + t * 0.9), az = z * (1 + t * 0.9);
-          const wave = Math.sin(ax * 0.028 + Math.cos(az * 0.019)) * Math.cos(az * 0.025);
-          positions.push(ax, THREE.MathUtils.lerp(position.getY(index), floorY, blend)
-            + wave * relief_m * 0.035 * Math.sin(t * Math.PI), az);
-        }
-      }
-      for (let ring = 0; ring < 24; ring++) for (let i = 0; i < resolution - 1; i++) {
-        const a = start + ring * resolution + i, b = a + resolution;
-        // Keep every face pointing up, whichever way its edge runs.
-        if (side === 0 || side === 3) indices.push(a, a + 1, b, a + 1, b + 1, b);
-        else indices.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-    const apron = this.track(new THREE.BufferGeometry());
-    apron.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    apron.setIndex(indices);
-    apron.computeVertexNormals();
-    const surround = new THREE.Mesh(apron, surface.material);
-    surround.receiveShadow = true;
-    this.terrainGroup.add(surround);
+  /** Hills, mountains or sea bed from the terrain's edge out into the haze. */
+  private buildSurroundings(preview: Preview, terrain: THREE.BufferGeometry, material: THREE.Material) {
+    const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing);
+    this.outsideHeight = land.heightAt;
+    const geometry = this.track(new THREE.BufferGeometry());
+    geometry.setAttribute("position", new THREE.BufferAttribute(land.positions, 3));
+    geometry.setIndex(new THREE.BufferAttribute(land.indices, 1));
+    geometry.computeVertexNormals();
+    // Both sides of the join get the same normals, so light runs across it without a line.
+    const inside = terrain.attributes.normal, outside = geometry.attributes.normal, normal = new THREE.Vector3(), other = new THREE.Vector3();
+    land.edge.forEach((point, index) => {
+      normal.fromBufferAttribute(inside, point).add(other.fromBufferAttribute(outside, index)).normalize();
+      inside.setXYZ(point, normal.x, normal.y, normal.z);
+      outside.setXYZ(index, normal.x, normal.y, normal.z);
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.receiveShadow = true;
+    this.terrainGroup.add(mesh);
   }
 
   private waterNormalTexture(): THREE.Texture {
@@ -1008,7 +1004,7 @@ export class SceneView {
     const size = preview.terrain.size_m;
     const material = this.waterMaterial(preview);
     if (hasSeaSurface(preview.water)) {
-      const geometry = this.track(new THREE.PlaneGeometry(size * 12.0, size * 12.0));
+      const geometry = this.track(new THREE.CircleGeometry(size * SEA_REACH, 96));
       geometry.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = preview.water.level_m + 0.2;
@@ -1760,7 +1756,10 @@ export class SceneView {
         this.lastPlayLight = performance.now();
       }
     }
-    else this.controls.update();
+    else {
+      this.controls.update();
+      this.keepCameraAboveGround();
+    }
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);

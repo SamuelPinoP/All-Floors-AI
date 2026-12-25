@@ -4,6 +4,8 @@ import * as THREE from "three";
 export const HAZE_SUN = 0.045;
 /** Metres of height over which the haze thins to about a third. */
 const HAZE_HEIGHT = 260;
+/** Share of the haze that never thins, so far peaks fade too. */
+const AIR = 0.2;
 
 let installed = false;
 
@@ -43,7 +45,7 @@ export function installWorldShading() {
     #ifdef FOG_EXP2
       float rise = look.y * run / ${HAZE_HEIGHT.toFixed(1)};
       float share = abs(rise) < 0.001 ? 1.0 : (1.0 - exp(-rise)) / rise;
-      float amount = 1.0 - exp(-fogDensity * exp(-max(cameraPosition.y, -40.0) / ${HAZE_HEIGHT.toFixed(1)}) * run * share);
+      float amount = 1.0 - exp(-fogDensity * exp(-max(cameraPosition.y, -40.0) / ${HAZE_HEIGHT.toFixed(1)}) * run * share - fogDensity * ${AIR.toFixed(2)} * run);
     #else
       float amount = smoothstep(fogNear, fogFar, run);
     #endif
