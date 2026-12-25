@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GROUND_RULES } from "../terrainSurface";
 
 /** What can grow or lie on the ground. The number picks its rule below. */
-export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9 } as const;
+export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9, daisy: 10, dandelion: 11, poppy: 12, bellflower: 13, lavender: 14 } as const;
 export type Plant = keyof typeof PLANTS;
 
 /** Four random numbers for a slot. The same in the places' own pass and where plants are drawn. */
@@ -96,10 +96,13 @@ const FRAGMENT = /* glsl */ `
       float drift = groundNoise(at * 0.055 + 200.0) * 0.65 + groundNoise(at * 0.24 + 77.0) * 0.35;
       share = w[0] * room * mix(0.05, 1.0, smoothstep(0.46, 0.66, drift));
       kind.x = groundNoise(at * 0.07 + 310.0) + (roll.w - 0.5) * 0.25;
-    } else if (placePlant == ${PLANTS.flower}) {
+    } else if (placePlant == ${PLANTS.flower} || placePlant >= ${PLANTS.daisy}) {
       float field = groundNoise(at * 0.06 + 71.0) * 0.65 + groundNoise(at * 0.23 + 17.0) * 0.35;
       share = w[0] * room * smoothstep(0.43, 0.62, field);
-      kind.x = clamp(floor(groundNoise(at * 0.045 + 40.0) * 4.6 - 0.3 + (roll.w - 0.5) * 1.1), 0.0, 3.0);
+// Each kind has its own parts of a meadow, with some of the others in between.
+      float whose = groundNoise(at * 0.075 + 40.0) * 0.72 + groundNoise(at * 0.33 + 9.0) * 0.28 + (roll.w - 0.5) * 0.16;
+      kind.x = clamp(floor((whose - 0.24) / 0.52 * 5.0), 0.0, 4.0);
+      if (placePlant >= ${PLANTS.daisy}) share *= step(abs(kind.x - float(placePlant - ${PLANTS.daisy})), 0.5);
     } else if (placePlant == ${PLANTS.fern}) {
       share = (w[5] * 0.9 + w[0] * woods * 0.5 + w[0] * 0.02) * room;
     } else if (placePlant == ${PLANTS.stone}) {
@@ -119,6 +122,8 @@ const FRAGMENT = /* glsl */ `
       float rise = root.y - groundWater, line = smoothstep(0.25, 0.5, rise) * smoothstep(1.9, 0.9, rise);
       share = w[3] * line * smoothstep(0.35, 0.65, groundNoise(at * 0.25 + 61.0)) * room;
     }
+    // Other plants know how much grass stands around them, and so keeps the sun from them.
+    if (placePlant != ${PLANTS.grass}) kind.w = min(1.0, w[0] * room * 1.4);
     // How much room this plant needs to grow, from 0 to 1. With less, it shrinks away.
     placeRoot = vec4(root, min(max(roll.z, 0.002) / max(share * likes.x * coverAmount, 0.0001), 9.0));
     placeLie = vec4(up.x, up.z, broad, local);
