@@ -65,7 +65,7 @@ describe("the finer ground", () => {
 
   it("keeps its shape while the land stays the same", () => {
     const before = world(hills), shape = shapeGround(before), after = { ...before, terrain: { ...before.terrain, heights: [...before.terrain.heights] } };
-    expect(shapeGround(after, before)).toBe(shape);
+    expect(shapeGround(after)).toBe(shape);
     expect(shapeGround({ ...after, terrain: { ...after.terrain, heights: after.terrain.heights.map((h) => h + 1) } })).not.toBe(shape);
   });
 });

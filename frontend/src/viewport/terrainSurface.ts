@@ -65,6 +65,27 @@ varying vec3 vGroundUp;
 const LAKES = 16, FLOORS = 32;
 export const KINDS = 5;
 
+export const GROUND_NOISE = /* glsl */ `
+  float groundHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float groundNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(groundHash(i), groundHash(i + vec2(1, 0)), f.x),
+               mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
+  }
+`;
+
+export const GROUND_MEADOW = /* glsl */ `
+  // Meadows run from cool dark green to warm light green.
+  vec3 groundMeadow(float broad, float local) {
+    return mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
+  }
+`;
+
 /** What grows or lies where. The terrain draws it, and plants and stones follow it. */
 export const GROUND_RULES = /* glsl */ `
   #define LAKES ${LAKES}
@@ -82,17 +103,7 @@ export const GROUND_RULES = /* glsl */ `
   uniform vec4 groundFloors[FLOORS]; // centre x and z, half its size, which kind
   uniform int groundFloorCount;
 
-  float groundHash(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
-  float groundNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(groundHash(i), groundHash(i + vec2(1, 0)), f.x),
-               mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
-  }
+  ${GROUND_NOISE}
   // The lake at this spot: its centre, radius and level. No lake has no radius.
   vec4 groundLakeAt(vec2 at) {
     vec4 found = vec4(0.0);
@@ -103,6 +114,7 @@ export const GROUND_RULES = /* glsl */ `
     }
     return found;
   }
+  // How much of the ground is grass, soil, rock, sand, snow, litter and paving.
   // How high the water stands at this spot. A lake's level counts only at the lake.
   float groundWaterAt(vec2 at) {
     vec4 lake = groundLakeAt(at);
@@ -197,10 +209,7 @@ export const GROUND_RULES = /* glsl */ `
     weight[6] = rest * groundPaved;
     weight[0] = rest * (1.0 - groundPaved - groundSandy * (1.0 - tuft));
   }
-  // Meadows run from cool dark green to warm light green.
-  vec3 groundMeadow(float broad, float local) {
-    return mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
-  }
+  ${GROUND_MEADOW}
 `;
 
 /** Colour, bumps and finish of every ground surface at any place in the world, for materials that lie on it. */

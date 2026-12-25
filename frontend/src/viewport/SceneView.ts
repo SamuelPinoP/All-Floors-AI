@@ -5,8 +5,7 @@ import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
 import { PlainWalls } from "./buildings/models";
-import { bush } from "./buildings/parts";
-import { planOf } from "./buildings/plan";
+import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { buildAssetGeometry } from "./assets";
@@ -64,7 +63,8 @@ import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
-import { seated, shapeGround } from "./ground/shape";
+import { shapeGround } from "./ground/shape";
+import { onSolidGround } from "./ground/pads";
 import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
@@ -158,21 +158,6 @@ const PLAY_DAY_SECONDS = 900;
 /** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
 const VIEW_REACH = 26;
 
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function color(value: string): THREE.Color {
-  return new THREE.Color(value);
-}
-
 /** Places on a picture that covers `reach` metres from straight above. */
 function planarUV(geometry: THREE.BufferGeometry, reach: number) {
   const { position } = geometry.attributes, uv = new Float32Array(position.count * 2);
@@ -240,7 +225,7 @@ export class SceneView {
 
   /** The land around the ground you can edit. */
   private aroundMesh: THREE.Mesh | null = null;
-  private dressing: THREE.Object3D[] = [];
+  private dressing: THREE.Mesh[] = [];
   private terrainGroup = new THREE.Group();
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
@@ -427,6 +412,7 @@ export class SceneView {
 
   // ------------------------------------------------------------------ public
   load(preview: Preview) {
+    preview = onSolidGround(preview);
     if (this.walker && this.redirect(preview)) return;
     this.arrival.stop();
     this.open(preview);
@@ -444,6 +430,7 @@ export class SceneView {
 
   /** Shows a new world one part at a time: its land, then its water, its plants and its buildings. */
   arrive(preview: Preview) {
+    preview = onSolidGround(preview);
     const [land, ...parts] = arrivalParts(preview);
     this.arrival.stop();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -499,6 +486,7 @@ export class SceneView {
   }
 
   private open(preview: Preview) {
+    preview = onSolidGround(preview);
     this.stopPlay();
     this.test?.cancel();
     this.probe?.cancel();
@@ -515,7 +503,7 @@ export class SceneView {
   tryOut(change: Partial<Preview> | null) {
     if (!this.saved || this.walker) return;
     this.settle();
-    this.show(change ? { ...this.saved, ...change } : this.saved);
+    this.show(onSolidGround(change ? { ...this.saved, ...change } : this.saved));
   }
 
   /** Shows one object with another look before it is saved. Null goes back. */
@@ -611,13 +599,18 @@ export class SceneView {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
     if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
-    shapeGround(preview, changed.has("world") ? null : before);
+    const moved = shapeGround(preview).moved.splice(0);
     if (changed.has("world")) {
       this.build(preview, display, before);
       return;
     }
+    if (moved.length) {
+      this.land?.refresh(moved);
+      this.groundCover?.refresh();
+      this.waters.refresh();
+    }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
-    if (changed.has("water")) this.waters.fill(preview, this.outsideHeight);
+    if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight);
     if (changed.has("objects")) {
       this.terrainSurface?.update(preview);
       this.clearObjects();
@@ -1183,7 +1176,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects, people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -1218,7 +1211,7 @@ export class SceneView {
     this.settle();
     await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
-    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
+    const { objects } = this.preview;
     return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
   }
 
@@ -2391,117 +2384,21 @@ export class SceneView {
     this.objectGroup.add(new THREE.Mesh(geometry, material));
   }
 
+  /** The paving, kerbs and beds around buildings that have no garden. */
   private buildBuildingSites(objects: SceneObject[], preview: Preview) {
-    this.dressing = [];
-    // Houses stand in their gardens; the others get a paved strip and planted beds.
-    const buildings = objects.filter((object) => object.kind === "building" && planOf(object).look !== "house");
-    if (!buildings.length) return;
-    const heightAt = (x: number, z: number) => groundHeight(preview.terrain, x, z);
-    const paving = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const curbs = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const beds = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
-    const shrubs: { x: number; y: number; z: number; scale: number; tint: THREE.Color }[] = [];
-    const random = mulberry32(4817);
-    const patch = (corners: [number, number][], surface = paving, elevation = 0.16) => {
-      const { positions, uvs, indices } = surface;
-      const start = positions.length / 3;
-      for (let row = 0; row <= 4; row++) for (let col = 0; col <= 4; col++) {
-        const u = col / 4, v = row / 4;
-        const x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][0], corners[1][0], u),
-          THREE.MathUtils.lerp(corners[3][0], corners[2][0], u), v);
-        const z = THREE.MathUtils.lerp(THREE.MathUtils.lerp(corners[0][1], corners[1][1], u),
-          THREE.MathUtils.lerp(corners[3][1], corners[2][1], u), v);
-        positions.push(x, heightAt(x, z) + elevation, z);
-        uvs.push(x / 5, z / 5);
-      }
-      for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
-        const a = start + row * 5 + col;
-        indices.push(a, a+5, a+1, a+1, a+5, a+6);
-      }
-    };
-    for (const object of buildings) {
-      const [x, , z] = object.position, [w, , d] = object.size;
-      const c = Math.cos(object.rotation_y), s = Math.sin(object.rotation_y);
-      const margin = Math.max(1.8, Math.min(4, Math.min(w, d) * 0.18));
-      const hw = w / 2 + margin, hd = d / 2 + margin, edge = 0.28;
-      const localPatch = (x0: number, z0: number, x1: number, z1: number, surface = paving, elevation = 0.16) =>
-        patch([[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([u,v]) => [x+u*c+v*s, z-u*s+v*c]), surface, elevation);
-      localPatch(-hw, -hd, hw, hd);
-      // Leave a pedestrian opening in the front curb.
-      localPatch(-hw, -hd, hw, -hd+edge, curbs, 0.27);
-      localPatch(-hw, -hd+edge, -hw+edge, hd-edge, curbs, 0.27);
-      localPatch(hw-edge, -hd+edge, hw, hd-edge, curbs, 0.27);
-      const opening = Math.min(2.2, w * 0.2);
-      localPatch(-hw, hd-edge, -opening, hd, curbs, 0.27);
-      localPatch(opening, hd-edge, hw, hd, curbs, 0.27);
-      const frontX = x + s * hd, frontZ = z + c * hd;
-      if (margin >= 2.2) for (const side of [-1, 1]) {
-        const centre = side * w * 0.32, bedHalf = Math.min(w * 0.12, 2.1);
-        const near = d / 2 + 0.32, far = hd - 0.46;
-        localPatch(centre-bedHalf, near, centre+bedHalf, far, curbs, 0.24);
-        localPatch(centre-bedHalf+0.14, near+0.14, centre+bedHalf-0.14, far-0.14, beds, 0.26);
-        for (let i = 0; i < 3; i++) {
-          const u = centre + (i-1) * bedHalf * 0.52, v = (near+far) / 2;
-          const sx = x + u*c + v*s, sz = z - u*s + v*c;
-          shrubs.push({ x: sx, y: heightAt(sx, sz) + 0.28, z: sz, scale: Math.min(0.8, margin * 0.23) * (0.85 + random()*0.2),
-            tint: color(["#d8e6cf", "#ffffff", "#c9d8bd"][Math.floor(random()*3)]) });
-        }
-      }
-      let nearest: [number, number, number] = [Infinity, 0, 0];
-      for (const road of preview.roads) for (let i = 1; i < road.points.length; i++) {
-        const p = road.points[i-1], q = road.points[i];
-        const dx = q[0]-p[0], dz = q[2]-p[2];
-        const t = THREE.MathUtils.clamp(((frontX-p[0])*dx + (frontZ-p[2])*dz) / (dx*dx+dz*dz || 1), 0, 1);
-        const rx = p[0]+t*dx, rz = p[2]+t*dz, distance = Math.hypot(rx-frontX, rz-frontZ);
-        if (distance < nearest[0]) nearest = [distance, rx, rz];
-      }
-      if (nearest[0] < 65 && nearest[0] > 2) {
-        const dx = (nearest[1]-frontX)/nearest[0], dz = (nearest[2]-frontZ)/nearest[0];
-        patch([[frontX-dz,frontZ+dx],[frontX+dz,frontZ-dx],
-          [nearest[1]+dz,nearest[2]-dx],[nearest[1]-dz,nearest[2]+dx]]);
-      }
-    }
-    const surfaceMesh = (surface: typeof paving, material: THREE.Material) => {
-      if (!surface.positions.length) return;
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(surface.positions, 3));
-      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uvs, 2));
-      geometry.setIndex(surface.indices);
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = true;
+    this.dressing = buildingSites(objects, preview, {
+      paving: () => this.material("building-paving", () => new THREE.MeshStandardMaterial({
+        color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
+        roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
+      })),
+      curbs: () => this.material("building-curbs", () => new THREE.MeshStandardMaterial({ color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide })),
+      beds: () => this.material("building-beds", () => new THREE.MeshStandardMaterial({ color: "#50483a", roughness: 1, side: THREE.DoubleSide })),
+    }, this.quality.buildingDetail > 0 ? 420 : 120);
+    for (const mesh of this.dressing) {
+      this.track(mesh.geometry);
+      if (mesh instanceof THREE.InstancedMesh) { this.track(mesh); this.track(mesh.material as THREE.Material); }
       this.objectGroup.add(mesh);
-      this.dressing.push(mesh);
-    };
-    const material = this.material("building-paving", () => new THREE.MeshStandardMaterial({
-      color: preview.theme === "coastal" ? "#b4a28d" : "#69717a", map: this.track(pavingTexture()),
-      roughness: 0.88, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
-    }));
-    surfaceMesh(paving, material);
-    surfaceMesh(curbs, this.material("building-curbs", () => new THREE.MeshStandardMaterial({
-      color: "#a49e90", roughness: 0.93, side: THREE.DoubleSide,
-    })));
-    surfaceMesh(beds, this.material("building-beds", () => new THREE.MeshStandardMaterial({
-      color: "#50483a", roughness: 1, side: THREE.DoubleSide,
-    })));
-    if (!shrubs.length) return;
-    const shrubGeometry = this.track(bush(this.quality.buildingDetail > 0 ? 420 : 120));
-    const shrubMaterial = this.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
-    const planting = this.track(new THREE.InstancedMesh(shrubGeometry, shrubMaterial, shrubs.length));
-    const transform = new THREE.Object3D();
-    shrubs.forEach((shrub, index) => {
-      transform.position.set(shrub.x, shrub.y, shrub.z);
-      transform.rotation.y = random() * Math.PI * 2;
-      transform.scale.set(shrub.scale, shrub.scale * 0.75, shrub.scale * 0.85);
-      transform.updateMatrix();
-      planting.setMatrixAt(index, transform.matrix);
-      planting.setColorAt(index, shrub.tint);
-    });
-    planting.castShadow = true;
-    planting.receiveShadow = true;
-    planting.name = "Shrubs";
-    this.objectGroup.add(planting);
-    this.dressing.push(planting);
+    }
   }
 
   /** A soft shine around each lamp, which grows as the lamps come on. */
@@ -2673,7 +2570,7 @@ export class SceneView {
     }
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
-      this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
+      this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     if (this.probe) this.tryPart(performance.now() - began);
     this.renderer.info.reset();

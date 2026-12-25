@@ -13,6 +13,7 @@ from app.engines.blockout import build_preview
 from app.engines.terrain import Heightfield
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.schemas import EnvironmentBlueprint
+from app.services.foliage import ground
 
 VILLAGE = "Create a small village in green hills on a clear day with 8 cottages, a forest, a lake, benches and a road."
 CITY = "Create a modern city with 24 buildings, roads, streetlights and trees."
@@ -151,3 +152,20 @@ def test_a_steep_road_climbs_evenly_and_not_in_steps():
     layout.grade(hill, [(line, 6.0)], [])
     ups = [hill.height_at(x, 0.0) for x in range(-70, 71)]
     assert all(0.1 < after - before < 0.9 for before, after in pairwise(ups))
+
+
+@pytest.mark.parametrize("prompt", [
+    "A sandy beach with 6 beach houses by the sea, palm trees and a path.",
+    "An alpine mountain village with 12 chalets on steep slopes, pine forest and a road.",
+    "A desert canyon town with 10 adobe houses, a dusty road and dry trees at dusk.",
+    "A modern city with 20 towers in the mountains, roads, streetlights and cars.",
+])
+def test_floors_lie_on_the_ground_their_plot_was_given(prompt: str) -> None:
+    """Not under it, as when a floor was put below the lowest corner and sand covered the doors (#344)."""
+    preview = _world(prompt, 41)
+    for home in _of(preview, "Buildings"):
+        spots = [*_rect(home).corners(), _flat(home)]
+        under = [ground(preview["terrain"], x, z)[0] for x, z in spots]
+        assert min(under) - 0.01 <= home["position"][1] <= max(under) + 0.01, home["label"]
+        # The world's own points are metres apart, so the studio levels the rest (viewport/ground/pads.ts).
+        assert max(under) - min(under) < 6, home["label"]
