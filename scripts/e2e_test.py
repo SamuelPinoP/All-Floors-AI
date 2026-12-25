@@ -734,16 +734,18 @@ def accessibility(studio: Studio) -> str:
         expect(tab).to_have_attribute("aria-selected", "true")
         check(f"Details {tab.inner_text()}", ".dock")
     studio.button("Details").click()
-    export = page.get_by_role("button", name="Export")
-    export.click()
-    expect(export).to_have_attribute("aria-expanded", "true")
-    check("Export", ".menu__list")
-    page.keyboard.press("Escape")
-    studio.button(world["name"]).click()
-    check("Rename", "dialog[open]")
-    page.keyboard.press("Escape")
+    for name in ("Export", world["name"]):
+        studio.button(name).click()
+        page.get_by_role("dialog").wait_for()
+        check(f"Dialog {name}", "dialog[open]")
+        page.keyboard.press("Escape")
+        page.get_by_role("dialog").wait_for(state="detached")
+    studio.button("Home").click()
+    studio.button(f"{world['name']} options").first.click()
+    page.get_by_role("menu").wait_for()
+    check("World options", ".menu__list")
     assert not problems, f"{len(problems)} problems: " + "; ".join(problems[:20])
-    return f"home, the world, {len(tools)} tools, the details, a menu and a dialog, by name and at twice the size"
+    return f"home, the world, {len(tools)} tools, the details, a menu and two dialogs, by name and at twice the size"
 
 
 def without_a_mouse(studio: Studio) -> str:
