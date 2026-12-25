@@ -19,6 +19,15 @@
   height: min(38rem, calc(100vh - var(--space-6)));
 }
 
+.dialog--bare {
+  width: min(38rem, calc(100vw - var(--space-6)));
+  margin-top: 12vh;
+}
+
+.dialog--bare .dialog__body {
+  padding: var(--space-2);
+}
+
 .dialog[open] {
   display: flex;
   flex-direction: column;

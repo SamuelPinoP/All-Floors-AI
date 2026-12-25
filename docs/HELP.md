@@ -81,6 +81,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 
 | Key | What it does |
 |---|---|
+| **Ctrl K** | Find any action, sky, thing or world by typing its name |
 | **/** | Go to the prompt |
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
 | **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |

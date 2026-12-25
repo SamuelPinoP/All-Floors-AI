@@ -13,7 +13,7 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
-import { addCommand } from "./lib/starters";
+import { addables, addCommand, type Addable } from "./lib/starters";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
@@ -27,6 +27,9 @@ import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
+import { Finder } from "./components/Finder";
+import { findables } from "./lib/studioActions";
+import { skyOf } from "./lib/skies";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Home } from "./components/home/Home";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
@@ -75,6 +78,8 @@ export default function App() {
   const forgetName = useCallback(() => setNaming(null), []);
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
+  const [finding, setFinding] = useState(false);
+  const [offered, setOffered] = useState<{ project: string; things: Addable[] } | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
@@ -637,10 +642,26 @@ export default function App() {
     setSettings(next);
   }
 
+  // What can be added is only asked for when someone looks for it.
+  const worldId = route.view === "world" ? project?.id : undefined;
+  useEffect(() => {
+    if (!finding || !worldId) return;
+    let live = true;
+    void Promise.all([api.starters(), api.assets(worldId)]).then(([{ starters }, { assets }]) => {
+      if (live) setOffered({ project: worldId, things: addables(starters, assets, []) });
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [finding, worldId]);
+
   useEffect(() => {
     if (playing) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.altKey || document.querySelector("dialog[open]")) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setFinding(true);
+        return;
+      }
       const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, select");
       const tab = (event.ctrlKey || event.metaKey) && event.key === "," ? "view" : event.key === "?" && !typing ? "shortcuts" : null;
       if (!tab) return;
@@ -714,6 +735,12 @@ export default function App() {
         { label: "Paste here", keys: KEYS.paste, disabled: !spot || !copied || busy, run: () => { if (spot) paste([spot[0], spot[2]]); } },
       ], hidden.size ? [{ label: "Show what is hidden", run: () => hide([...hidden], false) }] : []];
     }
+    return thingActions();
+  }
+
+  function thingActions(): Action[][] {
+    const terrain = project?.preview?.terrain;
+    if (!terrain) return [];
     const one = selectedObject, down = groundEdits(selectedObjects, (x, z) => groundHeight(terrain, x, z));
     return [[
       { label: "Look at it", keys: KEYS.lookAt, run: () => viewportRef.current?.focus(selected[0]) },
@@ -764,7 +791,24 @@ export default function App() {
   const topBar = (
     <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} />
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)} />
+  );
+  const shownProject = route.view === "world" ? project : null;
+  const finder = finding && (
+    <Finder onClose={() => setFinding(false)} things={findables({
+      project: shownProject, projects, addable: offered?.project === shownProject?.id ? offered?.things ?? [] : [], busy, selected,
+      hidden: hidden.size, selection: shownProject && selectedObjects.length ? thingActions().flat() : [],
+      openWorld: (id) => go({ view: "world", id }), goHome: () => go({ view: "home" }), settings: setSettingsTab, play: togglePlay,
+      exportWorld: () => setExporting(true), history: (step) => void restoreEditHistory((project?.edit_history?.cursor ?? 0) + step),
+      tool: (tool) => show({ tool }), details: (detailsTab) => show({ details: true, detailsTab }), look: (side) => viewportRef.current?.look(side),
+      sky: (sky) => {
+        if (!project?.preview) return;
+        const track = skyOf(project.preview);
+        void edit({ type: "set_atmosphere", track: { ...track, settings: { ...track.settings, ...sky } } });
+      },
+      add: (item) => void queue([addCommand(item.id, [0, 0, 0])], lookedAt()),
+      pick: (id) => selectListed([id], true), showAll: () => hide([...hidden], false),
+    })} />
   );
   const settingsWindow = settingsTab && (
     <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system}
@@ -794,6 +838,7 @@ export default function App() {
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
         {localAi}
         {settingsWindow}
+        {finder}
         <div role="status">
           {notice && (
             <div className="toast toast--low">
@@ -897,6 +942,7 @@ export default function App() {
       </main>
 
       {settingsWindow}
+      {finder}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}

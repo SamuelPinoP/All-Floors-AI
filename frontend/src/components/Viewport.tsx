@@ -31,6 +31,8 @@ export interface ViewportHandle {
   lookedAt: () => [number, number];
   /** A picture of something, as it would look in the world. Null while it can't be drawn. */
   portrait: (object: SceneObject) => string | null;
+  /** Looks at what is selected, or at the world, from one side. */
+  look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
   goTo: (spot: [number, number, number]) => void;
   /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
@@ -244,6 +246,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
+    look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
     goTo: (spot) => viewRef.current?.goTo(spot),
     pointedAt: () => {
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
