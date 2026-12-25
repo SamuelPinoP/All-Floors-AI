@@ -77,11 +77,13 @@ A **master** is a world with other worlds under it. Each of those is a **floor**
 
 When you change the floor later, **Maps** says so, and **Update master** brings the new work in. What you changed on it in the master stays: if both changed the same thing, the master keeps its version, and **Use the floor's version** in the floor's menu does the opposite. Something you deleted on the floor goes from the master too. Every one of these steps can be undone. **Take out of the master** brings back the land that was there.
 
+**Put worlds together** on the home screen does it the other way round: pick two saved worlds or more, drag them where they belong, and say what lies between them. The studio makes that land, up to 2 km wide, and joins the worlds in it. A harbor whose sea has no other sea to meet becomes a town on a lake.
+
 You can also type `Bring all the floors in`, `Update Mill Village in the master` or `Take floor 2 out of the master`, on the master or on a floor. Floors can touch, but not lie on each other, and a floor has no floors of its own.
 
 ## Keep and share a world
 
-**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
+**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat, and with all its floors when it is a master. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
 
 ## Talk to people
 

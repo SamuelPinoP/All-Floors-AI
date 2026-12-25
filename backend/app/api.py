@@ -21,6 +21,7 @@ from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
+from app.services import floor_files
 from app.services.asset_library import import_obj
 from app.services.floors import PlaceRequest, TogetherRequest
 from app.services.foliage import Coordinate
@@ -29,7 +30,7 @@ from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
-from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, write_world
+from app.world_file import MAX_FILE_BYTES, WorldFileError
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
@@ -393,7 +394,8 @@ async def save_world_file(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     try:
-        content = await asyncio.to_thread(write_world, project, picture)
+        floors = request.app.state.generation.floors
+        content = await asyncio.to_thread(floor_files.save, store, floors, project, picture)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -403,17 +405,16 @@ async def save_world_file(project_id: str, request: Request) -> Response:
 
 @router.post("/worlds", status_code=201)
 async def open_world_file(request: Request) -> dict[str, Any]:
-    """A new project from a world file. It never replaces one that is there."""
+    """A new project from a world file, and one for each floor in it. It never replaces one that is there."""
     raw = bytearray()
     async for chunk in request.stream():
         raw += chunk
         if len(raw) > MAX_FILE_BYTES:
             raise HTTPException(status_code=413, detail="This world file is too large to open.")
     try:
-        project, picture = await asyncio.to_thread(read_world, bytes(raw))
+        return await asyncio.to_thread(floor_files.open_file, request.app.state.store, bytes(raw))
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return await asyncio.to_thread(request.app.state.store.add, project, picture)
 
 
 @router.post("/projects/{project_id}/export/godot")

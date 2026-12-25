@@ -125,6 +125,13 @@ export const GROUND_RULES = /* glsl */ `
       }
     }
     groundShares[0] = left;
+    if (left > 0.999) {
+      // Most ground is of one kind, and pays for no more than that.
+      vec4 own = groundKinds[0];
+      groundBare = own.x; groundLayers = own.y; groundShore = own.z;
+      groundPaved = float(own.w > 5.5); groundSandy = float(own.w > 2.5 && own.w < 3.5);
+      return;
+    }
     groundBare = groundLayers = groundShore = groundPaved = groundSandy = 0.0;
     for (int k = 0; k < KINDS; k++) {
       float share = groundShares[k];
@@ -207,6 +214,7 @@ export const GROUND_SURFACES = /* glsl */ `
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   // A surface's colour here, between the kinds of land that meet.
   vec3 groundTint(int layer) {
+    if (groundShares[0] > 0.999) return groundTints[layer];
     vec3 tint = groundTints[layer] * groundShares[0];
     for (int k = 1; k < KINDS; k++) if (groundShares[k] > 0.0) tint += groundTints[k * 7 + layer] * groundShares[k];
     return tint;

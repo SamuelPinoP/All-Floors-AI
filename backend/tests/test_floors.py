@@ -1,9 +1,11 @@
 """A master and the maps under it: starting them, bringing them in, and working on after that (#354, #355)."""
 
 import json
+import sqlite3
 
 import pytest
 
+from app import world_file
 from app.engines.blockout import build_preview
 from app.engines.rivers import height_at
 from app.schemas import EnvironmentBlueprint
@@ -362,3 +364,46 @@ def test_nothing_half_done_stays_when_two_worlds_do_not_fit(client, worlds, monk
     assert failed == {"event": "error", "message": "The lands don't meet."}
     left = client.get("/api/projects").json()["projects"]
     assert len(left) == count and all(item["master_id"] is None for item in left)
+
+
+def test_a_world_file_holds_a_master_with_its_floors(client, pair):
+    master, village = pair
+    start(client, master, "land", 110, -100, name="Old woods")
+    edit(client, master, bring(1), bring(2))
+    house = next(item for item in things(get(client, master)).values() if item["kind"] == "building")
+    edit(client, master, {"type": "update_object", "object_id": house["id"], "color": "#ff0000"})
+    # The village goes on, so the version in the master is an older one.
+    edit(client, village, {"type": "add_object", "kind": "bench", "label": "Mill bench", "position": [3, 0, 3],
+                           "size": [2, 1, 0.7]})
+    before = get(client, master)
+    file = client.get(f"/api/projects/{master}/world")
+    assert file.status_code == 200
+    # On another PC nothing of it is known.
+    with sqlite3.connect(client.app.state.store.db_path) as con:
+        con.execute("DELETE FROM floor_versions")
+    opened = client.post("/api/worlds", content=file.content)
+    assert opened.status_code == 201, opened.text
+    copy = opened.json()
+    assert copy["preview"]["objects"] == before["preview"]["objects"]
+    assert copy["preview"]["terrain"]["heights"] == before["preview"]["terrain"]["heights"]
+    family = maps(client, copy["id"])["floors"]
+    assert [(item["name"], item["state"]) for item in family] == [("Mill village", "changed"), ("Old woods", "in")]
+    assert village not in {item["id"] for item in family}
+    # Undo, redo and going on work as they did.
+    undo_to(client, copy["id"], 1)
+    again = undo_to(client, copy["id"], 2)
+    assert things(again)[house["id"]]["color"] == "#ff0000"
+    updated = edit(client, copy["id"], bring(1))["project"]
+    assert "Mill bench" in {obj["label"] for obj in updated["preview"]["objects"]}
+    assert things(updated)[house["id"]]["color"] == "#ff0000"
+
+
+def test_a_master_whose_floors_are_missing_from_the_file_still_opens(client, pair):
+    master, _village = pair
+    edit(client, master, bring(1))
+    alone = world_file.write_world(get(client, master))
+    copy = client.post("/api/worlds", content=alone).json()
+    assert len(copy["preview"]["objects"]) == len(get(client, master)["preview"]["objects"])
+    assert copy["scene_edits"] == [] and maps(client, copy["id"])["floors"] == []
+    edit(client, copy["id"], {"type": "add_object", "kind": "bench", "label": "Bench", "position": [3, 0, 3],
+                              "size": [2, 1, 0.7]})

@@ -58,6 +58,17 @@ Lengths are metres and turns are radians. `y` points up. The land is a square wi
 - **Unknown fields and parts are kept**, not dropped, when a file is opened and saved again.
 - **`light.day`** is the light of the whole scene; **`light.sky`** is a sky somebody set up by hand, with its hour, clouds, rain and changes over time.
 
+## A master with floors
+
+A world that others lie in ([how that works](ARCHITECTURE.md#a-master-and-its-floors)) is whole in its own `world.json`, joined as it looks in the studio, so a program that knows nothing of floors shows all of it. Its `more.floors` lists where each floor lies. For the studio to go on working on them, the file also holds:
+
+| File | What it holds |
+|---|---|
+| `floors/<n>.allfloors` | Each floor as a world file of its own, with its own undo steps and chat |
+| `versions/<n>.allfloors` | How a floor looked when it was brought in, when it has changed since, or an undo step needs it |
+
+`studio.json` says in `family` which floor lies where and which version is which. Opening the file makes one project for the master and one for each floor. When a part of this is missing or left out, the master opens as a single world.
+
 ## Versions
 
 - A reader refuses a file whose `version` is higher than it knows, and says to update.
@@ -67,7 +78,7 @@ Lengths are metres and turns are radians. `y` points up. The land is a square wi
 
 ## Limits
 
-A file is read in memory and never unpacked to the disk. Up to 200 MB zipped and 600 MB unpacked, 1,500 objects, and land up to 1,025 points a side. Whatever is outside the limits, or not a number, is refused with a message that says where it is.
+A file is read in memory and never unpacked to the disk. Up to 200 MB zipped and 600 MB unpacked, 6,000 objects, and land up to 1,025 points a side. Whatever is outside the limits, or not a number, is refused with a message that says where it is.
 
 ## Copies of your worlds
 

@@ -81,3 +81,21 @@ def test_quest_uses_local_model_and_labels_fallback():
     assert generated["source"] == "local AI" and generated["targetId"] == obj["id"]
     fallback = asyncio.run(create_quest(obj, Model(), False))
     assert fallback["source"] == "fallback" and not fallback["completed"]
+
+
+def test_a_godot_game_starts_beside_a_lake_that_came_with_a_floor():
+    """Its circle reaches far over the master's land, and its water doesn't."""
+    project = world()
+    project["preview"] |= {"objects": [], "terrain": {"resolution": 3, "size_m": 400, "heights": [5.0] * 9}}
+    lake = {"kind": "lake", "center": [0, 0], "radius_m": 300, "level_m": 9}
+    dry = export_start(project | {"preview": project["preview"] | {"water": {"visible": False}}})
+    for area, moved in (([-200, -200, 200, 200], False), ([100, 100, 200, 200], False), ([-3, -3, 3, 3], True)):
+        project["preview"]["water"] = {"visible": True, "kind": "lake", "level_m": 9, "bodies": [lake | {"area": area}]}
+        x, _, z = export_start(project)
+        assert ((x, z) != (dry[0], dry[2])) == moved
+        assert area[2] == 200 or not (area[0] <= x <= area[2] and area[1] <= z <= area[3])
+
+
+def export_start(project):
+    scene = unpacked(export_godot(project, GLB))["main.tscn"].decode()
+    return [float(value) for value in scene.rsplit("Vector3(", 1)[1].split(")")[0].split(",")]
