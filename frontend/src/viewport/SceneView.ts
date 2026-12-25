@@ -48,6 +48,7 @@ import { Magic } from "./magic/magic";
 import { TIMING } from "../engine/spells";
 import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
+import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
@@ -278,6 +279,7 @@ export class SceneView {
   private foes: Foes | null = null;
   private magic: Magic | null = null;
   private sound = new WorldSound();
+  private fightSound = new FightSound(this.sound);
   /** What covers the ground, for the sound of steps. */
   private cover: Cover = {};
   private follow = new FollowCamera();
@@ -2511,6 +2513,7 @@ export class SceneView {
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
+      if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw });
     }
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
