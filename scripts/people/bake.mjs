@@ -407,8 +407,8 @@ for (const { arrays } of pieces.filter(({ folder }) => folder === "shoes").slice
 const outfits = pieces.filter(({ folder }) => folder === "outfit");
 // Whoever made the clothes hid more skin than their openings allow: through an open collar you would look right through somebody.
 for (const item of outfits) item.arrays.deleteVerts = unseen(item);
-const covered = Uint8Array.from({ length: COUNT }, (_, v) => outfits.every(({ arrays }) => (arrays.gone ??= new Set(arrays.deleteVerts)).has(v)) ? 1 : 0);
-const shown = (f) => [0, 1, 2, 3].some((c) => !hidden[base.faceVerts[f * 4 + c]] && !covered[base.faceVerts[f * 4 + c]]);
+const covered = Uint8Array.from({ length: COUNT }, (_, v) => !process.env.FULL && outfits.every(({ arrays }) => (arrays.gone ??= new Set(arrays.deleteVerts)).has(v)) ? 1 : 0);
+const shown = (f) => process.env.FULL ? base.faceVerts[f * 4] < 13380 :  [0, 1, 2, 3].some((c) => !hidden[base.faceVerts[f * 4 + c]] && !covered[base.faceVerts[f * 4 + c]]);
 const body = weld(base.faceVerts, base.faceUVs, base.uvs, sizes, spot, shown), bodyPositions = spread(body.from, middle);
 const bodyMeta = { count: size, bones: BONES.map(([name, parent, joint]) => ({ name, parent, at: baseMeta.joints[`${joint}____head`].map((v) => place[v]) })),
   top: baseMeta.joints["head____tail"].map((v) => place[v]), shapes: {}, slots: SLOTS, skins: [] };
