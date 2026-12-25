@@ -62,11 +62,11 @@ export function writeDraft(source: Glb, draft: Draft, name: string): Uint8Array<
 
   const meshes: NonNullable<Glb["json"]["meshes"]> = [], nodes = draft.map((part) => {
     meshes.push({
-      name: part.name, primitives: part.skins.map(({ geometry, from, surface }) => ({
+      name: part.file ?? part.name, primitives: part.skins.map(({ geometry, from, surface }) => ({
         ...(from ? structuredClone(source.json.meshes![from[0]].primitives[from[1]]) : { ...shape(geometry), attributes: { ...shape(geometry).attributes } }), material: material(surface, part.name),
       })),
     });
-    return { name: part.name, mesh: meshes.length - 1, translation: [...part.position], rotation: [...part.turn], scale: [...part.scale] };
+    return { name: part.file ?? part.name, mesh: meshes.length - 1, translation: [...part.position], rotation: [...part.turn], scale: [...part.scale] };
   });
   json.meshes = meshes;
   json.nodes = [...nodes, { name, children: nodes.map((_, i) => i) }];

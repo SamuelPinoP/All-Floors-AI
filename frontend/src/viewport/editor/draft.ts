@@ -26,7 +26,7 @@ export interface Skin {
   surface: Surface;
 }
 
-export interface Part { id: string; name: string; position: Vec3; turn: [number, number, number, number]; scale: Vec3; skins: Skin[] }
+export interface Part { id: string; name: string; /** What its file calls it, which scripts in games may look for. Gone once somebody gives it another name. */ file?: string; position: Vec3; turn: [number, number, number, number]; scale: Vec3; skins: Skin[] }
 
 /** A model as it is being edited: its parts, each on its own. Nothing in it ever changes in place, so an older one is a step to go back to. */
 export type Draft = readonly Part[];
@@ -56,7 +56,7 @@ export async function openDraft(file: ArrayBuffer): Promise<{ draft: Draft; sour
     const material = item.material as THREE.MeshStandardMaterial, number = known(material)?.materials ?? null, { meshes = null, primitives = 0 } = known(item) ?? {};
     let surface = surfaces.get(number ?? material);
     if (!surface) surfaces.set(number ?? material, surface = { name: material.name || "Surface", material, from: number, look: null });
-    const part = parts.get(owner) ?? { id: newId(), name: owner.name.replaceAll("_", " ").trim() || "Part", ...poseFrom(owner.matrixWorld), skins: [] };
+    const part = parts.get(owner) ?? { id: newId(), name: owner.name.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim() || "Part", file: owner.name || undefined, ...poseFrom(owner.matrixWorld), skins: [] };
     // A surface with colours at its corners is drawn by a material of its own.
     part.skins.push({ geometry: item.geometry, from: meshes === null ? null : [meshes, primitives], surface: surface.material === material ? surface : { ...surface, material } });
     parts.set(owner, part);
@@ -84,7 +84,7 @@ export function dressed(surface: Surface, change: Partial<Look>): Surface {
 
 const change = (draft: Draft, id: string, by: (part: Part) => Part): Draft => draft.map((part) => (part.id === id ? by(part) : part));
 
-export const renamed = (draft: Draft, id: string, name: string) => change(draft, id, (part) => ({ ...part, name }));
+export const renamed = (draft: Draft, id: string, name: string) => change(draft, id, (part) => ({ ...part, name, file: undefined }));
 export const posed = (draft: Draft, id: string, pose: Partial<Pick<Part, "position" | "turn" | "scale">>) => change(draft, id, (part) => ({ ...part, ...pose }));
 export const reshaped = (draft: Draft, id: string, shapes: THREE.BufferGeometry[]) =>
   change(draft, id, (part) => ({ ...part, skins: part.skins.map((skin, i) => ({ ...skin, geometry: shapes[i], from: null })) }));
@@ -128,7 +128,7 @@ function freeName(draft: Draft, name: string): string {
 
 /** Another one of a part, a little to the side. */
 export function copied(draft: Draft, id: string): { draft: Draft; id: string } {
-  const part = draft.find((one) => one.id === id)!, wide = boxOf([part]).getSize(new THREE.Vector3()).x, next = { ...part, id: newId(), name: freeName(draft, part.name), position: [part.position[0] + wide * 1.1, part.position[1], part.position[2]] as Vec3 };
+  const part = draft.find((one) => one.id === id)!, wide = boxOf([part]).getSize(new THREE.Vector3()).x, next = { ...part, id: newId(), name: freeName(draft, part.name), file: undefined, position: [part.position[0] + wide * 1.1, part.position[1], part.position[2]] as Vec3 };
   return { draft: [...draft, next], id: next.id };
 }
 
@@ -144,7 +144,7 @@ export function mirrored(draft: Draft, id: string): { draft: Draft; id: string }
     geometry.setIndex(corners);
     return { ...skin, geometry, from: null };
   });
-  const next = { ...part, id: newId(), name: freeName(draft, part.name), ...poseFrom(there), skins };
+  const next = { ...part, id: newId(), name: freeName(draft, part.name), file: undefined, ...poseFrom(there), skins };
   return { draft: [...draft, next], id: next.id };
 }
 
@@ -180,7 +180,7 @@ export function split(draft: Draft, id: string, pieces: THREE.BufferGeometry[][]
   const part = draft.find((one) => one.id === id);
   if (!part || pieces.length < 2) return draft;
   const parts = pieces.map((shapes, i): Part => ({
-    ...part, id: i ? newId() : part.id, name: i ? `${part.name} ${i + 1}` : part.name,
+    ...part, id: i ? newId() : part.id, name: i ? `${part.name} ${i + 1}` : part.name, file: i ? undefined : part.file,
     skins: part.skins.flatMap((skin, k) => (shapes[k].index!.count ? [{ ...skin, geometry: shapes[k], from: null }] : [])),
   }));
   return draft.flatMap((one) => (one.id === id ? parts : [one]));

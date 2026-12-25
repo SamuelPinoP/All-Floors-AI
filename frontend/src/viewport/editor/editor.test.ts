@@ -24,7 +24,7 @@ beforeAll(() => {
 describe("a model that is edited", () => {
   it("opens as named parts, each with its surfaces and the place it turns around", async () => {
     const { draft } = await car(), door = named(draft, "Door FL");
-    expect(draft.map(({ name }) => name)).toEqual(expect.arrayContaining(["Body", "Door FL", "Wheel RR", "SteeringWheel"]));
+    expect(draft.map(({ name }) => name)).toEqual(expect.arrayContaining(["Body", "Door FL", "Wheel RR", "Steering wheel"]));
     expect(door.skins.map(({ surface }) => surface.name)).toEqual(["M_Car_Paint", "M_Car_Trim", "M_Car_Glass"]);
     // A door turns at its hinge.
     expect(pivotOf(door).toArray()).toEqual(door.position);
@@ -60,14 +60,15 @@ describe("a model that is edited", () => {
   it("is written with the model's own pictures and untouched shapes, byte for byte", async () => {
     const { draft, source } = await car(), door = named(draft, "Door FL"), body = named(draft, "Body");
     let next = posed(painted(draft, body.id, 0, { color: "#c01818", roughness: 0.4 }, false), door.id, { turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1).toArray() as [number, number, number, number] });
-    next = added(without(next, named(next, "SteeringWheel").id), "box").draft;
+    next = added(without(next, named(next, "Steering wheel").id), "box").draft;
     const { json, data } = openGlb(writeDraft(source, next, "My car").buffer), pictures = (glb: typeof source) => glb.json.images!.map(({ bufferView }) => { const { byteOffset = 0, byteLength } = glb.json.bufferViews![bufferView!]; return Array.from(glb.data.subarray(byteOffset, byteOffset + byteLength)); });
     expect(pictures({ json, data })).toEqual(pictures(source));
     const names = json.nodes!.map(({ name }) => name);
     expect(names).toContain("Box");
     expect(names).not.toContain("SteeringWheel");
     expect(json.materials!.map(({ name }) => name)).toEqual(expect.arrayContaining(["M_Car_Paint", "M_Car_Paint Body", "Box surface"]));
-    expect(json.nodes!.find(({ name }) => name === "Door FL")!.rotation).toEqual(named(next, "Door FL").turn);
+    // Untouched names stay as games know them.
+    expect(json.nodes!.find(({ name }) => name === "Door_FL")!.rotation).toEqual(named(next, "Door FL").turn);
     // It opens again with the same parts in the same places.
     const again = await openDraft(writeDraft(source, next, "My car").buffer);
     expect(again.draft.map(({ name }) => name).sort()).toEqual(next.map(({ name }) => name).sort());
@@ -137,6 +138,8 @@ describe("a part that is asked for in words", () => {
     expect(reply).toBe("I made the 4 doors of Red car red.");
     const one = done((await ask("paint the front left door blue", before)).answer);
     expect(one.draft.filter(({ skins }) => skins[0].surface.look).map(({ name }) => name)).toEqual(["Door FL"]);
+    expect(done((await ask("make the wheels gold", before)).answer).reply).toBe("I made the 4 wheels of Red car gold.");
+    expect(done((await ask("make the steering wheel red", before)).answer).reply).toBe("I made the steering wheel of Red car red.");
     const wheels = done((await ask("make the wheels bigger", before)).answer).draft, middle = (list: Draft) => boxOf([named(list, "Wheel FL")]).getCenter(new THREE.Vector3());
     expect(middle(wheels).distanceTo(middle(before))).toBeLessThan(1e-4);
     expect(done((await ask("take off the bonnet", before)).answer).draft).toHaveLength(before.length - 1);

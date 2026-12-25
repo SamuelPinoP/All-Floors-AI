@@ -28,7 +28,7 @@ const GROW: Record<string, [number, number, number]> = {
   bigger: [1.25, 1.25, 1.25], larger: [1.25, 1.25, 1.25], smaller: [0.8, 0.8, 0.8], wider: [1.25, 1, 1], narrower: [0.8, 1, 1], taller: [1, 1.25, 1], higher: [1, 1.25, 1], lower: [1, 0.8, 1], shorter: [1, 0.8, 1], longer: [1, 1, 1.25],
 };
 /** Other words for a part, as the ones that models use. */
-const SAME: Record<string, string> = { hood: "bonnet", trunk: "boot", tailgate: "boot", tire: "wheel", tyre: "wheel", rim: "wheel", window: "glass", windscreen: "glass", windshield: "glass", "steering wheel": "steeringwheel", seat: "cabin", interior: "cabin", inside: "cabin" };
+const SAME: Record<string, string> = { hood: "bonnet", trunk: "boot", tailgate: "boot", tire: "wheel", tyre: "wheel", rim: "wheel", window: "glass", windscreen: "glass", windshield: "glass", "steering wheel": "steering wheel", seat: "cabin", interior: "cabin", inside: "cabin" };
 
 const shade = (color: string, by: number) => `#${[1, 3, 5].map((at) => Math.min(255, Math.round(parseInt(color.slice(at, at + 2), 16) * by)).toString(16).padStart(2, "0")).join("")}`;
 const single = (word: string) => word.replace(/(?<=ch|sh|x|ss)es$|(?<!s)s$/, "");

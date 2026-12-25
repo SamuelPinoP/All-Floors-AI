@@ -12,7 +12,8 @@ const wordsOf = (part: Part) => plain(part.name).replace(SIDES, "");
 const meant = (words: string, part: string) => words === part || words === `${part}s` || words.split(" ").includes(part) || words.replaceAll(" ", "") === part.replaceAll(" ", "");
 
 function which(draft: Draft, { part, side }: PartAsk): Part[] {
-  const all = draft.filter((one) => meant(wordsOf(one), part)), middle = boxOf(draft).getCenter(new THREE.Vector3());
+  // Wheels are the four it stands on, and not the steering wheel.
+  const exact = draft.filter((one) => [part, `${part}s`].includes(wordsOf(one))), all = exact.length ? exact : draft.filter((one) => meant(wordsOf(one), part)), middle = boxOf(draft).getCenter(new THREE.Vector3());
   const chosen = all.filter((one) => {
     const code = SIDES.exec(plain(one.name)), at = boxOf([one]).getCenter(new THREE.Vector3());
     // Where it is by name, or else by where it stands: a model looks along +Z, and its left is at +X.
