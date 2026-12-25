@@ -1,5 +1,6 @@
 import type { Rig, Worn } from "../character/person";
 import type { Built } from "./build";
+import { ON_PAGE } from "./files";
 import { Library } from "./library";
 import { make, type Order } from "./make";
 import { Pictures, portionGeometry } from "./pictures";
@@ -17,8 +18,8 @@ export class Tailor {
   private next = 0;
   private closed = false;
 
-  /** Tests, and browsers that block workers, make people on the page from `library`. */
-  constructor(private library: Library | null = typeof Worker === "undefined" ? new Library() : null, sharp = 4) {
+  /** Tests, finished games, and browsers that block workers, make people on the page from `library`. */
+  constructor(private library: Library | null = typeof Worker === "undefined" || ON_PAGE ? new Library() : null, sharp = 4) {
     this.pictures = new Pictures(sharp);
   }
 

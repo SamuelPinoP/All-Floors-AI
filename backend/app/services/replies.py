@@ -24,6 +24,13 @@ def _plural(name: str) -> str:
     return name if name.endswith("s") else name + ("es" if name.endswith(("ch", "sh", "x")) else "s")
 
 
+def _new_one(label: str) -> str:
+    """ "a modern building" for "Modern building". A name of its own, like "Tower 1", stays as it is."""
+    if not re.fullmatch(r"[A-Z][a-z]+(?: [a-z]+)*", label):
+        return label
+    return f"{'an' if label[0] in 'AEIOU' else 'a'} {label[0].lower()}{label[1:]}"
+
+
 def _named(objects: list[dict[str, Any]]) -> str:
     """Names for a few things, a count for many: "Tower 1 and Tower 2", or "12 trees"."""
     if not objects:
@@ -83,8 +90,8 @@ def describe(
     sentences: list[str] = []
     links: list[dict[str, Any]] = []
 
-    def linked(objects: list[dict[str, Any]]) -> str:
-        links.append({"text": _named(objects), "object_ids": [obj["id"] for obj in objects]})
+    def linked(objects: list[dict[str, Any]], text: str = "") -> str:
+        links.append({"text": text or _named(objects), "object_ids": [obj["id"] for obj in objects]})
         return links[-1]["text"]
 
     added = [new[change["object_id"]] for change in changes
@@ -93,7 +100,8 @@ def describe(
     added += [new[item] for change in changes if change.get("type") == "scatter_foliage"
               for item in change.get("object_ids") or [] if item in new]
     if added:
-        parts.append(f"added {linked(added)}")
+        made = len(added) == 1 and any(change.get("type") == "add_object" for change in changes)
+        parts.append(f"added {linked(added, _new_one(str(added[0].get('label') or '')) if made else '')}")
     moved = [new[change["object_id"]] for change in changes
              if change.get("type") == "move_object" and change.get("object_id") in new]
     if moved:

@@ -491,7 +491,7 @@ export default function App() {
     setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
     try {
-      await chatStream(project.id, message, selection, (event) => {
+      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {

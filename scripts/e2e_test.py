@@ -397,7 +397,7 @@ def chat_and_undo(studio: Studio) -> str:
     prompt.press("Enter")
     link = page.locator(".prompt__link", has_text="Modern building")
     link.wait_for(timeout=GENERATION_TIMEOUT_MS)
-    expect(page.locator(".prompt__answer")).to_have_text("Added Modern building.")
+    expect(page.locator(".prompt__answer")).to_have_text("Added a modern building.")
     # The new building is looked at right away, so it is what a click in the middle selects.
     world = page.locator(".viewport canvas").first.bounding_box()
     page.mouse.click(world["x"] + world["width"] / 2, world["y"] + world["height"] * 0.47)
@@ -711,7 +711,9 @@ def a_game(studio: Studio) -> str:
         page = context.new_page()
         errors: list[str] = []
         asked: list[str] = []
+        warnings: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda line: warnings.append(line.text) if "People could not" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
         address = (folder / "index.html").as_uri()
 
@@ -722,6 +724,9 @@ def a_game(studio: Studio) -> str:
         stage("title")
         expect(page.get_by_role("heading", name="The Lost Cottage")).to_be_visible()
         save_screenshot(page, studio.out / "game-title.png")
+        # A page from the disk can't fetch the files that people are made from, so they come in a script.
+        page.wait_for_function("document.querySelector('script[src=\"people.js\"]') && window.ALL_FLOORS_PEOPLE"
+                               " && !window.ALL_FLOORS_PEOPLE['body.bin']", timeout=60_000)
         page.get_by_role("button", name="Play", exact=True).click()
         stage("playing")
         expect(page.get_by_text("Someone left a light on.")).to_be_visible(timeout=20_000)
@@ -752,6 +757,7 @@ def a_game(studio: Studio) -> str:
         save_screenshot(page, studio.out / "game-ending.png")
         page.get_by_role("button", name="Keep exploring").click()
         assert not errors, f"uncaught errors in the game: {errors}"
+        assert not warnings, f"warnings in the game: {warnings}"
         outside = [url for url in asked if not url.startswith(("file:", "blob:", "data:"))]
         assert not outside, f"the game asked for {outside}"
     finally:
