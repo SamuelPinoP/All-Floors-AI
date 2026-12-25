@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import type { LibraryAsset, Project } from "../../types";
-import type { EditScene } from "../../lib/edits";
+import { ASSET_DRAG, type EditScene } from "../../lib/edits";
 import { groundHeight } from "../../viewport/playWorld";
 import { Button } from "../../ui/Button";
 import { FileField, TextField } from "../../ui/Field";
@@ -64,11 +64,15 @@ export function LibraryPanel({ project, busy, edit, center }: {
       <input className="field__input" type="search" aria-label="Search things to add" placeholder="Search" value={query}
         onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
       {error && <Notice tone="bad" role="alert">{error}</Notice>}
+      {matches.length > 0 && <p className="library__hint">Drag one into the world, or click to put it where you're looking.</p>}
       <div className="library__grid">
         {matches.slice(page * PAGE, (page + 1) * PAGE).map((asset) => (
           <button type="button" className="library__card" key={asset.id} disabled={busy} aria-label={`Add ${asset.label}`}
-            onClick={() => place(asset)}>
-            <img className="library__picture" loading="lazy" alt="" src={`/api/projects/${project.id}/assets/${asset.id}/thumbnail`} />
+            draggable={!busy} onDragStart={(event) => {
+              event.dataTransfer.setData(ASSET_DRAG, asset.id);
+              event.dataTransfer.effectAllowed = "copy";
+            }} onClick={() => place(asset)}>
+            <img className="library__picture" draggable={false} loading="lazy" alt="" src={`/api/projects/${project.id}/assets/${asset.id}/thumbnail`} />
             <span className="library__name">{asset.label}</span>
             <span className="library__kind">{asset.category}{asset.license !== "Project generated" && ` · ${asset.license}`}</span>
           </button>

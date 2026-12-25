@@ -9,6 +9,8 @@ import type { EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
 import { sceneHas } from "./lib/sceneObjects";
+import { groundHeight } from "./viewport/playWorld";
+import { copyEdits } from "./viewport/poses";
 import type { ViewportStats } from "./viewport/SceneView";
 import type { ViewportHandle } from "./components/Viewport";
 import { Dock } from "./components/Dock";
@@ -23,6 +25,7 @@ import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
 import { PlantsPanel } from "./components/panels/PlantsPanel";
+import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
@@ -33,6 +36,9 @@ import "./App.css";
 // download stays small and the page draws while the 3D engine arrives.
 const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ default: module.Viewport })));
 
+/** The most objects one change can hold. */
+const MOST_SELECTED = 50;
+
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0 };
 
 export default function App() {
@@ -40,7 +46,10 @@ export default function App() {
   const [newRelease, setNewRelease] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState<Project | null>(null);
-  const [selection, setSelection] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  /** The one selected last: the chat and the panels are about it. */
+  const selection = selected.at(-1) ?? null;
+  const setSelection = useCallback((id: string | null) => setSelected(id ? [id] : []), []);
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
@@ -88,10 +97,11 @@ export default function App() {
     });
   }, []);
 
-  const selectedObject = useMemo(
-    () => project?.preview?.objects.find((object) => object.id === selection) ?? null,
-    [project, selection],
+  const selectedObjects = useMemo(
+    () => project?.preview?.objects.filter((object) => selected.includes(object.id)) ?? [],
+    [project, selected],
   );
+  const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
 
   const restoreEditHistory = useCallback(async (cursor: number) => {
     if (!project || busy) return;
@@ -101,7 +111,7 @@ export default function App() {
     try {
       const restored = await api.restoreEditHistory(project.id, cursor);
       setProject(restored);
-      setSelection((id) => id && sceneHas(restored, id) ? id : null);
+      setSelected((ids) => ids.filter((id) => sceneHas(restored, id)));
       const list = await api.projects();
       setProjects(list.projects);
       setNotice(cursor < (project.edit_history?.cursor ?? 0) ? "Undone." : "Redone.");
@@ -152,7 +162,7 @@ export default function App() {
       window.location.hash = routeHash({ view: "home" });
       setError(cause instanceof Error ? cause.message : "Could not open the world.");
     }
-  }, []);
+  }, [setSelection]);
 
   // The address decides what's open, so Back, Forward and reload all work.
   useEffect(() => {
@@ -255,7 +265,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, playing]);
+  }, [selection, playing, setSelection]);
 
   useEffect(
     () => () => {
@@ -466,9 +476,9 @@ export default function App() {
     try {
       const result = await api.edit(project.id, commands);
       setProject(result.project);
-      const change = result.changes[0];
-      const kept = selection && sceneHas(result.project, selection) ? selection : null;
-      setSelection(change?.object_id && sceneHas(result.project, change.object_id) ? change.object_id : kept);
+      const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
+      const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
+      setSelected((ids) => (changed.length ? changed : ids.filter(here)));
       void refreshProjects();
       return { objectId: change?.object_id, featureId: change?.feature_id };
     } catch (cause) {
@@ -485,18 +495,46 @@ export default function App() {
     void handleChat(message);
   }
 
-  function select(id: string | null) {
-    setSelection(id);
+  function select(id: string | null, add = false) {
+    if (id && add) {
+      if (!selected.includes(id) && selected.length >= MOST_SELECTED) setNotice(`You can select up to ${MOST_SELECTED} things.`);
+      else setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
+    } else setSelection(id);
     if (!id) return;
     const isWater = !project?.preview?.objects.some((object) => object.id === id);
     if (isWater) show({ tool: "water" });
     else show({ details: false });
   }
 
-  function selectAndLook(id: string) {
-    select(id);
-    viewportRef.current?.focus(id);
+  function selectAndLook(id: string, add = false) {
+    select(id, add);
+    if (!add) viewportRef.current?.focus(id);
   }
+
+  function duplicateSelected() {
+    const terrain = project?.preview?.terrain;
+    if (!terrain || !selectedObjects.length) return;
+    void edit(...copyEdits(selectedObjects, (x, z) => groundHeight(terrain, x, z), terrain.size_m / 2));
+  }
+
+  function deleteSelected() {
+    if (selectedObjects.length) void edit({ type: "delete_objects", object_ids: selectedObjects.map((object) => object.id) });
+  }
+
+  // Every render, so the keys always act on what is selected now.
+  useEffect(() => {
+    if (!selectedObjects.length || playing || route.view !== "world") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || document.querySelector("dialog[open]") ||
+        (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) return;
+      const copy = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d";
+      if (!copy && event.key !== "Delete" && event.key !== "Backspace") return;
+      event.preventDefault();
+      if (copy) duplicateSelected(); else deleteSelected();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   function togglePlay() {
     if (playing) {
@@ -565,7 +603,7 @@ export default function App() {
         )}
         {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
-            {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selectedId={selection}
+            {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
               busy={busy} edit={edit} onSelect={selectAndLook} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy} edit={edit}
               center={() => viewportRef.current?.lookedAt() ?? [0, 0]} />
@@ -583,7 +621,9 @@ export default function App() {
             <Viewport
               ref={viewportRef}
               preview={preview}
-              selectedId={selection}
+              selected={selected}
+              busy={busy}
+              edit={edit}
               projectId={project?.id ?? null}
               onSelect={select}
               onStats={setStats}
@@ -608,10 +648,15 @@ export default function App() {
               stats={stats} connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
               onRestore={restoreEditHistory} onLoadModel={handleLoadModel} onUnloadModel={handleUnloadModel} />
           </Dock>
+        ) : selectedObjects.length > 1 ? (
+          <Dock side="right" title={`${selectedObjects.length} selected`} onClose={() => setSelection(null)}>
+            <ManyPanel objects={selectedObjects} busy={busy} onDuplicate={duplicateSelected} onDelete={deleteSelected} />
+          </Dock>
         ) : project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
             <SelectionPanel key={`${selectedObject.id}-${panelKey}`} project={project} object={selectedObject} busy={busy}
-              edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)} />
+              edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
+              onDuplicate={duplicateSelected} onDelete={deleteSelected} />
           </Dock>
         ))}
       </main>

@@ -62,7 +62,7 @@ export function TopBar({ system, project, newRelease, playing, busy, onPlay, onH
       <div className="topbar__side topbar__side--end">
         {newRelease && <UpdateButton release={newRelease} />}
         {ai && project && (
-          <Button kind="quiet" disabled={playing} onClick={() => onDetails("ai")}>
+          <Button kind="quiet" className="topbar__ai" disabled={playing} onClick={() => onDetails("ai")}>
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
           </Button>
         )}

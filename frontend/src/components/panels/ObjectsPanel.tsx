@@ -11,16 +11,15 @@ import "./ObjectsPanel.css";
 const ORDER = ["Buildings", "Props", "Vehicles", "Vegetation"];
 const CLOSED_AT_FIRST = new Set(["Vegetation"]);
 
-export function ObjectsPanel({ objects, selectedId, busy, edit, onSelect }: {
-  objects: SceneObject[]; selectedId: string | null; busy: boolean; edit: EditScene; onSelect: (id: string) => void;
+export function ObjectsPanel({ objects, selected, busy, edit, onSelect }: {
+  objects: SceneObject[]; selected: string[]; busy: boolean; edit: EditScene;
+  onSelect: (id: string, add: boolean) => void;
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("All");
-  const [extra, setExtra] = useState<string[]>([]);
   const [group, setGroup] = useState("");
-  const picked = [...new Set([...(selectedId ? [selectedId] : []), ...extra])]
-    .filter((id) => objects.some((object) => object.id === id));
+  const picked = selected.filter((id) => objects.some((object) => object.id === id));
   const filtering = Boolean(query) || kind !== "All";
   const kinds = useMemo(() => [...new Set(objects.map((object) => object.category))].sort(), [objects]);
   const groups = useMemo(() => {
@@ -35,12 +34,7 @@ export function ObjectsPanel({ objects, selectedId, busy, edit, onSelect }: {
   }, [objects, query, kind]);
 
   function pick(event: MouseEvent, id: string) {
-    if (event.ctrlKey || event.metaKey || event.shiftKey) {
-      setExtra(extra.includes(id) ? extra.filter((item) => item !== id) : [...extra, id]);
-    } else {
-      setExtra([]);
-      onSelect(id);
-    }
+    onSelect(id, event.ctrlKey || event.metaKey || event.shiftKey);
   }
 
   return (
@@ -79,14 +73,12 @@ export function ObjectsPanel({ objects, selectedId, busy, edit, onSelect }: {
           <TextField label={`Group these ${picked.length} as`} value={group} maxLength={80} placeholder="Group name" onChange={setGroup} />
           <div className="objects__actions">
             <Button disabled={busy || !group.trim()} onClick={async () => {
-              if (await edit({ type: "group_objects", object_ids: picked, name: group.trim() })) { setExtra([]); setGroup(""); }
+              if (await edit({ type: "group_objects", object_ids: picked, name: group.trim() })) setGroup("");
             }}>Group</Button>
-            <Button disabled={busy} onClick={async () => {
-              if (await edit({ type: "group_objects", object_ids: picked, name: null })) setExtra([]);
-            }}>Ungroup</Button>
+            <Button disabled={busy} onClick={() => void edit({ type: "group_objects", object_ids: picked, name: null })}>Ungroup</Button>
           </div>
         </div>
-      ) : <p className="objects__hint">Hold Ctrl to pick several.</p>}
+      ) : <p className="objects__hint">Hold Ctrl to pick several, here or in the world.</p>}
     </div>
   );
 }
