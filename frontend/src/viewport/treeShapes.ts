@@ -118,14 +118,17 @@ function rootsOf(random: () => number, count: number, thick: number): Root[] {
  */
 function trunk(
   sheet: Sheet, at: (t: number) => THREE.Vector3, thick: (t: number) => number, roots: Root[], [sides, rings]: [number, number],
-  swayAt: (y: number) => number, around: number, random: () => number,
+  swayAt: (y: number) => number, around: number, random: () => number, joint = 1,
 ) {
   const [first, second, third] = [random(), random(), random()].map((value) => value * TAU), foot = at(0).y, spread = 0.34 + thick(0) * 0.9;
   // Rings lie close together at the foot, where the shape changes most.
-  const places = Array.from({ length: rings + 1 }, (_, i) => (i / rings) ** 1.7);
+  const places = Array.from({ length: rings + 1 }, (_, i) => (i / rings) ** 1.7 * joint);
+  if (joint < 1) places.push(1);
   const surface = (t: number, angle: number) => {
     const middle = at(t), up = middle.y - foot, wide = thick(t);
-    let out = wide * (1 + 0.045 * Math.sin(3 * angle + first + up * 0.6) + 0.03 * Math.sin(5 * angle + second - up * 0.9) + 0.02 * Math.sin(2 * angle + third + up * 1.7));
+    // Round again at its top, where limbs take over.
+    const uneven = 1 - Math.min(1, t / joint) ** 5;
+    let out = wide * (1 + uneven * (0.045 * Math.sin(3 * angle + first + up * 0.6) + 0.03 * Math.sin(5 * angle + second - up * 0.9) + 0.02 * Math.sin(2 * angle + third + up * 1.7)));
     for (const root of roots) {
       const away = Math.atan2(Math.sin(angle - root.angle), Math.cos(angle - root.angle));
       out += root.size * (1.5 * Math.exp(-((away / 0.34) ** 2)) + 0.22) * Math.exp(-((up / spread) ** 0.95) * 1.5);
@@ -137,11 +140,11 @@ function trunk(
     if (i) along += barkStep(at(t).distanceTo(at(places[i - 1])), thick(t), around);
     return Array.from({ length: sides + 1 }, (_, k) => {
       const angle = k / sides * TAU, point = surface(t, angle), step = 0.004;
-      const round = surface(t, angle + 0.02).sub(surface(t, angle - 0.02)), up = surface(Math.min(1, t + step), angle).sub(surface(Math.max(0, t - step), angle));
+      const round = surface(t, angle + 0.02).sub(surface(t, angle - 0.02)), up = surface(Math.min(t > joint ? 1 : joint, t + step), angle).sub(surface(Math.max(0, t - step), angle));
       return sheet.point(point, up.cross(round).normalize(), k / sides * around, along, 1, swayAt(point.y));
     });
   });
-  for (let i = 0; i < rings; i++) for (let k = 0; k < sides; k++) {
+  for (let i = 0; i < places.length - 1; i++) for (let k = 0; k < sides; k++) {
     const [a, b, c, d] = [lines[i][k], lines[i][k + 1], lines[i + 1][k + 1], lines[i + 1][k]];
     sheet.face(a, c, b, a, d, c);
   }
@@ -241,7 +244,9 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
   const wobble = () => (random() - 0.5) * 0.7;
   const top = new THREE.Vector3(wobble() * 0.6, fork, wobble() * 0.6);
   const stem = curveOf(new THREE.Vector3(0, -0.15, 0), top, 0, () => (random() - 0.5) * 0.3), thick = (t: number) => lerp(0.27, 0.19, t);
-  if (detail === 0) trunk(wood, (t) => stem.getPoint(t), thick, rootsOf(random, 6, 0.27), [26, 16], swayAt, 2, random);
+  // The limbs start inside its last stretch, and its own end lies inside them.
+  const joint = 1 - 0.09 / fork;
+  if (detail === 0) trunk(wood, (t) => stem.getPoint(t), (t) => thick(t) + 0.001 - 0.04 * Math.max(0, t - joint) / (1 - joint), rootsOf(random, 6, 0.27), [26, 16], swayAt, 2, random, joint);
   else limb(wood, stem.getPoints([5, 3, 2][detail]), (t) => thick(t) + 0.16 * Math.exp(-t * 9), [9, 6, 4][detail], swayAt, 2);
   // The crown is a handful of leafy masses, the way real crowns break up.
   const masses: Mass[] = Array.from({ length: 10 }, (_, i) => {
