@@ -1,14 +1,15 @@
 import type { Preview } from "../types";
+import type { Rock } from "./scenery/rockPlaces";
 
 /**
  * What people and plants do to the ground, as an RGBA image over the whole terrain:
  * R fallen leaves under trees, G bare soil beside roads and buildings, B covered ground
- * where nothing may grow (roads, floors and river beds), A how far the edge of a river is.
+ * where nothing may grow (roads, floors, boulders and river beds), A how far the edge of a river is.
  */
 /** Metres on both sides of a river's edge that the ground use map tells apart. */
 export const BANK_REACH = 8;
 
-export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths">>, size = 512): Uint8Array {
+export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths">>, size = 512, rocks: Rock[] = []): Uint8Array {
   const metres = preview.terrain.size_m, cell = metres / (size - 1);
   const data = new Uint8Array(size * size * 4);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
@@ -45,6 +46,15 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
         return [0, fade(outside, 0.3, margin) * (building ? 0.9 : 0.5), fade(outside, building ? 1 : 0.1, building ? 1.8 : 0.5)];
       });
     }
+  }
+  // Soil washes up around a boulder, and no grass grows under it.
+  for (const { x, z, size: scale } of rocks) {
+    if (scale < 0.45) continue;
+    const reach = scale * 0.85;
+    paint(x, z, reach + 1.6, (wx, wz) => {
+      const away = Math.hypot(wx - x, wz - z);
+      return [0, fade(away, reach * 0.8, reach + 1.6) * 0.62, fade(away, reach * 0.5, reach + 0.2)];
+    });
   }
   /** Bare soil beside a strip and nothing growing on it. `half` is half its width, `soil` how far the soil reaches. */
   const strip = (points: [number, number, number][], half: number, soil: number) => {

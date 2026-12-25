@@ -3,6 +3,7 @@ import type { Preview } from "../types";
 import { BANK_REACH, groundUse } from "./groundUse";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
+import { rocksOf } from "./scenery/rockPlaces";
 import type { Quality } from "./quality";
 import { WET_GLSL, type MirrorUniforms } from "./reflections";
 import { hasSeaSurface } from "./water";
@@ -121,8 +122,8 @@ export const GROUND_RULES = /* glsl */ `
   }
 `;
 
-/** Draws the ground's surfaces at a place. Boulders use it too, so they match the cliffs. */
-export const GROUND_HEAD = /* glsl */ `
+/** Colour, bumps and finish of every ground surface at any place in the world, for materials that lie on it. */
+export const GROUND_SURFACES = /* glsl */ `
   precision highp sampler2DArray;
   uniform sampler2DArray groundColour, groundShape;
   uniform vec3 groundTint[7];
@@ -207,7 +208,9 @@ export const GROUND_HEAD = /* glsl */ `
     float water = groundWaterAt(at.xz), wet = 1.0 - smoothstep(water + 0.05, water + 0.7 + local * 0.5, at.y);
     if (beyond < 0.001) wet = max(wet, smoothstep(0.4, -1.4, groundBank(texture2D(groundWear, at.xz / groundSize + 0.5).a) + (local - 0.5) * 1.6));
     sum *= mix(1.0, 0.46, wet);
-    groundRough = mix(finishes.x, 0.32, wet * 0.85);
+    // Water fills the dips of damp ground, and from afar its glints are too small to see.
+    groundRough = mix(finishes.x, mix(0.36, 0.75, far), wet * 0.85);
+    bumps *= 1.0 - wet * 0.6;
     groundShade = mix(finishes.y, 1.0, far * 0.6);
     bumps -= up * dot(bumps, up);
     #ifdef WET_GROUND
@@ -261,7 +264,7 @@ export function createTerrainSurface(
     return texture;
   };
   const lake = preview.water.bodies?.find((body) => body.kind === "lake");
-  const maskMap = image(cover, n), wearMap = image(groundUse(preview), 512);
+  const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
     groundMasks: { value: maskMap }, groundWear: { value: wearMap },
@@ -286,7 +289,7 @@ export function createTerrainSurface(
     shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_HEAD + shader.fragmentShader
+    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
       .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
@@ -326,7 +329,7 @@ export function createTerrainSurface(
   return {
     material, uniforms, picture, cover, use: wearMap.image.data as Uint8Array,
     update: (next) => {
-      (wearMap.image.data as Uint8Array).set(groundUse(next));
+      (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
     },
     dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); },

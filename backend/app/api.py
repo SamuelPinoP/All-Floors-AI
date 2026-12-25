@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 from contextlib import suppress
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -21,6 +21,7 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj, thumbnail
+from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
@@ -68,6 +69,9 @@ class GameRequest(BaseModel):
     author: str = Field(default="", max_length=60)
     about: str = Field(default="", max_length=240)
     goal: str | None = Field(default=None, min_length=1, max_length=80)
+    # The files its people are made from. The studio knows which; without them, all go along.
+    people: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}\.(bin|webp)$")]] | None = Field(
+        default=None, max_length=300)
 
 
 class ImportAssetRequest(BaseModel):
@@ -81,6 +85,8 @@ class ChatEditRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=1200)
     selected_object_id: str | None = Field(default=None, min_length=1, max_length=80)
+    # The ground in the middle of the view, as x and z. New things go near it.
+    looking_at: tuple[Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -513,6 +519,7 @@ async def interpret_chat_edit(
             project_id,
             body.message,
             selected_object_id=body.selected_object_id,
+            looking_at=body.looking_at,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -548,7 +555,8 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
                 result = {"project": saved, "reply": reply, "changes": [], "engine": generated.get("engine")}
             else:
                 result = await service.chat_edit(
-                    project_id, body.message, selected_object_id=body.selected_object_id, emit=emit
+                    project_id, body.message, selected_object_id=body.selected_object_id,
+                    looking_at=body.looking_at, emit=emit
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:

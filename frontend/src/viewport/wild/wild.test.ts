@@ -39,7 +39,7 @@ describe("where wild things lie", () => {
     const house = { id: "h", kind: "building", position: [0, 5, 0], size: [40, 8, 30], rotation_y: 0.4 } as unknown as SceneObject;
     const roads = [{ id: "r", width_m: 8, points: [[-100, 5, 50], [100, 5, 50]] }] as unknown as Preview["roads"];
     const rivers = [{ id: "w", width_m: 12, points: [[-100, 5, -60], [100, 5, -60]] }] as unknown as Preview["rivers"];
-    const { things } = world({ objects: [house], roads, rivers, cover: [80, 0, 255, 0] });
+    const { things } = world({ objects: [house], roads, rivers, cover: [255, 0, 0, 0] });
     expect(things.length).toBeGreaterThan(40);
     for (const { x, z } of things) {
       expect(Math.abs(z - 50)).toBeGreaterThan(4);
@@ -57,10 +57,6 @@ describe("where wild things lie", () => {
     for (const { y } of beach) expect(y).toBeGreaterThan(0);
     expect(of(beach, "cactus")).toHaveLength(0);
     expect(world({ theme: "cyberpunk", objects: wood }).things).toHaveLength(0);
-  });
-
-  it("gathers boulders below cliffs", () => {
-    expect(of(world({ cover: [0, 0, 255, 0] }).things, "boulder").length).toBeGreaterThan(of(world().things, "boulder").length * 5);
   });
 });
 
@@ -81,7 +77,7 @@ describe("walking among them", () => {
       for (let i = 0; i < 120; i++) walker = advance(walker, 4, 0, false, 1 / 30, preview, (point) => blocks.at(point));
       return walker.x;
     };
-    expect(walk("boulder")).toBeLessThan(2.2);
+    expect(walk("stump")).toBeLessThan(2.4);
     expect(walk("bush")).toBeGreaterThan(8);
   });
 });
@@ -90,7 +86,7 @@ describe("the shapes of wild things", () => {
   const box = (geometry: THREE.BufferGeometry) => { geometry.computeBoundingBox(); return geometry.boundingBox!.getSize(new THREE.Vector3()); };
 
   it("are whole, about the right size, and simpler further away", () => {
-    for (const kind of ["boulder", "log", "palm", "stump", "driftwood", "cactus", "barrel"] as const) for (const variant of [0, 1, 2]) {
+    for (const kind of ["log", "palm", "stump", "driftwood", "cactus", "barrel"] as const) for (const variant of [0, 1, 2]) {
       const counts = ([0, 1, 2] as const).map((detail) => {
         const geometry = wildShape(kind, variant, detail);
         for (const name of ["position", "normal"]) expect(Array.from(geometry.getAttribute(name).array).every(Number.isFinite), `${kind} ${name}`).toBe(true);
@@ -106,7 +102,7 @@ describe("the shapes of wild things", () => {
   });
 
   it("have skin that faces outwards", () => {
-    for (const geometry of [wildShape("boulder", 3, 0), cactus(() => 0.5, 0, true)]) {
+    for (const geometry of [cactus(() => 0.5, 0, true)]) {
       const at = geometry.getAttribute("position"), normal = geometry.getAttribute("normal"), middle = new THREE.Vector3(0, box(geometry).y * 0.4, 0);
       let outwards = 0;
       for (let i = 0; i < at.count; i++) if (new THREE.Vector3().fromBufferAttribute(at, i).sub(middle).dot(new THREE.Vector3().fromBufferAttribute(normal, i)) > 0) outwards += 1;

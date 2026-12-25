@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
 import { openingView } from "./playStart";
 import { canWalk, groundHeight } from "./playWorld";
+import { hitsRock, rocksOf } from "./scenery/rockPlaces";
 
 const SIDE = 41, SIZE = 400;
 function world(height: (x: number, z: number) => number, objects: SceneObject[] = [], sea: number | null = null): Preview {
@@ -68,5 +69,15 @@ describe("the first view of Play", () => {
 
   it("has nowhere to start under water", () => {
     expect(openingView(world(() => -10, [], 0))).toBeNull();
+  });
+
+  it("has a large rock in the picture where a mountain world has some, and none in the way", () => {
+    const preview = world((x, z) => 40 * Math.sin(x / 45) * Math.cos(z / 40)), view = openingView(preview)!, way = ahead(view);
+    const shown = rocksOf(preview).filter(({ x, z, size }) => {
+      const away = Math.hypot(x - view.x, z - view.z);
+      return size > 0.8 && away < 80 && ((x - view.x) * way.x + (z - view.z) * way.z) / away > 0.75;
+    });
+    expect(shown.length).toBeGreaterThan(0);
+    expect(hitsRock({ x: view.x - way.x * 4.6, z: view.z - way.z * 4.6 }, preview, 0.5)).toBe(false);
   });
 });

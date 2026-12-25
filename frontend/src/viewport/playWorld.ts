@@ -1,4 +1,5 @@
 import type { Preview, SceneObject } from "../types";
+import { hitsRock } from "./scenery/rockPlaces";
 import { inRiver, waterLevelAt } from "./water";
 
 type Terrain = Preview["terrain"];
@@ -41,7 +42,7 @@ export function canWalk(point: Point, preview: Preview, blocked?: Blocked): bool
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z);
   if (water !== null && groundHeight(preview.terrain, point.x, point.z) < water + 0.15) return false;
-  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object));
+  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object)) && !hitsRock(point, preview);
 }
 
 export function findSpawn(preview: Preview, blocked?: Blocked): Point | null {

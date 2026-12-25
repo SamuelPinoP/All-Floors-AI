@@ -45,6 +45,14 @@ These never run inside the app and aren't needed to use it. They test it and cap
 |---|---|---|---|---|
 | [Playwright for Python](https://github.com/microsoft/playwright-python) | pinned in `backend/requirements-e2e.txt` | **Apache-2.0** | 43 MB wheel from PyPI | `scripts/e2e_test.py`, `scripts/capture_look.py` and the older capture scripts |
 | Chromium headless shell | the build that Playwright version names | **BSD-3-Clause** (Chromium) | About 300 MB on disk, from Playwright's CDN, by `python -m playwright install chromium --only-shell` | The same scripts; it renders WebGL in software, so it uses no VRAM |
+| [Blender as a Python module](https://pypi.org/project/bpy/) | 5.3.1 | **GPL-3.0-or-later** (what it makes is yours) | About 400 MB, from PyPI | `art/`: sculpting and baking the 3D models. Only when a model is made or changed |
+| [NumPy](https://github.com/numpy/numpy), [SciPy](https://github.com/scipy/scipy), [scikit-image](https://github.com/scikit-image/scikit-image), [Pillow](https://github.com/python-pillow/Pillow) | any recent | **BSD-3-Clause**; Pillow **MIT-CMU** | About 120 MB together, from PyPI | The same scripts |
+
+### 3D models
+
+| Models | Where from | License |
+|---|---|---|
+| `frontend/public/models/rocks` | Made for this project with `art/rocks.py` | **CC0-1.0**: anyone may use them in any game, sold or free |
 
 The Qwen3-VL model card and repository both state `License: apache-2.0`. The llama.cpp repository and LICENSE file state MIT. These were checked against the official sources above, not assumed from "free to download".
 

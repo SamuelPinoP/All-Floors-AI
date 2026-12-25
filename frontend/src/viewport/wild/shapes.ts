@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { dice, type TreeDetail } from "../treeShapes";
 
 const TAU = Math.PI * 2, lerp = THREE.MathUtils.lerp, ease = THREE.MathUtils.smoothstep;
@@ -87,44 +86,6 @@ class Skin {
   }
 }
 
-/** Rounded steps between the smallest of two values, so broken faces meet in a worn edge. */
-const soften = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
-
-/** A boulder about one metre wide, standing on the ground at 0: a block that broke along flat faces and then wore down. */
-export function boulder(random: Random, detail: TreeDetail): THREE.BufferGeometry {
-  const planes = Array.from({ length: 17 }, (_, i) => {
-    const y = 1 - 2 * (i + 0.5) / 17, turn = i * 2.4 + random() * 1.3, flat = Math.sqrt(1 - y * y);
-    return { way: new THREE.Vector3(Math.cos(turn) * flat, y + (random() - 0.5) * 0.35, Math.sin(turn) * flat).normalize(), far: 0.52 + random() * 0.40 };
-  });
-  const waves = Array.from({ length: 9 }, (_, i) => ({ way: new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize().multiplyScalar(i < 4 ? 3.2 : 11 + i * 2), shift: random() * TAU, much: i < 4 ? 0.022 : 0.009 }));
-  const shape = new THREE.Vector3(0.62 + random() * 0.10, 0.44 + random() * 0.16, 0.48 + random() * 0.14);
-  const round = new THREE.IcosahedronGeometry(1, [17, 6, 2][detail]);
-  round.deleteAttribute("uv");
-  round.deleteAttribute("normal");
-  const geometry = mergeVertices(round, 1e-4), at = geometry.attributes.position, way = new THREE.Vector3(), hollow = new Float32Array(at.count);
-  round.dispose();
-  for (let i = 0; i < at.count; i++) {
-    way.fromBufferAttribute(at, i).normalize();
-    let reach = 1.02, next = 2;
-    for (const plane of planes) {
-      const facing = way.dot(plane.way);
-      if (facing < 0.08) continue;
-      const far = plane.far / facing;
-      if (far < reach) { next = reach; reach = soften(reach, far, 0.035); } else next = Math.min(next, far);
-    }
-    let wave = 0;
-    for (const { way: along, shift, much } of waves) wave += Math.sin(way.dot(along) + shift) * much;
-    reach += wave;
-    hollow[i] = ease(wave, -0.06, 0.035);
-    way.multiplyScalar(reach).multiply(shape);
-    // The underside is flat and sits in the ground.
-    at.setXYZ(i, way.x, Math.max(way.y, -shape.y * 0.42) + shape.y * 0.26, way.z);
-  }
-  geometry.setAttribute("cut", new THREE.BufferAttribute(hollow, 1));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 /** How long and thick the drawn log is, in metres. */
 export const LOG = { length: 5, radius: 0.24 };
 
@@ -204,9 +165,9 @@ export function cactus(random: Random, detail: TreeDetail, barrel: boolean): THR
 }
 
 /** One of a kind's shapes. The same number always gives the same shape. */
-export function wildShape(kind: "boulder" | "log" | "palm" | "stump" | "driftwood" | "cactus" | "barrel", variant: number, detail: TreeDetail): THREE.BufferGeometry {
+export function wildShape(kind: "log" | "palm" | "stump" | "driftwood" | "cactus" | "barrel", variant: number, detail: TreeDetail): THREE.BufferGeometry {
   const random = dice(variant * 7919 + kind.length * 6151 + 101);
   if (kind === "cactus" || kind === "barrel") return cactus(random, detail, kind === "barrel");
   if (kind === "palm") return log(random, detail, true);
-  return { boulder, log, stump, driftwood }[kind](random, detail);
+  return { log, stump, driftwood }[kind](random, detail);
 }

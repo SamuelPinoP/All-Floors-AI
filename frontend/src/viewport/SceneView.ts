@@ -35,6 +35,7 @@ import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, groundHeight } from "./playWorld";
 import { Wild } from "./wild/wild";
+import { Rocks } from "./scenery/rocks";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
@@ -243,8 +244,9 @@ export class SceneView {
   private lastPlayLight = 0;
   private groundCover: GroundCover | null = null;
   private forest: Forest;
-  /** Boulders, fallen trunks and other wild things. */
+  /** Fallen trunks, bushes and other wild things. */
   private wild: Wild;
+  private rocks: Rocks | null = null;
   private buildings: Buildings;
   private lampLight: LampLight;
   private lampHalos: THREE.PointsMaterial | null = null;
@@ -348,6 +350,7 @@ export class SceneView {
     }
     const bare = { ...preview, objects: [] };
     this.open(bare);
+    this.rocks?.place(preview);
     // Look at the world the way it will be, so the view doesn't jump when the rest is there.
     this.preview = preview;
     this.resetView();
@@ -378,7 +381,7 @@ export class SceneView {
   }
 
   isArriving(): boolean {
-    return this.arrival.active;
+    return this.arrival.active || Boolean(this.rocks?.waiting);
   }
 
   /** The world with the light of its own sky, where it has one. */
@@ -481,6 +484,7 @@ export class SceneView {
       this.terrainSurface?.update(preview);
       this.clearObjects();
       this.buildObjects(preview.objects, preview);
+      this.rocks?.place(preview);
     }
     if (!this.rain) this.buildWeather(display);
     this.applyAtmosphere();
@@ -605,7 +609,7 @@ export class SceneView {
     return point;
   }
 
-  /** Whether a boulder or a trunk stands at a spot. */
+  /** Whether a trunk or a cactus stands at a spot. */
   private inTheWay = (point: { x: number; z: number }) => this.wild.blocks.at(point);
   private ground = (x: number, z: number) => (this.preview ? groundHeight(this.preview.terrain, x, z) : 0);
 
@@ -960,7 +964,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, objects: preview.objects, people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, rocks: this.rocks?.copies(), objects: preview.objects, people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -989,7 +993,7 @@ export class SceneView {
 
   /** A small JPEG of the world as it looks now. */
   async picture(): Promise<Blob | null> {
-    await this.arrival.settled();
+    await Promise.all([this.arrival.settled(), this.rocks?.ready]);
     if (!this.preview || this.disposed) return null;
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
@@ -1416,6 +1420,7 @@ export class SceneView {
     this.terrainSurface = null;
     this.outsideHeight = null;
     this.groundCover = null;
+    this.rocks = null;
     this.lampGlow = null;
     this.rain = null;
     this.rainSpan = 0;
@@ -1501,6 +1506,8 @@ export class SceneView {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
       this.terrainGroup.add(this.groundCover.group);
     }
+    this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.invalidate()));
+    this.terrainGroup.add(this.rocks);
     this.dressGround(preview.terrain_material ?? null);
   }
 
@@ -2021,7 +2028,7 @@ export class SceneView {
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
-    const { position } = this.camera, moved = [this.forest.update(position), this.wild.update(position), this.crowd.update(delta, position, this.walker?.position ?? null)];
+    const { position } = this.camera, moved = [this.forest.update(position), this.wild.update(position), this.rocks?.update(position), this.crowd.update(delta, position, this.walker?.position ?? null)];
     if (moved.includes(true)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;

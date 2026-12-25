@@ -8,6 +8,8 @@ export interface GameOptions {
   about: string;
   /** The id of the thing a player has to find. */
   goal: string | null;
+  /** The files that its people are made from. */
+  people: string[];
 }
 
 /** `fetch`, with words a person can use when the local server isn't there. */
@@ -120,10 +122,12 @@ export async function chatStream(
   projectId: string,
   message: string,
   selectedObjectId: string | null,
+  /** The ground in the middle of the view, as x and z. New things go near it. */
+  lookingAt: [number, number] | undefined,
   onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/chat/stream`, {
-    message, selected_object_id: selectedObjectId,
+    message, selected_object_id: selectedObjectId, looking_at: lookingAt,
   }, onEvent);
 }
 

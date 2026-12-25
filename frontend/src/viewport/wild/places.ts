@@ -4,7 +4,7 @@ import { groundHeight } from "../playWorld";
 import { BANK_REACH } from "../groundUse";
 import type { TreeKind } from "../treeShapes";
 
-export type WildKind = "boulder" | "log" | "stump" | "driftwood" | "cactus" | "bush";
+export type WildKind = "log" | "stump" | "driftwood" | "cactus" | "bush";
 
 /** One thing that lies or grows in the wild. It is scenery, like grass: it follows the ground and can't be picked. */
 export interface WildThing {
@@ -14,7 +14,7 @@ export interface WildThing {
   tone: number;
   x: number; y: number; z: number;
   turn: number;
-  /** Metres: a boulder's width, a log's length, anything else's height. */
+  /** Metres: a log's length, anything else's height. */
   size: number;
   /** Which tree a log, stump or bush comes from. */
   tree: TreeKind;
@@ -31,7 +31,7 @@ export interface Ground {
 }
 
 /** Metres between tries for each kind, before chance decides. */
-const GAP: Record<WildKind, number> = { boulder: 9, log: 13, stump: 15, driftwood: 11, cactus: 13, bush: 6.5 };
+const GAP: Record<WildKind, number> = { log: 13, stump: 15, driftwood: 11, cactus: 13, bush: 6.5 };
 const KINDS = Object.keys(GAP) as WildKind[];
 const DRY = ["canyon", "plateau"];
 
@@ -64,16 +64,16 @@ function patch(x: number, z: number, scale: number, salt: number) {
 const TREES: Record<string, TreeKind> = { palm_tree: "palm", broadleaf_tree: "broadleaf", dead_tree: "dead", palm: "palm", broadleaf: "broadleaf", dead: "dead" };
 
 /**
- * Where boulders, fallen trunks, stumps, bushes, driftwood and cacti belong in this world.
+ * Where fallen trunks, stumps, bushes, driftwood and cacti belong in this world.
  *
- * The land decides: rock breaks into boulders, woods drop trunks, bushes keep to the edges of
+ * The land decides: woods drop trunks, bushes keep to the edges of
  * woods and to damp ground, driftwood lies along a beach. Nothing lands on a road, in a river
- * or inside a building, and the same world always gets the same things.
+ * inside a building or in one of the rocks of scenery/rockPlaces.ts, and the same world always gets the same things.
  */
 export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water" | "theme">, ground: Ground): WildThing[] {
   const { terrain, theme } = preview;
   if (theme === "cyberpunk" || theme === "industrial") return [];
-  const { size_m: size, resolution: n, preset } = terrain, dry = DRY.includes(preset), ruin = theme === "post_apocalyptic";
+  const { size_m: size, resolution: n, preset } = terrain, dry = DRY.includes(preset);
   const sea = hasSeaSurface(preview.water) ? preview.water.level_m : -Infinity, side = Math.round(Math.sqrt(ground.use.length / 4));
   const lakes = preview.water.visible ? (preview.water.bodies ?? []).filter((body) => body.kind === "lake") : [];
   const height = (x: number, z: number) => groundHeight(terrain, x, z), half = size / 2 - 2;
@@ -121,21 +121,7 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
       const [grass, sand, rock, snow] = read(ground.cover, n, x, z), bank = (mark - 0.5) * BANK_REACH * 2, y = height(x, z);
       const slope = Math.hypot(height(x + 1.5, z) - height(x - 1.5, z), height(x, z + 1.5) - height(x, z - 1.5)) / 3;
       const grouped = patch(x, z, 34, salt + 40);
-      if (kind === "boulder") {
-        // Below cliffs, along rivers, and here and there in a field.
-        const shore = bank < 5 ? 0.62 : 0, scree = rock * (1 - ease(0.9, 1.5, slope)) * 0.55, broken = ease(0.35, 0.7, slope) * 0.12;
-        const wanted = (0.012 + shore + scree + broken + (dry ? 0.10 : 0) + (ruin ? 0.05 : 0)) * (0.25 + 1.5 * grouped) * (1 - snow * 0.7);
-        if (chance > wanted || slope > 1.4) continue;
-        const width = 0.45 + 2.6 * c ** 2.6 * (shore ? 0.6 : 1) + (rock > 0.4 ? 0.5 * d : 0);
-        if (!free(x, z, width * 0.55) || treesNear(x, z)[0]?.away < width * 0.6 + 0.5) continue;
-        place(kind, x, z, width, d, e, a * 6.28, "pine");
-        // Large ones have lost pieces, which lie downhill.
-        for (let i = 0; i < Math.round(width * 1.3 - 0.8); i++) {
-          const [f, g, h, k] = dice(ix * 7 + i, iz * 7 - i, salt + 900), away = width * (0.62 + f * 0.7), angle = g * 6.28;
-          const px = x + Math.cos(angle) * away, pz = z + Math.sin(angle) * away, small = width * (0.16 + h * 0.24);
-          if (free(px, pz, small * 0.6)) place(kind, px, pz, small, k, e, f * 6.28, "pine");
-        }
-      } else if (kind === "log" || kind === "stump") {
+      if (kind === "log" || kind === "stump") {
         const near = treesNear(x, z), wooded = ease(1, 5, near.length);
         if (chance > (kind === "log" ? 0.42 : 0.24) * wooded * (0.4 + grouped) || slope > 0.5 || y < sea + 1.2 || bank < 2) continue;
         const tree = near[0].kind, length = kind === "log" ? 3.2 + c * 4.4 : 0.35 + c * 0.45;
@@ -169,7 +155,7 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
 
 interface Post { x: number; z: number; reach: number }
 
-/** Tells where boulders and trunks stand in a walker's way. Low bushes don't. */
+/** Tells where trunks and cacti stand in a walker's way. Low bushes don't. */
 export class WildBlocks {
   private cells = new Map<string, Post[]>();
   private static CELL = 6;
@@ -177,7 +163,6 @@ export class WildBlocks {
   constructor(things: WildThing[]) {
     for (const { kind, x, z, size, turn } of things) {
       if (kind === "bush") continue;
-      if (kind === "boulder") { if (size > 0.5) this.add({ x, z, reach: size * 0.44 }); continue; }
       if (kind === "stump") { this.add({ x, z, reach: 0.32 }); continue; }
       if (kind === "cactus") { this.add({ x, z, reach: 0.22 }); continue; }
       // A trunk is a row of posts closer together than a person is wide.

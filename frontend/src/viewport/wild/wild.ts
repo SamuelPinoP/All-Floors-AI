@@ -2,14 +2,14 @@ import * as THREE from "three";
 import type { Preview } from "../../types";
 import { barkGrain, type Growing } from "../forest";
 import type { Quality } from "../quality";
-import { GROUND_HEAD, type TerrainSurface } from "../terrainSurface";
+import { GROUND_SURFACES, type TerrainSurface } from "../terrainSurface";
 import type { BarkKind, TreeDetail, TreeKind } from "../treeShapes";
 import { WildBlocks, wildThings, type WildThing } from "./places";
 import { LOG, RIBS, wildShape } from "./shapes";
 
 type Body = Parameters<typeof wildShape>[0];
 /** Different shapes of each kind, close by and far away. */
-const SHAPES: Record<Body, [number, number, number]> = { boulder: [6, 6, 4], log: [4, 4, 2], palm: [2, 2, 1], stump: [4, 4, 2], driftwood: [4, 4, 2], cactus: [5, 5, 3], barrel: [2, 2, 1] };
+const SHAPES: Record<Body, [number, number, number]> = { log: [4, 4, 2], palm: [2, 2, 1], stump: [4, 4, 2], driftwood: [4, 4, 2], cactus: [5, 5, 3], barrel: [2, 2, 1] };
 const BARK: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead" };
 
 interface Item { body: Body; skin: string; shape: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; wide: number }
@@ -29,46 +29,6 @@ const PLACE = /* glsl */ `#include <begin_vertex>
   vGroundUp = mat3(instanceMatrix) * (normal / wildScale);
   vHigh = position.y * length(instanceMatrix[1].xyz);
   vCut = cut;
-`;
-
-/** Rock like the cliffs it broke from: the same picture, bands and colour, with moss, lichen or snow on top. */
-const STONE = /* glsl */ `
-  varying float vCut, vHigh;
-  uniform float wildMoss;
-  vec3 wildSurface(float distance, vec3 tint) {
-    vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
-    float far = smoothstep(12.0, 110.0, distance);
-    vec4 colour; vec3 bump; vec2 finish;
-    groundSteep(2, at * 1.7, dx * 1.7, dy * 1.7, up, far * 0.4, colour, bump, finish);
-    vec3 shown = colour.rgb * groundTint[2];
-    float broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4, fine = groundNoise(at.xz * 3.1 + at.y * 2.3) * 0.6 + groundNoise(at.zy * 7.7 + at.x) * 0.4;
-    shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.9 + broad * 2.0, 0.5)), groundLayers);
-    shown *= mix(0.80, 1.08, vCut);
-    // Rings of pale lichen.
-    float spots = groundNoise(at.xy * 8.7 + 11.0) * 0.55 + groundNoise(at.zy * 17.3 + 3.0) * 0.45;
-    shown = mix(shown, mix(shown * 1.2, vec3(0.72, 0.74, 0.62), 0.55), smoothstep(0.64, 0.76, spots) * wildMoss * (1.0 - far));
-    // Sun and sand bleach stone in dry country.
-    shown *= mix(1.16, 1.0, wildMoss);
-    shown *= shown;
-    // Moss keeps to the top and to the side away from the sun.
-    float moss = wildMoss * smoothstep(0.42, 0.86, up.y * 0.72 + dot(up.xz, vec2(-0.25, -0.35)) + (fine - 0.5) * 0.9 + (groundNoise(at.xz * 0.05 + 80.0) - 0.45) * 0.9);
-    vec3 green = mix(vec3(0.045, 0.072, 0.014), vec3(0.125, 0.165, 0.035), fine);
-    shown = mix(shown, green, moss);
-    float snow = smoothstep(0.92, 1.12, at.y / groundSnowLine + (broad - 0.5) * 0.3) * smoothstep(0.35, 0.65, up.y + (fine - 0.5) * 0.3);
-    shown = mix(shown, vec3(0.86, 0.89, 0.94), snow);
-    // Splashed soil and shade where it meets the ground.
-    shown *= mix(vec3(0.62, 0.55, 0.48), vec3(1.0), smoothstep(-0.02, 0.15, vHigh + (fine - 0.5) * 0.10));
-    float water = groundWaterAt(at.xz), wet = max(1.0 - smoothstep(water + 0.05, water + 0.9, at.y),
-      smoothstep(0.2, -1.6, groundBank(texture2D(groundWear, at.xz / groundSize + 0.5).a)) * smoothstep(0.45, 0.15, vHigh));
-    shown *= mix(1.0, 0.45, wet);
-    groundRough = mix(mix(finish.x, 0.97, max(moss, snow)), 0.3, wet * 0.8);
-    groundShade = mix(finish.y, 1.0, max(moss, far) * 0.6);
-    // Dry stone hardly mirrors the sky.
-    groundGloss = wet * 0.65;
-    bump -= up * dot(bump, up);
-    groundNormal = normalize(up + bump * mix(1.15, 0.25, max(moss, snow)) * mix(1.0, 0.5, far));
-    return shown;
-  }
 `;
 
 /** Bark with moss above, and the rings of the wood where it broke. */
@@ -134,7 +94,7 @@ const CACTUS = /* glsl */ `
 `;
 
 /**
- * Boulders, fallen trunks, stumps, driftwood and cacti: solid things that lie about in nature.
+ * Fallen trunks, stumps, driftwood and cacti: solid things that lie about in nature.
  *
  * They are drawn as copies of a few shapes, simpler ones further away, and shrink out of sight
  * at the end of their reach. Bushes are handed to the forest, which already moves leaves in the wind.
@@ -154,7 +114,7 @@ export class Wild extends THREE.Object3D {
     this.name = "wild";
   }
 
-  /** Fill a world. `surface` is its ground, whose pictures and rules the stones share. */
+  /** Fill a world. `surface` is its ground, whose rules for moss and damp they share. */
   fill(preview: Preview, surface: TerrainSurface) {
     const things = wildThings(preview, surface), dry = ["canyon", "plateau"].includes(preview.terrain.preset), ruin = preview.theme === "post_apocalyptic";
     if (surface !== this.surface) this.empty();
@@ -173,11 +133,11 @@ export class Wild extends THREE.Object3D {
     const existing = this.materials.get(skin);
     if (existing) return existing;
     const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), { surface, quality, moss } = this;
-    const code = skin === "stone" ? STONE : skin === "cactus" ? CACTUS : wood(skin === "drift" ? "dead" : skin as BarkKind);
+    const code = skin === "cactus" ? CACTUS : wood(skin === "drift" ? "dead" : skin as BarkKind);
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, surface?.uniforms, { wildMoss: skin === "drift" ? { value: 0 } : moss });
       shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `${PLACE} vSkin = uv;`);
-      shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + GROUND_HEAD + code + shader.fragmentShader
+      shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + GROUND_SURFACES + code + shader.fragmentShader
         .replace("#include <map_fragment>", "diffuseColor.rgb = wildSurface(length(vViewPosition), vColor);")
         .replace("#include <color_fragment>", "")
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
@@ -265,15 +225,12 @@ const Y = new THREE.Vector3(0, 1, 0);
 
 function itemOf(thing: WildThing): Item {
   const { kind, size, tone, turn } = thing, up = new THREE.Vector3(...thing.up), at = new THREE.Vector3(thing.x, thing.y, thing.z), tint = new THREE.Color("#ffffff"), scale = new THREE.Vector3(size, size, size);
-  // A trunk lies along the ground, a stump and a cactus grew straight up, and a boulder does a little of both.
-  const lean = kind === "log" || kind === "driftwood" ? 1 : kind === "boulder" ? 0.7 : 0.15;
+  // A trunk lies along the ground, and a stump and a cactus grew straight up.
+  const lean = kind === "log" || kind === "driftwood" ? 1 : 0.15;
   const place = new THREE.Quaternion().setFromUnitVectors(Y, up.clone().lerp(Y, 1 - lean).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(Y, turn));
-  const skin = kind === "boulder" ? "stone" : kind === "cactus" ? "cactus" : kind === "driftwood" ? "drift" : BARK[thing.tree];
-  let body: Body = kind === "bush" ? "boulder" : kind, wide = size;
-  if (kind === "boulder") {
-    at.addScaledVector(up, -size * 0.05);
-    scale.set(size, size * (0.85 + tone * 0.35), size);
-  } else if (kind === "log") {
+  const skin = kind === "cactus" ? "cactus" : kind === "driftwood" ? "drift" : BARK[thing.tree];
+  let body: Body = kind === "bush" ? "log" : kind, wide: number;
+  if (kind === "log") {
     const thick = 0.8 + tone * 0.5;
     scale.set(size / LOG.length, thick, thick);
     if (thing.tree === "palm") body = "palm";
