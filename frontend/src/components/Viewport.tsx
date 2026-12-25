@@ -2,10 +2,9 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import type { Preview, SceneObject } from "../types";
 import { api } from "../api";
 import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
-import type { PromptPreset } from "../lib/presets";
 import { SceneView, type ViewportStats } from "../viewport/SceneView";
 import { Button, IconButton } from "../ui/Button";
-import { Orbit, Reset, Tower, TopView, Wireframe, X } from "./Icons";
+import { Orbit, Reset, TopView, Wireframe, X } from "./Icons";
 import "./Viewport.css";
 
 export interface ViewportHandle {
@@ -21,30 +20,27 @@ export interface ViewportHandle {
 interface Props {
   preview: Preview | null;
   selectedId: string | null;
-  busy: boolean;
   projectId: string | null;
-  presets: PromptPreset[];
   onSelect: (id: string | null) => void;
   onStats: (stats: ViewportStats) => void;
-  onUsePrompt: (text: string) => void;
   playing: boolean;
   onPlayEnded: () => void;
   onExitPlay: () => void;
+  /** A fresh picture of the world, a moment after it opens or changes. */
+  onPicture: (projectId: string, picture: Blob) => void;
 }
 
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   {
     preview,
     selectedId,
-    busy,
     projectId,
-    presets,
     onSelect,
     onStats,
-    onUsePrompt,
     playing,
     onPlayEnded,
     onExitPlay,
+    onPicture,
   },
   ref,
 ) {
@@ -53,6 +49,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const selectRef = useRef(onSelect);
   const statsRef = useRef(onStats);
   const playEndedRef = useRef(onPlayEnded);
+  const pictureRef = useRef(onPicture);
   const questRef = useRef<PlayQuest | null>(null);
   const interactRef = useRef<(object: SceneObject) => void>(() => {});
   const [quest, setQuest] = useState<PlayQuest | null>(null);
@@ -67,6 +64,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   selectRef.current = onSelect;
   statsRef.current = onStats;
   playEndedRef.current = onPlayEnded;
+  pictureRef.current = onPicture;
 
   function updateQuest(next: PlayQuest | null) {
     questRef.current = next;
@@ -145,6 +143,16 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     viewRef.current?.setSelection(selectedId);
   }, [selectedId]);
 
+  // Not while something is selected or being played: the picture is of the world alone.
+  useEffect(() => {
+    if (!preview || !projectId || !drawn || selectedId || playing) return;
+    const timer = window.setTimeout(async () => {
+      const picture = await viewRef.current?.picture();
+      if (picture) pictureRef.current(projectId, picture);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [preview, projectId, drawn, selectedId, playing]);
+
   useImperativeHandle(ref, () => ({
     reset: () => viewRef.current?.resetView(),
     top: () => viewRef.current?.topView(),
@@ -202,19 +210,6 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
           {playNotice && <span>{playNotice}</span>}
         </div>
       </>}
-
-      {!preview && !busy && (
-        <div className="viewport__start">
-          <span className="viewport__mark"><Tower size={52} /></span>
-          <h2 className="viewport__title">What do you want to build?</h2>
-          <p className="viewport__lead">Describe a place in your own words, or start from one of these.</p>
-          <div className="viewport__ideas">
-            {presets.map((preset) => (
-              <Button key={preset.title} onClick={() => onUsePrompt(preset.text)}>{preset.title}</Button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 });

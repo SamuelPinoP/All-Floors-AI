@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS projects (
     chat_messages TEXT,
     edit_history TEXT,
     asset_library TEXT,
+    picture BLOB,
+    picture_at TEXT,
+    deleted_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -86,10 +89,15 @@ class Store:
                 con.execute("ALTER TABLE projects ADD COLUMN edit_history TEXT")
             if "asset_library" not in columns:
                 con.execute("ALTER TABLE projects ADD COLUMN asset_library TEXT")
+            for column, kind in (("picture", "BLOB"), ("picture_at", "TEXT"), ("deleted_at", "TEXT")):
+                if column not in columns:
+                    con.execute(f"ALTER TABLE projects ADD COLUMN {column} {kind}")
+            # A deleted project can be brought back until the app starts again.
+            con.execute("DELETE FROM projects WHERE deleted_at IS NOT NULL")
 
     def count(self) -> int:
         with self._connect() as con:
-            return int(con.execute("SELECT COUNT(*) FROM projects").fetchone()[0])
+            return int(con.execute("SELECT COUNT(*) FROM projects WHERE deleted_at IS NULL").fetchone()[0])
 
     def _row_to_project(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -113,27 +121,32 @@ class Store:
 
     def list_projects(self) -> list[dict[str, Any]]:
         with self._connect() as con:
-            rows = con.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
-        items = []
-        for row in rows:
-            preview = _loads(row["preview"]) or {}
-            engine = _loads(row["engine"]) or {}
-            items.append(
-                {
-                    "id": row["id"],
-                    "name": row["name"],
-                    "prompt": row["prompt"],
-                    "updated_at": row["updated_at"],
-                    "object_count": (preview.get("stats") or {}).get("object_count", 0),
-                    "engine": engine.get("kind"),
-                    "has_preview": bool(preview),
-                }
-            )
-        return items
+            # SQLite reads the two values out of the JSON itself: parsing every saved
+            # scene in Python makes the list slow once there are a few dozen.
+            rows = con.execute(
+                """SELECT id, name, prompt, updated_at, picture_at, preview IS NOT NULL AS has_preview,
+                          CASE WHEN json_valid(preview)
+                               THEN json_extract(preview, '$.stats.object_count') END AS object_count,
+                          CASE WHEN json_valid(engine) THEN json_extract(engine, '$.kind') END AS engine
+                   FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC"""
+            ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "prompt": row["prompt"],
+                "updated_at": row["updated_at"],
+                "object_count": row["object_count"] or 0,
+                "engine": row["engine"],
+                "has_preview": bool(row["has_preview"]),
+                "picture_at": row["picture_at"],
+            }
+            for row in rows
+        ]
 
     def get(self, project_id: str) -> dict[str, Any] | None:
         with self._connect() as con:
-            row = con.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+            row = con.execute("SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL", (project_id,)).fetchone()
         return self._row_to_project(row) if row else None
 
     def create(self, name: str | None = None, prompt: str = "") -> dict[str, Any]:
@@ -248,6 +261,41 @@ class Store:
         return self.get(project_id)
 
     def delete(self, project_id: str) -> bool:
+        """Hide a project. restore() brings it back; the next start removes it for good."""
         with self._connect() as con:
-            deleted = con.execute("DELETE FROM projects WHERE id=?", (project_id,)).rowcount
+            deleted = con.execute("UPDATE projects SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+                                  (_now(), project_id)).rowcount
         return deleted > 0
+
+    def restore(self, project_id: str) -> dict[str, Any] | None:
+        with self._connect() as con:
+            con.execute("UPDATE projects SET deleted_at=NULL WHERE id=?", (project_id,))
+        return self.get(project_id)
+
+    def duplicate(self, project_id: str) -> dict[str, Any] | None:
+        copy_id = "p_" + uuid.uuid4().hex[:10]
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM projects WHERE id=? AND deleted_at IS NULL", (project_id,)).fetchone()
+            if row is None:
+                return None
+            copied = dict(row) | {"id": copy_id, "name": f"{row['name'][:55]} copy", "created_at": _now(),
+                                  "updated_at": _now()}
+            con.execute(
+                f"INSERT INTO projects ({', '.join(copied)}) VALUES ({', '.join('?' * len(copied))})",
+                tuple(copied.values()),
+            )
+        return self.get(copy_id)
+
+    def save_picture(self, project_id: str, picture: bytes) -> str | None:
+        """Keep a picture of the world for the home screen. Not an edit, so updated_at stays."""
+        stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with self._connect() as con:
+            saved = con.execute("UPDATE projects SET picture=?, picture_at=? WHERE id=? AND deleted_at IS NULL",
+                                (picture, stamp, project_id)).rowcount
+        return stamp if saved else None
+
+    def picture(self, project_id: str) -> bytes | None:
+        with self._connect() as con:
+            row = con.execute("SELECT picture FROM projects WHERE id=? AND deleted_at IS NULL",
+                              (project_id,)).fetchone()
+        return row["picture"] if row else None

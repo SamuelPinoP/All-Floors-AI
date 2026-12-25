@@ -17,6 +17,12 @@
   box-shadow: var(--shadow-2);
 }
 
+.menu__list--up {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+  min-width: 9rem;
+}
+
 .menu__item {
   display: grid;
   padding: var(--space-2) var(--space-3);

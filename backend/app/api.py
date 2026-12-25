@@ -27,6 +27,7 @@ from app.services.scene_edits import SceneEditBatch, SceneEditError
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
+MAX_PICTURE_BYTES = 500_000
 
 
 class PlayQuestRequest(BaseModel):
@@ -184,6 +185,47 @@ async def delete_project(project_id: str, request: Request) -> dict[str, Any]:
     if not request.app.state.store.delete(project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
     return {"deleted": project_id}
+
+
+@router.post("/projects/{project_id}/restore")
+async def restore_project(project_id: str, request: Request) -> dict[str, Any]:
+    """Undo a delete. It works until the app is closed."""
+    project = request.app.state.store.restore(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="This world is gone and can't be brought back.")
+    return project
+
+
+@router.post("/projects/{project_id}/duplicate", status_code=201)
+async def duplicate_project(project_id: str, request: Request) -> dict[str, Any]:
+    project = await asyncio.to_thread(request.app.state.store.duplicate, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return project
+
+
+@router.put("/projects/{project_id}/picture")
+async def save_picture(project_id: str, request: Request) -> dict[str, Any]:
+    """The studio's own picture of the world, a small JPEG for the home screen."""
+    picture = bytearray()
+    async for chunk in request.stream():
+        picture += chunk
+        if len(picture) > MAX_PICTURE_BYTES:
+            raise HTTPException(status_code=413, detail="The picture is too large.")
+    if not picture.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(status_code=415, detail="The picture must be a JPEG.")
+    picture_at = await asyncio.to_thread(request.app.state.store.save_picture, project_id, bytes(picture))
+    if picture_at is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return {"picture_at": picture_at}
+
+
+@router.get("/projects/{project_id}/picture")
+async def get_picture(project_id: str, request: Request) -> Response:
+    picture = await asyncio.to_thread(request.app.state.store.picture, project_id)
+    if picture is None:
+        raise HTTPException(status_code=404, detail="This world has no picture yet.")
+    return Response(content=picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000"})
 
 
 @router.get("/projects/{project_id}/export")

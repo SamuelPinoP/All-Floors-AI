@@ -387,6 +387,8 @@ export interface ProjectSummary {
   object_count: number;
   engine: string | null;
   has_preview: boolean;
+  /** When its picture was last taken, or null without one. */
+  picture_at: string | null;
 }
 
 export interface ModelStatus {
