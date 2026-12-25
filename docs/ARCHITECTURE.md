@@ -282,7 +282,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
 - `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
-- `components/panels/`: Objects, Add, Sky, Water, Plants and the selected object. `MaterialEditor.tsx` is Ground and the object's surface.
+- `components/panels/`: Objects, Add, Sky, Water, Plants and the selected object. The rows of Objects come from `lib/outline.ts`: kinds, named groups, stacks of the same thing and single objects. Hidden objects are the editor's own state: `Viewport.tsx` draws the world without them, and with them again for Play and exports. `MaterialEditor.tsx` is Ground and the object's surface.
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
 - `PromptBar.tsx`: the one place to type. On the home screen it makes a world in a project of its own; in a world it makes changes and shows the conversation.
