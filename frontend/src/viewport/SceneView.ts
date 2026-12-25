@@ -23,16 +23,19 @@ import { Ground } from "./people/ground";
 import { Tailor } from "./people/tailor";
 import { Trail } from "./people/trail";
 import type { Person } from "./character/person";
-import { exportTrees, Forest, treeKind } from "./forest";
+import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
+import { PICTURE_SIDE } from "../lib/exportPictures";
 import { ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
 import { hasSeaSurface, waterLevelAt } from "./water";
 import { Reflections } from "./reflections";
 import { farCity, Skyline } from "./skyline";
 import { Waters } from "./waters/waters";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
+import { Bounce } from "./bounce/bounce";
 import { LightRig } from "./lightRig";
+import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, floorAt, groundHeight } from "./playWorld";
@@ -42,6 +45,7 @@ import { PlayStage } from "./playStage";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
+import { worldPack } from "./worldPack";
 import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
@@ -186,7 +190,7 @@ export class SceneView {
   private controls: OrbitControls;
   private steering: Steering;
   /** Makes things for their pictures in the Add panel. */
-  private pictured: ObjectModels | null = null;
+  private pictured: { models: ObjectModels; trees: TreeLooks } | null = null;
   private marquee: Marquee;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -238,6 +242,8 @@ export class SceneView {
     direction: { value: new THREE.Vector2(0.82, 0.57) },
   };
   private weather: Weather;
+  /** Light that bounces around the viewer, from high quality up. */
+  private bounce: Bounce | null = null;
   private clock = new THREE.Clock();
 
   private frames = 0;
@@ -319,6 +325,7 @@ export class SceneView {
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
+    if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality);
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
@@ -339,6 +346,7 @@ export class SceneView {
       this.roadGroup,
       this.lampLight.light,
       this.weather.group,
+      ...(this.bounce ? [this.bounce.light] : []),
       this.objectGroup,
     );
 
@@ -1070,7 +1078,7 @@ export class SceneView {
   };
 
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
-  async exportModel(side = 2048): Promise<Blob> {
+  async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
     const people = await this.crowd.still("middle");
     const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
@@ -1082,7 +1090,7 @@ export class SceneView {
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
       terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
-      surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
+      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
     })).finally(() => terrain.geometry.dispose());
@@ -1097,22 +1105,44 @@ export class SceneView {
     return surfaces;
   }
 
+  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side)); }
+
   /** One object as a binary glTF file, standing at the origin. */
-  async exportObject(id: string): Promise<Blob> {
+  async exportObject(id: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
     const object = this.objectsById.get(id);
     if (!object) throw new Error("This object is no longer in the world.");
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
-    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+    return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side))[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+  }
+
+  /** The models of this world, or of one object in it, as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
+  async exportPack(title: string, only?: string, side: number = PICTURE_SIDE): Promise<Blob> {
+    this.settle();
+    await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
+    if (!this.preview) throw new Error("Open a world before you export it.");
+    const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object), { buildings } = this;
+    return worldPack(title, {
+      objects: only ? objects.filter(({ id }) => id === only) : objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
+      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
+      height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
+      picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
+        portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
+    });
   }
 
   /** A picture of something that needn't be in the world, as it would stand there. */
   portrait(object: SceneObject): string | null {
     if (this.disposed || this.walker) return null;
-    this.pictured ??= new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, 2, this.buildings.old);
-    const thing = treeKind(object) ? exportTrees([object])[0] : this.pictured.model(object);
+    const { props, old } = this.buildings;
+    // Whoever asks comes back for it later.
+    if (!props.has(object, old)) return null;
+    this.pictured ??= {
+      models: new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old)), trees: this.treeLooks(256),
+    };
+    const thing = treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
     return portrait(this.renderer, thing).toDataURL("image/png");
   }
 
@@ -1278,7 +1308,7 @@ export class SceneView {
   /** Take the objects that can move out of the world's own meshes, and set the rules going. */
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
-    const stage = this.stage = new PlayStage(preview, this.host, ({ kind }) => kind !== "tree" && kind !== "person",
+    const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
       (object) => this.drawAlone(object), () => this.glowTexture());
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
@@ -1475,12 +1505,12 @@ export class SceneView {
     // A stick that is only half pushed walks slowly.
     const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
+    const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
-      this.walk = this.stage.update(delta, this.walk, this.walker.position.y);
-      if (this.stage.objects.update(this.camera.position)) this.rig.invalidate();
+      this.walk = this.stage.update(delta, this.walk, this.walker.position.y, wish);
+      if (this.stage.draw(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around, this.inTheWay,
-      (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
+    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ));
     this.jumpAsked = false;
     if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
@@ -1538,6 +1568,7 @@ export class SceneView {
     this.reflections.dispose();
     this.lampLight.dispose();
     this.weather.dispose();
+    this.bounce?.dispose();
     this.roadMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
@@ -1643,6 +1674,7 @@ export class SceneView {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
       this.air?.apply(this.rig.state, settings);
+      this.bounce?.apply(this.rig.state, groundColour(this.rig.state), gradual);
       this.skyline?.light(this.rig.state);
       if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;
     }
@@ -1758,6 +1790,7 @@ export class SceneView {
     this.buildBuildingSites(objects, preview);
     this.buildContactShadows(objects, preview);
     this.objectsById.clear();
+    if (this.terrainSurface) this.bounce?.setWorld(preview, this.terrainSurface, (x, z) => groundHeight(preview.terrain, x, z));
     // Ground with a material of its own is bare.
     if (this.terrainSurface && !preview.terrain_material) this.wild.fill(preview, this.terrainSurface);
     else this.wild.empty();
@@ -2145,6 +2178,7 @@ export class SceneView {
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    this.bounce?.update(focus, near, this.weather.lying.snow, this.weather.lightning);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     const { position } = this.camera, player = this.walker?.position ?? null;
     const moved = [

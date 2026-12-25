@@ -94,7 +94,7 @@ describe("street things", () => {
   });
 
   it("are drawn within the size they are given, with fewer parts on slow computers", () => {
-    for (const archetype of ["vehicle", "bench", "planter", "crate", "dumpster", "vending_machine", "neon_sign", "billboard"]) {
+    for (const archetype of ["vehicle", "bench", "planter", "crate", "dumpster", "vending_machine", "neon_sign", "billboard", "fence"]) {
       const object = thing(archetype), counts = [0, 1, 2].map((fine) => {
         const shape = new Shape();
         raise(shape, object, fine);

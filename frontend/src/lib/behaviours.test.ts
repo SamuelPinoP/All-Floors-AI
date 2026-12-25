@@ -19,13 +19,15 @@ describe("what an object does in Play", () => {
     ["finish", { rules: [{ when: "touch", do: [{ act: "win" }] }] }],
     ["danger", { rules: [{ when: "touch", do: [{ act: "say", text: "Ouch" }, { act: "send_player" }] }] }],
     ["own", { rules: [{ when: "start", do: [{ act: "say", text: "Hi" }] }] }],
+    ["loose", { body: { weight: 16 } }],
+    ["own", { body: { weight: 16 }, rules: [{ when: "near", do: [{ act: "say", text: "Careful!" }] }] }],
     ["own", { motion: { way: "swing" }, light: {}, rules: [near("open"), leave("close")] }],
   ])("knows a %s", (name, parts) => expect(behaviourOf(parts)).toBe(name));
 
   it("offers plants and people only what needs no moving", () => {
     const tree = { kind: "tree" } as SceneObject;
     expect(behavioursOf(tree).map(({ value }) => value)).toEqual(["none", "speaks", "button", "finish", "danger"]);
-    expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(11);
+    expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(12);
   });
 
   it("finds what an act can be about", () => {

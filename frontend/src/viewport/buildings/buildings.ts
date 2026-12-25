@@ -11,7 +11,7 @@ import { isStreetThing, raiseStreetThing } from "../streets/furniture";
 import type { Clutter } from "../streets/clutter";
 import { Props } from "../streets/props";
 import { planOf, type Plan } from "./plan";
-import { wallPicture } from "./models";
+import { wallPictures } from "./models";
 import { Shape, type Glow, type Point } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
@@ -38,10 +38,10 @@ export function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, 
 /** Where something stands on a road, and the way up there. */
 export type Surface = (x: number, z: number) => { y: number; up: Point } | null;
 
-/** The road under a street thing, a little above the ground it was laid on. Only cars lean with it. */
+/** The road under a street thing, a little above the ground it was laid on. Only cars lean with it. What was put higher, such as a crate on a crate, stays there. */
 export function standOn({ kind, position: [x, y, z] }: SceneObject, surface?: Surface): { y: number; up?: Point } | null {
   const road = kind === "building" ? null : surface?.(x, z);
-  return road && Math.abs(road.y - y) < 0.9 ? { y: road.y, up: kind === "vehicle" ? road.up : undefined } : null;
+  return road && road.y - y < 0.9 && y - road.y < (kind === "vehicle" ? 0.9 : 0.25) ? { y: road.y, up: kind === "vehicle" ? road.up : undefined } : null;
 }
 
 /** One building's or street thing's parts, standing at its place. `fine` goes from 0, for slow computers, to 2. */
@@ -103,8 +103,8 @@ export class Buildings extends THREE.Group {
     this.add(this.props);
     this.materials ??= createBuildingMaterials(this.surfaces);
     // Many buildings are seen from further away, so they need fewer small parts each.
-    const homes = ours.filter((object) => object.kind === "building").length;
-    const fine = Math.max(0, this.quality.buildingDetail - (homes > 40 ? 1 : 0)), small = Math.max(0, this.quality.buildingDetail - (ours.length - homes > 60 ? 1 : 0));
+    const homes = ours.filter((object) => object.kind === "building").length, things = ours.filter((object) => object.kind !== "building" && object.prop_kind !== "fence").length;
+    const fine = Math.max(0, this.quality.buildingDetail - (homes > 40 ? 1 : 0)), small = Math.max(0, this.quality.buildingDetail - (things > 60 ? 1 : 0));
     const shape = new Shape(), ranges: Record<string, PickRange[]> = { walls: [], panes: [], lights: [], clear: [] };
     for (const object of ours) {
       const detail = object.kind === "building" ? fine : small;
@@ -178,8 +178,8 @@ export class Buildings extends THREE.Group {
     }));
   }
 
-  /** A picture of one kind of wall, for programs that can't draw it themselves. */
-  readonly pictures = (wall: Wall) => wallPicture(this.renderer, this.surfaces, WALLS.indexOf(wall));
+  /** Pictures of one kind of wall, for programs that can't draw it themselves. */
+  pictures(side: number) { return (wall: Wall) => wallPictures(this.renderer, wall, side); }
 
   light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); }
 

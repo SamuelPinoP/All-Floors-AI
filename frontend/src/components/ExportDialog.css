@@ -34,3 +34,15 @@
 .export__problem {
   color: var(--bad);
 }
+
+.export__pictures {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  color: var(--text-3);
+  font-size: var(--type-s);
+}
+
+.export__pictures p {
+  margin: 0;
+}

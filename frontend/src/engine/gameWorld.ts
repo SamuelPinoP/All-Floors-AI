@@ -1,6 +1,7 @@
 import type { SceneObject } from "../types";
 import { RUNNERS } from "./runners";
 import type { Action, Parts } from "./parts";
+import { uprightBox, type Pose } from "./tumble";
 
 /** The player, as the world sees them: where their feet are and what they stand on. */
 export interface PlayerState {
@@ -8,6 +9,8 @@ export interface PlayerState {
   y: number;
   z: number;
   on: string | null;
+  /** Where they want to go, in metres per second. Something in the way may still stop them. */
+  wish?: { x: number; z: number };
 }
 
 /** What a world asks of whatever shows it. */
@@ -50,13 +53,15 @@ export class Live {
   /** How bright its lamp is, or null when it has none. */
   lit: number | null = null;
   readonly running = new Map<string, Running>();
+  /** Where it fell to, for something with weight. Null while it stands as it was placed. */
+  fallen: Pose | null = null;
   /** Goes up when it moves, appears or goes. */
   changes = 0;
   /** How much it set off in this frame. */
   busy = 0;
 
   constructor(readonly home: SceneObject) {
-    this.object = { ...home, position: [...home.position] };
+    this.object = { ...home, position: [...home.position], size: [...home.size] };
   }
 
   place([x, y, z]: readonly number[], turn: number) {
@@ -64,6 +69,16 @@ export class Live {
     if (position[0] === x && position[1] === y && position[2] === z && this.object.rotation_y === turn) return;
     position[0] = x; position[1] = y; position[2] = z;
     this.object.rotation_y = turn;
+    this.changes++;
+  }
+
+  /** It fell, rolled or was pushed. `object` becomes the upright box around it. */
+  tumble(pose: Pose) {
+    this.fallen = pose;
+    const round = this.home.parts?.body?.shape === "ball", { position, size, rotation_y } = round
+      ? { position: [pose.middle[0], pose.middle[1] - this.home.size[1] / 2, pose.middle[2]] as const, size: this.home.size, rotation_y: 0 } : uprightBox(pose, this.home.size);
+    for (let i = 0; i < 3; i++) { this.object.position[i] = position[i]; this.object.size[i] = size[i]; }
+    this.object.rotation_y = rotation_y;
     this.changes++;
   }
 }
@@ -86,11 +101,14 @@ export function changing(objects: SceneObject[]): Set<string> {
   const ids = new Set<string>();
   for (const { id, parts } of objects) {
     if (!parts) continue;
-    if (parts.motion || parts.light || parts.item) ids.add(id);
+    if (parts.motion || parts.light || parts.item || parts.body) ids.add(id);
     for (const rule of parts.rules ?? []) for (const { act, object } of rule.do) if (act === "show" || act === "hide" || act === "take") ids.add(object ?? id);
   }
   return ids;
 }
+
+/** Something loose that a foot kicks away instead of standing on it. */
+const small = ({ home: { parts, size } }: Live) => Boolean(parts?.body) && Math.max(...size) <= 0.5;
 
 /** A world that is being played: every object with parts, and the rules between them. It draws nothing. */
 export class GameWorld {
@@ -123,7 +141,7 @@ export class GameWorld {
     return this.solidNow ??= this.everything.flatMap((object) => {
       const me = this.live.get(object.id);
       if (!me) return [object];
-      return me.shown && !me.home.parts?.item ? [me.object] : [];
+      return me.shown && !me.home.parts?.item && !small(me) ? [me.object] : [];
     });
   }
 

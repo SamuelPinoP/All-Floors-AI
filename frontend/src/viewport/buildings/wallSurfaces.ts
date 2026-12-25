@@ -6,6 +6,8 @@ export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete"
 export type Wall = (typeof WALLS)[number];
 /** Metres one tile of each covers. */
 export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6, 2, 2.6, 3.2] as const;
+/** How much of a wall's shine is metal. The others have none. */
+export const WALL_METAL: Partial<Record<Wall, number>> = { seam: 0.45, enamel: 0.35 };
 
 // Colours are next to 1: the building's own colour is multiplied in later. A height under 0.2
 // is a joint, which keeps the colour of mortar.
@@ -143,6 +145,6 @@ const LAYERS = /* glsl */ `
 const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05, 0.0, 0.004, 0.014];
 const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98, 0.24, 0.93, 0.86];
 
-export function createWallTextures(renderer: THREE.WebGLRenderer, size: number): SurfaceTextures {
-  return drawSurfaces(renderer, size, { layers: LAYERS, relief: RELIEF, roughness: ROUGHNESS });
+export function createWallTextures(renderer: THREE.WebGLRenderer, size: number, only?: Wall): SurfaceTextures {
+  return drawSurfaces(renderer, size, { layers: LAYERS, relief: RELIEF, roughness: ROUGHNESS }, only && WALLS.indexOf(only));
 }

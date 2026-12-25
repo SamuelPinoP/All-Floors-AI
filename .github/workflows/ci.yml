@@ -155,7 +155,7 @@ jobs:
       matrix:
         part: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -177,9 +177,9 @@ jobs:
       # Chromium draws WebGL in software, so no graphics card is needed. That is
       # slow, so four machines share the tests; a new test joins a part by itself.
       # One machine can take twice as long as the next, so the limit is far above
-      # the usual three to five minutes. It only stops a test that hangs.
+      # the usual five minutes. It only stops a test that hangs.
       - name: Use the studio in a browser
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: python scripts/e2e_test.py --shard ${{ matrix.part }}/4 --out e2e-artifacts
       - name: Upload the screenshots, and the trace of a failed test
         id: upload

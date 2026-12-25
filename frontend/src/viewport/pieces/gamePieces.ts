@@ -145,5 +145,56 @@ function block(shape: Shape, { w, h, d, body, fine }: Piece) {
   for (const [ax, az, bx, bz] of [[-1, 1, 1, 1], [1, 1, 1, -1], [1, -1, -1, -1], [-1, -1, -1, 1]]) shape.face([corner(ax, az, false), corner(bx, bz, false), corner(bx, bz, true), corner(ax, az, true)], cap);
 }
 
+/** A striped ball. In Play it rolls. */
+function ball(shape: Shape, { w, h, d, body, trim, fine }: Piece) {
+  const r = Math.min(w, h, d) / 2, rows = [6, 12, 20][fine], sides = [12, 24, 48][fine], light = tinted("enamel", mixed(trim, "#f3ead8", 0.6)), dark = tinted("enamel", body);
+  const at = (row: number, side: number): Point => {
+    const down = Math.PI * Math.min(rows - 0.02, Math.max(0.02, row)) / rows, turn = side / sides * Math.PI * 2;
+    return [Math.sin(down) * Math.cos(turn) * r, r + Math.cos(down) * r, -Math.sin(down) * Math.sin(turn) * r];
+  };
+  const faces: { corners: [Point, Point, Point, Point]; look: Paint }[] = [];
+  for (let row = 0; row < rows; row++) for (let side = 0; side < sides; side++) {
+    const cap = Math.min(row, rows - 1 - row) < rows * 0.09, stripe = Math.floor(side / sides * 6) % 2 === 1;
+    faces.push({ corners: [at(row + 1, side), at(row + 1, side + 1), at(row, side + 1), at(row, side)], look: cap || stripe ? light : dark });
+  }
+  shape.curved(faces, 1.2);
+}
+
+/** An oak barrel with iron hoops. */
+function barrel(shape: Shape, { w, h, d, body, trim, fine }: Piece) {
+  const r = Math.min(w, d) / 2, staves = [8, 14, 18][fine], cuts = [2, 4, 8][fine], split = fine === 2 ? 2 : 1, sides = staves * split;
+  const wide = (y: number) => r * (0.83 + 0.17 * Math.sin(Math.PI * (0.08 + 0.84 * y))), iron = tinted("enamel", mixed(trim, "#3b4046", 0.6));
+  const at = (side: number, y: number, out = 0): Point => { const turn = side / sides * Math.PI * 2, far = wide(y) + out; return [Math.cos(turn) * far, y * h, -Math.sin(turn) * far]; };
+  const stave = Array.from({ length: staves }, (_, i) => tinted("planks", body, 0.86 + ((i * 7) % 5) * 0.06)), faces: { corners: [Point, Point, Point, Point]; look: Paint }[] = [];
+  for (let side = 0; side < sides; side++) for (let i = 0; i < cuts; i++) faces.push({ corners: [at(side, i / cuts), at(side + 1, i / cuts), at(side + 1, (i + 1) / cuts), at(side, (i + 1) / cuts)], look: stave[Math.floor(side / split)] });
+  shape.curved(faces, 0.7);
+  const hoops: typeof faces = [];
+  for (const [low, high] of [[0.045, 0.1], [0.27, 0.315], [0.685, 0.73], [0.9, 0.955]]) for (let side = 0; side < sides; side++) {
+    hoops.push({ corners: [at(side, low, 0.008), at(side + 1, low, 0.008), at(side + 1, high, 0.008), at(side, high, 0.008)], look: iron });
+    if (fine) hoops.push({ corners: [at(side, high, 0.008), at(side + 1, high, 0.008), at(side + 1, high), at(side, high)], look: iron });
+  }
+  shape.curved(hoops, 0.7);
+  // The lids lie a little lower than the rim. Both show, because a barrel falls over.
+  const inner = tinted("planks", body, 0.55), deep = Math.min(0.045, h * 0.05);
+  for (const up of [1, -1]) {
+    const rim = up > 0 ? 1 : 0, y = up > 0 ? h - deep : deep, thick = 0.028, edge = (side: number, far: number, high: number): Point => { const turn = side / sides * Math.PI * 2; return [Math.cos(turn) * far, high, -Math.sin(turn) * far]; }, far = wide(rim);
+    for (let side = 0; side < sides; side++) {
+      const next = side + 1, end = rim * h;
+      shape.face([edge(side, far, end), edge(next, far, end), edge(next, far - thick, end), edge(side, far - thick, end)], stave[Math.floor(side / split)], undefined, [0, up, 0]);
+      const middle = (side + 0.5) / sides * Math.PI * 2;
+      if (fine) shape.face([edge(side, far - thick, end), edge(next, far - thick, end), edge(next, far - thick, y), edge(side, far - thick, y)], inner, undefined, [-Math.cos(middle), 0, Math.sin(middle)]);
+    }
+    // The lid is made of boards, each a strip across the circle.
+    const boards = fine ? 5 : 1, lid = far - thick;
+    for (let i = 0; i < boards; i++) {
+      const a = -lid + 2 * lid * i / boards + 0.002, b = -lid + 2 * lid * (i + 1) / boards - 0.002, half = (x: number) => Math.sqrt(Math.max(0, lid * lid - x * x)), parts = fine ? 4 : 8;
+      for (let k = 0; k < parts; k++) {
+        const x0 = a + (b - a) * k / parts, x1 = a + (b - a) * (k + 1) / parts;
+        shape.face([[x0, y, half(x0)], [x1, y, half(x1)], [x1, y, -half(x1)], [x0, y, -half(x0)]], tinted("planks", body, 0.82 + ((i * 3) % 4) * 0.07), undefined, [0, up, 0]);
+      }
+    }
+  }
+}
+
 /** What games are made of, by the recipe's name. */
-export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block };
+export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel };
