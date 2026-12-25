@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../types";
 import { api } from "../api";
+import { modelFiles } from "../lib/gameModels";
 import { peopleFiles } from "../lib/gamePeople";
 import { goalsOf } from "../lib/goals";
 import { fileName, saveFile } from "../lib/saveFile";
@@ -53,7 +54,7 @@ export function GameDialog({ project, canReach, onBack, onClose }: {
     localStorage.setItem(AUTHOR_KEY, author.trim());
     try {
       const people = await peopleFiles(project.preview!);
-      const file = await api.game(project.id, { people, title: title.trim(), author: author.trim(), about: about.trim(), goal: goal || null });
+      const file = await api.game(project.id, { people, models: modelFiles(project.preview!), title: title.trim(), author: author.trim(), about: about.trim(), goal: goal || null });
       saveFile(file, `${fileName(title, "game")}-game.zip`);
       setDone(true);
     } catch (error) {
