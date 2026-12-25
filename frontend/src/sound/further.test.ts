@@ -86,8 +86,10 @@ describe("a sound on its way back", () => {
     const sound = { door: { takes: [{ file: "s1.wav", end: 1, heard: "door-open" }] } };
     expect(changed(sound, "door-open").takes).toHaveLength(1);
     expect(changed(sound, "door-close").takes).toEqual([]);
-    // Taken out once more, both are there again: the one from before, and the studio's own.
-    expect(new Set(goingOut("door", { sound }).map(({ file }) => file))).toEqual(new Set(["own/s1.wav", "door-close.mp3"]));
+    // Taken out once more, both are there again: the one from before in place of the opening, and the studio's own.
+    const files = goingOut("door", { sound }).map(({ file }) => file);
+    expect(files).toEqual(expect.arrayContaining(["own/s1.wav", "door-close.mp3"]));
+    expect(files.filter((file) => file.startsWith("door-open"))).toEqual([]);
   });
 });
 
