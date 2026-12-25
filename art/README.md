@@ -1,12 +1,13 @@
 # Models and sounds
 
-The studio's rocks, fallen wood, street things and cars are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
+The studio's rocks, fallen wood, street things, cars and enemies are made here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
 
 | File | What it does |
 |---|---|
 | `rocks.py` | Sculpts each rock as a solid on a fine grid, paints it, and makes the game model |
 | `wood.py` | Grows fallen logs, stumps and branches: bark in plates, torn and sawn ends, hollow hearts, roots |
 | `props.py` | Builds street and yard things out of parts: benches, crates, lamps, a drinks machine |
+| `golem.py` | Sculpts the stone golem, the first enemy: stones on a skeleton of joints, with cracks that glow |
 | `autos.py` | Draws each car's body as one smooth surface, cuts it into panels with even gaps, and builds lamps, wheels, brakes and the inside |
 | `implicit.py`, `shells.py` | What that needs: smooth surfaces from formulas, clean cuts, rolled edges, turned and swept shapes |
 | `kit.py` | The parts: blocks, turned shapes, tubes and plates with rounded edges, bolts and letters |
@@ -23,6 +24,7 @@ A finished model is `frontend/public/models/<group>/<name>.glb`:
 - `UCX_SM_<name>_01`: a simple closed shape to collide with. Unreal reads this name by itself.
 - `T_<name>_BaseColor`, `_Normal` (OpenGL, green up) and `_ORM` (occlusion, roughness, metalness): 1024 pixels a side, or 2048 for things people walk right up to, and `_ORM` half that.
 - `_PAINT`, on some props: 1 on parts that take a colour, 0 on the others. Paint is baked in light grey, so multiplying it by a colour gives that colour.
+- An enemy also has a skin: every point hangs on one joint, and `T_<name>_Emissive` says what glows. It has no animations in the file, because `frontend/src/viewport/foes` works its poses out while it fights.
 - One unit is a metre, y is up, the origin is on the ground in the middle, and the front looks along +z. Rocks go on a little way below it.
 
 A car is made of parts that a game can move, so it is built a little differently:

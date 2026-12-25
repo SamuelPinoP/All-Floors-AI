@@ -72,7 +72,7 @@ export const OUTFITS = file([
 
 export const SHOES = file([
   { id: "brogues", from: "shoes01" }, { id: "hiking", from: "shoes02" }, { id: "slippers", from: "shoes03" }, { id: "trainers", from: "shoes06" }, { id: "white-trainers", from: "shoes05" },
-].map((shoe) => ({ ...shoe, slot: () => /trainers|hiking/.test(shoe.id) ? "own" : "boots" })), "shoes");
+].map((shoe) => ({ ...shoe, slot: () => /trainers/.test(shoe.id) ? "own" : "boots" })), "shoes");
 
 export const HAIR = file([
   ["afro", "afro01"], ["braid", "braid01"], ["swept", "culturalibre_hair_01"], ["cropped", "culturalibre_hair_02"], ["dreads", "culturalibre_hair_05"],

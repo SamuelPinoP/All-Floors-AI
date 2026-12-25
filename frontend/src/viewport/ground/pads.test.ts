@@ -60,6 +60,18 @@ describe("the ground under buildings", () => {
     expect([...changedParts(things(before), things(after))]).toEqual([]);
   });
 
+  it("puts everything in the same place however often it's done, though heights are saved in whole centimetres", () => {
+    const land = LANDS["steep hills"], saved = world(land, Array.from({ length: 400 }, (_, i) => {
+      const x = (i * 37 % 170) - 85, z = (i * 59 % 170) - 85;
+      return thing(`tree-${i}`, [x, Math.round(gridHeight(world(land, []).terrain.heights, N, SIZE, x, z) * 100) / 100 - (i % 5) * 0.02, z], [3, 6, 3], { kind: "tree", category: "Vegetation" });
+    })), once = onSolidGround(saved), twice = onSolidGround(once);
+    expect(once.objects.some((tree, i) => tree !== saved.objects[i])).toBe(true);
+    expect(twice).toBe(once);
+    // The studio seats a world, and so does the view that draws it. What the backend answers is seated anew.
+    const answer = onSolidGround(JSON.parse(JSON.stringify(saved)) as Preview);
+    expect([...changedParts(twice, answer)]).toEqual([]);
+  });
+
   it("goes back to the land as it was when the building is moved away", () => {
     const land = LANDS["steep hills"], empty = onSolidGround(world(land, [])), plain = Array.from(shapeGround(empty).heights);
     const with1 = onSolidGround(world(land, [thing("b", [10, land(10, 5), 5], [12, 8, 9])]));

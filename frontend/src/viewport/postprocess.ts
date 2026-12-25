@@ -4,6 +4,7 @@ import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import type { Air } from "./air";
+import type { EffectsPass } from "./magic/pass";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 const VERTEX = "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
@@ -177,6 +178,7 @@ export class Finish {
   private bloom: UnrealBloomPass;
   private passes: Pass[];
   private shade: ContactShadePass;
+  private effects: EffectsPass | null = null;
   /** Off, except in photo mode. */
   readonly lens: LensPass;
 
@@ -192,6 +194,15 @@ export class Finish {
     this.lens.depth = () => shade.depth;
     this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.lens, this.bloom, new OutputPass()];
     for (const pass of this.passes) this.composer.addPass(pass);
+  }
+
+  /** Draws effects over the world, before light and mist in the air. Null takes them out again; they aren't freed. */
+  show(effects: EffectsPass | null) {
+    if (this.effects) this.composer.removePass(this.effects);
+    this.effects = effects;
+    if (!effects) return;
+    effects.depth = () => this.shade.depth;
+    this.composer.insertPass(effects, 2);
   }
 
   setSize(width: number, height: number, pixelRatio: number) {

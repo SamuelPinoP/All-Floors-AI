@@ -10,11 +10,11 @@ export interface PadState {
   pressed: Set<PadButton>;
 }
 
-export type PadButton = "jump" | "back" | "use" | "view" | "menu" | "up" | "down";
+export type PadButton = "jump" | "back" | "use" | "view" | "aim" | "cast" | "menu" | "up" | "down";
 
-/** Places in the browser's standard layout: A, B, X, Y, start and the cross. */
-const BUTTONS: Record<PadButton, number> = { jump: 0, back: 1, use: 2, view: 3, menu: 9, up: 12, down: 13 };
-const RUN = [4, 5, 6, 7, 10];
+/** Places in the browser's standard layout: A, B, X, Y, the two buttons above the triggers, start and the cross. */
+const BUTTONS: Record<PadButton, number> = { jump: 0, back: 1, use: 2, view: 3, aim: 4, cast: 5, menu: 9, up: 12, down: 13 };
+const RUN = [6, 7, 10];
 /** A worn stick never rests exactly in the middle. */
 const REST = 0.16;
 const LOOK_SPEED = 620;

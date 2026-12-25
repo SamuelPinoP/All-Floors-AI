@@ -51,7 +51,8 @@ const world = (objects: SceneObject[], height: (x: number, z: number) => number 
   water: { visible: false, kind: "none", level_m: 0 }, roads: [], rivers: [], objects,
 } as unknown as Preview);
 const HOST = { say() {}, items() {}, win() {}, sendPlayer() {}, trouble(text: string) { throw new Error(text); } };
-const play = (preview: Preview) => new PlayStage(preview, HOST, { at: () => null, shape: () => null }, () => false, () => ({ meshes: [], glows: [] }), () => new THREE.Texture(), { draw: () => [], hide() {} });
+const play = (preview: Preview) => new PlayStage(preview, HOST, { at: () => null, shape: () => null }, () => false, () => ({ meshes: [], glows: [] }), () => new THREE.Texture(), { draw: () => [], hide() {} }, () => ({ height: () => 0, open: () => true, way: () => null }));
+const LOOK = { from: [0, 1.6, 0], way: [0, 0, -1] } as const satisfies Parameters<PlayStage["update"]>[4];
 
 /** A place in a building's own metres. */
 const spot = ({ position: [x, , z], rotation_y }: SceneObject, u: number, v: number) => ({ x: x + Math.cos(rotation_y) * u + Math.sin(rotation_y) * v, z: z - Math.sin(rotation_y) * u + Math.cos(rotation_y) * v });
@@ -61,7 +62,7 @@ function go(stage: PlayStage, walk: Walker, to: { x: number; z: number }, second
     const dx = to.x - walk.x, dz = to.z - walk.z, away = Math.hypot(dx, dz);
     if (away < 0.25) return { walk, there: true };
     const wish = { x: dx / away * 3, z: dz / away * 3 };
-    walk = stage.update(1 / 30, walk, (walk.floor ?? 0) + walk.jump.height, wish);
+    walk = stage.update(1 / 30, walk, (walk.floor ?? 0) + walk.jump.height, wish, LOOK);
     walk = advance(walk, wish.x, wish.z, false, 1 / 30, stage.world);
   }
   return { walk, there: false };
@@ -99,7 +100,7 @@ describe("the doors of buildings", () => {
 
   it("opens with the use key, says what the key would do, and closes behind you", () => {
     const home = world([EVERY[0][1]]).objects[0], inside = insideOf(home)!, [door] = inside.doors, stage = play(world([home])), at = spot(home, door.x, door.z + 1.2);
-    const walk = { ...standing(at.x, at.z), floor: inside.floor }, wait = (seconds: number, where = walk) => { for (let t = 0; t < seconds; t += 1 / 30) stage.update(1 / 30, where, inside.floor, { x: 0, z: 0 }); };
+    const walk = { ...standing(at.x, at.z), floor: inside.floor }, wait = (seconds: number, where = walk) => { for (let t = 0; t < seconds; t += 1 / 30) stage.update(1 / 30, where, inside.floor, { x: 0, z: 0 }, LOOK); };
     wait(0.2);
     expect(stage.offer).toBe("Open the door");
     expect(stage.use()).toBe(true);
@@ -185,8 +186,8 @@ describe("the rooms behind them", () => {
     expect(JSON.stringify(insideOf({ ...object }))).toBe(JSON.stringify(insideOf({ ...object })));
   });
 
-  it("draws one leaf that opens for every door, and none that doesn't", () => {
-    for (const [, object] of EVERY) for (const fine of [0, 2]) {
+  it.each(EVERY)("%s: draws one leaf that opens for every door, and none that doesn't", (_name, object) => {
+    for (const fine of [0, 2]) {
       const shape = new Shape(), told: number[] = [];
       raise(shape, object, fine, false, undefined, { leaf: (leaf) => told.push(leaf) });
       const inside = insideOf(object)!;
