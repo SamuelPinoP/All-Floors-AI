@@ -52,6 +52,9 @@ export class LightRig {
 
   get active(): boolean { return this.group.visible; }
 
+  /** The lights whose shadow maps say where the sun reaches, the sharpest first. */
+  get suns(): THREE.DirectionalLight[] { return this.layers.map(({ light }) => light); }
+
   /** The glow a big city throws on the night sky above it, or null for dark country. */
   city: readonly [number, number, number] | null = null;
 

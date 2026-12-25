@@ -339,7 +339,17 @@ def home_screen(studio: Studio) -> str:
     studio.wait_until_drawn()
     page.go_back()
     page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=15_000)
-    return "a picture of the world, a copy, a new name, a delete undone, and Back"
+
+    page.keyboard.press("?")
+    page.get_by_role("dialog", name="Settings").get_by_text("Paste at the pointer").wait_for(timeout=10_000)
+    studio.shot("settings-shortcuts")
+    studio.tab("View").click()
+    page.get_by_label("Field of view value").fill("70")
+    studio.shot("settings")
+    page.reload()
+    studio.button("Settings").click()
+    expect(page.get_by_label("Field of view value")).to_have_value("70")
+    return "a picture of the world, a copy, a new name, a delete undone, Back, and settings that stay"
 
 
 def play_the_world(studio: Studio) -> str:
@@ -624,7 +634,7 @@ def object_list(studio: Studio) -> str:
 
 
 def exports(studio: Studio) -> str:
-    """Download the world and one object as 3D models, and the world as a Godot project."""
+    """Download the world and one object as 3D models, a Godot project and a world file, and open that again."""
     page = studio.page
     world = studio.open_world()
 
@@ -651,6 +661,8 @@ def exports(studio: Studio) -> str:
     name, project = download(studio.button("Download Godot project").click)
     with zipfile.ZipFile(io.BytesIO(project)) as archive:
         assert set(nodes(archive.read("world.glb"))) == set(names), "the Godot project holds another world"
+    name, kept = download(page.get_by_role("link", name="Download World file").click)
+    assert name.endswith(".allfloors"), name
     studio.button("Close export this world").click()
 
     building = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
@@ -658,7 +670,17 @@ def exports(studio: Studio) -> str:
     page.locator(".objects__row", has_text=building["label"]).first.click()
     _, single = download(studio.button("GLB").click)
     assert building["label"] in nodes(single)
-    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, and one building"
+
+    first = page.url
+    studio.button("Home").click()
+    page.get_by_label("Open a world file").set_input_files(
+        {"name": "kept.allfloors", "mimeType": "application/octet-stream", "buffer": kept})
+    page.wait_for_url(re.compile(r"#/world/"), timeout=30_000)
+    studio.wait_until_drawn()
+    assert page.url != first, "the world file replaced the world it came from"
+    again = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
+    assert again["preview"] == world["preview"], "the world changed on its way through the file"
+    return f"{len(names)} named parts in a {len(model) / 1e6:.1f} MB model, the same world in Godot's, one building, and a world file"
 
 
 def a_game(studio: Studio) -> str:
@@ -894,7 +916,7 @@ def accessibility(studio: Studio) -> str:
         expect(tab).to_have_attribute("aria-selected", "true")
         check(f"Details {tab.inner_text()}", ".dock")
     studio.button("Details").click()
-    for name in ("Export", world["name"]):
+    for name in ("Export", "Settings", world["name"]):
         studio.button(name).click()
         page.get_by_role("dialog").wait_for()
         check(f"Dialog {name}", "dialog[open]")
@@ -905,7 +927,7 @@ def accessibility(studio: Studio) -> str:
     page.get_by_role("menu").wait_for()
     check("World options", ".menu__list")
     assert not problems, f"{len(problems)} problems: " + "; ".join(problems[:20])
-    return f"home, the world, {len(tools)} tools, the details, a menu and two dialogs, by name and at twice the size"
+    return f"home, the world, {len(tools)} tools, the details, a menu and three dialogs, by name and at twice the size"
 
 
 def without_a_mouse(studio: Studio) -> str:

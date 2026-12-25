@@ -65,7 +65,8 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/main.py` | App factory, lifespan, sample seeding, static mount, CORS |
 | `app/api.py` | REST and SSE routes, request models, error mapping, terrain export |
 | `app/config.py` | Paths, ports, context size, timeouts, feature flags; all overridable by environment variables |
-| `app/store.py` | SQLite schema, project CRUD, generation history |
+| `app/store.py` | SQLite schema, project CRUD, generation history, and a copy of the worlds before a new version changes how they are saved |
+| `app/world_file.py` | World files: writes, checks and reads the open format of [WORLD_FORMAT.md](WORLD_FORMAT.md) |
 | `app/schemas.py` | `EnvironmentBlueprint`, plan, validation and engine contracts |
 | `app/llm/client.py` | Managed `llama-server` lifecycle, health probe, inference, unload |
 | `app/llm/prompts.py` | System prompt, JSON schema description, example blueprint |
@@ -177,7 +178,7 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 
 **Budget:** 60 frames per second on average at 1920 × 1080, on High, on the owner's RTX 4070 Laptop, in each of the six worlds of the quality audit (`portfolio/audit`). A change that breaks it is not done.
 
-- **Levels:** Low, Medium, High and Ultra in `viewport/quality.ts` say how much a frame may cost: pixels, shadow maps, grass, trees, reflections and detail. *Automatic* picks one from the graphics card's name. Someone can pick another in the studio under Details, Speed, and the PC remembers it.
+- **Levels:** Low, Medium, High and Ultra in `viewport/quality.ts` say how much a frame may cost: pixels, shadow maps, grass, trees, reflections and detail. *Automatic* picks one from the graphics card's name. Someone can pick another in Settings, and the PC remembers it.
 - **When it's too slow:** on Automatic, `Pace` watches the frame rate. Below 24 frames per second for about three seconds, the picture gets a little softer, twice at most. If that isn't enough, the world goes one level down. That redraws everything, so it waits until Play ends, and the studio says it did.
 - **Speed test:** *Test this world* under Details, Speed flies once around the world and looks around at eye height (`viewport/speedTest.ts`). It's the same flight every time. It tells the average, the slowest hundredth of the frames, and how long the graphics card worked on each, where the browser tells.
 - **Benchmark:** `scripts/benchmark_viewport.py` runs that test in the six worlds in a 1920 × 1080 window and writes `portfolio/benchmarks/viewport.md`. It needs a PC with a graphics card. CI draws on a processor, so its tests prove that the speed test runs and nothing about speed.
@@ -215,6 +216,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 - **Files:** bodies, faces, hair and clothes come from MakeHuman, which is in the public domain ([MODELS.md](MODELS.md#free-art)). `scripts/people/bake.mjs` turns its data into `frontend/public/people`: one body with about a hundred ways to change it, clothes and hair that hang on that body, three amounts of detail, and pictures without a colour of their own. What clothes always cover isn't in the files.
 - **Making someone:** `people/recipe.ts` turns a `person` block into a recipe: how much of each change, which outfit, shoes, hair and skin, and the colours. The face follows from the object's id, so it is always the same for one person and different for the next. `people/build.ts` applies the recipe, fits the clothes, leaves out the skin under them and works out the 58 joints. That takes about 20 ms, in a worker (`tailor.ts`). Hats, scarves and backpacks are modelled in code (`people/extras.ts`) and fitted to the head and back.
 - **Crowd:** `people/crowd.ts` shows everyone in the world. Someone within `figureReach` metres is drawn with every picture (`people/pictures.ts` shares them). Someone further away is one simple mesh with the pictures' average colours.
+- **What they do:** `doing` in the `person` block is stand, talk, wave or sit. `character/person.ts` works each pose out from the body's own joints, so the same motion suits every body, and blends from one to the next. Feet reach for the ground under them. Eyes blink and wander, and a jaw moves with speech. In a group that talks, one speaks at a time and the others look at whoever does. In Play, someone who stands about looks at a player who comes close and waves once.
 - **Exports:** a person is exported in the pose they stand in, with their pictures and without the skeleton. Animated exports are planned (#188).
 
 ## 9. Model manager
@@ -243,6 +245,8 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | GET | `/api/projects/{id}/export` | Download project JSON |
 | GET | `/api/projects/{id}/terrain/export` | Download terrain ZIP (heightmap, normal map, masks, OBJ, metadata) |
 | POST | `/api/projects/{id}/export/godot` | Send the world as GLB, get a Godot 4 project ZIP around it |
+| GET | `/api/projects/{id}/world` | The whole world as a `.allfloors` file ([format](WORLD_FORMAT.md)) |
+| POST | `/api/worlds` | A new project from a world file, or from a project file of 0.5 and before |
 | POST | `/api/projects/{id}/export/game` | Title, author, opening words and goal in, a game that plays without the studio out |
 | GET | `/api/projects/{id}/assets` | List reusable project assets with source and license metadata |
 | POST | `/api/projects/{id}/assets/import` | Import a local geometry-only OBJ with a name and license |
@@ -280,6 +284,7 @@ projects(
   history TEXT,        -- JSON array, max 20 entries
   picture BLOB,        -- small JPEG for the home screen, with picture_at
   deleted_at TEXT,     -- set by a delete, which can be undone until the app starts again
+  base TEXT,           -- the first scene of a world from another program, which has no plan to rebuild it from
   scene_edits TEXT,    -- JSON array of object edits replayed after rebuild
   created_at TEXT,
   updated_at TEXT
@@ -304,6 +309,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/picture.ts`: takes the small JPEG a world shows on the home screen, a moment after it opens or changes. The backend keeps it with the project (`PUT /api/projects/{id}/picture`).
 - `TopBar.tsx`: Home, the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play and Export.
 - `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
+- `components/SettingsDialog.tsx`: how the studio works on this PC (`lib/settings.ts`, kept in the browser's storage), every shortcut (`lib/shortcuts.ts`, which buttons and menus use too; a test keeps docs/HELP.md in step) and the version.
 - `components/panels/`: Objects, Add, Sky, Water, Plants and the selected object. The rows of Objects come from `lib/outline.ts`: kinds, named groups, stacks of the same thing and single objects. Hidden objects are the editor's own state: `Viewport.tsx` draws the world without them, and with them again for Play and exports. `MaterialEditor.tsx` is Ground and the object's surface.
 - `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
@@ -311,6 +317,7 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/buildings/`: every building on screen. `plan.ts` reads the recipe and picks a look (house, villa, apartments, office, tower or works hall); `house.ts`, `blocks.ts` and `towers.ts` build it from `parts.ts` (walls with real openings, windows, doors, balconies, roofs) through `shape.ts`, which sorts parts by how they are drawn, so a world's buildings take four draw calls. `wallSurfaces.ts` draws brick, plaster, wood, stone, concrete, tiles and metal once on the graphics card, with the same painter as the ground (`surfaceTextures.ts`). `materials.ts` traces a furnished room behind each window, with curtains and lamps that go on at dusk. `models.ts` gives the same building to an export, with a picture of each wall and plain dark glass: the rooms exist only in the shader.
 - `viewport/streets/`: roads, cars and street furniture. `roads.ts` lays each road above the ground all the way across, brings two roads to one height where they cross, and draws asphalt, kerbs, pavements, zebra crossings and a country road's soft edge as one mesh; `RoadHeights` tells walkers and cars how high it is. `cars.ts` lofts a sedan, hatchback, SUV or van from cross-sections. `furniture.ts` holds lamps, benches, signs, planters and the rest. They share the buildings' shapes and materials, so a whole town is still four draw calls. `lampLight.ts` draws every lamp's light into one map seen from above; `worldShading.ts` reads it in every material, so any number of lamps costs as much as one.
 - `viewport/waters/`: every sea, lake, river and waterfall. `courses.ts` builds the surfaces: a lake spreads until the ground rises above it, and a river is one mesh that never runs uphill and reaches under its banks. `bed.ts` gives the graphics card the height of the ground, so `surface.ts` knows the depth at every pixel: that decides how much ground shows, the colour, and where foam gathers. `waves.ts` draws the one wave picture that is laid over itself at several sizes.
+- `viewport/air.ts`: from medium quality up, light and mist in the air. After the picture is drawn, each line of sight is walked in a few steps at half size: the shadow maps say where the sun reaches, the lamp map where lamps do, and `mistField` where mist lies. It fills hollows and gathers over water, comes at dawn and with rain (`mistiness`), and is almost absent in deserts. Low quality keeps the plain haze of `worldShading.ts`.
 - `viewport/reflections.ts`: from medium quality up, one extra picture per frame shows the land upside down for the shiny surface nearest to the viewer: water in view, or a wet street. Water, roads and paving read the same picture; `WET_GLSL` lays the film of water over the last two. Streets are wet when it rains, and always in a neon city.
 - `viewport/skyline.ts`: a neon city goes on beyond the ground you can edit, as one draw call of boxes with lit windows. Like the hills around other worlds it is scenery: it can't be picked, saved or exported.
 - Play fills the window. `playStart.ts` picks where it begins: it scores a few hundred dry, level, open spots and 16 directions at each for depth, a skyline, water, buildings that no hill hides, and light from the side. `walker.ts` moves the player with acceleration, slides along walls, stops below slopes steeper than about 47 degrees and falls off edges. `followCamera.ts` keeps the camera out of walls and the ground. The mouse looks around without a button (pointer lock), and Esc opens a menu (`PlayScreen.tsx`) with first and third person, daylight, a quest and one saved place. Quest text uses the local model when available and a labelled fallback otherwise.

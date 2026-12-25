@@ -1,13 +1,16 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
-import { Person, type Worn } from "../character/person";
+import { Person, type Motion, type Worn } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
+import { dice } from "./recipe";
 import type { Outfit, Tailor } from "./tailor";
 
 /** Metres of ground height at a place, roads and pavements included. */
 export type Surface = (x: number, z: number) => number;
 
+/** People notice the player this close, and wave once when they come. */
+const NOTICE = 5;
 /** Further than this, nobody can see a shadow or a breath. */
 const FAR = 90;
 
@@ -33,6 +36,12 @@ interface Member {
   busy: boolean;
   close: boolean;
   idle: number;
+  /** Metres from the ground to the bench they sit on, or to nothing. */
+  seat: number;
+  /** Whoever they talk with, and a name for that talk. */
+  talk: { others: Member[]; name: string } | null;
+  /** When they last greeted the player. */
+  greeted: number;
 }
 
 /** The people who live in a world. */
@@ -44,6 +53,10 @@ export class Crowd {
   private making = 0;
   private waiting: Array<() => void> = [];
   private fresh = false;
+  private clock = 0;
+  private benches: SceneObject[] = [];
+  /** Set when somebody comes, goes or moves, so that talks and seats are looked up again. */
+  private moved = true;
 
   /** People closer than `near` metres get `detail` and their pictures. The others are plain and simple. */
   constructor(private tailor: Tailor, private detail: "near" | "middle", private near: number) {}
@@ -59,6 +72,8 @@ export class Crowd {
   /** Shows the people among these objects. Those who were here before stay as they are. */
   show(objects: SceneObject[], surface: Surface) {
     this.surface = surface;
+    this.benches = objects.filter((object) => object.asset?.archetype === "bench");
+    this.moved = true;
     const here = new Set<string>();
     for (const object of objects) {
       if (object.kind !== "person" || !object.person) continue;
@@ -89,7 +104,7 @@ export class Crowd {
       target.visible = false;
       target.userData.objectId = object.id;
       place.add(target);
-      member = { object, look: "", place, target, person: null, build: "", models: {}, worn: null, old: null, busy: false, close: false, idle: 0 };
+      member = { object, look: "", place, target, person: null, build: "", models: {}, worn: null, old: null, busy: false, close: false, idle: 0, seat: 0, talk: null, greeted: -Infinity };
       this.members.set(object.id, member);
       this.group.add(place);
     }
@@ -100,6 +115,7 @@ export class Crowd {
 
   private stand(member: Member, object: SceneObject) {
     member.object = object;
+    this.moved = true;
     const [x, y, z] = object.position, [width, height, depth] = object.size;
     member.place.position.set(x, Math.max(y, this.surface(x, z)), z);
     member.place.rotation.y = object.rotation_y;
@@ -120,7 +136,8 @@ export class Crowd {
         member.place.add(member.person.group);
       }
       member.person.wear(fits.outfit.worn);
-      member.person.animate(0.05, { speed: 0, height: 0 }, () => 0);
+      if (this.moved) this.settle();
+      member.person.animate(0.05, this.motion(member, null), () => 0);
       member.worn = fits.outfit;
       if (member.old) free(member.old);
       member.old = null;
@@ -168,8 +185,49 @@ export class Crowd {
     this.members.delete(id);
   }
 
-  /** Call once per frame. Returns true when somebody appeared, whose shadow isn't there yet. */
-  update(delta: number, eye: THREE.Vector3): boolean {
+  /** Finds a bench for everyone who sits, and company for everyone who talks. */
+  private settle() {
+    this.moved = false;
+    const all = [...this.members.values()], talkers = all.filter(({ object }) => object.person?.doing === "talk");
+    for (const member of all) {
+      const { position: [x, , z], person } = member.object;
+      const bench = person?.doing === "sit" && this.benches.find(({ position, size }) => Math.hypot(position[0] - x, position[2] - z) < size[0] / 2 + 0.2);
+      member.seat = bench ? Math.min(0.46, bench.size[1] * 0.5) : 0.03;
+      const others = talkers.includes(member) ? talkers.filter((other) => other !== member && other.place.position.distanceTo(member.place.position) < 2.4) : [];
+      member.talk = others.length ? { others, name: [member, ...others].map(({ object }) => object.id).sort()[0] } : null;
+    }
+  }
+
+  /** What somebody does right now: who they look at, and whose turn it is to speak. */
+  private motion(member: Member, player: THREE.Vector3 | null): Motion {
+    const { object, place, talk, seat } = member, eyes = place.position.y + object.size[1] * 0.93;
+    let doing = object.person?.doing ?? "stand", speaking = false, toward: THREE.Vector3 | null = null, height = eyes;
+    if (talk) {
+      // One speaks for a few seconds, and then another.
+      const turn = Math.floor(this.clock / 3.6 + dice(talk.name)() * 9), everyone = [member, ...talk.others].sort((a, b) => (a.object.id < b.object.id ? -1 : 1)), speaker = everyone[Math.floor(dice(`${talk.name}${turn}`)() * everyone.length)];
+      speaking = speaker === member;
+      const other = speaking ? talk.others[turn % talk.others.length] : speaker;
+      toward = other.place.position;
+      height = other.place.position.y + other.object.size[1] * 0.93;
+    } else if (doing === "talk") speaking = Math.sin(this.clock * 0.7) > -0.3;
+    const away = player ? player.distanceTo(place.position) : Infinity;
+    if (player && away < NOTICE && !talk) {
+      toward = player;
+      height = player.y + 1.65;
+      if (doing === "stand" && this.clock - member.greeted > 45) member.greeted = this.clock;
+    } else if (away > NOTICE * 2 && this.clock - member.greeted > 45) member.greeted = -Infinity;
+    if (doing === "stand" && this.clock - member.greeted < 2.4) doing = "wave";
+    if (!toward) return { speed: 0, height: 0, doing, speaking, seat };
+    const { x, z } = place.position, turn = Math.atan2(toward.x - x, toward.z - z) - place.rotation.y, side = Math.atan2(Math.sin(turn), Math.cos(turn));
+    // Nobody turns their head right round.
+    const glance = Math.abs(side) > 2 ? 0 : THREE.MathUtils.clamp(side, -1.15, 1.15);
+    return { speed: 0, height: 0, doing, speaking, seat, glance, nod: THREE.MathUtils.clamp(Math.atan2(height - eyes, Math.hypot(toward.x - x, toward.z - z)), -0.4, 0.4) };
+  }
+
+  /** Call once per frame, with where the player stands in Play. Returns true when somebody appeared, whose shadow isn't there yet. */
+  update(delta: number, eye: THREE.Vector3, player: THREE.Vector3 | null = null): boolean {
+    this.clock += delta;
+    if (this.moved) this.settle();
     for (const member of this.members.values()) {
       const { person, place } = member;
       if (!person) continue;
@@ -184,7 +242,7 @@ export class Crowd {
       if (away > FAR ? member.idle < 0.5 : away > 40 && member.idle < 0.066) continue;
       const { x, y, z } = place.position, sin = Math.sin(place.rotation.y), cos = Math.cos(place.rotation.y);
       const under = away > 40 ? () => 0 : (ahead: number, left: number) => this.surface(x + sin * ahead + cos * left, z + cos * ahead - sin * left) - y;
-      person.animate(member.idle, { speed: 0, height: 0 }, under);
+      person.animate(member.idle, this.motion(member, player), under);
       member.idle = 0;
     }
     const { fresh } = this;

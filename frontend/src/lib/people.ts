@@ -26,6 +26,9 @@ export const SHOES: readonly Choice<PersonLook["shoes"]>[] = [{ value: "shoes", 
 export const CARRIES: readonly Choice<PersonLook["carries"]>[] = [
   { value: "nothing", label: "Nothing" }, { value: "scarf", label: "A scarf" }, { value: "pack", label: "A backpack" },
 ];
+export const DOINGS: readonly Choice<NonNullable<PersonLook["doing"]>>[] = [
+  { value: "stand", label: "Standing" }, { value: "talk", label: "Talking" }, { value: "wave", label: "Waving" }, { value: "sit", label: "Sitting" },
+];
 /** Skin from light to dark, each with lips that suit it. */
 export const SKINS: readonly { skin: string; lips: string }[] = [
   { skin: "#f0c8a8", lips: "#c4705f" }, { skin: "#e6b68f", lips: "#ba6a5a" }, { skin: "#d9a37a", lips: "#ab6250" }, { skin: "#c98d68", lips: "#a65f4d" },

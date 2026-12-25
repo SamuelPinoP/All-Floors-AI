@@ -54,6 +54,10 @@ It works like Unreal, Unity and other game engines.
 
 The buttons at the top right frame the world, or look at it from above, the front or the side. With something selected, they look at that.
 
+## Keep and share a world
+
+**Export > World file** saves the whole world in one `.allfloors` file, with its undo steps and chat. **Open a world file** on the home screen opens it again, here or on another PC; you can also drop the file there. It always becomes a world of its own and never replaces one. The [format](WORLD_FORMAT.md) is open.
+
 ## Make a game
 
 **Export > Make a game** turns a world into a game of its own: a title screen, one thing to find with an arrow that shows the way, a menu, settings, saves and an ending. Unzip the download and double-click `index.html`. It plays in Edge, Chrome, Firefox or Safari with a mouse and keyboard, a gamepad or a touch screen, and needs no studio and no internet.
@@ -79,6 +83,9 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Enter** in the world | Select what is in the middle, or use the brush there |
 | **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
 | **Esc** | Open the menu in Play, close a menu, clear the selection |
+| **Mouse**, **Space**, **Shift**, **E**, **V** in Play | Look around, jump, run, talk or look closer, see through your eyes |
+| **?** | Show every shortcut |
+| **Ctrl ,** | Open Settings: field of view, mouse speed and snapping steps |
 
 If Windows is set to show fewer animations, a new world shows at once and panels don't slide.
 
@@ -101,7 +108,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 - Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
 - A world is one piece of land without caves or overhangs, not an endless one.
-- No pictures as input, and no talking characters. People stand where they are for now.
+- No pictures as input, and no talking characters. People talk among themselves, sit and wave, but stay where they are for now.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 
