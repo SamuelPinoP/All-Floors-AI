@@ -49,6 +49,9 @@ function find(preview: Pick<Preview, "objects" | "roads" | "terrain">): Clutter[
       lamps += 1;
       if (lamps % 5 === 2) put(object, 2.4, 0.05, { model: "hydrant", turn: 0, radius: 0.35, tint: HYDRANTS[preview.terrain.seed % HYDRANTS.length] });
       if (lamps % 4 === 0) put(object, -1.1, -0.1, { model: "litter_bin", turn: roll(1), radius: 0.4 });
+    } else if (object.parts) {
+      // Something that moves, opens or can be picked up in Play needs room.
+      continue;
     } else if (archetype === "bench") {
       if (roll(1) < 0.55) put(object, (roll(2) < 0.5 ? -1 : 1) * (w / 2 + 0.55), 0, { model: "litter_bin", turn: roll(3) * 6, radius: 0.35 });
     } else if (archetype === "dumpster" || archetype === "crate") {
@@ -84,7 +87,8 @@ function find(preview: Pick<Preview, "objects" | "roads" | "terrain">): Clutter[
 const kept = new WeakMap<Preview["objects"], { roads: unknown; found: Clutter[] }>();
 
 /** Bins, hydrants, pallets, barrels and barriers around what stands in a world. The same world always has the same ones. */
-export function clutterOf(preview: Pick<Preview, "objects" | "roads" | "terrain">): Clutter[] {
+export function clutterOf(preview: Pick<Preview, "objects" | "roads" | "terrain" | "drawn">): Clutter[] {
+  if (preview.drawn) return clutterOf(preview.drawn);
   const old = kept.get(preview.objects);
   if (old && old.roads === preview.roads) return old.found;
   const found = find(preview);
@@ -93,5 +97,5 @@ export function clutterOf(preview: Pick<Preview, "objects" | "roads" | "terrain"
 }
 
 /** Whether a body of this radius would be inside one of those things. */
-export const hitsClutter = ({ x, z }: { x: number; z: number }, preview: Pick<Preview, "objects" | "roads" | "terrain">, radius = 0.3) =>
+export const hitsClutter = ({ x, z }: { x: number; z: number }, preview: Pick<Preview, "objects" | "roads" | "terrain" | "drawn">, radius = 0.3) =>
   clutterOf(preview).some((thing) => Math.abs(thing.x - x) < 2 && Math.hypot(thing.x - x, thing.z - z) < Math.min(thing.radius, 0.8) + radius);

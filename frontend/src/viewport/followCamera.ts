@@ -23,6 +23,9 @@ export class FollowCamera {
     this.height = null;
   }
 
+  /** The player is somewhere else at once, so the camera doesn't glide there. */
+  jump() { this.height = null; }
+
   /** Metres along a ray to the first wall, or `far`. */
   private clear(from: THREE.Vector3, way: THREE.Vector3, far: number): number {
     let nearest = far;

@@ -14,6 +14,8 @@ export interface GameFile {
   about: string;
   /** The object a player has to find, or null to only explore. */
   goal: string | null;
+  /** The game is won when everything is picked up. */
+  collect?: boolean;
   preview: Preview;
 }
 

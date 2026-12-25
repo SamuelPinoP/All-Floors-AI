@@ -115,8 +115,9 @@ export class Buildings extends THREE.Group {
         }
         continue;
       }
-      const before = shape.counts;
+      const before = shape.counts, lamps = shape.glows.length;
       raise(shape, object, detail, old, surface, Boolean(this.props.modelOf(object, old)));
+      for (const glow of shape.glows.slice(lamps)) glow.id = object.id;
       const after = shape.counts;
       for (const [name, start] of Object.entries(before)) {
         const count = after[name as keyof typeof after] - start;
@@ -140,6 +141,7 @@ export class Buildings extends THREE.Group {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = part === "walls" || part === "panes";
     mesh.receiveShadow = part !== "lights";
+    mesh.userData.part = part;
     return mesh;
   }
 
@@ -151,8 +153,10 @@ export class Buildings extends THREE.Group {
     this.materials ??= createBuildingMaterials(this.surfaces);
     const { position: [x, y, z] } = object, shape = new Shape();
     const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(x, standOn(object, this.surface)?.y ?? y, z);
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old, undefined, Boolean(this.props.modelOf(object, this.old)));
-    this.glows.push(...shape.glows.map((glow) => ({ ...glow, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
+    // A model that hasn't arrived yet can't be shown, so until then simple shapes stand in for it.
+    const body = this.props.alone(object, this.old);
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old, undefined, Boolean(body));
+    this.glows.push(...shape.glows.map((glow) => ({ ...glow, id: object.id, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
     const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material][] = [];
     if (walls && material && object.material) {
       const [skin, others] = splitWalls(walls);
@@ -161,7 +165,6 @@ export class Buildings extends THREE.Group {
       walls.dispose();
     } else parts.push(["walls", walls, this.materials.walls]);
     for (const [name, geometry] of Object.entries(rest)) parts.push([name as Part, geometry, this.materials[name as Part]]);
-    const body = this.props.alone(object, this.old);
     if (body) {
       // Whoever asked may throw the shape away afterwards.
       body.geometry = body.geometry.clone();

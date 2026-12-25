@@ -13,7 +13,7 @@ export interface Addable {
 export const PERSON = "person";
 const YOURS = "Your models", HERE = "In this world";
 /** People come after the trees. */
-const GROUPS = ["Homes", "City", "Trees and plants", "People", "Cars", "Street"];
+const GROUPS = ["Homes", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
 
 const thingOf = (entry: LibraryAsset): SceneObject => ({
   id: entry.id, label: entry.label, kind: entry.kind, category: entry.category, position: [0, 0, 0], size: entry.size, rotation_y: 0,

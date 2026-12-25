@@ -33,26 +33,19 @@ from app.services.placing import Asked, settle
 from app.services.replies import describe, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
-    AddAssetInstance,
-    AddObject,
     ApplyAtmospherePreset,
     ChatEditProposal,
-    DeleteObjects,
     DuplicateObject,
-    EraseFoliage,
-    GroupObjects,
-    MoveObject,
     RemoveWater,
     SceneEditBatch,
     SceneEditError,
     SaveAtmospherePreset,
-    ScatterFoliage,
+    SetTerrain,
     SetTerrainMaterial,
     SetAtmosphere,
     SetLighting,
     SetWind,
     UpsertWater,
-    UpdateObject,
     apply_blueprint_settings,
     apply_object_commands,
     apply_scene_edit_log,
@@ -645,14 +638,8 @@ class GenerationService:
             if not preview:
                 raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
 
-        object_commands = [
-            command
-            for command in batch.commands
-            if isinstance(command, (AddObject, AddAssetInstance, DuplicateObject, GroupObjects,
-                                    UpdateObject, MoveObject, DeleteObjects, SetTerrainMaterial,
-                                    ScatterFoliage, EraseFoliage, SetWind, UpsertWater, RemoveWater,
-                                    SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting))
-        ]
+        # The land is made from the blueprint. Everything else changes what is on it.
+        object_commands = [command for command in batch.commands if not isinstance(command, SetTerrain)]
         library = {**starters(), **(project.get("asset_library") or {})}
         if asked:
             object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)

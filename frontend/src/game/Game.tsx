@@ -5,6 +5,7 @@ import { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Check, Play } from "../components/Icons";
+import { ItemCount } from "../components/ItemCount";
 import { ControlsDialog, SettingsDialog } from "./dialogs";
 import type { GameFile } from "./gameFile";
 import { PadReader } from "./gamepad";
@@ -43,6 +44,9 @@ export function Game({ game }: { game: GameFile }) {
   const [holding, setHolding] = useState(false);
   const [caption, setCaption] = useState("");
   const [found, setFound] = useState(false);
+  const [items, setItems] = useState({ taken: 0, total: 0 });
+  /** The words at the end, when a rule of the world brings it. */
+  const [ending, setEnding] = useState<string | null>(null);
   const goal = useMemo(() => game.preview.objects.find((object) => object.id === game.goal) ?? null, [game]);
   const touch = useMemo(() => window.matchMedia("(pointer: coarse)").matches, []);
   /** What the timers read, so that they don't start again with every change on screen. */
@@ -59,7 +63,7 @@ export function Game({ game }: { game: GameFile }) {
     const position = view.current?.getPlayPosition();
     if (!position) return null;
     const { seconds, found: done } = now.current;
-    const place: GameSave = { version: 1, seed: game.preview.terrain.seed, position, seconds, found: done };
+    const place: GameSave = { version: 1, seed: game.preview.terrain.seed, position, seconds, found: done, world: view.current?.getPlayState() };
     writeSave(localStorageOrNone(), game.id, place);
     setSaved(place);
     return place;
@@ -84,13 +88,13 @@ export function Game({ game }: { game: GameFile }) {
       setProblem("There's nowhere to stand in this world.");
       return;
     }
-    if (from) world.restorePlayPosition(from.position);
+    if (from) world.restorePlayPosition(from.position, from.world);
     const { look, inverted } = readSettings(localStorageOrNone());
     world.setLook(look, inverted);
     now.current = { open: null, stage: "playing", found: from?.found ?? false, seconds: from?.seconds ?? 0, held: false };
     setFirstPerson(from?.position.firstPerson ?? false);
     setFound(from?.found ?? false);
-    setCaption(from ? "" : game.about || (goal ? `Find ${named(goal.label)}.` : ""));
+    setCaption(from ? "" : game.about || (goal ? `Find ${named(goal.label)}.` : game.collect ? "Find everything there is to pick up." : ""));
     setStage("playing");
   }, [game, goal]);
 
@@ -127,15 +131,28 @@ export function Game({ game }: { game: GameFile }) {
 
   useEffect(() => {
     if (stage !== "playing") return;
+    const win = (text: string | null) => {
+      if (now.current.found) return;
+      now.current.found = true;
+      setFound(true);
+      setEnding(text);
+      pause("ending");
+    };
     return view.current?.listen({
       nearby: setNearby,
+      say: (text, from) => setCaption(from ? `${from}: ${text}` : text),
+      win,
+      items: (taken, total) => {
+        setItems({ taken, total });
+        if (game.collect && total && taken >= total) win(null);
+      },
       use: (object: SceneObject) => {
         if (object.id !== "play-guide") setCaption(object.label);
         else if (now.current.found) setCaption("Well done! Stay as long as you like.");
-        else setCaption([game.about, goal && `Look for ${named(goal.label)}. The arrow shows the way.`].filter(Boolean).join(" ") || "Have a look around!");
+        else setCaption([game.about, goal && `Look for ${named(goal.label)}. The arrow shows the way.`, game.collect && "Find everything there is to pick up."].filter(Boolean).join(" ") || "Have a look around!");
       },
     });
-  }, [stage, game, goal, quality]);
+  }, [stage, game, goal, quality, pause]);
 
   // The arrow to the goal, the clock and the saves.
   useEffect(() => {
@@ -295,6 +312,7 @@ export function Game({ game }: { game: GameFile }) {
 
       {stage === "playing" && (
         <div className="play">
+          <ItemCount {...items} />
           {goal && (
             <div className="game__goal">
               {found ? <><Check size={16} /> You found {named(goal.label)}</> : <>
@@ -333,8 +351,9 @@ export function Game({ game }: { game: GameFile }) {
       )}
       {open === "settings" && <SettingsDialog settings={settings} onChange={change} onClose={closeSettings} />}
       {open === "controls" && <ControlsDialog onClose={() => show(now.current.stage === "playing" ? "menu" : null)} />}
-      {open === "ending" && goal && (
-        <Dialog title={`You found ${named(goal.label)}!`} onClose={goOn}>
+      {open === "ending" && (
+        <Dialog title={ending !== null || !(goal || game.collect) ? "You did it!" : goal ? `You found ${named(goal.label)}!` : "You found everything!"} onClose={goOn}>
+          {ending && <p>{ending}</p>}
           <p>It took you {duration(saved?.seconds ?? 0)}.</p>
           <div className="play__menu">
             <Button kind="main" large wide autoFocus onClick={goOn}>Keep exploring</Button>

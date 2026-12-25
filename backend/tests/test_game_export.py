@@ -76,7 +76,7 @@ def test_a_game_tells_nobody_how_its_world_was_made(client):
     project = client.get("/api/projects").json()["projects"][0]
     world = client.get(f"/api/projects/{project['id']}").json()
     game = game_file(world, GameOptions(title="Valley"))
-    assert set(game) == {"format", "version", "id", "title", "author", "about", "goal", "preview"}
+    assert set(game) == {"format", "version", "id", "title", "author", "about", "goal", "collect", "preview"}
     text = json.dumps(game)
     assert world["prompt"] not in text
     for word in ("stage_ms", "erosion", "generator", "chat"):
