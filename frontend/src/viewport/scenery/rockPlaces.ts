@@ -78,7 +78,7 @@ function takenBy(preview: Preview): Taken {
     if (kind === "tree") { if (!foliage || !["grass", "moss", "shrub"].includes(foliage.species)) taken.add(x, z, Math.max(0.5, size[0] * 0.09)); }
     else taken.add(x, z, Math.hypot(size[0], size[2]) / 2 + (kind === "building" ? 3 : 0.8));
   }
-  for (const road of preview.roads) line(road.points, road.width_m / 2 + 2.6);
+  for (const road of preview.roads ?? []) line(road.points, road.width_m / 2 + 2.6);
   for (const path of preview.paths ?? []) line(path.points, path.width_m / 2 + 0.5);
   return taken;
 }
@@ -200,12 +200,15 @@ function scatter(preview: Preview): Rock[] {
   return rocks;
 }
 
-const kept = new WeakMap<Preview["terrain"], { parts: unknown[]; rocks: Rock[]; near: Map<string, Rock[]> }>();
+interface Found { parts: unknown[]; rocks: Rock[]; near: Map<string, Rock[]> }
+/** The last few answers for each terrain, because a world is also asked about without its small plants. */
+const kept = new WeakMap<Preview["terrain"], Found[]>();
 const NEAR = 12;
 
-function find(preview: Preview) {
-  const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme], old = kept.get(preview.terrain);
-  if (old && old.parts.every((part, i) => part === parts[i])) return old;
+function find(preview: Preview): Found {
+  const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme], known = kept.get(preview.terrain) ?? [];
+  const old = known.find((found) => found.parts.every((part, i) => part === parts[i]));
+  if (old) return old;
   const rocks = scatter(preview), near = new Map<string, Rock[]>();
   for (const rock of rocks) {
     const [w, h, d] = catalog.rocks[rock.model].size, reach = Math.max(w, d) / 2 * rock.size;
@@ -217,7 +220,7 @@ function find(preview: Preview) {
     }
   }
   const found = { parts, rocks, near };
-  kept.set(preview.terrain, found);
+  kept.set(preview.terrain, [found, ...known.slice(0, 2)]);
   return found;
 }
 
