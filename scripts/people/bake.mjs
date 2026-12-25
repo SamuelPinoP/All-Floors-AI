@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { readPack, readTargets, writeParts } from "./packs.mjs";
+import { cloth, coat } from "./coats.mjs";
 import { BONES, FACES, FEATURES, HAIR, LASHES, BROWS, EYES, MORE, SHAPES, SHOES, SKINS, SLOTS, OUTFITS } from "./wardrobe.mjs";
 
 const tools = createRequire(join(process.cwd(), "tools.js"));
@@ -140,6 +141,7 @@ function cover(uv, index, group, width, past) {
   return { map, source };
 }
 
+const lightAt = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
 const lightOf = (data, i) => 0.3 * data[i] + 0.59 * data[i + 1] + 0.11 * data[i + 2];
 
 /** How light each pixel of hair is next to the hair around it, so that every colour looks the same all over the head. */
@@ -277,7 +279,7 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
   index.forEach((v, i) => { const g = island[face[(i / 3) | 0]], y = positions[v * 3 + 1]; low[g] = Math.min(low[g], y); high[g] = Math.max(high[g], y); });
   let picture = null;
   if (material?.diffuse) {
-    picture = await raw(material.diffuse, width, 4);
+    picture = item.sewn?.picture ?? await raw(material.diffuse, width, 4);
     const faceIsland = face.map((f) => island[f]), { map, source: near } = cover(uv, index, faceIsland, width, 24);
     for (let i = 0; i < map.length; i++) if (map[i] >= 0 && near[i] === i && picture[i * 4 + 3] > 127) { const s = sum[map[i]]; s[0] += picture[i * 4]; s[1] += picture[i * 4 + 1]; s[2] += picture[i * 4 + 2]; s[3]++; }
     const means = sum.map(([r, g, b, n]) => n ? [r / n, g / n, b / n] : [128, 128, 128]);
@@ -289,6 +291,12 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       list.sort((a, b) => a - b);
       return Math.max(8, list[Math.floor(list.length * 0.92)] ?? 128);
     });
+    if (item.sewn) {
+      // New cloth is as light as the cloth that it is sewn to.
+      const lights = means.map(lightAt), first = means.map((_, g) => g).filter((g) => high[g] > 3 && SLOTS[slots[g]] === "jacket").sort((a, b) => sum[b][3] - sum[a][3])[0];
+      const added = new Set(); face.forEach((f, t) => { const [u, v] = [uv[index[t * 3] * 2], uv[index[t * 3] * 2 + 1]]; if (u > 0.5 || v < 0.5) added.add(island[f]); });
+      for (const g of added) bright[g] = lights[g] / (item.plain ? 0.9 : item.lift + (1 - item.lift) * lights[first] / bright[first]);
+    }
     const soft = item.plain ? await sharp(Buffer.from(picture), { raw: { width, height: width, channels: 4 } }).blur(3).raw().toBuffer() : null;
     const even = cut && item.folder === "hair" ? await evenLight(picture, width) : null;
     const out = new Uint8Array(width * width * 4);
@@ -299,6 +307,7 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       if (!slots[g]) { out.set([picture[s * 4], picture[s * 4 + 1], picture[s * 4 + 2], alpha], i * 4); continue; }
       let light = lightOf(picture, s * 4) / bright[g];
       if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
+      if (item.lift && i < width * width / 2 && i % width < width / 2) light = item.lift + (1 - item.lift) * light;
       if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** (item.id === "swept" ? 0.3 : 0.55)));
       // Brows are drawn in black ink: most of it has to go, or nobody could have fair ones.
       if (item.folder === "brows") light = 0.7 + 0.3 * light;
@@ -309,7 +318,8 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
     if (cut) out.set(await fillClear(out, width));
     if (item.folder === "hair") await flow(out, width, `${folder}-${item.id}-flow.webp`);
     await save(cut ? out : Uint8Array.from({ length: width * width * 3 }, (_, i) => out[((i / 3) | 0) * 4 + (i % 3)]), width, width, cut ? 4 : 3, `${folder}-${item.id}.webp`, 78);
-    if (material.normal) await save(await raw(material.normal, width / 2, 3), width / 2, width / 2, 3, `${folder}-${item.id}-normal.webp`, 86);
+    if (item.sewn) await save(await sharp(Buffer.from(item.sewn.bumps), { raw: { width, height: width, channels: 3 } }).resize(width / 2, width / 2).raw().toBuffer(), width / 2, width / 2, 3, `${folder}-${item.id}-normal.webp`, 86);
+    else if (material.normal) await save(await raw(material.normal, width / 2, 3), width / 2, width / 2, 3, `${folder}-${item.id}-normal.webp`, 86);
     item.slots = slots;
   }
   const slot = new Uint8Array(from.length);
@@ -324,7 +334,7 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
   // Hair is made of separate locks, which only go away when they may shrink to nothing.
   if (lods[2].length / 3 > far * 1.5) lods[2] = MeshoptSimplifier.simplifySloppy(Uint32Array.from(index), positions, 3, null, far * 3, 0.2)[0];
   const bytes = writeParts(join(target, `${folder}-${item.id}.bin`), {
-    body: size, scale: meta.scale.map((pair) => pair && [place[pair[0]], place[pair[1]], pair[2]]), normal: !!material?.normal, cut, twoSided: !!material?.doubleSided, joined: !cut, ...later ? { slots: SLOTS } : {},
+    body: size, scale: meta.scale.map((pair) => pair && [place[pair[0]], place[pair[1]], pair[2]]), normal: !!material?.normal, cut, twoSided: !!material?.doubleSided || !!item.coat, joined: !cut, ...later ? { slots: SLOTS } : {},
   }, {
     refs: Uint16Array.from(arrays.refs, (v) => place[v]), weights: small(arrays.weights), offsets: small(arrays.offsets),
     bones: Uint8Array.from(skin.flatMap(([b]) => b)), pulls: Uint8Array.from(skin.flatMap(([, w]) => w)),
@@ -407,7 +417,7 @@ function skinUnder(item) {
   // Up close the hidden skin is left out while somebody is made, which takes less room than another list of triangles.
   return { gone: Uint16Array.from([...gone, ...item.shoeGone].filter((v) => place[v] >= 0), (v) => place[v]), middle: Uint16Array.from(lods[1]), far: Uint16Array.from(lods[2]) };
 }
-const sizeOf = (item) => item.folder === "hair" ? { far: 260, mid: 0.6, width: item.wide ?? 1024 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "lashes" ? 256 : 512, far: item.folder === "shoes" ? 90 : 40 };
+const sizeOf = (item) => item.coat ? { far: 900, mid: 0.45, width: 2048 } : item.folder === "hair" ? { far: 260, mid: 0.6, width: item.wide ?? 1024 } : item.folder === "outfit" ? { far: 700, mid: 0.45 } : { width: item.folder === "lashes" ? 256 : 512, far: item.folder === "shoes" ? 90 : 40 };
 
 /** Hangs a piece only on places of the body that are in its file already. */
 function settle(item) {
@@ -433,6 +443,16 @@ function settle(item) {
 if (later) {
   for (const item of MORE.map((one) => { const entry = listed.find(({ id }) => id === one.from); return { ...one, entry, ...readPack(join(assets, entry.file)) }; })) {
     if (only && !only.includes(item.id)) continue;
+    if (item.coat) {
+      const scale = item.meta.scale.map((pair, k) => pair ? Math.abs(middle[pair[0] * 3 + k] - middle[pair[1] * 3 + k]) / pair[2] : 1), names = BONES.map(([name]) => name);
+      coat(item, fit(item, middle), middle, [...new Set(base.faceVerts)], Array.from({ length: COUNT }, (_, v) => {
+        if (!kept[v]) return null;
+        const sums = boneSums(v), of = (fits) => [...sums].reduce((sum, [bone, w]) => sum + (fits(names[bone]) ? w : 0), 0) / ([...sums.values()].reduce((a, b) => a + b, 0) || 1);
+        return { hips: of((name) => name === "hips"), left: of((name) => /^(leg|shin)L/.test(name)), right: of((name) => /^(leg|shin)R/.test(name)), chest: of((name) => /chest|neck|collar/.test(name)) };
+      }), scale);
+      const { material } = item.entry;
+      item.sewn = cloth(2048, await raw(material.diffuse, 1024, 4), material.normal && await raw(material.normal, 1024, 3), item.coat);
+    }
     if (item.folder === "outfit") item.arrays.deleteVerts = unseen(item);
     settle(item);
     await piece(item, item.folder, { ...sizeOf(item), under: item.folder === "outfit" ? skinUnder(item) : undefined });

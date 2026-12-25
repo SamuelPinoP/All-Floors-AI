@@ -142,7 +142,7 @@ export const OUTFITS = [
   { value: "plain-shirt", label: "Shirt and jeans" }, { value: "shirt", label: "Striped shirt and jeans" }, { value: "jumper", label: "Work shirt tucked in" }, { value: "long-tee", label: "Jumper and jeans" },
   { value: "tee", label: "T-shirt and jeans" }, { value: "loose-tee", label: "Loose T-shirt and jeans" }, { value: "fitted-tee", label: "Fitted T-shirt and jeans" }, { value: "shorts", label: "T-shirt and shorts" },
   { value: "jacket", label: "Field jacket" }, { value: "overalls", label: "Dungarees" }, { value: "skirt", label: "Striped blouse and skirt" }, { value: "suit", label: "Double-breasted suit" },
-  { value: "blazer", label: "Double-breasted trouser suit" }, { value: "black-suit", label: "Suit and tie" }, { value: "bow-tie-suit", label: "Suit with a bow tie" }, { value: "skirt-suit", label: "Skirt suit" },
+  { value: "long-coat", label: "Long coat" }, { value: "raincoat", label: "Raincoat" }, { value: "blazer", label: "Double-breasted trouser suit" }, { value: "black-suit", label: "Suit and tie" }, { value: "bow-tie-suit", label: "Suit with a bow tie" }, { value: "skirt-suit", label: "Skirt suit" },
   { value: "tiered-dress", label: "Tiered dress" }, { value: "halter-dress", label: "Halter dress" }, { value: "flapper-dress", label: "Patterned long dress" }, { value: "lace-dress", label: "Short dress with a lace hem" },
   { value: "ruffle-dress", label: "Strapless short dress" }, { value: "robe", label: "Long robe with a belt" }, { value: "tunic", label: "Ancient tunic" },
 ] as const satisfies readonly Choice<string>[];
@@ -175,10 +175,10 @@ export const topOf = (outfit: OutfitName): "jacket" | "coat" | "shirt" | "tee" |
   /dress|robe|tunic/.test(outfit) ? "dress" : /suit|blazer|coat/.test(outfit) ? "coat" : /tee|shorts|overalls/.test(outfit) ? "tee" : outfit === "jacket" ? "jacket" : "shirt";
 /** Which colours of a look an outfit shows, and what they are called on it. */
 export function dyes(outfit: OutfitName): [slot: "jacket" | "shirt" | "trim" | "trousers", label: string][] {
-  const main = topOf(outfit) === "dress" ? /robe/.test(outfit) ? "Robe" : "Dress" : outfit === "overalls" ? "Shirt" : /suit|blazer|jacket/.test(outfit) ? "Jacket" : "Top";
+  const main = topOf(outfit) === "dress" ? /robe/.test(outfit) ? "Robe" : "Dress" : /-coat|raincoat/.test(outfit) ? "Coat" : outfit === "overalls" ? "Shirt" : /suit|blazer|jacket/.test(outfit) ? "Jacket" : "Top";
   const list: ReturnType<typeof dyes> = outfit === "overalls" ? [["shirt", main], ["trousers", "Dungarees"]] : [["jacket", main]];
-  if (/^(jacket|suit|blazer|bow-tie-suit|skirt-suit|tiered-dress)$/.test(outfit)) list.push(["shirt", outfit === "tiered-dress" ? "Lining" : "Shirt"]);
-  if (/^(suit|blazer|bow-tie-suit|robe|tiered-dress|flapper-dress|lace-dress|ruffle-dress)$/.test(outfit)) list.push(["trim", /suit|blazer/.test(outfit) ? "Tie" : "Belt and edges"]);
+  if (/^(jacket|long-coat|raincoat|suit|blazer|bow-tie-suit|skirt-suit|tiered-dress)$/.test(outfit)) list.push(["shirt", outfit === "tiered-dress" ? "Lining" : "Shirt"]);
+  if (/^(suit|long-coat|blazer|bow-tie-suit|robe|tiered-dress|flapper-dress|lace-dress|ruffle-dress)$/.test(outfit)) list.push(["trim", /suit|blazer|coat/.test(outfit) ? "Tie" : "Belt and edges"]);
   if (topOf(outfit) !== "dress" && outfit !== "overalls" && outfit !== "skirt-suit") list.push(["trousers", outfit === "skirt" ? "Skirt" : outfit === "shorts" ? "Shorts" : "Trousers"]);
   return list;
 }

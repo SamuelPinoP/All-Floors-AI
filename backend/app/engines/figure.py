@@ -28,8 +28,8 @@ Cut = Literal[
 ]  # fmt: skip
 Outfit = Literal[
     "plain-shirt", "shirt", "jumper", "long-tee", "tee", "loose-tee", "fitted-tee", "shorts", "jacket", "overalls",
-    "skirt", "suit", "blazer", "black-suit", "bow-tie-suit", "skirt-suit", "tiered-dress", "halter-dress",
-    "flapper-dress", "lace-dress", "ruffle-dress", "robe", "tunic",
+    "skirt", "long-coat", "raincoat", "suit", "blazer", "black-suit", "bow-tie-suit", "skirt-suit", "tiered-dress",
+    "halter-dress", "flapper-dress", "lace-dress", "ruffle-dress", "robe", "tunic",
 ]  # fmt: skip
 Footwear = Literal["brogues", "hiking", "trainers", "white-trainers", "slippers"]
 Glasses = Literal["none", "round", "square", "sun"]

@@ -52,7 +52,7 @@ describe("what can be set about somebody", () => {
     expect(part(await wear({ years: 80 }), "skin-")!.picture).toContain("old");
     const low = async (beardLength: number) => range(part(await wear({ beardLength, beardColor: "#ffffff" }, { beard: "full" }), "beard")!.position, 1)[0];
     expect(await low(0) - await low(1)).toBeGreaterThan(0.2);
-    expect(part(await wear({ beardColor: "#ffffff" }, { beard: "full" }), "beard")!.color[0]).toBeCloseTo(1, 5);
+    expect(part(await wear({ beardColor: "#ffffff" }, { beard: "full" }), "beard")!.color[0]).toBeCloseTo(0.95, 5);
   });
 
   it("paints the skin of one person only", async () => {

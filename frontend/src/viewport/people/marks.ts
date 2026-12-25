@@ -27,10 +27,11 @@ const LIPS = (x: number, y: number, z: number) => smooth(6.44, 6.50, y) * smooth
 const LIDS = (x: number, y: number, z: number) => smooth(7.27, 7.31, y) * smooth(7.52, 7.42, y) * smooth(0.10, 0.16, Math.abs(x)) * smooth(0.56, 0.48, Math.abs(x)) * smooth(1.05, 1.15, z);
 
 /** The colour of the skin at each vertex. Under a beard it's darker, and from far away that is all there is of it. */
-export function tinted({ arrays }: Parts<BodyMeta>, { colours: { skin, beard: hair }, beard, figure }: Recipe, far: boolean): (vertex: number) => Tone {
+export function tinted({ arrays }: Parts<BodyMeta>, { colours: { skin, hair: roots, beard: whiskers }, beard, figure }: Recipe, far: boolean): (vertex: number) => Tone {
   const stubble = beard ? 0 : figure.marks?.stubble ?? 0, grown = beard ? arrays[`beard.${beard}`] : stubble ? arrays["beard.full"] : null;
   if (!grown) return () => skin;
   const most = beard ? (far ? 1 : 0.6) : stubble * 0.42;
+  const hair = beard ? whiskers : roots;
   return (vertex) => skin.map((value, k) => value + (hair[k] * 0.8 - value) * (grown[vertex] / 255) * most) as Tone;
 }
 

@@ -59,10 +59,12 @@ function weave(material: THREE.MeshStandardMaterial, threads: THREE.Texture, bum
 
 /** Things without a picture of their own, and how rough they are. */
 const PLAIN: Record<string, number> = { glasses: 0.28, lenses: 0.04 };
+/** It shines, and has no threads. */
+const RUBBER = "outfit-raincoat";
 
 /** The pictures that a portion is drawn with, without the ends of their names. */
 export const picturesOf = ({ picture, normal, paint }: Pick<Portion, "picture" | "normal" | "paint">) =>
-  picture in PLAIN ? [] : [picture, ...paint?.older ? [`skin-${paint.older.picture}`] : [], ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter(Boolean);
+  picture in PLAIN ? [] : [picture, ...paint?.older ? [`skin-${paint.older.picture}`] : [], ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") && picture !== RUBBER ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter(Boolean);
 
 /** The pictures and materials people share. Each is read the first time somebody needs it. */
 export class Pictures {
@@ -148,7 +150,7 @@ export class Pictures {
     const kind = picture.split("-")[0];
     material = new THREE.MeshStandardMaterial({
       vertexColors: true, metalness: 0, side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
-      roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9, hat: 0.82, felt: 0.92, ...PLAIN }[kind] ?? 0.88,
+      roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9, hat: 0.82, felt: 0.92, ...PLAIN }[kind] ?? (picture === RUBBER ? 0.36 : 0.88),
     });
     material.name = picture || "people";
     if (picture && !(picture in PLAIN)) material.map = this.read(picture, true);
@@ -158,7 +160,7 @@ export class Pictures {
     }
     if (kind === "skin") softenSkin(material, this.shared("pores", false));
     if (kind === "hair") strands(material, this.read(`${picture}-flow`, false));
-    if (kind === "outfit") {
+    if (kind === "outfit" && picture !== RUBBER) {
       weave(material, this.shared("hat-cloth", true), this.shared("hat-cloth-normal", false));
       // Without bumps of its own, the threads are all there is.
       if (!normal) {

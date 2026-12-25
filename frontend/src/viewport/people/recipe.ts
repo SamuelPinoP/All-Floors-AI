@@ -131,6 +131,6 @@ export function recipeOf(look: Being, height: number, face: string, skins: reado
     wearing: look, shapes, shape, figure, face, height, head: age === "child" || (figure.years ?? 30) < 18 ? 1 + Math.max(0, 1.62 - height) * 0.38 : 1, skin: worn.id,
     ...choices, brows: `${choices.brows}`, beard: look.beard === "none" ? null : look.beard, lashes: sex === "female" ? "2" : "1",
     eyes: EYES.reduce((a, b) => apart(toneOf(b[1]), eyes) < apart(toneOf(a[1]), eyes) ? b : a)[0],
-    colours: { own: [1, 1, 1], skin: tint, hair, beard: figure.beardColor ? toneOf(figure.beardColor) : hair, jacket: toneOf(look.jacket), trim: toneOf(look.trim), shirt: toneOf(look.shirt), trousers: toneOf(look.trousers), boots: toneOf(look.boots), hat: toneOf(look.hatColor) },
+    colours: { own: [1, 1, 1], skin: tint, hair, beard: (figure.beardColor ? toneOf(figure.beardColor) : hair).map((value) => Math.min(0.95, value * 1.7)) as Tone, jacket: toneOf(look.jacket), trim: toneOf(look.trim), shirt: toneOf(look.shirt), trousers: toneOf(look.trousers), boots: toneOf(look.boots), hat: toneOf(look.hatColor) },
   };
 }

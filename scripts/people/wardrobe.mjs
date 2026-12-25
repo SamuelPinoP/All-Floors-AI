@@ -97,6 +97,11 @@ export const MORE = [
     { id: "ruffle-dress", from: "toigo_strapless_ruffle_top_dress", slot: ({ mean }) => mean[0] > 100 ? "trim" : "jacket" },
     { id: "skirt-suit", from: "toigo_female_suit", slot: ({ mean }) => pale(mean) ? "shirt" : mean[0] > mean[2] + 40 ? "own" : "jacket" },
     { id: "bow-tie-suit", from: "toigo_suit_with_jacket_and_bowtie", slot: plain(({ mean }) => pale(mean) ? "shirt" : mean[2] > mean[1] + 20 ? "trim" : null) },
+    // The same jacket as above, with pockets in its own colour.
+    { id: "jacket", from: "male_casualsuit05", slot: ({ mean: [r, g], low }) => low < -5 ? "trousers" : r > g + 8 ? "shirt" : "jacket" },
+    // Sewn onto the jackets by coats.mjs. Lengths are in decimetres from the hips.
+    { id: "long-coat", from: "toigo_male_double-breasted_suit", coat: { long: -4.7, flare: 0.42, folds: 1.5 }, plain: ({ high }) => high > 1.9, slot: ({ mean, low }) => low < -5 ? "trousers" : low < -2 ? "jacket" : mean[1] > 180 ? "shirt" : mean[1] > 100 ? "trim" : "jacket" },
+    { id: "raincoat", from: "male_casualsuit05", coat: { long: -3.4, flare: 0.5, folds: 1.1, hood: true, open: true }, lift: 0.55, slot: ({ mean: [r, g], low }) => low < -5 ? "trousers" : r > g + 8 ? "shirt" : "jacket" },
     { id: "black-suit", from: "male_elegantsuit01", slot: plain(({ mean }) => pale(mean) ? "shirt" : mean[1] > 70 ? "own" : null) },
   ], "outfit"),
   ...file([["wavy-bob", "bob01"], ["bob", "bob02"], ["pixie", "short03"], ["french-braid", "elvs_french_braid_variation"], ["inverted-bob", "toigo_inverted_bob"], ["curled-fringe", "toigo_curled_under_bob_with_bangs"]].map(([id, from]) => ({ id, from })), "hair"),

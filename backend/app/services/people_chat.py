@@ -1328,7 +1328,7 @@ def _add(ask: AddPerson, world: _World, blueprint: EnvironmentBlueprint) -> Dire
     if role and not many and not ask.name:
         who_words = f"{'an' if role[0] in 'aeiou' else 'a'} {role}"
     told = [words for words in wish.said if words != role]
-    reply = f"Added {who_words}{where}{f': {_listed(told)}' if told and (ask.looks or wish.missing) else ''}."
+    reply = f"Added {who_words}{where}{f': {_listed(told)}' if told else ''}."
     if ask.doing or ask.visit:
         now = _now("walk" if ask.visit else ask.doing, routes, ask.ends, seat, many)
         reply += f" {'They' if many else f'The {role}' if role and not ask.name else names[0]} {now}."

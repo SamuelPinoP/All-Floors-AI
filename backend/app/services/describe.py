@@ -738,6 +738,10 @@ _NOT_YET = (
 )  # fmt: skip
 
 
+# What is worn over a shirt that shows. The suits are pairs: on a man, and on a woman.
+_OVER_A_SHIRT = ("long-coat", "raincoat", "jacket", "bow-tie-suit", "skirt-suit", ("suit", "blazer"), ("black-suit", "blazer"))
+
+
 def _article(words: str) -> str:
     plural = words.endswith("s") and not words.endswith("ss")
     return (
@@ -763,6 +767,10 @@ def _clothes(reader: _Reader) -> None:
         if "glasses" in match[1]:
             looks.figure["glasses"] = "none"
         reader.say(f"no {match[1]}")
+    if re.search(r"rain ?coat|oilskin", reader.text) and (hood := reader.take(r"(?:a |its |the )?hood(?: (up|down))?")):
+        # It has one, which lies on the back.
+        if hood[1] == "up":
+            reader.miss("a hood that is up")
     for match in reader.every(rf"(?P<how>(?:{_DESCRIBING})*)(?P<noun>{_NOT_YET})"):
         reader.miss(_article(re.sub(r"^suit of |armor", lambda m: "armour" if m[0] == "armor" else "", match["noun"])))
     for pattern, name, look, figure, dyes in _CLOTHES:
@@ -770,6 +778,13 @@ def _clothes(reader: _Reader) -> None:
             if not name:
                 continue
             called, look, figure = name, dict(look), dict(figure)
+            colors = _named_colors(how)
+            if name in ("shirt", "T-shirt", "jumper", "work shirt") and looks.figure.get("outfit") in _OVER_A_SHIRT:
+                # "A brown coat and a white shirt": the shirt shows in the collar.
+                if colors:
+                    looks.change["shirt"] = colors[0][0]
+                    reader.say(f"{colors[0][1]} shirt")
+                continue
             if name == "shirt" and "striped" in how:
                 called, figure["outfit"] = "striped shirt", "shirt"
             if name == "dress" and "long" in how:
@@ -790,7 +805,6 @@ def _clothes(reader: _Reader) -> None:
                 reader.miss("a hood")
             looks.change |= look
             looks.figure |= figure
-            colors = _named_colors(how)
             if dyes and colors:
                 _dye(looks, dyes, name, colors)
             elif colors and dyes is None and name in ("trainers",) and colors[0][1] not in ("white", "blue"):

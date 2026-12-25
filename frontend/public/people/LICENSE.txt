@@ -10,6 +10,7 @@ Margaret Toigo, Elvaerwyn, culturalibre, RehmanPolanski, aethelraed, mindfront
 and wdg.
 All Floors AI took them from the npm package ara3d-data 1.4.0 and changed them:
 smaller files, pictures that take any colour, levels of detail, and a skeleton
-of 58 joints. Beards, hats, scarves and backpacks were made for All Floors AI.
+of 58 joints. Beards, scarves, backpacks, most hats, glasses and the
+long part of coats were made for All Floors AI.
 
 docs/MODELS.md in the project says more, and scripts/people makes the files again.

@@ -70,6 +70,8 @@ LOOKS = {
     },
     "a long white beard and black hair": {"beardLength": 0.7, "beardColor": "#f2f0e8"},
     "a double chin, big ears and a wide jaw": {"doubleChin": 0.95, "jaw": 0.8, "earSize": 0.6},
+    "a long brown coat and a white shirt": {"outfit": "long-coat", "jacket": "#7a5236", "shirt": "#f2f0e8"},
+    "a raincoat with a hood": {"outfit": "raincoat", "top": "coat"},
     "a black suit and sunglasses": {"outfit": "black-suit", "glasses": "sun", "footwear": None},
 }  # fmt: skip
 
@@ -122,7 +124,8 @@ def test_somebody_is_made_from_a_description_and_changed_in_words(say):
     look = made["person"]
     assert look["body"] == "man" and look["beard"] == "full" and look["figure"]["years"] == 72
     assert look["described"] == "old fisherman with a grey beard and a yellow raincoat"
-    assert "raincoat" not in reply or "can't make a raincoat yet" in reply
+    assert reply == "Added a fisherman by the house: grey beard and yellow raincoat."
+    assert (look["top"], look["figure"]["outfit"], look["jacket"]) == ("coat", "raincoat", "#dcb63f")
 
     _, older = say("Make him older and give him a bigger nose", made["id"])
     assert older["id"] == made["id"] and older["person"]["figure"]["years"] > 72
