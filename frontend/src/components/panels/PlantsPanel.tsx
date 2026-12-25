@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { FoliageSettings, Preview, WindSettings } from "../types";
-import { titleCase } from "../lib/format";
-import { Button } from "../ui/Button";
-import { ColorField, FieldGroup, NumberField, Select, Slider, Switch } from "../ui/Field";
-import "./Editor.css";
+import type { FoliageSettings, Preview, WindSettings } from "../../types";
+import type { EditScene } from "../../lib/edits";
+import { titleCase } from "../../lib/format";
+import { PLANTS } from "../../lib/plants";
+import { Button } from "../../ui/Button";
+import { ColorField, FieldGroup, NumberField, Select, Slider, Switch } from "../../ui/Field";
+import "../Editor.css";
 
 type Brush = FoliageSettings & {
   radius: number; count: number; height: number; width: number; variation: number;
@@ -15,14 +17,10 @@ const initialBrush: Brush = {
   variation: 0.2, max_slope: 35, mask: "grass", color: "#598342",
 };
 const sizes = { pine: [9, 3], broadleaf: [6, 4], shrub: [1.2, 1.8], grass: [0.6, 0.8], moss: [0.2, 1.2] };
-export const PLANTS: ReadonlyArray<{ value: FoliageSettings["species"]; label: string }> = [
-  { value: "pine", label: "Pine" }, { value: "broadleaf", label: "Broadleaf tree" }, { value: "shrub", label: "Shrub" },
-  { value: "grass", label: "Grass" }, { value: "moss", label: "Moss" },
-];
 const defaultWind: WindSettings = { direction: 35, strength: 0.35, speed: 1, time: 0 };
 
-export function FoliageEditor({ preview, busy, edit }: {
-  preview: Preview; busy: boolean; edit: (command: Record<string, unknown>) => void;
+export function PlantsPanel({ preview, busy, edit }: {
+  preview: Preview; busy: boolean; edit: EditScene;
 }) {
   const [brush, setBrush] = useState(initialBrush);
   const [wind, setWind] = useState(preview.wind ?? defaultWind);
@@ -57,7 +55,7 @@ export function FoliageEditor({ preview, busy, edit }: {
     ["Variation", "variation", 0, 0.8, 0.05, ""], ["Steepest slope", "max_slope", 0, 90, 1, "°"],
     ["Detail", "detail", 4, 24, 1, ""],
   ] as const;
-  return <div className="editor">
+  return <div className="editor editor--panel">
     <FieldGroup title="Where" hint="Click the map to choose a spot. Dots are plants that are already there.">
       <canvas ref={canvas} width={320} height={320} className="editor__map" role="img" aria-label="Foliage placement map"
         onPointerDown={(event) => {
@@ -78,7 +76,7 @@ export function FoliageEditor({ preview, busy, edit }: {
       <NumberField label="Seed" min={0} max={1000000} value={brush.seed}
         onChange={(value) => setBrush({ ...brush, seed: Number(value) })} />
       <Switch label="Erase instead" checked={erase} onChange={setErase} />
-      <Button kind="main" disabled={busy} onClick={() => edit(erase
+      <Button kind="main" disabled={busy} onClick={() => void edit(erase
         ? { type: "erase_foliage", center, radius: brush.radius }
         : { type: "scatter_foliage", settings: { ...brush, center } })}>{erase ? "Erase plants" : "Plant here"}</Button>
     </FieldGroup>
@@ -86,7 +84,7 @@ export function FoliageEditor({ preview, busy, edit }: {
       {([["Direction", "direction", -360, 360, 1], ["Strength", "strength", 0, 2, 0.05], ["Speed", "speed", 0, 5, 0.1]] as const)
         .map(([label, key, min, max, step]) => <Slider key={key} label={label} min={min} max={max} step={step}
           value={wind[key]} onChange={(value) => setWind({ ...wind, [key]: value })} />)}
-      <Button disabled={busy} onClick={() => edit({ type: "set_wind", wind })}>Apply wind</Button>
+      <Button disabled={busy} onClick={() => void edit({ type: "set_wind", wind })}>Apply wind</Button>
     </FieldGroup>
   </div>;
 }

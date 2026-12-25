@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { Preview, WaterFeature } from "../types";
-import { groundHeight } from "../viewport/playWorld";
-import { Button, IconButton } from "../ui/Button";
-import { ColorField, FieldGroup, Select, Slider, TextField, VectorField } from "../ui/Field";
-import { Trash } from "./Icons";
-import "./Editor.css";
+import type { Preview, WaterFeature } from "../../types";
+import { groundHeight } from "../../viewport/playWorld";
+import type { EditScene } from "../../lib/edits";
+import { Button, IconButton } from "../../ui/Button";
+import { ColorField, FieldGroup, Select, Slider, TextField, VectorField } from "../../ui/Field";
+import { Trash } from "../Icons";
+import "../Editor.css";
 
 type Point = [number, number, number];
 function riverFeature(river: Preview["rivers"][number]): WaterFeature {
@@ -18,8 +19,8 @@ function fresh(preview: Preview): WaterFeature {
   return { label: "New river", kind: "river", points: [[-10, y, 0], [10, y, 0]], width: 8, depth: 1,
     speed: 1, foam: 0.5, splash: 0.5, color: "#348f9d", opacity: 0.9, roughness: 0.18 };
 }
-export function WaterEditor({ preview, selectedId, busy, edit }: {
-  preview: Preview; selectedId: string | null; busy: boolean; edit: (command: Record<string, unknown>) => Promise<string | undefined>;
+export function WaterPanel({ preview, selectedId, busy, edit }: {
+  preview: Preview; selectedId: string | null; busy: boolean; edit: EditScene;
 }) {
   const features = [...(preview.water_features ?? []), ...preview.rivers.filter((r) =>
     !preview.hidden_water_ids?.includes(r.id) && !preview.water_features?.some((f) => f.id === r.id)).map(riverFeature)];
@@ -29,7 +30,7 @@ export function WaterEditor({ preview, selectedId, busy, edit }: {
   const changePoint = (index: number, axis: number, value: number) => set("points",
     feature.points.map((p, i) => i === index ? p.map((v, j) => j === axis ? value : v) as Point : p));
   const mapPoint = (x: number, z: number): Point => [x, groundHeight(preview.terrain, x, z) + 0.5, z];
-  return <div className="editor">
+  return <div className="editor editor--panel">
     <FieldGroup title="Path" hint="Click the map to add points. Point heights shape waterfalls.">
       <Select label="Feature" value={feature.id ?? ""}
         options={[{ value: "", label: "New water" }, ...features.map((f) => ({ value: f.id ?? "", label: f.label }))]}
@@ -79,10 +80,10 @@ export function WaterEditor({ preview, selectedId, busy, edit }: {
           onClick={() => set("points", feature.points.filter((_, j) => i !== j))}><Trash size={14} /></IconButton>
       </div>)}
     </FieldGroup>
-    <div className="editor__wide editor__actions">
+    <div className="editor__actions">
       <Button kind="main" disabled={busy || feature.points.length < 2 || drawing}
-        onClick={() => void edit({ type: "upsert_water", feature }).then((id) => {
-          if (id) setFeature((current) => ({ ...current, id }));
+        onClick={() => void edit({ type: "upsert_water", feature }).then((made) => {
+          if (made?.featureId) setFeature((current) => ({ ...current, id: made.featureId }));
         })}>Save water</Button>
       <Button disabled={busy || !feature.id} onClick={() => {
         if (feature.id) void edit({ type: "remove_water", feature_id: feature.id }).then(() => setFeature(fresh(preview)));

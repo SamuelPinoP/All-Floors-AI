@@ -1,0 +1,69 @@
+.library {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.library__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.library__card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  transition: border-color var(--motion-fast);
+}
+
+.library__card:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.library__picture {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--surface-0);
+  object-fit: cover;
+}
+
+.library__name {
+  display: block;
+  padding: var(--space-2) var(--space-2) 0;
+  overflow: hidden;
+  font-size: var(--type-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library__kind {
+  display: block;
+  padding: 0 var(--space-2) var(--space-2);
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--type-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library__pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-2);
+  font-size: var(--type-s);
+}
+
+.library__summary {
+  font-size: var(--type-s);
+  cursor: pointer;
+}
+
+.library__import {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}

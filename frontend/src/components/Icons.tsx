@@ -229,6 +229,36 @@ export const Chat = (p: IconProps) => (
   </Svg>
 );
 
+export const Sun = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+  </Svg>
+);
+
+export const Droplet = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3s6.5 6.6 6.5 11.2a6.5 6.5 0 0 1-13 0C5.5 9.6 12 3 12 3z" />
+  </Svg>
+);
+
+export const Leaf = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 19c0-9 5-14 15-15 0 10-5 15-12.5 14.5M5 21c.5-4 3-8 8-10.5" />
+  </Svg>
+);
+
+export const Mountain = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 19.5L9 7l4 7 2.5-4 6 9.5z" />
+  </Svg>
+);
+
+export const Sliders = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" />
+  </Svg>
+);
+
 /** The studio's mark: the stepped tower from the app icon. */
 export const Tower = ({ size = 22 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

@@ -1,35 +1,13 @@
 .app {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
 
 .workspace {
+  position: relative;
   display: flex;
   min-height: 0;
-}
-
-.workspace__left,
-.workspace__right {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--surface-1);
-}
-
-.workspace__left {
-  width: 18.5rem;
-  border-right: 1px solid var(--line);
-}
-
-.workspace__right {
-  width: 23rem;
-  border-left: 1px solid var(--line);
-}
-
-.workspace__right > * {
-  flex: 1;
 }
 
 .stage {
@@ -45,8 +23,9 @@
   right: var(--space-4);
   bottom: var(--space-4);
   left: var(--space-4);
-  display: grid;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: var(--space-2);
   pointer-events: none;
 }
@@ -101,24 +80,4 @@
 .toast__mark {
   flex: none;
   color: var(--bad);
-}
-
-@media (max-width: 1100px) {
-  .workspace__left,
-  .workspace__right {
-    position: absolute;
-    z-index: 20;
-    top: 3.25rem;
-    bottom: 0;
-    max-width: calc(100vw - var(--space-7));
-    box-shadow: var(--shadow-2);
-  }
-
-  .workspace__left {
-    left: 0;
-  }
-
-  .workspace__right {
-    right: 0;
-  }
 }

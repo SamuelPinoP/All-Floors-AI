@@ -535,6 +535,13 @@ export class SceneView {
     this.updateWalker(0);
   }
 
+  /** The ground point at the middle of the view, as x and z. */
+  lookedAt(): [number, number] {
+    const half = (this.preview?.terrain.size_m ?? 0) / 2;
+    return [this.controls.target.x, this.controls.target.z].map(
+      (value) => Math.min(half, Math.max(-half, value))) as [number, number];
+  }
+
   getPlayTarget(): SceneObject | null {
     return this.preview && this.walker ? nearbyObject(this.preview.objects, this.walkPosition.x, this.walkPosition.z) : null;
   }

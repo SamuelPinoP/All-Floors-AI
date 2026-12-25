@@ -257,13 +257,14 @@ The schema is created on startup. A missing `history` column is added with `ALTE
 - `viewport/assets.ts`: detailed builders for all 20 archetypes, shared recipe types and material names; mirrored by `backend/app/engines/asset_mesh.py`.
 - `styles/tokens.css`: the design tokens. Every colour, text size, space, corner, shadow and duration comes from here; `styles/design.test.ts` fails on a colour or size outside them, text under 12 px, contrast under 4.5:1, or a class styled in two stylesheets.
 - `ui/`: the shared buttons, fields, sliders, tabs, sections and dialogs. Each component imports its own stylesheet.
-- `Inspector.tsx`: the chat, the selected object with its download link, and the panels in `components/details/`: History, World, Terrain, Steps, Checks and AI.
+- `TopBar.tsx`: the world's name, undo and redo, who planned it (local AI, the built-in planner or a sample), Play, New world and Export.
+- `ToolStrip.tsx` and `Dock.tsx`: the tools down the left edge and the panels they open. A panel takes room beside the world instead of covering it, and `lib/panels.ts` remembers which ones were open.
+- `components/panels/`: Worlds, Objects, Add, Sky, Water, Plants and the selected object. `MaterialEditor.tsx` is Ground and the object's surface.
+- `components/panels/DetailsPanel.tsx`: everything technical, in `components/details/`: World, History, Terrain, Checks, Steps, Speed (FPS, triangles, draw calls, memory) and AI.
 - `components/details/Terrain.tsx`: the map from above, ground types with percentages, water and erosion statistics, and the terrain export.
-- `StatusBar.tsx`: the last message, FPS, triangles, draw calls and VRAM.
-- `PromptComposer.tsx`: prompt input and ideas.
+- `PromptBar.tsx`: the one place to type. It changes the open world or makes a new one in a project of its own, and shows the conversation.
 - Play mode supports first- and third-person movement, jumping, a timed daylight cycle, a guide, object interactions and local play saves. Quest text uses the local model when available and a labelled fallback otherwise.
 - The play export writes a GLB world or a Godot 4 project with a controller and generated collision shapes. The GLB contains terrain, object geometry, roads and water.
-- `ProjectRail.tsx`: the saved worlds and the current world's objects, filtered by name and kind.
 
 The viewport adds a procedural sky, water reflections, shoreline foam, ground detail and building-site paving for presentation. These effects are preview rendering.
 
@@ -271,7 +272,7 @@ The land doesn't stop at the edge of the editable terrain. `viewport/surrounding
 
 Light comes from one place. `viewport/skyModel.ts` turns the atmosphere settings (hour, cloud, haze and any colours someone picked) into the colours and strengths of the sun or moon, sky and haze. The stock colours mean "follow the sun". `viewport/lightRig.ts` applies them: the sky dome (`skyDome.ts`), reflections, and up to three shadow maps, each covering a wider area around the camera or player. `viewport/worldShading.ts` teaches every built-in material to use the sharpest map that covers it, and to fade into haze that meets the sky's horizon. From medium quality up, `viewport/postprocess.ts` adds contact shading, bloom and film-like colour. Building façades and roof details are part of the shared browser and OBJ geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
 
-The viewport clears when a project has no preview, so an empty project never shows the previous scene. A viewport that draws nothing reports **Idle** instead of a misleading frame rate.
+The viewport clears when a project has no preview, so an empty project never shows the previous scene. A viewport that draws nothing reports **Idle** in Details instead of a misleading frame rate.
 
 ## 13. Determinism and reproducibility
 

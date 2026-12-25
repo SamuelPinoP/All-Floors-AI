@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, Upload } from "../components/Icons";
 import "./Field.css";
 
@@ -15,15 +15,21 @@ export function TextField({ label, value, onChange, ...rest }: InputProps & {
   );
 }
 
-export function NumberField({ label, unit, value, onChange, ...rest }: InputProps & {
-  label: string; unit?: string; value: number | string; onChange: (value: string) => void;
+/** Saves when the person leaves the field or presses Enter. */
+const commitOn = (onCommit?: () => void) => ({
+  onBlur: onCommit,
+  onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter") onCommit?.(); },
+});
+
+export function NumberField({ label, unit, value, onChange, onCommit, ...rest }: InputProps & {
+  label: string; unit?: string; value: number | string; onChange: (value: string) => void; onCommit?: () => void;
 }) {
   return (
     <label className="field">
       {label}
       <span className="field__box">
         <input type="number" className={`field__input ${unit ? "field__input--unit" : ""}`} value={value}
-          onChange={(event) => onChange(event.target.value)} {...rest} />
+          onChange={(event) => onChange(event.target.value)} {...commitOn(onCommit)} {...rest} />
         {unit && <span className="field__unit" aria-hidden="true">{unit}</span>}
       </span>
     </label>
@@ -31,8 +37,9 @@ export function NumberField({ label, unit, value, onChange, ...rest }: InputProp
 }
 
 /** X, Y and Z side by side. */
-export function VectorField({ label, values, onChange, disabled }: {
-  label: string; values: Array<number | string>; onChange: (index: number, value: string) => void; disabled?: boolean;
+export function VectorField({ label, values, onChange, onCommit, disabled }: {
+  label: string; values: Array<number | string>; onChange: (index: number, value: string) => void;
+  onCommit?: () => void; disabled?: boolean;
 }) {
   return (
     <div className="field" role="group" aria-label={label}>
@@ -42,7 +49,7 @@ export function VectorField({ label, values, onChange, disabled }: {
           <span className="field__box" key={index}>
             <span className="field__axis" aria-hidden="true">{"XYZ"[index]}</span>
             <input type="number" step="any" className="field__input field__input--axis" value={value} disabled={disabled}
-              aria-label={`${label} ${"XYZ"[index]}`} onChange={(event) => onChange(index, event.target.value)} />
+              aria-label={`${label} ${"XYZ"[index]}`} onChange={(event) => onChange(index, event.target.value)} {...commitOn(onCommit)} />
           </span>
         ))}
       </div>
@@ -88,7 +95,7 @@ export function Slider({ label, value, min, max, step, unit, disabled, format, o
             const next = Number(event.target.value);
             if (event.target.value !== "" && next >= min && next <= max) onChange(next);
           }}
-          onBlur={onCommit} onKeyDown={(event) => { if (event.key === "Enter") onCommit?.(); }} />
+          {...commitOn(onCommit)} />
       </div>
       <input id={id} type="range" className="field__range" style={{ "--fill": fill } as CSSProperties}
         min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={format?.(value)}
