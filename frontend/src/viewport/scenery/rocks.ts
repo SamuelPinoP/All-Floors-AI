@@ -79,7 +79,9 @@ function rockMaterial(model: Model, surface: TerrainSurface, fine: boolean): THR
         normal = normalize(mix(normal, rockSmooth, rockCover * 0.55) + (viewMatrix * vec4(rockGrain, 0.0)).xyz);`)
       // A bump on a side that faces away from the sun catches none of it, however it is tilted.
       .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replace(
-        "directLight.color *= sunShade;", "directLight.color *= sunShade * smoothstep(-0.02, 0.20, dot(rockSmooth, directLight.direction));"));
+        "directLight.color *= sunShade;", "directLight.color *= sunShade * smoothstep(-0.02, 0.20, dot(rockSmooth, directLight.direction));")
+        // Sky light comes from everywhere, so small bumps hardly change its colour.
+        .replace("#if defined( RE_IndirectDiffuse )", "geometryNormal = normalize(mix(normal, rockSmooth, 0.55));\n#if defined( RE_IndirectDiffuse )"));
   };
   material.customProgramCacheKey = () => `scenery-rock-${fine}`;
   return material;

@@ -23,11 +23,14 @@ def joints(p, d, way, gap, wide, deep, seed, share=0.5):
     """Cut cracks into a rock along nearly parallel planes, the way it splits."""
     way = np.asarray(way, float)
     way = (way / np.linalg.norm(way)).astype(np.float32)
-    run = (p @ way + fbm(p, 0.55, 2, seed) * 0.35) / gap + 0.37
+    ragged = fbm(p, 0.55, 2, seed) * 0.35 + fbm(p, 3.1, 3, seed + 1) * 0.06
+    run = (p @ way + ragged) / gap + 0.37
     away = np.abs(run - np.round(run)) * gap
-    there = smoothstep(1 - share, 1.12 - share, 0.5 + 0.8 * gradient(p * 0.7 + np.round(run)[:, None] * 5.3, seed + 5))
-    cut = (wide * (0.5 + there) - away) * there - (1 - there) * 0.2
-    return smooth_max(d, np.minimum(cut, d + deep), wide * 0.5)
+    # A crack opens slowly, is widest somewhere along its way, and closes with its depth.
+    there = 0.5 + 0.8 * gradient(p * 0.7 + np.round(run)[:, None] * 5.3, seed + 5) + 0.18 * fbm(p, 2.3, 2, seed + 7)
+    there = smoothstep(0.86 - share, 1.45 - share, there)
+    cut = wide * 1.25 * there * np.clip(1 + d / (deep * (0.35 + 0.65 * there)), 0, 1.2) - away - 0.12 * wide
+    return smooth_max(d, cut, wide * 0.35)
 
 
 def granite(p, spec, rng):
