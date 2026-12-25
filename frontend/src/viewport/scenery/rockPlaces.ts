@@ -155,6 +155,16 @@ function scatter(preview: Preview): Rock[] {
         main * (0.12 + 0.36 * roll(50 + k)), roll(60 + k) * 6.283, 0.15 + roll(70 + k) * 0.2);
     }
   });
+  // Boulders that ice carried down into the valleys and left in the meadows, most of them near others.
+  const rugged = ease(0.10, 0.22, terrain.relief_m / size);
+  if (!dry) spread(40, 53, (x, z, roll) => {
+    if (roll(0) > rugged * (0.14 + 0.66 * ease(0.42, 0.62, patches(x * 0.008 + 4, z * 0.008))) || fall(x, z, cell * 2).steep > 0.38 || height(x, z) < waterAt(x, z) + 0.2) return;
+    const main = 1.0 + 1.7 * roll(1) ** 1.6;
+    for (let k = 0; k < 1 + Math.floor(roll(2) * 6.5); k++) {
+      const way = roll(10 + k) * 6.283, away = k ? main * (1.5 + 4.5 * roll(20 + k)) : 0;
+      add(broken[Math.floor(roll(30 + k) * broken.length)], x + Math.cos(way) * away, z + Math.sin(way) * away, k ? main * (0.14 + 0.62 * roll(40 + k) ** 1.8) : main, roll(50 + k) * 6.283, 0.17 + roll(60 + k) * 0.12);
+    }
+  });
   // Pillars that the wind left standing.
   if (dry) spread(120, 37, (x, z, roll) => {
     if (roll(0) > 0.45) return;

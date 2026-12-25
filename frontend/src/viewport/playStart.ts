@@ -1,5 +1,7 @@
 import type { Preview, Road, SceneObject } from "../types";
+import catalog from "./models/catalog.json";
 import { canWalk, findSpawn, groundHeight } from "./playWorld";
+import { hitsRock, rocksOf } from "./scenery/rockPlaces";
 import { inRiver, waterLevelAt } from "./water";
 
 export interface Opening { x: number; z: number; yaw: number }
@@ -43,8 +45,16 @@ function nearestWay(roads: Pick<Road, "points" | "width_m">[], x: number, z: num
   return nearest;
 }
 
-/** Spots worth looking at: all over the terrain, in front of buildings and along roads. */
-function spots(preview: Preview): { x: number; z: number }[] {
+/** The rocks tall enough to matter in a view, tallest first. */
+function boulders(preview: Preview): Near[] {
+  return rocksOf(preview).map(({ model, x, z, size }) => {
+    const [w, h, d] = catalog.rocks[model].size;
+    return { x, z, tall: h * size, wide: Math.max(w, d) * size / 2, tree: false, building: false };
+  }).filter((rock) => rock.tall > 1).sort((a, b) => b.tall - a.tall);
+}
+
+/** Spots worth looking at: all over the terrain, in front of buildings, along roads and before the largest rocks. */
+function spots(preview: Preview, rocks: Near[]): { x: number; z: number }[] {
   const size = preview.terrain.size_m, list: { x: number; z: number }[] = [];
   for (let i = 0; i < 420; i++) list.push({ x: ((i * 0.7548776662) % 1 - 0.5) * size * 0.86, z: ((i * 0.5698402910) % 1 - 0.5) * size * 0.86 });
   const buildings = preview.objects.filter((object) => object.kind === "building");
@@ -62,6 +72,10 @@ function spots(preview: Preview): { x: number; z: number }[] {
     beside(road, 2, [0.9]);
     beside({ ...road, width_m: 0 }, 2, [0]);
   }
+  for (const [i, rock] of rocks.slice(0, 40).entries()) for (let k = 0; k < 3; k++) {
+    const angle = i * 2.4 + k * 2.1, away = rock.wide + 9 + k * 5;
+    list.push({ x: rock.x + Math.sin(angle) * away, z: rock.z + Math.cos(angle) * away });
+  }
   // On both banks of a river, close to the water and further back.
   for (const river of preview.rivers.slice(0, 3)) beside(river, 3, [5, 11]);
   return list;
@@ -69,7 +83,7 @@ function spots(preview: Preview): { x: number; z: number }[] {
 
 /**
  * Where Play begins, and which way it looks: a dry, level, open spot whose view has depth, a
- * skyline, water or buildings in it, lit from the side. `sun` is the direction of the light.
+ * skyline, water, rocks or buildings in it, lit from the side. `sun` is the direction of the light.
  */
 export function openingView(preview: Preview, outside: ((x: number, z: number) => number) | null = null, sun: readonly number[] = [0.6, 0.5, 0.6]): Opening | null {
   const fallback = findSpawn(preview);
@@ -82,12 +96,14 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
       : preview.water.visible && preview.water.kind.startsWith("sea") ? terrain.water_level_m : null;
     return level !== null && height(x, z) < level;
   };
+  const rocks = boulders(preview);
   let best: Opening | null = fallback && { ...fallback, yaw: 0 }, most = -Infinity;
-  for (const spot of fallback ? [...spots(preview), fallback] : spots(preview)) {
+  for (const spot of fallback ? [...spots(preview, rocks), fallback] : spots(preview, rocks)) {
     if (!canWalk(spot, preview) || inRiver(preview, spot.x, spot.z)) continue;
     const here = height(spot.x, spot.z);
     const slope = Math.max(...[[4, 0], [-4, 0], [0, 4], [0, -4]].map(([dx, dz]) => Math.abs(height(spot.x + dx, spot.z + dz) - here))) / 4;
     if (slope > 0.22) continue;
+    const stones = rocks.filter((rock) => gap(rock, spot) < 80);
     const near = things.filter((thing) => gap(thing, spot) < 260), closest = Math.min(40, ...near.map((thing) => gap(thing, spot) - (thing.tree ? 1.5 : thing.wide)));
     if (closest < 3.2) continue;
     // A wall right beside the player fills half the view.
@@ -113,7 +129,7 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
     for (let turn = 0; turn < TURNS; turn++) {
       const yaw = turn / TURNS * Math.PI * 2, ahead = [-Math.sin(yaw), -Math.cos(yaw)];
       const back = { x: spot.x - ahead[0] * 4.6, z: spot.z - ahead[1] * 4.6 };
-      if (height(back.x, back.z) > eye - 0.7 || wet(back.x - ahead[0] * 2, back.z - ahead[1] * 2) || near.some((thing) => gap(thing, back) < (thing.tree ? 1.5 : thing.wide) + 0.8)) continue;
+      if (height(back.x, back.z) > eye - 0.7 || wet(back.x - ahead[0] * 2, back.z - ahead[1] * 2) || hitsRock(back, preview, 0.8) || near.some((thing) => gap(thing, back) < (thing.tree ? 1.5 : thing.wide) + 0.8)) continue;
       let vista = 0, water = 0, seen = 0, blocked = 0, uneven = 0;
       const skyline = FAN.map((offset) => {
         const dx = -Math.sin(yaw + offset), dz = -Math.cos(yaw + offset);
@@ -143,9 +159,17 @@ export function openingView(preview: Preview, outside: ((x: number, z: number) =
           if (away - thing.wide < 9 && off < 0.4) crowded += 0.9;
         }
       }
+      // Rocks a short walk away give the ground a scale. One right in front hides everything else.
+      let stone = 0;
+      for (const rock of stones) {
+        const away = Math.max(1, gap(rock, spot)), side = Math.atan2(-(rock.x - spot.x), -(rock.z - spot.z)) - yaw, off = Math.abs(Math.atan2(Math.sin(side), Math.cos(side)));
+        if (off > 0.65) continue;
+        if (away - rock.wide < 5 && off < 0.35 && rock.tall > 1.2) crowded += 0.7;
+        else stone += Math.min(0.4, rock.tall / away * 2);
+      }
       const light = Math.atan2(-sun[0], -sun[2]) - yaw, fromSide = Math.abs(Math.atan2(Math.sin(light), Math.cos(light)));
       const score = vista * 1.2 + ease(0.0, 0.10, middle) * (1 - ease(0.28, 0.5, middle)) * 0.5 + gorge * 0.8 + relief * 0.9 + ease(0, 0.25, water / Math.max(1, seen)) * 1.5
-        + ease(0, 2.2, built) * (0.6 + 1.2 * town) + ease(0, 9, trees) * 0.35 + (1 - Math.abs(fromSide - 1.5) / 1.65) * 0.45
+        + ease(0, 2.2, built) * (0.6 + 1.2 * town) + ease(0, 9, trees) * 0.35 + ease(0, 0.9, stone) * 1.1 * (1 - town) + (1 - Math.abs(fromSide - 1.5) / 1.65) * 0.45
         - blocked * 9 - crowded - slope * 1.5 - (shaded ? 0.8 : 0) - edge * (0.3 + 1.3 * town) - uneven * 3 + street * (0.7 + 0.8 * (ahead[0] * road.way[0] + ahead[1] * road.way[1]) ** 4) - wall * 0.6
         + bank * (0.3 + 0.6 * (ahead[0] * river.way[0] + ahead[1] * river.way[1]) ** 4);
       if (score > most) { most = score; best = { ...spot, yaw }; }

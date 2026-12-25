@@ -1,6 +1,6 @@
 # Models
 
-The studio's rocks (and later its props) are sculpted here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
+The studio's rocks are sculpted here at high detail, then baked down to game models. Everything is the project's own work, made with code, and given away as CC0: anyone may use a model in any game, sold or free.
 
 | File | What it does |
 |---|---|
