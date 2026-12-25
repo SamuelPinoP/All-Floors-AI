@@ -953,7 +953,7 @@ def apply_object_commands(
     objects = result.setdefault("objects", [])
     replay: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
-    big = preview.get("floors") or preview["terrain"]["size_m"] > 1000
+    big = preview.get("floors") or blueprint.terrain.size_m > 1000
     most = MAX_MASTER_OBJECTS if big else MAX_SCENE_OBJECTS
     # What was copied together, as old ID and new one.
     copies: dict[str, str] = {}
