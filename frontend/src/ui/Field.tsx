@@ -1,5 +1,5 @@
-import { useId, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, Upload } from "../components/Icons";
+import { useId, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Upload } from "../components/Icons";
 import "./Field.css";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value">;
@@ -147,7 +147,22 @@ export function FileField({ label, accept, fileName, onFile }: {
   );
 }
 
-export function FieldGroup({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function FieldGroup({ title, hint, folded, children }: {
+  title: string; hint?: string;
+  /** Closed until someone opens it: for what few people need. */
+  folded?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  if (folded) return (
+    <details className="field-group__fold" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="field-group__title field-group__title--fold"><ChevronRight size={14} />{title}</summary>
+      {open && <div className="field-group">
+        {hint && <p className="field-group__hint">{hint}</p>}
+        {children}
+      </div>}
+    </details>
+  );
   return (
     <fieldset className="field-group">
       <legend className="field-group__title">{title}</legend>

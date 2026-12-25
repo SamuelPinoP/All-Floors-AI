@@ -30,11 +30,12 @@ export function projectGeometry(geometry: THREE.BufferGeometry, size: [number, n
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
 }
 
-export function projectTerrainUV(geometry: THREE.BufferGeometry, material: MaterialSettings) {
-  const source = geometry.getAttribute("uv");
-  const uv: number[] = [];
-  for (let i = 0; i < source.count; i++) uv.push(...transformUV(source.getX(i), source.getY(i), material));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+/** Places a material on the terrain. `plain` is the terrain's own mapping, before any material. */
+export function projectTerrainUV(geometry: THREE.BufferGeometry, material: MaterialSettings,
+  plain = geometry.getAttribute("uv").clone() as THREE.BufferAttribute) {
+  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, ...transformUV(plain.getX(i), plain.getY(i), material));
+  uv.needsUpdate = true;
 }
 
 export function pbrMaterial(settings: MaterialSettings, track: <T extends { dispose: () => void }>(item: T) => T) {
@@ -43,6 +44,7 @@ export function pbrMaterial(settings: MaterialSettings, track: <T extends { disp
     if (!data) return null;
     const map = track(new THREE.TextureLoader().load(data));
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = 8;
     if (channel === "base_color") map.colorSpace = THREE.SRGBColorSpace;
     return map;
   };

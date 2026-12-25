@@ -300,6 +300,32 @@
   font-weight: var(--weight-strong);
 }
 
+/* A legend stands outside its group's grid, so it brings its own gap. */
+.field-group > .field-group__title {
+  margin-bottom: var(--space-3);
+}
+
+.field-group__title--fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: -4px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.field-group__title--fold::-webkit-details-marker {
+  display: none;
+}
+
+.field-group__fold[open] > .field-group__title--fold {
+  margin-bottom: var(--space-3);
+}
+
+.field-group__fold[open] > .field-group__title--fold > svg {
+  transform: rotate(90deg);
+}
+
 .field-group__hint {
   color: var(--text-3);
   font-size: var(--type-xs);

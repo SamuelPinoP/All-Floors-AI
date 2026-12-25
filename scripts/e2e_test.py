@@ -199,8 +199,26 @@ class Studio:
             lambda response: response.url.endswith("/edits") and response.request.method == "POST"
         ) as saved:
             self.button(button).click()
-        assert saved.value.ok, f"{what} could not be saved (HTTP {saved.value.status})"
-        return saved.value.request.post_data_json["commands"][0]
+        return self.command(saved.value, what)
+
+    def saves_slider(self, label: str, key: str, what: str) -> dict:
+        """Hold an arrow key on a slider for a moment; return the one command it sent when let go."""
+        slider = self.page.get_by_role("slider", name=label, exact=True)
+        sent: list[str] = []
+        self.page.on("request", lambda request: request.url.endswith("/edits") and sent.append(request.url))
+        with self.page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+            slider.focus()
+            for _ in range(5):
+                self.page.keyboard.down(key)
+            assert not sent, f"{what} was saved while the key was still down"
+            self.page.keyboard.up(key)
+        assert len(sent) == 1, f"{what} was saved {len(sent)} times"
+        return self.command(saved.value, what)
+
+    @staticmethod
+    def command(response, what: str) -> dict:
+        assert response.ok, f"{what} could not be saved (HTTP {response.status}): {response.text()}"
+        return response.request.post_data_json["commands"][0]
 
 
 def prompt_to_scene(studio: Studio) -> str:
@@ -353,47 +371,89 @@ def surface_materials(studio: Studio) -> str:
     studio.open_world()
     studio.button("Objects").click()
     page.locator(".objects__row").first.click()
-    studio.button("Surface material").click()
+    page.get_by_text("Surface", exact=True).click()
+    command = studio.saves_edit("Brick", "Object material")
+    assert set(command["material"]["maps"]) == {"base_color", "roughness", "normal"}, "the brick pictures weren't sent"
     studio.shot("material-editor")
-    page.get_by_role("img", name="Texture to paint on").click(position={"x": 30, "y": 30})
-    command = studio.saves_edit("Apply material", "Object material")
-    assert command["material"]["maps"]["base_color"], "the painted colour map wasn't sent"
+    before = command["material"]["roughness"]
+    command = studio.saves_slider("Roughness", "ArrowLeft", "Roughness")
+    assert command["material"]["roughness"] < before, command["material"]["roughness"]
     studio.button("Close objects").click()
     page.keyboard.press("Escape")
     studio.button("Ground").click()
-    studio.saves_edit("Apply material", "Terrain material")
-    return "a painted object material and a terrain material were saved"
+    command = studio.saves_edit("Gravel", "Terrain material")
+    assert command["type"] == "set_terrain_material" and command["material"]["maps"]["base_color"]
+    studio.shot("ground")
+    studio.saves_edit("Natural ground", "The natural ground")
+    return "bricks were picked from their picture and tuned with a slider, and the ground turned to gravel and back"
 
 
-def foliage_and_wind(studio: Studio) -> str:
-    studio.open_world()
+def plants(studio: Studio) -> str:
+    """Plant and clear with a brush, straight on the ground."""
+    page = studio.page
+    world = studio.open_world()
     studio.button("Plants").click()
-    studio.shot("foliage-editor")
-    studio.saves_edit("Apply wind", "Wind settings")
-    return "the brush and wind controls open and wind settings were saved"
+    studio.button("Shrub").click()
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] * 0.4, box["y"] + box["height"] * 0.6
+
+    def stroke() -> dict:
+        with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 120, y + 20, steps=5)
+            studio.shot("plants")
+            page.mouse.up()
+        assert saved.value.ok, f"the stroke was not saved (HTTP {saved.value.status}): {saved.value.text()}"
+        return saved.value.json()
+
+    planted = stroke()
+    ids = planted["changes"][0]["object_ids"]
+    assert len(ids) >= 8, f"only {len(ids)} plants grew"
+    studio.button("Clear").click()
+    left = {item["id"] for item in stroke()["project"]["preview"]["objects"]}
+    assert not left & set(ids) or len(left & set(ids)) < len(ids), "nothing was cleared"
+    studio.button("Close plants").click()
+    return f"{len(ids)} shrubs planted in one stroke beside {len(world['preview']['objects'])} objects, then cleared"
 
 
 def water_features(studio: Studio) -> str:
+    page = studio.page
     studio.open_world()
     studio.button("Water").click()
-    studio.page.get_by_label("Water type", exact=True).select_option("waterfall")
+    studio.button("River").click()
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    for across, down in ((0.35, 0.55), (0.5, 0.62), (0.62, 0.58)):
+        page.mouse.click(box["x"] + box["width"] * across, box["y"] + box["height"] * down)
     studio.shot("water-editor")
-    studio.saves_edit("Save water", "Water feature")
-    return "a waterfall was saved"
+    command = studio.saves_edit("Finish", "River")
+    assert command["feature"]["kind"] == "river" and len(command["feature"]["points"]) == 3, command
+    wide = studio.saves_slider("Width (m)", "ArrowRight", "River width")
+    assert wide["feature"]["width"] > command["feature"]["width"]
+    return "a river was drawn in the world with three clicks and widened with a slider"
 
 
 def atmosphere(studio: Studio) -> str:
     page = studio.page
     studio.open_world()
     studio.button("Sky").click()
+    command = studio.saves_edit("Golden hour", "Sky")
+    assert command["track"]["settings"]["hour"] == 17.2, command
     studio.shot("atmosphere-editor")
-    studio.saves_edit("Apply preset", "Atmosphere preset")
-    expect(page.get_by_label("Time of day", exact=True)).to_have_value("10", timeout=60_000)
-    expect(studio.button("Save preset")).to_be_disabled()
-    page.get_by_label("New preset name").fill("Test daylight")
-    studio.saves_edit("Save preset", "Named atmosphere preset")
+    fog = command["track"]["settings"]["fog"]
+    command = studio.saves_slider("Fog", "ArrowRight", "Fog")
+    assert command["track"]["settings"]["fog"] > fog
+    studio.button("Undo").click()
+    expect(page.get_by_label("Fog", exact=True)).to_have_value(str(fog), timeout=15_000)
+    page.get_by_text("Your own looks", exact=True).click()
+    expect(studio.button("Save this look")).to_be_disabled()
+    page.get_by_label("Name", exact=True).fill("Test evening")
+    studio.saves_edit("Save this look", "Named look")
+    studio.button("Test evening").wait_for()
     studio.button("Close sky").click()
-    return "a lighting preset was applied and a named preset was saved"
+    return "a sky was picked from its picture, the fog slider saved one step that undo took back, and a look was named"
 
 
 def handles(studio: Studio) -> str:
@@ -449,7 +509,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "play": ("Play the world", play_the_world),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
     "materials": ("Surface materials", surface_materials),
-    "foliage": ("Foliage and wind", foliage_and_wind),
+    "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
 }

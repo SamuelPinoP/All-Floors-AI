@@ -4,32 +4,44 @@ import type { EditScene } from "../../lib/edits";
 import { Button, ButtonLink, IconButton } from "../../ui/Button";
 import { ColorField, FieldGroup, NumberField, Select, Slider, VectorField } from "../../ui/Field";
 import { Copy, Download, Focus, Trash } from "../Icons";
-import { MaterialEditor, defaultMaterial } from "../MaterialEditor";
+import { MaterialEditor } from "../MaterialEditor";
+import { WALLS } from "../../lib/surfaces";
+import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import "./SelectionPanel.css";
 
 const degrees = (radians: number) => Math.round((radians * 180) / Math.PI);
 const rounded = (values: number[]) => values.map((value) => String(Number(value.toFixed(2))));
 
-/** The selected object: where it stands, its size, colour and surface. Mount it with a new key per saved state. */
-export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplicate, onDelete }: {
+/** The object in another colour, the way the backend will paint it. */
+function painted(object: SceneObject, color: string): SceneObject {
+  if (!object.asset) return { ...object, color };
+  const parts = object.asset.group === "vegetation" ? { trim: color, glass: color, glow: color } : { body: color };
+  return { ...object, color, asset: { ...object.asset, materials: { ...object.asset.materials, ...parts } } };
+}
+
+/** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
+export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplicate, onDelete, onTry }: {
   project: Project; object: SceneObject; busy: boolean; edit: EditScene; onFocus: () => void;
   onDuplicate: () => void; onDelete: () => void;
+  /** Shows the object with another look before it is saved. Null goes back. */
+  onTry: (object: SceneObject | null) => void;
 }) {
-  const [position, setPosition] = useState(rounded(object.position));
-  const [size, setSize] = useState(rounded(object.size));
-  const [turn, setTurn] = useState(String(degrees(object.rotation_y)));
-  const [color, setColor] = useState(object.color);
+  // What is being typed. The rest follows the object, so dragging it changes the numbers.
+  const [typed, setTyped] = useState<{ position?: string[]; size?: string[]; turn?: string }>({});
+  const { position = rounded(object.position), size = rounded(object.size), turn = String(degrees(object.rotation_y)) } = typed;
+  const color = useDraft(object.color, (value) => onTry(value === null ? null : painted(object, value)),
+    (value) => edit({ type: "update_object", object_id: object.id, color: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
-  const [surface, setSurface] = useState(false);
 
-  function save(field: "position" | "size" | "rotation_y" | "color") {
+  function save(field: "position" | "size" | "rotation_y") {
     const same = field === "position" ? String(position) === String(rounded(object.position))
       : field === "size" ? String(size) === String(rounded(object.size))
-        : field === "color" ? color === object.color : turn === String(degrees(object.rotation_y));
+        : turn === String(degrees(object.rotation_y));
+    setTyped({});
     if (same || busy) return;
     const value = field === "position" ? position.map(Number) : field === "size" ? size.map(Number)
-      : field === "color" ? color : ((Number(turn) % 360) * Math.PI) / 180;
+      : ((Number(turn) % 360) * Math.PI) / 180;
     void edit({ type: "update_object", object_id: object.id, [field]: value });
   }
   const at = (values: string[], index: number, value: string) => values.map((item, i) => (i === index ? value : item));
@@ -48,20 +60,20 @@ export function SelectionPanel({ project, object, busy, edit, onFocus, onDuplica
       </div>
       <FieldGroup title="Place">
         <VectorField label="Position (m)" values={position} disabled={busy} onCommit={() => save("position")}
-          onChange={(index, value) => setPosition(at(position, index, value))} />
+          onChange={(index, value) => setTyped({ ...typed, position: at(position, index, value) })} />
         <VectorField label="Size (m)" values={size} disabled={busy} onCommit={() => save("size")}
-          onChange={(index, value) => setSize(at(size, index, value))} />
-        <NumberField label="Turn" unit="°" value={turn} disabled={busy} onChange={setTurn} onCommit={() => save("rotation_y")} />
+          onChange={(index, value) => setTyped({ ...typed, size: at(size, index, value) })} />
+        <NumberField label="Turn" unit="°" value={turn} disabled={busy} onChange={(value) => setTyped({ ...typed, turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
       <FieldGroup title="Look">
-        <ColorField label="Color" value={color} disabled={busy} onChange={setColor} onCommit={() => save("color")} />
-        <Button aria-expanded={surface} onClick={() => setSurface(!surface)}>Surface material</Button>
+        <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
       </FieldGroup>
-      {surface && (
-        <MaterialEditor initial={object.material ?? defaultMaterial(object.color)} busy={busy}
-          onApply={(material) => void edit({ type: "update_object", object_id: object.id, material })}
-          onReset={() => void edit({ type: "update_object", object_id: object.id, clear_material: true })} />
-      )}
+      <FieldGroup folded title="Surface">
+        <MaterialEditor saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
+          covers={[Math.max(object.size[0], object.size[2]), object.size[1]]}
+          onTry={(material) => onTry(material && { ...object, material })}
+          onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />
+      </FieldGroup>
       {object.kind === "tree" && (
         <FieldGroup title="Plant">
           <Select label="Species" value={plant.species} options={PLANTS} onChange={(species) => setPlant({ ...plant, species })} />

@@ -4,19 +4,20 @@ import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage } from "./lib/stages";
-import type { Project, ProjectSummary, StageRow, SystemInfo } from "./types";
-import type { EditScene } from "./lib/edits";
+import type { Preview, Project, ProjectSummary, StageRow, SystemInfo } from "./types";
+import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
+import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { groundHeight } from "./viewport/playWorld";
 import { copyEdits } from "./viewport/poses";
 import type { ViewportStats } from "./viewport/SceneView";
-import type { ViewportHandle } from "./components/Viewport";
+import type { ViewportHandle, WorldBrush } from "./components/Viewport";
 import { Dock } from "./components/Dock";
 import { GenerationProgress } from "./components/GenerationProgress";
 import { Alert, Tower, X } from "./components/Icons";
-import { MaterialEditor, defaultMaterial } from "./components/MaterialEditor";
+import { MaterialEditor } from "./components/MaterialEditor";
 import { Home } from "./components/home/Home";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
@@ -66,6 +67,8 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   const viewportRef = useRef<ViewportHandle>(null);
+  const editQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const saving = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const installedVersion = system?.app.version;
 
@@ -145,6 +148,9 @@ export default function App() {
     setProjects(list.projects);
     return list.projects;
   };
+
+  const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
+  const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
     if (window.location.hash !== routeHash(next)) window.location.hash = routeHash(next);
@@ -468,12 +474,21 @@ export default function App() {
   }
 
   /** Applies changes as one undo step and shows the result. */
-  const edit: EditScene = async (...commands) => {
-    if (!project || busy) return null;
-    setBusy(true);
+  const edit: EditScene = (...commands) => {
+    if (!project || (busy && !saving.current)) return Promise.resolve(null);
+    // One after the other, so letting go of a slider while the last change is being saved loses nothing.
+    const next = editQueue.current.then(() => save(project.id, commands));
+    editQueue.current = next;
+    return next;
+  };
+
+  const save = async (projectId: string, commands: EditCommand[]) => {
+    saving.current = true;
+    // Most changes are saved before anyone could notice, so the buttons only wait for slow ones.
+    const slow = window.setTimeout(() => setBusy(true), 250);
     setError(null);
     try {
-      const result = await api.edit(project.id, commands);
+      const result = await api.edit(projectId, commands);
       setProject(result.project);
       const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
@@ -484,6 +499,8 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
       return null;
     } finally {
+      window.clearTimeout(slow);
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -589,7 +606,6 @@ export default function App() {
   }
 
   const preview = project && project.id === route.id ? project.preview : null;
-  const panelKey = `${project?.id}-${project?.edit_history?.cursor ?? 0}-${project?.updated_at}`;
   return (
     <div className={playing ? "app app--play" : "app"}>
       {!playing && topBar}
@@ -606,12 +622,14 @@ export default function App() {
               busy={busy} edit={edit} onSelect={selectAndLook} />
             : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy} edit={edit}
               center={() => viewportRef.current?.lookedAt() ?? [0, 0]} />
-            : panels.tool === "sky" ? <SkyPanel key={panelKey} preview={preview} busy={busy} edit={edit} />
-            : panels.tool === "water" ? <WaterPanel key={`${panelKey}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit} />
-            : panels.tool === "plants" ? <PlantsPanel key={project.id} preview={preview} busy={busy} edit={edit} />
-            : <div className="editor editor--panel"><MaterialEditor key={panelKey} initial={preview.terrain_material ?? defaultMaterial()} busy={busy}
-              onApply={(material) => void edit({ type: "set_terrain_material", material })}
-              onReset={() => void edit({ type: "set_terrain_material", material: null })} /></div>}
+            : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
+            : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
+              tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
+            : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
+            : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
+              surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
+              onTry={(material) => tryOut(material && { terrain_material: material })}
+              onSave={(material) => edit({ type: "set_terrain_material", material })} /></div>}
           </Dock>
         )}
 
@@ -653,9 +671,9 @@ export default function App() {
           </Dock>
         ) : project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
-            <SelectionPanel key={`${selectedObject.id}-${panelKey}`} project={project} object={selectedObject} busy={busy}
+            <SelectionPanel key={selectedObject.id} project={project} object={selectedObject} busy={busy}
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
-              onDuplicate={duplicateSelected} onDelete={deleteSelected} />
+              onDuplicate={duplicateSelected} onDelete={deleteSelected} onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
       </main>
