@@ -1,14 +1,20 @@
-import type { PersonLook, SceneObject } from "../types";
+import type { PersonLook, SceneObject, Preview } from "../types";
+import { useEffect, useState } from "react";
 import type { EditScene } from "../lib/edits";
-import { BEARDS, CARRIES, DOINGS, HAIR, HATS, SHOES, SKINS, surprise, TOPS } from "../lib/people";
+import type { WorldBrush } from "./Viewport";
+import { groundHeight } from "../viewport/playWorld";
+import { BEARDS, CARRIES, DOINGS, ENDS, HAIR, HATS, LONGEST_ROUTE, SHOES, SKINS, surprise, TOPS } from "../lib/people";
 import { useDraft } from "../lib/useDraft";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { ColorField, FieldGroup, Select } from "../ui/Field";
+import { Trash } from "./Icons";
+import "./Editor.css";
 import "./PersonEditor.css";
 
 /** What someone looks like and wears. Colours show while they are picked and are saved when let go. */
-export function PersonEditor({ object, person, busy, edit, onTry }: {
-  object: SceneObject; person: PersonLook; busy: boolean; edit: EditScene; onTry: (object: SceneObject | null) => void;
+export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBrush }: {
+  object: SceneObject; person: PersonLook; terrain: Preview["terrain"]; busy: boolean; edit: EditScene; onTry: (object: SceneObject | null) => void;
+  onBrush: (brush: WorldBrush | null) => void;
 }) {
   const save = (look: PersonLook) => edit({ type: "update_object", object_id: object.id, person: look });
   const draft = useDraft(person, (look) => onTry(look && { ...object, color: look.jacket, person: look }), save);
@@ -17,13 +23,45 @@ export function PersonEditor({ object, person, busy, edit, onTry }: {
     draft.change({ ...look, ...change });
     void draft.commit();
   };
+  const [drawing, setDrawing] = useState(false), route = look.route ?? [];
+  useEffect(() => {
+    if (!drawing) return;
+    onBrush({
+      kind: "points", radius: 0.6, spots: route.map(([x, z]) => [x, groundHeight(terrain, x, z), z]),
+      onStroke: ([[x, z]]) => {
+        if (route.length < LONGEST_ROUTE) draft.change({ ...look, route: [...route, [Number(x.toFixed(2)), Number(z.toFixed(2))]] });
+      },
+    });
+  });
+  useEffect(() => {
+    if (drawing) return () => onBrush(null);
+  }, [drawing, onBrush]);
   const color = (label: string, name: "hair" | "jacket" | "trim" | "trousers" | "boots" | "hatColor") => (
     <ColorField label={label} value={look[name]} disabled={busy} onCommit={() => void draft.commit()}
       onChange={(value) => draft.change({ ...look, [name]: value, ...(name === "jacket" && look.shirt === look.jacket ? { shirt: value } : {}) })} />
   );
   return (<>
     <FieldGroup title="Doing">
-      <Select label="Now" value={look.doing ?? "stand"} options={DOINGS} disabled={busy} onChange={(doing) => wear({ doing })} />
+      <Select label="Now" value={look.doing ?? "stand"} options={DOINGS} disabled={busy} onChange={(doing) => {
+        setDrawing(false);
+        wear({ doing });
+        // Someone without a route gets one drawn at once.
+        if (doing === "walk" && !route.length) setDrawing(true);
+      }} />
+      {look.doing === "stroll" && <p className="editor__note">Walks here and there around this place in Play.</p>}
+      {look.doing === "walk" && <>
+        <p className="editor__note">{drawing ? "Click the ground where they should go, one stop after another. The right button turns the view."
+          : route.length ? "Walks this route in Play, round whatever is in the way." : "They have nowhere to go yet."}</p>
+        {route.map(([x, z], i) => <div className="route" key={i}>
+          <span>Stop {i + 1}</span><span className="route__place">{x.toFixed(1)}, {z.toFixed(1)} m</span>
+          <IconButton label={`Remove stop ${i + 1}`} tip="left" disabled={busy} onClick={() => wear({ route: route.filter((_, j) => i !== j) })}><Trash size={14} /></IconButton>
+        </div>)}
+        <div className="editor__actions">
+          {drawing ? <Button kind="main" disabled={busy} onClick={() => { setDrawing(false); void draft.commit(); }}>Done</Button>
+            : <Button disabled={busy || route.length >= LONGEST_ROUTE} onClick={() => setDrawing(true)}>Add stops</Button>}
+        </div>
+        <Select label="At the last stop" value={look.route_ends ?? "back"} options={ENDS} disabled={busy} onChange={(route_ends) => wear({ route_ends })} />
+      </>}
     </FieldGroup>
     <FieldGroup title="Looks">
       <div className="skins" role="group" aria-label="Skin">

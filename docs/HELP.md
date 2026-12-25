@@ -108,7 +108,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 
 - Objects are simple shapes made in code, from a fixed catalogue. An unusual request gets the nearest type.
 - A world is one piece of land without caves or overhangs, not an endless one.
-- No pictures as input, and no talking characters. People talk among themselves, sit and wave, but stay where they are for now.
+- No pictures as input, and no talking characters. People walk about and talk among themselves, but they don't answer you yet.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 
