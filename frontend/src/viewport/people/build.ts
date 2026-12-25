@@ -1,7 +1,7 @@
 import { extras, underHat, type Fitting } from "./extras";
-import type { BodyMeta, Library, Parts, PieceMeta } from "./library";
+import type { BodyMeta, CostumeMeta, Library, Parts, PieceMeta } from "./library";
 import type { Rig } from "../character/person";
-import type { Recipe, Tone } from "./recipe";
+import { toneOf, type Recipe, type Tone } from "./recipe";
 
 export type Detail = "near" | "middle" | "far";
 /** A part of somebody that is drawn with one picture. */
@@ -112,7 +112,7 @@ function uncovered({ near, from, ...arrays }: Record<string, Numbers>, outfit: s
 }
 
 export async function build(library: Library, recipe: Recipe, detail: Detail): Promise<Built> {
-  const names = { outfit: `outfit-${recipe.outfit}`, shoes: `shoes-${recipe.shoes}`, hair: recipe.hair && `hair-${recipe.hair}`, beard: recipe.beard && `beard-${recipe.beard}`, eyes: "face-eyes", brows: `brows-${recipe.brows}`, lashes: `lashes-${recipe.lashes}` };
+  const costume = recipe.costume ? await library.costume(recipe.costume) : null, names = { outfit: `outfit-${recipe.outfit}`, shoes: `shoes-${recipe.shoes}`, hair: recipe.hair && `hair-${recipe.hair}`, beard: recipe.beard && `beard-${recipe.beard}`, eyes: "face-eyes", brows: `brows-${recipe.brows}`, lashes: `lashes-${recipe.lashes}` };
   const body = await library.body(), pieces = new Map(await Promise.all(Object.values(names).filter((name) => name !== null).map(async (name) => [name, await library.piece(name)] as const)));
   const places = shapeBody(body, recipe.shapes), { slots } = body.meta, white: Tone = [1, 1, 1];
   const sheet = (name: string, picture = name, colour?: Tone): Sheet => {
@@ -128,6 +128,7 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
     colour: beard ? (vertex) => recipe.colours.skin.map((value, k) => value + (recipe.colours.hair[k] * 0.8 - value) * (beard[vertex] / 255) * (far ? 1 : 0.6)) as Tone : () => recipe.colours.skin,
   };
   const outfit = sheet(names.outfit), shoes = sheet(names.shoes);
+  if (costume) under(costume, body, skin, outfit);
   let ground = Infinity, top = -Infinity;
   for (let v = 1; v < shoes.places.length; v += 3) ground = Math.min(ground, shoes.places[v]);
   for (const v of body.meta.top) top = Math.max(top, places[v * 3 + 1]);
@@ -139,16 +140,45 @@ export async function build(library: Library, recipe: Recipe, detail: Detail): P
     joints[name] = [middle[0] * size, (middle[1] - ground) * size, middle[2] * size];
   }
   const lay = (sheets: Sheet[], plain = false) => portion(sheets, plain, ground, size);
+  const layers = costume ? layersOf(costume, body, places, detail) : [], shod = costume?.meta.hides.shoes ? [] : [shoes];
   const clothes = lay([outfit], far), hair = names.hair ? lay([sheet(names.hair)], far) : null, { wearing } = recipe;
   const fitting: Fitting = { bones: body.meta.bones.map(({ name }) => name), ...skullOf(body, places, ground, size), neck: joints.neck, girth: recipe.height / 1.785, chest: clothes, spine: joints.chest };
   if (hair) underHat(wearing.hat, fitting, hair.position);
   const more = extras(wearing, fitting, { near: 1, middle: 1.6, far: 3.2 }[detail], far), rig = { joints, bones: body.meta.bones, height: recipe.height, head: recipe.head };
-  if (far) return { ...rig, portions: [together([lay([skin], true), clothes, lay([shoes, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...more])] };
+  if (far) return { ...rig, portions: [together([lay([skin], true), clothes, lay([...shod, sheet(names.eyes, "", [0.05, 0.04, 0.04])], true), ...hair ? [hair] : [], ...more, ...layers.length ? [lay(layers, true)] : []])] };
   const dark = (by: number) => recipe.colours.hair.map((value) => value * by) as Tone;
   return { ...rig, portions: [
-    lay([skin]), clothes, lay([shoes]), lay([sheet(names.eyes, `eyes-${recipe.eyes}`, white)]), lay([sheet(names.brows, names.brows, dark(0.6))]), lay([sheet(names.lashes, names.lashes, dark(0.25))]),
+    lay([skin]), clothes, ...shod.map((one) => lay([one])), lay([sheet(names.eyes, `eyes-${recipe.eyes}`, white)]), lay([sheet(names.brows, names.brows, dark(0.6))]), lay([sheet(names.lashes, names.lashes, dark(0.25))]),
     ...hair ? [hair] : [], ...names.beard ? [lay([sheet(names.beard, "beard")])] : [], ...[...new Set(more.map(({ picture }) => picture))].map((picture) => together(more.filter((one) => one.picture === picture))),
+    ...[...new Set(layers.map(({ picture }) => picture))].map((picture) => lay(layers.filter((one) => one.picture === picture))),
   ] };
+}
+
+/** The layers of a costume on this body, each in its own colour, darker in its folds and dusty at the hem. */
+function layersOf({ meta, arrays }: Parts<CostumeMeta>, body: Parts<BodyMeta>, places: Float32Array, detail: Detail): Sheet[] {
+  const { refs, weights, tone, uv } = arrays, count = refs.length / 3, from = Uint32Array.from({ length: count }, (_, v) => v), at = fit({ meta: { body: meta.body, scale: [null, null, null], normal: false, cut: false, twoSided: true }, arrays }, places);
+  const bones = new Uint8Array(count * 4), pulls = new Uint8Array(count * 4), sums = new Map<number, number>();
+  for (let v = 0; v < count; v++) {
+    sums.clear();
+    for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) { const bone = body.arrays.bones[refs[v * 3 + k] * 4 + i], pull = body.arrays.pulls[refs[v * 3 + k] * 4 + i] * weights[v * 3 + k]; if (pull > 0) sums.set(bone, (sums.get(bone) ?? 0) + pull); }
+    const top = [...sums].sort((a, b) => b[1] - a[1]).slice(0, 4), all = top.reduce((sum, [, pull]) => sum + pull, 0);
+    let left = 255;
+    top.forEach(([bone, pull], i) => { bones[v * 4 + i] = bone; pulls[v * 4 + i] = Math.round((pull / all) * 255); left -= pulls[v * 4 + i]; });
+    pulls[v * 4] += left;
+  }
+  return meta.layers.map((layer) => {
+    const own = toneOf(layer.color), part = (level: Detail) => (arrays[level] as Uint16Array).subarray(layer[level][0], layer[level][0] + layer[level][1]);
+    return { picture: `costume-${layer.kind}`, normal: false, cut: false, twoSided: true, places: at, from, uv, fine: part("near"), index: part(detail), bones, pulls, colour: (v) => own.map((value, k) => value * tone[v * 3 + k] / 160) as Tone };
+  });
+}
+
+/** Takes away what a costume covers, so that nothing pokes through it: feet in boots, trouser legs in their shafts, sleeves in sleeves. */
+function under({ meta: { hides } }: Parts<CostumeMeta>, body: Parts<BodyMeta>, skin: Sheet, outfit: Sheet) {
+  const ankle = body.meta.bones.find(({ name }) => name === "footL")!.at, foot = ankle.reduce((sum, v) => sum + skin.places[v * 3 + 1], 0) / ankle.length + 0.3;
+  const arms = new Set(body.meta.bones.flatMap(({ name }, i) => /^arm[LR]$/.test(name) ? [i] : [])), most = (v: number) => { let best = 0; for (let k = 1; k < 4; k++) if (outfit.pulls[v * 4 + k] > outfit.pulls[v * 4 + best]) best = k; return outfit.bones[v * 4 + best]; };
+  const keep = (sheet: Sheet, wanted: (v: number) => boolean) => { const { index, from } = sheet, out: number[] = []; for (let t = 0; t < index.length; t += 3) if (wanted(from[index[t]]) || wanted(from[index[t + 1]]) || wanted(from[index[t + 2]])) out.push(index[t], index[t + 1], index[t + 2]); sheet.index = Uint32Array.from(out); };
+  if (hides.shoes) keep(skin, (v) => skin.places[v * 3 + 1] > foot);
+  keep(outfit, (v) => outfit.places[v * 3 + 1] > hides.below && !(hides.sleeves && arms.has(most(v))));
 }
 
 /** Where the top of the skull is and how wide it is, next to the one hats are modelled on. */

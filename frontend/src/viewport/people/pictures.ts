@@ -58,7 +58,7 @@ function weave(material: THREE.MeshStandardMaterial, threads: THREE.Texture, bum
 
 /** The pictures that a portion is drawn with, without the ends of their names. */
 export const picturesOf = ({ picture, normal }: Pick<Portion, "picture" | "normal">) =>
-  [picture, ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter(Boolean);
+  [picture, ...normal ? [`${picture}-normal`] : [], ...picture.startsWith("hair-") ? [`${picture}-flow`] : [], ...picture.startsWith("outfit-") ? ["hat-cloth", "hat-cloth-normal"] : [], ...picture.startsWith("skin-") ? ["pores"] : []].filter((file) => file && !file.startsWith("costume-"));
 
 /** The pictures and materials people share. Each is read the first time somebody needs it. */
 export class Pictures {
@@ -107,6 +107,7 @@ export class Pictures {
       roughness: { skin: 0.55, eyes: 0.06, hair: 0.62, beard: 0.8, shoes: 0.6, brows: 0.9, lashes: 0.9, hat: 0.82 }[kind] ?? 0.88,
     });
     material.name = picture || "people";
+    if (kind === "costume") { this.costume(material, picture.slice(8)); this.materials.set(key, material); return material; }
     if (picture) material.map = this.read(picture, true);
     if (normal) {
       material.normalMap = this.read(`${picture}-normal`, false);
@@ -131,6 +132,13 @@ export class Pictures {
     }
     this.materials.set(key, material);
     return material;
+  }
+
+  /** Cloth, leather and metal of a costume. Colours and folds are in the points. */
+  private costume(material: THREE.MeshStandardMaterial, of: string) {
+    if (of === "cloth" || of === "wool") { material.roughness = 0.92; material.normalMap = this.shared("hat-cloth-normal", false, THREADS); material.normalScale.setScalar(0.5); }
+    if (of === "leather") { material.roughness = 0.48; material.bumpMap = this.shared("pores", false, 9); material.bumpScale = 1.1; }
+    if (of === "metal") { material.metalness = 1; material.roughness = 0.3; }
   }
 
   dispose() {

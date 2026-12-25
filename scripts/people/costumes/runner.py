@@ -23,6 +23,6 @@ boots(m,BR,dict(color="#1a120d",kind="leather"),None,top=0.17)
 m.on='trunk'; at=m.band(W-0.05,0.05,0.026,BR,tilt=-0.03); k=np.argmin(np.abs(at[:,0]+0.17)+(at[:,2]<0)); m.box(at[k]+[-0.03,-0.06,0.0],(0.07,0.09,0.045),(-1,0,0.4),BR,0.012); m.box(at[k]+[-0.055,-0.045,0.01],(0.02,0.02,0.008),(-1,0,0.4),BRASS)
 m.on='chest'; m.rigid=np.array([0,neck-0.12,-0.12])
 # A staff on the back.
-A=np.array([-0.34,0.62,-0.24]); B=np.array([0.36,1.98,-0.20]); L=[A+(B-A)*t for t in np.linspace(0,1,20)]; m.tube(L,0.013,BR); 
+A=np.array([-0.27,0.80,-0.23]); B=np.array([0.36,1.98,-0.20]); L=[A+(B-A)*t for t in np.linspace(0,1,20)]; m.tube(L,0.013,BR); 
 for t in (0.03,0.97,0.5): m.tube([A+(B-A)*(t+d) for d in np.linspace(-0.025,0.025,6)],0.018,BRASS)
 m.save()

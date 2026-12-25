@@ -26,6 +26,14 @@ export interface PieceMeta {
   twoSided: boolean;
 }
 
+/** A costume in layers. Every point hangs on three of the body's, and takes its bones from them. */
+export interface CostumeMeta {
+  body: number;
+  layers: { color: string; kind: "cloth" | "wool" | "leather" | "metal" | "hair"; near: [start: number, count: number]; middle: [start: number, count: number]; far: [start: number, count: number] }[];
+  /** What it takes the place of: shoes, trouser legs below a height, and the sleeves under it. */
+  hides: { shoes: boolean; below: number; sleeves: boolean };
+}
+
 const TYPES = { Float32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array, Int8Array };
 
 export function readParts<Meta>(buffer: ArrayBuffer): Parts<Meta> {
@@ -44,6 +52,8 @@ export class Library {
 
   body(): Promise<Parts<BodyMeta>> { return this.open<BodyMeta>("body"); }
   piece(name: string): Promise<Parts<PieceMeta>> { return this.open<PieceMeta>(name); }
+
+  costume(name: string): Promise<Parts<CostumeMeta>> { return this.open<CostumeMeta>(`costume-${name}`); }
 
   private open<Meta>(name: string): Promise<Parts<Meta>> {
     let file = this.files.get(name);

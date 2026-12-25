@@ -14,11 +14,13 @@ export interface Recipe {
   skin: string;
   /** Colours as amounts of light, by slot. */
   colours: Record<string, Tone>;
+  /** The layers of a designed character, by name. */
+  costume?: string;
   /** Hats, scarves and packs. */
   wearing: Wearing;
 }
 export type Tone = [number, number, number];
-export type Being = Look & { age?: "child" | "adult" | "elder"; face?: number };
+export type Being = Look & { age?: "child" | "adult" | "elder"; face?: number; design?: string };
 
 const channel = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 export const toneOf = (hex: string): Tone => [1, 3, 5].map((at) => channel(parseInt(hex.slice(at, at + 2), 16) / 255)) as Tone;
