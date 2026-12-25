@@ -1,60 +1,22 @@
 import { useEffect, useRef } from "react";
-import type { Element, Spell } from "../engine/spells";
+import type { Spell } from "../engine/spells";
 import type { Preview } from "../types";
 import type { SceneView } from "../viewport/SceneView";
+import { SpellPicture } from "./SpellPicture";
 import "./FightHud.css";
 
-/** What each element looks like on screen: its light, its body and its shade. */
-const TONES: Record<Element, { light: string; body: string; shade: string; night: string }> = {
-  ice: { light: "#e9fbff", body: "#79cdf5", shade: "#2a6fae", night: "#0b1f33" },
-  fire: { light: "#fff0c2", body: "#ff9a3d", shade: "#c2361a", night: "#2b0f08" },
-  lightning: { light: "#ffffff", body: "#a9b8ff", shade: "#5a4bd6", night: "#15102e" },
-};
 const EMBER = "linear-gradient(90deg, #d8452b, #ff9a4d)", FROST = "linear-gradient(90deg, #4aa6dd, #c9f2ff)", LIFE = "linear-gradient(90deg, #b8322f, #f06a5d)";
 const HURT = "inset 0 0 22vmin 5vmin rgba(150, 12, 8, 0.85)";
-
-/** One crystal of the picture, standing on `x, y` and leaning by `turn` degrees. Its left side is in the light. */
-function Shard({ x, y, turn, tall, wide, tone }: { x: number; y: number; turn: number; tall: number; wide: number; tone: (typeof TONES)["ice"] }) {
-  return (
-    <g transform={`translate(${x} ${y}) rotate(${turn})`}>
-      <path d={`M0 ${-tall}L${wide} ${-tall * 0.68}L${wide * 0.72} 0H${-wide * 0.72}L${-wide} ${-tall * 0.68}Z`} fill={tone.body} />
-      <path d={`M0 ${-tall}L${-wide} ${-tall * 0.68}L${-wide * 0.72} 0H${-wide * 0.1}L${-wide * 0.2} ${-tall * 0.6}Z`} fill={tone.light} opacity="0.92" />
-      <path d={`M0 ${-tall}L${wide} ${-tall * 0.68}L${wide * 0.72} 0H${wide * 0.34}L${wide * 0.42} ${-tall * 0.64}Z`} fill={tone.shade} opacity="0.85" />
-      <path d={`M0 ${-tall}L${-wide * 0.2} ${-tall * 0.6}L${wide * 0.42} ${-tall * 0.64}Z`} fill={tone.light} />
-    </g>
-  );
-}
-
-function Picture({ element }: { element: Element }) {
-  const tone = TONES[element];
-  if (element === "fire") return <path d="M37 12c3 9 14 14 14 28a15 15 0 0 1-30 1c0-7 4-10 6-15 2 3 3 5 3 8 5-5 8-12 7-22z" fill={tone.body} stroke={tone.light} strokeWidth="1.5" />;
-  if (element === "lightning") return <path d="M41 10L22 40h12l-5 22 21-32H37z" fill={tone.light} stroke={tone.body} strokeWidth="2" />;
-  return <>
-    <Shard x={24} y={54} turn={-24} tall={25} wide={5} tone={tone} />
-    <Shard x={48} y={54} turn={26} tall={28} wide={5.5} tone={tone} />
-    <Shard x={36} y={57} turn={3} tall={43} wide={8} tone={tone} />
-  </>;
-}
 
 /** The outline of a slot, and the way round that the dark of a wait goes. */
 const ROUND = 26 * 2 * Math.PI;
 
 function Slot({ spell, onCast, touch }: { spell: Spell; onCast: (key: string) => void; touch: boolean }) {
-  const tone = TONES[spell.element], id = `slot-${spell.id}`, key = spell.key.toUpperCase();
+  const key = spell.key.toUpperCase();
   const picture = (
-    <svg viewBox="0 0 72 72" className="fight__picture" aria-hidden="true">
-      <defs>
-        <radialGradient id={`${id}-back`} cx="0.5" cy="0.35" r="0.8"><stop offset="0" stopColor={tone.shade} /><stop offset="1" stopColor={tone.night} /></radialGradient>
-        <linearGradient id={`${id}-rim`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={tone.light} stopOpacity="0.95" /><stop offset="1" stopColor={tone.body} stopOpacity="0.35" /></linearGradient>
-        <clipPath id={`${id}-in`}><rect x="3" y="3" width="66" height="66" rx="13" /></clipPath>
-      </defs>
-      <rect x="3" y="3" width="66" height="66" rx="13" fill={`url(#${id}-back)`} />
-      <g clipPath={`url(#${id}-in)`}>
-        <Picture element={spell.element} />
-        <circle data-wait cx="36" cy="36" r="26" fill="none" stroke="#05080d" strokeOpacity="0.74" strokeWidth="52" strokeDasharray={ROUND} strokeDashoffset={ROUND} transform="rotate(-90 36 36)" />
-      </g>
-      <rect data-rim x="3" y="3" width="66" height="66" rx="13" fill="none" stroke={`url(#${id}-rim)`} strokeWidth="1.8" />
-    </svg>
+    <SpellPicture element={spell.element} className="fight__picture">
+      <circle data-wait cx="36" cy="36" r="26" fill="none" stroke="#05080d" strokeOpacity="0.74" strokeWidth="52" strokeDasharray={ROUND} strokeDashoffset={ROUND} transform="rotate(-90 36 36)" />
+    </SpellPicture>
   );
   const inside = <>{picture}<span className="fight__left" data-left aria-hidden="true" />{!touch && <kbd className="play__key fight__key">{key}</kbd>}</>;
   return (

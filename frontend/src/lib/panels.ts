@@ -1,5 +1,5 @@
 /** Which panels are open. The studio remembers them on this PC between visits. */
-export const TOOLS = ["objects", "library", "sky", "water", "plants", "ground"] as const;
+export const TOOLS = ["objects", "library", "sky", "water", "plants", "ground", "spells"] as const;
 export type Tool = (typeof TOOLS)[number];
 
 export const DETAILS_TABS = ["world", "terrain", "steps", "checks", "history", "ai", "speed"] as const;

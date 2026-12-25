@@ -1103,7 +1103,7 @@ def accessibility(studio: Studio) -> str:
     world = studio.open_world()
     studio.hold_view(True)
     check("World", "main, header")
-    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground")
+    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground", "Spells")
     for tool in tools:
         studio.button(tool).click()
         expect(studio.button(tool)).to_have_attribute("aria-pressed", "true")

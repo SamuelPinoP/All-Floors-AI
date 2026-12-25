@@ -42,6 +42,7 @@ import { PlantsPanel } from "./components/panels/PlantsPanel";
 import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
+import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
 import { Button, IconButton } from "./ui/Button";
@@ -895,6 +896,7 @@ export default function App() {
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
+            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"

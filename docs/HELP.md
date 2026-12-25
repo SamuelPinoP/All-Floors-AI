@@ -100,6 +100,8 @@ Say what a spell should do, and it's on that key the next time you press Play:
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
+**Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
+
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
