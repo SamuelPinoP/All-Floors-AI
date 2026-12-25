@@ -255,10 +255,10 @@ def _parametric_building_recipe(
         "seed": seed,
     }
     detail = (
-        f"{style.title()} Â· {floors} floors Â· {wall_material} walls Â· "
-        f"{columns}Ã—{rows} window grid Â· {roof} roof"
+        f"{style.title()} · {floors} floors · {wall_material} walls · "
+        f"{columns}×{rows} window grid · {roof} roof"
     )
-    obj["detail"] = detail + (" Â· entrance" if door else "")
+    obj["detail"] = detail + (" · entrance" if door else "")
     return "parametric_building", params, {
         "body": body,
         "trim": trim,

@@ -29,7 +29,6 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services.chat_edit_fallback import deterministic_edit
-from app.services.pieces import PIECES
 from app.services.placing import Asked, settle
 from app.services.replies import describe, nothing_changed
 from app.services.scene_edits import (
@@ -54,6 +53,7 @@ from app.services.scene_edits import (
     object_delta,
     restore_object_deltas,
 )
+from app.services.starters import starters
 from app.store import Store
 from app.world_file import OPENED
 
@@ -602,7 +602,8 @@ class GenerationService:
     async def apply_edits(self, project_id: str, batch: SceneEditBatch) -> dict[str, Any]:
         """Validate a command batch against one saved project and save it atomically."""
         async with self.lock:
-            return await self._apply_edits_unlocked(project_id, batch)
+            asked = Asked("", looking_at=batch.near) if batch.near else None
+            return await self._apply_edits_unlocked(project_id, batch, asked=asked)
 
     async def _apply_edits_unlocked(
         self, project_id: str, batch: SceneEditBatch, description: str | None = None, asked: Asked | None = None
@@ -639,7 +640,7 @@ class GenerationService:
 
         # The land is made from the blueprint. Everything else changes what is on it.
         object_commands = [command for command in batch.commands if not isinstance(command, SetTerrain)]
-        library = PIECES | (project.get("asset_library") or {})
+        library = {**starters(), **(project.get("asset_library") or {})}
         if asked:
             object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)
         preview, new_edits, object_changes = await asyncio.to_thread(

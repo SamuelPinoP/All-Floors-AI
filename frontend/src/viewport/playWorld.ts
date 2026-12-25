@@ -61,16 +61,20 @@ export function floorAt(preview: Preview, x: number, z: number, feet: number): F
   return floor;
 }
 
-export function canWalk(point: Point, preview: Preview, feet?: number): boolean {
+/** Whether something of the wild, such as a boulder, stands at a spot. */
+export type Blocked = (point: Point) => boolean;
+
+/** Whether somebody can be at a spot. Feet at a height walk over what is lower. */
+export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number): boolean {
   const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z);
   if (water !== null && groundHeight(preview.terrain, point.x, point.z) < water + 0.15) return false;
-  return !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview);
+  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview);
 }
 
-export function findSpawn(preview: Preview): Point | null {
-  const canStart = (point: Point) => canWalk(point, preview) && !inRiver(preview, point.x, point.z);
+export function findSpawn(preview: Preview, blocked?: Blocked): Point | null {
+  const canStart = (point: Point) => canWalk(point, preview, blocked) && !inRiver(preview, point.x, point.z);
   const size = preview.terrain.size_m;
   const anchors = preview.objects.filter((object) => object.kind === "building").slice(0, 12)
     .map((object) => {

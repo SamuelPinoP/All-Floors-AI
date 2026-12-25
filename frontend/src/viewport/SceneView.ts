@@ -37,6 +37,7 @@ import { canWalk, floorAt, groundHeight } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
+import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
@@ -46,6 +47,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
@@ -173,6 +175,8 @@ export class SceneView {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private steering: Steering;
+  /** Makes things for their pictures in the Add panel. */
+  private pictured: ObjectModels | null = null;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -257,6 +261,8 @@ export class SceneView {
   private lastPlayLight = 0;
   private groundCover: GroundCover | null = null;
   private forest: Forest;
+  /** Fallen trunks, bushes and other wild things. */
+  private wild: Wild;
   private rocks: Rocks | null = null;
   private buildings: Buildings;
   private lampLight: LampLight;
@@ -298,6 +304,7 @@ export class SceneView {
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
     this.lampLight = new LampLight(this.quality.level === "low");
+    this.wild = new Wild(this.quality);
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
@@ -637,6 +644,8 @@ export class SceneView {
     return point;
   }
 
+  /** Whether a trunk or a cactus stands at a spot. */
+  private inTheWay = (point: { x: number; z: number }) => this.wild.blocks.at(point);
   private ground = (x: number, z: number) => (this.preview ? groundHeight(this.preview.terrain, x, z) : 0);
 
   private showPoses(poses: Pose[]) {
@@ -988,7 +997,7 @@ export class SceneView {
   /** Put the player down at a place, on the ground or on what is under a height. */
   private stand(x: number, z: number, y?: number): boolean {
     const { height, object } = floorAt(this.around, x, z, y ?? -Infinity);
-    if (!canWalk({ x, z }, this.around, object ? height : undefined)) return false;
+    if (!canWalk({ x, z }, this.around, this.inTheWay, object ? height : undefined)) return false;
     this.walk = { ...standing(x, z), ...(object ? { floor: height, on: object.id } : {}) };
     return true;
   }
@@ -1045,6 +1054,14 @@ export class SceneView {
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old).model(placed, this.ownSurfaces().get(id)));
   }
 
+  /** A picture of something that needn't be in the world, as it would stand there. */
+  portrait(object: SceneObject): string | null {
+    if (this.disposed || this.walker) return null;
+    this.pictured ??= new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, 2, this.buildings.old);
+    const thing = treeKind(object) ? exportTrees([object])[0] : this.pictured.model(object);
+    return portrait(this.renderer, thing).toDataURL("image/png");
+  }
+
   /** A small JPEG of the world as it looks now. */
   async picture(): Promise<Blob | null> {
     await Promise.all([this.arrival.settled(), this.rocks?.ready]);
@@ -1076,7 +1093,7 @@ export class SceneView {
     const back = this.viewpoint();
     this.resetView();
     const from = this.camera.position.clone(), target = this.controls.target.clone();
-    const spot = openingView(this.preview, this.outsideHeight, this.rig.lightAt(12)) ?? { x: target.x, z: target.z, yaw: 0 };
+    const spot = openingView(this.preview, this.outsideHeight, this.rig.lightAt(12), this.inTheWay) ?? { x: target.x, z: target.z, yaw: 0 };
     this.route = { from, target, spot: { ...spot, y: this.walkSurface(spot.x, spot.z) } };
     this.controls.enabled = false;
     return new Promise((resolve) => {
@@ -1141,7 +1158,7 @@ export class SceneView {
 
   /** Where Play begins. */
   private opening(preview: Preview) {
-    return openingView(preview, this.outsideHeight, this.rig.lightAt(initialTime(preview.lighting.time_of_day) * 24));
+    return openingView(preview, this.outsideHeight, this.rig.lightAt(initialTime(preview.lighting.time_of_day) * 24), this.inTheWay);
   }
 
   /** Whether a player can walk from where Play begins to an object. */
@@ -1150,7 +1167,7 @@ export class SceneView {
     const goal = this.objectsById.get(id), spawn = this.preview && this.opening(this.preview);
     // A door opens and a coin is picked up, so neither closes the way.
     const still = this.preview && { ...this.preview, objects: this.preview.objects.filter(({ parts }) => !parts?.motion && !parts?.item) };
-    return Boolean(still && goal && spawn && canReach(still, spawn, goal, FOUND_AT));
+    return Boolean(still && goal && spawn && canReach(still, spawn, goal, FOUND_AT, this.inTheWay));
   }
 
   startPlay(): boolean {
@@ -1234,7 +1251,7 @@ export class SceneView {
     if (!this.preview) return;
     for (const side of [0.95, -0.95, 1.5, -1.5, 2.2, -2.2, Math.PI]) {
       const position = { x: spawn.x - Math.sin(this.walkYaw + side) * 3.2, z: spawn.z - Math.cos(this.walkYaw + side) * 3.2 };
-      if (!canWalk(position, this.preview)) continue;
+      if (!canWalk(position, this.preview, this.inTheWay)) continue;
       const guide = this.guide = new THREE.Group();
       this.guidePosition = position;
       guide.position.set(position.x, this.walkSurface(position.x, position.z), position.z);
@@ -1394,7 +1411,7 @@ export class SceneView {
       this.walk = this.stage.update(delta, this.walk, this.walker.position.y);
       if (this.stage.objects.update(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around);
+    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.around, this.inTheWay);
     this.jumpAsked = false;
     if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
@@ -1443,6 +1460,7 @@ export class SceneView {
     this.brush.dispose();
     this.clearScene();
     this.forest.dispose();
+    this.wild.dispose();
     this.crowd.dispose();
     this.tailor.dispose();
     this.buildings.dispose();
@@ -1687,8 +1705,12 @@ export class SceneView {
     this.buildBuildingSites(objects, preview);
     this.buildContactShadows(objects, preview);
     this.objectsById.clear();
-    const trees = this.forest.plant(objects, preview, this.outsideHeight);
-    if (trees.size) this.objectGroup.add(this.forest);
+    // Ground with a material of its own is bare.
+    if (this.terrainSurface && !preview.terrain_material) this.wild.fill(preview, this.terrainSurface);
+    else this.wild.empty();
+    this.objectGroup.add(this.wild);
+    const trees = this.forest.plant(objects, preview, this.outsideHeight, this.wild.growing);
+    if (trees.size || this.wild.growing.length) this.objectGroup.add(this.forest);
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
@@ -2120,9 +2142,8 @@ export class SceneView {
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
-    if (this.forest.update(this.camera.position)) this.rig.invalidate();
-    if (this.rocks?.update(this.camera.position)) this.rig.invalidate();
-    if (this.crowd.update(delta, this.camera.position, this.walker?.position ?? null)) this.rig.invalidate();
+    const { position } = this.camera, moved = [this.forest.update(position), this.wild.update(position), this.rocks?.update(position), this.crowd.update(delta, position, this.walker?.position ?? null)];
+    if (moved.includes(true)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

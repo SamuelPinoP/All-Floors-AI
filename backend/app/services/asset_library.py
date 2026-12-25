@@ -8,8 +8,6 @@ import json
 import math
 from typing import Any
 
-from app.engines.asset_mesh import build_asset_parts, shade_color
-
 
 def generated_assets(objects: list[dict[str, Any]], library: dict[str, Any]) -> dict[str, Any]:
     """Keep immutable source recipes even after their scene instances are removed."""
@@ -89,34 +87,3 @@ def instance(entry: dict[str, Any], position: list[float], rotation: float, obje
             "position": position, "size": list(entry["size"]), "rotation_y": rotation,
             "color": recipe["materials"]["body"], "accent": recipe["materials"]["trim"], "emissive": 0.1,
             "asset": recipe, "library_asset_id": entry["id"], "detail": "Instance of a project library asset."} | more
-
-
-def thumbnail(entry: dict[str, Any]) -> str:
-    """Render a small isometric SVG from the same mesh used by the viewport."""
-    parts = build_asset_parts(entry["recipe"], tuple(entry["size"]))
-    triangles = [tri for part in parts for tri in part.triangles]
-    if not triangles:
-        raise ValueError("This asset has no triangles.")
-    def project(v):
-        x, y, z = v
-        return (x - z, (x + z) * 0.42 - y)
-    points = [project(p) for tri in triangles for p in tri[:3]]
-    left, right = min(p[0] for p in points), max(p[0] for p in points)
-    top, bottom = min(p[1] for p in points), max(p[1] for p in points)
-    scale = min(132 / max(0.01, right - left), 88 / max(0.01, bottom - top))
-    ox, oy = 80 - (left + right) * scale / 2, 60 - (top + bottom) * scale / 2
-    polygons = []
-    # Cards are small. Bound SVG complexity so a page of thumbnails stays responsive.
-    max_polygons = 600
-    if len(triangles) > max_polygons:
-        triangles = triangles[::math.ceil(len(triangles) / max_polygons)]
-    for a, b, c, color, role in sorted(triangles, key=lambda tri: sum(p[0] + p[2] for p in tri[:3])):
-        coords = " ".join(f"{ox + project(p)[0] * scale:.1f},{oy + project(p)[1] * scale:.1f}" for p in (a, b, c))
-        u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
-        normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        length = math.sqrt(sum(n * n for n in normal)) or 1
-        light = abs((-0.35 * normal[0] + 0.8 * normal[1] + 0.48 * normal[2]) / length)
-        color = shade_color(color, 1 if role == "glow" else 0.62 + 0.55 * light)
-        polygons.append(f'<polygon points="{coords}" fill="{color}"/>')
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120">'
-            '<rect width="160" height="120" rx="10" fill="#233249"/>' + "".join(polygons) + '</svg>')
