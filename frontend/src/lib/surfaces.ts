@@ -160,6 +160,9 @@ export const GROUNDS: Surface[] = [
   { id: "snow", label: "Snow", metres: 8, bumps: 1.6 },
 ];
 
+/** Surfaces for roofs. */
+export const ROOFS: Surface[] = ["roof", "planks", "metal", "stone", "concrete", "gravel", "grass"].map((id) => [...WALLS, ...GROUNDS].find((surface) => surface.id === id)!);
+
 interface Drawn { colour: ImageData; normal: ImageData; rough: ImageData }
 
 /** Draws a surface's colour, bumps and roughness. */

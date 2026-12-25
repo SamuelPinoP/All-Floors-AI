@@ -24,11 +24,17 @@
   outline: none;
 }
 
-.viewport__tools {
+.viewport__corner {
   position: absolute;
   z-index: 4;
-  top: var(--space-3);
+  top: var(--space-2);
   right: var(--space-3);
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+}
+
+.viewport__tools {
   display: flex;
   flex-direction: column;
   gap: 2px;

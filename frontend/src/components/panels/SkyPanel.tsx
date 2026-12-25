@@ -44,7 +44,7 @@ export function SkyPanel({ preview, busy, edit, tryOut }: {
   const commit = () => void draft.commit();
 
   const rows = (list: Row[]) => list.map(([label, key, min, max, step]) => (
-    <Slider key={key} label={label} min={min} max={max} step={step} value={settings[key]} format={key === "hour" ? clock : undefined}
+    <Slider key={key} label={label} min={min} max={max} step={step} value={settings[key]} hours={key === "hour"}
       onChange={(value) => change({ [key]: value })} onCommit={commit} />
   ));
   const look = SKIES.find((sky) => Object.entries(sky.settings).every(([key, value]) => JSON.stringify(settings[key as keyof AtmosphereSettings]) === JSON.stringify(value)));

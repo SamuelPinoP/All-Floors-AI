@@ -1,5 +1,6 @@
 import { useId, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Upload } from "../components/Icons";
+import { clock, hourOf, percent, timeOf } from "../lib/format";
 import { useScrub } from "./useScrub";
 import "./Field.css";
 
@@ -100,28 +101,42 @@ export function Select<T extends string>({ label, value, options, onChange, hide
 
 const decimals = (step: number) => (String(step).split(".")[1] ?? "").length;
 
-/** A slider with a number you can also type. onCommit runs once, when the person lets go. */
-export function Slider({ label, value, min, max, step, unit, disabled, format, onChange, onCommit }: {
+/**
+ * A slider with a number you can also type. onCommit runs once, when the person lets go.
+ * A share, from nothing to all of it, reads as a percentage.
+ */
+export function Slider({ label, value, min, max, step, unit, disabled, format, hours, onChange, onCommit }: {
   label: string; value: number; min: number; max: number; step: number; unit?: string; disabled?: boolean;
   format?: (value: number) => string;
+  /** The value is an hour of the day, typed and read as a clock. */
+  hours?: boolean;
   onChange: (value: number) => void; onCommit?: () => void;
 }) {
   const id = useId();
+  const share = min >= 0 && max <= 1, scale = share ? 100 : 1;
+  const says = format ?? (hours ? clock : share ? percent : undefined);
+  const number = (
+    <input type="number" className="field__number" aria-label={`${label} value`} min={min * scale} max={max * scale} step={share ? 1 : step}
+      value={Number((value * scale).toFixed(share ? 0 : decimals(step)))} readOnly={disabled} {...held(disabled)}
+      onChange={(event) => {
+        const next = Number(event.target.value) / scale;
+        if (event.target.value !== "" && next >= min && next <= max) onChange(next);
+      }}
+      {...commitOn(onCommit)} />
+  );
   const fill = `${Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100))}%`;
   return (
     <div className="field">
       <div className="field__head">
         <label htmlFor={id}>{label}{unit && ` (${unit})`}</label>
-        <input type="number" className="field__number" aria-label={`${label} value`} min={min} max={max} step={step}
-          value={Number(value.toFixed(decimals(step)))} readOnly={disabled} {...held(disabled)}
-          onChange={(event) => {
-            const next = Number(event.target.value);
-            if (event.target.value !== "" && next >= min && next <= max) onChange(next);
-          }}
-          {...commitOn(onCommit)} />
+        {hours ? (
+          <input type="time" className="field__number field__number--time" aria-label={`${label} value`} value={timeOf(value)} readOnly={disabled} {...held(disabled)}
+            onChange={(event) => { const next = hourOf(event.target.value); if (next !== null) onChange(next); }}
+            {...commitOn(onCommit)} />
+        ) : share ? <span className="field__share">{number}%</span> : number}
       </div>
       <input id={id} type="range" className="field__range" style={{ "--fill": fill } as CSSProperties}
-        min={min} max={max} step={step} value={value} {...held(disabled)} aria-valuetext={format?.(value)}
+        min={min} max={max} step={step} value={value} {...held(disabled)} aria-valuetext={says?.(value)}
         onChange={(event) => { if (!disabled) onChange(Number(event.target.value)); }}
         onPointerUp={onCommit} onKeyUp={onCommit} />
     </div>
