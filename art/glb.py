@@ -71,6 +71,10 @@ class Glb:
         faces = np.asarray(faces).reshape(-1)
         attributes = {"POSITION": self._numbers(np.asarray(position, np.float32), "VEC3", 34962, True)}
         if normal is not None:
+            normal = np.asarray(normal, np.float64)
+            length = np.linalg.norm(normal, axis=1, keepdims=True)
+            # Thinning a shape can leave a corner that points nowhere. Up is as good as any for a sliver.
+            normal = np.where(length > 1e-6, normal / np.maximum(length, 1e-6), (0.0, 1.0, 0.0))
             attributes["NORMAL"] = self._numbers(np.asarray(normal, np.float32), "VEC3", 34962)
         if uv is not None:
             attributes["TEXCOORD_0"] = self._numbers(np.asarray(uv, np.float32), "VEC2", 34962)

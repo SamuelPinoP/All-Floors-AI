@@ -19,6 +19,7 @@ import random
 from typing import Any
 
 from app.engines.asset_mesh import (
+    GAME_PIECES,
     build_asset_mesh,
     clamp,
     hex_to_rgb,
@@ -58,6 +59,14 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "dumpster": ("Waste dumpster", "prop", "Utility"),
     "antenna": ("Antenna mast", "prop", "Utility"),
     "fence": ("Picket fence", "prop", "Garden"),
+    # What games are made of (services/pieces.py)
+    "door": ("Plank door", "prop", "For games"),
+    "platform": ("Deck", "prop", "For games"),
+    "coin": ("Coin", "prop", "For games"),
+    "button": ("Push button", "prop", "For games"),
+    "flag": ("Finish flag", "prop", "For games"),
+    "signpost": ("Wooden sign", "prop", "For games"),
+    "block": ("Cut stone", "prop", "For games"),
 }
 
 PALETTE_MODIFIERS: dict[str, tuple[float, float, float]] = {
@@ -326,6 +335,7 @@ def _prop_recipe(
         "dumpster": "dumpster",
         "antenna": "antenna",
         "fence": "fence",
+        **{piece: piece for piece in GAME_PIECES},
         "prop": "crate",
     }.get(kind, "crate")
     seed = rng.randrange(100000)

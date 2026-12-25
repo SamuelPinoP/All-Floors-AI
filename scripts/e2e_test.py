@@ -437,6 +437,47 @@ def chat_and_undo(studio: Studio) -> str:
     return "five changes by chat, one selected by its link and kept after a reload, two undone from their answers"
 
 
+def things_that_do_something(studio: Studio) -> str:
+    """Make a crate something to pick up, from its panel, and pick it up in Play."""
+    page = studio.page
+    world = studio.open_world()
+    project = world["id"]
+    edits = f"{studio.base}/api/projects/{project}/edits"
+    house = next(item for item in world["preview"]["objects"] if item["kind"] == "building")
+    (x, y, z), turn, away = house["position"], house["rotation_y"], house["size"][2] / 2 + 6
+    x, z = x + math.sin(turn) * away, z + math.cos(turn) * away
+    crate = {"type": "add_object", "kind": "crate", "label": "Lost crate", "position": [x, y, z], "size": [1, 1, 1]}
+    httpx.post(edits, json={"commands": [crate]}, timeout=30).raise_for_status()
+    page.reload()
+    studio.wait_until_drawn()
+    studio.button("Objects").click()
+    page.locator(".objects__row", has_text="Lost crate").click()
+    page.get_by_text("In Play", exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_label("What it does").select_option("pick_up")
+    studio.command(saved.value, "What it does")
+    expect(page.get_by_label("Worth")).to_have_value("1", timeout=15_000)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        studio.button("Add a rule").click()
+    rule = studio.command(saved.value, "The rule")["parts"]["rules"][0]
+    assert rule["when"] == "near" and rule["do"][0]["act"] == "say", rule
+    studio.shot("behaviour")
+
+    page.get_by_role("button", name="Play world").click()
+    page.get_by_text("0 / 1").wait_for(timeout=15_000)
+    page.evaluate("""([slot, seed, x, z]) => localStorage.setItem(slot, JSON.stringify({
+      version: 1, seed, quest: null, position: { x, z, yaw: 0, pitch: 0.1, time: 0.5, firstPerson: false, cycle: false },
+    }))""", [f"p2w-play-{project}", world["preview"]["terrain"]["seed"], x, z])
+    page.keyboard.press("Escape")
+    menu = page.get_by_role("dialog", name="Paused")
+    menu.get_by_role("button", name="Go to my saved place").click()
+    menu.get_by_role("button", name="Keep playing").click()
+    page.get_by_text("1 / 1").wait_for(timeout=30_000)
+    page.get_by_text("Lost crate: Hello!").wait_for(timeout=10_000)
+    studio.shot("picked-up")
+    return "a crate was made something to pick up, with a rule that speaks, and picked up in Play"
+
+
 def surface_materials(studio: Studio) -> str:
     page = studio.page
     # People have no surface to pick, so this needs something that was built.
@@ -1067,6 +1108,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
+    "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
@@ -1076,6 +1118,19 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "game": ("A game without the studio", a_game),
     "local-ai": ("Local AI offer", local_ai),
 }
+
+# About how many seconds the longer ones take in CI, so that the machines finish at about the same time.
+SECONDS = {"chat": 250, "parts": 125, "exports": 120, "handles": 115, "scene": 100, "local-ai": 90, "atmosphere": 80,
+           "plants": 75, "materials": 75, "objects": 70, "home": 35, "accessibility": 20}
+
+
+def part(index: int, count: int) -> list[str]:
+    """The tests of one of several machines: the longest first, each to the machine that has the least to do."""
+    parts: list[list[str]] = [[] for _ in range(count)]
+    length = {name: SECONDS.get(name, 60) for name in TESTS}
+    for name in sorted(TESTS, key=lambda name: -length[name]):
+        min(parts, key=lambda names: sum(length[one] for one in names)).append(name)
+    return [name for name in TESTS if name in parts[index - 1]]
 
 
 def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | None, str]:
@@ -1134,8 +1189,8 @@ def main() -> int:
 
     names = list(args.only or TESTS)
     if args.shard:
-        index, count = args.shard
-        names = names[index - 1::count]
+        chosen = part(*args.shard)
+        names = [name for name in names if name in chosen]
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None

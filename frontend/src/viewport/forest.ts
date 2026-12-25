@@ -386,6 +386,9 @@ export class Forest extends THREE.Object3D {
 /** How bright a kind's bark is on average, for programs that can't draw its grain. */
 const BARK_TONE = 1.35;
 
+/** How bright the brightest corner of a crown is, next to its leaves' own colour. */
+const LEAF_PEAK = 1.25;
+
 /** A leaf picture as bright as the studio draws it. Its shader makes the picture 2.1 times lighter. */
 function leafPicture(kind: LeafKind): THREE.Texture {
   const texture = leafTexture(kind, 512, 1), data = texture.image.data as Uint8Array;
@@ -450,7 +453,7 @@ export class TreeLooks {
   leaf(kind: LeafKind, tint: THREE.Color) {
     return this.surface(`leaf-${kind}`, tint, (shade) => {
       if (!this.leaves.has(kind)) this.leaves.set(kind, leafPicture(kind));
-      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade, map: this.leaves.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88 });
+      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade.multiplyScalar(LEAF_PEAK), map: this.leaves.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88 });
     });
   }
 }
@@ -463,8 +466,10 @@ export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), det
     if (!kind) return [];
     const tree = treeOf(object, kind), shape = tree.shape % SHAPES[detail], key = `${kind}-${shape}`;
     if (!shapes.has(key)) {
-      const made = treeShape(kind, shape, detail), { uv } = made.wood.attributes;
+      const made = treeShape(kind, shape, detail), { uv } = made.wood.attributes, lit = made.leaves?.getAttribute("color");
       for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / BARK_LONG);
+      // A file's corners can't be brighter than white, so the leaves' own colour takes that part.
+      if (lit) for (let i = 0; i < lit.count; i++) for (let k = 0; k < 3; k++) lit.setComponent(i, k, Math.min(1, lit.getComponent(i, k) / LEAF_PEAK));
       shapes.set(key, made);
     }
     const parts = shapes.get(key)!, group = new THREE.Group(), leafy = LEAF_OF[kind];

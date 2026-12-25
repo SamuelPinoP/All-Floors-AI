@@ -21,7 +21,17 @@ export function groundHeight(terrain: Terrain, x: number, z: number): number {
     : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
 }
 
-export function hitsObject(point: Point, object: SceneObject, radius = 0.38): boolean {
+/** How high a foot steps up without a jump, and how much room a body needs above it, in metres. */
+export const STEP = 0.45;
+const TALL = 1.75;
+/** Bins, barrels and barriers are lower than this, so somebody on a bridge passes above them. */
+const LOW = 1.2;
+
+const topOf = (object: SceneObject) => object.position[1] + object.size[1];
+
+/** Whether an object stands in the way. With `feet`, one that is low enough to step on or high enough to pass under doesn't. */
+export function hitsObject(point: Point, object: SceneObject, radius = 0.38, feet?: number): boolean {
+  if (feet !== undefined && (topOf(object) <= feet + STEP && standsOn(object) || object.position[1] >= feet + TALL)) return false;
   const dx = point.x - object.position[0], dz = point.z - object.position[2];
   if (object.kind === "tree") {
     if (object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)) return false;
@@ -35,15 +45,36 @@ export function hitsObject(point: Point, object: SceneObject, radius = 0.38): bo
   return Math.hypot(x - nearestX, z - nearestZ) < radius;
 }
 
+/** People and trees can't be stood on. */
+const standsOn = (object: SceneObject) => object.kind !== "tree" && object.kind !== "person";
+
+export interface Floor {
+  height: number;
+  /** The object that is stood on, or null for the ground. */
+  object: SceneObject | null;
+}
+
+/** What feet at a height come down on: the ground, or the top of an object under them. */
+export function floorAt(preview: Preview, x: number, z: number, feet: number): Floor {
+  let floor: Floor = { height: groundHeight(preview.terrain, x, z), object: null };
+  for (const object of preview.objects) {
+    const top = topOf(object);
+    if (top > floor.height && top <= feet + STEP && standsOn(object) && hitsObject({ x, z }, object, 0.16)) floor = { height: top, object };
+  }
+  return floor;
+}
+
 /** Whether something of the wild, such as a boulder, stands at a spot. */
 export type Blocked = (point: Point) => boolean;
 
-export function canWalk(point: Point, preview: Preview, blocked?: Blocked): boolean {
+/** Whether somebody can be at a spot. Feet at a height walk over what is lower. */
+export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number): boolean {
   const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z);
   if (water !== null && groundHeight(preview.terrain, point.x, point.z) < water + 0.15) return false;
-  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object)) && !hitsRock(point, preview) && !hitsClutter(point, preview);
+  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview)
+    && !(hitsClutter(point, preview) && (feet === undefined || feet < groundHeight(preview.terrain, point.x, point.z) + LOW));
 }
 
 export function findSpawn(preview: Preview, blocked?: Blocked): Point | null {

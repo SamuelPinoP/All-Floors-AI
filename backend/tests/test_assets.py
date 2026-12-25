@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.engines.asset_mesh import build_asset_parts, shade_color
+from app.engines.asset_mesh import GAME_PIECES, build_asset_parts, shade_color
 from app.engines.assets import (
     ASSET_ARCHETYPES,
     ASSET_ENGINE,
@@ -310,6 +310,7 @@ EXPECTED_PARAMS = {
     "vending_machine": {"rows"},
     "dumpster": {"wheels"},
     "antenna": {"crossbars"},
+    **{piece: set() for piece in GAME_PIECES},
 }
 
 

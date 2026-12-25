@@ -82,6 +82,7 @@ describe("the exported world", () => {
     const colour = (green: string) => ({ archetype: "pine_tree", params: {}, materials: { body: "#4a3628", trim: green } }) as unknown as SceneObject["asset"];
     const trees = Array.from({ length: 40 }, (_, i) => thing(String(i), i * 5, "pine_tree", { kind: "tree", size: [4, 9, 4], asset: colour(i % 2 ? "#487449" : "#497549") }));
     const scene = worldScene({ ...nothing(), objects: trees });
+    for (const mesh of scene.children.flatMap(meshes)) expect(Math.max(...(mesh.geometry.getAttribute("color")?.array ?? [0]))).toBeLessThanOrEqual(1);
     const shapes = new Set<THREE.BufferGeometry>(), surfaces = new Set<THREE.Material>();
     for (const tree of scene.children) {
       const [trunk, leaves] = meshes(tree);
