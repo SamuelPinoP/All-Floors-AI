@@ -16,6 +16,7 @@ import { readSettings, saveSettings, type Settings } from "./lib/settings";
 import { addables, addCommand, type Addable } from "./lib/starters";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
+import { onSolidGround } from "./viewport/ground/pads";
 import { copyEdits } from "./viewport/poses";
 import { QUALITY_NAMES, savedChoice, saveChoice, type QualityChoice, type QualityLevel } from "./viewport/quality";
 import { fileName, saveFile } from "./lib/saveFile";
@@ -62,7 +63,9 @@ export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [newRelease, setNewRelease] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [project, setProject] = useState<Project | null>(null);
+  const [saved, setProject] = useState<Project | null>(null);
+  // Buildings and what stands around them, on the level ground that is drawn for them.
+  const project = useMemo(() => saved?.preview ? { ...saved, preview: onSolidGround(saved.preview) } : saved, [saved]);
   const [selected, setSelected] = useState<string[]>([]);
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;

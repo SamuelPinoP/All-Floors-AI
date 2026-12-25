@@ -32,6 +32,9 @@ export class Waters extends THREE.Group {
     this.uniforms = createWaterUniforms(mirror, weather);
   }
 
+  /** The ground under the water moved. */
+  refresh() { this.bed?.refresh(); }
+
   /** Draw a world's water. The old water goes last, so its shaders are still there for the new. */
   fill(preview: Preview, outside: ((x: number, z: number) => number) | null) {
     const old = this.items;

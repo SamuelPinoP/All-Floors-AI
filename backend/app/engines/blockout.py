@@ -255,6 +255,8 @@ class Plot:
     ground: layout.Rect
     rank: float | None = None
     garden: bool = False
+    # How high its level ground lies, once the ground is fitted.
+    level: float | None = None
 
 
 @dataclass
@@ -464,6 +466,8 @@ def _fit_ground(hf: Heightfield, roads: list[dict[str, Any]], lanes: layout.Lane
                 levels[a] -= shift
                 levels[b] += shift
     pads = [(rect, level) for (rect, _), level in zip(pads, levels, strict=True)]
+    for plot, (_, level) in zip(town.plots, pads, strict=True):
+        plot.level = level
     if town.green:
         x, z, reach = town.green
         rim = [hf.height_at(*spot) for spot in ((x, z), *layout.ring(x, z, reach * 0.8))]
@@ -485,7 +489,10 @@ def _buildings(bp: EnvironmentBlueprint, hf: Heightfield, town: Town) -> list[di
     placed: list[dict[str, Any]] = []
     for index, plot in enumerate(town.plots):
         house = plot.house
-        ground = min(hf.height_at(x, z) for x, z in house.corners())
+        # The floor lies on the plot's level ground. Where a river or a road kept the ground from
+        # being levelled, it still lies between the lowest and the highest ground under it.
+        under = [hf.height_at(x, z) for x, z in (*house.corners(), (house.x, house.z))]
+        floor = clamp(plot.level if plot.level is not None else max(under), min(under), max(under))
         span = spec.max_height_m - spec.min_height_m
         if plot.rank is None:
             height = spec.min_height_m + span * (rng.random() ** 1.6)
@@ -501,7 +508,7 @@ def _buildings(bp: EnvironmentBlueprint, hf: Heightfield, town: Town) -> list[di
                 "label": f"{nouns.get(spec.style, 'Building')} {index + 1:02d}",
                 "kind": "building",
                 "category": "Buildings",
-                "position": [round(house.x, 2), round(ground - 0.3, 2), round(house.z, 2)],
+                "position": [round(house.x, 2), round(floor, 2), round(house.z, 2)],
                 "size": [round(w, 2), round(height, 2), round(d, 2)],
                 "rotation_y": round(math.remainder(house.yaw, math.tau), 3),
                 "color": bodies[index % len(bodies)],

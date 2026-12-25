@@ -13,6 +13,7 @@ from app.engines.blockout import build_preview
 from app.engines.terrain import Heightfield
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.schemas import EnvironmentBlueprint
+from app.services.foliage import ground
 
 VILLAGE = "Create a small village in green hills on a clear day with 8 cottages, a forest, a lake, benches and a road."
 CITY = "Create a modern city with 24 buildings, roads, streetlights and trees."
@@ -143,3 +144,19 @@ def test_cars_come_in_paints_seen_on_a_street() -> None:
     cars = [obj["color"] for preview in worlds for obj in preview["objects"] if obj["kind"] == "vehicle"]
     greys = [car for car in cars if max(rgb := bytes.fromhex(car[1:])) - min(rgb) < 24]
     assert len(set(cars)) > 3 and len(greys) >= len(cars) * 0.4
+
+@pytest.mark.parametrize("prompt", [
+    "A sandy beach with 6 beach houses by the sea, palm trees and a path.",
+    "An alpine mountain village with 12 chalets on steep slopes, pine forest and a road.",
+    "A desert canyon town with 10 adobe houses, a dusty road and dry trees at dusk.",
+    "A modern city with 20 towers in the mountains, roads, streetlights and cars.",
+])
+def test_floors_lie_on_the_ground_their_plot_was_given(prompt: str) -> None:
+    """Not under it, as when a floor was put below the lowest corner and sand covered the doors (#344)."""
+    preview = _world(prompt, 41)
+    for home in _of(preview, "Buildings"):
+        spots = [*_rect(home).corners(), _flat(home)]
+        under = [ground(preview["terrain"], x, z)[0] for x, z in spots]
+        assert min(under) - 0.01 <= home["position"][1] <= max(under) + 0.01, home["label"]
+        # The world's own points are metres apart, so the studio levels the rest (viewport/ground/pads.ts).
+        assert max(under) - min(under) < 6, home["label"]

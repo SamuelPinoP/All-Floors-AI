@@ -18,7 +18,9 @@ export function createBed(terrain: Preview["terrain"], outside: ((x: number, z: 
     const x = (i % FAR_SIDE / (FAR_SIDE - 1) - 0.5) * reach, z = (Math.floor(i / FAR_SIDE) / (FAR_SIDE - 1) - 0.5) * reach;
     return Math.max(Math.abs(x), Math.abs(z)) < size / 2 ? 0 : outside?.(x, z) ?? -50;
   }), FAR_SIDE);
-  return { near, far, size, reach, dispose() { near.dispose(); far.dispose(); } };
+  /** The ground moved: read it again. */
+  const refresh = () => { const heights = shapeOf(terrain)?.heights; if (heights) { (near.image.data as Float32Array).set(heights); near.needsUpdate = true; } };
+  return { near, far, size, reach, refresh, dispose() { near.dispose(); far.dispose(); } };
 }
 export type Bed = ReturnType<typeof createBed>;
 

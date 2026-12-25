@@ -10,6 +10,12 @@ export interface GroundShape {
   times: number;
   size: number;
   heights: Float32Array;
+  /** The land before the ground under buildings was levelled (pads.ts), which points that changed, and for which buildings. */
+  natural?: Float32Array;
+  levelled?: number[];
+  laid?: string;
+  /** Points that moved since whoever draws this ground last looked. */
+  moved: number[];
 }
 
 const shapes = new WeakMap<object, GroundShape>();
@@ -31,13 +37,15 @@ export function gridHeight(heights: ArrayLike<number>, n: number, size: number, 
     : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
 }
 
-/** An object that stands on a world's own points, moved with the finer ground under it. */
+/** An object that stands on the ground, moved with the finer ground under it. */
 export function seated<T extends { position: [number, number, number] }>(object: T, terrain: Grid): T {
   const shape = shapeOf(terrain), [x, y, z] = object.position;
   if (!shape) return object;
   const before = gridHeight(terrain.heights, terrain.resolution, terrain.size_m, x, z), now = gridHeight(shape.heights, shape.side, terrain.size_m, x, z);
+  // Its height was saved over the world's own points or over the ground that is drawn: whichever is closer.
+  const over = Math.abs(y - before) < Math.abs(y - now) ? y - before : y - now;
   // What was lifted off the ground on purpose stays where it was put.
-  return Math.abs(y - before) > 1 ? object : { ...object, position: [x, y + now - before, z] };
+  return Math.abs(over) > 1 || Math.abs(now + over - y) < 1e-4 ? object : { ...object, position: [x, now + over, z] };
 }
 
 /** How a river's bank rises from its bed, as `backend/app/engines/rivers.py` lays it. */
@@ -110,12 +118,21 @@ function layBeds(heights: Float32Array, side: number, cell: number, preview: Pre
   }
 }
 
-/** Work out the finer ground of a world and keep it for `groundHeight`. A world whose land didn't change keeps its shape. */
-export function shapeGround(preview: Preview, same?: Preview | null): GroundShape {
+/** The land that was shaped last. After an edit it comes back from the backend as new numbers that say the same. */
+let last: { source: number[]; rivers: string; size: number } | null = null;
+
+/**
+ * Work out the finer ground of a world and keep it for `groundHeight`. A world whose land didn't change
+ * keeps its shape, with the level ground of the buildings it had: `onSolidGround` (pads.ts) lays it for the new ones.
+ */
+export function shapeGround(preview: Preview): GroundShape {
   const { terrain } = preview, { resolution: n, size_m: size, heights: source } = terrain;
-  const known = source && (shapes.get(source) ?? (same ? shapes.get(same.terrain.heights) : undefined));
+  if (source?.length !== n * n) return { side: n, times: 1, size, heights: new Float32Array(n * n), moved: [] };
+  const rivers = JSON.stringify([preview.rivers, preview.water]);
+  const same = last && last.size === size && last.rivers === rivers && last.source.length === source.length && last.source.every((height, i) => height === source[i]);
+  const known = shapes.get(source) ?? (same ? shapes.get(last!.source) : undefined);
+  last = { source, rivers, size };
   if (known) { shapes.set(source, known); return known; }
-  if (source?.length !== n * n) return { side: n, times: 1, size, heights: new Float32Array(n * n) };
   const apart = size / (n - 1), times = Math.max(1, Math.min(4, Math.round(apart / 1.05), Math.floor(1024 / (n - 1))));
   const side = (n - 1) * times + 1, heights = new Float32Array(side * side);
   for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) heights[(z * side + x) * times] = source[z * n + x];
@@ -124,7 +141,7 @@ export function shapeGround(preview: Preview, same?: Preview | null): GroundShap
     for (let x = 0; x < side; x++) (x === 0 || x === side - 1 ? straightLine : smoothLine)(heights, x, side, n - 1, times);
     layBeds(heights, side, size / (side - 1), preview, apart);
   }
-  const shape = { side, times, size, heights };
+  const shape = { side, times, size, heights, moved: [] };
   shapes.set(source, shape);
   return shape;
 }

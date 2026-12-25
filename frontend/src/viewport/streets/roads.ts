@@ -10,7 +10,7 @@ const STEP = 2;
 export const KERB = 0.14;
 /** Later roads lie a hair higher, so two roads never fight over a crossing. */
 export const LIFT = 0.004;
-const WALK = 1.8;
+export const WALK = 1.8;
 
 export interface Section { x: number; y: number; z: number; /** To the right of the way along. */ rx: number; rz: number; along: number }
 export interface Lane { road: Road; half: number; /** Kerbs and pavements, or a country road with a soft edge. */ town: boolean; sections: Section[] }
