@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PersonLook, SceneObject } from "../../types";
+import type { PersonLook, Preview, SceneObject } from "../../types";
 import { EXPLORER } from "../character/look";
 import { surprise } from "../../lib/people";
 import { Crowd } from "./crowd";
+import { Ground } from "./ground";
 import { library } from "./people.testing";
 import { Tailor } from "./tailor";
 
@@ -90,6 +91,29 @@ describe("crowd", () => {
     expect(new THREE.Euler().setFromQuaternion(bone("a", "head").quaternion, "YXZ").y).toBeGreaterThan(0.3);
     expect(bone("c", "hips").getWorldPosition(new THREE.Vector3()).y).toBeLessThan(0.62);
     expect(bone("d", "handR").getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(1.4);
+  });
+
+  it("lets people walk about while Play lasts, and has everyone back home afterwards", async () => {
+    const world = { terrain: { size_m: 60, resolution: 3, relief_m: 0, heights: Array(9).fill(0), water_level_m: -5 }, water: { visible: false, level_m: -5 }, rivers: [], roads: [], paths: [], objects: [] } as unknown as Preview;
+    const all = [somebody("a", { position: [0, 0, 0], person: { ...LOOK, doing: "walk", route: [[6, 0]], route_ends: "stop" } }), somebody("b", { position: [0, 0, 9] })];
+    crowd.show(all, () => 0);
+    await crowd.ready();
+    const at = (id: string) => crowd.targets.find((target) => target.userData.objectId === id)!.parent!.position, eye = new THREE.Vector3(0, 3, 6);
+    for (let i = 0; i < 30; i++) crowd.update(1 / 30, eye);
+    expect(at("a").x).toBe(0);
+    crowd.play(() => new Ground(world));
+    for (let i = 0; i < 60; i++) crowd.update(1 / 30, eye);
+    expect(at("a").x).toBeGreaterThan(1);
+    // Nobody walks through somebody else, and stepping away always works.
+    expect(crowd.passes(at("a").x - 1, 0, at("a").x - 0.3, 0)).toBe(false);
+    expect(crowd.passes(at("a").x - 0.3, 0, at("a").x - 0.5, 0)).toBe(true);
+    for (let i = 0; i < 200; i++) crowd.update(1 / 30, eye);
+    expect(at("a").x).toBeCloseTo(6, 0);
+    expect(crowd.now(all)[0].position[0]).toBe(at("a").x);
+    expect(at("b").z).toBe(9);
+    crowd.play(null);
+    expect(at("a").x).toBe(0);
+    expect(crowd.now(all)).toBe(all);
   });
 
   it("leaves the world standing when the files of people are missing", async () => {

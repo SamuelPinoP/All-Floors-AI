@@ -2,6 +2,7 @@ import math
 import random
 
 import pytest
+from pydantic import ValidationError
 
 from app.engines import layout, people
 from app.engines.blockout import build_preview
@@ -129,3 +130,19 @@ def test_a_person_can_be_added_recoloured_dressed_resized_and_copied(village) ->
             {"type": "update_object", "object_id": preview["objects"][0]["id"], "person": look},
             preview=preview,
         )
+
+
+def test_a_route_is_saved_with_the_person_and_wild_numbers_are_refused(village) -> None:
+    _, preview = village
+    look = next(obj["person"] for obj in preview["objects"] if obj["kind"] == "person")
+    walker = people.Person.model_validate(look | {"doing": "walk", "route": [[1, 2], [3.5, 4]], "route_ends": "round"})
+    assert walker.model_dump(mode="json")["route"] == [[1.0, 2.0], [3.5, 4.0]]
+    for route in ([[1, float("inf")]], [[1, 2, 3]], [[0, 0]] * 25):
+        with pytest.raises(ValidationError):
+            people.Person.model_validate(look | {"route": route})
+
+
+def test_some_villagers_stroll(village) -> None:
+    _, preview = village
+    doing = [obj["person"]["doing"] for obj in preview["objects"] if obj["kind"] == "person"]
+    assert "stroll" in doing

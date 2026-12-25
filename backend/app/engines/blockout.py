@@ -934,20 +934,21 @@ def _lighting(bp: EnvironmentBlueprint) -> dict[str, Any]:
     }
     preset = dict(presets.get(tod, presets["day"]))
     weather = bp.lighting.weather
-    if weather in ("overcast", "foggy", "rain"):
+    if weather != "clear":
         preset["sky_top"] = "#6f7c8c" if tod == "day" else "#2a3446" if tod == "dawn" else "#1a2433"
         preset["sky_horizon"] = "#aab6c4" if tod == "day" else "#c9a9a8" if tod == "dawn" else "#2b3a4d"
         preset["sun_intensity"] *= 0.7
         preset["ambient_intensity"] = max(preset["ambient_intensity"], 0.9)
         preset["fog_color"] = "#9aa3b0" if tod in ("day", "dawn") else "#2b3a4d"
-    fog = max(float(bp.lighting.fog), 0.55 if weather == "foggy" else 0.3 if weather == "rain" else 0.0)
+    falling = weather in ("rain", "storm", "snow")
+    fog = max(float(bp.lighting.fog), 0.55 if weather == "foggy" else 0.3 if falling else 0.0)
     preset.update(
         {
             "time_of_day": tod,
             "weather": weather,
             "fog_density": round(fog, 3),
             "neon": bool(bp.lighting.neon),
-            "rain": weather == "rain",
+            "rain": weather in ("rain", "storm"),
         }
     )
     return preset

@@ -44,7 +44,7 @@ Allowed command objects:
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
   cursor from 0 to 1 and playing. Settings include hour, azimuth, elevation, sun_intensity, sky_intensity,
-  exposure, fog, rain, cloud, sky_top, horizon, fog_color, sun_color and wind.
+  exposure, fog, rain, snow, cloud, sky_top, horizon, fog_color, sun_color and wind.
 - apply_atmosphere_preset: type and name, such as Sunlit valley or Rainy forest.
 - save_atmosphere_preset: type, name and settings.
 - set_terrain: type and one or more of preset, size_m, relief_m, water_coverage, roughness.

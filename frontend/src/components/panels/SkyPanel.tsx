@@ -10,11 +10,11 @@ import { ColorField, FieldGroup, NumberField, Slider, Switch, TextField } from "
 import { Swatches } from "../../ui/Swatches";
 import "../Editor.css";
 
-type NumberKey = "hour" | "azimuth" | "sun_intensity" | "sky_intensity" | "exposure" | "fog" | "rain" | "cloud";
+type NumberKey = "hour" | "azimuth" | "sun_intensity" | "sky_intensity" | "exposure" | "fog" | "rain" | "snow" | "cloud";
 type Row = readonly [label: string, key: NumberKey, min: number, max: number, step: number];
 
 const MAIN: Row[] = [
-  ["Time of day", "hour", 0, 24, 0.25], ["Fog", "fog", 0, 1, 0.01], ["Clouds", "cloud", 0, 1, 0.01], ["Rain", "rain", 0, 1, 0.01],
+  ["Time of day", "hour", 0, 24, 0.25], ["Fog", "fog", 0, 1, 0.01], ["Clouds", "cloud", 0, 1, 0.01], ["Rain", "rain", 0, 1, 0.01], ["Snow", "snow", 0, 1, 0.01],
 ];
 const LIGHT: Row[] = [
   ["Brightness", "exposure", 0.1, 4, 0.05], ["Sunlight", "sun_intensity", 0, 10, 0.1], ["Sky light", "sky_intensity", 0, 5, 0.05],
@@ -49,7 +49,7 @@ export function SkyPanel({ preview, busy, edit, tryOut }: {
     <Slider key={key} label={label} min={min} max={max} step={step} value={settings[key]} format={key === "hour" ? clock : undefined}
       onChange={(value) => change({ [key]: value })} onCommit={commit} />
   ));
-  const look = SKIES.find((sky) => Object.entries(sky.settings).every(([key, value]) => settings[key as keyof AtmosphereSettings] === value));
+  const look = SKIES.find((sky) => Object.entries(sky.settings).every(([key, value]) => JSON.stringify(settings[key as keyof AtmosphereSettings]) === JSON.stringify(value)));
   const own = [...new Set([...NAMED, ...Object.keys(preview.atmosphere_presets ?? {})])];
 
   function addMoment() {

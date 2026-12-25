@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FoliageSettings, SceneObject } from "../../types";
+import type { FoliageSettings, Preview, SceneObject } from "../../types";
 import type { EditScene } from "../../lib/edits";
 import { KEYS } from "../../lib/shortcuts";
 import { Button, IconButton, Spinner } from "../../ui/Button";
@@ -12,6 +12,7 @@ import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
 import { PersonEditor } from "../PersonEditor";
+import type { WorldBrush } from "../Viewport";
 import "./SelectionPanel.css";
 
 const degrees = (radians: number) => Math.round((radians * 180) / Math.PI);
@@ -26,7 +27,7 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, naming, onNaming }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming }: {
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -36,6 +37,8 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   onDuplicate: () => void; onDelete: () => void; onDownload: (forGames: boolean) => Promise<void>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
+  terrain: Preview["terrain"];
+  onBrush: (brush: WorldBrush | null) => void;
 }) {
   // What is being typed. The rest follows the object, so dragging it changes the numbers.
   const [typed, setTyped] = useState<{ position?: string[]; size?: string[]; turn?: string }>({});
@@ -110,7 +113,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
         )}
         <NumberField label="Turn" unit="°" value={turn} disabled={busy} onChange={(value) => setTyped({ ...typed, turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
-      {object.person && <PersonEditor object={object} person={object.person} busy={busy} edit={edit} onTry={onTry} />}
+      {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {!object.person && <><FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
