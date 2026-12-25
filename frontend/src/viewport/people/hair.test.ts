@@ -20,6 +20,8 @@ describe("hair", () => {
     person.shadow = false;
     person.shadow = true;
     expect(drawn.map(({ castShadow }) => castShadow)).toEqual([true, false, true]);
+    person.wear([{ geometry, material: thick }], false);
+    expect(person.group.getObjectsByProperty("type", "SkinnedMesh")).toHaveLength(1);
     const ends = ENDS.get(thick)!;
     // The ends lie over what is there and hide nothing themselves.
     expect([ends.transparent, ends.depthWrite, ends.depthFunc]).toEqual([true, false, THREE.LessDepth]);

@@ -124,11 +124,11 @@ export class Person {
   /** Every joint, the hips first. */
   get joints(): readonly THREE.Bone[] { return this.skeleton.bones; }
 
-  /** Put on another set of things to show, such as a simpler one for far away. Takes the old ones off without freeing them. */
-  wear(things: readonly Worn[]) {
+  /** Put on another set of things to show, such as a simpler one for far away. Takes the old ones off without freeing them. Hair that isn't `soft` goes without its thin ends. */
+  wear(things: readonly Worn[], soft = true) {
     for (const mesh of this.meshes) mesh.removeFromParent();
     // Hair is drawn twice: the thick of it, and then its thin ends over everything behind them.
-    const all = things.flatMap((worn) => { const ends = ENDS.get(worn.material); return ends ? [worn, { ...worn, material: ends }] : [worn]; });
+    const all = things.flatMap((worn) => { const ends = soft && ENDS.get(worn.material); return ends ? [worn, { ...worn, material: ends }] : [worn]; });
     this.meshes = all.map(({ geometry, material }) => {
       const mesh = new THREE.SkinnedMesh(geometry, material);
       mesh.bind(this.skeleton, this.bound);

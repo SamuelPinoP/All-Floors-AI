@@ -21,7 +21,7 @@ const SEAM = 0.5;
 export function animated(rig: Rig, worn: readonly Worn[], names: readonly ClipName[], title: (name: ClipName) => string = (name) => name): { group: THREE.Group; clips: THREE.AnimationClip[] } {
   const person = new Person(rig), { joints } = person;
   person.group.rotation.y = Math.PI;
-  person.wear(worn);
+  person.wear(worn, false);
   const clips = names.map((name) => {
     const clip = CLIPS[name] as { seconds?: number; speed?: number; motion: Partial<Motion> }, speed = clip.speed ?? 0;
     const motion: Motion = { height: 0, ...clip.motion, speed }, seconds = clip.seconds ?? stride(speed / (person.height / MODEL)).cycle * 2;
