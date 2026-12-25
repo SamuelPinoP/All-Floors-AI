@@ -299,6 +299,17 @@ def on_land(trees: int, size_m: float) -> int:
     return min(MAX_TREES, round(trees * max(1.0, size_m / 900) ** 2))
 
 
+def trees_after(count: int, prompt: str, was_m: float, now_m: float) -> int:
+    """How many trees a plan needs once its land gets another size, unless the prompt says a number."""
+    asked = how_many(read_request(prompt).text, TREES, few=-1, many=-1, plain=0)
+    if not count or (asked and asked > 1):
+        return count
+    usual = count / max(1.0, was_m / 900) ** 2
+    if now_m >= was_m:
+        return on_land(round(usual), now_m)
+    return max(min(count, 12), round(count * (now_m / was_m) ** 2))
+
+
 def tree_count(request: Request, default: int, size_m: float = 800.0) -> int:
     """How many trees to plant. The default is for a place of 800 m whose prompt doesn't say."""
     default, dense, sparse = on_land(default, size_m), on_land(DENSE_TREES, size_m), on_land(SPARSE_TREES, size_m)

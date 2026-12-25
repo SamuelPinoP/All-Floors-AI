@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Place, Preview } from "../types";
-import { across, freePlace, overlaps, snapped, within } from "./maps";
+import { across, freePlace, overlaps, sideBySide, snapped, within } from "./maps";
 
 const at = (x: number, z: number, size_m = 200): Place => ({ x, z, size_m, turn: 0 });
 
@@ -39,4 +39,19 @@ test("a new floor starts on level ground that no other floor has", () => {
 
 test("a size reads as people say it", () => {
   expect([across(600), across(1500), across(2000)]).toEqual(["600 m", "1.5 km", "2 km"]);
+});
+
+test("worlds lie side by side with land between them, on no more than they need", () => {
+  const two = sideBySide([800, 800])!;
+  expect(two.size).toBe(2000);
+  expect(two.places.map(({ x, z }) => [x, z])).toEqual([[-465, 0], [465, 0]]);
+  for (const sizes of [[300, 200], [600, 400, 400], [800, 800, 800, 800], [2000 / 3, 500, 500, 300, 200]]) {
+    const { size, places } = sideBySide(sizes)!;
+    places.forEach((place, i) => {
+      expect(place.size_m).toBe(sizes[i]);
+      expect(within(place, size)).toEqual(place);
+      expect(places.some((other, k) => k !== i && overlaps(place, other))).toBe(false);
+    });
+  }
+  expect(sideBySide([1200, 1200])).toBeNull();
 });

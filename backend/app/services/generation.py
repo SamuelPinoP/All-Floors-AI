@@ -27,11 +27,22 @@ from app.orchestrator import signals
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
+from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services import floors_chat, people_chat
 from app.services.chat_edit_fallback import deterministic_edit
-from app.services.floors import CUT, Floors, brought, place_of, replay, with_ground
+from app.services.floors import (
+    CUT,
+    SMALLEST_M,
+    Floors,
+    PlaceRequest,
+    TogetherRequest,
+    brought,
+    place_of,
+    replay,
+    with_ground,
+)
 from app.services.placing import Asked, settle
 from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
@@ -356,8 +367,9 @@ class GenerationService:
         )
 
     async def generate(
-        self, project_id: str, prompt: str, emit: EventEmitter | None = None
+        self, project_id: str, prompt: str, emit: EventEmitter | None = None, size_m: float | None = None
     ) -> dict[str, Any]:
+        """Make a world from words. `size_m` is the size it has to be, whatever the words say."""
         project = self.store.get(project_id)
         if project is None:
             raise ProjectNotFound("Project not found.")
@@ -513,9 +525,11 @@ class GenerationService:
             if engine.kind == "heuristic" and engine.fallback_reason is None:
                 engine.fallback_reason = fallback_reason
 
-            if project.get("place"):
-                # A map under another world is as large as its place there.
-                blueprint.terrain.size_m = project["place"]["size_m"]
+            # A map under another world is as large as its place there.
+            forced = project["place"]["size_m"] if project.get("place") else size_m
+            if forced:
+                trees = trees_after(blueprint.vegetation.count, prompt, blueprint.terrain.size_m, forced)
+                blueprint.terrain.size_m, blueprint.vegetation.count = forced, trees
             await stage("validation", "running", "Running semantic checks…")
             report = validate_blueprint(blueprint, repairs)
             await stage(
@@ -713,6 +727,32 @@ class GenerationService:
             edit_history={"entries": entries, "cursor": cursor + 1},
         )
         return {"project": saved, "changes": changes}
+
+    async def together(self, wish: TogetherRequest, emit: EventEmitter | None = None) -> dict[str, Any]:
+        """A new master, made from words, with worlds that were made apart joined in it."""
+        await asyncio.to_thread(self.floors.can_go_together, wish)
+        master = self.store.create(wish.name)["id"]
+        placed: list[str] = []
+        try:
+            await self.generate(master, wish.words, emit, size_m=wish.size_m)
+            if emit:
+                await emit({"event": "stage", "stage": "join", "status": "running", "ts": time.time(),
+                            "message": "Joining the worlds…"})
+            async with self.lock:
+                for world in wish.worlds:
+                    place = PlaceRequest(x=world.x, z=world.z, size_m=SMALLEST_M, turn=world.turn)
+                    await asyncio.to_thread(self.floors.start, master, "world", place, None, world.id)
+                    placed.append(world.id)
+                self.store.rename(master, wish.name)
+                batch = SceneEditBatch.model_validate({"commands": [
+                    {"type": "bring_floor", "floor": number} for number in range(1, len(placed) + 1)]})
+                return (await self._apply_edits_unlocked(master, batch))["project"]
+        except BaseException:
+            # Nothing half done stays behind: the worlds are on their own again.
+            for world_id in placed:
+                self.store.set_place(world_id, None, None)
+            self.store.delete(master)
+            raise
 
     async def _floors_in_chat(
         self, project: dict[str, Any], message: str, progress: Callable[[str], Awaitable[None]]

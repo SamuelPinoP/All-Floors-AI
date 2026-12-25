@@ -111,7 +111,8 @@ export function reliefOf(world: MapWorld, px: number): Uint8ClampedArray<ArrayBu
     color = ground(looks[0]);
     // The ground of a floor has the colors of that floor, and they run into the master's across the seam.
     for (let k = 0; k < floors.length; k++) {
-      const share = ease(insideFloor(floors[k], x, z), 4, SEAM_M * 2);
+      const wander = Math.sin(x / 31 + z / 57) * Math.sin(z / 37 - x / 83) * 18 + Math.sin(x / 13.7 - z / 11.3) * 5;
+      const share = ease(insideFloor(floors[k], x, z) - SEAM_M + wander, -16, 16);
       if (share > 0) color = mix(color, ground(looks[k + 1]), share);
     }
     // Heights are a little paler, hollows a little deeper.

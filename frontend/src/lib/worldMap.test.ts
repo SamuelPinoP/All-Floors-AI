@@ -14,7 +14,7 @@ const pixel = (map: MapWorld, x: number, z: number, px = 81) => {
 const floor = (more: object = {}) => ({ number: 1, name: "Canyon", x: 80, z: 0, size_m: 200, turn: 0, theme: "natural", preset: "canyon", seed: 1, ...more }) as NonNullable<Preview["floors"]>[number];
 
 test("a floor has its own colors on the map of the master, and they run into the master's", () => {
-  const joined = world({ floors: [floor()] }), green = pixel(joined, -150, 0), red = pixel(joined, 80, 0), seam = pixel(joined, 5, 0);
+  const joined = world({ floors: [floor()] }), green = pixel(joined, -150, 0), red = pixel(joined, 80, 0), seam = pixel(joined, -12, 0);
   expect(green[1]).toBeGreaterThan(green[0]);
   expect(red[0]).toBeGreaterThan(red[1]);
   expect(seam[0]).toBeGreaterThan(green[0]);

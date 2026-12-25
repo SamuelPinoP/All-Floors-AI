@@ -1,11 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { api, chatStream, generateStream } from "./api";
+import { api, chatStream, generateStream, togetherStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage, saying } from "./lib/stages";
-import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, SystemInfo } from "./types";
+import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -58,6 +58,8 @@ const MOST_SELECTED = 50;
 const NOTHING: ReadonlySet<string> = new Set();
 
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, level: "high", settled: false };
+
+const fromWords = (project: Project, words: string) => (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => generateStream(project.id, words, onEvent, signal);
 
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
@@ -411,7 +413,8 @@ export default function App() {
       current.map((item) => (item.id === id ? { ...item, picture_at } : item)))).catch(() => undefined);
   }, []);
 
-  async function runGeneration(active: Project, text: string): Promise<boolean> {
+  /** Makes a world, step by step. `make` starts the work and passes on what it says. */
+  async function runGeneration(make: (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => Promise<void>): Promise<boolean> {
     setBusy(true);
     setError(null);
     setStages(initialStages());
@@ -422,9 +425,7 @@ export default function App() {
     const outcome: { project: Project | null; failed: boolean } = { project: null, failed: false };
 
     try {
-      await generateStream(
-        active.id,
-        text,
+      await make(
         (event) => {
           if (event.event === "stage") {
             setStages((current) => mergeStage(current, event));
@@ -478,7 +479,7 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Could not create a project.");
       return;
     }
-    if (!await runGeneration(made, text)) {
+    if (!await runGeneration(fromWords(made, text))) {
       // Leave no empty world behind, and keep the words so they can try again.
       setPrompt(text);
       await api.deleteProject(made.id).catch(() => undefined);
@@ -587,7 +588,7 @@ export default function App() {
     make: (floor, words) => {
       setProject(floor);
       go({ view: "world", id: floor.id });
-      void runGeneration(floor, words).then((done) => { if (!done) setPrompt(words); });
+      void runGeneration(fromWords(floor, words)).then((done) => { if (!done) setPrompt(words); });
     },
     lookAt,
   });
@@ -631,7 +632,7 @@ export default function App() {
   function change() {
     const message = prompt.trim();
     // A floor that is still empty gets its world from the first words.
-    if (project && !project.preview) return void (message && runGeneration(project, message));
+    if (project && !project.preview) return void (message && runGeneration(fromWords(project, message)));
     setPrompt("");
     void handleChat(message);
   }
@@ -880,6 +881,7 @@ export default function App() {
         {topBar}
         <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
           onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onOpenFile={(file) => void openFile(file)}
+          onTogether={(wish: Together) => { show({ tool: "maps" }); void runGeneration((onEvent, signal) => togetherStream(wish, onEvent, signal)); }}
           onNewFloor={(master) => { show({ tool: "maps" }); floors.startIn(master); go({ view: "world", id: master }); }}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""

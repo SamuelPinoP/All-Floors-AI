@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Annotated, Any, Literal
 
@@ -21,9 +22,9 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj
-from app.services.floors import PlaceRequest
+from app.services.floors import PlaceRequest, TogetherRequest
 from app.services.foliage import Coordinate
-from app.services.generation import GenerationError, ProjectNotFound
+from app.services.generation import EventEmitter, GenerationError, ProjectNotFound
 from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
@@ -533,6 +534,19 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
     if store.get(project_id) is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     service = request.app.state.generation
+    return _made_step_by_step(request, lambda emit: service.generate(project_id, body.prompt, emit))
+
+
+@router.post("/worlds/together/stream")
+async def put_worlds_together(body: TogetherRequest, request: Request):
+    """A master from words with saved worlds joined in it, with the same steps as for a new world."""
+    return _made_step_by_step(request, lambda emit: request.app.state.generation.together(body, emit))
+
+
+def _made_step_by_step(
+    request: Request, work: Callable[[EventEmitter], Awaitable[dict[str, Any]]]
+) -> StreamingResponse:
+    """Tell the studio each step of making a world, and stop the work when nobody listens any more."""
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
     async def emit(event: dict[str, Any]) -> None:
@@ -540,9 +554,9 @@ async def generate_blueprint_stream(project_id: str, body: GenerateRequest, requ
 
     async def runner() -> None:
         try:
-            project = await service.generate(project_id, body.prompt, emit)
+            project = await work(emit)
             await queue.put({"event": "result", "project": project})
-        except GenerationError as exc:
+        except (GenerationError, SceneEditError) as exc:
             await queue.put({"event": "error", "message": str(exc)})
         except Exception:  # noqa: BLE001 - never leak a stack trace to the UI
             log.exception("Generation failed")

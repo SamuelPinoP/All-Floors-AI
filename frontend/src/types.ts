@@ -230,6 +230,14 @@ export interface FloorInfo {
 }
 
 /** A master and the floors under it. */
+/** Saved worlds to join in a new master, where each comes to lie, and the words that its own land is made from. */
+export interface Together {
+  name: string;
+  words: string;
+  size_m: number;
+  worlds: Array<{ id: string; x: number; z: number; turn: number }>;
+}
+
 export interface Maps {
   master: { id: string; name: string; updated_at: string; size_m: number | null };
   floors: FloorInfo[];

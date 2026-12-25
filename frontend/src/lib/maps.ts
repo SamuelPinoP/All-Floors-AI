@@ -42,6 +42,40 @@ export function snapped(place: Place, others: readonly Place[], size: number, re
   return within({ ...place, x: pull(place.x, lines("x")), z: pull(place.z, lines("z")) }, size);
 }
 
+/** The largest world there is, in metres. */
+export const LARGEST = 2000;
+
+/** Worlds of these sizes in rows beside each other, with land between and around them, and the size of what holds them. Null when they need more than there is. */
+export function sideBySide(sizes: readonly number[]): { size: number; places: Place[] } | null {
+  const order = sizes.map((_, i) => i).sort((a, b) => sizes[b] - sizes[a]);
+  const sum = (row: number[]) => row.reduce((all, i) => all + sizes[i], 0);
+  for (const gap of [120, 60, 0]) for (let size = SMALLEST; size <= LARGEST; size += 100) {
+    const rows: number[][] = [];
+    for (const i of order) {
+      const row = rows.find((some) => sum(some) + sizes[i] + (some.length + 2) * gap <= size);
+      if (row) row.push(i); else rows.push([i]);
+    }
+    const deep = rows.map((row) => Math.max(...row.map((i) => sizes[i]))), wide = Math.max(...rows.map((row) => sum(row) + (row.length + 1) * gap));
+    const tall = deep.reduce((all, one) => all + one, 0);
+    if (wide > size || tall + (rows.length + 1) * gap > size) continue;
+    // What room is left goes between the worlds and around them.
+    const places = sizes.map((across): Place => ({ x: 0, z: 0, size_m: across, turn: 0 })), down = (size - tall) / (rows.length + 1);
+    let z = -size / 2;
+    rows.forEach((row, r) => {
+      const apart = (size - sum(row)) / (row.length + 1);
+      let x = -size / 2;
+      z += down + deep[r] / 2;
+      for (const i of row) {
+        places[i] = { ...places[i], x: round(x + apart + sizes[i] / 2, 5), z: round(z, 5) };
+        x += apart + sizes[i];
+      }
+      z += deep[r] / 2;
+    });
+    return { size, places: places.map((place) => within(place, size)) };
+  }
+  return null;
+}
+
 /** Where a new floor goes first: the most level, dry ground that no floor has, near the middle. */
 export function freePlace(world: Pick<Preview, "terrain" | "water">, others: readonly Place[], wanted?: number): Place | null {
   const { terrain, water } = world, size = terrain.size_m;

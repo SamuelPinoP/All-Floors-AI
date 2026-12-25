@@ -48,6 +48,28 @@ class PlaceRequest(BaseModel):
     turn: int = Field(default=0, ge=0, le=3)
 
 
+class PlacedWorld(BaseModel):
+    """A saved world and where its middle comes to lie."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=40)
+    x: float = Field(ge=-1000, le=1000, allow_inf_nan=False)
+    z: float = Field(ge=-1000, le=1000, allow_inf_nan=False)
+    turn: int = Field(default=0, ge=0, le=3)
+
+
+class TogetherRequest(BaseModel):
+    """Worlds that were made apart, and the land that lies around them."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=60)
+    words: str = Field(min_length=8, max_length=2000)
+    size_m: float = Field(ge=SMALLEST_M, le=2000, allow_inf_nan=False)
+    worlds: list[PlacedWorld] = Field(min_length=2, max_length=MOST_FLOORS)
+
+
 def place_of(saved: dict[str, Any]) -> Place:
     return Place(float(saved["x"]), float(saved["z"]), float(saved["size_m"]), int(saved.get("turn") or 0))
 
@@ -333,6 +355,29 @@ class Floors:
             raise SceneEditError(f"A world can have {MOST_FLOORS} maps under it.")
         return number
 
+    def _can_be_a_floor(self, world_id: str, master_id: str | None = None) -> dict[str, Any]:
+        world = self.store.get(world_id)
+        if world is None or not world.get("preview") or world["id"] == master_id:
+            raise SceneEditError("Pick a world to put here.")
+        if self.master_of(world):
+            raise SceneEditError(f"{world['name']} is under another world already.")
+        if self.store.floors(world["id"]):
+            raise SceneEditError(f"{world['name']} has maps of its own, so it can't go under this one.")
+        return world
+
+    def can_go_together(self, wish: TogetherRequest) -> None:
+        """Whether these worlds can lie in one, before any of it is made."""
+        lying: list[tuple[str, Place]] = []
+        for item in wish.worlds:
+            world = self._can_be_a_floor(item.id)
+            place = Place(item.x, item.z, world["preview"]["terrain"]["size_m"], item.turn)
+            if not place.fits(wish.size_m):
+                raise SceneEditError(f"{world['name']} doesn't fit there. Put it further in.")
+            for name, other in lying:
+                if place.overlaps(other):
+                    raise SceneEditError(f"{world['name']} and {name} can touch, but not cover each other.")
+            lying.append((world["name"], place))
+
     def start(
         self, master_id: str, how: str, wish: PlaceRequest, name: str | None = None, world_id: str | None = None
     ) -> dict[str, Any]:
@@ -340,13 +385,7 @@ class Floors:
         master = self._master(master_id)
         saved = wish.model_dump()
         if how == "world":
-            world = self.store.get(world_id or "")
-            if world is None or not world.get("preview") or world["id"] == master_id:
-                raise SceneEditError("Pick a world to put here.")
-            if world.get("master_id") and self.master_of(world):
-                raise SceneEditError(f"{world['name']} is under another world already.")
-            if self.store.floors(world["id"]):
-                raise SceneEditError(f"{world['name']} has maps of its own, so it can't go under this one.")
+            world = self._can_be_a_floor(world_id or "", master_id)
             saved["size_m"] = world["preview"]["terrain"]["size_m"]
         self._free(master, place_of(saved))
         number = self._next_number(master)

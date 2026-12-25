@@ -5,7 +5,7 @@ import math
 from app.engines.blockout import build_preview, object_budget
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.orchestrator.normalize import normalize_blueprint
-from app.orchestrator.request import hold_plan_to, read_request
+from app.orchestrator.request import hold_plan_to, read_request, trees_after
 from app.schemas import EnvironmentBlueprint
 
 
@@ -42,3 +42,10 @@ def test_the_woods_lie_all_over_a_big_land():
                 for east in (True, False) for south in (True, False)]
     assert min(quarters) > len(places) * 0.1
     assert sum(math.hypot(x, z) > 600 for x, _, z in places) > len(places) * 0.3
+
+
+def test_a_land_that_gets_another_size_gets_the_trees_for_it():
+    assert trees_after(480, "Green hills with a river and woods", 800, 1600) == 1517
+    assert trees_after(480, "Green hills with a river and woods", 800, 400) == 120
+    assert trees_after(12, "Green hills with 12 trees", 800, 1600) == 12
+    assert trees_after(0, "Bare hills without trees", 800, 1600) == 0

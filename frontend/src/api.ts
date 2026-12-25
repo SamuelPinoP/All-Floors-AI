@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo, Together } from "./types";
 import type { LocalAi } from "./lib/localAi";
 import type { PlayQuest } from "./viewport/playSession";
 
@@ -144,6 +144,10 @@ export async function generateStream(
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/blueprint/stream`, { prompt }, onEvent, signal);
 }
+
+/** Makes a new master from words and joins saved worlds in it, with the same steps as a new world. */
+export const togetherStream = (wish: Together, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<void> =>
+  postStream("/api/worlds/together/stream", wish, onEvent, signal);
 
 export async function chatStream(
   projectId: string,

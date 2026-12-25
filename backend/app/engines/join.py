@@ -726,7 +726,8 @@ def _grounds(land: Heightfield, floor: Heightfield, seam: Seam) -> None:
         masks["water"][there] = 255 if under else 0
         above = height - level
         if not under and above < 5.0:
-            shore = (1.0 - smoothstep(0.8, 5.0, above)) * 220
+            # A beach stays by its water, and doesn't cover all the low land behind it.
+            shore = (1.0 - smoothstep(0.8, 5.0, above)) * 220 * smoothstep(-24.0, -4.0, seam.side[at])
             masks["sand"][there] = max(int(masks["sand"][there] * (1 - near) + shore * near), 0)
         elif not under and above > 9.0 and near > 0.5 and masks["sand"][there] and not math.isinf(level):
             masks["grass"][there] = max(masks["grass"][there], int(masks["sand"][there] * near * (1 - rock / 255)))
@@ -809,10 +810,11 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
         # A lake whose middle the floor covers has gone.
         if seam.at(*body["center"]) < 0:
             kept.append(body)
-    dams = [(*body["center"], body["radius_m"], body["level_m"]) for body in (*kept, *fresh)]
+    dams = [(*body["center"], body["radius_m"], body["level_m"]) for body in (*kept, *fresh) if not body.get("was_sea")]
+    shore = own.water_level_m + lift if has_sea(own) and not has_sea(land) else None
     before = land.heights[:]
     lowest = land.water_level_m + 1.2 if has_sea(land) and not has_sea(own) else -math.inf
-    blend(land, own, seam, lift, own_held, master_held, dams, lowest)
+    blend(land, own, seam, lift, own_held, master_held, dams, lowest, shore)
 
     land.water_bodies = kept + fresh
     if fresh and not land.water_visible:

@@ -30,6 +30,9 @@ LONGEST_M = 150.0
 NEAREST_M = 26.0
 # Half the strip around the line where one land's ground turns into the other's.
 FADE_M = 11.0
+# A sea that becomes a lake: how high the ground behind its beach lies over the water, and how steep its bed goes down.
+DRY_M = 1.3
+BEACH = 0.085
 # The same for what covers the ground, and how far that reaches beyond the line or falls short of it.
 COVER_FADE_M = 17.0
 COVER_WANDER_M = 60.0
@@ -190,12 +193,14 @@ def _around(seam: Seam, x: float, z: float, reach: float) -> Iterable[tuple[int,
 def blend(
     master: Heightfield, floor: Heightfield, seam: Seam, lift: float, floor_held: Iterable[Held],
     master_held: Iterable[Held], dams: Iterable[tuple[float, float, float, float]] = (), lowest: float = -math.inf,
+    shore: float | None = None,
 ) -> None:
     """Put the floor's land on the master, ``lift`` metres higher than it was made, and let the two meet.
 
     Near what is held on one side, the line lies at that side's height. ``dams`` are the lakes
     beside the line, as middle, reach and level: the land between them and the other side stays
-    above their water, and the floor's own land above ``lowest``.
+    above their water, and the floor's own land above ``lowest``. ``shore`` is the level of a sea of
+    the floor that becomes a lake here: it gets a beach on every side, and dry land behind it.
     """
     place, count, cell = seam.place, seam.count, seam.cell
     points = list(seam.cells())
@@ -210,6 +215,16 @@ def blend(
                 near = firm * (1.0 - smoothstep(radius, radius + 38, math.hypot(px - x, pz - z)))
                 pull[at] = max(pull[at], near) if sign > 0 else min(pull[at], -near) if pull[at] <= 0 else pull[at]
 
+    def behind(at: int, there: int, x: float, z: float) -> float:
+        """The master's ground. Beside a sea that becomes a lake it is dry, and falls away gently from there."""
+        own = master.heights[there]
+        if shore is None or seam.side[at] > cell * 2:
+            return own
+        beyond = -seam.inside(x, z)
+        dry = max(own, shore + DRY_M + 0.3 - max(0.0, beyond) * 0.14)
+        fades = smoothstep(0.0, 40.0, beyond) * smoothstep(55.0, LONGEST_M - 2 * cell, -seam.side[at])
+        return dry + (own - dry) * fades
+
     made: dict[int, float] = {}
     line: dict[int, tuple[float, float]] = {}
     for at, there, x, z in points:
@@ -217,8 +232,11 @@ def blend(
         if side < -FADE_M - 2 * cell:
             continue
         made[at] = height = floor.height_at(*place.into(x, z)) + lift
+        if shore is not None:
+            # The bed comes up in a long slope to a beach that starts a little inside the line.
+            made[at] = height = max(height, shore + DRY_M - max(0.0, side) * BEACH * seam.reach[at])
         if abs(side) < cell * 1.6:
-            own = master.heights[there]
+            own = behind(at, there, x, z)
             # A great difference is mostly the floor's to make up, or a plain would get a wall of hills around it.
             share = 0.5 - 0.16 * smoothstep(25.0, 110.0, abs(height - own))
             share += (1.0 - share) * pull[at] if pull[at] > 0 else share * pull[at]
@@ -237,7 +255,7 @@ def blend(
         side = seam.side[at]
         if side <= -LONGEST_M:
             continue
-        own = master.heights[there]
+        own = behind(at, there, x, z)
         reach = clamp(abs(theirs[at]) * STRETCH * seam.reach[at], NEAREST_M, LONGEST_M)
         low = own + theirs[at] * (1.0 - smoothstep(0.0, reach, -side)) * (1.0 + min(0.0, pull[at]))
         if side <= -FADE_M:

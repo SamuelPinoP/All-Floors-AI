@@ -80,6 +80,7 @@
 }
 
 .new-floor__picture {
+  position: relative;
   display: grid;
   aspect-ratio: 16 / 10;
   place-items: center;

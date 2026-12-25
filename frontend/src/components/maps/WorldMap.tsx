@@ -11,46 +11,59 @@ const frameOf = ({ x, z, size_m }: Place, size: number): CSSProperties => ({
   width: `${(size_m / size) * 100}%`, height: `${(size_m / size) * 100}%`,
 });
 
+/** A place that is being chosen on a map. It can be dragged, or moved with the arrow keys. */
+export function PlaceFrame({ place, others, size, blocked, label, number, onChange, children }: {
+  place: Place; others: readonly Place[];
+  /** How wide the land under it is, in metres. */
+  size: number;
+  blocked?: boolean; label: string; number: ReactNode; onChange?: (place: Place) => void; children?: ReactNode;
+}) {
+  const grabbed = useRef<{ x: number; z: number; scale: number; place: Place } | null>(null);
+  function grab(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const scale = size / (event.currentTarget.parentElement?.getBoundingClientRect().width || 1);
+    grabbed.current = { x: event.clientX, z: event.clientY, scale, place };
+  }
+  function drag(event: PointerEvent<HTMLButtonElement>) {
+    const from = grabbed.current;
+    if (!from) return;
+    onChange?.(snapped({ ...from.place, x: from.place.x + (event.clientX - from.x) * from.scale, z: from.place.z + (event.clientY - from.z) * from.scale },
+      others, size, 9 * from.scale));
+  }
+  function nudge(event: KeyboardEvent) {
+    const step = event.shiftKey ? 50 : 10;
+    const [x, z] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key] ?? [0, 0];
+    if (!x && !z) return;
+    event.preventDefault();
+    onChange?.(within({ ...place, x: place.x + x, z: place.z + z }, size));
+  }
+  return (
+    <button type="button" className={`world-map__frame world-map__frame--draft${blocked ? " world-map__frame--blocked" : ""}`}
+      style={frameOf(place, size)} aria-label={`${label}. Drag it, or move it with the arrow keys.`} onPointerDown={grab} onPointerMove={drag}
+      onPointerUp={() => { grabbed.current = null; }} onPointerCancel={() => { grabbed.current = null; }} onKeyDown={nudge}>
+      {children}
+      <span className="world-map__number">{number}</span>
+    </button>
+  );
+}
+
 /** The master from above, with a frame around each of its floors. */
 export function WorldMap({ world, floors, here, picked, onPick, onOpen, draft, blocked, onDraft, children }: {
   world: MapWorld; floors: FloorInfo[];
   /** The number of the floor that is open, and of the one pointed at in the list. */
   here?: number; picked?: number | null;
   onPick?: (number: number | null) => void; onOpen?: (floor: FloorInfo) => void;
-  /** A place that is being chosen. It can be dragged, or moved with the arrow keys. */
+  /** A place that is being chosen. */
   draft?: Place; blocked?: boolean; onDraft?: (place: Place) => void;
   children?: ReactNode;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null), map = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const size = world.terrain.size_m;
   useEffect(() => { if (canvas.current) drawWorldMap(canvas.current, world, PIXELS); }, [world]);
 
-  const grabbed = useRef<{ x: number; z: number; place: Place } | null>(null);
-  const others = floors.map(({ place }) => place);
-  const metres = () => size / (map.current?.getBoundingClientRect().width || 1);
-
-  function grab(event: PointerEvent<HTMLButtonElement>) {
-    if (!draft || event.button) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    grabbed.current = { x: event.clientX, z: event.clientY, place: draft };
-  }
-  function drag(event: PointerEvent<HTMLButtonElement>) {
-    const from = grabbed.current;
-    if (!from || !onDraft) return;
-    const scale = metres();
-    onDraft(snapped({ ...from.place, x: from.place.x + (event.clientX - from.x) * scale, z: from.place.z + (event.clientY - from.z) * scale },
-      others, size, 9 * scale));
-  }
-  function nudge(event: KeyboardEvent) {
-    const step = event.shiftKey ? 50 : 10;
-    const [x, z] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key] ?? [0, 0];
-    if (!draft || !onDraft || (!x && !z)) return;
-    event.preventDefault();
-    onDraft(within({ ...draft, x: draft.x + x, z: draft.z + z }, size));
-  }
-
   return (
-    <div className="world-map" ref={map}>
+    <div className="world-map">
       <canvas ref={canvas} className="world-map__land" role="img" aria-label="The master from above, north up" />
       {floors.map((floor) => {
         const { number, name, state, place } = floor;
@@ -62,13 +75,7 @@ export function WorldMap({ world, floors, here, picked, onPick, onOpen, draft, b
             onFocus={() => onPick?.(number)} onBlur={() => onPick?.(null)}>{inside}</button>
           : <span key={number} className={look} style={frameOf(place, size)}>{inside}</span>;
       })}
-      {draft && (
-        <button type="button" className={`world-map__frame world-map__frame--draft${blocked ? " world-map__frame--blocked" : ""}`}
-          style={frameOf(draft, size)} aria-label="Place of the new floor. Drag it, or move it with the arrow keys." onPointerDown={grab} onPointerMove={drag}
-          onPointerUp={() => { grabbed.current = null; }} onPointerCancel={() => { grabbed.current = null; }} onKeyDown={nudge}>
-          <span className="world-map__number">{children}</span>
-        </button>
-      )}
+      {draft && <PlaceFrame place={draft} others={floors.map(({ place }) => place)} size={size} blocked={blocked} label="Place of the new floor" number={children} onChange={onDraft} />}
       <span className="world-map__north" aria-hidden="true">N</span>
     </div>
   );

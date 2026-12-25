@@ -8,6 +8,7 @@ from app.engines.blockout import build_preview
 from app.engines.rivers import height_at
 from app.schemas import EnvironmentBlueprint
 from app.services import floors_chat
+from app.services.scene_edits import SceneEditError
 
 GREEN = {
     "name": "Green valley", "theme": "natural",
@@ -322,3 +323,42 @@ def test_what_a_sentence_means(words, commands):
     found = floors_chat.read(words, family, "m")
     signs = {"bring_floor": "+", "take_out_floor": "-"}
     assert (found and [signs[item["type"]] + str(item["floor"]) for item in found]) == commands
+
+
+def together(client, *worlds, size=600, words="Green hills with a river", name="Two lands"):
+    lying = [{"id": name, "x": x, "z": z} for name, x, z in worlds]
+    response = client.post("/api/worlds/together/stream",
+                           json={"name": name, "words": words, "size_m": size, "worlds": lying})
+    if response.is_error:
+        return {"event": "error", "message": response.text}
+    return json.loads(response.text.strip().split("data: ")[-1])
+
+
+def test_two_saved_worlds_become_one(client, worlds):
+    village, meadow = worlds(VILLAGE), worlds(GREEN | {"terrain": GREEN["terrain"] | {"size_m": 200}}, "Meadow")
+    before = [get(client, item)["preview"] for item in (village, meadow)]
+    done = together(client, (village, -120, 0), (meadow, 110, 0))
+    assert done["event"] == "result"
+    master = done["project"]
+    assert (master["name"], master["preview"]["terrain"]["size_m"]) == ("Two lands", 600)
+    assert [floor["name"] for floor in master["preview"]["floors"]] == ["Mill village", "Meadow"]
+    assert {floor["state"] for floor in maps(client, master["id"])["floors"]} == {"in"}
+    assert [get(client, item)["preview"] for item in (village, meadow)] == before
+    # A world that lies in a master already can't go into another one.
+    assert "under another world already" in together(client, (village, -120, 0), (meadow, 110, 0))["message"]
+
+
+def test_nothing_half_done_stays_when_two_worlds_do_not_fit(client, worlds, monkeypatch):
+    village, meadow = worlds(VILLAGE), worlds(GREEN | {"terrain": GREEN["terrain"] | {"size_m": 200}}, "Meadow")
+    count = len(client.get("/api/projects").json()["projects"])
+    assert "cover each other" in together(client, (village, 0, 0), (meadow, 110, 0))["message"]
+    assert "doesn't fit there" in together(client, (village, -300, 0), (meadow, 110, 0))["message"]
+
+    def broken(*_):
+        raise SceneEditError("The lands don't meet.")
+
+    monkeypatch.setattr("app.services.floors.join", broken)
+    failed = together(client, (village, -120, 0), (meadow, 110, 0))
+    assert failed == {"event": "error", "message": "The lands don't meet."}
+    left = client.get("/api/projects").json()["projects"]
+    assert len(left) == count and all(item["master_id"] is None for item in left)

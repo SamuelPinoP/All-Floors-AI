@@ -2,18 +2,20 @@ import scene from "../../assets/starts/scene.jpg";
 import { useState, type ReactNode, type Ref } from "react";
 import { pictureUrl } from "../../api";
 import type { PromptPreset } from "../../lib/presets";
-import type { ProjectSummary } from "../../types";
+import type { ProjectSummary, Together } from "../../types";
 import { number, timeAgo } from "../../lib/format";
+import { Button } from "../../ui/Button";
 import { FileButton } from "../../ui/Field";
 import { Menu } from "../../ui/Menu";
-import { More } from "../Icons";
+import { MapIcon, More } from "../Icons";
+import { TogetherDialog } from "../maps/TogetherDialog";
 import { RenameDialog } from "./RenameDialog";
 import { MasterCard } from "./MasterCard";
 import { WorldCard } from "./WorldCard";
 import "./Home.css";
 
 /** Where the studio opens: a place to type, ideas to start from, and the saved worlds. */
-export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile, onNewFloor }: {
+export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen, onRename, onDuplicate, onDelete, onOpenFile, onNewFloor, onTogether }: {
   mainRef: Ref<HTMLElement>; projects: ProjectSummary[]; presets: PromptPreset[]; busy: boolean;
   /** The prompt bar, or the progress while a world is built. */
   prompt: ReactNode;
@@ -22,8 +24,11 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
   /** A world file that was chosen or dropped here. */
   onOpenFile: (file: File) => void;
   onNewFloor: (master: string) => void;
+  /** Joins saved worlds in a new one. */
+  onTogether: (wish: Together) => void;
 }) {
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
+  const [joining, setJoining] = useState(false);
   const worlds = projects.filter((item) => item.has_preview && !item.master_id);
   const floorsOf = (id: string) => projects.filter((item) => item.master_id === id).sort((a, b) => (a.place?.number ?? 0) - (b.place?.number ?? 0));
   const masters = worlds.filter(({ id }) => floorsOf(id).length > 0), others = worlds.filter((item) => !masters.includes(item));
@@ -66,6 +71,7 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
             <h2 className="home__heading" id="home-worlds">Your worlds</h2>
             <div className="home__side">
               <span className="home__note">{worlds.length ? `${number(worlds.length)}, saved on this PC` : "None yet"}</span>
+              {others.length > 1 && <Button disabled={busy} onClick={() => setJoining(true)}><MapIcon size={15} />Put worlds together</Button>}
               <FileButton label="Open a world file" accept=".allfloors,.json" onFile={onOpenFile} />
             </div>
           </div>
@@ -81,6 +87,8 @@ export function Home({ mainRef, projects, presets, busy, prompt, onStart, onOpen
           </div>
         </section>
       </div>
+      {joining && <TogetherDialog worlds={others} busy={busy} onClose={() => setJoining(false)}
+        onJoin={(wish) => { setJoining(false); onTogether(wish); }} />}
       {renaming && <RenameDialog name={renaming.name} onClose={() => setRenaming(null)}
         onRename={(name) => onRename(renaming.id, name)} />}
     </main>
