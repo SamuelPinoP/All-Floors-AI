@@ -1,7 +1,7 @@
 import type { SceneObject } from "../types";
 import type { Act, Action, Parts, Rule, When } from "../engine/parts";
 
-export type Behaviour = "none" | "door" | "lift" | "moving" | "spins" | "pick_up" | "lamp" | "speaks" | "button" | "finish" | "danger" | "own";
+export type Behaviour = "none" | "door" | "lift" | "moving" | "spins" | "pick_up" | "lamp" | "speaks" | "button" | "finish" | "danger" | "loose" | "own";
 
 /** What an object can do in Play, in the words of the panel. The backend fits each to the object's size. */
 export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
@@ -16,6 +16,7 @@ export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
   { value: "button", label: "Is a button" },
   { value: "finish", label: "Finishes the game" },
   { value: "danger", label: "Sends you back to the start" },
+  { value: "loose", label: "Falls and can be pushed" },
 ];
 
 /** Plants and people stay where they are, so they only get what needs no moving. */
@@ -26,8 +27,9 @@ export const behavioursOf = (object: SceneObject) => (stays(object) ? BEHAVIOURS
 /** Which of the ready-made sets an object has, or "own" when somebody put its rules together. */
 export function behaviourOf(parts?: Parts): Behaviour {
   if (!parts) return "none";
-  const { motion, light, item, rules = [] } = parts, acts = rules.flatMap((rule) => rule.do.map(({ act }) => act)), whens = rules.map(({ when }) => when).join();
+  const { motion, light, item, body, rules = [] } = parts, acts = rules.flatMap((rule) => rule.do.map(({ act }) => act)), whens = rules.map(({ when }) => when).join();
   const only = (when: string, ...wanted: Act[]) => whens === when && acts.join() === wanted.join();
+  if (body) return !light && !item && !rules.length ? "loose" : "own";
   if (item) return motion?.way !== "slide" && motion?.way !== "swing" && !light && !rules.length ? "pick_up" : "own";
   if (light) return !motion && only("near,leave", "light_on", "light_off") ? "lamp" : "own";
   if (motion) {

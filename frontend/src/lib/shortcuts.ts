@@ -1,7 +1,7 @@
 /** The keys of actions that buttons and menus show too. */
 export const KEYS = {
   lookAt: "F", rename: "F2", copy: "Ctrl C", paste: "Ctrl V", duplicate: "Ctrl D", remove: "Del", hide: "H",
-  undo: "Ctrl Z", redo: "Ctrl Y", move: "W", turn: "E", resize: "R",
+  find: "Ctrl K", undo: "Ctrl Z", redo: "Ctrl Y", move: "W", turn: "E", resize: "R",
 } as const;
 
 export interface Shortcut { keys: string; does: string }
@@ -27,7 +27,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; rows: Shortcut[] }> = [
     { keys: "Shift F10", does: "Open its menu" }, { keys: "Esc", does: "Let go of it" },
   ] },
   { group: "The studio", rows: [
-    { keys: "/", does: "Go to the prompt" }, { keys: KEYS.undo, does: "Undo" }, { keys: KEYS.redo, does: "Redo" },
+    { keys: KEYS.find, does: "Find any action, thing or world" }, { keys: "/", does: "Go to the prompt" }, { keys: KEYS.undo, does: "Undo" }, { keys: KEYS.redo, does: "Redo" },
     { keys: "?", does: "Show this list" }, { keys: "Ctrl ,", does: "Open Settings" },
   ] },
   { group: "In Play", rows: [

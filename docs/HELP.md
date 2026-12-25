@@ -77,12 +77,13 @@ With the local AI they answer in their own words. Without it, simple rules answe
 
 ## Make things do something
 
-Things can open, move, light up, speak, be picked up or end the game when somebody plays the world.
+Things can open, move, fall, light up, speak, be picked up or end the game when somebody plays the world.
 
-- **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp and a stone block. They work as soon as they are in the world.
+- **Add** starts with pieces for games: a door, a lift, a moving platform, a coin, a button, a finish flag, a sign, a lamp, a stone block, a loose crate, a barrel and a ball. They work as soon as they are in the world.
 - Select anything else and open **In Play** in its panel. **What it does** makes a crate a lift or a bench speak. Below it are the numbers, such as how far and how fast.
+- **Falls and can be pushed** gives a thing weight. It falls, rolls, stacks, swims when it's lighter than water, and gives way when you lean on it or run into it, unless it's too heavy: a person can push about 140 kg.
 - **Add a rule** says it yourself: when the player comes near, touches it, presses **E**, has picked up everything or hears a signal, then open, light, hide, say or finish something, now or a few seconds later. A rule can be about another object, so a button can open a door across the street.
-- Or type it: `Add five coins`, `Make the crate spin`, `Make the bench say "Sit down, stranger"`, `Make the crate a button that opens the door`.
+- Or type it: `Add five coins`, `Make the crate spin`, `Make the bench say "Sit down, stranger"`, `Make the crate a button that opens the door`, `Add a stack of 50 crates`, `Let me push the bench`.
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
 
@@ -98,6 +99,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 
 | Key | What it does |
 |---|---|
+| **Ctrl K** | Find any action, sky, thing or world by typing its name |
 | **/** | Go to the prompt |
 | **Ctrl Z**, **Ctrl Y** | Undo, redo |
 | **Up**, **Down** in Objects | Move through the list; **Enter** selects, **Left** and **Right** close and open a row, **F2** renames |

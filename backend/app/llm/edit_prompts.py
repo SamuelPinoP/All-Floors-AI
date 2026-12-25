@@ -39,7 +39,8 @@ Allowed command objects:
 - give_behaviour: type, object_ids, behaviour, optional text and target. It says what objects do when the world
   is played: door (opens when the player comes near), lift (goes up with the player), moving (back and forth),
   spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
-  button (works the object whose ID is target), finish (the game ends there), danger (back to the start), none.
+  button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
+  loose (it has weight: it falls, rolls, stacks and can be pushed), none.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,
   near (a place), doing (stand, talk, wave, sit, stroll, walk), visit (places to walk to, in order)
@@ -64,7 +65,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
-- For games there are door, platform, coin, button, flag, signpost and block. They already do what they are for;
+- For games there are door, platform, coin, button, flag, signpost, ball, barrel and block. They already do what they
+  are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
 - People never use add_object, update_object or move_object. Use add_person and direct_person with
   the user's own words for who, near, wearing and visit. Never work out positions for people.

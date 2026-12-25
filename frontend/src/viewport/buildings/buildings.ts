@@ -38,10 +38,10 @@ export function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, 
 /** Where something stands on a road, and the way up there. */
 export type Surface = (x: number, z: number) => { y: number; up: Point } | null;
 
-/** The road under a street thing, a little above the ground it was laid on. Only cars lean with it. */
+/** The road under a street thing, a little above the ground it was laid on. Only cars lean with it. What was put higher, such as a crate on a crate, stays there. */
 export function standOn({ kind, position: [x, y, z] }: SceneObject, surface?: Surface): { y: number; up?: Point } | null {
   const road = kind === "building" ? null : surface?.(x, z);
-  return road && Math.abs(road.y - y) < 0.9 ? { y: road.y, up: kind === "vehicle" ? road.up : undefined } : null;
+  return road && road.y - y < 0.9 && y - road.y < (kind === "vehicle" ? 0.9 : 0.25) ? { y: road.y, up: kind === "vehicle" ? road.up : undefined } : null;
 }
 
 /** One building's or street thing's parts, standing at its place. `fine` goes from 0, for slow computers, to 2. */

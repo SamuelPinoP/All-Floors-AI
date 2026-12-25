@@ -77,7 +77,7 @@ def _does(behaviour: str | None, name: str) -> str:
         "spins": f"made {name} spin", "pick_up": f"made {name} something to pick up",
         "lamp": f"made {name} light up when you come near", "speaks": f"gave {name} something to say",
         "button": f"made {name} a button", "finish": f"made {name} the finish",
-        "danger": f"made {name} dangerous to touch",
+        "danger": f"made {name} dangerous to touch", "loose": f"gave {name} weight, so it falls and can be pushed",
     }.get(behaviour or "", f"changed what {name} does in Play")
 
 

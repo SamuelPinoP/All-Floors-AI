@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -13,8 +14,10 @@ _NAMES = {
     "door": "door", "gate": "door", "lift": "lift", "elevator": "lift", "moving platform": "moving_platform",
     "coin": "coin", "button": "button", "switch": "button", "finish flag": "flag", "flag": "flag",
     "finish line": "flag", "finish": "flag", "sign": "sign", "signpost": "sign", "night lamp": "lamp",
-    "block": "block", "stone block": "block",
+    "block": "block", "stone block": "block", "ball": "ball", "barrel": "barrel",
 }
+_HEAVY = {"crate": "crate", "crates": "crate", "box": "crate", "boxes": "crate", "barrel": "barrel",
+          "barrels": "barrel", "ball": "ball", "balls": "ball"}
 _NEAR = (r"(?:\s+when\s+(?:i|the\s+player|someone|anyone|you)(?:'m|\s+(?:am|is|are|comes?|gets?))\s+"
          r"(?:near|close|closer|nearby)(?:\s+to\s+it)?)?")
 _SAID = r"""["'“‘]?(?P<text>[^"“”]+?)["'”’]?"""
@@ -22,6 +25,16 @@ _EVERY_NAME = "|".join(sorted(_NAMES, key=len, reverse=True))
 _ADD = re.compile(
     rf"(?:please\s+)?(?:add|place|put)\s+(?:(?P<count>[a-z]+|\d+)\s+)??(?P<name>{_EVERY_NAME})"
     rf"(?:e?s)?(?:\s+(?:that\s+says|saying)\s+{_SAID})?", re.I)
+_FALLS = (r"(?:(?:(?:that|which)\s+)?(?:i|you|we|players?|the\s+player)\s+can\s+|to\s+)"
+          r"(?:push|kick|move|roll|knock\s+(?:over|down))(?:\s+(?:around|about|over))?"
+          r"|(?:that|which)\s+(?:can\s+)?(?:falls?|rolls?|tips?)(?:\s+(?:over|down))?")
+_PUSH = re.compile(
+    rf"(?:please\s+)?(?:add|place|put)\s+(?:(?P<count>[a-z]+|\d+)\s+)?(?:loose\s+(?P<loose>{'|'.join(_HEAVY)})"
+    rf"|(?P<name>{'|'.join(_HEAVY)})\s+(?:{_FALLS}))", re.I)
+_STACK = re.compile(
+    r"(?:please\s+)?(?:add|place|put|build|make|stack)\s+(?:up\s+)?(?:me\s+)?(?:(?:an?|the)\s+)?"
+    r"(?:(?P<how>stack|pile|wall|tower|pyramid)\s+(?:of|with|from)\s+)?(?:(?P<count>[a-z]+|\d+)\s+)?"
+    r"(?P<name>crates|boxes|barrels)", re.I)
 _MAKE = r"(?:please\s+)?(?:make|let|have)\s+(?P<target>.+?)\s+"
 # What people say, and the behaviour they mean. The first that fits the whole sentence counts.
 _DOES: list[tuple[re.Pattern[str], str]] = [(re.compile(pattern, re.I), name) for pattern, name in (
@@ -38,9 +51,46 @@ _DOES: list[tuple[re.Pattern[str], str]] = [(re.compile(pattern, re.I), name) fo
     (rf"{_MAKE}(?:light\s+up|switch\s+on|turn\s+on|shine){_NEAR}", "lamp"),
     (rf"{_MAKE}(?:the\s+)?(?:finish|goal|end)(?:\s+of\s+the\s+game)?", "finish"),
     (rf"{_MAKE}(?:dangerous|deadly)(?:\s+to\s+touch)?", "danger"),
+    (rf"{_MAKE}(?:fall(?:\s+(?:over|down))?|loose|heavy|pushable|movable|roll(?:\s+(?:around|away))?"
+     r"|(?:something\s+)?(?:(?:that\s+)?(?:i|you|the\s+player|players)\s+can|to)\s+(?:push|kick|knock\s+over)"
+     r"(?:\s+around)?)", "loose"),
+    (r"(?:please\s+)?let\s+(?:me|the\s+player|players)\s+(?:push|kick|move|knock\s+over)\s+(?P<target>.+?)"
+     r"(?:\s+(?:around|over))?", "loose"),
     (rf"{_MAKE}(?:stand\s+still|do\s+nothing|stop\s+moving)", "none"),
     (r"(?:please\s+)?stop\s+(?P<target>.+?)\s+(?:from\s+)?(?:moving|spinning|talking|opening)", "none"),
 )]
+
+
+def _count(said: str | None, usual: int, most: int) -> int | None:
+    word = (said or "").casefold()
+    count = usual if not word else int(word) if word.isdigit() else _COUNTS.get(word)
+    return count if count is not None and 1 <= count <= most else None
+
+
+def loose_wanted(text: str) -> tuple[str, int] | None:
+    """Crates, barrels or balls to push around: which piece, and how many."""
+    found = _PUSH.fullmatch(text)
+    count = _count(found["count"], 1, 30) if found else None
+    return (_HEAVY[(found["loose"] or found["name"]).casefold()], count) if found and count else None
+
+
+def stack_wanted(text: str) -> tuple[str, list[tuple[float, int]]] | None:
+    """A stack to knock over: which piece, and for each one how far to the side and how many are under it."""
+    found = _STACK.fullmatch(text)
+    if not found or not (found["how"] or text.strip().casefold().startswith(("stack", "please stack"))):
+        return None
+    count = _count(found["count"], 10, 50)
+    if count is None:
+        return None
+    row = max(1, round(math.sqrt(count / 1.4)))
+    if (found["how"] or "").casefold() == "tower":
+        row = max(1, round(math.sqrt(count / 4)))
+    rows = [row] * math.ceil(count / row)
+    if (found["how"] or "").casefold() == "pyramid":
+        base = math.ceil((math.sqrt(8 * count + 1) - 1) / 2)
+        rows = list(range(base, 0, -1))
+    places = [(index - (across - 1) / 2, level) for level, across in enumerate(rows) for index in range(across)]
+    return _HEAVY[found["name"].casefold()], places[:count]
 
 
 def pieces_wanted(text: str) -> tuple[str, int, str | None] | None:

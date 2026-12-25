@@ -3,7 +3,8 @@ import type { Project, SystemInfo } from "../types";
 import type { DetailsTab } from "../lib/panels";
 import { Button, IconButton } from "../ui/Button";
 import { EditHistoryControls } from "./EditHistory";
-import { Download, Gear, Play, Tower } from "./Icons";
+import { Download, Gear, Play, Search, Tower } from "./Icons";
+import { KEYS } from "../lib/shortcuts";
 import { UpdateButton } from "./UpdateButton";
 import { RenameDialog } from "./home/RenameDialog";
 import "./TopBar.css";
@@ -20,6 +21,7 @@ interface Props {
   onDetails: (tab: DetailsTab) => void;
   onExport: () => void;
   onSettings: () => void;
+  onFind: () => void;
 }
 
 /** The local model, shown only when there is one. A world made without AI says so beside its name. */
@@ -32,7 +34,7 @@ function localAi(system: SystemInfo | null): { tone: string; label: string } | n
   return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings }: Props) {
+export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings, onFind }: Props) {
   const ai = localAi(system);
   const engine = project?.preview ? project.engine : null;
   const [renaming, setRenaming] = useState(false);
@@ -66,6 +68,7 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
           </Button>
         )}
+        <IconButton label="Find anything" keys={KEYS.find} large tip="bottom" onClick={onFind}><Search size={18} /></IconButton>
         {project && <Button kind="quiet" aria-label="Export" disabled={!project.preview || busy} onClick={onExport}>
           <Download size={16} /><span className="topbar__wide">Export</span>
         </Button>}

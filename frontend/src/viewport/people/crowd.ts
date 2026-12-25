@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
+import { walksAbout } from "../../lib/people";
 import { Person, type Doing, type Motion, type Worn } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
@@ -16,7 +17,6 @@ const NOTICE = 5;
 /** Further than this, nobody can see a shadow or a breath. */
 const FAR = 90;
 
-const walks = ({ person }: SceneObject) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));
 export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
 const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
@@ -67,8 +67,9 @@ export class Crowd {
   private fresh = false;
   private clock = 0;
   private benches: SceneObject[] = [];
-  /** Where people can walk, while Play lasts. */
-  private streets: Ground | null = null;
+  /** Where people can walk, while Play lasts. Worked out only once somebody walks. */
+  private world: (() => Ground) | null = null;
+  private paths: Ground | null = null;
   /** Whoever the player talks to, and whether they are saying something. */
   private talking: { id: string; speaks: boolean } | null = null;
   /** Set when somebody comes, goes or moves, so that talks and seats are looked up again. */
@@ -134,7 +135,7 @@ export class Crowd {
     member.object = object;
     this.moved = true;
     const [x, y, z] = object.position, [width, height, depth] = object.size;
-    if (this.streets && member.person) {
+    if (this.world && member.person) {
       // Nobody jumps to another place while somebody watches: they stay where they are, or walk there.
       const { x: nowX, z: nowZ } = member.place.position;
       if (Math.hypot(x - before.position[0], z - before.position[2]) > 0.01 || object.rotation_y !== before.rotation_y || JSON.stringify(object.person) !== JSON.stringify(before.person)) {
@@ -213,7 +214,8 @@ export class Crowd {
 
   /** Lets people walk about in a world, or with null sends everyone back to where they belong. */
   play(ground: (() => Ground) | null) {
-    this.streets = ground && this.members.size ? ground() : null;
+    this.world = ground;
+    this.paths = null;
     this.talking = null;
     for (const member of this.members.values()) {
       member.errand = false;
@@ -227,7 +229,7 @@ export class Crowd {
     const { object, place, errand } = member, person = object.person!, home: Spot = [object.position[0], object.position[2]], now: Spot = [place.position.x, place.position.z];
     const pace = (person.age === "elder" ? 0.95 : person.age === "child" ? 1.35 : 1.25) + dice(`${object.id}/pace`)() * 0.2;
     const route: Route | null = errand ? { points: [now, home], ends: "stop" } : person.doing === "walk" ? { points: [home, ...(person.route ?? [])], ends: person.route_ends ?? "back" } : null;
-    member.stroll = this.streets && (errand || walks(object)) ? new Stroller(...now, place.rotation.y, pace, route, dice(`${object.id}/stroll`)) : null;
+    member.stroll = this.world && (errand || walksAbout(object)) ? new Stroller(...now, place.rotation.y, pace, route, dice(`${object.id}/stroll`)) : null;
   }
 
   /** Somebody stops and turns to the player to talk, until this is called with null. */
@@ -242,7 +244,7 @@ export class Crowd {
 
   /** The same objects, with everybody at the place they have walked to. */
   now(objects: SceneObject[]): SceneObject[] {
-    if (!this.streets) return objects;
+    if (!this.world) return objects;
     return objects.map((object) => {
       const at = object.kind === "person" && this.members.get(object.id)?.place.position;
       return at ? { ...object, position: [at.x, at.y, at.z] } : object;
@@ -326,7 +328,7 @@ export class Crowd {
         this.moved = true;
         continue;
       }
-      stroll.walk(delta, this.streets!, [object.position[0], object.position[2]], bodies);
+      stroll.walk(delta, (this.paths ??= this.world!()), [object.position[0], object.position[2]], bodies);
       place.position.set(stroll.x, this.surface(stroll.x, stroll.z), stroll.z);
       place.rotation.y = stroll.heading;
       target.updateMatrixWorld();
@@ -337,7 +339,7 @@ export class Crowd {
   update(delta: number, eye: THREE.Vector3, player: THREE.Vector3 | null = null, others: readonly THREE.Vector3[] = []): boolean {
     this.clock += delta;
     if (this.moved) this.settle();
-    if (this.streets) this.walk(Math.min(delta, 0.1), player ? [player, ...others] : others);
+    if (this.world) this.walk(Math.min(delta, 0.1), player ? [player, ...others] : others);
     for (const member of this.members.values()) {
       const { person, place } = member;
       if (!person) continue;
