@@ -571,11 +571,13 @@ def handles(studio: Studio) -> str:
     expect(studio.button("Move")).to_have_attribute("aria-pressed", "true")
 
     studio.button("Add").click()
-    card = page.locator(".library__card").first
+    card = page.get_by_role("button", name="Add Cottage", exact=True)
+    expect(card.locator("img")).to_have_js_property("complete", True, timeout=60_000)
+    assert card.locator("img").evaluate("img => img.naturalWidth") == 320, "the cottage has no picture"
     with page.expect_response(lambda response: response.url.endswith("/edits")) as dropped:
         card.drag_to(page.locator(".viewport"), target_position={"x": box["width"] / 2, "y": box["height"] * 0.6})
     assert dropped.value.ok, f"the dropped thing was not added (HTTP {dropped.value.status})"
-    assert dropped.value.request.post_data_json["commands"][0]["type"] == "add_asset_instance"
+    assert dropped.value.request.post_data_json["commands"][0]["asset_id"] == "starter_cottage"
 
     before = world["preview"]["objects"]
     for _ in range(2):

@@ -20,11 +20,12 @@ from app.engines.terrain_export import export_terrain_zip
 from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
-from app.services.asset_library import import_obj, thumbnail
+from app.services.asset_library import import_obj
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
+from app.services.starters import starters
 from app.world_file import MAX_FILE_BYTES, WorldFileError, read_world, write_world
 
 log = logging.getLogger("prompt2world.api")
@@ -365,9 +366,13 @@ async def export_terrain(project_id: str, request: Request) -> Response:
 
 
 def _asset_summary(entry: dict[str, Any]) -> dict[str, Any]:
-    return {key: entry[key] for key in ("id", "label", "source", "license", "size", "category")} | {
-        "triangles": entry["recipe"].get("triangles", 0)
-    }
+    return {key: entry[key] for key in ("id", "label", "source", "license", "size", "kind", "category", "recipe")}
+
+
+@router.get("/starters")
+async def list_starters() -> dict[str, Any]:
+    """What the Add panel offers in every world, with the recipes their pictures are drawn from."""
+    return {"starters": list((await asyncio.to_thread(starters)).values())}
 
 
 @router.get("/projects/{project_id}/assets")
@@ -390,16 +395,6 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
-
-
-@router.get("/projects/{project_id}/assets/{asset_id}/thumbnail")
-async def asset_thumbnail(project_id: str, asset_id: str, request: Request) -> Response:
-    project = await asyncio.to_thread(request.app.state.store.get, project_id)
-    entry = (project or {}).get("asset_library", {}).get(asset_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Asset not found.")
-    svg = await asyncio.to_thread(thumbnail, entry)
-    return Response(content=svg, media_type="image/svg+xml")
 
 
 @router.post("/projects/{project_id}/blueprint")

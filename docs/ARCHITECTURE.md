@@ -84,7 +84,8 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river tracing |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
 | `app/engines/game_export.py` | A finished game: the player from the studio's build, one world and a page, as a ZIP |
-| `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts and the pictures in the library |
+| `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts |
+| `app/services/starters.py` | The things the Add panel offers in every world. One line each: a name, a group and what `add_object` would take. `viewport/portrait.ts` draws their pictures from the same models that land in the world |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
 | `app/engines/people.py` | Who lives in a world: their bodies, clothes, names and where they stand |
@@ -189,7 +190,7 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - **Catalog:** the M3 base contains 19 archetypes in 12 category labels. Issue #23 adds a parametric building recipe with modern, classic, industrial and futuristic styles, adjustable floors and footprint, wall color and material, window grid, roof and door. Vegetation: pine, broadleaf, palm, dead tree. Props: streetlight, vehicle, neon sign, billboard, bench, planter, crate, vending machine, dumpster, antenna.
 - **Recipe:** every object carries its archetype, parameters, variant, seed, materials and triangle count. Recipes include only parameters the builders read, plus the seed that sets `variant`; the studio and the Python builder use the same names and values. The preview's `unique_meshes` stat counts distinct built geometry (archetype, dimensions, parameters and materials), not recipe JSON.
 - **Materials:** recipe materials are body, trim, glass and glow; builders also emit a foliage surface for trees and palms. Palette and accent colours from `art_direction` are mixed into the materials; a near-white accent lightens building walls. Both builders shade with the same rounded sRGB channel multiply.
-- **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. `backend/app/engines/asset_mesh.py` is an older Python builder of the same recipes. Only the triangle counts and the pictures in the library use it, so a new look needs no second version there.
+- **Builder:** `frontend/src/viewport/assets.ts` builds what you see and what you export. `backend/app/engines/asset_mesh.py` is an older Python builder of the same recipes. Only the triangle counts use it, so a new look needs no second version there.
 - **Rendering:** solid triangles merge into structure, metal, foliage and wood buckets, plus a glow pass. A `faceIndex` range maps a raycast hit back to the object ID. This keeps draw calls low (8–24 in the captured views) while objects stay independent data.
 - **Export:** the studio makes the file, see [Exports](#exports).
 - **Limits:** stylized low-poly meshes, no textures, no PBR, no LOD, no animation. The model can still choose an unsuitable archetype; the deterministic chooser uses style, height and count to reduce this.
@@ -249,9 +250,9 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | GET | `/api/projects/{id}/world` | The whole world as a `.allfloors` file ([format](WORLD_FORMAT.md)) |
 | POST | `/api/worlds` | A new project from a world file, or from a project file of 0.5 and before |
 | POST | `/api/projects/{id}/export/game` | Title, author, opening words and goal in, a game that plays without the studio out |
-| GET | `/api/projects/{id}/assets` | List reusable project assets with source and license metadata |
+| GET | `/api/starters` | What the Add panel offers in every world |
+| GET | `/api/projects/{id}/assets` | List what the world was made with and imported models, with recipes, source and license |
 | POST | `/api/projects/{id}/assets/import` | Import a local geometry-only OBJ with a name and license |
-| GET | `/api/projects/{id}/assets/{asset_id}/thumbnail` | Render an isometric thumbnail from the asset mesh |
 | POST | `/api/projects/{id}/blueprint` | Generate (non-streaming) |
 | POST | `/api/projects/{id}/blueprint/stream` | Generate with SSE stages |
 | POST | `/api/projects/{id}/rebuild` | Rebuild the preview from the saved blueprint |
@@ -260,7 +261,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 
 An edit request is `{ "commands": [...] }`. Commands include `add_object`, `add_asset_instance`, `duplicate_object`, `group_objects`, `update_object`, `move_object`, `delete_objects`, `set_lighting` and `set_terrain`. Length fields accept metres as numbers or phrases with feet, metres, centimetres, or stories/floors; stories use `P2W_STORY_HEIGHT_M` (3.0 m by default). An added object can supply a three-value `size`, or a `height` and `footprint`; updates can provide a full `size` or change only `height` and/or `footprint`. A footprint can be a scalar or a two-number phrase such as `20 by 30 ft`. Values are converted to metres before validation. A successful response contains the updated `project` and a `changes` list. The whole batch is validated against a candidate preview and saved once; a failed command returns HTTP 422 without saving any part of it. Batches contain at most 50 commands, selectors affect at most 100 objects, a generated scene has at most 320 objects and people can add up to 1,500, and a project retains at most 5,000 object edit operations. Terrain and lighting values live in the blueprint; object operations are replayed over a rebuilt preview.
 
-The Asset library opens from Scene objects. Generated recipes and imported geometry remain available after their instances are removed. Imported OBJ files support vertices and faces, up to 4 MB, 20,000 vertices and 40,000 triangles. Export geometry without external materials. Each instance has independent transforms and color. Grouping assigns a shared name and ID for organization. Undo and redo use the scene edit history.
+The Add panel opens on things for any world (`services/starters.py`), then what this world is made of. Generated recipes and imported geometry remain available after their instances are removed. Imported OBJ files support vertices and faces, up to 4 MB, 20,000 vertices and 40,000 triangles. Export geometry without external materials. Each instance has independent transforms and color. Grouping assigns a shared name and ID for organization. Undo and redo use the scene edit history.
 
 The library's Scene objects tab edits a selected object's surface material. Terrain material edits apply to the terrain surface. Materials support base color, roughness, metalness, normal and opacity PNG maps, plus UV scale, offset and rotation. Base color maps use sRGB. Other maps use linear values. Roughness and opacity use the green channel, and metalness uses the blue channel. The texture painter edits a 256 × 256 base color map. Imported maps support 8-bit non-interlaced PNGs up to 2048 × 2048 and 1 MB. GLB and Godot exports hold the maps as glTF textures.
 

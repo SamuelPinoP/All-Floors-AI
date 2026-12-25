@@ -60,6 +60,7 @@ from app.services.scene_edits import (
     object_delta,
     restore_object_deltas,
 )
+from app.services.starters import starters
 from app.store import Store
 from app.world_file import OPENED
 
@@ -608,7 +609,8 @@ class GenerationService:
     async def apply_edits(self, project_id: str, batch: SceneEditBatch) -> dict[str, Any]:
         """Validate a command batch against one saved project and save it atomically."""
         async with self.lock:
-            return await self._apply_edits_unlocked(project_id, batch)
+            asked = Asked("", looking_at=batch.near) if batch.near else None
+            return await self._apply_edits_unlocked(project_id, batch, asked=asked)
 
     async def _apply_edits_unlocked(
         self, project_id: str, batch: SceneEditBatch, description: str | None = None, asked: Asked | None = None
@@ -651,7 +653,7 @@ class GenerationService:
                                     ScatterFoliage, EraseFoliage, SetWind, UpsertWater, RemoveWater,
                                     SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting))
         ]
-        library = project.get("asset_library") or {}
+        library = {**starters(), **(project.get("asset_library") or {})}
         if asked:
             object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)
         preview, new_edits, object_changes = await asyncio.to_thread(
