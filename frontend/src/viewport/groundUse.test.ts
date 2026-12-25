@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
 import { groundUse } from "./groundUse";
+import { planting } from "./groundCover";
 import { levelForRenderer } from "./quality";
 import { groundLook } from "./terrainSurface";
 
@@ -34,6 +35,24 @@ describe("ground use", () => {
     for (const x of [-30, -7, 0, 16, 30]) expect(at(x, 0)[2]).toBe(255);
     expect(at(0, 6)[1]).toBeGreaterThan(0);
     expect(at(0, 12)[1]).toBe(0);
+  });
+});
+
+describe("rivers and plants", () => {
+  it("keeps plants out of a river bed but not off its banks", () => {
+    const terrain = { size_m: 100 } as Preview["terrain"];
+    const river = { id: "w", label: "w", width_m: 5, points: [[-40, 0, 10], [40, 0, 10]] } as Preview["rivers"][number];
+    const data = groundUse({ objects: [], roads: [], rivers: [river], terrain }, 101);
+    const covered = (z: number) => data[((z + 50) * 101 + 50) * 4 + 2];
+    expect(covered(10)).toBe(255);
+    expect(covered(12)).toBe(255);
+    expect(covered(15)).toBe(0);
+  });
+
+  it("plants nothing in paved cities and no flowers in dry country", () => {
+    expect(planting("cyberpunk", "flat")).toBeNull();
+    expect(planting("natural", "canyon")?.flowers).toHaveLength(0);
+    for (const theme of ["natural", "coastal", "fantasy"]) expect(planting(theme, "hills")?.flowers).toHaveLength(4);
   });
 });
 

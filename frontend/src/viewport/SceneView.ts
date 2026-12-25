@@ -8,6 +8,7 @@ import { chooseQuality, type Quality } from "./quality";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { SEA_REACH, surroundings } from "./surroundings";
+import { GroundCover, planting } from "./groundCover";
 import { hasSeaSurface } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
@@ -147,6 +148,7 @@ export class SceneView {
   private walkGroundRay = new THREE.Raycaster();
   private walkDown = new THREE.Vector3(0, -1, 0);
   private walkRayOrigin = new THREE.Vector3();
+  private groundCover: GroundCover | null = null;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
@@ -830,6 +832,7 @@ export class SceneView {
     this.waterNormal = null;
     this.terrainSurface = null;
     this.outsideHeight = null;
+    this.groundCover = null;
     this.lampGlow = null;
     this.waterEffects = [];
     this.rain = null;
@@ -897,7 +900,12 @@ export class SceneView {
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     this.terrainGroup.add(mesh);
-    this.buildSurroundings(preview, geometry, surface.material);
+    const outside = this.buildSurroundings(preview, geometry, surface.material);
+    const plants = preview.terrain_material ? null : planting(preview.theme, preview.terrain.preset);
+    if (plants) {
+      this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
+      this.terrainGroup.add(this.groundCover.group);
+    }
   }
 
   /** Hills, mountains or sea bed from the terrain's edge out into the haze. */
@@ -918,6 +926,7 @@ export class SceneView {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     this.terrainGroup.add(mesh);
+    return land.heightAt;
   }
 
   private waterNormalTexture(): THREE.Texture {
@@ -1763,6 +1772,10 @@ export class SceneView {
     const focus = this.walker ? this.walker.position : this.controls.target;
     const near = this.walker ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
     this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null, this.foliageWind.direction.value);
+    if (this.groundCover && this.preview) {
+      const { x, z } = this.camera.position;
+      this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
+    }
     this.renderer.info.reset();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);

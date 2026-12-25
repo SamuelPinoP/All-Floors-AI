@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 /** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
-export const HAZE_SUN = 0.045;
+export const HAZE_SUN = 0.07;
 /** Metres of height over which the haze thins to about a third. */
 const HAZE_HEIGHT = 260;
 /** Share of the haze that never thins, so far peaks fade too. */
@@ -49,7 +49,7 @@ export function installWorldShading() {
     #else
       float amount = smoothstep(fogNear, fogFar, run);
     #endif
-    vec3 haze = fogColor + sunLight * pow(max(dot(look, sunDirection), 0.0), 6.0) * ${HAZE_SUN.toFixed(3)};
+    vec3 haze = fogColor + sunLight * pow(max(dot(look, sunDirection), 0.0), 4.0) * ${HAZE_SUN.toFixed(3)};
     return mix(colour, haze, amount);
   }
 #endif`;

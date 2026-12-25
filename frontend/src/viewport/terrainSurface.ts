@@ -29,26 +29,20 @@ export function groundLook(theme: string, preset: string): Look {
   if (theme === "fantasy") {
     return { base: 0, bare: 0.25, layers: 0.3, tints: ["#b9e6d6", "#d9c9e6", "#cfc8ee", "#efe2ee", "#eef0ff", "#d6c2dc", "#e2dcf0"] };
   }
-  return { base: 0, bare: 0.22, layers: 0.3, tints: PLAIN };
+  // Fresh green, a little more so by the sea.
+  return { base: 0, bare: 0.22, layers: 0.3, tints: [theme === "coastal" ? "#d6ffcf" : "#deffd9", ...PLAIN.slice(1)] };
 }
 
 const VERTEX = `varying vec3 vGroundAt;
 varying vec3 vGroundUp;
 `;
 
-const HEAD = /* glsl */ `
-  precision highp sampler2DArray;
-  uniform sampler2DArray groundColour, groundShape;
+/** What grows or lies where. The terrain draws it, and plants and stones follow it. */
+export const GROUND_RULES = /* glsl */ `
   uniform sampler2D groundMasks, groundWear;
-  uniform vec3 groundTint[7];
   uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods;
   uniform vec4 groundEdge;
   uniform int groundBase;
-  varying vec3 vGroundAt;
-  varying vec3 vGroundUp;
-  const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0;
-  vec3 groundNormal = vec3(0.0, 1.0, 0.0);
 
   float groundHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -61,6 +55,68 @@ const HEAD = /* glsl */ `
     return mix(mix(groundHash(i), groundHash(i + vec2(1, 0)), f.x),
                mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
   }
+  // How much of the ground is grass, soil, rock, sand, snow, litter and paving.
+  void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
+    broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
+    local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
+    vec2 plan = at.xz / groundSize + 0.5;
+    beyond = max(max(abs(at.x), abs(at.z)) / groundSize - 0.5, 0.0);
+    // Far hills are drawn with few points, which rounds off how steep they are.
+    float steep = (1.0 - up.y) * (1.0 + 0.8 * smoothstep(0.3, 2.0, beyond));
+    vec2 shift = (vec2(groundNoise(at.xz * 0.17), groundNoise(at.zx * 0.17 + 5.0)) - 0.5) * (groundCell / groundSize + beyond * 0.7);
+    vec4 mask = texture2D(groundMasks, plan + shift);
+    vec4 wear = texture2D(groundWear, plan);
+    // Past the edge there are no masks: the land's height and slope decide what covers it.
+    float range = groundNoise(at.xz * 0.0031 + 11.0) * 0.5 + broad * 0.5, crag = groundNoise(at.xz * 0.019) * 0.55 + groundNoise(at.xz * 0.067 + 4.0) * 0.45;
+    float climb = at.y / groundSnowLine + (range - 0.5) * 0.5 + (crag - 0.5) * 0.35;
+    vec4 wild = vec4(groundEdge.r, 0.0, smoothstep(0.62, 1.0, climb) * 1.2, smoothstep(1.2, 1.85, climb));
+    wild.g = smoothstep(4.5, 1.0, at.y - groundWater) * step(-1e4, groundWater);
+    mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
+    wear *= 1.0 - smoothstep(0.0, 0.012, beyond);
+    woods = groundWoods * smoothstep(0.02, 0.35, beyond) * smoothstep(0.40, 0.56, groundNoise(at.xz * 0.0052 + 31.0) * 0.6 + broad * 0.4);
+
+    for (int i = 0; i < 7; i++) weight[i] = 0.0;
+    float cliff = max(smoothstep(0.55, 0.95, mask.b + (local - 0.5) * 0.5) * 0.8, smoothstep(0.17, 0.33, steep + (local - 0.5) * 0.10));
+    if (groundBase == 6) cliff = smoothstep(0.25, 0.4, steep);
+    float rest = 1.0 - cliff;
+    weight[2] = cliff;
+    float snow = smoothstep(0.30, 0.55, mask.a + (local - 0.5) * 0.35) * (1.0 - smoothstep(0.30, 0.46, steep + (local - 0.5) * 0.12));
+    weight[2] *= 1.0 - snow;
+    weight[4] = snow;
+    rest *= 1.0 - snow;
+    float sand = smoothstep(0.30, 0.62, mask.g + (local - 0.5) * 0.45);
+    weight[3] = rest * sand;
+    rest *= 1.0 - sand;
+    float bare = smoothstep(0.84 - groundBare * 0.45, 1.16 - groundBare * 0.45, local * 0.5 + broad * 0.5 + steep * 0.9) * 0.85;
+    bare = max(bare * float(groundBase != 6), smoothstep(0.25, 0.75, wear.g + (local - 0.5) * 0.7) * float(groundBase != 6));
+    float litter = smoothstep(0.30, 0.95, wear.r * 0.9 + (local - 0.5) * 0.9) * 0.8 * float(groundBase != 6);
+    weight[5] = rest * litter;
+    rest *= 1.0 - litter;
+    weight[1] = rest * bare;
+    rest *= 1.0 - bare;
+    if (groundBase == 3) {
+      float tuft = smoothstep(0.52, 0.72, local * 0.6 + broad * 0.4) * mask.r;
+      weight[0] = rest * tuft;
+      rest *= 1.0 - tuft;
+    }
+    weight[groundBase] += rest;
+  }
+  // Meadows run from cool dark green to warm light green.
+  vec3 groundMeadow(float broad, float local) {
+    return mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
+  }
+`;
+
+const HEAD = /* glsl */ `
+  precision highp sampler2DArray;
+  uniform sampler2DArray groundColour, groundShape;
+  uniform vec3 groundTint[7];
+  varying vec3 vGroundAt;
+  varying vec3 vGroundUp;
+  const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
+  float groundRough = 1.0, groundShade = 1.0;
+  vec3 groundNormal = vec3(0.0, 1.0, 0.0);
+  ${GROUND_RULES}
   // One surface at one place: its colour and height, and its bumps, roughness and shade.
   void groundTap(int layer, vec2 at, vec2 dx, vec2 dy, out vec4 colour, out vec4 shape) {
     float metres = GROUND_METRES[layer];
@@ -111,52 +167,9 @@ const HEAD = /* glsl */ `
   }
   vec3 groundSurface(float distance) {
     vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
-    float far = smoothstep(12.0, 110.0, distance);
-    float broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
-    float local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
-    float patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
-    vec2 plan = at.xz / groundSize + 0.5;
-    float beyond = max(max(abs(at.x), abs(at.z)) / groundSize - 0.5, 0.0);
-    // Far hills are drawn with few points, which rounds off how steep they are.
-    float steep = (1.0 - up.y) * (1.0 + 0.8 * smoothstep(0.3, 2.0, beyond));
-    vec2 shift = (vec2(groundNoise(at.xz * 0.17), groundNoise(at.zx * 0.17 + 5.0)) - 0.5) * (groundCell / groundSize + beyond * 0.7);
-    vec4 mask = texture2D(groundMasks, plan + shift);
-    vec4 wear = texture2D(groundWear, plan);
-    // Past the edge there are no masks: the land's height and slope decide what covers it.
-    float range = groundNoise(at.xz * 0.0031 + 11.0) * 0.5 + broad * 0.5, crag = groundNoise(at.xz * 0.019) * 0.55 + groundNoise(at.xz * 0.067 + 4.0) * 0.45;
-    float climb = at.y / groundSnowLine + (range - 0.5) * 0.5 + (crag - 0.5) * 0.35;
-    vec4 wild = vec4(groundEdge.r, 0.0, smoothstep(0.62, 1.0, climb) * 1.2, smoothstep(1.2, 1.85, climb));
-    wild.g = smoothstep(4.5, 1.0, at.y - groundWater) * step(-1e4, groundWater);
-    mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
-    wear *= 1.0 - smoothstep(0.0, 0.012, beyond);
-    float woods = groundWoods * smoothstep(0.02, 0.35, beyond) * smoothstep(0.40, 0.56, groundNoise(at.xz * 0.0052 + 31.0) * 0.6 + broad * 0.4);
-
-    float weight[7];
-    for (int i = 0; i < 7; i++) weight[i] = 0.0;
-    float cliff = max(smoothstep(0.55, 0.95, mask.b + (local - 0.5) * 0.5) * 0.8, smoothstep(0.17, 0.33, steep + (local - 0.5) * 0.10));
-    if (groundBase == 6) cliff = smoothstep(0.25, 0.4, steep);
-    float rest = 1.0 - cliff;
-    weight[2] = cliff;
-    float snow = smoothstep(0.30, 0.55, mask.a + (local - 0.5) * 0.35) * (1.0 - smoothstep(0.30, 0.46, steep + (local - 0.5) * 0.12));
-    weight[2] *= 1.0 - snow;
-    weight[4] = snow;
-    rest *= 1.0 - snow;
-    float sand = smoothstep(0.30, 0.62, mask.g + (local - 0.5) * 0.45);
-    weight[3] = rest * sand;
-    rest *= 1.0 - sand;
-    float bare = smoothstep(0.84 - groundBare * 0.45, 1.16 - groundBare * 0.45, local * 0.5 + broad * 0.5 + steep * 0.9) * 0.85;
-    bare = max(bare * float(groundBase != 6), smoothstep(0.25, 0.75, wear.g + (local - 0.5) * 0.7) * float(groundBase != 6));
-    float litter = smoothstep(0.30, 0.95, wear.r * 0.9 + (local - 0.5) * 0.9) * 0.8 * float(groundBase != 6);
-    weight[5] = rest * litter;
-    rest *= 1.0 - litter;
-    weight[1] = rest * bare;
-    rest *= 1.0 - bare;
-    if (groundBase == 3) {
-      float tuft = smoothstep(0.52, 0.72, local * 0.6 + broad * 0.4) * mask.r;
-      weight[0] = rest * tuft;
-      rest *= 1.0 - tuft;
-    }
-    weight[groundBase] += rest;
+    float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
+    float weight[7], broad, local, beyond, woods;
+    groundWeights(at, up, weight, broad, local, beyond, woods);
 
     // Where two surfaces meet, the higher parts of each show through the other.
     vec4 colour; vec3 bump; vec2 finish;
@@ -167,7 +180,7 @@ const HEAD = /* glsl */ `
       else groundFlat(i, at, dx, dy, far, patchwork, colour, bump, finish);
       float w = pow(weight[i], 1.5) * (0.12 + pow(colour.a, 2.0) * 3.0 * (1.0 - weight[i]) + weight[i]);
       vec3 shown = colour.rgb * groundTint[i];
-      if (i == 0) shown *= mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
+      if (i == 0) shown *= groundMeadow(broad, local);
       // Woods on far hills: darker, cooler and rough like treetops.
       if (i == 0) shown *= mix(vec3(1.0), vec3(0.44, 0.56, 0.42) * (0.75 + 0.5 * groundNoise(at.xz * 0.16)), woods);
       if (i == 2) shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.34 + local * 1.3 + broad * 2.0, 0.5)), groundLayers);
@@ -188,6 +201,8 @@ const HEAD = /* glsl */ `
 
 export interface TerrainSurface {
   material: THREE.MeshStandardMaterial;
+  /** What the ground's shader reads, for others that follow the same rules. */
+  uniforms: Record<string, THREE.IUniform>;
   /** Redraw what trees, roads and buildings do to the ground after an edit. */
   update: (preview: Preview) => void;
   dispose: () => void;
@@ -251,7 +266,7 @@ export function createTerrainSurface(
   };
   material.customProgramCacheKey = () => `terrain-surface-${quality.detailedGround}`;
   return {
-    material,
+    material, uniforms,
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next));
       wearMap.needsUpdate = true;
