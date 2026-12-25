@@ -203,9 +203,10 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 ### People
 
 - **Data:** a person is a scene object of kind `person` with a `person` block (`Person` in `app/engines/people.py`): age, body, build, hair, hat, top, shoes and colours. `wardrobe` picks clothes that suit the theme and the climate. The same seed gives the same people.
-- **Bodies:** `viewport/character/` models a body from its look on one skeleton of 17 joints (`skeleton.ts`): head, hair and hats in `head.ts`, clothes in `clothes.ts`. Nothing is downloaded.
-- **Crowd:** `viewport/people/crowd.ts` shows everyone in the world. `tailor.ts` models bodies in workers. People of the same shape share one body and differ only in their colours. Far away, people wear a simpler model.
-- **Exports:** a person is exported in the pose they stand in, without the skeleton. Animated exports are planned (#188).
+- **Files:** bodies, faces, hair and clothes come from MakeHuman, which is in the public domain ([MODELS.md](MODELS.md#free-art)). `scripts/people/bake.mjs` turns its data into `frontend/public/people`: one body with about a hundred ways to change it, clothes and hair that hang on that body, three amounts of detail, and pictures without a colour of their own. What clothes always cover isn't in the files.
+- **Making someone:** `people/recipe.ts` turns a `person` block into a recipe: how much of each change, which outfit, shoes, hair and skin, and the colours. The face follows from the object's id, so it is always the same for one person and different for the next. `people/build.ts` applies the recipe, fits the clothes, leaves out the skin under them and works out the 58 joints. That takes about 20 ms, in a worker (`tailor.ts`). Hats, scarves and backpacks are modelled in code (`people/extras.ts`) and fitted to the head and back.
+- **Crowd:** `people/crowd.ts` shows everyone in the world. Someone within `figureReach` metres is drawn with every picture (`people/pictures.ts` shares them). Someone further away is one simple mesh with the pictures' average colours.
+- **Exports:** a person is exported in the pose they stand in, with their pictures and without the skeleton. Animated exports are planned (#188).
 
 ## 9. Model manager
 
@@ -322,7 +323,7 @@ Trees are drawn by `viewport/forest.ts`: copies of a few shapes per kind (`treeS
 
 Grass, flowers, ferns and stones grow around the camera and the player (`viewport/groundCover.ts`). Nothing is stored for them: the graphics card works out what stands at each spot from the terrain's height, its masks and what people built there (`viewport/groundUse.ts`), with the same rules the ground itself is drawn with. They follow the wind settings, bend away from the player, and are left out of exports. How thick and how far they grow is part of the quality level (`viewport/quality.ts`).
 
-The people of Play are modelled in code too, in `viewport/character/`. `sculpt.ts` blends simple shapes and turns them into a mesh, `figure.ts` uses it for the explorer and the guide (face, hair, clothes, boots, what they carry) with bone weights, and `figure.worker.ts` does that away from the page, so the studio doesn't stop. `gait.ts` says where feet, hips and arms go at any speed: a foot that is down moves back exactly as fast as the body moves on. `person.ts` bends the bones to match, puts each foot on the ground under it, and blends standing, walking, running, jumping and landing.
+The explorer and the guide of Play are made from the same files as everyone else ([People](#people)); `viewport/character/cast.ts` has their looks. `gait.ts` says where feet, hips and arms go at any speed: a foot that is down moves back exactly as fast as the body moves on. `person.ts` bends the bones to match, puts each foot on the ground under it, and blends standing, walking, running, jumping and landing.
 
 The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
 

@@ -17,6 +17,7 @@ import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
 import { Crowd } from "./people/crowd";
+import { Tailor } from "./people/tailor";
 import type { Person } from "./character/person";
 import { exportTrees, Forest, treeKind } from "./forest";
 import { GroundCover, planting } from "./groundCover";
@@ -204,6 +205,7 @@ export class SceneView {
   private walker: THREE.Group | null = null;
   private guide: THREE.Group | null = null;
   private guidePosition: { x: number; z: number } | null = null;
+  private tailor: Tailor;
   private cast: Cast;
   private crowd: Crowd;
   private player: Person | null = null;
@@ -260,8 +262,9 @@ export class SceneView {
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
-    this.cast = new Cast(this.quality.figureCoarse);
-    this.crowd = new Crowd(this.quality.figureCoarse * 1.15, this.quality.level === "low");
+    this.tailor = new Tailor(undefined, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.cast = new Cast(this.tailor, this.quality.figureDetail);
+    this.crowd = new Crowd(this.tailor, this.quality.figureDetail, this.quality.figureReach);
     this.buildings = new Buildings(this.renderer, this.quality);
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
@@ -913,7 +916,7 @@ export class SceneView {
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(side = 2048): Promise<Blob> {
     this.settle();
-    await this.crowd.ready();
+    const people = await this.crowd.still("middle");
     const { preview, groundMesh, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !groundMesh || !around || !surface || !this.groundUV) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
@@ -922,7 +925,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, objects: preview.objects, people: (id) => this.crowd.still(id),
+      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waters, dressing: this.dressing, objects: preview.objects, people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -941,11 +944,10 @@ export class SceneView {
   /** One object as a binary glTF file, standing at the origin. */
   async exportObject(id: string): Promise<Blob> {
     this.settle();
-    await this.crowd.ready();
     const object = this.objectsById.get(id);
     if (!object) throw new Error("This object is no longer in the world.");
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    const body = this.crowd.still(id);
+    const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old).model(placed, this.ownSurfaces().get(id)));
   }
@@ -1267,6 +1269,7 @@ export class SceneView {
     this.clearScene();
     this.forest.dispose();
     this.crowd.dispose();
+    this.tailor.dispose();
     this.buildings.dispose();
     this.waters.dispose();
     this.reflections.dispose();

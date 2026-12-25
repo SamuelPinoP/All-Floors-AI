@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { sculptFigure } from "./figure";
 import { bendLeg, step, stride } from "./gait";
 import { EXPLORER, GUIDE } from "./look";
-import { figureGeometry, Person } from "./person";
+import { Person } from "./person";
 import { ball, mesh } from "./sculpt";
-import { JOINTS } from "./skeleton";
+import { make } from "../people/make";
+import { library } from "../people/people.testing";
 
 describe("gait", () => {
   const speeds = [0.8, 1.4, 3, 4.2, 6, 7.5];
@@ -52,34 +52,28 @@ describe("sculpting", () => {
   });
 });
 
-describe("figures", () => {
-  for (const [name, look] of Object.entries({ explorer: EXPLORER, guide: GUIDE })) {
-    it(`models the ${name} life-sized, standing on the ground, with every point held by bones`, () => {
-      const figure = sculptFigure(look, 2.6), heights = figure.position.filter((_, i) => i % 3 === 1);
-      expect(Math.min(...heights)).toBeGreaterThan(-0.01);
-      expect(Math.max(...heights)).toBeGreaterThan(1.7);
-      expect(Math.max(...heights)).toBeLessThan(1.9);
-      for (let i = 0; i < figure.skinWeight.length; i += 4) {
-        const held = figure.skinWeight[i] + figure.skinWeight[i + 1] + figure.skinWeight[i + 2] + figure.skinWeight[i + 3];
-        expect(held).toBeCloseTo(1, 4);
-      }
-      expect(Math.max(...figure.skinIndex)).toBeLessThan(Object.keys(JOINTS).length);
-    });
-  }
-
-  it("keeps both boots on a slope while standing", () => {
-    const person = new Person(figureGeometry(sculptFigure(EXPLORER, 3)), new THREE.MeshBasicMaterial());
+describe("standing", () => {
+  it("keeps both boots on a slope", async () => {
+    const outfit = await make(library(), { look: EXPLORER, height: 1.8, face: "explorer", detail: "far" }), person = new Person(outfit), ankle = outfit.joints.footL[1];
     for (let i = 0; i < 90; i++) person.animate(1 / 30, { speed: 0, height: 0 }, (ahead) => ahead * 0.4);
     person.group.updateMatrixWorld(true);
-    let boots = 0;
-    person.group.traverse((part) => {
-      if (!(part instanceof THREE.Bone) || part.children.length || part.getWorldPosition(new THREE.Vector3()).y > 0.4) return;
-      const at = part.getWorldPosition(new THREE.Vector3());
+    for (const name of ["footL", "footR"]) {
+      const at = person.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
       // An ankle sits this far above the sole, and the person faces -z.
-      expect(at.y - JOINTS.footL[1] - -at.z * 0.4).toBeCloseTo(0, 1);
-      boots += 1;
-    });
-    expect(boots).toBe(2);
+      expect(at.y - ankle - -at.z * 0.4).toBeCloseTo(0, 1);
+    }
+    person.dispose();
+  });
+
+  it("lets the arms hang beside the body, whatever pose it was modelled in", async () => {
+    const person = new Person(await make(library(), { look: GUIDE, height: 1.7, face: "guide", detail: "far" }));
+    person.animate(1 / 30, { speed: 0, height: 0 }, () => 0);
+    person.group.updateMatrixWorld(true);
+    for (const side of ["L", "R"]) {
+      const [shoulder, hand] = [`arm${side}`, `hand${side}`].map((name) => person.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()));
+      expect(shoulder.y - hand.y).toBeGreaterThan(0.42);
+      expect(Math.abs(hand.x)).toBeLessThan(0.34);
+    }
     person.dispose();
   });
 });

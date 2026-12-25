@@ -117,7 +117,10 @@ def test_a_person_can_be_added_recoloured_dressed_resized_and_copied(village) ->
     preview, *_ = _edit(
         village, {"type": "duplicate_object", "object_id": new["id"], "position": [3, 0, 0]}, preview=preview
     )
-    assert preview["objects"][-1]["person"] == dressed["person"] and preview["objects"][-1]["label"] != new["label"]
+    twin = preview["objects"][-1]
+    # A copy wears the same clothes and is somebody else.
+    assert twin["person"] | {"face": 0} == dressed["person"] | {"face": 0}
+    assert twin["person"]["face"] != dressed["person"]["face"] and twin["label"] != new["label"]
     with pytest.raises(SceneEditError, match="0.5 to 3"):
         _edit(village, {**ref, "height": 9}, preview=preview)
     with pytest.raises(SceneEditError, match="clothes"):

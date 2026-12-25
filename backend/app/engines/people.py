@@ -53,6 +53,7 @@ class Person(BaseModel):
     boots: str
     pack: str = "#8a6236"
     hatColor: str = "#8a6236"
+    face: int = Field(0, ge=0, le=999_999, description="Which face. 0 goes by the object's id.")
 
     @field_validator(*COLORS)
     @classmethod
@@ -254,6 +255,7 @@ def new_person(
         trousers=rng.choice(clothes["trousers"]),
         boots=rng.choice(SHOES),
         hatColor=rng.choice(HATS.get(hat, ("#8a6236",))),
+        face=rng.randrange(1, 1_000_000),
     )
     if age == "child":
         height = rng.uniform(1.08, 1.42)

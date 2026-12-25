@@ -1,22 +1,18 @@
 import * as THREE from "three";
-import type { PersonLook, SceneObject } from "../../types";
-import { AVERAGE, figureMaterial, Person, type Frame } from "../character/person";
+import type { SceneObject } from "../../types";
+import { Person, type Worn } from "../character/person";
 import type { Pose } from "../poses";
-import { takeOff, Tailor } from "./tailor";
+import type { Detail } from "./build";
+import type { Outfit, Tailor } from "./tailor";
 
 /** Metres of ground height at a place, roads and pavements included. */
 export type Surface = (x: number, z: number) => number;
 
-/** Closer than this, people get all their detail. */
-const NEAR = 15;
 /** Further than this, nobody can see a shadow or a breath. */
 const FAR = 90;
 
-export function frameOf(look: PersonLook, height: number): Frame {
-  // Children have big heads for their height, and women narrower shoulders.
-  const head = look.age === "child" ? 1.06 + Math.max(0, 1.6 - height) * 0.45 : 1.05;
-  return { ...AVERAGE, height, head, shoulders: look.body === "woman" ? 0.92 : look.age === "child" ? 0.94 : 1 };
-}
+const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
+const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
 type Model = "near" | "far";
 
@@ -28,9 +24,12 @@ interface Member {
   /** An unseen box to pick the person by, because a body of thousands of triangles is slow to hit. */
   target: THREE.Mesh;
   person: Person | null;
-  frame: string;
-  models: Partial<Record<Model, { look: string; geometry: THREE.BufferGeometry }>>;
-  worn: THREE.BufferGeometry | null;
+  models: Partial<Record<Model, { look: string; outfit: Outfit }>>;
+  /** The look their skeleton was made for, and what they have on. */
+  build: string;
+  worn: Outfit | null;
+  /** Something out of fashion that they wear until the new one is ready. */
+  old: Outfit | null;
   busy: boolean;
   close: boolean;
   idle: number;
@@ -40,16 +39,14 @@ interface Member {
 export class Crowd {
   readonly group = new THREE.Group();
   private members = new Map<string, Member>();
-  private tailor = new Tailor();
-  private material: THREE.MeshStandardMaterial | null = null;
   private box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   private surface: Surface = () => 0;
   private making = 0;
   private waiting: Array<() => void> = [];
   private fresh = false;
 
-  /** `coarse` is how finely someone nearby is modelled, with 1 the finest. `simple` keeps everyone to the far model. */
-  constructor(private coarse: number, private simple: boolean) {}
+  /** People closer than `near` metres get `detail` and their pictures. The others are plain and simple. */
+  constructor(private tailor: Tailor, private detail: "near" | "middle", private near: number) {}
 
   get targets(): THREE.Object3D[] {
     return [...this.members.values()].map((member) => member.target);
@@ -92,7 +89,7 @@ export class Crowd {
       target.visible = false;
       target.userData.objectId = object.id;
       place.add(target);
-      member = { object, look: "", place, target, person: null, frame: "", models: {}, worn: null, busy: false, close: false, idle: 0 };
+      member = { object, look: "", place, target, person: null, build: "", models: {}, worn: null, old: null, busy: false, close: false, idle: 0 };
       this.members.set(object.id, member);
       this.group.add(place);
     }
@@ -111,39 +108,53 @@ export class Crowd {
 
   /** Puts the best model there is on somebody, and orders the one that is missing. */
   private dress(member: Member) {
-    const { models, look, object } = member, first: Model = member.close && !this.simple ? "near" : "far", second: Model = first === "near" ? "far" : "near";
+    const { models, look, object } = member, first: Model = member.close ? "near" : "far", second: Model = first === "near" ? "far" : "near";
     const fits = [first, second].map((model) => models[model]).find((model) => model?.look === look);
-    const frame = JSON.stringify([object.person!.age, object.person!.body, object.size[1]]);
-    if (fits && (fits.geometry !== member.worn || frame !== member.frame)) {
-      if (member.person && member.frame === frame) member.person.wear(fits.geometry);
-      else {
+    if (fits && fits.outfit !== member.worn) {
+      if (!member.person || member.build !== look) {
         member.person?.dispose();
-        member.person = new Person(fits.geometry, this.material ??= figureMaterial(), frameOf(object.person!, object.size[1]));
-        member.frame = frame;
+        member.person = new Person(fits.outfit);
+        member.build = look;
         // Bodies face the other way than objects do.
         member.person.group.rotation.y = Math.PI;
         member.place.add(member.person.group);
-        member.person.animate(0.05, { speed: 0, height: 0 }, () => 0);
       }
-      member.worn = fits.geometry;
+      member.person.wear(fits.outfit.worn);
+      member.person.animate(0.05, { speed: 0, height: 0 }, () => 0);
+      member.worn = fits.outfit;
+      if (member.old) free(member.old);
+      member.old = null;
       this.fresh = true;
+      // Someone who walked away doesn't need the fine model any more.
+      for (const model of ["near", "far"] as const) {
+        const old = models[model];
+        if (!old || old.outfit === member.worn || (model === "far" && old.look === look)) continue;
+        free(old.outfit);
+        delete models[model];
+      }
     }
     // Whoever has nothing on yet gets the simple model first, because it is ready sooner.
     const wanted: Model = member.person ? first : "far";
     if (models[wanted]?.look === look || member.busy) return;
     member.busy = true;
     this.making++;
-    void this.tailor.dress(object.person!, wanted === "near" ? this.coarse : Math.max(3, this.coarse)).then((geometry) => {
-      this.making--;
+    const done = () => { if (!--this.making) for (const ready of this.waiting.splice(0)) ready(); };
+    this.tailor.dress(orderOf(object, wanted === "near" ? this.detail : "far")).then((outfit) => {
       member.busy = false;
-      if (this.members.get(object.id) === member) {
-        const old = models[wanted];
-        models[wanted] = { look, geometry };
-        if (old && old.geometry === member.worn) member.person?.wear(member.worn = geometry);
+      if (this.members.get(object.id) !== member) free(outfit);
+      else {
+        const old = models[wanted]?.outfit;
+        models[wanted] = { look, outfit };
         this.dress(member);
-        if (old) takeOff(old.geometry);
-      } else takeOff(geometry);
-      if (!this.making) for (const done of this.waiting.splice(0)) done();
+        // What they still have on goes as soon as they change.
+        if (old && old !== member.worn) free(old);
+        else if (old) member.old = old;
+      }
+      done();
+    }, (problem) => {
+      // The files are missing, so nobody can be made. The rest of the world still works.
+      console.warn("People could not be made.", problem);
+      done();
     });
   }
 
@@ -151,7 +162,8 @@ export class Crowd {
     const member = this.members.get(id);
     if (!member) return;
     member.person?.dispose();
-    for (const model of Object.values(member.models)) takeOff(model.geometry);
+    for (const { outfit } of Object.values(member.models)) free(outfit);
+    if (member.old) free(member.old);
     member.place.removeFromParent();
     this.members.delete(id);
   }
@@ -161,7 +173,7 @@ export class Crowd {
     for (const member of this.members.values()) {
       const { person, place } = member;
       if (!person) continue;
-      const away = eye.distanceTo(place.position), close = away < NEAR * (member.close ? 1.15 : 1);
+      const away = eye.distanceTo(place.position), close = away < this.near * (member.close ? 1.2 : 1);
       if (close !== member.close) {
         member.close = close;
         this.dress(member);
@@ -180,15 +192,24 @@ export class Crowd {
     return fresh;
   }
 
-  /** Resolves when everybody has a body. */
-  ready(): Promise<void> {
-    return this.making ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
+  /** Resolves when everybody has a body and its pictures are read. */
+  async ready(): Promise<void> {
+    if (this.making) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    await this.tailor.pictures.ready();
   }
 
-  /** Somebody as a plain mesh in the pose they have now, standing at the origin. */
-  still(id: string): THREE.BufferGeometry | null {
-    const member = this.members.get(id);
-    return member?.person ? member.person.still().rotateY(Math.PI) : null;
+  /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */
+  async still(detail: Detail, only?: string): Promise<Map<string, Worn[]>> {
+    await this.ready();
+    const found = new Map<string, Worn[]>();
+    await Promise.all([...this.members.values()].map(async ({ object, person }) => {
+      if (!person || (only && object.id !== only)) return;
+      const outfit = await this.tailor.dress(orderOf(object, detail));
+      found.set(object.id, person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material })));
+      free(outfit);
+    }));
+    await this.tailor.pictures.ready();
+    return found;
   }
 
   clear() {
@@ -197,8 +218,6 @@ export class Crowd {
 
   dispose() {
     this.clear();
-    this.tailor.dispose();
-    this.material?.dispose();
     this.box.dispose();
   }
 }
