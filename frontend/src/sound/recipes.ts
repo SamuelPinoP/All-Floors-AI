@@ -10,7 +10,7 @@ export type Ground = (typeof GROUNDS)[number];
 export const LOOPS = ["wind", "stream", "shore", "rain", "crickets"] as const;
 export type Loop = (typeof LOOPS)[number];
 /** Sounds that are heard once. */
-export type Shot = `step-${Ground}` | `land-${Ground}` | "bird" | "thunder" | "coin" | "win" | "use";
+export type Shot = `step-${Ground}` | `land-${Ground}` | "bird" | "thunder" | "coin" | "win" | "use" | "door-open" | "door-close" | "door-slide" | "gate";
 export type Sample = Loop | Shot;
 
 /** Samples a second that are enough for a sound that goes on. Fewer are ready sooner. */
@@ -184,6 +184,37 @@ function thunder(rate: number, variant: number): Float32Array {
   return level(deep, 0.9);
 }
 
+/** A knock of wood or metal: noise around a pitch that dies away at once. */
+function tap(out: Float32Array, rate: number, at: number, pitch: number, sharp: number, loud: number, roll: () => number, seconds = 0.05) {
+  const start = Math.floor(at * rate), hit = level(around(noise(Math.floor(seconds * rate), roll), rate, pitch, sharp), 1);
+  for (let i = 0; i < hit.length && start + i < out.length; i++) out[start + i] += hit[i] * loud * Math.exp(-7 * i / hit.length) * Math.min(1, i / (rate * 0.001));
+}
+
+/** A door: its latch, a little of its hinges, and the thud when it closes. Glass doors only slide, and gates rattle up. */
+function door(name: "door-open" | "door-close" | "door-slide" | "gate", rate: number): Float32Array {
+  const roll = dice(name.length * 31 + name.charCodeAt(name.length - 1)), seconds = { "door-open": 0.85, "door-close": 0.95, "door-slide": 0.9, gate: 2.1 }[name], out = new Float32Array(Math.ceil(seconds * rate));
+  if (name === "door-slide") {
+    const air = around(noise(out.length, roll), rate, 520, 0.8);
+    for (let i = 0; i < out.length; i++) out[i] = air[i] * Math.sin(Math.PI * i / out.length) ** 1.4;
+    level(out, 0.5);
+    tap(out, rate, seconds - 0.09, 300, 1.5, 0.35, roll, 0.07);
+    return level(out, 0.22);
+  }
+  if (name === "gate") {
+    for (let at = 0; at < seconds - 0.1; at += 0.055 + roll() * 0.02) { tap(out, rate, at, 1300 + roll() * 1500, 5, 0.25 + roll() * 0.3, roll); tap(out, rate, at, 240, 1.4, 0.4, roll, 0.06); }
+    return level(out, 0.4);
+  }
+  // Dry hinges stick and slip, many times a second.
+  const from = name === "door-open" ? 0.1 : 0, to = name === "door-open" ? 0.75 : 0.5, squeak = new Float32Array(out.length);
+  for (let at = from; at < to; at += 1 / (62 + 46 * Math.sin((at - from) / (to - from) * 2.6) + roll() * 14)) tap(squeak, rate, at, 760 + 420 * (at - from), 7, 0.5 + roll() * 0.5, roll, 0.02);
+  for (let i = 0; i < out.length; i++) out[i] += squeak[i] * 0.10;
+  const latch = name === "door-open" ? 0.01 : 0.62;
+  tap(out, rate, latch, 2100, 4, 0.45, roll, 0.03);
+  tap(out, rate, latch + 0.04, 900, 3, 0.4, roll, 0.04);
+  if (name === "door-close") { tap(out, rate, latch, 170, 1.2, 1, roll, 0.2); ring(out, rate, latch, 0.16, 120, 70, 0.8, 5); }
+  return level(out, name === "door-close" ? 0.55 : 0.36);
+}
+
 /** Bells at pitches, one after another. */
 function bells(rate: number, pitches: number[], pace: number, last: number, peak: number): Float32Array {
   const out = new Float32Array(Math.ceil((pitches.length * pace + last) * rate));
@@ -203,6 +234,7 @@ export function make(name: Sample, rate: number, variant = 0): Float32Array {
   if (name === "coin") return bells(rate, [987.77, 1318.51], 0.075, 0.5, 0.4);
   if (name === "win") return bells(rate, [523.25, 659.25, 783.99, 1046.5], 0.13, 1.3, 0.55);
   if (name === "use") return bells(rate, [392], 0, 0.14, 0.35);
+  if (name === "door-open" || name === "door-close" || name === "door-slide" || name === "gate") return door(name, rate);
   const [what, ground] = name.split("-") as ["step" | "land", Ground];
   return foot(ground, rate, variant, what === "land");
 }

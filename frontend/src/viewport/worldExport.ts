@@ -182,7 +182,7 @@ export class ObjectModels {
   };
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean, body?: WorldParts["body"]) { this.buildings = new BuildingModels(walls, fine, old, body); }
+  constructor(walls: PlainWalls, private surface?: Surface, fine?: number, old?: boolean, body?: WorldParts["body"], shut?: boolean) { this.buildings = new BuildingModels(walls, fine, old, body, shut); }
 
   model(object: SceneObject, own?: THREE.Material): THREE.Group {
     const asset = resolveAsset(object);
@@ -200,7 +200,7 @@ export class ObjectModels {
     return group;
   }
 
-  /** The parts of one object, standing at the middle of the world. `apart` keeps a car's wheels as parts of their own. */
+  /** The parts of one object, standing at the middle of the world. `apart` keeps a car's wheels and a building's doors as parts of their own. */
   parts(object: SceneObject, own?: THREE.Material, apart = false): THREE.Mesh[] {
     const custom = object.material ? withClearness((own ?? pbrMaterial(object.material, (item) => item)) as THREE.MeshStandardMaterial) : undefined;
     if (object.kind === "building" || isStreetThing(object)) return this.buildings.parts(object, custom, apart);
@@ -260,7 +260,9 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   if (parts.rocks?.length) scene.add(...parts.rocks);
 
   // Many buildings are looked at from further away, so they need fewer small parts each.
-  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), parts.objects.filter(({ kind }) => kind === "building").length > 40 ? 1 : 2, parts.old, parts.body);
+  // Rooms and furniture for a whole city would make a file that few programs open.
+  const homes = parts.objects.filter(({ kind }) => kind === "building").length;
+  const models = new ObjectModels(walls, (x, z) => heights.at(x, z), homes > 40 ? 1 : 2, parts.old, parts.body, homes > 16);
   const trees = parts.objects.filter((object) => treeKind(object));
   for (const object of parts.objects) {
     const body = object.kind === "person" && parts.people?.get(object.id);

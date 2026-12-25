@@ -6,7 +6,12 @@ import type { SceneObject } from "../types";
 import { sharePictures } from "./sharedPictures";
 
 /** One model of a pack, from the finest level to the lightest. Each level is a list of parts with a surface each. */
-export interface PackModel { name: string; levels: THREE.Mesh[][] }
+export interface PackModel {
+  name: string;
+  levels: THREE.Mesh[][];
+  /** Simple shapes to collide with. Without them it's one shape around the whole model. */
+  solids?: THREE.BufferGeometry[];
+}
 /** Where a copy of a model stands: metres, y up, turned around y in radians. */
 export interface Placement { model: string; name: string; position: number[]; rotation: number[]; scale: number[] }
 /** A model file that was finished ahead of time and goes in as it is. */
@@ -77,7 +82,7 @@ export function hullOf(mesh: THREE.Mesh): THREE.BufferGeometry | null {
 const SOLID = new THREE.MeshBasicMaterial({ name: "Collision", color: "#5aa9e6", transparent: true, opacity: 0.25 });
 
 /** A model as a game engine wants it: `_LOD0` and on for Unity and Unreal, and a `UCX_` shape to collide with for Unreal. */
-export function packScene({ name, levels }: PackModel): THREE.Group {
+export function packScene({ name, levels, solids }: PackModel): THREE.Group {
   const group = new THREE.Group();
   group.name = name;
   const meshes = levels.filter((parts) => parts.length).map((parts) => {
@@ -98,12 +103,12 @@ export function packScene({ name, levels }: PackModel): THREE.Group {
     for (const part of mesh.children) part.name = `${name}_${part.name}_LOD${i}`;
   });
   group.add(...useful);
-  const hull = useful.length ? hullOf(useful[useful.length - 1]) : null;
-  if (hull) {
-    const solid = new THREE.Mesh(hull, SOLID);
-    solid.name = `UCX_${name}_01`;
+  const hull = !solids && useful.length ? hullOf(useful[useful.length - 1]) : null;
+  (solids ?? (hull ? [hull] : [])).forEach((shape, i) => {
+    const solid = new THREE.Mesh(shape, SOLID);
+    solid.name = `UCX_${name}_${String(i + 1).padStart(2, "0")}`;
     group.add(solid);
-  }
+  });
   return group;
 }
 
@@ -122,7 +127,8 @@ What is in this ZIP
 Every model
   - 1 unit is 1 metre, y is up, and the origin is on the ground in the middle.
   - <name>_LOD0 is the finest. _LOD1 and _LOD2 are lighter ones for further away.
-  - UCX_<name>_01 is a simple shape to collide with.
+  - UCX_<name>_01 is a simple shape to collide with. Buildings have many, _01, _02 and on: their walls, floors and furniture, so people can walk in.
+  - Buildings have rooms behind their doors. Each door is a part of its own that turns around its hinge, or slides: <name>_Door_1 and on. The lighter copies have no rooms.
   - A car's wheels are parts of their own that turn around their hubs: <name>_Wheel_FL, _FR, _RL and _RR (front and rear, left and right).
   - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
   - Colours at the corners (vertex colours) paint walls: multiply BaseColor by them if your engine doesn't by itself.

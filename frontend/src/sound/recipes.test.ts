@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GROUNDS, LOOP_RATE, LOOPS, make, variants, type Sample } from "./recipes";
 
 const RATE = 44100;
-const ONCE: Sample[] = [...GROUNDS.flatMap((ground) => [`step-${ground}`, `land-${ground}`] as Sample[]), "bird", "thunder", "coin", "win", "use"];
+const ONCE: Sample[] = [...GROUNDS.flatMap((ground) => [`step-${ground}`, `land-${ground}`] as Sample[]), "bird", "thunder", "coin", "win", "use", "door-open", "door-close", "door-slide", "gate"];
 const rateOf = (name: Sample) => LOOP_RATE[name as keyof typeof LOOP_RATE] ?? RATE;
 const loudest = (samples: Float32Array) => samples.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
 

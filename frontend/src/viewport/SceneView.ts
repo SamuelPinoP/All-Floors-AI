@@ -4,7 +4,9 @@ import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings, ironLamps } from "./buildings/buildings";
+import { doorOf } from "./buildings/doors";
 import { PlainWalls } from "./buildings/models";
+import { insideOf } from "./buildings/rooms";
 import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
@@ -37,7 +39,7 @@ import { LightRig } from "./lightRig";
 import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, floorAt, groundHeight } from "./playWorld";
+import { canWalk, floorAt, groundHeight, lidOver } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
@@ -351,6 +353,7 @@ export class SceneView {
     );
 
     this.mover = new Mover(this.pickRanges, this.objectsById);
+    this.buildings.furnished = (mesh, ranges) => this.pickRanges.set(mesh, ranges);
     this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
       ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
       lowest: (x, z) => this.lowest(x, z),
@@ -1415,6 +1418,7 @@ export class SceneView {
     this.cover = { grass: decodeMask(grass), sand: decodeMask(sand), rock: decodeMask(rock), snow: decodeMask(snow) };
     this.sound.start(this.preview);
     this.follow.setWalls(this.preview.objects.filter(({ id }) => !this.stage?.apart.has(id)));
+    this.follow.setDoors(this.stage?.closed ?? []);
     this.paused = this.jumpAsked = false;
     this.nearby = null;
     this.firstPerson = false;
@@ -1448,11 +1452,15 @@ export class SceneView {
   private beginStage(preview: Preview) {
     if (!PlayStage.needed(preview)) return;
     const stage = this.stage = new PlayStage(preview, this.host, { at: (x, z) => this.roadHeights?.at(x, z) ?? null, shape: () => (this.roadGroup.children[0] as THREE.Mesh | undefined)?.geometry ?? null }, ({ kind }) => kind !== "tree" && kind !== "person",
-      (object) => this.drawAlone(object), () => this.glowTexture());
+      (object) => this.drawAlone(object), () => this.glowTexture(), {
+        draw: (id) => { const { building, leaf } = doorOf(id)!, object = this.objectsById.get(building); return object ? this.buildings.leaf(object, leaf) : []; },
+        hide: (id, hidden) => { if (hidden) this.mover.hide(id); else this.mover.bring(id); },
+      });
     for (const id of stage.apart) { this.mover.hide(id); this.buildings.props.hide(id); }
     this.lightLamps(({ parts }) => !parts?.light);
     stage.knock = (object, force) => this.sound.knock(object, force);
-    this.scene.add(stage.objects);
+    stage.swung = (door, open) => { this.sound.door(door, open); this.follow.setDoors(stage.closed); };
+    this.scene.add(stage.objects, stage.doors);
   }
 
   private endStage() {
@@ -1681,7 +1689,7 @@ export class SceneView {
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, this.firstPerson,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
-    const nearby = this.stage?.usable()?.home.label ?? (guide ? "Talk to the guide" : nearbyObject(this.crowd.now(this.around.objects), x, z, this.walk.on)?.label ?? null);
+    const nearby = this.stage?.offer ?? (guide ? "Talk to the guide" : nearbyObject(this.crowd.now(this.around.objects), x, z, this.walk.on)?.label ?? null);
     if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
   }
 
@@ -1689,7 +1697,8 @@ export class SceneView {
   private hear(delta: number, pace: number) {
     const { x, z, jump, on } = this.walk, { preview, rig } = this;
     if (!preview || delta <= 0) return;
-    this.sound.update(delta, { x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
+    const under = on ? this.objectsById.get(on) : undefined, indoors = Boolean(under && insideOf(under)) && lidOver(this.around, x, z, this.walk.floor ?? 0) < Infinity;
+    this.sound.update(delta, { indoors, x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
       pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null,
       ground: () => underfoot(preview, this.cover, { x, z }, on ? this.objectsById.get(on) ?? null : null, Boolean(this.roadHeights?.at(x, z)), this.weather.lying.snow > 0.4),
     });
@@ -2268,6 +2277,7 @@ export class SceneView {
       this.wild.update(position),
       this.rocks?.update(position),
       this.buildings.props.update(position),
+      this.buildings.update(position),
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.invalidate();

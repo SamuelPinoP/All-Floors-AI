@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { chimney, DARK, doorIn, dormer, gableRoof, hipRoof, homeRoom, lantern, leaves, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
+import { houseKind, type houseFrame } from "./frames";
 import { dice, type Plan } from "./plan";
+import { groundFloor } from "./rooms";
 import { paint, sidesOf, type Paint, type Point, type Shape, type Side } from "./shape";
 import type { Wall } from "./wallSurfaces";
 
@@ -15,7 +17,6 @@ interface Style {
   trim: Paint;
   shutters: Paint | null;
   door: Paint;
-  steep: number;
   ivy: boolean;
 }
 
@@ -26,18 +27,18 @@ function styleOf(plan: Plan): Style {
   const roll = dice(plan.seed), oak = paint("planks", "#5a4231"), stone = paint("stone", "#a99c86");
   const clay = paint("tiles", new THREE.Color("#a65b41").lerp(plan.trim, 0.35)), slate = paint("slate", "#565b61"), shingle = paint("slate", "#6b5547");
   const cream = WHITE, shutters = paint("planks", roll.pick(SHUTTERS)), door = paint("planks", roll.pick(DOORS));
-  const body = (wall: Wall) => paint(wall, plan.body), base = { shutters, door, trim: cream, beams: null, ivy: false, steep: 0.95 };
+  const body = (wall: Wall) => paint(wall, plan.body), base = { shutters, door, trim: cream, beams: null, ivy: false };
   if (plan.wall) {
     return { ...base, main: body(plan.wall), foot: plan.wall === "brick" ? body("brick") : stone, footHigh: "plinth", tiles: plan.wall === "brick" ? slate : shingle, shutters: plan.wall === "brick" ? null : shutters };
   }
   const styles: Style[] = [
-    { ...base, main: body("plaster"), foot: stone, footHigh: "storey", tiles: slate, ivy: true, steep: 1.05 },
-    { ...base, main: body("plaster"), foot: paint("stone", "#9d9384"), footHigh: "plinth", beams: oak, tiles: clay, trim: oak, shutters: null, steep: 1.1 },
-    { ...base, main: body("siding"), foot: paint("stone", "#8f8a82"), footHigh: "plinth", tiles: shingle, steep: 0.9 },
-    { ...base, main: body("plaster"), foot: paint("brick", "#a65a43"), footHigh: "storey", tiles: clay, steep: 0.85 },
-    { ...base, main: body("plaster"), foot: stone, footHigh: "plinth", tiles: clay, steep: 0.75, ivy: true },
+    { ...base, main: body("plaster"), foot: stone, footHigh: "storey", tiles: slate, ivy: true },
+    { ...base, main: body("plaster"), foot: paint("stone", "#9d9384"), footHigh: "plinth", beams: oak, tiles: clay, trim: oak, shutters: null },
+    { ...base, main: body("siding"), foot: paint("stone", "#8f8a82"), footHigh: "plinth", tiles: shingle },
+    { ...base, main: body("plaster"), foot: paint("brick", "#a65a43"), footHigh: "storey", tiles: clay },
+    { ...base, main: body("plaster"), foot: stone, footHigh: "plinth", tiles: clay, ivy: true },
   ];
-  return roll.pick(styles);
+  return styles[houseKind(plan)!];
 }
 
 /** Dark beams over plaster: posts, rails and braces. */
@@ -54,29 +55,21 @@ function timber(side: Side, v0: number, v1: number, holes: Hole[], look: Paint) 
 }
 
 export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
-  const roll = dice(plan.seed * 31 + 7), style = styleOf(plan), over = Math.min(0.45, plan.width * 0.05);
-  const porch = plan.door ? 0.75 : 0, w = plan.width - over * 2, d = plan.depth - over * 2 - porch * 0.6, z = -porch * 0.3;
-  const alongX = plan.roof === "hip" || w >= d * 0.92, span = plan.roof === "hip" ? Math.min(w, d) : alongX ? d : w;
-  const rise = plan.roof === "flat" ? 0 : Math.max(0.8, Math.min(span / 2 * (plan.roof === "hip" ? 0.72 : style.steep), plan.height * 0.5, plan.height - 2.7));
-  const eave = plan.height - rise, step = Math.min(0.32, eave * 0.08);
-  const storeys = Math.max(1, Math.min(plan.floors, Math.round((eave - step) / 2.85))), tall = (eave - step) / storeys;
+  const roll = dice(plan.seed * 31 + 7), style = styleOf(plan), ground = groundFloor(plan).frame as ReturnType<typeof houseFrame>;
+  const { over, w, d, z, alongX, span, rise, eave, step, storeys, tall, high, wide, bays: baysOn } = ground;
   const sides = sidesOf(shape, 0, 0, z, w, d), frame = style.beams ? paint("plain", "#efe9dc") : WHITE;
-  const high = Math.min(1.35, tall * 0.46), wide = Math.min(1.25, w / plan.columns * 0.5), doorBay = Math.floor(plan.columns / 2);
 
   sides.forEach((side, face) => {
     // A foot below ground too, so a house on a slope never floats.
     side.quad(0, -3, side.width, step, style.foot, 0.06);
     side.shape.face([side.at(0, step, 0.06), side.at(side.width, step, 0.06), side.at(side.width, step, 0), side.at(0, step, 0)], style.foot);
-    const bays = face % 2 === 0 ? plan.columns : Math.max(1, Math.round(side.width / 4.2));
+    const bays = baysOn(face);
     for (let storey = 0; storey < storeys; storey++) {
-      const floor = step + storey * tall, low = floor + Math.min(0.92, tall * 0.33), holes: Hole[] = [];
-      let entrance: Hole | null = null;
-      for (let bay = 0; bay < bays; bay++) {
+      const floor = step + storey * tall, low = floor + Math.min(0.92, tall * 0.33), holes: Hole[] = [], [entrance] = face === 0 && storey === 0 ? ground.doors : [];
+      if (storey === 0) holes.push(...(entrance ? [entrance] : []), ...ground.windows[face]);
+      else for (let bay = 0; bay < bays; bay++) {
         const u = side.width * (bay + 0.5) / bays;
-        if (face === 0 && storey === 0 && plan.door && bay === doorBay) {
-          entrance = { u0: u - 0.56, v0: floor, u1: u + 0.56, v1: floor + Math.min(2.15, tall - 0.2) };
-          holes.push(entrance);
-        } else if (face !== 3 || !roll.chance(0.3)) holes.push({ u0: u - wide / 2, v0: low, u1: u + wide / 2, v1: low + high });
+        if (face !== 3 || !roll.chance(0.3)) holes.push({ u0: u - wide / 2, v0: low, u1: u + wide / 2, v1: low + high });
       }
       const stony = style.footHigh === "storey" && storey === 0, skin = stony ? style.foot : style.main;
       wall(side, 0, floor, side.width, floor + tall, holes, skin, 0.2, stony ? style.trim : skin);

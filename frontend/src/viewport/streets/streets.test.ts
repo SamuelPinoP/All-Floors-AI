@@ -122,7 +122,7 @@ describe("street things", () => {
 
   it("take a car apart into a body and four wheels that touch the ground", () => {
     const object = thing("vehicle"), count = (build: (shape: Shape) => void) => { const shape = new Shape(); build(shape); return shape.build().walls!.index!.count; };
-    const wheels = wheelsOf(object, 2), whole = count((shape) => raise(shape, object, 2)), body = count((shape) => raise(shape, object, 2, false, undefined, true));
+    const wheels = wheelsOf(object, 2), whole = count((shape) => raise(shape, object, 2)), body = count((shape) => raise(shape, object, 2, false, undefined, { modelled: true }));
     expect(wheels.map(({ name }) => name)).toEqual(["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]);
     expect(whole).toBe(wheels.reduce((sum, { build }) => sum + count(build), body));
     for (const { hub, build } of wheels) {

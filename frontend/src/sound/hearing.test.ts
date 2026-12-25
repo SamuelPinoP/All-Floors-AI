@@ -77,6 +77,8 @@ describe("what a foot comes down on", () => {
     expect(underfoot(land, cover, { x: 0, z: 0 }, null, false, true)).toBe("water");
     expect(step(0, 0, { kind: "prop", label: "Bridge" })).toBe("wood");
     expect(step(0, 0, { kind: "prop", label: "Stone bridge" })).toBe("stone");
-    expect(step(0, 0, { kind: "building", label: "Cottage" })).toBe("stone");
+    expect(step(0, 0, { kind: "building", label: "Cottage", size: [2, 1, 2], color: "#ffffff" })).toBe("stone");
+    // Homes have floors of wood.
+    expect(step(0, 0, { kind: "building", label: "Cottage", size: [10, 5, 8], color: "#ffffff" })).toBe("wood");
   });
 });
