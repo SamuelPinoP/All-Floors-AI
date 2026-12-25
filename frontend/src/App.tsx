@@ -887,7 +887,8 @@ export default function App() {
           </Dock>
         ) : project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
-            <SelectionPanel key={selectedObject.id} naming={naming === selectedObject.id} onNaming={forgetName} object={selectedObject} busy={busy}
+            <SelectionPanel key={selectedObject.id} naming={naming === selectedObject.id} onNaming={forgetName} object={selectedObject}
+              objects={project.preview?.objects ?? []} busy={busy}
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={() => downloadObject(selectedObject)}
               onTry={(object) => viewportRef.current?.tryObject(object)} />

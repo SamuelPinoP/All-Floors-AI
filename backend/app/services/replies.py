@@ -70,6 +70,17 @@ def _updated(change: dict[str, Any], label: str, obj: dict[str, Any]) -> str:
     return f"changed {label}"
 
 
+def _does(behaviour: str | None, name: str) -> str:
+    return {
+        "none": f"made {name} stand still again", "door": f"made {name} open when you come near",
+        "lift": f"made {name} go up when you step on it", "moving": f"made {name} move back and forth",
+        "spins": f"made {name} spin", "pick_up": f"made {name} something to pick up",
+        "lamp": f"made {name} light up when you come near", "speaks": f"gave {name} something to say",
+        "button": f"made {name} a button", "finish": f"made {name} the finish",
+        "danger": f"made {name} dangerous to touch",
+    }.get(behaviour or "", f"changed what {name} does in Play")
+
+
 def nothing_changed(engine: dict[str, Any]) -> str:
     """What to say, and what to try, when a message led to no change."""
     if engine.get("attempts"):
@@ -112,6 +123,10 @@ def describe(
     else:
         parts += [_updated(change, linked([new[change["object_id"]]]), new[change["object_id"]])
                   for change in updates]
+    for change in changes:
+        if change.get("type") == "set_parts" and any(item in new for item in change["object_ids"]):
+            name = linked([new[item] for item in change["object_ids"] if item in new])
+            parts.append(_does(change.get("behaviour"), name))
     removed = [old[item] for change in changes if change.get("type") in {"delete_objects", "erase_foliage"}
                for item in change.get("object_ids") or [] if item in old]
     if removed:

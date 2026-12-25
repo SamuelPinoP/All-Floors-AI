@@ -42,6 +42,8 @@ export interface Glow {
   reach: number;
   /** The bulb is in sight, so it gets a soft shine around it. */
   halo?: boolean;
+  /** The object it belongs to. */
+  id?: string;
 }
 
 /** The corners of a wall: how far along it, how high, and how far out of it. */

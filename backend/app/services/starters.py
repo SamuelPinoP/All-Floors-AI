@@ -9,6 +9,7 @@ from typing import Any
 from app.engines.blockout import PROP_DIMS, TREES
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.schemas import EnvironmentBlueprint
+from app.services.pieces import PIECES
 from app.services.scene_edits import AddObject, new_object
 
 Size = tuple[float, float, float]
@@ -73,7 +74,8 @@ def _made() -> dict[str, dict[str, Any]]:
             "id": obj["id"], "label": label, "group": group, "source": "All Floors AI", "license": "Project generated",
             "kind": obj["kind"], "category": obj["category"], "size": obj["size"], "recipe": obj["asset"],
         }
-    return made
+    # What games are made of comes ready made, with what it does.
+    return made | {key: {**entry, "group": "For games"} for key, entry in PIECES.items()}
 
 
 def starters() -> dict[str, dict[str, Any]]:

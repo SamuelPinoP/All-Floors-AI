@@ -7,7 +7,8 @@ from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
-from app.services.scene_edits import PLAIN_COLOR, SceneEditBatch
+from app.services.play_words import does_wanted, named, piece, pieces_wanted
+from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
 
 COLORS = {
@@ -127,6 +128,35 @@ def _target_object(
     return matches[0] if len(matches) == 1 else None
 
 
+def _in_play(
+    text: str, project: dict[str, Any], objects: list[dict[str, Any]], selected_object_id: str | None
+) -> SceneEditBatch | None:
+    """Things for a game, and what things do in it: "add five coins", "make the crate spin"."""
+    wanted = pieces_wanted(text)
+    if wanted:
+        name, count, said = wanted
+        if said:
+            entry = piece(name)
+            return SceneEditBatch.model_validate({"commands": [{
+                "type": "add_object", "kind": entry["prop_kind"], "label": said[:24], "size": entry["size"],
+                "color": entry["recipe"]["materials"]["body"], "text": said, "position": NOWHERE}] * count})
+        return SceneEditBatch.model_validate({"commands": [
+            {"type": "add_asset_instance", "asset_id": f"piece_{name}", "position": NOWHERE}] * count})
+    does = does_wanted(text)
+    if not does:
+        return None
+    target, behaviour, said, other = does
+    one = _target_object(target, objects, selected_object_id)
+    chosen = [one] if one else named(target, objects)
+    works = _target_object(other, objects, None) if other else None
+    if not chosen or len(chosen) > MAX_SELECTED_OBJECTS or (other and not works):
+        return None
+    return SceneEditBatch.model_validate({"commands": [{
+        "type": "give_behaviour", "object_ids": [obj["id"] for obj in chosen], "behaviour": behaviour,
+        **({"text": said} if said else {}), **({"target": works["id"]} if works else {}),
+    }]})
+
+
 def deterministic_edit(
     message: str,
     project: dict[str, Any],
@@ -171,6 +201,10 @@ def deterministic_edit(
                 "type": "add_asset_instance", "asset_id": matches[0]["id"], "position": NOWHERE,
             }]})
         return None
+
+    in_play = _in_play(text, project, objects, selected_object_id)
+    if in_play:
+        return in_play
 
     add = _ADD_BUILDING.search(text)
     if add:

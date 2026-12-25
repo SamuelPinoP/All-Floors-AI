@@ -8,6 +8,7 @@ import re
 from copy import deepcopy
 from typing import Any
 
+from app.services.pieces import SIZES as PIECE_SIZES
 from app.services.scene_edits import ChatEditProposal
 
 EDIT_SYSTEM_PROMPT = """You are the edit-command interpreter inside All Floors AI, a local 3D scene editor.
@@ -35,6 +36,10 @@ Allowed command objects:
 - add_asset_instance: type, asset_id from the library, position, optional rotation_y.
 - duplicate_object: type, object_id, position for the new copy.
 - group_objects: type, object_ids, name. Use null for name to ungroup.
+- give_behaviour: type, object_ids, behaviour, optional text and target. It says what objects do when the world
+  is played: door (opens when the player comes near), lift (goes up with the player), moving (back and forth),
+  spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
+  button (works the object whose ID is target), finish (the game ends there), danger (back to the start), none.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
@@ -54,6 +59,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
+- For games there are door, platform, coin, button, flag, signpost and block. They already do what they are for;
+  add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
 - For a person use kind "person" with label and position only. Label them with their name,
   or "Person" when it isn't given.
 - For non-buildings give size as [width, height, depth], including when only height
@@ -133,6 +140,11 @@ def edit_response_schema() -> dict[str, Any]:
     """Return a small inline schema compatible with the pinned llama.cpp GBNF converter."""
     schema = ChatEditProposal.model_json_schema()
     definitions = schema.get("$defs", {})
+    # Rules of one's own are for the panel. The model picks ready-made behaviours, which keeps its grammar small.
+    choices = schema["properties"]["commands"]["items"]
+    for key in ("oneOf", "anyOf"):
+        if key in choices:
+            choices[key] = [item for item in choices[key] if item.get("$ref") != "#/$defs/SetParts"]
     return _inline_schema(schema, definitions)
 
 
@@ -143,6 +155,7 @@ _PROP_FOOTPRINTS = {
     "neon_sign": (2, 0.3), "billboard": (4, 0.5), "bench": (2, 0.7),
     "planter": (1.5, 1.5), "crate": (1, 1), "vending_machine": (1.2, 1),
     "dumpster": (2, 1.2), "antenna": (2, 2),
+    **{kind: (size[0], size[2]) for kind, size in PIECE_SIZES.items() if kind != "streetlight"},
 }
 
 

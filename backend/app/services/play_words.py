@@ -1,0 +1,79 @@
+"""Chat sentences about what things do in Play, understood without a model (#199)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.services.pieces import PIECES
+
+_COUNTS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+           "nine": 9, "ten": 10, "twelve": 12}
+_NAMES = {
+    "door": "door", "gate": "door", "lift": "lift", "elevator": "lift", "moving platform": "moving_platform",
+    "coin": "coin", "button": "button", "switch": "button", "finish flag": "flag", "flag": "flag",
+    "finish line": "flag", "finish": "flag", "sign": "sign", "signpost": "sign", "night lamp": "lamp",
+    "block": "block", "stone block": "block",
+}
+_NEAR = (r"(?:\s+when\s+(?:i|the\s+player|someone|anyone|you)(?:'m|\s+(?:am|is|are|comes?|gets?))\s+"
+         r"(?:near|close|closer|nearby)(?:\s+to\s+it)?)?")
+_SAID = r"""["'“‘]?(?P<text>[^"“”]+?)["'”’]?"""
+_EVERY_NAME = "|".join(sorted(_NAMES, key=len, reverse=True))
+_ADD = re.compile(
+    rf"(?:please\s+)?(?:add|place|put)\s+(?:(?P<count>[a-z]+|\d+)\s+)??(?P<name>{_EVERY_NAME})"
+    rf"(?:e?s)?(?:\s+(?:that\s+says|saying)\s+{_SAID})?", re.I)
+_MAKE = r"(?:please\s+)?(?:make|let|have)\s+(?P<target>.+?)\s+"
+# What people say, and the behaviour they mean. The first that fits the whole sentence counts.
+_DOES: list[tuple[re.Pattern[str], str]] = [(re.compile(pattern, re.I), name) for pattern, name in (
+    (rf"{_MAKE}say(?:s)?\s+{_SAID}", "speaks"),
+    (rf"{_MAKE}(?:a\s+)?(?:button|switch)(?:\s+(?:that|to|which|for)\s+(?:opens?|closes?|works?|switches|moves?)?\s*"
+     r"(?P<other>.+))?", "button"),
+    (rf"{_MAKE}(?:(?:open|swing\s+open)(?:\s+like\s+a\s+door)?{_NEAR}|a\s+door)", "door"),
+    (rf"{_MAKE}(?:go\s+up(?:\s+(?:when\s+.+|like\s+a\s+lift))?|rise|(?:work\s+like\s+)?(?:a\s+lift|an\s+elevator))",
+     "lift"),
+    (rf"{_MAKE}(?:move|slide|go)\s+(?:back\s+and\s+forth|from\s+side\s+to\s+side|to\s+and\s+fro)", "moving"),
+    (rf"{_MAKE}(?:spin|rotate|spin\s+around|turn\s+around|turn\s+round)", "spins"),
+    (rf"{_MAKE}(?:something\s+to\s+pick\s+up|a\s+pick-?\s?up|collectible|collectable)", "pick_up"),
+    (r"(?:please\s+)?let\s+(?:me|the\s+player|players)\s+(?:pick\s+up|collect)\s+(?P<target>.+)", "pick_up"),
+    (rf"{_MAKE}(?:light\s+up|switch\s+on|turn\s+on|shine){_NEAR}", "lamp"),
+    (rf"{_MAKE}(?:the\s+)?(?:finish|goal|end)(?:\s+of\s+the\s+game)?", "finish"),
+    (rf"{_MAKE}(?:dangerous|deadly)(?:\s+to\s+touch)?", "danger"),
+    (rf"{_MAKE}(?:stand\s+still|do\s+nothing|stop\s+moving)", "none"),
+    (r"(?:please\s+)?stop\s+(?P<target>.+?)\s+(?:from\s+)?(?:moving|spinning|talking|opening)", "none"),
+)]
+
+
+def pieces_wanted(text: str) -> tuple[str, int, str | None] | None:
+    """The piece a sentence asks for, how many, and what it says."""
+    found = _ADD.fullmatch(text)
+    if not found:
+        return None
+    said = (found["count"] or "a").casefold()
+    count = int(said) if said.isdigit() else _COUNTS.get(said)
+    if count is None or not 1 <= count <= 30:
+        return None
+    name = _NAMES[found["name"].casefold()]
+    return (name, count, found["text"]) if not found["text"] or name in ("sign", "button") else None
+
+
+def does_wanted(text: str) -> tuple[str, str, str | None, str | None] | None:
+    """The behaviour a sentence asks for: whose, which, the words to say and what else it works on."""
+    for pattern, name in _DOES:
+        found = pattern.fullmatch(text)
+        if found:
+            more = found.groupdict()
+            return found["target"], name, more.get("text"), more.get("other")
+    return None
+
+
+def named(target: str, objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every object that "the coins" or "all crates" is about."""
+    words = re.sub(r"^(?:all\s+(?:of\s+)?)?(?:the\s+)?", "", target.strip().casefold())
+    if not words.endswith("s"):
+        return []
+    singles = {words.removesuffix("s"), words.removesuffix("es")}
+    return [obj for obj in objects if re.sub(r"\s*\d+$", "", str(obj.get("label", ""))).casefold() in singles]
+
+
+def piece(name: str) -> dict[str, Any]:
+    return PIECES[f"piece_{name}"]
