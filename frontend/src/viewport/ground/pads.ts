@@ -143,7 +143,7 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
     for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
       const px = ix * cell - half, pz = iz * cell - half, dx = px - x, dz = pz - z, u = cos * dx - sin * dz, v = sin * dx + cos * dz;
       // Further out in front, where people step out of the door.
-      const away = Math.hypot(Math.max(0, Math.abs(u) - w), Math.max(0, v > 0 ? v - d : -v - d)), flat = v > d && Math.abs(u) < w + 0.5 ? Math.max(room, FORECOURT) : room;
+      const away = Math.hypot(Math.max(0, Math.abs(u) - w), Math.max(0, v > 0 ? v - d : -v - d)), front = v > d && Math.abs(u) < w + 0.5, flat = front ? Math.max(room, FORECOURT) : room;
       const index = iz * side + ix, step = Math.abs(natural[index] - foot), run = Math.min(12, Math.max(2, step * SLOPE));
       let share = 1 - ease(away, Math.max(exact, flat), Math.max(exact, flat) + run), to = foot;
       if (share <= 0) continue;
@@ -151,7 +151,7 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
         if (ways.length) {
           // Up to the road and under its edge, at its height. One that runs much higher or lower keeps its own slope.
           const road = nearestEdge(ways, px, pz, 5), step = road.y - UNDER - foot, near = Math.abs(step) < 0.8;
-          share *= near ? ease(road.away, -1.7, -0.7) : ease(road.away, 0, 2);
+          share *= near ? ease(road.away, -1.7, -0.7) : ease(road.away, 0, front && away < 1.6 ? 0.5 : 2);
           if (near) to += step * (1 - ease(road.away, 0, 2.5)) - UNDER * ease(-road.away, 0, 0.3);
         }
         if (beds.length) share *= ease(nearestEdge(beds, px, pz, 5).away, 0.5, 4);

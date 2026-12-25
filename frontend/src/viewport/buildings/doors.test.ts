@@ -10,6 +10,7 @@ import { advance, standing, type Walker } from "../walker";
 import { raise } from "./buildings";
 import { doorObjects, doorOf, leavesOf } from "./doors";
 import { frameOf, insideOf, type Inside } from "./rooms";
+import { BuildingModels, PlainWalls } from "./models";
 import { planOf } from "./plan";
 import { Shape } from "./shape";
 
@@ -186,6 +187,25 @@ describe("the rooms behind them", () => {
     expect(near.counts.stuff).toBeGreaterThan(1000);
     expect([far.counts.inside, far.counts.stuff, far.counts.leaves]).toEqual([0, 0, 0]);
     expect(far.counts.panes).toBeGreaterThan(near.counts.panes);
+  });
+
+  it("go into a model with every door as a part that turns around its hinge", () => {
+    const [, home] = EVERY[0], walls = new PlainWalls(() => ({}) as never), inside = insideOf(home)!;
+    const parts = (apart: boolean, shut = false) => new BuildingModels(walls, 2, false, undefined, shut).parts(home, undefined, apart);
+    const doors = parts(true).filter(({ userData }) => userData.apart);
+    expect(new Set(doors.map(({ userData }) => userData.apart))).toEqual(new Set(["Door_1"]));
+    const [door] = inside.doors, wide = door.u1 - door.u0;
+    const around = new THREE.Box3();
+    for (const { position, geometry } of doors) {
+      geometry.computeBoundingBox();
+      around.union(geometry.boundingBox!);
+      expect(Math.abs(Math.abs(position.x - door.x) - wide / 2)).toBeLessThan(0.1);
+    }
+    // Its edge is where it hangs, so an engine only has to turn it.
+    expect(Math.min(Math.abs(around.min.x), Math.abs(around.max.x))).toBeLessThan(0.05);
+    expect(parts(false).some(({ userData }) => userData.apart)).toBe(false);
+    expect(parts(false).some(({ name }) => name.startsWith("Rooms") || name.startsWith("Furniture"))).toBe(true);
+    expect(parts(true, true).some(({ name, userData }) => userData.apart || name.startsWith("Rooms") || name.startsWith("Furniture"))).toBe(false);
   });
 
   it("keeps the camera in the room with the player", () => {
