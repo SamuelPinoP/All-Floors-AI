@@ -62,7 +62,7 @@ varying vec3 vGroundUp;
 `;
 
 /** The most lakes, kinds of land and floors that the ground's shader knows. */
-const LAKES = 6, FLOORS = 16;
+const LAKES = 16, FLOORS = 32;
 export const KINDS = 5;
 
 /** What grows or lies where. The terrain draws it, and plants and stones follow it. */
