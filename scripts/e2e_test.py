@@ -443,6 +443,12 @@ def surface_materials(studio: Studio) -> str:
     building = next(item for item in studio.open_world()["preview"]["objects"] if item["kind"] == "building")
     studio.button("Objects").click()
     page.locator(".objects__row", has_text=building["label"]).first.click()
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_label("Walls").select_option("Brick")
+    changed = next(item for item in saved.value.json()["project"]["preview"]["objects"] if item["id"] == building["id"])
+    assert changed["asset"]["params"]["wall_material"] == "brick", "the walls aren't brick"
+    assert changed["asset"]["params"]["floors"] == building["asset"]["params"]["floors"], "it lost its floors"
+    studio.shot("building")
     page.get_by_text("Surface", exact=True).click()
     command = studio.saves_edit("Brick", "Object material")
     assert set(command["material"]["maps"]) == {"base_color", "roughness", "normal"}, "the brick pictures weren't sent"
@@ -457,7 +463,8 @@ def surface_materials(studio: Studio) -> str:
     assert command["type"] == "set_terrain_material" and command["material"]["maps"]["base_color"]
     studio.shot("ground")
     studio.saves_edit("Natural ground", "The natural ground")
-    return "bricks were picked from their picture and tuned with a slider, and the ground turned to gravel and back"
+    return ("a house got brick walls by hand, bricks were picked from their picture and tuned with a slider, "
+            "and the ground turned to gravel and back")
 
 
 def plants(studio: Studio) -> str:

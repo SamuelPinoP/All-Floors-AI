@@ -199,6 +199,12 @@ def studio(camera: Camera) -> None:
         page.evaluate("document.querySelector('.objects__row').click()")
         page.wait_for_timeout(1500)
         camera.shot(page, "screen-selected")
+        page.evaluate("""[...document.querySelectorAll('.objects__row')].find((row) =>
+            row.textContent.includes('Residence') || row.textContent.includes('House')).click()""")
+        page.wait_for_timeout(1500)
+        page.evaluate("document.querySelector('.selection button[aria-label=\"Look at it\"]').click()")
+        page.wait_for_timeout(1500)
+        camera.shot(page, "screen-building")
         page.evaluate("""document.querySelector('.objects__row').dispatchEvent(
             new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 620, clientY: 420 }))""")
         page.wait_for_timeout(300)
@@ -239,8 +245,8 @@ def phone(camera: Camera) -> None:
 # In this order the slow ones, which open play mode, spread over the parts.
 SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     **{name: ((f"{name}-edit", f"{name}-play"), lambda camera, name=name: world(camera, name)) for name in WORLDS},
-    "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-menu", "screen-answer", "screen-add",
-                "screen-settings"), studio),
+    "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-building", "screen-menu",
+                "screen-answer", "screen-add", "screen-settings"), studio),
     "play": (("screen-play",), play),
     "new-world": (("screen-new-world",), new_world),
     "phone": (("screen-phone",), phone),
