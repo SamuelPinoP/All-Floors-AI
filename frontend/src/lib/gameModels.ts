@@ -3,10 +3,11 @@ import { ironLamps } from "../viewport/buildings/buildings";
 import { rocksOf } from "../viewport/scenery/rockPlaces";
 import { clutterOf } from "../viewport/streets/clutter";
 import { propModel } from "../viewport/streets/props";
+import { fallenFiles } from "../viewport/wild/fallen";
 
 /** The finished models that a world shows, so that a game takes no others along. */
 export function modelFiles(preview: Preview): string[] {
-  const old = ironLamps(preview), files = new Set(rocksOf(preview).map(({ model }) => `rocks/${model}.glb`));
+  const old = ironLamps(preview), files = new Set(rocksOf(preview).map(({ model }) => `rocks/${model}.glb`).concat(fallenFiles(preview)));
   for (const object of preview.objects) {
     const name = propModel(object, old);
     if (name) files.add(`props/${name}.glb`);
