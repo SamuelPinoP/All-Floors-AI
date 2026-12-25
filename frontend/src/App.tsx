@@ -49,6 +49,7 @@ import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { SoundPanel } from "./components/panels/SoundPanel";
+import type { FieldShape } from "./engine/fields";
 import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
@@ -226,6 +227,8 @@ export default function App() {
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
+  const showField = useCallback((shape: FieldShape | null) => viewportRef.current?.showField(shape), []);
+  const fieldViews = useCallback((enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => viewportRef.current?.fieldViews(enemy, friend), []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
@@ -999,7 +1002,7 @@ export default function App() {
             : panels.tool === "sound" ? <SoundPanel key={project.id} preview={preview} busy={busy} edit={edit} volumes={settings} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
-            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} />
+            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"

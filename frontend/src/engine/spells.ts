@@ -1,3 +1,5 @@
+import type { FieldShape } from "./fields";
+
 /** Spells are data, never code: what one is made of, how it travels, and what it aims at. `backend/app/services/spells.py` checks them. */
 export interface Spell {
   id: string;
@@ -17,9 +19,11 @@ export interface Spell {
   reach: number;
   /** Seconds until it can be cast again. */
   cooldown: number;
+  /** Only for a spell that fills a space instead of throwing something. */
+  field?: FieldShape;
 }
 
-export const ELEMENTS = ["ice", "fire", "lightning"] as const;
+export const ELEMENTS = ["ice", "fire", "lightning", "dark"] as const;
 export type Element = (typeof ELEMENTS)[number];
 export type V3 = [number, number, number];
 
@@ -38,6 +42,7 @@ export const TIMING: Record<Element, Timing> = {
   ice: { first: 0.16, forming: 0.62, grows: 0.36, holds: 0.16, leaving: 0.78, speed: 34, ends: 0.34 },
   fire: { first: 0.18, forming: 0.45, grows: 0.42, holds: 0.05, leaving: 0.7, speed: 24, ends: 0.12 },
   lightning: { first: 0.34, forming: 0.5, grows: 0.05, holds: 0, leaving: 0.5, speed: 400, ends: 0.1 },
+  dark: { first: 0.2, forming: 0, grows: 0.2, holds: 0, leaving: 0.3, speed: 30, ends: 0.9 },
 };
 /** Seconds one pulls back before it shoots off. */
 export const DRAW = 0.14;
