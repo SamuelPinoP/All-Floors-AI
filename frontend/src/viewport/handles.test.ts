@@ -59,7 +59,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 const result = () => at.hooks.onDone.mock.calls[0][1];
 /** The length of a handle's arm: the controls keep it the same size on the screen. */
-const ARM = 0.9 * (Math.hypot(60, 60) * Math.min(1.9 * Math.tan((Math.PI * 50) / 360), 7)) / 4;
+const ARM = 1.15 * (Math.hypot(60, 60) * Math.min(1.9 * Math.tan((Math.PI * 50) / 360), 7)) / 4;
 
 describe("handles", () => {
   it("move along one arrow in whole metres, as one change", () => {
