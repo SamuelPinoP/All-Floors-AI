@@ -31,6 +31,7 @@ function neonLines(sides: readonly Side[], low: number, top: number, plan: Plan,
   front.box(u - 0.12, base, 0.15, u + 0.12, base + long, 0.35 + high * 0.9, DARK, { back: true });
   for (const face of [new Side(front.shape, front.at(u + 0.12, 0, 0.35 + high * 0.9), turned(front, -1), high * 0.9), new Side(front.shape, front.at(u - 0.12, 0, 0.25), turned(front, 1), high * 0.9)]) {
     writeDown(face, word, face.width / 2 + 0.05, base + long - 0.25, high, 0.02, hot);
+    front.shape.glow(face.at(face.width / 2, base + Math.min(long / 2, 4) - low, 0.5), hot, 22, 13);
     for (const edge of [0, face.width - 0.01]) face.light(edge, base, edge + 0.05, base + long, 0.02, plan.glow);
   }
 }
@@ -53,6 +54,7 @@ function lobby(sides: readonly Side[], tall: number, stone: Paint, plan: Plan, c
         for (const part of [{ ...hole, u1: door.u0 }, { ...hole, u0: door.u1 }, { ...door, v0: door.v1, v1: hole.v1 }]) windowIn(side, part, { frame: DARK, panes: [1, 1], deep: 0.4 }, inside, fine);
         side.box(hole.u0 - 0.4, door.v1 + 0.35, 0, hole.u1 + 0.4, door.v1 + 0.62, 2.6, plan.neon ? DARK : STEEL);
         side.light(hole.u0 - 0.4, door.v1 + 0.44, hole.u1 + 0.4, door.v1 + 0.52, 2.61, plan.neon ? plan.glow : new THREE.Color("#ffe2b4"));
+        side.shape.glow(side.at((hole.u0 + hole.u1) / 2, door.v1 + 0.4, 1.6), plan.neon ? plan.glow : new THREE.Color("#ffe2b4"), 14, 10);
       } else windowIn(side, hole, { frame: DARK, panes: [Math.max(1, Math.round((hole.u1 - hole.u0) / 1.8)), tall > 4.5 ? 2 : 1], deep: 0.4 }, inside, fine, coat, 0.25);
     });
   });

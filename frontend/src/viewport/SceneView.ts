@@ -3,8 +3,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, River, Road, SceneObject, WaterFeature } from "../types";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings } from "./buildings/buildings";
+import { PlainWalls } from "./buildings/models";
 import { bush } from "./buildings/parts";
 import { planOf } from "./buildings/plan";
+import { LampLight } from "./streets/lampLight";
+import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
@@ -202,12 +205,16 @@ export class SceneView {
   private firstPerson = false;
   private cycleTime = true;
   private lastPlayLight = 0;
-  private walkGroundRay = new THREE.Raycaster();
-  private walkDown = new THREE.Vector3(0, -1, 0);
-  private walkRayOrigin = new THREE.Vector3();
   private groundCover: GroundCover | null = null;
   private forest: Forest;
   private buildings: Buildings;
+  private lampLight: LampLight;
+  private lampHalos: THREE.PointsMaterial | null = null;
+  private roadHeights: RoadHeights | null = null;
+  private lanes: Lane[] = [];
+  private roadMaterial: THREE.Material | null = null;
+  /** 0 when roads are dry, 1 in heavy rain. */
+  private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
@@ -236,6 +243,7 @@ export class SceneView {
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
     this.cast = new Cast(this.quality.figureCoarse);
     this.buildings = new Buildings(this.renderer, this.quality);
+    this.lampLight = new LampLight(this.quality.level === "low");
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples);
@@ -254,6 +262,7 @@ export class SceneView {
       this.terrainGroup,
       this.waterGroup,
       this.roadGroup,
+      this.lampLight.light,
       this.objectGroup,
     );
 
@@ -842,7 +851,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.roadGroup, water: this.waterGroup, dressing: this.dressing, objects: preview.objects,
+      terrain, around, roads: this.lanes, old: this.buildings.old, water: this.waterGroup, dressing: this.dressing, objects: preview.objects,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -864,7 +873,7 @@ export class SceneView {
     const object = this.objectsById.get(id);
     if (!object) return Promise.reject(new Error("This object is no longer in the world."));
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(this.buildings.pictures).model(placed, this.ownSurfaces().get(id)));
+    return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** A small JPEG of the world as it looks now. */
@@ -1077,13 +1086,7 @@ export class SceneView {
   private walkSurface(x: number, z: number): number {
     if (!this.preview) return 0;
     const terrain = groundHeight(this.preview.terrain, x, z);
-    if (!this.roadGroup.children.length) return terrain;
-    const reach = Math.max(100, this.bounds.relief * 2);
-    this.walkRayOrigin.set(x, terrain + reach, z);
-    this.walkGroundRay.set(this.walkRayOrigin, this.walkDown);
-    this.walkGroundRay.far = reach + 1;
-    const road = this.walkGroundRay.intersectObjects(this.roadGroup.children, false)[0];
-    return Math.max(terrain, road?.point.y ?? terrain);
+    return Math.max(terrain, this.roadHeights?.at(x, z)?.y ?? terrain);
   }
 
   private updateWalker(delta: number) {
@@ -1143,6 +1146,8 @@ export class SceneView {
     this.clearScene();
     this.forest.dispose();
     this.buildings.dispose();
+    this.lampLight.dispose();
+    this.roadMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
@@ -1246,7 +1251,12 @@ export class SceneView {
     }
     if (this.walker && (this.cycleTime || !track)) settings = { ...settings, hour: this.playTime * 24 };
     this.rig.apply(settings, gradual);
-    if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
+    if (this.rig.state) {
+      this.buildings.light(this.rig.state, preview.lighting.neon);
+      this.lampLight.shine(this.rig.state.lamps);
+      if (this.lampHalos) this.lampHalos.opacity = this.rig.state.lamps * 0.4;
+      this.wetness.value = this.rig.state.rain;
+    }
     this.lampGlow?.color.setScalar(THREE.MathUtils.lerp(0.75, preview.lighting.neon ? 2.5 : 2.2, this.rig.state?.lamps ?? 0));
     if (this.rain) {
       this.rain.visible = settings.rain > 0.01;
@@ -1481,65 +1491,15 @@ export class SceneView {
   }
 
   private buildRoads(roads: Road[], preview: Preview) {
-    const pavement = this.material("pavement", () => new THREE.MeshStandardMaterial({
-      color: preview.lighting.time_of_day === "night" ? "#52606a" : "#777873",
-      roughness: 0.86, side: THREE.DoubleSide,
-    }));
-    const asphalt = this.material("asphalt", () =>
-      new THREE.MeshStandardMaterial({
-        color: preview.lighting.time_of_day === "night" ? "#252d37" : "#333436",
-        roughness: 0.72,
-        metalness: 0.08,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
-    const lineColor = preview.lighting.time_of_day === "night" ? "#a8b6c0" : "#dbce9f";
-    const centre = this.material(`road-line-${lineColor}`, () =>
-      new THREE.MeshBasicMaterial({
-        color: lineColor,
-        transparent: true,
-        opacity: 0.8,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      }),
-    );
-    const markings: number[] = [];
-    const addMark = (a: THREE.Vector3, b: THREE.Vector3, nx: number, nz: number, width: number) => {
-      const x = nx * width / 2, z = nz * width / 2;
-      markings.push(a.x-x,a.y,a.z-z, a.x+x,a.y,a.z+z, b.x+x,b.y,b.z+z,
-        a.x-x,a.y,a.z-z, b.x+x,b.y,b.z+z, b.x-x,b.y,b.z-z);
-    };
-    for (const road of roads) {
-      if (road.points.length < 2) continue;
-      this.roadGroup.add(this.buildRibbon(road.points, road.width_m + 3.6, pavement, 0.20, false));
-      const ribbon = this.buildRibbon(road.points, road.width_m, asphalt, 0.28, false);
-      this.roadGroup.add(ribbon);
-      for (let i = 1; i < road.points.length; i++) {
-        const p = road.points[i - 1], q = road.points[i];
-        const dx = q[0] - p[0], dz = q[2] - p[2], length = Math.hypot(dx, dz);
-        if (length < 0.01) continue;
-        const nx = -dz / length, nz = dx / length;
-        const at = (t: number, offset: number) => new THREE.Vector3(
-          p[0] + dx * t + nx * offset, p[1] + (q[1] - p[1]) * t + 0.36, p[2] + dz * t + nz * offset,
-        );
-        for (const side of [-1, 1]) {
-          const offset = side * road.width_m * 0.43;
-          addMark(at(0, offset), at(1, offset), nx, nz, 0.22);
-        }
-        const count = Math.max(1, Math.round(length / 9));
-        for (let dash = 0; dash < count; dash++) {
-          addMark(at((dash + 0.18) / count, 0), at((dash + 0.65) / count, 0), nx, nz, 0.28);
-        }
-      }
-    }
-    if (markings.length) {
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(markings, 3));
-      this.roadGroup.add(new THREE.Mesh(geometry, centre));
-    }
+    this.roadHeights = null;
+    this.lanes = [];
+    if (!roads.some((road) => road.points.length > 1)) return;
+    const lanes = this.lanes = lanesOf(roads, preview.terrain);
+    this.roadHeights = new RoadHeights(lanes);
+    this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, !this.quality.detailedGround);
+    const mesh = new THREE.Mesh(this.track(roadGeometry(lanes)), this.roadMaterial);
+    mesh.receiveShadow = true;
+    this.roadGroup.add(mesh);
   }
 
   private buildRivers(rivers: River[]) {
@@ -1690,7 +1650,9 @@ export class SceneView {
     const trees = this.forest.plant(objects, preview, this.outsideHeight);
     if (trees.size) this.objectGroup.add(this.forest);
     const keep = <T extends { dispose: () => void }>(item: T) => { this.objectDisposables.push(item); return item; };
-    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep));
+    const raised = this.buildings.build(objects, (object) => pbrMaterial(object.material!, keep),
+      !preview.lighting.neon && !["cyberpunk", "industrial"].includes(preview.theme), (x, z) => this.roadHeights?.at(x, z) ?? null);
+    this.lampLight.set(this.buildings.glows, preview.terrain.size_m, this.ground, this.quality.lampCells);
     if (raised.size) this.objectGroup.add(this.buildings);
     if (this.rig.state) this.buildings.light(this.rig.state, preview.lighting.neon);
     for (const [mesh, ranges] of this.buildings.ranges) this.pickRanges.set(mesh, ranges);
@@ -1767,7 +1729,8 @@ export class SceneView {
       this.objectGroup.add(mesh);
     }
 
-    this.buildLightPoints(objects, preview);
+    this.buildLightPoints(objects);
+    this.applyAtmosphere();
 
     if (glow.positions.length) {
       const geometry = this.track(new THREE.BufferGeometry());
@@ -1924,89 +1887,26 @@ export class SceneView {
     this.dressing.push(planting);
   }
 
-  private buildLightPoints(objects: SceneObject[], preview: Preview) {
-    const night = preview.lighting.time_of_day === "night" || preview.lighting.time_of_day === "dusk";
-    const lights = objects.filter((object) => {
-      const archetype = object.asset?.archetype;
-      return (
-        object.kind === "streetlight" ||
-        object.kind === "vehicle" ||
-        archetype === "neon_sign" ||
-        archetype === "billboard" ||
-        archetype === "antenna" ||
-        archetype === "vending_machine"
-      );
-    });
-    if (!lights.length) return;
-    const positions = new Float32Array(lights.length * 3);
-    const colours = new Float32Array(lights.length * 3);
-    lights.forEach((object, index) => {
-      const archetype = object.asset?.archetype;
-      const offset =
-        object.kind === "streetlight"
-          ? object.size[1] * 0.82
-          : object.kind === "vehicle"
-            ? object.size[1] * 0.32
-            : archetype === "antenna"
-              ? object.size[1] * 0.97
-              : archetype === "vending_machine"
-                ? object.size[1] * 0.55
-                : object.size[1] * 0.62;
-      positions[index * 3] = object.position[0];
-      positions[index * 3 + 1] = object.position[1] + offset;
-      positions[index * 3 + 2] = object.position[2];
-      const tint = new THREE.Color(object.kind === "vehicle" ? "#ffe6b0" : object.accent);
-      colours[index * 3] = tint.r;
-      colours[index * 3 + 1] = tint.g;
-      colours[index * 3 + 2] = tint.b;
-    });
+  /** A soft shine around each lamp, which grows as the lamps come on. */
+  private buildLightPoints(objects: SceneObject[]) {
+    this.lampHalos = null;
+    const shines = this.buildings.glows.filter(({ halo }) => halo).map(({ at, colour }) => ({ at, colour }));
+    for (const object of objects) {
+      if (object.asset?.archetype !== "antenna") continue;
+      const [x, y, z] = object.position;
+      shines.push({ at: [x, y + object.size[1] * 0.97, z], colour: new THREE.Color(object.accent) });
+    }
+    if (!shines.length) return;
     const geometry = this.track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
-    const material = this.track(
-      new THREE.PointsMaterial({
-        map: this.glowTexture(),
-        vertexColors: true,
-        size: Math.max(2, Math.min(6, preview.terrain.size_m * 0.006)),
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: night ? 0.9 : 0.32,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
-    const points = new THREE.Points(geometry, material);
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(shines.flatMap(({ at }) => at), 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(shines.flatMap(({ colour }) => colour.toArray()), 3));
+    this.lampHalos = this.track(new THREE.PointsMaterial({
+      map: this.glowTexture(), vertexColors: true, size: 5, sizeAttenuation: true, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    }));
+    const points = new THREE.Points(geometry, this.lampHalos);
     points.frustumCulled = false;
     this.objectGroup.add(points);
-
-    if (night) {
-      const positions: number[] = [], colors: number[] = [];
-      const warm = color("#ffc58a"), cool = color("#74cfff");
-      for (const [index, object] of lights.entries()) {
-        if (object.kind !== "streetlight") continue;
-        const strength = preview.lighting.time_of_day === "dusk" ? 0.055 : 0.16;
-        const tint = (preview.lighting.neon && index % 3 === 0 ? cool : warm).clone().multiplyScalar(strength);
-        const [x, y, z] = object.position;
-        const radius = Math.max(3, Math.min(8, object.size[1] * 0.65));
-        for (let i = 0; i < 12; i++) {
-          const a = i / 12 * Math.PI * 2, b = (i + 1) / 12 * Math.PI * 2;
-          positions.push(x,y+0.42,z, x+Math.cos(a)*radius,y+0.42,z+Math.sin(a)*radius,
-            x+Math.cos(b)*radius,y+0.42,z+Math.sin(b)*radius);
-          colors.push(tint.r,tint.g,tint.b, 0,0,0, 0,0,0);
-        }
-      }
-      if (positions.length) {
-        const pools = this.track(new THREE.BufferGeometry());
-        pools.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-        pools.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-        const poolMaterial = this.material("street-light-pools", () => new THREE.MeshBasicMaterial({
-          vertexColors: true, transparent: true, blending: THREE.AdditiveBlending,
-          depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-        }));
-        this.objectGroup.add(new THREE.Mesh(pools, poolMaterial));
-      }
-    }
   }
 
   private buildWeather(preview: Preview) {
@@ -2055,9 +1955,7 @@ export class SceneView {
     const context = canvas.getContext("2d");
     if (context) {
       const gradient = context.createRadialGradient(32, 32, 1, 32, 32, 31);
-      gradient.addColorStop(0, "rgba(255,255,255,1)");
-      gradient.addColorStop(0.35, "rgba(255,255,255,0.55)");
-      gradient.addColorStop(1, "rgba(255,255,255,0)");
+      for (const [at, strength] of [[0, 1], [0.08, 0.6], [0.2, 0.24], [0.45, 0.06], [1, 0]]) gradient.addColorStop(at, `rgba(255,255,255,${strength})`);
       context.fillStyle = gradient;
       context.fillRect(0, 0, 64, 64);
     }

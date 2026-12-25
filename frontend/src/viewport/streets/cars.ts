@@ -1,0 +1,265 @@
+import * as THREE from "three";
+import { dice } from "../buildings/plan";
+import { paint, type Paint, type Point, type Shape } from "../buildings/shape";
+
+type Style = "sedan" | "hatch" | "suv" | "van";
+
+/** A line through points [how far back, height or width], both as shares of the car. */
+type Line = [number, number][];
+interface Body {
+  /** Height next to the tallest car, and how far the underside is off the ground, in metres. */
+  tall: number;
+  ground: number;
+  wheel: number;
+  /** Where the axles are, from the nose. */
+  axles: [number, number];
+  /** Heights along the middle and along the shoulder under the windows, as shares of the height. */
+  top: Line;
+  belt: Line;
+  /** Where the windscreen starts and ends, and where the rear window does. */
+  screen: [number, number];
+  rear: [number, number];
+  /** Side windows, and the posts between them. */
+  glass: [number, number];
+  posts: number[];
+  roof: number;
+}
+
+const BODIES: Record<Style, Body> = {
+  sedan: {
+    tall: 0.87, ground: 0.17, wheel: 0.33, axles: [0.195, 0.785], roof: 0.62,
+    top: [[0, 0.40], [0.012, 0.49], [0.05, 0.545], [0.16, 0.615], [0.29, 0.665], [0.37, 0.835], [0.445, 0.955], [0.52, 0.995], [0.60, 0.99], [0.69, 0.935], [0.78, 0.815], [0.855, 0.715], [0.93, 0.70], [0.985, 0.685], [1, 0.60]],
+    belt: [[0, 0.36], [0.012, 0.45], [0.05, 0.51], [0.16, 0.58], [0.29, 0.635], [0.6, 0.655], [0.855, 0.675], [0.985, 0.655], [1, 0.57]],
+    screen: [0.29, 0.445], rear: [0.69, 0.855], glass: [0.335, 0.80], posts: [0.555, 0.70],
+  },
+  hatch: {
+    tall: 0.89, ground: 0.17, wheel: 0.325, axles: [0.20, 0.82], roof: 0.64,
+    top: [[0, 0.40], [0.012, 0.49], [0.05, 0.55], [0.15, 0.62], [0.265, 0.67], [0.345, 0.835], [0.42, 0.955], [0.50, 1], [0.66, 0.985], [0.84, 0.925], [0.88, 0.90], [0.955, 0.70], [0.985, 0.60], [1, 0.50]],
+    belt: [[0, 0.36], [0.012, 0.45], [0.05, 0.515], [0.15, 0.585], [0.265, 0.64], [0.6, 0.665], [0.88, 0.70], [0.955, 0.68], [0.985, 0.58], [1, 0.48]],
+    screen: [0.265, 0.42], rear: [0.88, 0.955], glass: [0.31, 0.865], posts: [0.555, 0.745],
+  },
+  suv: {
+    tall: 1, ground: 0.22, wheel: 0.37, axles: [0.195, 0.805], roof: 0.68,
+    top: [[0, 0.43], [0.01, 0.55], [0.035, 0.60], [0.15, 0.645], [0.255, 0.675], [0.335, 0.85], [0.40, 0.955], [0.48, 0.995], [0.70, 0.99], [0.88, 0.955], [0.915, 0.93], [0.97, 0.70], [0.99, 0.62], [1, 0.52]],
+    belt: [[0, 0.39], [0.01, 0.51], [0.035, 0.565], [0.15, 0.61], [0.255, 0.645], [0.6, 0.66], [0.915, 0.68], [0.97, 0.665], [0.99, 0.59], [1, 0.49]],
+    screen: [0.255, 0.40], rear: [0.915, 0.97], glass: [0.30, 0.90], posts: [0.545, 0.755],
+  },
+  van: {
+    tall: 1.16, ground: 0.20, wheel: 0.35, axles: [0.175, 0.80], roof: 0.80,
+    top: [[0, 0.36], [0.01, 0.46], [0.03, 0.50], [0.10, 0.555], [0.16, 0.59], [0.245, 0.80], [0.315, 0.95], [0.37, 0.99], [0.60, 1], [0.95, 0.99], [0.978, 0.965], [0.99, 0.56], [1, 0.42]],
+    belt: [[0, 0.33], [0.01, 0.42], [0.03, 0.46], [0.10, 0.52], [0.16, 0.555], [0.37, 0.57], [0.978, 0.57], [0.99, 0.53], [1, 0.40]],
+    screen: [0.16, 0.315], rear: [0.978, 0.986], glass: [0.205, 0.40], posts: [],
+  },
+};
+
+/** How the outline narrows towards the bumpers, seen from above. */
+const PLAN: Line = [[0, 0.76], [0.012, 0.86], [0.04, 0.935], [0.10, 0.985], [0.2, 1], [0.8, 1], [0.92, 0.975], [0.975, 0.925], [0.992, 0.86], [1, 0.78]];
+
+/** A smooth line through the points that never overshoots them. */
+function along(line: Line, t: number): number {
+  let i = 1;
+  while (i < line.length - 1 && t > line[i][0]) i++;
+  const [x0, y0] = line[i - 1], [x1, y1] = line[i], run = x1 - x0, slope = (y1 - y0) / run;
+  const tilt = (k: number, own: number) => {
+    if (k <= 0 || k >= line.length - 1) return own;
+    const before = (line[k][1] - line[k - 1][1]) / (line[k][0] - line[k - 1][0]), after = (line[k + 1][1] - line[k][1]) / (line[k + 1][0] - line[k][0]);
+    return before * after <= 0 ? 0 : 2 * before * after / (before + after);
+  };
+  const m0 = tilt(i - 1, slope), m1 = tilt(i, slope), s = Math.min(1, Math.max(0, (t - x0) / run)), s2 = s * s, s3 = s2 * s;
+  return (2 * s3 - 3 * s2 + 1) * y0 + (s3 - 2 * s2 + s) * run * m0 + (3 * s2 - 2 * s3) * y1 + (s3 - s2) * run * m1;
+}
+
+const RUBBER = paint("plain", "#17181a"), TRIM = paint("plain", "#101214"), GLASS = paint("enamel", "#0b1014"), CHROME = paint("enamel", "#b9c0c6");
+const HEADLAMP = new THREE.Color(0.62, 0.66, 0.70), TAILLAMP = new THREE.Color(0.50, 0.012, 0.010);
+
+/** Paint as car makers mix it: deep, with the hue someone chose. */
+export function carPaint(colour: THREE.Color): THREE.Color {
+  const hsl = { h: 0, s: 0, l: 0 };
+  colour.getHSL(hsl);
+  // Greys may be as light as white; a strong hue looks right only when it is dark.
+  const strong = THREE.MathUtils.smoothstep(hsl.s, 0.12, 0.45);
+  return new THREE.Color().setHSL(hsl.h, hsl.s * (1 - strong * 0.22), hsl.l * (1 - strong) + Math.min(hsl.l * 0.72, 0.40) * strong);
+}
+
+function wheel(shape: Shape, x: number, z: number, radius: number, side: number, fine: number, spokes: number) {
+  const parts = [9, 16, 24][fine], wide = radius * 0.62, turn = (i: number) => i / parts * Math.PI * 2;
+  const at = (angle: number, r: number, out: number): Point => [x + side * out, radius + Math.sin(angle) * r, z + side * -Math.cos(angle) * r];
+  const ring = (r0: number, o0: number, r1: number, o1: number, look: Paint) => Array.from({ length: parts }, (_, i) => ({
+    corners: [at(turn(i), r0, o0), at(turn(i + 1), r0, o0), at(turn(i + 1), r1, o1), at(turn(i), r1, o1)] as [Point, Point, Point, Point], look,
+  }));
+  const rim = radius * 0.70;
+  shape.curved([
+    ...ring(radius, -wide * 0.5, radius, wide * 0.34, RUBBER), ...ring(radius, wide * 0.34, radius * 0.93, wide * 0.5, RUBBER),
+    ...ring(radius * 0.93, wide * 0.5, rim, wide * 0.44, RUBBER), ...ring(rim, wide * 0.44, rim * 0.9, wide * 0.40, CHROME),
+    ...(fine ? ring(rim * 0.9, wide * 0.40, rim * 0.88, wide * 0.05, CHROME) : []),
+  ], 0.75);
+  // The brake and the hub behind the spokes.
+  const back = fine ? wide * 0.05 : wide * 0.36;
+  for (let i = 0; i < parts; i += 2) shape.face([at(turn(i), rim * 0.9, back), at(turn(i + 1), rim * 0.9, back), at(turn(i + 2), rim * 0.9, back), at(turn(i + 1), 0.001, back)], fine ? TRIM : paint("enamel", "#8d949a"));
+  if (!fine) return;
+  for (let i = 0; i < spokes; i++) {
+    const a = i / spokes * Math.PI * 2 + 0.3, half = 1.5 / spokes;
+    const p = (r: number, angle: number, out: number) => at(angle, r, out);
+    shape.face([p(rim * 0.17, a - half * 1.1, wide * 0.42), p(rim * 0.17, a + half * 1.1, wide * 0.42), p(rim * 0.92, a + half * 0.36, wide * 0.38), p(rim * 0.92, a - half * 0.36, wide * 0.38)].reverse() as [Point, Point, Point, Point], CHROME);
+    if (fine > 1) for (const s of [-1, 1]) {
+      const edge: [Point, Point, Point, Point] = [p(rim * 0.17, a + s * half * 1.1, wide * 0.42), p(rim * 0.92, a + s * half * 0.36, wide * 0.38), p(rim * 0.92, a + s * half * 0.30, wide * 0.18), p(rim * 0.17, a + s * half * 0.9, wide * 0.18)];
+      shape.face(s > 0 ? edge.reverse() as [Point, Point, Point, Point] : edge, CHROME);
+    }
+  }
+  const hub = Array.from({ length: 8 }, (_, i) => i / 8 * Math.PI * 2);
+  hub.forEach((a, i) => { if (i % 2 === 0) shape.face([at(a, rim * 0.2, wide * 0.43), at(a + Math.PI / 4, rim * 0.2, wide * 0.43), at(a + Math.PI / 2, rim * 0.2, wide * 0.43), at(0, 0.001, wide * 0.45)].reverse() as [Point, Point, Point, Point], CHROME); });
+}
+
+/** A car with its nose towards +z. `size` is width with mirrors, height and length in metres. */
+export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Color, seed: number, van: boolean, fine: number) {
+  const roll = dice(seed), pick = roll.roll(), style: Style = van ? "van" : pick < 0.36 ? "sedan" : pick < 0.68 ? "hatch" : "suv", body = BODIES[style];
+  const wide = size[0] * 0.425, high = size[1] * body.tall, long = size[2] * (style === "hatch" ? 0.88 : 0.97), scale = Math.min(1.25, size[2] / 4.8);
+  const radius = body.wheel * scale, ground = body.ground * scale, skin: Paint = { wall: "enamel", colour: carPaint(colour) };
+  const nose = long / 2, zOf = (t: number) => nose - t * long;
+
+  // Cross-sections from nose to tail, closer together where the outline bends.
+  const stations = new Set<number>([0, 0.012, 0.04, 0.1, ...body.screen, ...body.rear, ...body.glass, 0.9, 0.975, 0.992, 1]);
+  for (const post of body.posts) stations.add(post - 0.011).add(post + 0.011);
+  if (fine) for (let t = 0; t <= 1; t += fine > 1 ? 0.045 : 0.09) stations.add(t);
+  const arch = radius * 1.17, clear = radius * 0.98;
+  const raised = (t: number) => {
+    let up = ground;
+    for (const axle of body.axles) { const away = Math.abs(t - axle) * long; if (away < arch - 1e-6) up = Math.max(up, clear + Math.sqrt(arch * arch - away * away) * 0.98); }
+    return up;
+  };
+  const headlights: [number, number][] = [[0, 0.012], [0.012, 0.04], [0.04, 0.07], [0.07, style === "van" ? 0.085 : 0.11]];
+  const tails: [number, number][] = style === "van" ? [[0.984, 0.992], [0.992, 1]] : [[0.93, 0.955], [0.955, 0.975], [0.975, 0.992], [0.992, 1]];
+  for (const band of [...headlights, ...tails]) for (const t of band) stations.add(t);
+  const steps = [2, 4, 6][fine];
+  for (const axle of body.axles) for (let i = -steps; i <= steps; i++) stations.add(axle + Math.sin(i / steps * Math.PI / 2) * (arch / long) * 0.9999);
+  const sorted = [...stations].sort((a, b) => a - b).filter((t, i, all) => t >= 0 && t <= 1 && (i === 0 || t - all[i - 1] > 0.0012));
+
+  const cabin = (t: number) => t > body.screen[0] && t < body.rear[1];
+  const section = (t: number, sill = raised(t)): Point[] => {
+    const out = wide * along(PLAN, t), belt = along(body.belt, t) * high, top = Math.max(belt + 0.015, along(body.top, t) * high);
+    // The cabin leans in towards the roof; the bonnet and the boot are nearly flat.
+    const rise = Math.min(1, (top - belt) / (high * 0.32)), lean = 1 - (1 - body.roof) * (cabin(t) ? 0.35 + 0.65 * rise : 0.35);
+    const crown = cabin(t) ? 0.035 + 0.02 * rise : 0.035, crease = Math.max(sill + 0.025, ground + (belt - ground) * 0.52);
+    // The nose and the tail lean back a little towards the top.
+    const ends = 1 - Math.min(1, Math.min(t, 1 - t) / 0.09), z = zOf(t), rake = (y: number) => z + (t < 0.5 ? -1 : 1) * ends * ends * Math.max(0, y / high - 0.3) * (style === "van" ? 0.25 : 0.55);
+    const edge = out * lean, rail = Math.max(edge - 0.075, edge * 0.8), low = Math.max(sill + 0.012, ground + (belt - ground) * 0.18);
+    const points: [number, number][] = [
+      [out * 0.965, sill], [out * 0.985, low], [out, Math.max(crease, low + 0.012)], [out * 0.982, belt - 0.02], [out * 0.955, belt],
+      [edge, top - crown], [rail, top - crown * 0.55], [rail * 0.5, top - crown * 0.12], [0, top],
+    ];
+    return points.map(([x, y]) => [x, y, rake(y)]);
+  };
+
+  const faces: { corners: [Point, Point, Point, Point]; look: Paint }[] = [], mirror = ([x, y, z]: Point): Point => [-x, y, z];
+  const add = (a: Point, b: Point, c: Point, d: Point, look: Paint) => {
+    faces.push({ corners: [a, b, c, d], look }, { corners: [mirror(b), mirror(a), mirror(d), mirror(c)], look });
+  };
+  const within = (t: number, [from, to]: [number, number]) => t > from && t < to;
+  const look = (part: number, t: number): Paint => {
+    if (part === 0) return TRIM;
+    if (part === 4 && within(t, body.glass)) return body.posts.some((post) => Math.abs(t - post) < 0.011) ? TRIM : GLASS;
+    if (part >= 6 && (within(t, body.screen) || within(t, body.rear))) return GLASS;
+    if (part >= 6 && style === "van" && t > body.rear[0]) return skin;
+    return skin;
+  };
+  const inner = wide * 0.62;
+  for (let i = 1; i < sorted.length; i++) {
+    const t0 = sorted[i - 1], t1 = sorted[i], mid = (t0 + t1) / 2, front = section(t0), back = section(t1);
+    for (let k = 1; k < front.length; k++) add(front[k - 1], back[k - 1], back[k], front[k], look(k - 1, mid));
+    // The inside of the wheel arch.
+    if (raised(mid) > ground + 0.01) {
+      const a = front[0], b = back[0];
+      faces.push({ corners: [[inner, a[1], a[2]], [inner, b[1], b[2]], b, a], look: TRIM }, { corners: [[-inner, b[1], b[2]], [-inner, a[1], a[2]], mirror(a), mirror(b)], look: TRIM });
+      add([inner, ground, a[2]], [inner, ground, b[2]], [inner, b[1], b[2]], [inner, a[1], a[2]], TRIM);
+    }
+  }
+  // The nose and the tail bow out from side to side. `across` runs from -1 to 1 and `share` up from the sill to the bonnet.
+  const [front, tail] = [section(0), section(1)];
+  const face = (edge: Point[], s: 1 | -1, across: number, k: number, lift = 0): Point => {
+    const i = Math.min(edge.length - 2, Math.floor(k)), a = edge[i], b = edge[i + 1], m = k - i;
+    return [(a[0] + (b[0] - a[0]) * m) * across, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m + s * (0.075 * (1 - across * across) + lift)];
+  };
+  const patchOn = (edge: Point[], s: 1 | -1, x0: number, x1: number, k0: number, k1: number, lift: number): [Point, Point, Point, Point] => {
+    const q: [Point, Point, Point, Point] = [face(edge, s, x0, k0, lift), face(edge, s, x1, k0, lift), face(edge, s, x1, k1, lift), face(edge, s, x0, k1, lift)];
+    return s > 0 ? q : [q[1], q[0], q[3], q[2]];
+  };
+  const columns = [4, 6, 8][fine];
+  for (const [edge, s] of [[front, 1], [tail, -1]] as const) {
+    for (let k = 1; k < edge.length; k++) for (let i = 0; i < columns; i++) {
+      faces.push({ corners: patchOn(edge, s, i / columns * 2 - 1, (i + 1) / columns * 2 - 1, k - 1, k, 0), look: k < 2 ? TRIM : skin });
+    }
+  }
+  shape.curved(faces, 0.62);
+
+  for (const axle of body.axles) for (const side of [-1, 1]) wheel(shape, side * (wide * 0.985 - radius * 0.31), zOf(axle), radius, side, fine, 5 + (seed % 3) * 2);
+
+  // Lamps, set just proud of the skin where the nose and the tail turn the corner.
+  const patch = (t0: number, t1: number, low: number, up: number, lift: number): Point[] => {
+    const spot = (t: number, share: number): Point => {
+      const cut = section(t), from = cut[2], to = cut[3], x = THREE.MathUtils.lerp(from[0], to[0], share), y = THREE.MathUtils.lerp(from[1], to[1], share);
+      return [x + lift * 0.8, y, THREE.MathUtils.lerp(from[2], to[2], share) + (t < 0.5 ? lift : -lift) * 0.8];
+    };
+    return [spot(t0, low), spot(t1, low), spot(t1, up), spot(t0, up)];
+  };
+  const both = (points: Point[], draw: (corners: [Point, Point, Point, Point]) => void) => {
+    const [a, b, c, d] = points;
+    draw([a, b, c, d]);
+    draw([mirror(b), mirror(a), mirror(d), mirror(c)]);
+  };
+  for (const [t0, t1] of headlights) {
+    if (fine) both(patch(t0, t1, 0.28, 1.0, 0.003), (corners) => shape.face(corners, GLASS));
+    both(patch(t0, t1, 0.40, 0.88, 0.006), (corners) => shape.light(corners, HEADLAMP));
+  }
+  for (const [t0, t1] of tails) both(patch(t0, t1, style === "van" ? 0.1 : 0.50, 0.90, 0.005), (corners) => shape.light(corners, TAILLAMP));
+
+  // The same lamps carry on around the corner, over the nose and the tail.
+  for (const [edge, s, colour, reach, low, up] of [[front, 1, HEADLAMP, 0.56, 2.40, 2.88], [tail, -1, TAILLAMP, style === "van" ? 0.82 : 0.56, style === "van" ? 2.1 : 2.50, 2.90]] as const) {
+    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const a = side * (reach + (1 - reach) * i / 3), b = side * (reach + (1 - reach) * (i + 1) / 3), [x0, x1] = side > 0 ? [a, b] : [b, a];
+      if (fine) shape.face(patchOn(edge, s, x0, x1, low - 0.14, 3, 0.004), GLASS);
+      shape.light(patchOn(edge, s, x0, x1, low, up, 0.007), colour);
+    }
+  }
+
+  // Grille, number plates and the strip along the bottom, bent like the nose and the tail.
+  const strip = (edge: Point[], s: 1 | -1, reach: number, low: number, up: number, lift: number, what: Paint) => {
+    for (let i = 0; i < columns; i++) shape.face(patchOn(edge, s, (i / columns * 2 - 1) * reach, ((i + 1) / columns * 2 - 1) * reach, low, up, lift), what);
+  };
+  strip(front, 1, 0.60, 1.12, 1.72, 0.004, TRIM);
+  strip(front, 1, 0.50, 2.36, 2.90, 0.004, TRIM);
+  if (fine) for (const k of [1.27, 1.42, 1.57, 2.52, 2.70]) strip(front, 1, k < 2 ? 0.58 : 0.48, k, k + 0.025, 0.009, CHROME);
+  strip(tail, -1, 0.72, 1.0, 1.35, 0.004, TRIM);
+  const plate = (edge: Point[], s: 1 | -1, y: number) => {
+    const z = (s > 0 ? Math.max(edge[1][2], edge[2][2]) : Math.min(edge[1][2], edge[2][2])) + s * 0.09, [z0, z1] = s > 0 ? [z - 0.03, z] : [z, z + 0.03];
+    shape.box(-0.26, y, z0, 0.26, y + 0.11, z1, paint("plain", "#d9dbd6"), { bottom: true });
+  };
+  plate(front, 1, THREE.MathUtils.lerp(front[1][1], front[2][1], 0.80));
+  plate(tail, -1, THREE.MathUtils.lerp(tail[1][1], tail[2][1], 0.62));
+
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, what: Paint) => shape.box(x0, y0, z0, x1, y1, z1, what, { bottom: true });
+  // Door mirrors.
+  const at = body.glass[0] + 0.012, door = section(at), beltAt = door[4][1], arm = door[4][0];
+  for (const s of [-1, 1]) {
+    const x = (value: number) => s * value, lo = Math.min(x(arm - 0.02), x(arm + 0.15)), hi = Math.max(x(arm - 0.02), x(arm + 0.15));
+    box(lo, beltAt + 0.045, zOf(at) - 0.06, hi, beltAt + 0.15, zOf(at) + 0.06, skin);
+    shape.face([[hi - 0.015, beltAt + 0.055, zOf(at) - 0.062], [lo + 0.015, beltAt + 0.055, zOf(at) - 0.062], [lo + 0.015, beltAt + 0.14, zOf(at) - 0.062], [hi - 0.015, beltAt + 0.14, zOf(at) - 0.062]], CHROME);
+  }
+  if (!fine) return;
+
+  // Gaps around the doors, then their handles.
+  const seams = style === "van" ? [0.225, 0.40, 0.62] : [body.glass[0] + 0.004, body.posts[0], body.axles[1] - arch / long - 0.012];
+  for (const t of seams) {
+    const a = section(t - 0.0009, ground), b = section(t + 0.0009, ground);
+    for (let k = 2; k < 5; k++) both([a[k - 1], b[k - 1], b[k], a[k]].map(([x, y, z]) => [x + 0.0025, y, z] as Point), (corners) => shape.face(corners, TRIM));
+  }
+  for (const t of seams.slice(1)) {
+    const cut = section(t - 0.028), y = cut[3][1] - 0.075, x = THREE.MathUtils.lerp(cut[2][0], cut[3][0], 0.75);
+    for (const s of [-1, 1]) box(s > 0 ? x : -x - 0.028, y, zOf(t - 0.012), s > 0 ? x + 0.028 : -x, y + 0.026, zOf(t - 0.047), skin);
+  }
+  // Rails on the roof, wipers, exhaust.
+  if (style === "suv" && fine > 1) for (const s of [-1, 1]) for (let i = 0; i < 6; i++) {
+    const t0 = 0.44 + i * 0.07, a = section(t0), b = section(t0 + 0.07), x = s * (a[6][0] + 0.02);
+    shape.face(s > 0 ? [[x, a[6][1] + 0.05, a[6][2]], [x, b[6][1] + 0.05, b[6][2]], [x - 0.035, b[6][1] + 0.05, b[6][2]], [x - 0.035, a[6][1] + 0.05, a[6][2]]] : [[x + 0.035, a[6][1] + 0.05, a[6][2]], [x + 0.035, b[6][1] + 0.05, b[6][2]], [x, b[6][1] + 0.05, b[6][2]], [x, a[6][1] + 0.05, a[6][2]]], CHROME);
+    shape.face(s > 0 ? [[x, a[6][1], a[6][2]], [x, b[6][1], b[6][2]], [x, b[6][1] + 0.05, b[6][2]], [x, a[6][1] + 0.05, a[6][2]]] : [[x, b[6][1], b[6][2]], [x, a[6][1], a[6][2]], [x, a[6][1] + 0.05, a[6][2]], [x, b[6][1] + 0.05, b[6][2]]], CHROME);
+  }
+}

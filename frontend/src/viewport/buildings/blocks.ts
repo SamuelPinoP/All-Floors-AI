@@ -66,6 +66,7 @@ export function raiseApartments(shape: Shape, plan: Plan, fine: number) {
         side.light(hole.u0, street - 0.53, hole.u1, street - 0.52, 1.0, BRASS);
         const { at } = { at: side.at.bind(side) };
         shape.light([at(hole.u0, street - 0.525, 0.4), at(hole.u1, street - 0.525, 0.4), at(hole.u1, street - 0.525, 1.1), at(hole.u0, street - 0.525, 1.1)], BRASS);
+        shape.glow(at((hole.u0 + hole.u1) / 2, street - 0.55, 0.9), BRASS, 7, 8);
       } else if (front && shops) shopFront(side, hole.u0, hole.u1, street, { frame: DARK, stall: base, cloth, glow: BRASS }, i % 2 === 0, roll, fine);
       else windowIn(side, hole, { frame, panes: [2, 1], sill: pale, deep: 0.22 }, homeRoom(hole, 0, street - 0.3, roll), fine);
     });

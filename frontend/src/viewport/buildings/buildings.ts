@@ -7,9 +7,10 @@ import type { SkyState } from "../skyModel";
 import { raiseApartments, raiseVilla } from "./blocks";
 import { raiseHouse } from "./house";
 import { createBuildingMaterials, type BuildingMaterials } from "./materials";
+import { isStreetThing, raiseStreetThing } from "../streets/furniture";
 import { planOf, type Plan } from "./plan";
 import { wallPicture } from "./models";
-import { Shape } from "./shape";
+import { Shape, type Glow, type Point } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
 
@@ -18,7 +19,7 @@ const RAISE: Record<Plan["look"], (shape: Shape, plan: Plan, fine: number) => vo
 };
 
 type Part = "walls" | "panes" | "lights" | "clear";
-const SKIN = new Set<Wall>(["plaster", "brick", "siding", "stone", "concrete", "seam"]);
+const SKIN = new Set<Wall>(["plaster", "brick", "siding", "stone", "concrete", "seam", "enamel", "planks"]);
 
 /** The outer walls, which take a material someone chose, and everything else: roofs, frames and doors. */
 export function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
@@ -32,45 +33,73 @@ export function splitWalls(walls: THREE.BufferGeometry): [THREE.BufferGeometry, 
   }) as [THREE.BufferGeometry, THREE.BufferGeometry];
 }
 
-/** One building's parts, standing at `position`. `fine` goes from 0, for slow computers, to 2. */
-export function raise(shape: Shape, object: SceneObject, fine: number) {
-  const plan = planOf(object);
-  shape.place(object.position, object.rotation_y);
-  RAISE[plan.look](shape, plan, fine);
+/** Where something stands on a road, and the way up there. */
+export type Surface = (x: number, z: number) => { y: number; up: Point } | null;
+
+/** The road under a street thing, a little above the ground it was laid on. Only cars lean with it. */
+export function standOn({ kind, position: [x, y, z] }: SceneObject, surface?: Surface): { y: number; up?: Point } | null {
+  const road = kind === "building" ? null : surface?.(x, z);
+  return road && Math.abs(road.y - y) < 0.9 ? { y: road.y, up: kind === "vehicle" ? road.up : undefined } : null;
 }
 
-/** Every building of a world, drawn in four calls. */
+/** One building's or street thing's parts, standing at its place. `fine` goes from 0, for slow computers, to 2. */
+export function raise(shape: Shape, object: SceneObject, fine: number, old = false, surface?: Surface) {
+  const { position: [x, y, z], rotation_y } = object;
+  if (object.kind === "building") {
+    const plan = planOf(object);
+    shape.place(object.position, rotation_y);
+    RAISE[plan.look](shape, plan, fine);
+    return;
+  }
+  const on = standOn(object, surface);
+  shape.place([x, on?.y ?? y, z], rotation_y, on?.up);
+  raiseStreetThing(shape, object, fine, old);
+}
+
+/** Every building, car and street thing of a world, drawn in four calls. */
 export class Buildings extends THREE.Group {
   /** Which triangles of a mesh belong to which building. */
   readonly ranges = new Map<THREE.Mesh, PickRange[]>();
+  /** The lamps that light the ground and the walls around them. */
+  glows: Glow[] = [];
+  /** Iron lamps instead of modern ones. */
+  old = false;
+  /** The roads that street things stand on. */
+  surface?: Surface;
   private materials: BuildingMaterials | null = null;
   private textures: ReturnType<typeof createWallTextures> | null = null;
 
   constructor(private renderer: THREE.WebGLRenderer, private quality: Quality) { super(); }
 
+  /** The pictures walls and roads are painted with, drawn when first asked for. */
+  get surfaces() { return this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize)); }
+
   /**
-   * Draw the buildings among `objects`. One with a material of its own is drawn apart, with that
-   * material on its walls; `own` makes it.
+   * Draw the buildings and street things among `objects`. One with a material of its own is drawn
+   * apart, with that material on its walls; `own` makes it. `old` picks iron lamps over modern ones.
    */
-  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material): Set<string> {
+  build(objects: SceneObject[], own: (object: SceneObject) => THREE.Material, old = false, surface?: Surface): Set<string> {
     this.clearMeshes();
+    this.old = old;
+    this.surface = surface;
     const ours = objects.filter((object) => this.draws(object));
     if (!ours.length) return new Set();
-    this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize));
-    this.materials ??= createBuildingMaterials(this.textures);
+    this.materials ??= createBuildingMaterials(this.surfaces);
     // Many buildings are seen from further away, so they need fewer small parts each.
-    const fine = Math.max(0, this.quality.buildingDetail - (ours.length > 40 ? 1 : 0));
+    const homes = ours.filter((object) => object.kind === "building").length;
+    const fine = Math.max(0, this.quality.buildingDetail - (homes > 40 ? 1 : 0)), small = Math.max(0, this.quality.buildingDetail - (ours.length - homes > 60 ? 1 : 0));
     const shape = new Shape(), ranges: Record<string, PickRange[]> = { walls: [], panes: [], lights: [], clear: [] };
     for (const object of ours) {
+      const detail = object.kind === "building" ? fine : small;
       if (object.material) {
-        for (const mesh of this.alone(object, own(object), fine)) {
+        for (const mesh of this.alone(object, own(object), detail)) {
           this.ranges.set(mesh, [{ start: 0, count: mesh.geometry.index!.count / 3, id: object.id }]);
           this.add(mesh);
         }
         continue;
       }
       const before = shape.counts;
-      raise(shape, object, fine);
+      raise(shape, object, detail, old, surface);
       const after = shape.counts;
       for (const [name, start] of Object.entries(before)) {
         const count = after[name as keyof typeof after] - start;
@@ -80,6 +109,7 @@ export class Buildings extends THREE.Group {
     for (const [name, geometry] of Object.entries(shape.build())) {
       if (geometry) this.show(name as Part, geometry, this.materials[name as Part], ranges[name]);
     }
+    this.glows.push(...shape.glows);
     return new Set(ours.map((object) => object.id));
   }
 
@@ -97,14 +127,15 @@ export class Buildings extends THREE.Group {
   }
 
   /** Whether an object is drawn here, or by assets.ts. */
-  draws(object: SceneObject) { return object.kind === "building"; }
+  draws(object: SceneObject) { return object.kind === "building" || isStreetThing(object); }
 
-  /** One building by itself. A `material` goes on its outer walls, which are then the first mesh. */
+  /** One object by itself. A `material` goes on its outer walls, which are then the first mesh. */
   alone(object: SceneObject, material: THREE.Material | null, fine: number = this.quality.buildingDetail): THREE.Mesh[] {
-    this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize));
-    this.materials ??= createBuildingMaterials(this.textures);
-    const shape = new Shape(), matrix = new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(...object.position);
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine);
+    this.materials ??= createBuildingMaterials(this.surfaces);
+    const { position: [x, y, z] } = object, shape = new Shape();
+    const matrix = new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(x, standOn(object, this.surface)?.y ?? y, z);
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old);
+    this.glows.push(...shape.glows.map((glow) => ({ ...glow, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
     const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material][] = [];
     if (walls && material && object.material) {
       const [skin, others] = splitWalls(walls);
@@ -122,13 +153,14 @@ export class Buildings extends THREE.Group {
   }
 
   /** A picture of one kind of wall, for programs that can't draw it themselves. */
-  readonly pictures = (wall: Wall) => wallPicture(this.renderer, this.textures ??= createWallTextures(this.renderer, Math.min(512, this.quality.surfaceSize)), WALLS.indexOf(wall));
+  readonly pictures = (wall: Wall) => wallPicture(this.renderer, this.surfaces, WALLS.indexOf(wall));
 
   light(state: SkyState, neon: boolean) { this.materials?.light(state, neon); }
 
   private clearMeshes() {
     for (const mesh of this.ranges.keys()) mesh.geometry.dispose();
     this.ranges.clear();
+    this.glows = [];
     this.clear();
   }
 
