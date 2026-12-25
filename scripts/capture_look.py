@@ -58,11 +58,20 @@ canvas { visibility: visible !important; }
   position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
 }
 """
-# Water and leaves move, so two pictures of one commit are never identical. A
-# pixel counts as changed past this difference (0 to 255), and a picture past
-# this share of its pixels.
+# A pixel counts as changed past this difference (0 to 255).
 PIXEL_CHANGE = 24
-PICTURE_CHANGE = 0.02
+
+
+def noticeable(name: str) -> float:
+    """The share of a picture that has to change before it asks for a look.
+
+    Grass and water move in play mode, so two pictures of one commit differ by up
+    to 7%. The rest holds still, within 0.2%, and the Play world button is 0.4% of a screen.
+    """
+    if name.endswith("-play"):
+        return 0.1
+    return 0.003 if name.startswith("screen-") else 0.01
+
 
 # Lets a picture be taken of a still page: the 3D view draws a new frame whenever
 # it can, each takes a processor seconds, and a picture waits for them.
@@ -268,7 +277,7 @@ def main() -> int:
                 before = args.before / f"{name}.jpg"
                 if entry["taken"] and before.is_file():
                     entry["share"] = round(compare(page, before, out / f"{name}.jpg"), 4)
-                    entry["changed"] = entry["share"] >= PICTURE_CHANGE
+                    entry["changed"] = entry["share"] >= noticeable(name)
                     print(f"{name}: {entry['share']:.1%} of the picture changed", flush=True)
         browser.close()
 

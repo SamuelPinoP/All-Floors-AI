@@ -114,7 +114,7 @@ def test_dense_sparse_and_a_few_change_the_count() -> None:
         _plan(f"A green valley with {amount} trees.").vegetation.count
         for amount in ("a few", "sparse", "some pretty", "dense", "120")
     ]
-    assert counts == [8, 45, 8, 280, 120]
+    assert counts == [8, 45, 8, 900, 120]
     assert _plan("A lake with a few cabins.").buildings.count == 4
     assert _plan("A lake with cabins.").buildings.count == 6
     benches = {p.kind: p.count for p in _plan("A park with a few benches.").props}

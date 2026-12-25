@@ -229,6 +229,10 @@ export interface Preview {
   water: { visible: boolean; level_m: number; kind: string; coverage: number; bodies?: WaterBody[] };
   roads: Road[];
   rivers: River[];
+  /** Footpaths and vegetable beds worn into the ground. */
+  paths?: { id: string; kind: string; width_m: number; points: [number, number, number][] }[];
+  /** The one thing the first view shows. */
+  landmark?: { label: string; object_id: string | null; height_m: number; position: [number, number, number]; reach_m: number };
   objects: SceneObject[];
   lighting: {
     sky_top: string;

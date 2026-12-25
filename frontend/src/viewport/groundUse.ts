@@ -5,7 +5,7 @@ import type { Preview } from "../types";
  * R fallen leaves under trees, G bare soil beside roads and buildings, B covered ground
  * where nothing may grow (roads, floors and river beds), A 255.
  */
-export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers">>, size = 512): Uint8Array {
+export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths">>, size = 512): Uint8Array {
   const metres = preview.terrain.size_m, cell = metres / (size - 1);
   const data = new Uint8Array(size * size * 4);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
@@ -53,6 +53,7 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
     }
   };
   for (const road of preview.roads) strip(road.points, road.width_m / 2 + 1.8, 3.5);
+  for (const path of preview.paths ?? []) strip(path.points, path.width_m / 2 - 0.2, 0.7);
   for (const river of preview.rivers ?? []) strip(river.points, river.width_m / 2 + 0.3, 1.1);
   return data;
 }

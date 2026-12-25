@@ -290,7 +290,9 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
                     ? "dumpster"
                     : propKind === "antenna"
                       ? "antenna"
-                      : "crate";
+                      : propKind === "fence"
+                        ? "fence"
+                        : "crate";
   const propParams: Params = (
     archetype === "vehicle"
       ? { type: "car" }
@@ -1053,6 +1055,14 @@ function buildAntenna(solid: Builder, glow: Builder, params: Params, w: number, 
   glow.sphere(0, h * 0.97, 0, 0.16, 0.16, 0.16, c.glow, 6, 3);
 }
 
+function buildFence(solid: Builder, params: Params, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
+  const pickets = Math.max(2, Math.trunc(num(params, "pickets", 8)));
+  const posts = Math.max(1, Math.floor(w / 2.4 + 0.5));
+  for (let i = 0; i <= posts; i++) solid.box((i / posts - 0.5) * (w - 0.12), 0, 0, 0.12, h, 0.12, shade(c.body, 0.86));
+  for (const level of [0.34, 0.72]) solid.box(0, h * level, -d * 0.2, w, 0.07, 0.04, shade(c.body, 0.92));
+  for (let i = 0; i < pickets; i++) solid.box(((i + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, c.body);
+}
+
 function addStreetDetails(solid: Builder, glow: Builder, archetype: string, w: number, h: number, d: number, c: Record<string, THREE.Color>): void {
   const dark = shade(c.body, 0.65);
   if (archetype === "vehicle") {
@@ -1134,6 +1144,7 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   else if (archetype === "vending_machine") buildVending(solid, glow, params, w, h, d, colors);
   else if (archetype === "dumpster") buildDumpster(solid, params, w, h, d, colors);
   else if (archetype === "antenna") buildAntenna(solid, glow, params, w, h, d, colors);
+  else if (archetype === "fence") buildFence(solid, params, w, h, d, colors);
   else solid.box(0, 0, 0, w, h, d, colors.body);
 
   if (asset.group === "prop" && params.detail_version === 3) addStreetDetails(solid, glow, archetype, w, h, d, colors);

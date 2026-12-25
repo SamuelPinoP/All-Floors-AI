@@ -36,11 +36,11 @@ RELIEF_BY_PRESET = {
 }
 
 DEFAULT_VEGETATION = {
-    "natural": 240,
-    "coastal": 100,
-    "fantasy": 160,
+    "natural": 480,
+    "coastal": 180,
+    "fantasy": 360,
     "cyberpunk": 45,
-    "modern": 80,
+    "modern": 120,
     "industrial": 35,
     "post_apocalyptic": 25,
 }
@@ -220,6 +220,7 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
             "max_height_m": 12 if homely else 130 if theme == "cyberpunk" else 26 if theme == "coastal" else 60,
             "footprint_m": 10 if homely else 20 if theme == "cyberpunk" else 16,
             "district": "waterfront" if sea and buildings else "core",
+            "gardens": not wish.leaves_out("gardens"),
         },
         "roads": {
             "network": network,
@@ -228,7 +229,7 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
             "sidewalks": True,
         },
         "props": props,
-        "vegetation": {"species": species, "count": min(400, vegetation)},
+        "vegetation": {"species": species, "count": min(1200, vegetation)},
         "water": {"sea": sea, "river": river, "river_count": request.river_count(wish) or 1, "lake": lake},
         "lighting": {
             "time_of_day": tod,

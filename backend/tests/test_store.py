@@ -8,6 +8,7 @@ file locked.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -114,3 +115,19 @@ def test_init_adds_scene_edit_storage_to_an_existing_database(tmp_path: Path):
     finally:
         con.close()
     assert "scene_edits" in columns
+
+
+def test_the_packaged_sample_is_the_one_the_app_builds(tmp_path, monkeypatch):
+    from app import sample
+
+    assert not sample.PREBUILT.exists(), "The finished sample belongs in the Windows package only."
+    built = json.loads(json.dumps(sample.build_sample()))
+    monkeypatch.setattr(sample, "PREBUILT", tmp_path / "prebuilt.json")
+    sample.write_prebuilt(sample.PREBUILT)
+    monkeypatch.setattr(sample, "build_sample", lambda: pytest.fail("The packaged sample was not used."))
+    store = Store(tmp_path / "test.db")
+    store.init()
+    seeded = sample.ensure_sample(store)
+    assert seeded["name"] == built["name"] and seeded["blueprint"] == built["blueprint"]
+    assert seeded["preview"]["objects"] == built["preview"]["objects"]
+    assert sample.ensure_sample(store) is None

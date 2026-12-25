@@ -16,6 +16,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -25,6 +26,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from ci_step import escape
 from release import app_version
 from smoke_portable import free_port, request
 
@@ -54,6 +56,14 @@ if ($button) {
     'pressed'
 }
 """
+
+
+PROVED: list[str] = []
+
+
+def proved(line: str) -> None:
+    PROVED.append(line)
+    print(line, flush=True)
 
 
 def need(condition: object, problem: str) -> None:
@@ -273,8 +283,19 @@ def saved_worlds(folder: Path, add: str | None = None) -> list[str]:
         process.wait(timeout=20)
 
 
-def double_click(installer: Path, folder: Path, button: str | None = None, options: tuple[str, ...] = ()) -> float:
-    """Open setup's window and return the seconds until the studio shows its own."""
+def studio_log(folder: Path) -> str:
+    log = folder / ".runtime" / "logs" / "studio-desktop.log"
+    return log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+
+
+def starts(folder: Path) -> list[str]:
+    """Milliseconds from opening to a usable studio, for every start in the studio's log."""
+    return re.findall(r"^Studio ready after (\d+) ms", studio_log(folder), re.M)
+
+
+def double_click(installer: Path, folder: Path, button: str | None = None, options: tuple[str, ...] = ()) -> str:
+    """Open setup's window, wait until the studio shows its world and say how long both took."""
+    earlier = starts(folder)
     started = time.monotonic()
     before = studio_window(folder)
     process = subprocess.Popen([str(installer), *options])
@@ -283,8 +304,11 @@ def double_click(installer: Path, folder: Path, button: str | None = None, optio
             press("All Floors AI Setup", button)
         wait_for("Opening the studio after setup", lambda: studio_window(folder) not in (0, before), 120)
         elapsed = time.monotonic() - started
+        wait_for("Showing the first world without a question", lambda: len(starts(folder)) > len(earlier), 90)
         need(process.wait(timeout=30) == 0, "Setup did not end well.")
-        return elapsed
+        steps = re.findall(r"^(Service|Window|Page) ready after (\d+) ms", studio_log(folder), re.M)[-3:]
+        spent = ", ".join(f"{name.lower()} {int(ms) / 1000:.1f}" for name, ms in steps)
+        return f"{elapsed:.1f} s, ready to use {int(starts(folder)[-1]) / 1000:.1f} s later ({spent})"
     finally:
         if process.poll() is None:
             process.kill()
@@ -297,21 +321,21 @@ def check_one_click(installer: Path, root: Path) -> None:
         "[Environment]::GetFolderPath('DesktopDirectory'); [Environment]::GetFolderPath('Programs')").splitlines())
     need(not folder.exists() and not (desktop / SHORTCUT).exists(), "The studio is already installed for this user.")
     try:
-        seconds = double_click(installer, folder)
+        took = double_click(installer, folder)
         check_installed(installer, folder, desktop, start_menu)
         app = installed_app()
         need(app and app["DisplayName"] == "All Floors AI" and app["DisplayVersion"] == app_version(folder)
              and app["EstimatedSize"] > 1024 and Path(app["InstallLocation"]) == folder
              and app["UninstallString"] == f'"{folder / LAUNCHER}" --uninstall', f"Installed apps shows {app}.")
-        print(f"One click on a clean profile: the studio opened after {seconds:.1f} s, with both icons. "
+        proved(f"One click on a clean profile: the studio opened after {took}, with both icons. "
               f"Installed apps lists version {app['DisplayVersion']}, {app['EstimatedSize'] / 1024:.0f} MB.")
 
-        seconds = double_click(installer, folder, "Close and update")
+        took = double_click(installer, folder, "Close and update")
         check_installed(installer, folder, desktop, start_menu)
-        print(f"With the studio open: closed, updated and opened again after {seconds:.1f} s.")
+        proved(f"With the studio open: closed, updated and opened again after {took}.")
 
-        seconds = double_click(installer, folder, options=("--update", "--install-dir", str(folder)))
-        print(f"From the studio's Update button: updated without a question after {seconds:.1f} s.")
+        took = double_click(installer, folder, options=("--update", "--install-dir", str(folder)))
+        proved(f"From the studio's Update button: updated without a question after {took}.")
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
         shutil.rmtree(folder)
@@ -324,7 +348,7 @@ def check_one_click(installer: Path, root: Path) -> None:
         setup(older, "--install-dir", folder, "--desktop-dir", root / "Other desktop", "--no-launch")
         shutil.copy2(root / "Old desktop" / SHORTCUT, desktop / SHORTCUT)
         need("Saved before the update" in saved_worlds(folder, add="Saved before the update"), "No world was saved.")
-        seconds = double_click(installer, folder)
+        took = double_click(installer, folder)
         check_installed(installer, folder, desktop, start_menu)
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
@@ -341,7 +365,7 @@ def check_one_click(installer: Path, root: Path) -> None:
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
         need("Saved before the update" in saved_worlds(folder), "A new installation did not find the kept worlds.")
-        print(f"Over {OLDER}: the studio opened after {seconds:.1f} s, with its world and the icon it replaced. "
+        proved(f"Over {OLDER}: the studio opened after {took}, with its world and the icon it replaced. "
               "Uninstalling kept the world, and installing again found it.")
     finally:
         end_studio(folder)
@@ -356,9 +380,12 @@ def run(installer: Path, screenshot: Path | None = None, pictures: Path | None =
         check_folders(installer, root, screenshot, pictures)
         for name in PICTURES:
             need((pictures / f"{name}.png").is_file(), f"The window did not draw its {name} state.")
-        print("Folders: installed, repaired, survived a failed update, drew the studio and stopped its service.")
+        proved("Folders: installed, repaired, survived a failed update, drew the studio and stopped its service.")
         if one_click:
             check_one_click(installer, root)
+        if os.environ.get("GITHUB_ACTIONS"):
+            # On the check itself, so the times can be read without opening the log.
+            print("::notice title=Installed on Windows::" + escape("\n".join(PROVED)))
 
 
 def main() -> None:

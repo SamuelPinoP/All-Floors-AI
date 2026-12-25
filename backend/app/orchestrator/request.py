@@ -71,6 +71,7 @@ LEFT_OUT = {
     "lake": r"lakes?|ponds?|lagoons?",
     "water": r"water|water bod(?:y|ies)",
     "snow": r"snow|ice",
+    "gardens": r"gardens?|fences?|yards?",
     "fog": r"fog|mist|haze",
     "neon": r"neon lights?|neon",
     "props": r"props|street furniture|clutter|objects",
@@ -78,7 +79,7 @@ LEFT_OUT = {
     "unbuilt": "|".join(words for name, words in NOT_BUILT.items() if name != "people"),
     **PROPS,
 }
-MADE_BY_PEOPLE = {"buildings", "roads", "props", "people", "neon", "unbuilt", *PROPS}
+MADE_BY_PEOPLE = {"buildings", "roads", "props", "people", "neon", "unbuilt", "gardens", *PROPS}
 # Props first: "street lights" isn't a street.
 _THING = "|".join(f"(?P<{name}>{LEFT_OUT[name]})" for name in (*PROPS, *(key for key in LEFT_OUT if key not in PROPS)))
 _NEGATION = re.compile(
@@ -296,7 +297,7 @@ def tree_count(request: Request, default: int) -> int:
     few = SPARSE_TREES if mentions(request.text, r"sparse|sparsely|scattered|light") else A_FEW_TREES
     asked = how_many(request.text, TREES, few=few, many=DENSE_TREES, plain=default)
     if asked == 1 and mentions(request.text, r"forests?|woods|woodlands?|jungles?|groves?|orchards?"):
-        return default  # "a forest" is one forest, not one tree
+        return max(default, A_FOREST)  # "a forest" is one forest, not one tree
     return default if asked is None else asked
 
 
@@ -310,7 +311,8 @@ def river_count(wish: Request) -> int | None:
 
 A_FEW_TREES = 8
 SPARSE_TREES = 45
-DENSE_TREES = 280
+DENSE_TREES = 900
+A_FOREST = 480
 
 _SPECIES = (
     ("palm", r"palms?(?: trees?)?|coconut"),
@@ -380,6 +382,8 @@ def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
         numbered, single, _ = _building_mentions(wish.text)
         if numbered and numbered + single <= 60:
             change(buildings, "count", numbered + single, f"buildings: set to {numbered + single}")
+    if wish.leaves_out("gardens"):
+        change(buildings, "gardens", False, "gardens: left out")
     if wish.leaves_out("roads"):
         change(roads, "network", "none", "roads: left out")
         roads["main_roads"] = 0
@@ -393,7 +397,7 @@ def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
             if trees["count"] > most:
                 change(trees, "count", most, f"vegetation: thinned to {most}")
         elif amount == DENSE_TREES:
-            if trees["count"] < 200:
+            if trees["count"] < 500:
                 change(trees, "count", DENSE_TREES, f"vegetation: thickened to {DENSE_TREES}")
         elif amount and amount > 1:
             change(trees, "count", amount, f"vegetation: set to {amount}")

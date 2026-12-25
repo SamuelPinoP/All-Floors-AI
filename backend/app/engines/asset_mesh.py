@@ -1187,6 +1187,18 @@ def _build_antenna(
     _sphere(glow, 0, h * 0.97, 0, 0.16, 0.16, 0.16, glow_c, 6, 3, "glow")
 
 
+def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float) -> None:
+    body = c["body"]
+    pickets = int(max(2, _num(params, "pickets", 8)))
+    posts = max(1, math.floor(w / 2.4 + 0.5))
+    for index in range(posts + 1):
+        _box(solid, (index / posts - 0.5) * (w - 0.12), 0, 0, 0.12, h, 0.12, shade_color(body, 0.86), "body")
+    for level in (0.34, 0.72):
+        _box(solid, 0, h * level, -d * 0.2, w, 0.07, 0.04, shade_color(body, 0.92), "body")
+    for index in range(pickets):
+        _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
+
+
 # ---------------------------------------------------------------------- entry
 def _add_street_details(
     solid: MeshData, glow: MeshData, archetype: str, w: float, h: float, d: float, c: dict[str, str]
@@ -1308,6 +1320,8 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_dumpster(solid, params, colors, w, h, d)
     elif archetype == "antenna":
         _build_antenna(solid, glow, params, colors, w, h, d)
+    elif archetype == "fence":
+        _build_fence(solid, params, colors, w, h, d)
     else:
         _box(solid, 0, 0, 0, w, h, d, colors["body"], "body")
     if params.get("detail_version") == 3 and archetype in (

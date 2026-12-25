@@ -6,6 +6,8 @@ labelled as a curated sample, not AI output.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from app.engines.blockout import build_preview
@@ -13,6 +15,11 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint
 from app.store import Store
+
+# The Windows package carries the finished sample, so the first start doesn't have to build
+# it. scripts/build_portable.py writes this file with the packaged code. A source checkout
+# has none and builds the sample itself.
+PREBUILT = Path(__file__).with_name("prebuilt_sample.json")
 
 SAMPLE_PROMPT = (
     "Create an 800m × 800m cyberpunk city at night. Generate an interconnected road network, "
@@ -61,9 +68,7 @@ SAMPLE_BLUEPRINT: dict[str, Any] = {
 }
 
 
-def ensure_sample(store: Store) -> dict[str, Any] | None:
-    if store.count() > 0:
-        return None
+def build_sample() -> dict[str, Any]:
     blueprint = EnvironmentBlueprint.model_validate(SAMPLE_BLUEPRINT)
     preview = build_preview(blueprint)
     plan = execute_plan(build_plan(blueprint), preview)
@@ -75,14 +80,24 @@ def ensure_sample(store: Store) -> dict[str, Any] | None:
         provider="bundled",
         fallback_reason="This project ships with the app as a sample. It is not AI-generated.",
     )
-    project = store.create(name=blueprint.name, prompt=SAMPLE_PROMPT)
-    return store.save_generation(
-        project["id"],
-        name=blueprint.name,
-        prompt=SAMPLE_PROMPT,
-        blueprint=blueprint.model_dump(),
-        plan=plan,
-        preview=preview,
-        validation=report.model_dump(),
-        engine=engine.model_dump(),
-    )
+    return {
+        "name": blueprint.name,
+        "prompt": SAMPLE_PROMPT,
+        "blueprint": blueprint.model_dump(),
+        "plan": plan,
+        "preview": preview,
+        "validation": report.model_dump(),
+        "engine": engine.model_dump(),
+    }
+
+
+def write_prebuilt(target: Path = PREBUILT) -> None:
+    target.write_text(json.dumps(build_sample(), separators=(",", ":")), encoding="utf-8")
+
+
+def ensure_sample(store: Store) -> dict[str, Any] | None:
+    if store.count() > 0:
+        return None
+    sample = json.loads(PREBUILT.read_text(encoding="utf-8")) if PREBUILT.is_file() else build_sample()
+    project = store.create(name=sample["name"], prompt=sample["prompt"])
+    return store.save_generation(project["id"], **sample)
