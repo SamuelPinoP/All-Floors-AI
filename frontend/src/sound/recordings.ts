@@ -9,11 +9,20 @@ export type Stuff = (typeof STUFF)[number];
 /** Sounds that go on and on. */
 export const LOOPS = ["wind", "leaves", "stream", "shore", "rain", "crickets"] as const;
 export type Loop = (typeof LOOPS)[number];
+/** Shards of ice: they freeze out of the air, fly, strike and break, frost creeps over the ground, and the last ones burst together. */
+export const ICE = ["form", "fly", "hit", "break", "frost", "burst"] as const;
+/** Fire flares up, flies, blows up and burns on; lightning charges the air and strikes. */
+export const FIRE = ["form", "fly", "hit", "burn"] as const;
+export const BOLT = ["charge", "hit"] as const;
+/** A golem walks, roars, swings its arms, strikes the ground and falls apart. */
+export const GOLEM = ["step", "roar", "swing", "slam", "fall"] as const;
 /** Sounds that are heard once. */
-export type Shot = `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | "bird" | "thunder" | "coin" | "win" | "use";
+export type Shot = `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "bird" | "thunder" | "coin" | "win" | "use";
 export const SHOTS: Shot[] = [
   ...GROUNDS.map((ground) => `step-${ground}` as const), ...GROUNDS.map((ground) => `land-${ground}` as const),
-  ...STUFF.map((stuff) => `knock-${stuff}` as const), "coin", "win", "use", "bird", "thunder",
+  ...STUFF.map((stuff) => `knock-${stuff}` as const), ...ICE.map((what) => `ice-${what}` as const),
+  ...FIRE.map((what) => `fire-${what}` as const), ...BOLT.map((what) => `bolt-${what}` as const),
+  ...GOLEM.map((what) => `golem-${what}` as const), "hurt", "coin", "win", "use", "bird", "thunder",
 ];
 
 /** Where a sound starts in its file, and how long it is, in seconds. */

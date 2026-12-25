@@ -1,4 +1,5 @@
 import type { SceneObject } from "../types";
+import type { Foe } from "./foes";
 import { RUNNERS } from "./runners";
 import type { Action, Parts } from "./parts";
 import { uprightBox, type Pose } from "./tumble";
@@ -55,6 +56,8 @@ export class Live {
   readonly running = new Map<string, Running>();
   /** Where it fell to, for something with weight. Null while it stands as it was placed. */
   fallen: Pose | null = null;
+  /** How it is doing, for an enemy. */
+  foe: Foe | null = null;
   /** Goes up when it moves, appears or goes. */
   changes = 0;
   /** How much it set off in this frame. */
@@ -101,7 +104,7 @@ export function changing(objects: SceneObject[]): Set<string> {
   const ids = new Set<string>();
   for (const { id, parts } of objects) {
     if (!parts) continue;
-    if (parts.motion || parts.light || parts.item || parts.body) ids.add(id);
+    if (parts.motion || parts.light || parts.item || parts.body || parts.foe) ids.add(id);
     for (const rule of parts.rules ?? []) for (const { act, object } of rule.do) if (act === "show" || act === "hide" || act === "take") ids.add(object ?? id);
   }
   return ids;
@@ -141,7 +144,8 @@ export class GameWorld {
     return this.solidNow ??= this.everything.flatMap((object) => {
       const me = this.live.get(object.id);
       if (!me) return [object];
-      return me.shown && !me.home.parts?.item && !small(me) ? [me.object] : [];
+      // Enemies are kept apart by the fight itself, because they are round and nobody stands on them.
+      return me.shown && !me.home.parts?.item && !me.foe && !small(me) ? [me.object] : [];
     });
   }
 

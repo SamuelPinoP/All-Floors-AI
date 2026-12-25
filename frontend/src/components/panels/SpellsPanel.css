@@ -1,0 +1,136 @@
+.spells__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spells__card,
+.spells__kind {
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text-1);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spells__card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+}
+
+.spells__card:hover,
+.spells__kind:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.spells__card[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.spells__picture {
+  display: block;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.spells__words {
+  display: grid;
+  min-width: 0;
+}
+
+.spells__name {
+  overflow: hidden;
+  font-size: var(--type-m);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spells__what {
+  color: var(--text-2);
+  font-size: var(--type-xs);
+}
+
+.spells__key,
+.spells__cap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: var(--type-xs);
+}
+
+.spells__key {
+  min-width: 1.75rem;
+  height: 1.75rem;
+}
+
+.spells__keys {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.spells__row {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.spells__cap {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  cursor: pointer;
+}
+
+.spells__cap:hover:not([aria-disabled]) {
+  background: var(--surface-3);
+}
+
+.spells__cap[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--weight-strong);
+}
+
+.spells__cap[aria-disabled] {
+  border-color: var(--line);
+  background: none;
+  color: var(--text-3);
+  text-decoration: line-through;
+  cursor: default;
+}
+
+.spells__kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.spells__kind {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-1);
+  border-color: var(--line);
+  text-align: center;
+}
+
+.spells__kind:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
