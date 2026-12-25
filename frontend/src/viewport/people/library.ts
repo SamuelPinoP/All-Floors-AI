@@ -1,4 +1,5 @@
 /** The files that people are made from. docs/MODELS.md says where they come from. */
+import { download } from "./files";
 
 export interface Parts<Meta> { meta: Meta; arrays: Record<string, ArrayLike<number>> }
 export interface BodyMeta {
@@ -33,14 +34,6 @@ export function readParts<Meta>(buffer: ArrayBuffer): Parts<Meta> {
     meta: Meta; parts: { name: string; type: keyof typeof TYPES; offset: number; length: number }[];
   };
   return { meta, arrays: Object.fromEntries(parts.map(({ name, type, offset, length: count }) => [name, new TYPES[type](buffer, 4 + length + offset, count)])) };
-}
-
-export const pathOf = (file: string) => `${import.meta.env?.BASE_URL ?? "/"}people/${file}`;
-
-async function download(file: string): Promise<ArrayBuffer> {
-  const answer = await fetch(pathOf(file));
-  if (!answer.ok) throw new Error(`Could not read ${file}.`);
-  return answer.arrayBuffer();
 }
 
 /** Reads each file once. Tests hand it their own way to read. */

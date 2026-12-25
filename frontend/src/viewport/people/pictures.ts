@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { pathOf } from "./library";
+import { pathOf } from "./files";
 import type { Portion } from "./build";
 
 /** Skin lets light in: its shadows are warm, and it glows a little where light grazes it. */
