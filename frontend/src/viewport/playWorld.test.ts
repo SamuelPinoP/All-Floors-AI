@@ -10,7 +10,7 @@ const building: SceneObject = {
   position: [0, 0, 0], size: [4, 5, 2], rotation_y: 0, color: "#ffffff", accent: "#000000", emissive: 0,
 };
 const world = (objects: SceneObject[] = [], water = false) => ({
-  terrain, objects, water: { visible: water },
+  terrain, objects, water: { visible: water, kind: "sea", level_m: 0 },
 }) as Preview;
 
 describe("play terrain and movement", () => {
@@ -30,6 +30,14 @@ describe("play terrain and movement", () => {
     expect(canWalk({ x: -9, z: -9 }, {
       ...world([], true), terrain: { ...terrain, water_level_m: 2 },
     })).toBe(false);
+  });
+  it("keeps the walker out of a lake above the sea, and lets them past low ground beside it", () => {
+    const lake = { kind: "lake", level_m: 3, center: [-8, -8] as [number, number], radius_m: 3 };
+    const island = { ...world([], true), water: { visible: true, kind: "sea_and_lake", level_m: -5, coverage: 0, bodies: [lake] } };
+    expect(canWalk({ x: -8, z: -8 }, { ...island, terrain: { ...terrain, water_level_m: -5 } })).toBe(false);
+    const valley = { ...island, water: { ...island.water, kind: "lake" }, terrain: { ...terrain, water_level_m: 3 } };
+    expect(canWalk({ x: -8, z: -8 }, valley)).toBe(false);
+    expect(canWalk({ x: 5, z: -8 }, valley)).toBe(true);
   });
   it("finds a dry, unoccupied spawn near a building", () => {
     const preview = world([building], true);

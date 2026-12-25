@@ -28,7 +28,7 @@ class HydrologyResult:
     threshold: float
 
 
-def _neighbors(index: int, n: int) -> list[int]:
+def neighbors(index: int, n: int) -> list[int]:
     x = index % n
     y = index // n
     output: list[int] = []
@@ -59,7 +59,7 @@ def fill_depressions(heights: list[float], n: int, epsilon: float = 1e-5) -> lis
 
     while heap:
         level, index = heapq.heappop(heap)
-        for neighbor in _neighbors(index, n):
+        for neighbor in neighbors(index, n):
             if visited[neighbor]:
                 continue
             visited[neighbor] = True

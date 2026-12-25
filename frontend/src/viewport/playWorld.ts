@@ -1,4 +1,5 @@
 import type { Preview, SceneObject } from "../types";
+import { waterLevelAt } from "./water";
 
 type Terrain = Preview["terrain"];
 type Point = { x: number; z: number };
@@ -35,7 +36,8 @@ export function hitsObject(point: Point, object: SceneObject, radius = 0.38): bo
 export function canWalk(point: Point, preview: Preview): boolean {
   const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
-  if (preview.water.visible && groundHeight(preview.terrain, point.x, point.z) < preview.terrain.water_level_m + 0.15) return false;
+  const water = waterLevelAt(preview, point.x, point.z);
+  if (water !== null && groundHeight(preview.terrain, point.x, point.z) < water + 0.15) return false;
   return !preview.objects.some((object) => hitsObject(point, object));
 }
 
