@@ -2423,7 +2423,7 @@ export class SceneView {
     if (moved.includes(true)) this.rig.invalidate();
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
-      this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
+      this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     this.renderer.info.reset();
     const { test } = this, share = test?.begin(performance.now());
