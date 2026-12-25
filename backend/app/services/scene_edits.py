@@ -32,6 +32,8 @@ MAX_PERSISTED_OBJECT_EDITS = 5000
 MAX_SELECTED_OBJECTS = 100
 # A generated world stops at 320 objects. People can plant and place more than that by hand.
 MAX_SCENE_OBJECTS = 1500
+# A master has room for what its floors bring.
+MAX_MASTER_OBJECTS = 6000
 MAX_BRUSH_TOUCHES = 40
 MAX_PEOPLE = 120
 PLAIN_COLOR = "#d8d6d1"
@@ -382,11 +384,29 @@ class SetTerrain(EditModel):
         return self
 
 
+FloorNumber = Annotated[int, Field(ge=1, le=999)]
+
+
+class BringFloor(EditModel):
+    """Bring a map into the master it lies on, or bring it up to date there. `services/floors.py` does it."""
+
+    type: Literal["bring_floor"]
+    floor: FloorNumber
+    # Where both changed the same thing, take the floor's version instead of the master's.
+    theirs: bool = False
+
+
+class TakeOutFloor(EditModel):
+    type: Literal["take_out_floor"]
+    floor: FloorNumber
+
+
 _Edit = (
     AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
     | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
+    | BringFloor | TakeOutFloor
 )
 SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
 
@@ -934,6 +954,7 @@ def apply_object_commands(
     objects = result.setdefault("objects", [])
     replay: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
+    most = MAX_MASTER_OBJECTS if preview.get("floors") else MAX_SCENE_OBJECTS
     # What was copied together, as old ID and new one.
     copies: dict[str, str] = {}
 
@@ -1001,12 +1022,12 @@ def apply_object_commands(
                 if command.feature_id in original_ids and command.feature_id not in hidden:
                     hidden.append(command.feature_id)
                 changes.append({"type": command.type, "feature_id": command.feature_id})
-            replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden)})
+            replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden),
+                           "feature_id": changes[-1]["feature_id"]})
         elif isinstance(command, ScatterFoliage):
             touches = [command.settings.center, *command.path]
-            if len(objects) + command.settings.count * len(touches) > MAX_SCENE_OBJECTS:
-                raise SceneEditError(
-                    f"A world can hold {MAX_SCENE_OBJECTS} things. Plant fewer, or clear some first.")
+            if len(objects) + command.settings.count * len(touches) > most:
+                raise SceneEditError(f"A world can hold {most} things. Plant fewer, or clear some first.")
             placed: list[dict[str, Any]] = []
             for index, center in enumerate(touches):
                 seed = (command.settings.seed + index * 7919) % 1_000_001
@@ -1039,8 +1060,8 @@ def apply_object_commands(
             replay.append({"type": command.type, "material": material})
             changes.append({"type": command.type})
         elif isinstance(command, (AddAssetInstance, DuplicateObject)):
-            if len(objects) >= MAX_SCENE_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
+            if len(objects) >= most:
+                raise SceneEditError(f"A scene can contain at most {most} objects.")
             object_id = "edit_" + uuid.uuid4().hex[:12]
             if isinstance(command, AddAssetInstance):
                 entry = (library or {}).get(command.asset_id)
@@ -1086,8 +1107,8 @@ def apply_object_commands(
             changes.append({"type": "set_parts", "object_ids": ids,
                             "behaviour": command.behaviour if isinstance(command, GiveBehaviour) else None})
         elif isinstance(command, AddObject):
-            if len(objects) >= MAX_SCENE_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
+            if len(objects) >= most:
+                raise SceneEditError(f"A scene can contain at most {most} objects.")
             obj = new_object(blueprint, command, objects)
             if does := command.behaviour or USUAL.get(command.kind):
                 _put_parts(obj, _fitting_parts(obj, objects, _behave(does, obj, objects, text=command.text)))

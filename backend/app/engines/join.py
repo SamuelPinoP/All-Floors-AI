@@ -963,9 +963,17 @@ def _describe(result: dict[str, Any], base: dict[str, Any], land: Heightfield, f
     result["water"] = dict(base.get("water") or {}) | {
         "visible": land.water_visible, "level_m": round(land.water_level_m, 2), "kind": land.water_kind,
         "bodies": land.water_bodies}
-    result["floors"] = [
-        {"number": floor.number, "name": floor.name, "x": floor.place.x, "z": floor.place.z,
-         "size_m": floor.place.size_m, "turn": floor.place.turn % 4} for floor in floors]
+    there = {item["number"]: item for item in base.get("floors") or []}
+    for floor in floors:
+        there[floor.number] = {
+            "number": floor.number, "name": floor.name, "x": floor.place.x, "z": floor.place.z,
+            "size_m": floor.place.size_m, "turn": floor.place.turn % 4,
+            # What its ground looks like: the studio draws every part the way it was made.
+            "theme": floor.preview.get("theme") or base.get("theme"),
+            "preset": floor.preview["terrain"].get("preset") or "", "seed": floor.preview["terrain"].get("seed") or 0,
+            "material": floor.preview.get("terrain_material"),
+        }
+    result["floors"] = [there[number] for number in sorted(there)]
     present = {obj["id"] for obj in result["objects"]}
     landmark = result.get("landmark")
     if not landmark or (landmark.get("object_id") and landmark["object_id"] not in present):

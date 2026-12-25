@@ -1,0 +1,280 @@
+"""A master and the maps under it: starting them, bringing them in, and working on after that (#354, #355)."""
+
+import json
+
+import pytest
+
+from app.engines.blockout import build_preview
+from app.engines.rivers import height_at
+from app.schemas import EnvironmentBlueprint
+
+GREEN = {
+    "name": "Green valley", "theme": "natural",
+    "terrain": {"preset": "hills", "size_m": 420, "relief_m": 30, "water_coverage": 0, "seed": 11},
+    "buildings": {"count": 0}, "roads": {"network": "none", "main_roads": 0}, "vegetation": {"count": 60},
+}
+VILLAGE = {
+    "name": "Mill village", "theme": "natural",
+    "terrain": {"preset": "flat", "size_m": 160, "relief_m": 8, "water_coverage": 0, "seed": 5},
+    "buildings": {"count": 5, "style": "residential", "min_height_m": 6, "max_height_m": 9, "footprint_m": 9},
+    "roads": {"network": "organic", "main_roads": 1, "width_m": 5}, "vegetation": {"count": 25},
+}
+
+
+@pytest.fixture(autouse=True)
+def small_lands(monkeypatch):
+    """Worlds on a coarse grid, each made once."""
+    made: dict[str, str] = {}
+
+    def build(blueprint):
+        key = blueprint.model_dump_json()
+        if key not in made:
+            made[key] = json.dumps(build_preview(blueprint, resolution=65))
+        return json.loads(made[key])
+
+    monkeypatch.setattr("app.services.generation.build_preview", build)
+    return build
+
+
+@pytest.fixture()
+def worlds(client, small_lands):
+    def make(blueprint, name=None):
+        store = client.app.state.store
+        blueprint = EnvironmentBlueprint.model_validate(blueprint)
+        project = store.create(name)
+        return store.save_generation(
+            project["id"], name=name or blueprint.name, prompt="", blueprint=blueprint.model_dump(), plan={},
+            preview=small_lands(blueprint), validation={}, engine={"kind": "heuristic", "ai": False, "provider": "x"},
+        )["id"]
+    return make
+
+
+def get(client, project_id):
+    return client.get(f"/api/projects/{project_id}").json()
+
+
+def maps(client, project_id):
+    return client.get(f"/api/projects/{project_id}/maps").json()
+
+
+def edit(client, project_id, *commands, status=200):
+    response = client.post(f"/api/projects/{project_id}/edits", json={"commands": list(commands)})
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def undo_to(client, project_id, cursor):
+    response = client.post(f"/api/projects/{project_id}/edits/history/{cursor}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def start(client, master, how, x, z, size=160, status=201, **more):
+    response = client.post(f"/api/projects/{master}/maps", json={
+        "how": how, "place": {"x": x, "z": z, "size_m": size}, **more})
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def bring(number, **more):
+    return {"type": "bring_floor", "floor": number, **more}
+
+
+def ground(world, x, z):
+    terrain = world["preview"]["terrain"]
+    return height_at(terrain["heights"], terrain["resolution"], terrain["size_m"], x, z)
+
+
+def things(world):
+    return {obj["id"]: obj for obj in world["preview"]["objects"]}
+
+
+@pytest.fixture()
+def pair(client, worlds):
+    """A master with a village under it that isn't in it yet."""
+    master, village = worlds(GREEN), worlds(VILLAGE)
+    start(client, master, "world", -90, 80, world_id=village)
+    return master, village
+
+
+def test_a_floor_stands_under_its_master_in_the_list(client, pair):
+    master, village = pair
+    listed = {item["id"]: item for item in client.get("/api/projects").json()["projects"]}
+    assert (listed[village]["master_id"], listed[village]["floor"]) == (master, 1)
+    assert listed[master]["master_id"] is None
+    # Asked from the floor or from the master, it's the same family.
+    assert maps(client, village) == maps(client, master)
+    # While the master is deleted, the floor stands by itself, and it goes back under it with an undo.
+    client.delete(f"/api/projects/{master}")
+    assert {item["id"]: item["master_id"] for item in client.get("/api/projects").json()["projects"]}[village] is None
+    client.post(f"/api/projects/{master}/restore")
+    assert maps(client, master)["floors"][0]["id"] == village
+
+
+def test_bringing_a_floor_in_is_one_step_that_can_be_undone(client, pair):
+    master, village = pair
+    before = get(client, master)
+    assert maps(client, master)["floors"][0]["state"] == "new"
+    joined = edit(client, master, bring(1))["project"]
+    houses = [obj for obj in joined["preview"]["objects"] if obj["kind"] == "building"]
+    assert len(houses) == len([obj for obj in get(client, village)["preview"]["objects"] if obj["kind"] == "building"])
+    assert all(obj["id"].startswith("f1_") for obj in houses)
+    assert joined["preview"]["floors"][0]["name"] == "Mill village"
+    assert maps(client, master)["floors"][0]["state"] == "in"
+    # Nothing to do a second time.
+    assert "already" in edit(client, master, bring(1), status=422)["detail"]
+    undone = undo_to(client, master, 0)
+    assert undone["preview"]["objects"] == before["preview"]["objects"]
+    assert undone["preview"]["terrain"] == before["preview"]["terrain"]
+    assert maps(client, master)["floors"][0]["state"] == "new"
+    again = undo_to(client, master, 1)
+    assert again["preview"]["objects"] == joined["preview"]["objects"]
+    assert again["preview"]["terrain"] == joined["preview"]["terrain"]
+
+
+def test_a_floor_comes_in_again_without_losing_what_was_changed_in_the_master(client, pair):
+    master, village = pair
+    joined = edit(client, master, bring(1))["project"]
+    houses = [obj["id"] for obj in joined["preview"]["objects"] if obj["kind"] == "building"]
+    mine, both = houses[0], houses[1]
+    edit(client, master, {"type": "update_object", "object_id": mine, "color": "#aa3311"},
+         {"type": "update_object", "object_id": both, "color": "#112233"},
+         {"type": "add_object", "kind": "bench", "label": "My bench", "size": [2, 1, 1],
+          "position": [150, ground(joined, 150, -150), -150]})
+    # Work goes on in the floor: one of the same houses, another one, and something new.
+    edit(client, village, {"type": "update_object", "object_id": both.removeprefix("f1_"), "color": "#ffffff"},
+         {"type": "update_object", "object_id": houses[2].removeprefix("f1_"), "color": "#445566"},
+         {"type": "delete_objects", "object_ids": [houses[3].removeprefix("f1_")]},
+         {"type": "add_object", "kind": "crate", "label": "New crate", "position": [0, 0, 0], "size": [1, 1, 1]})
+    assert maps(client, master)["floors"][0]["state"] == "changed"
+    result = edit(client, master, bring(1))
+    now, change = things(result["project"]), result["changes"][0]
+    assert (change["added"], change["changed"], change["removed"], change["kept"]) == (1, 2, 1, [both])
+    assert now[mine]["color"] == "#aa3311" and now[both]["color"] == "#112233"
+    assert now[houses[2]]["color"] == "#445566" and houses[3] not in now
+    assert any(obj["label"] == "New crate" for obj in now.values())
+    assert any(obj["label"] == "My bench" for obj in now.values())
+    assert maps(client, master)["floors"][0]["state"] == "in"
+    # The floor's own version, when that is what they want.
+    theirs = things(edit(client, master, bring(1, theirs=True))["project"])
+    assert theirs[both]["color"] == "#ffffff" and theirs[mine]["color"] != "#aa3311"
+    assert any(obj["label"] == "My bench" for obj in theirs.values())
+    # And back again, one step at a time.
+    assert things(undo_to(client, master, 3))[both]["color"] == "#112233"
+    assert mine in things(undo_to(client, master, 1)) and houses[3] in things(get(client, master))
+
+
+def test_a_floor_that_moves_takes_along_what_was_put_on_it(client, pair):
+    master, village = pair
+    joined = edit(client, master, bring(1))["project"]
+    y = ground(joined, -90, 80)
+    added = edit(client, master, {"type": "add_object", "kind": "crate", "label": "Box", "position": [-90, y, 80],
+                                  "size": [1, 1, 1]})
+    box = added["changes"][0]["object_id"]
+    moved = client.put(f"/api/projects/{village}/place", json={"x": 90, "z": -80, "size_m": 160, "turn": 1})
+    assert moved.status_code == 200 and maps(client, master)["floors"][0]["state"] == "changed"
+    result = edit(client, master, bring(1))
+    assert result["changes"][0]["moved"]
+    world = result["project"]
+    x, y, z = things(world)[box]["position"]
+    assert (x, z) == (90, -80) and abs(y - ground(world, x, z)) < 0.05
+    # The land it lay on before is the master's own again.
+    first = undo_to(client, master, 0)
+    assert abs(ground(first, -90, 80) - ground(world, -90, 80)) < 0.02
+
+
+def test_taking_a_floor_out_brings_the_land_back(client, pair):
+    master, _ = pair
+    before = get(client, master)
+    joined = edit(client, master, bring(1))["project"]
+    house = next(obj["id"] for obj in joined["preview"]["objects"] if obj["kind"] == "building")
+    edit(client, master, {"type": "update_object", "object_id": house, "color": "#aa3311"})
+    out = edit(client, master, {"type": "take_out_floor", "floor": 1})["project"]
+    assert out["preview"]["objects"] == before["preview"]["objects"]
+    assert "floors" not in out["preview"]
+    assert maps(client, master)["floors"][0]["state"] == "new"
+    # What was changed on it went with it.
+    assert things(edit(client, master, bring(1))["project"])[house]["color"] != "#aa3311"
+
+
+def test_two_floors_side_by_side_and_one_from_the_land(client, pair):
+    master, _ = pair
+    assert "cover each other" in start(client, master, "land", 0, 80, status=422)["detail"]
+    assert "past the edge" in start(client, master, "land", 160, 80, status=422)["detail"]
+    floor = start(client, master, "land", 90, -90)
+    assert floor["name"] == "Floor 2" and floor["place"]["number"] == 2
+    here = get(client, master)
+    # It starts as the land that is there, with what stands on it.
+    for x, z in ((0, 0), (40, -30), (-70, 60)):
+        assert abs(ground(floor, x, z) - ground(here, 90 + x, -90 + z)) < 0.2
+    inside = [obj for obj in here["preview"]["objects"]
+              if abs(obj["position"][0] - 90) < 78 and abs(obj["position"][2] + 90) < 78]
+    assert len(floor["preview"]["objects"]) >= len(inside)
+    # Untouched, it changes nothing that anyone could see.
+    joined = edit(client, master, bring(2))["project"]
+    for x, z in ((90, -90), (20, -90), (90, -160), (12, -20)):
+        assert abs(ground(joined, x, z) - ground(here, x, z)) < 0.4
+    both = edit(client, master, bring(1))["project"]
+    assert [item["number"] for item in both["preview"]["floors"]] == [1, 2]
+    # It can be worked on, and made again from its own beginning.
+    edit(client, floor["id"], {"type": "add_object", "kind": "bench", "label": "Bench", "position": [0, 0, 0],
+                               "size": [2, 1, 1]})
+    assert client.post(f"/api/projects/{floor['id']}/rebuild").status_code == 200
+    assert len(undo_to(client, floor["id"], 0)["preview"]["objects"]) == len(floor["preview"]["objects"])
+
+
+def test_an_empty_floor_gets_its_world_from_words_at_the_size_of_its_place(client, pair):
+    master, _ = pair
+    floor = start(client, master, "words", 90, -90, 180, name="Snowy hills")
+    assert floor["preview"] is None and maps(client, master)["floors"][1]["state"] == "empty"
+    assert "still empty" in edit(client, master, bring(2), status=422)["detail"]
+    made = client.post(f"/api/projects/{floor['id']}/blueprint", json={"prompt": "Snowy hills with pines, 2 km wide"})
+    assert made.status_code == 200, made.text
+    assert made.json()["preview"]["terrain"]["size_m"] == 180
+    assert made.json()["place"]["number"] == 2
+    assert "keeps its size" in edit(client, floor["id"], {"type": "set_terrain", "size_m": 400}, status=422)["detail"]
+    assert "wouldn't fit" in edit(client, master, {"type": "set_terrain", "size_m": 200}, status=422)["detail"]
+
+
+def test_who_can_be_under_whom(client, pair, worlds):
+    master, village = pair
+    other = worlds(GREEN, "Another")
+    assert "can't hold maps" in start(client, village, "land", 0, 0, 100, status=422)["detail"]
+    assert "under another world already" in start(client, other, "world", 0, 0, world_id=village, status=422)["detail"]
+    assert "maps of its own" in start(client, other, "world", 0, 0, world_id=master, status=422)["detail"]
+    # A map can leave. What it brought in stays, and can still be taken out.
+    edit(client, master, bring(1))
+    assert client.delete(f"/api/projects/{village}/place").json()["master_id"] is None
+    assert maps(client, master)["floors"][0]["state"] == "kept"
+    edit(client, master, {"type": "take_out_floor", "floor": 1})
+    assert maps(client, master)["floors"] == []
+
+
+def test_a_copy_of_a_master_has_maps_of_its_own(client, pair):
+    master, village = pair
+    edit(client, master, bring(1))
+    copy = client.post(f"/api/projects/{master}/duplicate").json()
+    floors = maps(client, copy["id"])["floors"]
+    assert len(floors) == 1 and floors[0]["id"] != village and floors[0]["state"] == "in"
+    edit(client, floors[0]["id"], {"type": "set_wind", "wind": {"direction": 10, "strength": 1, "speed": 1, "time": 0}})
+    assert maps(client, copy["id"])["floors"][0]["state"] == "in"  # Wind belongs to the master's sky.
+    single = client.post(f"/api/projects/{village}/duplicate").json()
+    assert single["master_id"] is None
+
+
+def test_versions_that_nothing_needs_go_at_the_next_start(client, pair):
+    master, village = pair
+    store = client.app.state.store
+    edit(client, master, bring(1))
+    edit(client, village, {"type": "add_object", "kind": "crate", "label": "Crate", "position": [0, 0, 0],
+                           "size": [1, 1, 1]})
+    edit(client, master, bring(1))
+    store.init()
+    with store._connect() as con:
+        assert con.execute("SELECT COUNT(*) FROM floor_versions").fetchone()[0] == 2  # Both can be undone to.
+    undo_to(client, master, 1)
+    edit(client, master, {"type": "set_lighting", "fog": 0.4})
+    store.init()
+    with store._connect() as con:
+        assert con.execute("SELECT COUNT(*) FROM floor_versions").fetchone()[0] == 1
+    assert client.post(f"/api/projects/{master}/rebuild").status_code == 200

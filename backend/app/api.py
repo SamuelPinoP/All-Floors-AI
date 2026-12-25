@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 from contextlib import suppress
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -21,6 +21,7 @@ from app.hardware import snapshot
 from app.llm.client import ModelUnavailable
 from app.sample import SAMPLE_PROMPT
 from app.services.asset_library import import_obj
+from app.services.floors import PlaceRequest
 from app.services.foliage import Coordinate
 from app.services.generation import GenerationError, ProjectNotFound
 from app.services.play_quest import create_quest
@@ -57,6 +58,17 @@ class CreateProjectRequest(BaseModel):
 
 class RenameProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+
+
+class NewFloorRequest(BaseModel):
+    """A map under a bigger world: described in words, cut from the land there, or a world that is there already."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    how: Literal["words", "land", "world"]
+    place: PlaceRequest
+    name: str | None = Field(default=None, max_length=60)
+    world_id: str | None = Field(default=None, max_length=40)
 
 
 class GenerateRequest(BaseModel):
@@ -245,6 +257,42 @@ async def duplicate_project(project_id: str, request: Request) -> dict[str, Any]
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return project
+
+
+@router.get("/projects/{project_id}/maps")
+async def list_maps(project_id: str, request: Request) -> dict[str, Any]:
+    """A master and the maps under it, asked from any of them."""
+    maps = await asyncio.to_thread(request.app.state.generation.floors.maps, project_id)
+    if maps is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return maps
+
+
+@router.post("/projects/{project_id}/maps", status_code=201)
+async def start_map(project_id: str, body: NewFloorRequest, request: Request) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            request.app.state.generation.floors.start, project_id, body.how, body.place, body.name, body.world_id)
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/projects/{project_id}/place")
+async def move_map(project_id: str, body: PlaceRequest, request: Request) -> dict[str, Any]:
+    """Put a map somewhere else on its master. The master changes when it's brought in again."""
+    try:
+        return await asyncio.to_thread(request.app.state.generation.floors.move, project_id, body)
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/projects/{project_id}/place")
+async def leave_master(project_id: str, request: Request) -> dict[str, Any]:
+    """Let a map be a world of its own again."""
+    try:
+        return await asyncio.to_thread(request.app.state.generation.floors.leave, project_id)
+    except SceneEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.put("/projects/{project_id}/picture")

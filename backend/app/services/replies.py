@@ -81,6 +81,27 @@ def _does(behaviour: str | None, name: str) -> str:
     }.get(behaviour or "", f"changed what {name} does in Play")
 
 
+def _brought(change: dict[str, Any], names: dict[Any, dict[str, Any]]) -> str:
+    """What bringing a map into the master did."""
+    name = change["name"]
+    if change.get("first"):
+        count = change["things"]
+        return f"{name} is in the master now, with {count} {'thing' if count == 1 else 'things'}"
+    if change.get("anew"):
+        return f"{name} was made anew, so its new world took the place of the old one"
+    news = [f"{change[key]} {word}" for key, word in (("added", "new"), ("changed", "changed"), ("removed", "gone"))
+            if change.get(key)]
+    if change.get("land"):
+        news.append("new ground")
+    text = f"{name} is up to date in the master" + (f": {_listed(news)}" if news else "")
+    if change.get("moved"):
+        text += ". It moved to its new place"
+    kept = [names[item] for item in change.get("kept") or [] if item in names]
+    if kept:
+        text += f". {_named(kept)} {'keeps' if len(kept) == 1 else 'keep'} what you changed here"
+    return text
+
+
 def nothing_changed(engine: dict[str, Any]) -> str:
     """What to say, and what to try, when a message led to no change."""
     if engine.get("attempts"):
@@ -145,6 +166,10 @@ def describe(
                 sentences.append("The neon lights are on" if values["neon"] else "The neon lights are off")
         elif kind == "set_terrain":
             parts.append("reshaped the land")
+        elif kind == "bring_floor":
+            sentences.append(_brought(change, new))
+        elif kind == "take_out_floor":
+            sentences.append(f"{change['name']} is out of the master, and the land that was there is back")
         elif kind == "group_objects":
             parts.append("grouped them" if change.get("label") != "Ungrouped" else "ungrouped them")
         elif kind in {"upsert_water", "remove_water"}:

@@ -31,11 +31,13 @@ from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services import people_chat
 from app.services.chat_edit_fallback import deterministic_edit
+from app.services.floors import CUT, Floors, brought, place_of, replay, with_ground
 from app.services.placing import Asked, settle
 from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
     MAX_PERSISTED_OBJECT_EDITS,
     ApplyAtmospherePreset,
+    BringFloor,
     ChatEditProposal,
     DuplicateObject,
     RemoveWater,
@@ -47,10 +49,10 @@ from app.services.scene_edits import (
     SetAtmosphere,
     SetLighting,
     SetWind,
+    TakeOutFloor,
     UpsertWater,
     apply_blueprint_settings,
     apply_object_commands,
-    apply_scene_edit_log,
     normalize_edit_units,
     object_delta,
     restore_object_deltas,
@@ -299,6 +301,7 @@ class GenerationService:
         self.store = store
         self.manager = manager
         self.lock = asyncio.Lock()
+        self.floors = Floors(store)
 
     async def _model_call(
         self,
@@ -510,6 +513,9 @@ class GenerationService:
             if engine.kind == "heuristic" and engine.fallback_reason is None:
                 engine.fallback_reason = fallback_reason
 
+            if project.get("place"):
+                # A map under another world is as large as its place there.
+                blueprint.terrain.size_m = project["place"]["size_m"]
             await stage("validation", "running", "Running semantic checks…")
             report = validate_blueprint(blueprint, repairs)
             await stage(
@@ -561,7 +567,8 @@ class GenerationService:
 
     @staticmethod
     def _from_a_file(project: dict[str, Any]) -> bool:
-        return (project.get("engine") or {}).get("provider") == OPENED
+        """Whether the world's land was not made from its plan, so it can't be made from it again either."""
+        return (project.get("engine") or {}).get("provider") in (OPENED, CUT)
 
     async def _first_scene(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> dict[str, Any]:
         """The world before anyone changed it: made from its plan, or the one that was in its file."""
@@ -570,6 +577,13 @@ class GenerationService:
             if base:
                 return base
         return await asyncio.to_thread(build_preview, blueprint)
+
+    async def _made_again(
+        self, project: dict[str, Any], blueprint: EnvironmentBlueprint, edits: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """The world from its beginning, with every change that was made to it since."""
+        first = await self._first_scene(project, blueprint)
+        return await asyncio.to_thread(replay, blueprint, first, edits, self.store.kept_floor)
 
     async def rebuild(self, project_id: str) -> dict[str, Any]:
         async with self.lock:
@@ -581,10 +595,7 @@ class GenerationService:
                 raise GenerationError("This project has no blueprint yet. Generate an environment first.")
             blueprint = EnvironmentBlueprint.model_validate(blueprint_payload)
             plan = build_plan(blueprint)
-            preview = await self._first_scene(project, blueprint)
-            preview = await asyncio.to_thread(
-                apply_scene_edit_log, blueprint, preview, project.get("scene_edits") or []
-            )
+            preview = await self._made_again(project, blueprint, project.get("scene_edits") or [])
             plan = execute_plan(plan, preview)
             report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
             report = add_placement_checks(report, blueprint, preview)
@@ -629,19 +640,20 @@ class GenerationService:
         blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
         if setting_changes:
             if self._from_a_file(project):
-                raise SceneEditError("This world came from a file, so its land and time of day can't be made again. "
+                where = "a file" if project["engine"]["provider"] == OPENED else "the land of its master"
+                raise SceneEditError(f"This world came from {where}, so its land and time of day can't be made again. "
                                      "The Sky, Water and Ground tools can change it.")
-            preview = await asyncio.to_thread(build_preview, blueprint)
-            preview = await asyncio.to_thread(
-                apply_scene_edit_log, blueprint, preview, scene_edits
-            )
+            self._check_size(project, blueprint)
+            preview = await self._made_again(project, blueprint, scene_edits)
         else:
             preview = project.get("preview")
             if not preview:
                 raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
 
+        preview, floor_edits, floor_changes = await self._with_floors(project, blueprint, preview, batch.commands)
         # The land is made from the blueprint. Everything else changes what is on it.
-        object_commands = [command for command in batch.commands if not isinstance(command, SetTerrain)]
+        object_commands = [command for command in batch.commands
+                           if not isinstance(command, (SetTerrain, BringFloor, TakeOutFloor))]
         library = {**starters(), **(project.get("asset_library") or {})}
         if asked:
             object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)
@@ -649,6 +661,8 @@ class GenerationService:
             apply_object_commands, blueprint, preview, object_commands, library,
             await asyncio.to_thread(self._copied_from, project_id, object_commands),
         )
+        if floor_edits or brought(scene_edits):
+            new_edits = floor_edits + with_ground(new_edits, preview)
         if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
             raise SceneEditError(
                 f"This project can save at most {MAX_PERSISTED_OBJECT_EDITS} object edit operations."
@@ -662,13 +676,16 @@ class GenerationService:
         history = project.get("edit_history") or {"entries": [], "cursor": 0}
         cursor = history["cursor"]
         entries = history["entries"][:cursor]
-        changes = setting_changes + object_changes
-        rebuild_history = setting_changes or any(
+        changes = setting_changes + floor_changes + object_changes
+        rebuild_history = setting_changes or floor_changes or any(
             isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting)) for cmd in object_commands
         )
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
-        label = description or ", ".join(change["type"].replace("_", " ") for change in changes)
+        steps = [f"Brought {change['name']} in" if change["type"] == "bring_floor" else f"Took {change['name']} out"
+                 for change in floor_changes]
+        steps += [change["type"].replace("_", " ") for change in setting_changes + object_changes]
+        label = description or ", ".join(steps)
         entries.append({
             "label": (label or "Scene edit")[:160],
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -692,6 +709,41 @@ class GenerationService:
             edit_history={"entries": entries, "cursor": cursor + 1},
         )
         return {"project": saved, "changes": changes}
+
+    async def _with_floors(
+        self, project: dict[str, Any], blueprint: EnvironmentBlueprint, preview: dict[str, Any], commands: list[Any]
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Bring floors in or take them out, before anything else in the same batch."""
+        edits: list[dict[str, Any]] = []
+        changes: list[dict[str, Any]] = []
+        stale = False
+        for command in commands:
+            if not isinstance(command, (BringFloor, TakeOutFloor)):
+                continue
+            so_far = project | {"scene_edits": (project.get("scene_edits") or []) + edits}
+            at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            edit, change, scene = await asyncio.to_thread(self.floors.step, so_far, preview, command, at)
+            edits.append(edit)
+            changes.append(change)
+            if scene is None:
+                stale = True
+            else:
+                preview = scene
+        if stale:
+            # A floor that was in already, or goes: the master is made again around it.
+            preview = await self._made_again(project, blueprint, (project.get("scene_edits") or []) + edits)
+        return preview, edits, changes
+
+    def _check_size(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> None:
+        """A map keeps the size of its place, and a master stays large enough for its maps."""
+        size = blueprint.terrain.size_m
+        if project.get("place") and project.get("master_id") and size != project["place"]["size_m"]:
+            raise SceneEditError("This map lies on a bigger world, so it keeps its size of "
+                                 f"{project['place']['size_m']:g} m.")
+        for floor in self.floors.maps(project["id"])["floors"] if not project.get("master_id") else []:
+            if not place_of(floor["place"]).fits(size):
+                raise SceneEditError(
+                    f"{floor['name']} wouldn't fit on a world of {size:g} m. Move it further in first.")
 
     def _copied_from(self, project_id: str, commands: list[Any]) -> dict[str, list[dict[str, Any]]]:
         """The objects of the other worlds that these commands copy from."""
@@ -735,8 +787,7 @@ class GenerationService:
                     restore_object_deltas, project["preview"], crossed, forward=target > cursor
                 )
             else:
-                preview = await self._first_scene(project, blueprint)
-                preview = await asyncio.to_thread(apply_scene_edit_log, blueprint, preview, edits)
+                preview = await self._made_again(project, blueprint, edits)
             plan = execute_plan(build_plan(blueprint), preview)
             report = validate_blueprint(blueprint, (project.get("validation") or {}).get("repairs", []))
             report = add_placement_checks(report, blueprint, preview)
