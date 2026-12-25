@@ -43,8 +43,8 @@ These never run inside the app and aren't needed to use it. They test it and cap
 
 | Tool | Version | License | Download | Used by |
 |---|---|---|---|---|
-| [Playwright for Python](https://github.com/microsoft/playwright-python) | `playwright==1.66.0` (`backend/requirements-e2e.txt`) | **Apache-2.0** | 43 MB wheel from PyPI | `scripts/e2e_test.py`, `scripts/capture_m3_screenshots.py` |
-| Chromium headless shell | Playwright's build 1259 | **BSD-3-Clause** (Chromium) | About 300 MB on disk, from Playwright's CDN, by `python -m playwright install chromium --only-shell` | The same two scripts; it renders WebGL in software, so it uses no VRAM |
+| [Playwright for Python](https://github.com/microsoft/playwright-python) | pinned in `backend/requirements-e2e.txt` | **Apache-2.0** | 43 MB wheel from PyPI | `scripts/e2e_test.py`, `scripts/capture_look.py` and the older capture scripts |
+| Chromium headless shell | the build that Playwright version names | **BSD-3-Clause** (Chromium) | About 300 MB on disk, from Playwright's CDN, by `python -m playwright install chromium --only-shell` | The same scripts; it renders WebGL in software, so it uses no VRAM |
 
 The Qwen3-VL model card and repository both state `License: apache-2.0`. The llama.cpp repository and LICENSE file state MIT. These were checked against the official sources above, not assumed from "free to download".
 
