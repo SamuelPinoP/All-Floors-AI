@@ -21,7 +21,7 @@ Repo: SamuelPinoP/All-Floors-AI. Read AGENTS.md and CONTRIBUTING.md first. These
   - In a folder outside the repo: copy tools/, run `npm i gl@10.0.0-rc.3 @napi-rs/canvas pngjs`, fix the paths in gen.py, run gen.py (makes six test worlds), then `./bundle.sh <repo> <out.cjs>` and `Q=medium node shot.mjs <out.cjs> out/name village edit,play 800x450`.
   - `Q` is the quality level (low, medium, high). It says nothing about speed on a real GPU.
 - A finished job's log can be read with `gh api repos/SamuelPinoP/All-Floors-AI/actions/jobs/<job id>/logs` (worked Dec 24, 22:20). The job id is the check run's id. `.../check-runs/<id>/annotations` is shorter.
-- Commits need the owner's GitHub noreply address (see `git log`), set for the clone only. CI rejects others.
+- Commits need a GitHub noreply address (`<id>+<login>@users.noreply.github.com`), anybody's own, set for the clone. CI rejects any other address.
 - `main` needs a pull request and four green checks. The owner asked on Dec 24 to watch CI and merge.
 - CI's browser tests (after PR #205): Linux, software drawing, seven small tests in `scripts/e2e_test.py` split over three jobs; `--list` names them. A new tool gets its own function and a line in TESTS. Keep the "low" quality level cheap.
 - Backend tests: `python scripts/run_backend_tests.py` uses every core (about 1 min instead of 3 to 6).

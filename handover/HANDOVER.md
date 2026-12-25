@@ -75,4 +75,4 @@ Windows with any of today's work, a real graphics card (speed is unmeasured ever
 5. "Any spell": let the local AI fill in the spell format (#430, #435), because today fixed rules read the words.
 6. One character that is really good (#466), and the showcase place finished to the standard (#477).
 
-Traps that cost us time: only one person merges at a time; join `main` once before you push, not after every merge; never push to a branch while its checks run; commits need the owner's GitHub noreply address (see `git log`); workflow actions must name a full commit.
+Traps that cost us time: only one person merges at a time; join `main` once before you push, not after every merge; never push to a branch while its checks run; commits need a GitHub noreply address, and your own is right: `git config user.email "<id>+<login>@users.noreply.github.com"` in your clone, before the first commit (the checks reject any other address, also the one that Claude uses by itself, because commits are public); workflow actions must name a full commit.
