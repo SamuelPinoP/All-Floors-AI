@@ -180,7 +180,11 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
     const held = hold.current, table = bench.current;
     hold.current = null;
     if (!held || !table) return;
-    if (held.way === "sculpt") table.lift(); else if (!held.moved && held.way === "turn") setPicked(table.pick(...spot(event)));
+    if (held.way === "sculpt") table.lift(); else if (!held.moved && held.way === "turn") {
+      const hit = table.pick(...spot(event));
+      // A brush that just misses its part shouldn't let go of it.
+      if (hit || (tool !== "cut" && tool !== "sculpt")) { if (hit?.id !== picked?.id) setMarks(null); setPicked(hit); }
+    }
     stale.current = true;
   }
 
