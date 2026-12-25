@@ -29,7 +29,7 @@ from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import people_chat
+from app.services import people_chat, spell_chat
 from app.services.chat_edit_fallback import deterministic_edit
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, settle
@@ -39,6 +39,7 @@ from app.services.scene_edits import (
     ApplyAtmospherePreset,
     ChatEditProposal,
     DuplicateObject,
+    RemoveSpell,
     RemoveWater,
     SceneEditBatch,
     SceneEditError,
@@ -47,6 +48,7 @@ from app.services.scene_edits import (
     SetTerrainMaterial,
     SetAtmosphere,
     SetLighting,
+    SetSpell,
     SetWind,
     UpsertWater,
     apply_blueprint_settings,
@@ -690,7 +692,8 @@ class GenerationService:
         changes = setting_changes + object_changes
         rebuild_history = setting_changes or any(
             isinstance(cmd, (SetTerrainMaterial, SetWind, UpsertWater, RemoveWater, SetAtmosphere,
-                             SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting)) for cmd in object_commands
+                             SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
+                             SetSpell, RemoveSpell)) for cmd in object_commands
         )
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
         label = description or ", ".join(change["type"].replace("_", " ") for change in changes)
@@ -774,6 +777,15 @@ class GenerationService:
                 edit_history={"entries": entries, "cursor": target},
             )
 
+    async def with_its_spell(
+        self, project: dict[str, Any], prompt: str, emit: EventEmitter | None = None
+    ) -> dict[str, Any]:
+        """A new world with the spell that its prompt asks for, when somebody begins with a spell."""
+        asked = await asyncio.to_thread(spell_chat.read, prompt, project)
+        if asked is None or asked.spell is None:
+            return project
+        return (await self.chat_edit(project["id"], prompt, emit=emit))["project"]
+
     async def chat_edit(
         self,
         project_id: str,
@@ -781,6 +793,7 @@ class GenerationService:
         *,
         selected_object_id: str | None = None,
         looking_at: tuple[float, float] | None = None,
+        play_from: tuple[float, float, float] | None = None,
         emit: EventEmitter | None = None,
     ) -> dict[str, Any]:
         """Interpret a user message, validate every command, then atomically save its edits."""
@@ -821,10 +834,29 @@ class GenerationService:
             model_error: str | None = None
             await progress("Reading your words…")
 
+            # So are sentences about spells: twenty shards on Q are twenty shards on Q.
+            spell = await asyncio.to_thread(spell_chat.read, message, project)
+            if spell is not None:
+                applied: dict[str, Any] = {"project": project, "changes": []}
+                try:
+                    batch, reply = await asyncio.to_thread(
+                        spell_chat.carry_out, spell, project, play_from, looking_at)
+                    if batch is not None:
+                        applied = await self._apply_edits_unlocked(project_id, batch, message)
+                except ValueError as exc:
+                    reply = str(exc)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about a spell, which needs no local AI.",
+                )
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply)
+                )
+
             # Simple directions for people are read exactly, whether or not there is a local AI.
             direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
             if direction is not None:
-                applied: dict[str, Any] = {"project": project, "changes": []}
+                applied = {"project": project, "changes": []}
                 try:
                     directed = await asyncio.to_thread(
                         people_chat.carry_out, direction, project, selected_object_id, looking_at
@@ -875,6 +907,10 @@ class GenerationService:
                             batch, reply, placed = await asyncio.to_thread(
                                 people_chat.expand, proposal.commands, project, selected_object_id, looking_at
                             )
+                            if enemy := await asyncio.to_thread(
+                                spell_chat.enemy_for, batch.commands, project, play_from, looking_at
+                            ):
+                                batch, placed = SceneEditBatch(commands=[*batch.commands, *enemy]), [*placed, *enemy]
                             await progress("Making the change…")
                             applied = await self._apply_edits_unlocked(
                                 project_id, batch, message, replace(asked, placed=tuple(placed))

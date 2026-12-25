@@ -22,10 +22,11 @@ _READY: dict[str, tuple[str, str, tuple[float, float, float], str, str, str, str
     "crate": ("crate", "Loose crate", (1.0, 1.0, 1.0), "#a57c4f", "#7c5a36", "loose", None),
     "barrel": ("barrel", "Barrel", (0.66, 0.95, 0.66), "#8f6238", "#4b525a", "loose", None),
     "ball": ("ball", "Ball", (0.7, 0.7, 0.7), "#d8492f", "#f3ead8", "loose", None),
+    "stone_golem": ("golem", "Stone golem", (3.42, 3.6, 1.59), "#8d9196", "#ff8a3c", "enemy", None),
 }
 # How each kind behaves when nobody says otherwise.
 USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks",
-         "ball": "loose", "barrel": "loose"}
+         "ball": "loose", "barrel": "loose", "golem": "enemy"}
 SIZES = {kind: size for kind, _, size, *_ in _READY.values()}
 
 

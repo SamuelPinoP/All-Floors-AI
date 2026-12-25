@@ -398,12 +398,14 @@ def settle(
         )
 
     def join(x: float, z: float, turn: float, doing: Doing = "stand") -> None:
-        for _ in range(12):
+        # Nobody wears what somebody else has on, until a big crowd runs out of clothes.
+        for left in reversed(range(24)):
             person, height = new_person(rng, clothes)
-            look = (person.body, person.age, person.hairstyle, person.hat, person.top, person.jacket)
-            if look not in looks:
+            worn = (person.body, person.top, person.jacket)
+            look = (*worn, person.age, person.hairstyle, person.hat)
+            if worn not in looks or (left < 6 and look not in looks):
                 break
-        looks.add(look)
+        looks.update((worn, look))
         person.doing = doing
         name = new_name(rng, person.body, names)
         names.add(name)
