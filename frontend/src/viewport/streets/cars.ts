@@ -224,12 +224,12 @@ export function buildCar(shape: Shape, size: readonly number[], colour: THREE.Co
       }
     };
     // A dark or red glass with a bright line in it, and the lamps themselves behind.
-    band(0, 1, 0, 1, 0.004, (corners) => shape.face(corners, back));
-    band(0.08, fine ? 0.24 : 0.5, 0, 1, 0.007, (corners) => shape.light(corners, colour));
+    band(0, 1, 0, 1, 0.007, (corners) => shape.face(corners, back));
+    band(0.08, fine ? 0.24 : 0.5, 0, 1, 0.013, (corners) => shape.light(corners, colour));
     if (fine) for (const [start, end] of blocks) {
       const [first, last] = [columns[start], columns[end]], at = (way: number, share: number) => THREE.MathUtils.lerp(along(low, way), along(up, way), share);
       const place = (x: number, y: number): Point => {
-        const a = first.spot(at(first.way, y), 0.008), b = last.spot(at(last.way, y), 0.008);
+        const a = first.spot(at(first.way, y), 0.012), b = last.spot(at(last.way, y), 0.012);
         return [a[0] + (b[0] - a[0]) * x, a[1] + (b[1] - a[1]) * x, a[2] + (b[2] - a[2]) * x];
       };
       const rim = [place(0.14, 0.38), place(0.86, 0.38), place(0.86, 0.88), place(0.14, 0.88)], eye = [place(0.3, 0.49), place(0.7, 0.49), place(0.7, 0.77), place(0.3, 0.77)].map(([x, y, z]) => [x, y, z + s * 0.002] as Point);
