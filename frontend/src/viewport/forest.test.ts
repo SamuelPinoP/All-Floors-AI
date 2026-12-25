@@ -47,6 +47,28 @@ describe("tree shapes", () => {
   });
 });
 
+describe("trunks close by", () => {
+  /** How far the wood reaches from the middle between two heights, in shares of the tree's own size. */
+  const reach = (kind: TreeKind, variant: number, from: number, to: number) => {
+    const at = treeShape(kind, variant, 0).wood.getAttribute("position");
+    return Math.max(...Array.from({ length: at.count }, (_, i) => at.getY(i) >= from && at.getY(i) <= to ? Math.hypot(at.getX(i), at.getZ(i)) : 0));
+  };
+
+  it("widen into roots that run out over the ground and sink into it", () => {
+    for (const kind of ["pine", "broadleaf", "dead"] as TreeKind[]) for (let variant = 0; variant < 5; variant++) {
+      expect(reach(kind, variant, -0.05, 0.004)).toBeGreaterThan(reach(kind, variant, 0.09, 0.13) * 1.8);
+    }
+  });
+
+  it("wear whole pictures of bark, so they meet round the back", () => {
+    for (const kind of KINDS) for (const detail of [0, 1, 2] as TreeDetail[]) {
+      const { uv } = treeShape(kind, 1, detail).wood.attributes, across = Array.from({ length: uv.count }, (_, i) => uv.getX(i));
+      expect(Math.min(...across)).toBe(0);
+      expect(Math.max(...across) % 1).toBe(0);
+    }
+  });
+});
+
 describe("forest", () => {
   const wind = { time: { value: 0 }, strength: { value: 0 }, direction: { value: new THREE.Vector2(1, 0) } };
   const preview = { terrain: { size_m: 200, preset: "hills", relief_m: 20 }, water: { visible: false, kind: "none" } } as unknown as Preview;
@@ -64,6 +86,22 @@ describe("forest", () => {
     expect(pick(20, 8)).toBeNull();
     forest.plant([tree("behind", 0, -30)], preview, null);
     expect(pick(0, 8)).toBe("behind");
+    forest.dispose();
+  });
+
+  it("gives a dead tree silver wood, until somebody picks a colour", () => {
+    const forest = new Forest(quality("low"), wind, 1), dressed = (body: string) => {
+      const object = tree("t", 0, 0);
+      forest.plant([{ ...object, asset: { ...object.asset!, materials: { ...object.asset!.materials, body } } }], preview, null);
+      const [mesh] = forest.children.filter((child) => child.visible) as THREE.InstancedMesh[], color = new THREE.Color();
+      mesh.getColorAt(0, color);
+      forest.clearTrees();
+      return color;
+    };
+    const plain = dressed("#4a3628"), red = dressed("#c02020");
+    expect(plain.r).toBeGreaterThan(0.2);
+    expect(plain.r).toBeLessThan(plain.b * 2);
+    expect(red.r).toBeGreaterThan(red.g * 8);
     forest.dispose();
   });
 

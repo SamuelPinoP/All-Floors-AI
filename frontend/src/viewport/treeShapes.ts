@@ -95,7 +95,7 @@ interface Root { angle: number; size: number; reach: number }
 function rootsOf(random: () => number, count: number, thick: number): Root[] {
   const start = random() * TAU;
   return Array.from({ length: count }, (_, i) => ({
-    angle: start + (i + (random() - 0.5) * 0.55) / count * TAU, size: thick * (0.34 + random() * 0.30), reach: thick * (3.2 + random() * 3.4),
+    angle: start + (i + (random() - 0.5) * 0.55) / count * TAU, size: thick * (0.42 + random() * 0.34), reach: thick * (3.4 + random() * 3.8),
   }));
 }
 
@@ -107,7 +107,7 @@ function trunk(
   sheet: Sheet, at: (t: number) => THREE.Vector3, thick: (t: number) => number, roots: Root[], [sides, rings]: [number, number],
   swayAt: (y: number) => number, around: number, random: () => number,
 ) {
-  const [first, second, third] = [random(), random(), random()].map((value) => value * TAU), foot = at(0).y, spread = 0.30 + thick(0) * 0.5;
+  const [first, second, third] = [random(), random(), random()].map((value) => value * TAU), foot = at(0).y, spread = 0.34 + thick(0) * 0.9;
   // Rings lie close together at the foot, where the shape changes most.
   const places = Array.from({ length: rings + 1 }, (_, i) => (i / rings) ** 1.7);
   const surface = (t: number, angle: number) => {
@@ -115,7 +115,7 @@ function trunk(
     let out = wide * (1 + 0.045 * Math.sin(3 * angle + first + up * 0.6) + 0.03 * Math.sin(5 * angle + second - up * 0.9) + 0.02 * Math.sin(2 * angle + third + up * 1.7));
     for (const root of roots) {
       const away = Math.atan2(Math.sin(angle - root.angle), Math.cos(angle - root.angle));
-      out += root.size * 1.25 * Math.exp(-((away / 0.36) ** 2)) * Math.exp(-((up / spread) ** 1.25));
+      out += root.size * (1.5 * Math.exp(-((away / 0.34) ** 2)) + 0.22) * Math.exp(-((up / spread) ** 0.95) * 1.5);
     }
     return middle.add(new THREE.Vector3(Math.cos(angle) * out, 0, Math.sin(angle) * out));
   };
@@ -132,11 +132,16 @@ function trunk(
     const [a, b, c, d] = [lines[i][k], lines[i][k + 1], lines[i + 1][k + 1], lines[i + 1][k]];
     sheet.face(a, c, b, a, d, c);
   }
+  creep(sheet, roots, thick(0), random);
+}
+
+/** Roots from the foot of a trunk of this thickness, over the ground and down into it. */
+function creep(sheet: Sheet, roots: Root[], thick: number, random: () => number) {
   for (const { angle, size, reach } of roots) {
     const out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)), side = new THREE.Vector3(-out.z, 0, out.x), bend = (random() - 0.5) * 0.9, wave = random() * TAU;
-    const from = thick(0) * 0.7, points = Array.from({ length: 8 }, (_, i) => {
+    const from = thick * 0.7, points = Array.from({ length: 8 }, (_, i) => {
       const t = i / 7, far = from + reach * t;
-      const high = lerp(size * 1.15, -size * 1.5, t ** 0.9) + Math.sin(t * 5 + wave) * size * 0.22 * (1 - t);
+      const high = lerp(size * 1.25, -size * 1.5, t ** 0.8) + Math.sin(t * 5 + wave) * size * 0.22 * (1 - t);
       return out.clone().multiplyScalar(far).addScaledVector(side, bend * reach * t * t + Math.sin(t * 7 + wave) * size * 0.35 * t).setY(high);
     });
     limb(sheet, points, (t) => size * lerp(0.92, 0.26, t ** 0.8), 8, () => 0);
@@ -253,7 +258,7 @@ function palm(random: () => number, detail: TreeDetail): TreeShape {
   const trunkAt = (t: number) => new THREE.Vector3(Math.cos(turn) * lean * t ** 1.8, -0.2 + (head + 0.2) * t, Math.sin(turn) * lean * t ** 1.8);
   const steps = [9, 5, 3][detail];
   const thick = (t: number) => lerp(0.19, 0.125, t) + 0.10 * Math.exp(-t * 14) + 0.05 * ease(t, 0.93, 1);
-  if (detail === 0) trunk(wood, trunkAt, thick, rootsOf(random, 9, 0.11), [16, 22], swayAt, 1, random);
+  if (detail === 0) trunk(wood, trunkAt, thick, [], [16, 24], swayAt, 1, random);
   else limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps)), (t) => thick(t) + 0.07 * Math.exp(-t * 14), [9, 6, 4][detail], swayAt);
   const top = trunkAt(1), fronds = [21, 15, 9][detail], joints = [8, 4, 2][detail];
   for (let i = 0; i < fronds; i++) {
@@ -305,6 +310,7 @@ function dead(random: () => number, detail: TreeDetail): TreeShape {
       grow(start, heading.clone().multiplyScalar(0.5).add(away).normalize(), length * lerp(0.42, 0.66, random()), thick * lerp(0.4, 0.55, random()), level + 1);
     }
   };
+  if (detail === 0) creep(wood, rootsOf(random, 6, 0.21), 0.26, random);
   grow(new THREE.Vector3(0, -0.15, 0), new THREE.Vector3((random() - 0.5) * 0.25, 1, (random() - 0.5) * 0.25), H * 0.56, 0.24, 0);
   // Fit it to its size, however its limbs fell out.
   const geometry = wood.finish(NATURAL_SIZE.dead);
