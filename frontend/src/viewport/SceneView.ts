@@ -18,9 +18,11 @@ import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./at
 import { LightRig } from "./lightRig";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings } from "../types";
-import { canWalk, findSpawn, groundHeight, moveWalker } from "./playWorld";
+import { canWalk, groundHeight } from "./playWorld";
+import { openingView } from "./playStart";
+import { FollowCamera } from "./followCamera";
+import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
-import { advanceJump, beginJump, GROUNDED } from "./jumpMotion";
 import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 
@@ -34,7 +36,13 @@ export interface ViewportStats {
 interface Callbacks {
   onSelect: (id: string | null) => void;
   onStats: (stats: ViewportStats) => void;
-  onInteract?: (object: SceneObject) => void;
+}
+
+export interface PlayListener {
+  /** The player pressed E next to something. */
+  use: (object: SceneObject) => void;
+  /** What E would use right now, or null. Called when it changes. */
+  nearby: (label: string | null) => void;
 }
 
 interface PickRange {
@@ -140,15 +148,18 @@ export class SceneView {
   private player: Person | null = null;
   private guidePerson: Person | null = null;
   private playKeys = new Set<string>();
-  private walkPosition = { x: 0, z: 0 };
+  private walk: Walker = standing(0, 0);
+  private follow = new FollowCamera();
+  private jumpAsked = false;
+  private paused = false;
+  private nearby: string | null = null;
+  private listener: PlayListener | null = null;
   private walkYaw = 0;
   private walkPitch = 0.22;
-  private jumpMotion = GROUNDED;
   private playTime = 0.5;
   private firstPerson = false;
   private cycleTime = true;
   private lastPlayLight = 0;
-  private walkObstacles: THREE.Box3[] = [];
   private walkGroundRay = new THREE.Raycaster();
   private walkDown = new THREE.Vector3(0, -1, 0);
   private walkRayOrigin = new THREE.Vector3();
@@ -157,7 +168,7 @@ export class SceneView {
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
-    position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; autoRotate: boolean;
+    position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
   } | null = null;
 
   constructor(container: HTMLElement, callbacks: Callbacks) {
@@ -522,13 +533,13 @@ export class SceneView {
 
   getPlayPosition(): PlayPosition | null {
     if (!this.walker) return null;
-    return { ...this.walkPosition, yaw: this.walkYaw, pitch: this.walkPitch, time: this.playTime,
+    return { x: this.walk.x, z: this.walk.z, yaw: this.walkYaw, pitch: this.walkPitch, time: this.playTime,
       firstPerson: this.firstPerson, cycle: this.cycleTime };
   }
 
   restorePlayPosition(position: PlayPosition): boolean {
     if (!this.walker || !this.preview || !canWalk(position, this.preview)) return false;
-    this.walkPosition = { x: position.x, z: position.z };
+    this.walk = standing(position.x, position.z);
     this.walkYaw = position.yaw;
     this.walkPitch = position.pitch;
     this.playTime = position.time;
@@ -553,31 +564,57 @@ export class SceneView {
   }
 
   getPlayTarget(): SceneObject | null {
-    return this.preview && this.walker ? nearbyObject(this.preview.objects, this.walkPosition.x, this.walkPosition.z) : null;
+    return this.preview && this.walker ? nearbyObject(this.preview.objects, this.walk.x, this.walk.z) : null;
+  }
+
+  /** Hear what happens in Play. Returns how to stop listening. */
+  listen(listener: PlayListener): () => void {
+    this.listener = listener;
+    listener.nearby(this.nearby);
+    return () => { if (this.listener === listener) this.listener = null; };
+  }
+
+  /** Let the mouse look around without holding a button. The browser asks for a click or a key first. */
+  capturePointer() {
+    if (!this.walker) return;
+    const canvas = this.renderer.domElement;
+    if (document.pointerLockElement === canvas) return;
+    try {
+      // Older browsers return nothing; a refusal only means that looking needs a held button.
+      void Promise.resolve(canvas.requestPointerLock?.() as unknown).catch(() => {});
+    } catch {
+      // The same: dragging still works.
+    }
+  }
+
+  holdsPointer(): boolean { return document.pointerLockElement === this.renderer.domElement; }
+
+  /** Stop the player while a menu is open. The world goes on around them. */
+  setPaused(on: boolean) {
+    this.paused = on;
+    this.playKeys.clear();
+    this.dragPointer = null;
+    if (on && this.holdsPointer()) document.exitPointerLock();
   }
 
   startPlay(): boolean {
     if (!this.preview || this.walker) return false;
-    const spawn = findSpawn(this.preview);
+    this.playTime = initialTime(this.preview.lighting.time_of_day);
+    const spawn = openingView(this.preview, this.outsideHeight, this.rig.lightAt(this.playTime * 24));
     if (!spawn) return false;
     this.editorCamera = {
       position: this.camera.position.clone(), target: this.controls.target.clone(),
-      near: this.camera.near, far: this.camera.far, autoRotate: this.controls.autoRotate,
+      near: this.camera.near, far: this.camera.far, fov: this.camera.fov, autoRotate: this.controls.autoRotate,
     };
     this.controls.enabled = false;
     this.controls.autoRotate = false;
     if (this.selectionHelper) this.selectionHelper.visible = false;
-    this.walkPosition = spawn;
-    const nearby = this.preview.objects.filter((object) => object.kind === "building")
-      .sort((a, b) => Math.hypot(a.position[0] - spawn.x, a.position[2] - spawn.z)
-        - Math.hypot(b.position[0] - spawn.x, b.position[2] - spawn.z))[0];
-    this.walkYaw = nearby
-      ? Math.atan2(spawn.x - nearby.position[0], spawn.z - nearby.position[2]) + 0.55
-      : Math.atan2(this.camera.position.x - spawn.x, this.camera.position.z - spawn.z);
-    this.walkObstacles = this.preview.objects.map((object) => this.objectBox(object));
-    this.walkPitch = 0.22;
-    this.jumpMotion = GROUNDED;
-    this.playTime = initialTime(this.preview.lighting.time_of_day);
+    this.walk = standing(spawn.x, spawn.z);
+    this.walkYaw = spawn.yaw;
+    this.walkPitch = 0.13;
+    this.follow.setWalls(this.preview.objects);
+    this.paused = this.jumpAsked = false;
+    this.nearby = null;
     this.firstPerson = false;
     this.cycleTime = true;
     this.applyAtmosphere();
@@ -595,6 +632,7 @@ export class SceneView {
     window.addEventListener("keydown", this.onPlayKeyDown);
     window.addEventListener("keyup", this.onPlayKeyUp);
     window.addEventListener("blur", this.onPlayBlur);
+    this.capturePointer();
     this.renderer.domElement.addEventListener("pointerdown", this.onPlayPointerDown);
     this.renderer.domElement.addEventListener("pointermove", this.onPlayPointerMove);
     this.renderer.domElement.addEventListener("pointerup", this.onPlayPointerUp);
@@ -634,7 +672,7 @@ export class SceneView {
     canvas.removeEventListener("pointerup", this.onPlayPointerUp);
     canvas.removeEventListener("pointercancel", this.onPlayPointerUp);
     this.playKeys.clear();
-    this.jumpMotion = GROUNDED;
+    if (this.holdsPointer()) document.exitPointerLock();
     this.dragPointer = null;
     this.scene.remove(this.walker);
     if (this.guide) this.scene.remove(this.guide);
@@ -646,12 +684,12 @@ export class SceneView {
     this.walker = null;
     this.applyAtmosphere();
     this.rig.invalidate();
-    this.walkObstacles = [];
     if (this.editorCamera) {
       const saved = this.editorCamera;
       this.camera.position.copy(saved.position);
       this.camera.near = saved.near;
       this.camera.far = saved.far;
+      this.camera.fov = saved.fov;
       this.camera.updateProjectionMatrix();
       this.controls.target.copy(saved.target);
       this.controls.autoRotate = saved.autoRotate;
@@ -663,21 +701,22 @@ export class SceneView {
   }
 
   private onPlayKeyDown = (event: KeyboardEvent) => {
+    if (this.paused) return;
     if (event.code === "KeyE" && !event.repeat && this.preview) {
-      if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walkPosition.x,
-        this.guidePosition.z - this.walkPosition.z) < 3.5) {
-        this.callbacks.onInteract?.({ id: "play-guide", label: "World guide", kind: "prop",
+      if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walk.x,
+        this.guidePosition.z - this.walk.z) < 3.5) {
+        this.listener?.use({ id: "play-guide", label: "World guide", kind: "prop",
           category: "guide", position: [this.guidePosition.x, 0, this.guidePosition.z], size: [1, 2, 1],
           rotation_y: 0, color: "#c08d50", accent: "#c08d50", emissive: 0 });
         return;
       }
-      const object = nearbyObject(this.preview.objects, this.walkPosition.x, this.walkPosition.z);
-      if (object) this.callbacks.onInteract?.(object);
+      const object = nearbyObject(this.preview.objects, this.walk.x, this.walk.z);
+      if (object) this.listener?.use(object);
       return;
     }
     if (event.code === "Space") {
       event.preventDefault();
-      if (!event.repeat) this.jumpMotion = beginJump(this.jumpMotion);
+      if (!event.repeat) this.jumpAsked = true;
       return;
     }
     const key = event.key.toLowerCase();
@@ -689,16 +728,27 @@ export class SceneView {
   private onPlayKeyUp = (event: KeyboardEvent) => { this.playKeys.delete(event.key.toLowerCase()); };
   private onPlayBlur = () => { this.playKeys.clear(); this.dragPointer = null; };
   private onPlayPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || this.paused) return;
+    if (this.holdsPointer()) return;
+    this.capturePointer();
     this.dragPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   };
   private onPlayPointerMove = (event: PointerEvent) => {
-    if (!this.dragPointer || this.dragPointer.id !== event.pointerId) return;
-    this.walkYaw -= (event.clientX - this.dragPointer.x) * 0.005;
-    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + (event.clientY - this.dragPointer.y) * 0.004, -0.18, 0.9);
-    this.dragPointer.x = event.clientX;
-    this.dragPointer.y = event.clientY;
+    if (this.paused) return;
+    let across: number, down: number;
+    if (this.holdsPointer()) {
+      across = event.movementX * 0.55;
+      down = event.movementY * 0.55;
+    } else {
+      if (!this.dragPointer || this.dragPointer.id !== event.pointerId) return;
+      across = event.clientX - this.dragPointer.x;
+      down = event.clientY - this.dragPointer.y;
+      this.dragPointer.x = event.clientX;
+      this.dragPointer.y = event.clientY;
+    }
+    this.walkYaw -= across * 0.005;
+    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004, this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
   };
   private onPlayPointerUp = () => { this.dragPointer = null; };
 
@@ -719,45 +769,24 @@ export class SceneView {
     const has = (...keys: string[]) => keys.some((key) => this.playKeys.has(key)) ? 1 : 0;
     const forward = has("w", "arrowup") - has("s", "arrowdown");
     const right = has("d", "arrowright") - has("a", "arrowleft");
-    const magnitude = Math.hypot(forward, right);
-    let pace = 0;
-    if (magnitude) {
-      const speed = (this.playKeys.has("shift") ? 8 : 4) * delta / magnitude;
-      const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
-      const from = this.walkPosition;
-      this.walkPosition = moveWalker(this.walkPosition, (-sin * forward + cos * right) * speed,
-        (-cos * forward - sin * right) * speed, this.preview);
-      if (delta > 0) pace = Math.hypot(this.walkPosition.x - from.x, this.walkPosition.z - from.z) / delta;
+    const magnitude = Math.hypot(forward, right) || 1, speed = (this.playKeys.has("shift") ? SPRINT : JOG) / magnitude;
+    const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
+    this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.preview);
+    this.jumpAsked = false;
+    if (forward || right) {
       const turn = this.walkYaw + Math.atan2(-right, forward) - this.walker.rotation.y;
-      this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 14));
+      this.walker.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 12));
     }
-    const { x, z } = this.walkPosition;
-    this.jumpMotion = advanceJump(this.jumpMotion, delta);
-    const y = this.walkSurface(x, z) + this.jumpMotion.height;
-    this.walker.position.set(x, y + 0.02, z);
+    const { x, z, vx, vz, jump } = this.walk, pace = Math.hypot(vx, vz);
+    this.walker.position.set(x, this.walkSurface(x, z) + jump.height + 0.005, z);
     this.walker.visible = !this.firstPerson;
     this.moveBodies(delta, pace);
-    const target = new THREE.Vector3(x, y + 1.28, z);
-    if (this.firstPerson) {
-      this.camera.position.set(x, y + 1.65, z);
-      this.camera.lookAt(x - Math.sin(this.walkYaw) * Math.cos(this.walkPitch),
-        y + 1.65 - Math.sin(this.walkPitch), z - Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
-      return;
-    }
-    const offset = new THREE.Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch),
-      Math.cos(this.walkYaw) * Math.cos(this.walkPitch)).multiplyScalar(4.8);
-    const ray = new THREE.Ray(target, offset.clone().normalize());
-    let distance = offset.length();
-    const hit = new THREE.Vector3();
-    for (const obstacle of this.walkObstacles) {
-      if (ray.intersectBox(obstacle, hit)) {
-        distance = Math.min(distance, Math.max(0.65, target.distanceTo(hit) - 0.25));
-      }
-    }
-    this.camera.position.copy(target).addScaledVector(ray.direction, distance);
-    this.camera.position.y = Math.max(this.camera.position.y,
-      this.walkSurface(this.camera.position.x, this.camera.position.z) + 0.35);
-    this.camera.lookAt(target);
+    const terrain = this.preview.terrain;
+    this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, this.firstPerson,
+      (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
+    const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
+    const nearby = guide ? "Talk to the guide" : nearbyObject(this.preview.objects, x, z)?.label ?? null;
+    if (nearby !== this.nearby) this.listener?.nearby(this.nearby = nearby);
   }
 
   /** Bodies follow what the walker did: steps match its speed, and feet find the ground. */
@@ -768,10 +797,10 @@ export class SceneView {
       const { x, z } = body.position, sin = Math.sin(body.rotation.y), cos = Math.cos(body.rotation.y), here = groundHeight(terrain, x, z);
       return (ahead: number, left: number) => groundHeight(terrain, x - sin * ahead - cos * left, z - cos * ahead + sin * left) - here;
     };
-    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.jumpMotion.height }, under(this.walker));
+    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height }, under(this.walker));
     if (this.guidePerson && this.guide) {
-      const { x, z } = this.guide.position, turn = Math.atan2(x - this.walkPosition.x, z - this.walkPosition.z) - this.guide.rotation.y;
-      const near = Math.hypot(x - this.walkPosition.x, z - this.walkPosition.z) < 14;
+      const { x, z } = this.guide.position, turn = Math.atan2(x - this.walk.x, z - this.walk.z) - this.guide.rotation.y;
+      const near = Math.hypot(x - this.walk.x, z - this.walk.z) < 14;
       const glance = near ? THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.1, 1.1) : 0;
       this.guidePerson.animate(delta, { speed: 0, height: 0, glance }, under(this.guide));
     }

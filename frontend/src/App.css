@@ -4,6 +4,11 @@
   height: 100%;
 }
 
+/* Play has the whole window to itself. */
+.app--play {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .workspace {
   position: relative;
   display: flex;

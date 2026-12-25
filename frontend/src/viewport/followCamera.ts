@@ -1,0 +1,79 @@
+import * as THREE from "three";
+import type { SceneObject } from "../types";
+
+interface Wall { x: number; y: number; z: number; cos: number; sin: number; half: THREE.Vector3 }
+
+const FIELD = 58;
+const EYES = 1.62;
+
+/** The camera of Play: behind the player's shoulder, or in their eyes. Never in the ground or a wall. */
+export class FollowCamera {
+  private walls: Wall[] = [];
+  private distance = 4.4;
+  private height: number | null = null;
+  private speed = 0;
+  private bob = 0;
+
+  /** Trees don't count: you can look through leaves, and trunks are thin. */
+  setWalls(objects: SceneObject[]) {
+    this.walls = objects.filter((object) => object.kind !== "tree" && object.size[1] > 1.2 && Math.max(object.size[0], object.size[2]) > 1).map((object) => ({
+      x: object.position[0], y: object.position[1] + object.size[1] / 2, z: object.position[2],
+      cos: Math.cos(object.rotation_y), sin: Math.sin(object.rotation_y), half: new THREE.Vector3(...object.size).multiplyScalar(0.5).addScalar(0.18),
+    }));
+    this.height = null;
+  }
+
+  /** Metres along a ray to the first wall, or `far`. */
+  private clear(from: THREE.Vector3, way: THREE.Vector3, far: number): number {
+    let nearest = far;
+    for (const wall of this.walls) {
+      const dx = from.x - wall.x, dz = from.z - wall.z;
+      if (Math.hypot(dx, dz) > wall.half.length() + far) continue;
+      const at = [wall.cos * dx - wall.sin * dz, from.y - wall.y, wall.sin * dx + wall.cos * dz];
+      const to = [wall.cos * way.x - wall.sin * way.z, way.y, wall.sin * way.x + wall.cos * way.z], half = wall.half.toArray();
+      let enter = 0, leave = nearest;
+      for (let axis = 0; axis < 3; axis++) {
+        if (Math.abs(to[axis]) < 1e-6) { if (Math.abs(at[axis]) > half[axis]) leave = -1; continue; }
+        const a = (-half[axis] - at[axis]) / to[axis], b = (half[axis] - at[axis]) / to[axis];
+        enter = Math.max(enter, Math.min(a, b));
+        leave = Math.min(leave, Math.max(a, b));
+      }
+      if (enter <= leave) nearest = enter;
+    }
+    return nearest;
+  }
+
+  update(camera: THREE.PerspectiveCamera, delta: number, body: THREE.Vector3, yaw: number, pitch: number, speed: number, firstPerson: boolean, ground: (x: number, z: number) => number, surface = ground) {
+    const follow = (rate: number) => delta > 0 ? 1 - Math.exp(-delta * rate) : 1;
+    // Small bumps in the ground don't shake the view, but it never lags far behind a fall.
+    this.height = this.height === null ? body.y : THREE.MathUtils.clamp(this.height + (body.y - this.height) * follow(11), body.y - 0.5, body.y + 0.5);
+    this.speed += (speed - this.speed) * follow(5);
+    const field = FIELD + THREE.MathUtils.smoothstep(this.speed, 4.6, 7.5) * 6;
+    if (Math.abs(camera.fov - field) > 0.01) {
+      camera.fov = field;
+      camera.updateProjectionMatrix();
+    }
+    const sin = Math.sin(yaw), cos = Math.cos(yaw), flat = Math.cos(pitch), back = new THREE.Vector3(sin * flat, Math.sin(pitch), cos * flat);
+    if (firstPerson) {
+      this.bob += delta * this.speed * 1.6;
+      const step = Math.sin(this.bob * 2) * 0.018 * Math.min(1, this.speed / 3);
+      camera.position.set(body.x - sin * 0.12, this.height + EYES + step, body.z - cos * 0.12);
+      camera.lookAt(camera.position.x - back.x, camera.position.y - back.y, camera.position.z - back.z);
+      return;
+    }
+    const shoulder = new THREE.Vector3(body.x, this.height + 1.46, body.z);
+    // A little to the right, unless a wall is there, so the player doesn't hide what is ahead.
+    const right = new THREE.Vector3(cos, 0, -sin);
+    shoulder.addScaledVector(right, Math.max(0, this.clear(shoulder, right, 0.55) - 0.1));
+    let room = this.clear(shoulder, back, 4.4);
+    for (let i = 1; i <= 8; i++) {
+      const away = room * i / 8, x = shoulder.x + back.x * away, z = shoulder.z + back.z * away;
+      if (shoulder.y + back.y * away < ground(x, z) + 0.32) { room = Math.max(0.6, room * (i - 1) / 8); break; }
+    }
+    // Come in at once, go back out gently.
+    this.distance = room < this.distance ? room : this.distance + (room - this.distance) * follow(3.2);
+    camera.position.copy(shoulder).addScaledVector(back, this.distance);
+    camera.position.y = Math.max(camera.position.y, surface(camera.position.x, camera.position.z) + 0.3);
+    camera.lookAt(shoulder);
+  }
+}

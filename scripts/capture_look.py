@@ -148,7 +148,9 @@ class Camera:
 
     def play(self, page: Page) -> None:
         self.press(page, "Play world")
-        self.until(page, "[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Exit play')",
+        # "Exit play" is what the studio had before #155, for the pictures of a "before".
+        self.until(page, "document.querySelector('.play') !== null || "
+                   "[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Exit play')",
                    "play has started")
         page.wait_for_timeout(2000)
 
