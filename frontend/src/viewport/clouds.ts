@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import type { SkyState } from "./skyModel";
-import { CLOUD_MARK } from "./worldShading";
 
 /** Metres above the sea where clouds begin, and how tall the tallest are. */
 const BASE = 950, TALL = 1500;
@@ -121,11 +120,22 @@ const SKY = /* glsl */ `
     float edgeLight = 0.55 + 3.2 * pow(max(forward, 0.0), 9.0) + 0.9 * pow(max(forward, 0.0), 2.0), bodyLight = 0.85 + 0.25 * max(-forward, 0.0);
     vec3 colour = vec3(0.0);
     float left = 1.0, seen = 0.0, weight = 0.0;
-    for (int i = 0; i < STEPS; i++) {
-      float t = from + (float(i) + start) * size;
+    // Long steps through clear air, short ones inside a cloud, so its surface has no grain.
+    float t = from + start * size, inch = size / 6.0;
+    int clear = 9;
+    for (int i = 0; i < STEPS * 3 && t < from + run; i++) {
       vec3 p = ray * t;
-      float high = length(vec3(p.x, p.y + PLANET, p.z)) - PLANET, d = thickness(p.xz, high, true);
-      if (d <= 0.0) continue;
+      float high = length(vec3(p.x, p.y + PLANET, p.z)) - PLANET;
+      if (clear > 8) {
+        if (thickness(p.xz, high, false) <= 0.0) { t += size; continue; }
+        clear = 0;
+        t -= size - inch;
+        continue;
+      }
+      float d = thickness(p.xz, high, true);
+      t += inch;
+      if (d <= 0.0) { clear++; continue; }
+      clear = 0;
       // What stands between this place and the light.
       float shade = 0.0, before = 0.0;
       for (int k = 0; k < LIGHT_STEPS; k++) {
@@ -135,7 +145,7 @@ const SKY = /* glsl */ `
       }
       shade *= 0.030;
       float direct = exp(-shade) * edgeLight * 0.66 + exp(-shade * 0.24) * bodyLight * 0.36 + exp(-shade * 0.05) * 0.06;
-      float h = clamp((high - BASE) / TALL, 0.0, 1.0), lost = 1.0 - exp(-d * 0.045 * size);
+      float h = clamp((high - BASE) / TALL, 0.0, 1.0), lost = 1.0 - exp(-d * 0.045 * inch);
       vec3 here = sun * direct + mix(below, above, smoothstep(0.0, 0.55, h)) * mix(0.55, 0.95, exp(-d * 1.6)) + glow * direct * 0.22;
       colour += left * lost * here;
       seen += t * left * lost;
@@ -178,8 +188,6 @@ export type CloudUniforms = ReturnType<typeof createCloudUniforms>;
  * Their shadows are one map from above that every material reads, moved along by the wind.
  */
 export class Clouds {
-  /** Carries the shadow map to every material, the way the street lamps' map travels (worldShading.ts). */
-  readonly light = new THREE.SpotLight(0xffffff, 0, 0, 0.1, 0, CLOUD_MARK);
   private noise: THREE.WebGL3DRenderTarget;
   private pictures: THREE.WebGLRenderTarget[];
   private sketch: THREE.WebGLRenderTarget;
@@ -198,7 +206,8 @@ export class Clouds {
   private strength = 0;
   private reach = 3200;
 
-  constructor(private renderer: THREE.WebGLRenderer, private uniforms: CloudUniforms, detail: CloudDetail) {
+  /** `light` carries the shadow map to every material, the way the street lamps' map travels (worldShading.ts). */
+  constructor(private renderer: THREE.WebGLRenderer, private uniforms: CloudUniforms, private light: THREE.SpotLight, detail: CloudDetail) {
     const [width, height] = detail.picture;
     const target = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping });
     this.pictures = [0, 1, 2].map(() => target(width, height));
@@ -227,8 +236,7 @@ export class Clouds {
       ...field(), zenith: vector(), horizon: vector(), glow: vector(), light: vector(), haze: vector(), night: { value: 0 }, grey: { value: 0 }, dither: { value: 0 },
     }, { STEPS: detail.steps, LIGHT_STEPS: 5 });
     this.shadow = material(SHADE, { ...field(), reach: { value: this.reach } });
-    this.light.map = this.shade.texture;
-    this.light.shadow.updateMatrices = () => undefined;
+    light.map = this.shade.texture;
   }
 
   /** Follow the hour and the weather. `gradual` changes wait for the next picture. */
@@ -342,7 +350,6 @@ export class Clouds {
     this.shadow.dispose();
     this.quad.dispose();
     this.light.map = null;
-    this.light.dispose();
   }
 }
 

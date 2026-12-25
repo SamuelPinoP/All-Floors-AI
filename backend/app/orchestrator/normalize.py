@@ -24,7 +24,7 @@ PROP_KINDS = ["streetlight", "vending_machine", "neon_sign", "billboard", "bench
 SPECIES = ["pine", "broadleaf", "palm", "mixed", "dead", "dry"]
 SNOW = ["auto", "none", "peaks", "covered"]
 TIMES = ["dawn", "day", "dusk", "night"]
-WEATHERS = ["clear", "overcast", "foggy", "rain"]
+WEATHERS = ["clear", "overcast", "foggy", "rain", "storm", "snow"]
 DISTRICTS = ["core", "waterfront", "spread"]
 
 THEME_ALIASES = {
@@ -406,7 +406,10 @@ def normalize_blueprint(
     weather = _pick(
         lighting_raw.get("weather"),
         WEATHERS,
-        {"rain": "rain", "storm": "rain", "fog": "foggy", "mist": "foggy", "cloud": "overcast"},
+        {
+            "rain": "rain", "storm": "storm", "thunder": "storm", "snow": "snow", "blizzard": "snow",
+            "fog": "foggy", "mist": "foggy", "cloud": "overcast",
+        },
         signals.infer_weather(text),
         "lighting.weather",
         repairs,

@@ -45,7 +45,7 @@ Return exactly one JSON object with this shape (all lengths in metres):
   "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-1200},
   "people": {"count": 0-60},
   "water": {"sea": false, "river": false, "lake": false},
-  "lighting": {"time_of_day": "dawn|day|dusk|night", "weather": "clear|overcast|foggy|rain", "fog": 0.0-1.0, "neon": false},
+  "lighting": {"time_of_day": "dawn|day|dusk|night", "weather": "clear|overcast|foggy|rain|storm|snow", "fog": 0.0-1.0, "neon": false},
   "art_direction": {
     "palette": "cinematic|vivid|muted|noir|neon|pastel",
     "accent_color": "#rrggbb",

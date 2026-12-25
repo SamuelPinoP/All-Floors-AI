@@ -133,9 +133,15 @@ def infer_time_of_day(prompt: str, theme: str) -> str:
 
 def infer_weather(prompt: str) -> str:
     text = prepare(prompt)
-    if mentions(text, r"fog|foggy|mist|misty|haze|hazy"):
+    # A sandstorm fills the air with dust, not with rain.
+    if mentions(text, r"fog|foggy|mist|misty|haze|hazy|(?:sand|dust) ?storms?"):
         return "foggy"
-    if mentions(text, r"rain|rains|rainy|raining|storms?|stormy|thunderstorms?|downpour|drizzle"):
+    # Snow that lies on a mountain is land, not weather.
+    if mentions(text, r"snowing|snowfall|snow ?storms?|blizzards?|snowflakes?|falling snow|snow (?:is )?fall(?:s|ing)"):
+        return "snow"
+    if mentions(text, r"storms?|stormy|thunderstorms?|thunder|lightning"):
+        return "storm"
+    if mentions(text, r"rain|rains|rainy|raining|downpour|drizzle"):
         return "rain"
     if mentions(text, r"overcast|cloudy|clouds?|gr[ae]y sk(?:y|ies)"):
         return "overcast"

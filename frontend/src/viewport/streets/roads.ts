@@ -230,7 +230,7 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
       varying vec3 vRoadAt;
       flat varying float vLook;`).replace("#include <begin_vertex>", `#include <begin_vertex>
       vWay = way; vLook = look; vRoadAt = position;`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+    shader.fragmentShader = "#define OWN_WET\n" + shader.fragmentShader.replace("#include <common>", `#include <common>
       precision highp sampler2DArray;
       uniform sampler2DArray wallColour, wallShape;
       uniform float wet;
