@@ -78,7 +78,7 @@ export function skyState(settings: AtmosphereSettings, worldSize: number): SkySt
   horizon = chosen(settings.horizon, horizon, 0.85);
   light = chosen(settings.sun_color, light, 0.85);
 
-  const grey = smooth(0.45, 0.95, Math.max(settings.cloud, settings.rain * 1.1));
+  const grey = smooth(0.45, 0.95, Math.max(settings.cloud, settings.rain * 1.1, settings.snow * 0.95));
   const overcast = mix(luminance(zenith), luminance(horizon), 0.55);
   zenith = mixRgb(zenith, [overcast * 0.62, overcast * 0.69, overcast * 0.78], grey * 0.88);
   horizon = mixRgb(horizon, [overcast * 0.98, overcast * 1.03, overcast * 1.08], grey * 0.8);
@@ -100,7 +100,7 @@ export function skyState(settings: AtmosphereSettings, worldSize: number): SkySt
     skyIntensity: mix(a.sky, b.sky, t) * (settings.sky_intensity / 0.85) * (1 + grey * 0.25),
     exposure: mix(a.exposure, b.exposure, t) * settings.exposure,
     night, lamps: Math.max(smooth(9, -5, elevation), grey * 0.35), cloud: settings.cloud, rain: settings.rain,
-    hazeDensity: (0.13 + 0.25 * settings.fog + 6.5 * settings.fog ** 2.6 + settings.rain * 0.5) / Math.max(200, worldSize),
+    hazeDensity: (0.13 + 0.25 * settings.fog + 6.5 * settings.fog ** 2.6 + settings.rain * 0.5 + settings.snow * 0.9) / Math.max(200, worldSize),
   };
 }
 

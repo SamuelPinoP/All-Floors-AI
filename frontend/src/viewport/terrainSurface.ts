@@ -6,6 +6,7 @@ import { canvasOf } from "./picture";
 import { rocksOf } from "./scenery/rockPlaces";
 import type { Quality } from "./quality";
 import { WET_GLSL, type MirrorUniforms } from "./reflections";
+import { RINGS_GLSL } from "./weather";
 import { hasSeaSurface } from "./water";
 
 interface Look {
@@ -45,7 +46,7 @@ varying vec3 vGroundUp;
 export const GROUND_RULES = /* glsl */ `
   uniform sampler2D groundMasks, groundWear;
   uniform vec4 groundLake; // centre x and z, radius, level
-  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods, groundShore;
+  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers, groundSnowLine, groundWoods, groundShore, groundFresh;
   uniform vec4 groundEdge;
   uniform int groundBase;
 
@@ -96,6 +97,8 @@ export const GROUND_RULES = /* glsl */ `
     float rest = 1.0 - cliff;
     weight[2] = cliff;
     float snow = smoothstep(0.30, 0.55, mask.a + (local - 0.5) * 0.35) * (1.0 - smoothstep(0.30, 0.46, steep + (local - 0.5) * 0.12));
+    // Fresh snow lies on what faces up, first in patches.
+    snow = max(snow, smoothstep(1.2 - groundFresh * 1.2, 1.5 - groundFresh * 1.2, up.y * 0.62 + local * 0.45 + broad * 0.12) * smoothstep(0.42, 0.68, up.y));
     weight[2] *= 1.0 - snow;
     weight[4] = snow;
     rest *= 1.0 - snow;
@@ -127,10 +130,12 @@ export const GROUND_SURFACES = /* glsl */ `
   precision highp sampler2DArray;
   uniform sampler2DArray groundColour, groundShape;
   uniform vec3 groundTint[7];
+  uniform float groundRain;
+  ${RINGS_GLSL}
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
   const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0;
+  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   ${GROUND_RULES}
   // One surface at one place: its colour and height, and its bumps, roughness and shade.
@@ -213,6 +218,19 @@ export const GROUND_SURFACES = /* glsl */ `
     bumps *= 1.0 - wet * 0.6;
     groundShade = mix(finishes.y, 1.0, far * 0.6);
     bumps -= up * dot(bumps, up);
+    if (groundRain > 0.01) {
+      // Rain soaks what is not snow or paving, and stands in hollows of level ground.
+      float bare = 1.0 - weight[4] - weight[6], soaked = groundRain * bare;
+      float pool = smoothstep(0.965, 0.995, up.y) * smoothstep(0.60 - groundRain * 0.16, 0.50 - groundRain * 0.16, local * 0.6 + broad * 0.4 + weight[0] * 0.10) * smoothstep(0.35, 0.8, soaked) * (1.0 - weight[2]);
+      sum *= mix(1.0, 0.44, soaked * (1.0 - weight[0] * 0.55)) * mix(1.0, 0.62, pool);
+      groundRough = mix(groundRough, 0.52, soaked * 0.7);
+      groundRough = mix(groundRough, 0.05, pool);
+      groundShade = mix(groundShade, 1.0, pool);
+      groundPool = pool;
+      bumps *= 1.0 - pool * 0.97;
+      vec2 rings = pool > 0.02 ? rainRings(at.xz, distance * 1.8) * pool * 0.6 : vec2(0.0);
+      bumps += vec3(rings.x, 0.0, rings.y);
+    }
     #ifdef WET_GROUND
       // Rain stands on paving, deepest where the ground dips a little.
       groundGloss = groundFilm * smoothstep(0.55, 0.95, weight[6]) * mix(0.55, 1.0, smoothstep(0.52, 0.38, broad));
@@ -223,6 +241,10 @@ export const GROUND_SURFACES = /* glsl */ `
     return sum;
   }
 `;
+
+/** What the weather leaves on the ground (weather.ts), shared by all that show it. */
+export interface WeatherUniforms { groundRain: THREE.IUniform<number>; groundFresh: THREE.IUniform<number>; rainfall: THREE.IUniform<number>; rainClock: THREE.IUniform<number> }
+const DRY: WeatherUniforms = { groundRain: { value: 0 }, groundFresh: { value: 0 }, rainfall: { value: 0 }, rainClock: { value: 0 } };
 
 export interface TerrainSurface {
   material: THREE.MeshStandardMaterial;
@@ -240,7 +262,7 @@ export interface TerrainSurface {
 
 export function createTerrainSurface(
   preview: Preview, masks: Record<"grass" | "sand" | "rock" | "snow", Uint8Array | null>,
-  textures: GroundTextures, quality: Quality, street?: { film: { value: number }; mirror: MirrorUniforms },
+  textures: GroundTextures, quality: Quality, street?: { film: { value: number }; mirror: MirrorUniforms }, weather: WeatherUniforms = DRY,
 ): TerrainSurface {
   const { resolution: n, size_m: size } = preview.terrain;
   const look = groundLook(preview.theme, preview.terrain.preset);
@@ -283,13 +305,14 @@ export function createTerrainSurface(
     groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
     groundLake: { value: lake ? new THREE.Vector4(...lake.center, lake.radius_m, lake.level_m) : new THREE.Vector4() },
   };
+  Object.assign(uniforms, weather);
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), wet = Boolean(street) && look.base === 6 && quality.detailedGround;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, wet ? { ...street!.mirror, groundFilm: street!.film } : {});
     shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
+    shader.fragmentShader = "#define OWN_WEATHER\n" + (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
       .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
@@ -300,6 +323,10 @@ export function createTerrainSurface(
       .replace("#include <aomap_fragment>", `
         reflectedLight.indirectDiffuse *= groundShade;
         reflectedLight.indirectSpecular *= groundShade;
+        #ifdef USE_ENVMAP
+          // Light from the sky is lifted to fill shade; standing water mirrors clouds, darker than that.
+          reflectedLight.indirectSpecular *= mix(1.0, 0.55 / max(0.55, envMapIntensity), groundPool);
+        #endif
         reflectedLight.directDiffuse *= mix(1.0, groundShade, 0.35);`);
   };
   material.customProgramCacheKey = () => `terrain-surface-${quality.detailedGround}-${wet}`;

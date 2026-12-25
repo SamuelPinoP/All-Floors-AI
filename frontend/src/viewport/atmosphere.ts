@@ -21,7 +21,7 @@ export function interpolateAtmosphere(a: AtmosphereSettings, b: AtmosphereSettin
       mix(a.elevation ?? solarElevation(a.hour), b.elevation ?? solarElevation(b.hour), t),
     wind: { direction: angle(a.wind.direction, b.wind.direction, t), strength: mix(a.wind.strength, b.wind.strength, t),
       speed: mix(a.wind.speed, b.wind.speed, t), time: mix(a.wind.time, b.wind.time, t) } };
-  for (const key of ["sun_intensity", "sky_intensity", "exposure", "fog", "rain", "cloud"] as const)
+  for (const key of ["sun_intensity", "sky_intensity", "exposure", "fog", "rain", "snow", "cloud"] as const)
     result[key] = mix(a[key], b[key], t);
   for (const key of ["sky_top", "horizon", "fog_color", "sun_color"] as const) {
     // Two stock colours both mean "follow the sun", so the blend does too.
@@ -42,15 +42,20 @@ export function sampleAtmosphere(track: AtmosphereTrack, cursor: number): Atmosp
 /** The hour each time of day opens on, chosen for its light. */
 export const OPENING_HOUR: Record<string, number> = { night: 0, dawn: 6.9, day: 10.2, dusk: 17.2 };
 
+/** How much rain, snow and cloud each kind of weather has. The backend's own (services/atmosphere.py) match these. */
+export const WEATHERS: Record<string, readonly [rain: number, snow: number, cloud: number]> = {
+  clear: [0, 0, 0.38], overcast: [0, 0, 0.9], foggy: [0, 0, 0.9], rain: [0.8, 0, 0.9], storm: [1, 0, 1], snow: [0, 0.8, 0.85],
+};
+
 /** Settings that show a generated scene as it is, ready to edit. Stock colours follow the sun. */
 export function atmosphereFromLighting(l: Preview["lighting"], wind?: AtmosphereSettings["wind"]): AtmosphereSettings {
   const hour = OPENING_HOUR[l.time_of_day] ?? OPENING_HOUR.day;
-  const overcast = l.weather !== "clear";
+  const [rain, snow, cloud] = WEATHERS[l.weather] ?? WEATHERS.clear;
   return { hour, azimuth: Math.atan2(l.direction[2], l.direction[0]) * 180 / Math.PI - (hour - 12) * 15, elevation: null,
     sun_intensity: 2.8, sky_intensity: 0.85, exposure: 1, fog: l.fog_density,
-    rain: l.rain ? 0.8 : 0, cloud: overcast ? 0.9 : 0.38, sky_top: "#5d8fca",
+    rain, snow, cloud, sky_top: "#5d8fca",
     horizon: "#c7dcef", fog_color: "#b9cfe6", sun_color: "#fff2d8",
-    wind: wind ?? { direction: 35, strength: 0.35, speed: 1, time: 0 } };
+    wind: wind ?? { direction: 35, strength: l.weather === "storm" ? 0.95 : 0.35, speed: 1, time: 0 } };
 }
 export function resolvedLighting(base: Preview["lighting"], s: AtmosphereSettings): Preview["lighting"] {
   const elevation = (s.elevation ?? solarElevation(s.hour)) * Math.PI / 180;
@@ -63,5 +68,5 @@ export function resolvedLighting(base: Preview["lighting"], s: AtmosphereSetting
     ambient_intensity: s.sky_intensity * (1 - night * 0.35), exposure: s.exposure,
     direction: [Math.cos(elevation) * Math.cos(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.sin(azimuth)],
     time_of_day: s.hour < 5 || s.hour >= 20 ? "night" : s.hour < 8 ? "dawn" : s.hour >= 17 ? "dusk" : "day",
-    weather: s.rain > 0.05 ? "rain" : s.cloud > 0.65 ? "overcast" : "clear", rain: s.rain > 0.05, fog_density: s.fog };
+    weather: s.snow > 0.05 ? "snow" : s.rain > 0.95 ? "storm" : s.rain > 0.05 ? "rain" : s.cloud > 0.65 ? "overcast" : "clear", rain: s.rain > 0.05, fog_density: s.fog };
 }

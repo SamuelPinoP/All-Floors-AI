@@ -4,7 +4,7 @@ import { interpolateAtmosphere, resolvedLighting, sampleAtmosphere, solarElevati
 
 const a: AtmosphereSettings = {
   hour: 6, azimuth: 350, elevation: null, sun_intensity: 2, sky_intensity: 1, exposure: 1,
-  fog: 0.2, rain: 0, cloud: 0.3, sky_top: "#102030", horizon: "#405060", fog_color: "#607080",
+  fog: 0.2, rain: 0, snow: 0, cloud: 0.3, sky_top: "#102030", horizon: "#405060", fog_color: "#607080",
   sun_color: "#ffffff", wind: { direction: 350, strength: 0.2, speed: 1, time: 0 },
 };
 describe("atmosphere tracks", () => {

@@ -115,7 +115,7 @@ export interface WindSettings {
 
 export interface AtmosphereSettings {
   hour: number; azimuth: number; elevation: number | null;
-  sun_intensity: number; sky_intensity: number; exposure: number; fog: number; rain: number; cloud: number;
+  sun_intensity: number; sky_intensity: number; exposure: number; fog: number; rain: number; snow: number; cloud: number;
   sky_top: string; horizon: string; fog_color: string; sun_color: string; wind: WindSettings;
 }
 export interface AtmosphereTrack {
