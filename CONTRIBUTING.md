@@ -62,10 +62,17 @@ To build the single Windows installer from the extracted portable folder, run
 The build uses the Windows .NET Framework C# compiler and downloads the pinned
 WebView2 SDK from NuGet. Use `--webview2-sdk` with an extracted SDK to build
 from a local copy. The installer embeds the
-portable application and creates a desktop shortcut for the current user. The
+portable application and creates a desktop and a Start menu icon for the current user. The
 original tower icon can be rebuilt with
 `powershell -ExecutionPolicy Bypass -File packaging\windows\installer\Draw-TowerIcon.ps1`.
 Choose a fresh output directory with `--output` when rebuilding.
+
+Opened with no options, setup installs straight away. `--install-dir`,
+`--desktop-dir`, `--start-menu-dir`, `--no-launch` and `--close-running` make it
+work without a window. The smoke test uses them in a temporary folder. CI adds
+`--one-click`, which opens setup the way a double-click does, on a clean Windows
+profile, with the studio open and over an older release. Don't use that flag on
+your own PC: it installs in your profile and changes your desktop.
 
 A version tag publishes the same installer by itself: see [Releases](#releases).
 
