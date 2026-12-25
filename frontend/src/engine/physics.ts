@@ -11,7 +11,7 @@ export interface Ground {
   size: number;
   /** Corners along one side, and the height of each, row by row from the back. */
   resolution: number;
-  heights: readonly number[];
+  heights: ArrayLike<number>;
   height(x: number, z: number): number;
   /** Streets lie a little above the land: the corners of their triangles, and which corners belong together. */
   streets?: { corners: Float32Array; triangles: Uint32Array } | null;

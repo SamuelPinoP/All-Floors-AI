@@ -1,5 +1,6 @@
 import type { Preview, SceneObject } from "../types";
 import { walksAbout } from "../lib/people";
+import { gridHeight, shapeOf } from "./ground/shape";
 import { hitsRock } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
 import { inRiver, waterLevelAt } from "./water";
@@ -7,19 +8,9 @@ import { inRiver, waterLevelAt } from "./water";
 type Terrain = Preview["terrain"];
 type Point = { x: number; z: number };
 
-// Match the two triangles in each cell of the rendered terrain plane.
 export function groundHeight(terrain: Terrain, x: number, z: number): number {
-  const n = terrain.resolution;
-  if (n < 2 || terrain.heights.length !== n * n || terrain.size_m <= 0) return 0;
-  const grid = (value: number) => Math.max(0, Math.min(n - 1, (value / terrain.size_m + 0.5) * (n - 1)));
-  const gx = grid(x), gz = grid(z);
-  const ix = Math.min(n - 2, Math.floor(gx)), iz = Math.min(n - 2, Math.floor(gz));
-  const fx = gx - ix, fz = gz - iz;
-  const a = terrain.heights[iz * n + ix], d = terrain.heights[iz * n + ix + 1];
-  const b = terrain.heights[(iz + 1) * n + ix], c = terrain.heights[(iz + 1) * n + ix + 1];
-  return fx + fz <= 1
-    ? a + (d - a) * fx + (b - a) * fz
-    : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+  const shape = shapeOf(terrain);
+  return shape ? gridHeight(shape.heights, shape.side, terrain.size_m, x, z) : gridHeight(terrain.heights, terrain.resolution, terrain.size_m, x, z);
 }
 
 /** How high a foot steps up without a jump, and how much room a body needs above it, in metres. */

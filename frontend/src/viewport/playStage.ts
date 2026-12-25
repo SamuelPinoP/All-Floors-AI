@@ -5,6 +5,7 @@ import type { Ground, Physics } from "../engine/physics";
 import { loadRapier } from "../engine/rapier";
 import { LiveObjects, type Drawn } from "./liveObjects";
 import { standOn } from "./buildings/buildings";
+import { shapeOf } from "./ground/shape";
 import { groundHeight } from "./playWorld";
 import type { Walker } from "./walker";
 import { waterLevelAt } from "./water";
@@ -64,10 +65,10 @@ export class PlayStage {
     try {
       const [library, { Physics }] = await Promise.all([loadRapier(), import("../engine/physics")]);
       if (this.over) return;
-      const { terrain } = this.preview, streets = this.streets.shape();
+      const { terrain } = this.preview, streets = this.streets.shape(), land = shapeOf(terrain);
       const height = (x: number, z: number) => Math.max(groundHeight(terrain, x, z), this.streets.at(x, z)?.y ?? -Infinity);
       this.physics = new Physics(library, this.game, this.preview.objects, {
-        size: terrain.size_m, resolution: terrain.resolution, heights: terrain.heights,
+        size: terrain.size_m, resolution: land?.side ?? terrain.resolution, heights: land?.heights ?? terrain.heights,
         streets: streets?.index ? { corners: new Float32Array(streets.getAttribute("position").array), triangles: new Uint32Array(streets.index.array) } : null,
         height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height),
       });

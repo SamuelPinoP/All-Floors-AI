@@ -50,6 +50,8 @@ import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
+import { seated, shapeGround } from "./ground/shape";
+import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
@@ -190,11 +192,10 @@ export class SceneView {
   /** An object that is being tried out: its meshes, the one with a chosen material first. */
   private trial: { id: string; meshes: THREE.Mesh[]; dressed: boolean; material: LiveMaterial } | null = null;
   private brush: Brush;
+  private land: GroundTiles | null = null;
   private trail = new Trail((x, z) => this.walkSurface(x, z));
   /** Where people can walk in the world that is shown. */
   private walkable: { world: Preview; ground: Ground } | null = null;
-  private groundMesh: THREE.Mesh | null = null;
-  private groundUV: THREE.BufferAttribute | null = null;
   private groundMaterial = new LiveMaterial();
   private selected: string[] = [];
   private selectionHelper: THREE.Box3Helper | null = null;
@@ -525,6 +526,7 @@ export class SceneView {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
     if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
+    shapeGround(preview, changed.has("world") ? null : before);
     if (changed.has("world")) {
       this.build(preview, display, before);
       return;
@@ -1049,19 +1051,19 @@ export class SceneView {
   async exportModel(side = 2048): Promise<Blob> {
     this.settle();
     const people = await this.crowd.still("middle");
-    const { preview, groundMesh, aroundMesh: around, terrainSurface: surface } = this;
-    if (!preview || !groundMesh || !around || !surface || !this.groundUV) throw new Error("Open a world before you export it.");
+    const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
+    if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
     // A material moves the ground's places on its pictures; the natural ground needs its own.
-    const natural = !preview.terrain_material, terrain = natural ? new THREE.Mesh(groundMesh.geometry.clone().setAttribute("uv", this.groundUV)) : groundMesh;
+    const natural = !preview.terrain_material, terrain = new THREE.Mesh(land.whole(), preview.terrain_material ? this.groundMaterial.set(preview.terrain_material) : surface.material);
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects, people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
-    })).finally(() => { if (natural) terrain.geometry.dispose(); });
+    })).finally(() => terrain.geometry.dispose());
   }
 
   /** Surfaces that were made for a single object, by its id. */
@@ -1568,7 +1570,7 @@ export class SceneView {
     this.dropTrial();
     this.brush.clear();
     this.groundMaterial.dispose();
-    this.groundMesh = this.groundUV = null;
+    this.land = null;
     this.objectsById.clear();
     this.pickRanges.clear();
     this.terrainSurface = null;
@@ -1626,12 +1628,6 @@ export class SceneView {
   }
 
   private buildTerrain(preview: Preview) {
-    const { resolution, size_m, heights } = preview.terrain;
-    const geometry = this.track(new THREE.PlaneGeometry(size_m, size_m, resolution - 1, resolution - 1));
-    geometry.rotateX(-Math.PI / 2);
-    const position = geometry.attributes.position;
-    for (let i = 0; i < position.count; i++) position.setY(i, heights[i] ?? 0);
-    geometry.computeVertexNormals();
     this.groundTextures ??= createGroundTextures(this.renderer, this.quality.surfaceSize);
     const masks = preview.terrain.masks;
     const surface = this.track(createTerrainSurface(preview, {
@@ -1639,13 +1635,9 @@ export class SceneView {
       rock: decodeMask(masks?.rock), snow: decodeMask(masks?.snow),
     }, this.groundTextures, this.quality, { film: this.wetness, mirror: this.reflections.uniforms }, this.weather.uniforms));
     this.terrainSurface = surface;
-    const mesh = new THREE.Mesh(geometry, surface.material);
-    this.groundMesh = mesh;
-    this.groundUV = geometry.getAttribute("uv").clone() as THREE.BufferAttribute;
-    mesh.receiveShadow = true;
-    mesh.castShadow = true;
-    this.terrainGroup.add(mesh);
-    const around = this.buildSurroundings(preview, geometry, surface.material);
+    const land = this.land = this.track(new GroundTiles(shapeGround(preview), surface.material, this.quality.level));
+    this.terrainGroup.add(land);
+    const around = this.buildSurroundings(preview, land, surface.material);
     const outside = around.heightAt;
     this.aroundMesh = around.mesh;
     const plants = planting(preview.theme, preview.terrain.preset);
@@ -1660,14 +1652,14 @@ export class SceneView {
 
   /** Covers the ground with a chosen material, or shows the natural ground and its plants. */
   private dressGround(settings: MaterialSettings | null) {
-    if (!this.groundMesh || !this.groundUV || !this.terrainSurface) return;
-    if (settings) projectTerrainUV(this.groundMesh.geometry, settings, this.groundUV);
-    this.groundMesh.material = settings ? this.groundMaterial.set(settings) : this.terrainSurface.material;
+    if (!this.land || !this.terrainSurface) return;
+    this.land.setMaterial(settings ? this.groundMaterial.set(settings) : this.terrainSurface.material, settings && ((piece) => projectTerrainUV(piece, settings)));
+    this.land.update(this.camera.position);
     if (this.groundCover) this.groundCover.group.visible = !settings;
   }
 
   /** Hills, mountains or sea bed from the terrain's edge out into the haze. */
-  private buildSurroundings(preview: Preview, terrain: THREE.BufferGeometry, material: THREE.Material) {
+  private buildSurroundings(preview: Preview, terrain: GroundTiles, material: THREE.Material) {
     const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing);
     this.outsideHeight = land.heightAt;
     const geometry = this.track(new THREE.BufferGeometry());
@@ -1675,12 +1667,13 @@ export class SceneView {
     geometry.setIndex(new THREE.BufferAttribute(land.indices, 1));
     geometry.computeVertexNormals();
     // Both sides of the join get the same normals, so light runs across it without a line.
-    const inside = terrain.attributes.normal, outside = geometry.attributes.normal, normal = new THREE.Vector3(), other = new THREE.Vector3();
+    const { shape } = terrain, n = preview.terrain.resolution, outside = geometry.attributes.normal, other = new THREE.Vector3(), rim = new Map<number, THREE.Vector3>();
     land.edge.forEach((point, index) => {
-      normal.fromBufferAttribute(inside, point).add(other.fromBufferAttribute(outside, index)).normalize();
-      inside.setXYZ(point, normal.x, normal.y, normal.z);
+      const normal = groundNormal(shape, point % n * shape.times, Math.floor(point / n) * shape.times).add(other.fromBufferAttribute(outside, index)).normalize();
+      rim.set(point, normal);
       outside.setXYZ(index, normal.x, normal.y, normal.z);
     });
+    terrain.setRim(rim);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     this.terrainGroup.add(mesh);
@@ -2132,6 +2125,7 @@ export class SceneView {
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     const { position } = this.camera, player = this.walker?.position ?? null;
     const moved = [
+      this.land?.update(position),
       this.forest.update(position),
       this.wild.update(position),
       this.rocks?.update(position),
