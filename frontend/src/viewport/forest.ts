@@ -309,15 +309,10 @@ export class Forest extends THREE.Object3D {
   /** Choose each tree's detail for where the camera is now. */
   private fill() {
     const groups = new Map<string, { kind: TreeKind; shape: number; detail: TreeDetail; trees: Tree[] }>();
-    const [near, middle] = this.quality.treeReach;
     for (const tree of this.trees) {
-      let away = tree.at.distanceTo(this.seenFrom) - tree.height * 0.5;
-      if (isLow(tree.kind)) {
-        // A bush is a few pixels where a tree is still a tree.
-        away *= 2.2;
-        if (away > middle * 4) continue;
-      }
-      const detail: TreeDetail = away < near ? 0 : away < middle ? 1 : 2, shape = tree.shape % SHAPES[detail], key = `${tree.kind}-${shape}-${detail}`;
+      const look = this.look(tree);
+      if (!look) continue;
+      const { key, shape, detail } = look;
       let group = groups.get(key);
       if (!group) groups.set(key, group = { kind: tree.kind, shape, detail, trees: [] });
       group.trees.push(tree);
@@ -340,6 +335,26 @@ export class Forest extends THREE.Object3D {
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
     }
+  }
+
+  /** How many triangles each tree has from where the camera is. */
+  weights(): Array<{ id: string; triangles: number }> {
+    const each = new Map<string, number>(), sizeOf = (mesh: THREE.InstancedMesh | null) => mesh ? (mesh.geometry.index ?? mesh.geometry.getAttribute("position")).count / 3 : 0;
+    for (const [key, { wood, leaves }] of this.batches) each.set(key, sizeOf(wood) + sizeOf(leaves));
+    return this.trees.flatMap((tree) => tree.id ? [{ id: tree.id, triangles: each.get(this.look(tree)?.key ?? "") ?? 0 }] : []);
+  }
+
+  /** The shape a tree has from where the camera is, or null when it's too far away to be drawn. */
+  private look(tree: Tree): { key: string; shape: number; detail: TreeDetail } | null {
+    const [near, middle] = this.quality.treeReach;
+    let away = tree.at.distanceTo(this.seenFrom) - tree.height * 0.5;
+    if (isLow(tree.kind)) {
+      // A bush is a few pixels where a tree is still a tree.
+      away *= 2.2;
+      if (away > middle * 4) return null;
+    }
+    const detail: TreeDetail = away < near ? 0 : away < middle ? 1 : 2, shape = tree.shape % SHAPES[detail];
+    return { key: `${tree.kind}-${shape}-${detail}`, shape, detail };
   }
 
   /** Call once per frame. Returns true when trees changed their detail. */
