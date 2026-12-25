@@ -82,3 +82,19 @@
     display: none;
   }
 }
+
+@media (max-width: 34em) {
+  .topbar {
+    gap: var(--space-1);
+  }
+
+  .topbar__side {
+    gap: 0;
+  }
+
+  /* The name is one press away, on the home screen. */
+  .topbar__title,
+  .topbar__wide {
+    display: none;
+  }
+}

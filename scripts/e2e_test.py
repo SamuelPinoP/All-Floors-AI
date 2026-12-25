@@ -1090,7 +1090,10 @@ def without_a_mouse(studio: Studio) -> str:
     studio.hold_view(False)
     keys.press("Enter")
     page.get_by_role("list", name="Controls").wait_for(timeout=60_000)
-    assert focused() == "World exploration", f"the keyboard is on {focused()!r} while playing"
+    # All of the screen is the game now, so nothing needs to show where the keys go, and nothing lies over the world.
+    game = page.evaluate(FOCUS)
+    assert game["name"] == "World exploration", f"the keyboard is on {game['name']!r} while playing"
+    assert not game["ring"], "a frame lies over the world while playing"
     keys.press("Escape")
     page.get_by_role("dialog", name="Paused").wait_for(timeout=30_000)
     go_to("Leave the world")
@@ -1119,19 +1122,6 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "local-ai": ("Local AI offer", local_ai),
 }
 
-# About how many seconds the longer ones take in CI, so that the machines finish at about the same time.
-SECONDS = {"chat": 250, "parts": 125, "exports": 120, "handles": 115, "scene": 100, "local-ai": 90, "atmosphere": 80,
-           "plants": 75, "materials": 75, "objects": 70, "home": 35, "accessibility": 20}
-
-
-def part(index: int, count: int) -> list[str]:
-    """The tests of one of several machines: the longest first, each to the machine that has the least to do."""
-    parts: list[list[str]] = [[] for _ in range(count)]
-    length = {name: SECONDS.get(name, 60) for name in TESTS}
-    for name in sorted(TESTS, key=lambda name: -length[name]):
-        min(parts, key=lambda names: sum(length[one] for one in names)).append(name)
-    return [name for name in TESTS if name in parts[index - 1]]
-
 
 def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | None, str]:
     """Run one test on a page of its own. Returns the failure, if any, and what it proved."""
@@ -1157,6 +1147,25 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
         context.tracing.stop(path=str(out / f"trace-{name}.zip") if failure else None)
         context.close()
     return failure, detail
+
+
+# About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
+SECONDS = {"scene": 110, "home": 45, "handles": 125, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
+           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "exports": 55,
+           "game": 90, "local-ai": 110}
+
+
+def parts_of(names: list[str], count: int) -> list[list[str]]:
+    """The tests in parts that take about as long: the longest first, each to the part with the least to do."""
+    parts: list[list[str]] = [[] for _ in range(count)]
+    usual = sum(SECONDS.values()) / len(SECONDS)
+
+    def length(name: str) -> float:
+        return SECONDS.get(name, usual)
+
+    for name in sorted(names, key=length, reverse=True):
+        min(parts, key=lambda part: sum(map(length, part))).append(name)
+    return [sorted(part, key=names.index) for part in parts]
 
 
 def shard(text: str) -> tuple[int, int]:
@@ -1189,8 +1198,8 @@ def main() -> int:
 
     names = list(args.only or TESTS)
     if args.shard:
-        chosen = part(*args.shard)
-        names = [name for name in names if name in chosen]
+        index, count = args.shard
+        names = parts_of(names, count)[index - 1]
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None
