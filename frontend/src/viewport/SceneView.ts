@@ -9,7 +9,10 @@ import { buildAssetGeometry } from "./assets";
 import { sameEnvironment } from "./environment";
 import { createSkyMaterial } from "./sky";
 import { createReflectionSky } from "./skyEnvironment";
-import { pavingTexture, terrainDetailTexture } from "./textures";
+import { pavingTexture } from "./textures";
+import { chooseQuality, type Quality } from "./quality";
+import { createGroundTextures, type GroundTextures } from "./groundTextures";
+import { createTerrainSurface, type TerrainSurface } from "./terrainSurface";
 import { hasSeaSurface } from "./water";
 import { waterGeometry } from "./waterFeatures";
 import { resolvedLighting, sampleAtmosphere } from "./atmosphere";
@@ -47,16 +50,6 @@ interface MergedBuffers {
   windWeights?: number[];
 }
 
-const PALETTES: Record<string, { shore: string; low: string; mid: string; high: string; peak: string }> = {
-  cyberpunk: { shore: "#5b666d", low: "#26313d", mid: "#35434f", high: "#4d5b68", peak: "#6b7885" },
-  coastal: { shore: "#c9b483", low: "#51683f", mid: "#6a7250", high: "#86837a", peak: "#e4e9ee" },
-  natural: { shore: "#b6a276", low: "#3f6238", mid: "#57663f", high: "#86806f", peak: "#e7edf2" },
-  industrial: { shore: "#6f685c", low: "#454c42", mid: "#59584c", high: "#77736a", peak: "#c7c5bd" },
-  fantasy: { shore: "#7c7f9c", low: "#38445a", mid: "#4b516e", high: "#706b8e", peak: "#ded6ef" },
-  modern: { shore: "#8e948b", low: "#4c5b4c", mid: "#5c6559", high: "#7b7f78", peak: "#dfe5e4" },
-  post_apocalyptic: { shore: "#6d6455", low: "#3b3a34", mid: "#4c4a42", high: "#67645a", peak: "#a8a49a" },
-};
-
 function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -88,6 +81,9 @@ export class SceneView {
   private container: HTMLElement;
   private callbacks: Callbacks;
   private renderer: THREE.WebGLRenderer;
+  private quality: Quality;
+  private groundTextures: GroundTextures | null = null;
+  private terrainSurface: TerrainSurface | null = null;
   private environmentGenerator: THREE.PMREMGenerator | null = null;
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -168,7 +164,8 @@ export class SceneView {
     this.callbacks = callbacks;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.quality = chooseQuality(this.renderer.getContext());
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -219,6 +216,7 @@ export class SceneView {
     if (this.preview?.wind?.time !== preview.wind?.time) this.foliageWind.time.value = preview.wind?.time ?? 0;
     if (this.preview && sameEnvironment(this.preview, preview)) {
       this.preview = preview;
+      this.terrainSurface?.update(preview);
       this.clearObjects();
       this.buildObjects(preview.objects, preview);
       this.buildWeather(display);
@@ -844,6 +842,7 @@ export class SceneView {
     this.bloom?.dispose();
     this.output?.dispose();
     this.environmentGenerator?.dispose();
+    this.groundTextures?.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -891,6 +890,7 @@ export class SceneView {
     this.objectsById.clear();
     this.pickRanges.clear();
     this.waterNormal = null;
+    this.terrainSurface = null;
     this.waterEffects = [];
     this.rain = null;
     this.rainSpan = 0;
@@ -955,7 +955,7 @@ export class SceneView {
     fill.position.set(-direction.x * size * 0.8, size * 0.65, -direction.z * size * 0.8);
     this.lightGroup.add(fill);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(this.quality.shadowSize, this.quality.shadowSize);
     const extent = size * 0.52;
     sun.shadow.camera.left = -extent;
     sun.shadow.camera.right = extent;
@@ -1068,196 +1068,68 @@ export class SceneView {
     }
   }
 
-  private terrainBumpTexture(): THREE.Texture {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
-    const context = canvas.getContext("2d");
-    if (context) {
-      const image = context.createImageData(128, 128);
-      const rand = mulberry32(9137);
-      const base = new Float32Array(128 * 128);
-      for (let i = 0; i < base.length; i++) base[i] = rand();
-      for (let y = 0; y < 128; y++) {
-        for (let x = 0; x < 128; x++) {
-          const index = y * 128 + x;
-          // small value-noise blur, tiled by wrapping the sample coordinates
-          let value = 0;
-          for (let dy = -1; dy <= 1; dy++) {
-            for (let dx = -1; dx <= 1; dx++) {
-              const sx = (x + dx + 128) % 128;
-              const sy = (y + dy + 128) % 128;
-              value += base[sy * 128 + sx];
-            }
-          }
-          value = 150 + (value / 9) * 44;
-          image.data[index * 4] = value;
-          image.data[index * 4 + 1] = value;
-          image.data[index * 4 + 2] = value;
-          image.data[index * 4 + 3] = 255;
-        }
-      }
-      context.putImageData(image, 0, 0);
-    }
-    const texture = this.track(new THREE.CanvasTexture(canvas));
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(48, 48);
-    texture.colorSpace = THREE.NoColorSpace;
-    return texture;
-  }
-
   private buildTerrain(preview: Preview) {
-    const { resolution, size_m, heights, water_level_m, relief_m, preset } = preview.terrain;
-    const dry: Record<string, string> = {
-      shore: "#d8c08f",
-      low: "#9c8058",
-      mid: "#846b4c",
-      high: "#6e5a45",
-      peak: "#e2d6c2",
-    };
-    const palette =
-      preview.theme === "cyberpunk" || preview.theme === "industrial"
-        ? { shore: "#555965", low: "#343d49", mid: "#414c59", high: "#565d68", peak: "#777e88" }
-        : preset === "canyon" || preset === "plateau"
-        ? dry
-        : PALETTES[preview.theme] ?? PALETTES.natural;
+    const { resolution, size_m, heights, relief_m } = preview.terrain;
     const geometry = this.track(new THREE.PlaneGeometry(size_m, size_m, resolution - 1, resolution - 1));
     geometry.rotateX(-Math.PI / 2);
     const position = geometry.attributes.position;
-    const colors = new Float32Array(position.count * 3);
-    const shore = color(palette.shore);
-    const low = color(palette.low);
-    const mid = color(palette.mid);
-    const high = color(palette.high);
-    const peak = color(palette.peak);
-    const urban = preview.theme === "cyberpunk" || preview.theme === "industrial";
-    const grassTint = color(urban ? "#4d575a" : preset === "canyon" || preset === "plateau" ? "#8a8a58" : "#5f8f45");
-    const dryGrass = color("#a49a63");
-    const vegetation = preview.objects.filter((object) => object.kind === "tree").length;
-    const lush = preview.theme === "cyberpunk" || preview.theme === "industrial" ? 0 : Math.min(0.7, vegetation / 140);
-    const mixed = new THREE.Color();
-    const relief = Math.max(1, relief_m);
-    const masks = preview.terrain.masks
-      ? {
-          water: decodeMask(preview.terrain.masks.water),
-          sand: decodeMask(preview.terrain.masks.sand),
-          grass: decodeMask(preview.terrain.masks.grass),
-          rock: decodeMask(preview.terrain.masks.rock),
-          snow: decodeMask(preview.terrain.masks.snow),
-        }
-      : null;
-
-    for (let i = 0; i < position.count; i++) {
-      const h = heights[i] ?? 0;
-      position.setY(i, h);
-      const above = h - water_level_m;
-      const heightNorm = THREE.MathUtils.clamp(h / Math.max(1, relief), 0, 1);
-      mixed.copy(low).lerp(mid, heightNorm * 0.7);
-      if (preview.water.visible && above < 2.5) {
-        mixed.lerp(shore, 0.35);
-      }
-      if (preview.theme === "coastal" && preview.water.kind !== "none" && above < 9) {
-        mixed.lerp(shore, (1 - THREE.MathUtils.smoothstep(above, 1, 9)) * 0.88);
-      }
-      if (masks) {
-        const water = masks.water?.[i] ?? 0;
-        const sand = masks.sand?.[i] ?? 0;
-        const grass = masks.grass?.[i] ?? 0;
-        const rock = masks.rock?.[i] ?? 0;
-        const snow = masks.snow?.[i] ?? 0;
-        mixed.lerp(shore, (sand / 255) * 0.72);
-        mixed.lerp(low, (grass / 255) * 0.55);
-        mixed.lerp(grassTint, (grass / 255) * 0.5 + lush * 0.7);
-        mixed.lerp(high, (rock / 255) * 0.9);
-        mixed.lerp(peak, (snow / 255) * 0.95);
-        if (water > 127) mixed.multiplyScalar(0.58);
-      }
-      if (!urban && preset !== "canyon" && preset !== "plateau") {
-        const x = position.getX(i), z = position.getZ(i);
-        const patch = (Math.sin(x * 0.026 + Math.sin(z * 0.018) * 2) +
-          Math.cos(z * 0.034 - x * 0.012) + Math.sin(x * 0.071 + z * 0.049) * 0.35) / 2.35;
-        mixed.lerp(dryGrass, Math.max(0, patch) * 0.17);
-      }
-      const variation = 0.94 + (((i * 2654435761) >>> 0) % 1000) / 1000 * 0.1;
-      colors[i * 3] = mixed.r * variation;
-      colors[i * 3 + 1] = mixed.g * variation;
-      colors[i * 3 + 2] = mixed.b * variation;
-    }
-    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    for (let i = 0; i < position.count; i++) position.setY(i, heights[i] ?? 0);
     geometry.computeVertexNormals();
     if (preview.terrain_material) projectTerrainUV(geometry, preview.terrain_material);
-    const material = preview.terrain_material ? pbrMaterial(preview.terrain_material, (item) => this.track(item)) : this.track(
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.92,
-        metalness: 0.02,
-        map: this.track(urban ? this.urbanGroundTexture(size_m) : terrainDetailTexture(size_m)),
-        bumpMap: this.terrainBumpTexture(),
-        bumpScale: Math.max(0.35, Math.min(2.2, relief_m * 0.005)),
-      }),
-    );
-    const mesh = new THREE.Mesh(geometry, material);
+    this.groundTextures ??= createGroundTextures(this.renderer, this.quality.surfaceSize);
+    const masks = preview.terrain.masks;
+    const surface = this.track(createTerrainSurface(preview, {
+      grass: decodeMask(masks?.grass), sand: decodeMask(masks?.sand),
+      rock: decodeMask(masks?.rock), snow: decodeMask(masks?.snow),
+    }, this.groundTextures, this.quality));
+    this.terrainSurface = surface;
+    const mesh = new THREE.Mesh(geometry, preview.terrain_material
+      ? pbrMaterial(preview.terrain_material, (item) => this.track(item)) : surface.material);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     this.terrainGroup.add(mesh);
-    if (!hasSeaSurface(preview.water)) {
-      const floorY = heights.reduce((lowest, height) => Math.min(lowest, height), Infinity) - 0.5;
-      const floorGeometry = this.track(new THREE.PlaneGeometry(size_m * 20, size_m * 20));
-      floorGeometry.rotateX(-Math.PI / 2);
-      const floorMaterial = this.track(new THREE.MeshStandardMaterial({ color: color(palette.low).multiplyScalar(0.83), roughness: 0.95 }));
-      const floor = new THREE.Mesh(floorGeometry, floorMaterial);
-      floor.position.y = floorY;
-      floor.receiveShadow = true;
-      this.terrainGroup.add(floor);
-      const apronPositions: number[] = [], apronColors: number[] = [], apronIndices: number[] = [], apronUvs: number[] = [];
-      const edges = [
-        Array.from({ length: resolution }, (_, i) => i),
-        Array.from({ length: resolution }, (_, i) => i * resolution + resolution - 1),
-        Array.from({ length: resolution }, (_, i) => (resolution - 1) * resolution + i),
-        Array.from({ length: resolution }, (_, i) => i * resolution),
-      ];
-      const floorColor = color(palette.low).multiplyScalar(0.83);
-      for (const edge of edges) {
-        const start = apronPositions.length / 3;
-        for (let ring = 0; ring <= 24; ring++) {
-          const t = ring / 24, blend = THREE.MathUtils.smoothstep(t, 0, 0.6);
-          for (const index of edge) {
-            const x = position.getX(index), z = position.getZ(index);
-            const ax = x * (1 + t * 0.9), az = z * (1 + t * 0.9);
-            const wave = Math.sin(ax * 0.028 + Math.cos(az * 0.019)) * Math.cos(az * 0.025);
-            const y = THREE.MathUtils.lerp(position.getY(index), floorY, blend) + wave * relief_m * 0.035 * Math.sin(t * Math.PI);
-            apronPositions.push(ax, y, az);
-            apronUvs.push(ax / size_m, az / size_m);
-            mixed.setRGB(colors[index*3], colors[index*3+1], colors[index*3+2])
-              .lerp(floorColor, THREE.MathUtils.smoothstep(t, 0, 0.18)).multiplyScalar(1 + wave * t * 0.08);
-            apronColors.push(mixed.r, mixed.g, mixed.b);
-          }
-        }
-        for (let ring = 0; ring < 24; ring++) for (let i = 0; i < resolution - 1; i++) {
-          const a = start + ring * resolution + i, b = a + resolution;
-          apronIndices.push(a, b, a+1, a+1, b, b+1);
+    if (hasSeaSurface(preview.water)) return;
+
+    const floorY = heights.reduce((lowest, height) => Math.min(lowest, height), Infinity) - 0.5;
+    const floorGeometry = this.track(new THREE.PlaneGeometry(size_m * 20, size_m * 20));
+    floorGeometry.rotateX(-Math.PI / 2);
+    const floor = new THREE.Mesh(floorGeometry, surface.material);
+    floor.position.y = floorY;
+    floor.receiveShadow = true;
+    this.terrainGroup.add(floor);
+    const positions: number[] = [], indices: number[] = [];
+    const edges = [
+      Array.from({ length: resolution }, (_, i) => i),
+      Array.from({ length: resolution }, (_, i) => i * resolution + resolution - 1),
+      Array.from({ length: resolution }, (_, i) => (resolution - 1) * resolution + i),
+      Array.from({ length: resolution }, (_, i) => i * resolution),
+    ];
+    for (const [side, edge] of edges.entries()) {
+      const start = positions.length / 3;
+      for (let ring = 0; ring <= 24; ring++) {
+        const t = ring / 24, blend = THREE.MathUtils.smoothstep(t, 0, 0.6);
+        for (const index of edge) {
+          const x = position.getX(index), z = position.getZ(index);
+          const ax = x * (1 + t * 0.9), az = z * (1 + t * 0.9);
+          const wave = Math.sin(ax * 0.028 + Math.cos(az * 0.019)) * Math.cos(az * 0.025);
+          positions.push(ax, THREE.MathUtils.lerp(position.getY(index), floorY, blend)
+            + wave * relief_m * 0.035 * Math.sin(t * Math.PI), az);
         }
       }
-      const apron = this.track(new THREE.BufferGeometry());
-      apron.setAttribute("position", new THREE.Float32BufferAttribute(apronPositions, 3));
-      apron.setAttribute("color", new THREE.Float32BufferAttribute(apronColors, 3));
-      apron.setAttribute("uv", new THREE.Float32BufferAttribute(apronUvs, 2));
-      apron.setIndex(apronIndices);
-      apron.computeVertexNormals();
-      const apronMaterial = this.track(new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, map: this.track(terrainDetailTexture(size_m)),
-      }));
-      const surround = new THREE.Mesh(apron, apronMaterial);
-      surround.receiveShadow = true;
-      this.terrainGroup.add(surround);
+      for (let ring = 0; ring < 24; ring++) for (let i = 0; i < resolution - 1; i++) {
+        const a = start + ring * resolution + i, b = a + resolution;
+        // Keep every face pointing up, whichever way its edge runs.
+        if (side === 0 || side === 3) indices.push(a, a + 1, b, a + 1, b + 1, b);
+        else indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
     }
-  }
-
-  private urbanGroundTexture(size: number): THREE.Texture {
-    const texture = pavingTexture();
-    texture.repeat.set(size / 16, size / 16);
-    return texture;
+    const apron = this.track(new THREE.BufferGeometry());
+    apron.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    apron.setIndex(indices);
+    apron.computeVertexNormals();
+    const surround = new THREE.Mesh(apron, surface.material);
+    surround.receiveShadow = true;
+    this.terrainGroup.add(surround);
   }
 
   private waterNormalTexture(): THREE.Texture {

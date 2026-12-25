@@ -1,0 +1,242 @@
+import * as THREE from "three";
+import type { Preview } from "../types";
+import { groundUse } from "./groundUse";
+import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
+import type { Quality } from "./quality";
+
+interface Look {
+  /** What covers level ground: 0 grass, 3 sand, 6 paving. */
+  base: number;
+  /** Colour multipliers for grass, soil, rock, sand, snow, litter and paving. */
+  tints: string[];
+  /** How much level ground is bare soil, from 0 to 1. */
+  bare: number;
+  /** How clearly cliffs show level bands of rock, from 0 to 1. */
+  layers: number;
+}
+
+const PLAIN = ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff"];
+
+/** The ground cover that suits a theme and a landform. */
+export function groundLook(theme: string, preset: string): Look {
+  if (theme === "cyberpunk" || theme === "industrial") return { base: 6, bare: 0, layers: 0.2, tints: PLAIN };
+  if (preset === "canyon" || preset === "plateau") {
+    return { base: 3, bare: 0.5, layers: 1, tints: ["#e8d79a", "#ffc79a", "#ffb48a", "#ffc79c", "#ffffff", "#f0c89a", "#ffffff"] };
+  }
+  if (theme === "post_apocalyptic") {
+    return { base: 0, bare: 0.75, layers: 0.4, tints: ["#d9c79a", "#d8cdbf", "#ddd6cc", "#d9cfc0", "#e6e4e0", "#d0c4b2", "#e0dcd4"] };
+  }
+  if (theme === "fantasy") {
+    return { base: 0, bare: 0.25, layers: 0.3, tints: ["#b9e6d6", "#d9c9e6", "#cfc8ee", "#efe2ee", "#eef0ff", "#d6c2dc", "#e2dcf0"] };
+  }
+  return { base: 0, bare: 0.22, layers: 0.3, tints: PLAIN };
+}
+
+const VERTEX = `varying vec3 vGroundAt;
+varying vec3 vGroundUp;
+`;
+
+const HEAD = /* glsl */ `
+  precision highp sampler2DArray;
+  uniform sampler2DArray groundColour, groundShape;
+  uniform sampler2D groundMasks, groundWear;
+  uniform vec3 groundTint[7];
+  uniform float groundSize, groundCell, groundBare, groundWater, groundLayers;
+  uniform int groundBase;
+  varying vec3 vGroundAt;
+  varying vec3 vGroundUp;
+  const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
+  float groundRough = 1.0, groundShade = 1.0;
+  vec3 groundNormal = vec3(0.0, 1.0, 0.0);
+
+  float groundHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float groundNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(groundHash(i), groundHash(i + vec2(1, 0)), f.x),
+               mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
+  }
+  // One surface at one place: its colour and height, and its bumps, roughness and shade.
+  void groundTap(int layer, vec2 at, vec2 dx, vec2 dy, out vec4 colour, out vec4 shape) {
+    float metres = GROUND_METRES[layer];
+    colour = textureGrad(groundColour, vec3(at / metres, float(layer)), dx / metres, dy / metres);
+    shape = textureGrad(groundShape, vec3(at / metres, float(layer)), dx / metres, dy / metres);
+    shape.xy = shape.xy * 2.0 - 1.0;
+  }
+  void groundFlat(int layer, vec3 at, vec3 dx, vec3 dy, float far, float patchwork, out vec4 colour, out vec3 bump, out vec2 finish) {
+    vec4 shape;
+    groundTap(layer, at.xz, dx.xz, dy.xz, colour, shape);
+    #ifdef GROUND_DETAILED
+      // A turned copy in random patches hides the tiles near you, a larger one hides them far away.
+      const mat2 turn = mat2(0.8021, -0.5972, 0.5972, 0.8021);
+      vec4 other, otherShape;
+      groundTap(layer, turn * at.xz * 0.87 + 3.7, turn * dx.xz * 0.87, turn * dy.xz * 0.87, other, otherShape);
+      otherShape.xy = otherShape.xy * turn;
+      colour = mix(colour, other, patchwork);
+      shape = mix(shape, otherShape, patchwork);
+      groundTap(layer, at.xz * 0.13, dx.xz * 0.13, dy.xz * 0.13, other, otherShape);
+      colour.rgb = mix(colour.rgb, other.rgb, far * 0.65);
+      shape.xy = mix(shape.xy, otherShape.xy, far * 0.8);
+    #endif
+    bump = vec3(shape.x, 0.0, shape.y);
+    finish = shape.zw;
+  }
+  void groundSteep(int layer, vec3 at, vec3 dx, vec3 dy, vec3 up, float far, out vec4 colour, out vec3 bump, out vec2 finish) {
+    #ifdef GROUND_DETAILED
+      vec3 side = pow(abs(up), vec3(5.0));
+      side /= side.x + side.y + side.z;
+      vec4 cx, cy, cz, sx, sy, sz;
+      groundTap(layer, at.zy, dx.zy, dy.zy, cx, sx);
+      groundTap(layer, at.xz, dx.xz, dy.xz, cy, sy);
+      groundTap(layer, at.xy, dx.xy, dy.xy, cz, sz);
+      colour = cx * side.x + cy * side.y + cz * side.z;
+      vec4 shape = sx * side.x + sy * side.y + sz * side.z;
+      bump = vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z;
+      // Broad faces and ledges, seen from far away.
+      groundTap(layer, at.zy * 0.16, dx.zy * 0.16, dy.zy * 0.16, cx, sx);
+      groundTap(layer, at.xz * 0.16, dx.xz * 0.16, dy.xz * 0.16, cy, sy);
+      groundTap(layer, at.xy * 0.16, dx.xy * 0.16, dy.xy * 0.16, cz, sz);
+      vec4 broad = cx * side.x + cy * side.y + cz * side.z;
+      colour.rgb = mix(colour.rgb, broad.rgb, 0.35 + far * 0.35);
+      bump += (vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z) * 0.9;
+      finish = shape.zw;
+    #else
+      groundFlat(layer, at, dx, dy, far, 0.0, colour, bump, finish);
+    #endif
+  }
+  vec3 groundSurface(float distance) {
+    vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
+    float far = smoothstep(12.0, 110.0, distance);
+    float broad = groundNoise(at.xz * 0.011) * 0.6 + groundNoise(at.xz * 0.034 + 7.0) * 0.4;
+    float local = groundNoise(at.xz * 0.12 + 3.0) * 0.55 + groundNoise(at.xz * 0.41 + 9.0) * 0.45;
+    float patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
+    float steep = 1.0 - up.y;
+
+    vec2 plan = at.xz / groundSize + 0.5;
+    vec2 shift = (vec2(groundNoise(at.xz * 0.17), groundNoise(at.zx * 0.17 + 5.0)) - 0.5) * groundCell / groundSize;
+    vec4 mask = texture2D(groundMasks, plan + shift);
+    vec4 wear = texture2D(groundWear, plan);
+    float outside = smoothstep(0.0, 0.012, max(abs(plan.x - 0.5), abs(plan.y - 0.5)) - 0.5);
+    mask = mix(mask, vec4(1.0, 0.0, 0.0, mask.a), outside);
+    wear *= 1.0 - outside;
+
+    float weight[7];
+    for (int i = 0; i < 7; i++) weight[i] = 0.0;
+    float cliff = max(smoothstep(0.55, 0.95, mask.b + (local - 0.5) * 0.5) * 0.8, smoothstep(0.17, 0.33, steep + (local - 0.5) * 0.10));
+    if (groundBase == 6) cliff = smoothstep(0.25, 0.4, steep);
+    float rest = 1.0 - cliff;
+    weight[2] = cliff;
+    float snow = smoothstep(0.30, 0.55, mask.a + (local - 0.5) * 0.35) * (1.0 - smoothstep(0.30, 0.46, steep + (local - 0.5) * 0.12));
+    weight[2] *= 1.0 - snow;
+    weight[4] = snow;
+    rest *= 1.0 - snow;
+    float sand = smoothstep(0.30, 0.62, mask.g + (local - 0.5) * 0.45);
+    weight[3] = rest * sand;
+    rest *= 1.0 - sand;
+    float bare = smoothstep(0.84 - groundBare * 0.45, 1.16 - groundBare * 0.45, local * 0.5 + broad * 0.5 + steep * 0.9) * 0.85;
+    bare = max(bare * float(groundBase != 6), smoothstep(0.25, 0.75, wear.g + (local - 0.5) * 0.7) * float(groundBase != 6));
+    float litter = smoothstep(0.30, 0.95, wear.r * 0.9 + (local - 0.5) * 0.9) * 0.8 * float(groundBase != 6);
+    weight[5] = rest * litter;
+    rest *= 1.0 - litter;
+    weight[1] = rest * bare;
+    rest *= 1.0 - bare;
+    if (groundBase == 3) {
+      float tuft = smoothstep(0.52, 0.72, local * 0.6 + broad * 0.4) * mask.r;
+      weight[0] = rest * tuft;
+      rest *= 1.0 - tuft;
+    }
+    weight[groundBase] += rest;
+
+    // Where two surfaces meet, the higher parts of each show through the other.
+    vec4 colour; vec3 bump; vec2 finish;
+    vec3 sum = vec3(0.0), bumps = vec3(0.0); vec2 finishes = vec2(0.0); float total = 0.0;
+    for (int i = 0; i < 7; i++) {
+      if (weight[i] < 0.02) continue;
+      if (i == 2) groundSteep(i, at, dx, dy, up, far, colour, bump, finish);
+      else groundFlat(i, at, dx, dy, far, patchwork, colour, bump, finish);
+      float w = pow(weight[i], 1.5) * (0.12 + pow(colour.a, 2.0) * 3.0 * (1.0 - weight[i]) + weight[i]);
+      vec3 shown = colour.rgb * groundTint[i];
+      if (i == 0) shown *= mix(vec3(0.84, 0.93, 0.80), vec3(1.16, 1.07, 0.92), smoothstep(0.25, 0.75, broad * 0.7 + local * 0.3));
+      if (i == 2) shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.34 + local * 1.3 + broad * 2.0, 0.5)), groundLayers);
+      sum += shown * shown * w;
+      bumps += bump * w; finishes += finish * w; total += w;
+    }
+    sum /= total; bumps /= total; finishes /= total;
+    sum *= 0.88 + broad * 0.24;
+    float wet = 1.0 - smoothstep(groundWater + 0.05, groundWater + 0.7 + local * 0.5, at.y);
+    sum *= mix(1.0, 0.46, wet);
+    groundRough = mix(finishes.x, 0.32, wet * 0.85);
+    groundShade = mix(finishes.y, 1.0, far * 0.6);
+    bumps -= up * dot(bumps, up);
+    groundNormal = normalize(up + bumps * mix(1.0, 0.55, far));
+    return sum;
+  }
+`;
+
+export interface TerrainSurface {
+  material: THREE.MeshStandardMaterial;
+  /** Redraw what trees, roads and buildings do to the ground after an edit. */
+  update: (preview: Preview) => void;
+  dispose: () => void;
+}
+
+export function createTerrainSurface(
+  preview: Preview, masks: Record<"grass" | "sand" | "rock" | "snow", Uint8Array | null>,
+  textures: GroundTextures, quality: Quality,
+): TerrainSurface {
+  const { resolution: n, size_m: size } = preview.terrain;
+  const look = groundLook(preview.theme, preview.terrain.preset);
+  const cover = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    cover[i * 4] = masks.grass?.[i] ?? 255;
+    cover[i * 4 + 1] = masks.sand?.[i] ?? 0;
+    cover[i * 4 + 2] = masks.rock?.[i] ?? 0;
+    cover[i * 4 + 3] = masks.snow?.[i] ?? 0;
+  }
+  const image = (data: Uint8Array, side: number) => {
+    const texture = new THREE.DataTexture(data, side, side, THREE.RGBAFormat);
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  const maskMap = image(cover, n), wearMap = image(groundUse(preview), 512);
+  const uniforms = {
+    groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
+    groundMasks: { value: maskMap }, groundWear: { value: wearMap },
+    groundTint: { value: look.tints.map((tint) => {
+      const shade = new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace);
+      return new THREE.Vector3(shade.r, shade.g, shade.b);
+    }) },
+    groundSize: { value: size }, groundCell: { value: size / (n - 1) },
+    groundBare: { value: look.bare }, groundLayers: { value: look.layers }, groundBase: { value: look.base },
+    groundWater: { value: preview.water.visible ? preview.water.level_m : -1e5 },
+  };
+  const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
+      vGroundUp = mat3(modelMatrix) * normal;`);
+    shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + HEAD + shader.fragmentShader
+      .replace("#include <map_fragment>", "diffuseColor.rgb *= groundSurface(length(vViewPosition));")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
+      .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")
+      .replace("#include <aomap_fragment>", `
+        reflectedLight.indirectDiffuse *= groundShade;
+        reflectedLight.indirectSpecular *= groundShade;
+        reflectedLight.directDiffuse *= mix(1.0, groundShade, 0.35);`);
+  };
+  material.customProgramCacheKey = () => `terrain-surface-${quality.detailedGround}`;
+  return {
+    material,
+    update: (next) => {
+      (wearMap.image.data as Uint8Array).set(groundUse(next));
+      wearMap.needsUpdate = true;
+    },
+    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); },
+  };
+}
