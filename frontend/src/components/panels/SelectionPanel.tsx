@@ -9,6 +9,7 @@ import { MaterialEditor } from "../MaterialEditor";
 import { WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
+import { BuildingEditor } from "../BuildingEditor";
 import { PersonEditor } from "../PersonEditor";
 import type { WorldBrush } from "../Viewport";
 import "./SelectionPanel.css";
@@ -104,6 +105,7 @@ export function SelectionPanel({ object, busy, edit, onFocus, onDuplicate, onDel
         <NumberField label="Turn" unit="°" value={turn} disabled={busy} onChange={(value) => setTyped({ ...typed, turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
       {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
+      {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {!object.person && <><FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
       </FieldGroup>
