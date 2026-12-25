@@ -12,7 +12,7 @@ import html
 import io
 import json
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +53,8 @@ class GameOptions:
     about: str = ""
     # The object a player has to find, by its id.
     goal: str | None = None
+    # Files of the studio's `people` folder.
+    people: list[str] = field(default_factory=list)
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -83,6 +85,10 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
     try:
         page = (player / "page.html").read_text(encoding="utf-8")
         files = {name: (player / name).read_bytes() for name in PLAYER}
+        folder = player.parent / "people"
+        people = {name: base64.b64encode((folder / name).read_bytes()).decode("ascii") for name in options.people}
+        if people:
+            files["LICENSES.txt"] += b"\n" + b"-" * 72 + b"\n\n" + (folder / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:
         raise PlayerMissing("This studio was built without the game player. Run setup again, then try once more."
                             ) from exc
@@ -95,6 +101,7 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         for name, content in files.items():
             archive.writestr(name, content)
         archive.writestr("world.js", f"window.ALL_FLOORS_GAME = {world};\n")
+        archive.writestr("people.js", f"window.ALL_FLOORS_PEOPLE = {json.dumps(people)};\n")
         archive.writestr("picture.jpg", picture or NO_PICTURE, zipfile.ZIP_STORED)
         archive.writestr("READ ME.txt", READ_ME.format(title=options.title, line="=" * len(options.title)))
     return result.getvalue()

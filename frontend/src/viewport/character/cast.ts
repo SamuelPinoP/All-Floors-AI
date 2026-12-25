@@ -1,4 +1,4 @@
-import type { Outfit, Tailor } from "../people/tailor";
+import type { Order, Outfit, Tailor } from "../people/tailor";
 import { EXPLORER, GUIDE } from "./look";
 import { Person } from "./person";
 
@@ -15,6 +15,11 @@ export class Cast {
   /** Start early, so they are ready when someone presses Play. */
   prepare() {
     for (const role of Object.keys(ROLES) as Role[]) this.outfit(role).catch(() => {});
+  }
+
+  /** What it takes to make them. */
+  orders(): Order[] {
+    return Object.values(ROLES).map((role) => ({ ...role, detail: this.detail }));
   }
 
   private outfit(role: Role): Promise<Outfit> {

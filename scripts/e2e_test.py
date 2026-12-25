@@ -691,6 +691,8 @@ def a_game(studio: Studio) -> str:
         asked: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda request: asked.append(request.url))
+        # The player's own body and everybody in the world come along with the game.
+        page.on("console", lambda said: errors.append(said.text) if "could not be made" in said.text else None)
         address = (folder / "index.html").as_uri()
 
         def stage(name: str) -> None:

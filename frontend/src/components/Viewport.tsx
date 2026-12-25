@@ -42,6 +42,8 @@ export interface ViewportHandle {
   /** The whole world, or one object, as a binary glTF file. */
   exportModel: () => Promise<Blob>;
   exportObject: (id: string) => Promise<Blob>;
+  /** The names of the files that a game of this world needs for its people. */
+  peopleFiles: () => Promise<string[]>;
   /** Whether a player can walk to this object from where Play begins. */
   canReach: (id: string) => boolean;
 }
@@ -249,6 +251,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       try { return await view.exportModel(); } finally { view.load(shown); }
     },
     exportObject: (id: string) => viewRef.current?.exportObject(id) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    peopleFiles: () => viewRef.current?.peopleFiles() ?? Promise.reject(new Error("The 3D view isn't ready.")),
     canReach: (id: string) => viewRef.current?.canReach(id) ?? false,
     tryOut: (change) => viewRef.current?.tryOut(change),
     tryObject: (object) => viewRef.current?.tryObject(object),

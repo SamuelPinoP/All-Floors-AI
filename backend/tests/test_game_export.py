@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import zipfile
@@ -38,7 +39,8 @@ def test_a_game_holds_a_page_the_player_and_the_world(client, player):
         "title": "  Lost & Found ", "author": "Ana", "about": "Find the cabin.", "goal": goal["id"]})
     assert made.status_code == 200, made.text
     files = unpacked(made.content)
-    assert set(files) == {"index.html", "game.js", "game.css", "LICENSES.txt", "world.js", "picture.jpg", "READ ME.txt"}
+    assert set(files) == {"index.html", "game.js", "game.css", "LICENSES.txt", "world.js", "people.js",
+                          "picture.jpg", "READ ME.txt"}
     assert files["picture.jpg"] == NO_PICTURE
     assert b"<title>Lost &amp; Found</title>" in files["index.html"] and b"{{" not in files["index.html"]
     assert b"double-click index.html" in files["READ ME.txt"]
@@ -47,6 +49,23 @@ def test_a_game_holds_a_page_the_player_and_the_world(client, player):
         "all-floors-game", 1, "Lost & Found", "Ana", goal["id"])
     assert game["preview"]["terrain"]["heights"] == world["preview"]["terrain"]["heights"]
     assert len(game["preview"]["objects"]) == len(world["preview"]["objects"])
+
+
+def test_a_game_takes_the_files_of_its_people_along(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    folder = player.parent / "people"
+    folder.mkdir()
+    for name in ("body.bin", "hair-long.webp", "LICENSE.txt"):
+        (folder / name).write_bytes(name.encode())
+    path = f"/api/projects/{project}/export/game"
+    files = unpacked(client.post(path, json={"title": "Valley", "people": ["body.bin", "hair-long.webp"]}).content)
+    script = files["people.js"].decode("ascii")
+    people = json.loads(script.removeprefix("window.ALL_FLOORS_PEOPLE = ").removesuffix(";\n"))
+    assert {name: base64.b64decode(data) for name, data in people.items()} == {
+        "body.bin": b"body.bin", "hair-long.webp": b"hair-long.webp"}
+    assert files["LICENSES.txt"].endswith(b"LICENSE.txt")
+    assert client.post(path, json={"title": "Valley", "people": ["../game/game.js"]}).status_code == 422
+    assert client.post(path, json={"title": "Valley", "people": ["gone.bin"]}).status_code == 503
 
 
 def test_a_game_tells_nobody_how_its_world_was_made(client):

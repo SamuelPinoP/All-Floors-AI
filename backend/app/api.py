@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 from contextlib import suppress
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -67,6 +67,8 @@ class GameRequest(BaseModel):
     author: str = Field(default="", max_length=60)
     about: str = Field(default="", max_length=240)
     goal: str | None = Field(default=None, min_length=1, max_length=80)
+    # The files its people are made from, by the names they have in the studio's `people` folder.
+    people: list[Annotated[str, Field(pattern=r"^[a-z0-9-]{1,60}\.(bin|webp)$")]] = Field(default=[], max_length=400)
 
 
 class ImportAssetRequest(BaseModel):

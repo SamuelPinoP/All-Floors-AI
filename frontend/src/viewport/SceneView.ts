@@ -926,6 +926,11 @@ export class SceneView {
     this.updateWalker(0);
   }
 
+  /** The files that a game of this world needs for its people, the explorer included. */
+  peopleFiles(): Promise<string[]> {
+    return this.tailor.files([...this.cast.orders(), ...this.crowd.orders()]);
+  }
+
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(side = 2048): Promise<Blob> {
     this.settle();

@@ -8,6 +8,8 @@ export interface GameOptions {
   about: string;
   /** The id of the thing a player has to find. */
   goal: string | null;
+  /** The files its people are made from. */
+  people: string[];
 }
 
 /** `fetch`, with words a person can use when the local server isn't there. */

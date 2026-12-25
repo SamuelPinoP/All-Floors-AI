@@ -187,6 +187,7 @@ export default function App() {
 
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
+  const peopleFiles = useCallback(() => viewportRef.current?.peopleFiles() ?? Promise.reject(new Error("The 3D view isn't ready.")), []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
   const go = (next: Route) => {
@@ -846,7 +847,7 @@ export default function App() {
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={() => viewportRef.current?.exportModel() ?? Promise.reject(new Error("The 3D view isn't ready."))}
-        canReach={canReach} />}
+        canReach={canReach} peopleFiles={peopleFiles} />}
       {alert}
     </div>
   );

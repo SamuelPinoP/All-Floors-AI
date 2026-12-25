@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PersonLook } from "../../types";
 import { EXPLORER } from "../character/look";
 import { build, type Built } from "./build";
 import { make } from "./make";
-import { library } from "./people.testing";
+import { carried, Library, pathOf, readFrom } from "./library";
+import { base64, library } from "./people.testing";
 import { recipeOf } from "./recipe";
 
 const LOOK: PersonLook = { ...EXPLORER, age: "adult", carries: "nothing", top: "tee" }, files = library();
@@ -52,6 +53,19 @@ describe("making people", () => {
     expect(await face("Ada")).toEqual(await face("Ada"));
     const [ada, ben] = [await face("Ada"), await face("Ben")];
     expect(ada.some((value, i) => Math.abs(value - ben[i]) > 0.004)).toBe(true);
+  });
+
+  it("makes the same person from the files that travel with a game, and needs no others", async () => {
+    const order = { look: { ...LOOK, beard: "full" as const, hat: "cap" as const }, height: 1.8, face: "Ada", detail: "near" as const }, usual = await make(files, order);
+    expect(usual.files).toEqual(expect.arrayContaining(["body.bin", "face-eyes.bin", "beard-full.bin", "beard.webp"]));
+    const shapes = usual.files.filter((name) => name.endsWith(".bin")), pictures = usual.files.filter((name) => name.endsWith(".webp"));
+    expect(pictures.every((name) => Object.keys(import.meta.glob("../../../public/people/*.webp")).some((path) => path.endsWith(`/${name}`)))).toBe(true);
+    vi.stubGlobal("ALL_FLOORS_PEOPLE", { ...Object.fromEntries(await Promise.all(shapes.map(async (name) => [name, await base64(name)] as const))), "beard.webp": "AAAA" });
+    const packed = await make(new Library(readFrom(carried()!)), order);
+    expect(packed.portions[0].position).toEqual(usual.portions[0].position);
+    expect(pathOf("beard.webp")).toBe("data:image/webp;base64,AAAA");
+    vi.unstubAllGlobals();
+    expect(carried()).toBeNull();
   });
 
   it("flattens hair under a hat", async () => {

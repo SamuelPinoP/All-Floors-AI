@@ -4,7 +4,7 @@ import { Person, type Motion, type Worn } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
 import { dice } from "./recipe";
-import type { Outfit, Tailor } from "./tailor";
+import type { Order, Outfit, Tailor } from "./tailor";
 
 /** Metres of ground height at a place, roads and pavements included. */
 export type Surface = (x: number, z: number) => number;
@@ -254,6 +254,11 @@ export class Crowd {
   async ready(): Promise<void> {
     if (this.making) await new Promise<void>((resolve) => this.waiting.push(resolve));
     await this.tailor.pictures.ready();
+  }
+
+  /** What it takes to make everybody here. */
+  orders(): Order[] {
+    return [...this.members.values()].map(({ object }) => orderOf(object, "near"));
   }
 
   /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */
