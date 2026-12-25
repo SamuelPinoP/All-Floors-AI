@@ -10,12 +10,33 @@ const AIR = 0.2;
 let installed = false;
 
 /**
+ * What the lamp map holds (streets/lampLight.ts): its left half the colour of the lamps' light on
+ * the ground, its right half where that light comes from, as metres east and south and a height.
+ */
+const LAMPS = `
+#if ( NUM_SPOT_LIGHT_MAPS > 0 ) && defined( RE_Direct )
+  {
+    vec2 lampAt = clamp( vSpotLightCoord[ 0 ].xy, 0.002, 0.998 ) * vec2( 0.5, 1.0 );
+    vec4 lampGlow = texture2D( spotLightMap[ 0 ], lampAt );
+    if ( lampGlow.a > 0.001 ) {
+      vec3 lampFrom = texture2D( spotLightMap[ 0 ], lampAt + vec2( 0.5, 0.0 ) ).xyz;
+      float lampUp = lampFrom.y - vSpotLightCoord[ 0 ].z;
+      directLight.color = spotLights[ 0 ].color * lampGlow.rgb * smoothstep( -0.4, 0.8, lampUp );
+      directLight.direction = normalize( mat3( viewMatrix ) * vec3( lampFrom.x, max( lampUp, 0.2 ), lampFrom.z ) );
+      directLight.visible = true;
+      RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    }
+  }
+#endif`;
+
+/**
  * Teach every built-in material the world's haze and its layered sun shadows.
  *
  * Haze is thickest near the ground and glows towards the sun, and it ends in the same colour
  * as the sky's horizon. The sun is several directional lights that share one direction: the
  * first gives the light, and each brings a shadow map for a wider area. The sharpest map that
  * covers a point wins, so shadows are crisp near the camera and still reach the far hills.
+ * The world's street lamps are one more light: a spotlight whose picture is a map of them all.
  */
 export function installWorldShading() {
   if (installed) return;
@@ -94,6 +115,7 @@ export function installWorldShading() {
       * pow( saturate( dot( -geometryViewDir, directLight.direction ) * 0.5 + 0.5 ), 3.0 );
   #endif
 #endif
+${LAMPS}
 
 ${lights.slice(end)}`;
 }

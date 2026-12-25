@@ -2,10 +2,10 @@ import type * as THREE from "three";
 import { drawSurfaces, type SurfaceTextures } from "../surfaceTextures";
 
 /** What buildings are made of, in the order the pictures are stored. */
-export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel"] as const;
+export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel", "enamel", "asphalt", "slabs"] as const;
 export type Wall = (typeof WALLS)[number];
 /** Metres one tile of each covers. */
-export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6] as const;
+export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6, 2, 2.6, 3.2] as const;
 
 // Colours are next to 1: the building's own colour is multiplied in later. A height under 0.2
 // is a joint, which keeps the colour of mortar.
@@ -105,6 +105,23 @@ const LAYERS = /* glsl */ `
     float h = smoothstep(0.6, 0.1, pebble.x) * 0.6 + smoothstep(0.6, 0.1, small.x) * 0.25;
     return vec4(vec3(0.62 + pebble.z * 0.42) * (0.65 + h * 0.5), h);
   }
+  vec4 asphalt(vec2 uv) {
+    vec3 stone = cells(uv, 150, 163), fine = cells(uv + 0.37, 240, 167);
+    float broad = fbm(uv, 4, 5, 173), h = smoothstep(0.62, 0.12, stone.x) * 0.55 + smoothstep(0.6, 0.1, fine.x) * 0.25;
+    vec2 warp = uv + (vec2(fbm(uv, 7, 4, 179), fbm(uv, 7, 4, 181)) - 0.5) * 0.16;
+    vec3 crazed = cells(warp, 5, 191);
+    float crack = smoothstep(0.022, 0.0, crazed.y - crazed.x) * smoothstep(0.52, 0.66, fbm(uv, 3, 3, 193));
+    vec3 col = vec3(0.70 + broad * 0.34) * (0.80 + stone.z * 0.34 * h + h * 0.16);
+    return vec4(col * (1.0 - crack * 0.55), h * (1.0 - crack) + broad * 0.10);
+  }
+  vec4 slabs(vec2 uv) {
+    vec2 p = uv * vec2(4.0, 4.0);
+    p.x += mod(floor(p.y), 2.0) * 0.5;
+    vec2 f = fract(p), id = hash2(ivec2(int(floor(p.x)) % 4, int(floor(p.y))), 4, 197), edge = min(f, 1.0 - f) * 0.8;
+    float slab = smoothstep(0.004, 0.012, min(edge.x, edge.y)), wear = fbm(uv, 9, 5, 199), pit = fbm(uv, 120, 2, 211), gum = smoothstep(0.10, 0.06, cells(uv, 16, 223).x) * step(0.86, cells(uv, 16, 223).z);
+    vec3 col = vec3(0.86 + id.x * 0.12 + (wear - 0.5) * 0.24) * (0.92 + pit * 0.16);
+    return vec4(mix(col * 0.55, col, slab) * (1.0 - gum * 0.25), slab * (0.62 + id.y * 0.06) + pit * 0.08);
+  }
   vec4 surface(int layer, vec2 uv) {
     if (layer == 0) return plain(uv);
     if (layer == 1) return plaster(uv);
@@ -116,12 +133,15 @@ const LAYERS = /* glsl */ `
     if (layer == 7) return slate(uv);
     if (layer == 8) return seam(uv);
     if (layer == 9) return planks(uv);
-    return gravel(uv);
+    if (layer == 10) return gravel(uv);
+    if (layer == 11) return vec4(1.0, 1.0, 1.0, 0.6);
+    if (layer == 12) return asphalt(uv);
+    return slabs(uv);
   }
 `;
 
-const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05];
-const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98];
+const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05, 0.0, 0.004, 0.014];
+const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98, 0.24, 0.93, 0.86];
 
 export function createWallTextures(renderer: THREE.WebGLRenderer, size: number): SurfaceTextures {
   return drawSurfaces(renderer, size, { layers: LAYERS, relief: RELIEF, roughness: ROUGHNESS });

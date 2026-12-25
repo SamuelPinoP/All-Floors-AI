@@ -449,8 +449,11 @@ export default function App() {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
-          setProject(event.project);
+          const made = event.project.preview?.objects.find((object) => !sceneHas(project, object.id));
+          flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
+          // Something new is worth seeing, wherever the person was looking.
+          if (made) viewportRef.current?.focus(made.id);
         } else {
           finished = true;
           if (event.project) setProject(event.project);

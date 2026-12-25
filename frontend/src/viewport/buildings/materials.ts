@@ -136,7 +136,7 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
       }
       diffuseColor.rgb *= mix(1.0, wallShaped.a, 0.7);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = wallShaped.b;")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = wall == 8 ? 0.45 : 0.0;")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = wall == 8 ? 0.45 : wall == 11 ? 0.35 : 0.0;")
       .replace("#include <normal_fragment_maps>", `{
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec2 ux = dFdx(vWallAt), uy = dFdy(vWallAt);
