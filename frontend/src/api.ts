@@ -45,14 +45,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  starters: () => request<{ starters: LibraryAsset[] }>("/api/starters"),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),
   importAsset: (id: string, name: string, license: string, text: string) =>
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
-  edit: (id: string, commands: Array<Record<string, unknown>>) =>
+  /** With `near`, the backend finds a good place close to it for what the commands add. */
+  edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
-      method: "POST", body: JSON.stringify({ commands }),
+      method: "POST", body: JSON.stringify({ commands, near }),
     }),
   system: () => request<SystemInfo>("/api/system"),
   projects: () => request<{ projects: ProjectSummary[] }>("/api/projects"),

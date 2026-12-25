@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import math
 
 import pytest
 
+from app.engines.layout import Lanes
 from app.services.asset_library import import_obj
 
 TRIANGLE = "v -1 0 -1\nv 1 0 -1\nv 0 2 1\nf 1 2 3\n"
@@ -33,8 +35,7 @@ def test_library_instances_group_and_restore_without_losing_source(client):
     assert repeated.status_code == 200
     assert repeated.json()["label"] == "Triangle"
     assert repeated.json()["license"] == "Owned"
-    thumb = client.get(root + f"/assets/{asset['id']}/thumbnail")
-    assert thumb.status_code == 200 and "<polygon" in thumb.text
+    assert asset["recipe"]["custom_mesh"]["faces"] == [[0, 1, 2]], "its picture is drawn from this"
     assert client.post(root + "/assets/import", json={
         "name": "Bad", "license": "Owned", "text": "v 0 0 0\nf 1 2 3",
     }).status_code == 422
@@ -60,13 +61,6 @@ def test_library_instances_group_and_restore_without_losing_source(client):
     assert rebuilt.status_code == 200
     assert any(obj.get("group_name") == "Triangles" for obj in rebuilt.json()["preview"]["objects"])
 
-def test_complex_import_thumbnail_has_bounded_polygon_count():
-    from app.services.asset_library import thumbnail
-
-    asset = import_obj("Detailed mesh", "Owned", TRIANGLE + "f 1 2 3\n" * 1200)
-    svg = thumbnail(asset)
-    assert 0 < svg.count("<polygon") <= 600
-
 
 def test_an_object_can_be_copied_into_another_world(client):
     first = client.get("/api/projects").json()["projects"][0]
@@ -91,3 +85,36 @@ def test_an_object_can_be_copied_into_another_world(client):
     assert made["id"] in {obj["id"] for obj in rebuilt}
     gone = paste(from_project="p_gone")
     assert gone.status_code == 422 and "is gone" in gone.json()["detail"]
+
+
+def test_every_world_can_use_the_starters(client):
+    """The Add panel draws its pictures from these recipes, so what lands has to be the same thing."""
+    offered = client.get("/api/starters").json()["starters"]
+    assert len({item["id"] for item in offered}) == len(offered) > 20
+    assert {"Homes", "City", "Trees and plants", "Cars", "Street"} == {item["group"] for item in offered}
+    project = client.get("/api/projects").json()["projects"][0]
+    for item in offered:
+        placed = client.post(f"/api/projects/{project['id']}/edits", json={"commands": [
+            {"type": "add_asset_instance", "asset_id": item["id"], "position": [10, 0, 10]}]})
+        assert placed.status_code == 200, placed.text
+        new = placed.json()["changes"][0]["object_id"]
+        obj = next(obj for obj in placed.json()["project"]["preview"]["objects"] if obj["id"] == new)
+        assert (obj["asset"], obj["size"], obj["label"]) == (item["recipe"], item["size"], item["label"])
+
+
+def test_a_click_in_the_add_panel_finds_a_place(client):
+    """Without a position, a lamp goes to the road and not to the middle of the world."""
+    project = client.post("/api/projects", json={"name": "Village"}).json()
+    root = f"/api/projects/{project['id']}"
+    built = client.post(f"{root}/blueprint", json={"prompt": "A small village with a road and cottages."}).json()
+    house = next(obj for obj in built["preview"]["objects"] if obj["kind"] == "building")
+    near = [house["position"][0], house["position"][2]]
+    placed = client.post(f"{root}/edits", json={"near": near, "commands": [
+        {"type": "add_asset_instance", "asset_id": "starter_streetlight", "position": [0, 0, 0]}]})
+    assert placed.status_code == 200, placed.text
+    result = placed.json()
+    added = result["changes"][0]["object_id"]
+    lamp = next(obj for obj in result["project"]["preview"]["objects"] if obj["id"] == added)
+    x, _, z = lamp["position"]
+    assert 0.9 < Lanes(built["preview"]["roads"]).gap(x, z) < 2.5
+    assert math.dist((x, z), near) < 160

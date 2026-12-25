@@ -44,6 +44,7 @@ import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
+import { portrait } from "./portrait";
 import type { Settings } from "../lib/settings";
 import { keyView } from "./keyView";
 import { clearView, type Box, type View } from "./cameraPath";
@@ -163,6 +164,8 @@ export class SceneView {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private steering: Steering;
+  /** Makes things for their pictures in the Add panel. */
+  private pictured: ObjectModels | null = null;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerStart = { x: 0, y: 0 };
@@ -991,6 +994,14 @@ export class SceneView {
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
     return toGlb(treeKind(placed) ? exportTrees([placed])[0] : new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+  }
+
+  /** A picture of something that needn't be in the world, as it would stand there. */
+  portrait(object: SceneObject): string | null {
+    if (this.disposed || this.walker) return null;
+    this.pictured ??= new ObjectModels(new PlainWalls(this.buildings.pictures), undefined, 2, this.buildings.old);
+    const thing = treeKind(object) ? exportTrees([object])[0] : this.pictured.model(object);
+    return portrait(this.renderer, thing).toDataURL("image/png");
   }
 
   /** A small JPEG of the world as it looks now. */

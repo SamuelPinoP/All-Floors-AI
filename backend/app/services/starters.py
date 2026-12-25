@@ -1,0 +1,81 @@
+"""Things the Add panel always offers, made the same way as what chat adds."""
+
+from __future__ import annotations
+
+import copy
+from functools import lru_cache
+from typing import Any
+
+from app.engines.blockout import PROP_DIMS, TREES
+from app.orchestrator.heuristic import heuristic_blueprint
+from app.schemas import EnvironmentBlueprint
+from app.services.scene_edits import AddObject, new_object
+
+Size = tuple[float, float, float]
+
+
+def _building(name: str, label: str, group: str, size: Size, color: str, **looks: Any) -> tuple[str, str, str, dict]:
+    return name, label, group, {"kind": "building", "size": size, "color": color, **looks}
+
+
+def _tree(species: str, label: str, scale: float = 1.0, name: str = "") -> tuple[str, str, str, dict]:
+    width, height, green, _ = TREES[species]
+    size = (round(width * scale, 2), round(height * scale, 2), round(width * scale, 2))
+    known = species if species in ("pine", "broadleaf", "palm", "dead") else None
+    return name or species, label, "Trees and plants", {"kind": "tree", "size": size, "color": green, "species": known}
+
+
+def _prop(kind: str, label: str, color: str, group: str = "Street", name: str = "") -> tuple[str, str, str, dict]:
+    return name or kind, label, group, {"kind": kind, "size": PROP_DIMS[kind], "color": color}
+
+
+# To offer another thing, add a line. Its picture draws itself.
+_STARTERS = [
+    _building("cottage", "Cottage", "Homes", (8.5, 6.0, 7.5), "#e9e1d0", style="classic", floors=1, roof="gable"),
+    _building("brick_house", "Brick house", "Homes", (10, 8.4, 9), "#a65b42", style="classic", floors=2,
+              wall_material="brick", roof="hip"),
+    _building("wooden_house", "Wood house", "Homes", (9.5, 7.8, 8), "#7f95a3", style="classic", floors=2,
+              wall_material="timber", roof="gable"),
+    _building("villa", "Modern villa", "Homes", (13, 6.6, 10), "#f2f0e8", style="modern", floors=2, roof="flat"),
+    _building("cabin", "Cabin", "Homes", (6.5, 4.8, 5.5), "#8a6038", style="classic", floors=1,
+              wall_material="timber", roof="gable"),
+    _building("town_house", "Town house", "Homes", (7, 11, 9), "#d9c7a0", style="classic", floors=3, roof="hip"),
+    _building("apartments", "Apartments", "City", (20, 19.2, 13), "#cfa88a", style="modern", floors=6),
+    _building("office", "Office", "City", (20, 32, 18), "#9fb4c4", style="futuristic", floors=9),
+    _building("glass_tower", "Glass tower", "City", (24, 84, 24), "#8aa4b8", style="futuristic", floors=24),
+    _building("high_rise", "High-rise", "City", (18, 48, 16), "#a86a50", style="modern", floors=15,
+              wall_material="brick"),
+    _building("shop", "Shop", "City", (12, 7.2, 10), "#c9b28c", style="modern", floors=2, wall_material="brick"),
+    _building("warehouse", "Warehouse", "City", (22, 8, 14), "#8d979d", style="industrial", floors=1,
+              wall_material="metal", roof="gable"),
+    _tree("broadleaf", "Leafy tree"), _tree("pine", "Pine"), _tree("palm", "Palm"),
+    _tree("broadleaf", "Young tree", 0.5, "young"), _tree("pine", "Tall pine", 1.6, "tall_pine"),
+    _tree("dead", "Bare tree"),
+    _prop("vehicle", "Red car", "#a5382f", "Cars", "red_car"),
+    _prop("vehicle", "Blue car", "#2f5f8f", "Cars", "blue_car"),
+    _prop("vehicle", "White car", "#e6e6e2", "Cars", "white_car"),
+    _prop("streetlight", "Streetlight", "#4b535e"), _prop("bench", "Bench", "#8a5b3d"),
+    _prop("planter", "Planter", "#b98c6a"), _prop("vending_machine", "Vending machine", "#ba4545"),
+    _prop("dumpster", "Dumpster", "#4a6b57"), _prop("crate", "Crate", "#a47a4c"),
+    _prop("billboard", "Billboard", "#d8d6d1"), _prop("neon_sign", "Neon sign", "#4fd8ff"),
+]
+
+
+@lru_cache(maxsize=1)
+def _made() -> dict[str, dict[str, Any]]:
+    blueprint = EnvironmentBlueprint.model_validate(heuristic_blueprint("A quiet village on green hills by day."))
+    made = {}
+    for name, label, group, looks in _STARTERS:
+        command = AddObject(type="add_object", label=label, position=(0, 0, 0), **looks)
+        # The same name always makes the same shape, so the picture never lies.
+        obj = new_object(blueprint, command, [], f"starter_{name}")
+        made[obj["id"]] = {
+            "id": obj["id"], "label": label, "group": group, "source": "All Floors AI", "license": "Project generated",
+            "kind": obj["kind"], "category": obj["category"], "size": obj["size"], "recipe": obj["asset"],
+        }
+    return made
+
+
+def starters() -> dict[str, dict[str, Any]]:
+    """Every starter by its id, as an asset library entry."""
+    return copy.deepcopy(_made())
