@@ -25,7 +25,7 @@ from typing import Any
 from app.engines import layout, rivers
 from app.engines.landforms import refine
 from app.engines.noise import clamp, noise_grid, smoothstep, value_noise
-from app.engines.seam import WANDER_M, Held, Place, Point, Seam, blend, lay_seam
+from app.engines.seam import WANDER_M, Held, Place, Point, Seam, blend, foothills, lay_seam
 from app.engines.terrain import MASK_NAMES, Heightfield, covers
 
 # Points along one side of a joined world, at most, and how far apart they may be before there are more.
@@ -897,6 +897,7 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
     before = land.heights[:]
     lowest = land.water_level_m + 1.2 if has_sea(land) and not has_sea(own) else -math.inf
     blend(land, own, seam, lift, own_held, master_held, dams, lowest, shore)
+    foothills(land, before, own, seam, lift, (*own_held, *master_held))
 
     land.water_bodies = kept + fresh
     if fresh and not land.water_visible:
@@ -948,7 +949,7 @@ def _woods(
     for tree in trees:
         for _ in range(24):
             x, z = seam.place.x + rng.uniform(-half, half), seam.place.z + rng.uniform(-half, half)
-            if not -WOODS_M < seam.at(x, z) < -3 or max(abs(x), abs(z)) > size / 2 - 6:
+            if not -WOODS_M < seam.near(x, z) < -3 or max(abs(x), abs(z)) > size / 2 - 6:
                 continue
             up = land.height_at(x, z)
             # In groves, and only where the land went up.
