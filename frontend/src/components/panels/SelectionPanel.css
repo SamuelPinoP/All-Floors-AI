@@ -14,3 +14,16 @@
   color: var(--text-3);
   font-size: var(--type-s);
 }
+
+.selection__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.selection__axis {
+  width: 1.5rem;
+  color: var(--text-3);
+  font-size: var(--type-s);
+  font-weight: var(--weight-medium);
+}

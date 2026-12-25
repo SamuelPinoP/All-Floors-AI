@@ -37,3 +37,13 @@
   border-radius: var(--radius-m);
   background: var(--surface-glass);
 }
+
+/* Drawn with Shift held, around the things to select. */
+.viewport__frame {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
