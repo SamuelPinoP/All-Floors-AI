@@ -19,7 +19,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Start the app and open the Neon Harbor sample.
+        1. Start the app and open the First Light Valley sample.
         2. Click Load model, then Generate before it finishes.
         3. See the error.
     validations:

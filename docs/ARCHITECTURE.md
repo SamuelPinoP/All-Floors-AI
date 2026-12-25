@@ -88,7 +88,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/services/generation.py` | End-to-end pipeline, repair, fallback, placement checks, rebuild |
 | `app/services/chat_edit_fallback.py` | Conservative deterministic parser for simple chat edits when local inference is unavailable or invalid |
 | `app/hardware.py` | VRAM, RAM, CPU and platform telemetry |
-| `app/sample.py` | Curated Neon Harbor sample |
+| `app/sample.py` | The curated world the studio starts with |
 
 ## 5. Generation data flow
 
