@@ -25,7 +25,7 @@ from typing import Any
 from app.engines import blockout, layout, rivers
 from app.engines.landforms import refine
 from app.engines.noise import clamp, noise_grid, smoothstep, value_noise
-from app.engines.seam import WANDER_M, Held, Place, Point, Seam, blend, foothills, lay_seam
+from app.engines.seam import WANDER_M, Held, Place, Point, Seam, blend, foot_m, foothills, lay_seam
 from app.engines.terrain import MASK_NAMES, Heightfield, covers
 
 # Points along one side of a joined world, at most, and how far apart they may be before there are more.
@@ -35,9 +35,7 @@ COARSE_M = 3.3
 CUT_M = 16.0
 # Snow thins out over about this much ground from the line.
 SNOW_FADE_M = 62.0
-# How far from the line woods grow on a floor's foothills.
-WOODS_M = 190.0
-# How many trees of a floor's own kind they get at most.
+# How many trees of a floor's own kind its foothills get at most.
 MOST_WOODS = 170
 # How far from its bank the land beside a river is kept from lying far below the water.
 SHOULDER_M = 60.0
@@ -902,7 +900,7 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
     before = land.heights[:]
     lowest = land.water_level_m + 1.2 if has_sea(land) and not has_sea(own) else -math.inf
     blend(land, own, seam, lift, own_held, master_held, dams, lowest, shore)
-    foothills(land, before, own, seam, lift, (*own_held, *master_held))
+    high = foothills(land, before, own, seam, lift, (*own_held, *master_held))
 
     land.water_bodies = kept + fresh
     if fresh and not land.water_visible:
@@ -940,7 +938,8 @@ def _put_in(result: dict[str, Any], land: Heightfield, floor: Floor, stood: dict
     _join_roads(result, land, before, content, floor, seam, lift, homes)
     _grounds(land, before, own, seam)
     _clear_the_way(result, land, seam)
-    _woods(result, land, before, seam, floor.number, [obj for obj in moving if obj["kind"] == "tree"], homes, stood)
+    if high:
+        _woods(result, land, before, seam, floor.number, [obj for obj in moving if obj["kind"] == "tree"], homes, stood)
 
 
 def _woods(
@@ -948,14 +947,15 @@ def _woods(
     trees: list[dict[str, Any]], homes: list[Held], stood: dict[str, float],
 ) -> None:
     """Woods on a floor's foothills: the master's trees that made room for it, and more of the floor's own kind."""
-    n, size, half = land.resolution, land.size_m, seam.place.size_m / 2 + WOODS_M
+    n, size, far = land.resolution, land.size_m, foot_m(seam.place) * 0.6
+    half = seam.place.size_m / 2 + far
     rng = random.Random(f"{seam.place}:woods")
 
     def risen(x: float, z: float) -> float:
         return land.height_at(x, z) - rivers.height_at(before, n, size, x, z)
 
     spots = [(seam.place.x + rng.uniform(-half, half), seam.place.z + rng.uniform(-half, half)) for _ in range(4200)]
-    spots = [(x, z) for x, z in spots if max(abs(x), abs(z)) < size / 2 - 6 and -WOODS_M < seam.near(x, z) < 12]
+    spots = [(x, z) for x, z in spots if max(abs(x), abs(z)) < size / 2 - 6 and -far < seam.near(x, z) < 12]
     # In groves, and only where the land went up: a floor in a plain gets none.
     spots = [spot for spot in spots if risen(*spot) > 3 and value_noise(spot[0] / 58, spot[1] / 58, 91) > 0.04]
     own = [obj for obj in result["objects"] if obj["kind"] == "tree" and obj["id"].startswith(f"f{number}_")]
