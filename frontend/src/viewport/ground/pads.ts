@@ -181,17 +181,6 @@ export function onSolidGround(preview: Preview): Preview {
   return objects.every((object, i) => object === preview.objects[i]) ? preview : { ...preview, objects };
 }
 
-/** What a thing on the ground was before it was put there, so that putting it there again starts from the height that was saved. */
-const BEFORE = new WeakMap<SceneObject, SceneObject>();
-
-function onGround(object: SceneObject, terrain: Preview["terrain"]): SceneObject {
-  const saved = BEFORE.get(object) ?? object, placed = seated(saved, terrain);
-  if (placed === saved) return saved;
-  if (placed.position[1] === object.position[1]) return object;
-  BEFORE.set(placed, saved);
-  return placed;
-}
-
 function seats({ objects, terrain }: Preview, pads: Pad[]): SceneObject[] {
   const lifts = new Map(pads.map((pad) => [pad.id, { pad, by: 0 }]));
   for (const { id, position } of objects) { const lift = lifts.get(id); if (lift) lift.by = lift.pad.level - position[1]; }
@@ -199,7 +188,7 @@ function seats({ objects, terrain }: Preview, pads: Pad[]): SceneObject[] {
   return objects.map((object) => {
     const [x, y, z] = object.position;
     if (object.kind === "building") return lifts.get(object.id)?.by ? { ...object, position: [x, y + lifts.get(object.id)!.by, z] } : object;
-    const placed = onGround(object, terrain);
+    const placed = seated(object, terrain);
     if (placed !== object) return placed;
     // A sign on a wall or an antenna on a roof goes where its building goes.
     const on = raised.find(({ pad }) => {
