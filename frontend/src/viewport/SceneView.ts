@@ -22,6 +22,8 @@ import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { ObjectModels, toGlb, worldScene } from "./worldExport";
 import { hasSeaSurface, waterLevelAt } from "./water";
+import { Reflections } from "./reflections";
+import { farCity, Skyline } from "./skyline";
 import { Waters } from "./waters/waters";
 import { atmosphereFromLighting, resolvedLighting, sampleAtmosphere } from "./atmosphere";
 import { LightRig } from "./lightRig";
@@ -168,6 +170,8 @@ export class SceneView {
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
   private waters: Waters;
+  private reflections: Reflections;
+  private skyline: Skyline | null = null;
   private disposables: Array<{ dispose: () => void }> = [];
   private objectDisposables: Array<{ dispose: () => void }> = [];
   private objectsById = new Map<string, SceneObject>();
@@ -246,7 +250,8 @@ export class SceneView {
     this.rig = new LightRig(this.scene, this.renderer, this.quality);
     this.cast = new Cast(this.quality.figureCoarse);
     this.buildings = new Buildings(this.renderer, this.quality);
-    this.waters = new Waters(this.renderer, this.quality);
+    this.reflections = new Reflections(this.renderer, this.quality.mirror);
+    this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms);
     this.lampLight = new LampLight(this.quality.level === "low");
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.quality.contactSamples) {
@@ -1118,6 +1123,14 @@ export class SceneView {
   };
   private onPlayPointerUp = () => { this.dragPointer = null; };
 
+  /** The mirrored picture for the nearest water, or for the wet street the viewer looks at. */
+  private drawReflections() {
+    const { x, z } = this.walker?.position ?? this.controls.target, street = this.wetness.value > 0.05 && this.preview;
+    this.reflections.render(this.scene, this.camera, [
+      this.waters.shiny(this.camera.position), street ? { level: this.walkSurface(x, z), away: 0 } : null,
+    ], [this.waters, this.roadGroup, ...(this.groundCover ? [this.groundCover.group] : [])]);
+  }
+
   private walkSurface(x: number, z: number): number {
     if (!this.preview) return 0;
     const terrain = groundHeight(this.preview.terrain, x, z);
@@ -1182,6 +1195,7 @@ export class SceneView {
     this.forest.dispose();
     this.buildings.dispose();
     this.waters.dispose();
+    this.reflections.dispose();
     this.lampLight.dispose();
     this.roadMaterial?.dispose();
     this.finish?.dispose();
@@ -1287,8 +1301,10 @@ export class SceneView {
     if (this.rig.state) {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
+      this.skyline?.light(this.rig.state);
       if (this.lampHalos) this.lampHalos.opacity = this.rig.state.lamps * 0.4;
-      this.wetness.value = this.rig.state.rain;
+      // A city of neon has always just had rain.
+      this.wetness.value = Math.max(this.rig.state.rain, preview.lighting.neon ? 0.85 : 0);
     }
     this.lampGlow?.color.setScalar(THREE.MathUtils.lerp(0.75, preview.lighting.neon ? 2.5 : 2.2, this.rig.state?.lamps ?? 0));
     if (this.rain) {
@@ -1310,7 +1326,7 @@ export class SceneView {
     const surface = this.track(createTerrainSurface(preview, {
       grass: decodeMask(masks?.grass), sand: decodeMask(masks?.sand),
       rock: decodeMask(masks?.rock), snow: decodeMask(masks?.snow),
-    }, this.groundTextures, this.quality));
+    }, this.groundTextures, this.quality, { film: this.wetness, mirror: this.reflections.uniforms }));
     this.terrainSurface = surface;
     const mesh = new THREE.Mesh(geometry, surface.material);
     this.groundMesh = mesh;
@@ -1355,6 +1371,11 @@ export class SceneView {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     this.terrainGroup.add(mesh);
+    const towers = farCity(preview, land.heightAt);
+    this.skyline = towers.length ? this.track(new Skyline(towers)) : null;
+    this.rig.city = this.skyline ? [0.032, 0.010, 0.035] : null;
+    if (this.skyline) this.terrainGroup.add(this.skyline.mesh);
+    if (this.skyline) this.applyAtmosphere();
     return { mesh, heightAt: land.heightAt };
   }
 
@@ -1371,7 +1392,7 @@ export class SceneView {
     if (!roads.some((road) => road.points.length > 1)) return;
     const lanes = this.lanes = lanesOf(roads, preview.terrain);
     this.roadHeights = new RoadHeights(lanes);
-    this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, !this.quality.detailedGround);
+    this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, this.reflections.uniforms, !this.quality.detailedGround);
     const mesh = new THREE.Mesh(this.track(roadGeometry(lanes)), this.roadMaterial);
     mesh.receiveShadow = true;
     this.roadGroup.add(mesh);
@@ -1838,7 +1859,7 @@ export class SceneView {
       this.groundCover.update(this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     this.renderer.info.reset();
-    this.waters.reflect(this.scene, this.camera, this.groundCover ? [this.groundCover.group] : []);
+    this.drawReflections();
     if (this.finish) this.finish.render(this.rig.state?.night ?? 0);
     else this.renderer.render(this.scene, this.camera);
     if (!this.walker) {

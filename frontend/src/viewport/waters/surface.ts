@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { MirrorUniforms } from "../reflections";
 import { BED_GLSL } from "./bed";
 
 export interface WaterLook {
@@ -16,17 +17,14 @@ export interface WaterLook {
 }
 
 /** What all water shares: the time, the ground below and the mirrored picture of what stands around it. */
-export function createWaterUniforms() {
+export function createWaterUniforms(mirror: MirrorUniforms) {
   return {
+    ...mirror,
     waterTime: { value: 0 },
     wavePicture: { value: null as THREE.Texture | null },
     bedNear: { value: null as THREE.Texture | null },
     bedFar: { value: null as THREE.Texture | null },
     bedSize: { value: new THREE.Vector2(1, 1) },
-    mirrorPicture: { value: null as THREE.Texture | null },
-    mirrorMatrix: { value: new THREE.Matrix4() },
-    /** The height the picture was made for, and how strongly it shows. */
-    mirrorPlane: { value: new THREE.Vector2(0, 0) },
   };
 }
 export type WaterUniforms = ReturnType<typeof createWaterUniforms>;

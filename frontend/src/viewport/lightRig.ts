@@ -52,6 +52,9 @@ export class LightRig {
 
   get active(): boolean { return this.group.visible; }
 
+  /** The glow a big city throws on the night sky above it, or null for dark country. */
+  city: readonly [number, number, number] | null = null;
+
   /** Set the size of the world the light has to cover. */
   setWorld(size: number, tallest: number) {
     this.size = size;
@@ -67,7 +70,8 @@ export class LightRig {
   /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */
   apply(settings: AtmosphereSettings, gradual = false) {
     this.settings = settings;
-    const state = skyState(settings, this.size);
+    const state = skyState(settings, this.size), { city } = this;
+    if (city && state.night > 0) for (const part of ["horizon", "haze"] as const) state[part] = state[part].map((value, i) => value + city[i] * state.night) as typeof state.haze;
     this.state = state;
     this.group.visible = true;
     this.scene.background = null;

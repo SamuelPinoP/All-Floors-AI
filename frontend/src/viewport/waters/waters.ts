@@ -5,7 +5,7 @@ import { groundHeight } from "../playWorld";
 import { SEA_REACH } from "../surroundings";
 import { createBed, type Bed } from "./bed";
 import { lakeMesh, riverMesh, still } from "./courses";
-import { Mirror } from "./mirror";
+import type { MirrorUniforms, Shiny } from "../reflections";
 import { createWaterMaterial, createWaterUniforms, type WaterLook } from "./surface";
 import { hasSeaSurface } from "../water";
 import { waterGeometry } from "../waterFeatures";
@@ -17,19 +17,18 @@ const NATURAL: Omit<WaterLook, "colour" | "waves" | "running"> = { murk: 0.42, r
 
 /** Every sea, lake, river and waterfall of a world. */
 export class Waters extends THREE.Group {
-  private uniforms = createWaterUniforms();
+  private uniforms: ReturnType<typeof createWaterUniforms>;
   private items: { dispose: () => void }[] = [];
   private bed: Bed | null = null;
   private bedOf: Preview["terrain"] | null = null;
-  private mirror: Mirror | null;
   private spray: THREE.Points[] = [];
   private preview: Preview | null = null;
-  /** Whether a mirroring water was in view when the last picture was drawn. */
+  /** Whether any water was in view when the last frame was drawn. */
   private seen = false;
 
-  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality) {
+  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, mirror: MirrorUniforms) {
     super();
-    this.mirror = quality.mirror > 0 ? new Mirror(quality.mirror) : null;
+    this.uniforms = createWaterUniforms(mirror);
   }
 
   /** Draw a world's water. The old water goes last, so its shaders are still there for the new. */
@@ -136,23 +135,13 @@ export class Waters extends THREE.Group {
     });
   }
 
-  /** Draw the land's mirror image for the water nearest to the camera. Nothing is drawn while no water is in view. */
-  reflect(scene: THREE.Scene, camera: THREE.PerspectiveCamera, hidden: THREE.Object3D[]) {
-    const { mirrorPlane, mirrorPicture, mirrorMatrix } = this.uniforms, level = this.mirror && this.seen ? this.nearestLevel(camera.position) : null;
+  /** The water nearest to the viewer, or null while none was in view. */
+  shiny({ x, z }: THREE.Vector3): Shiny | null {
+    const { preview, seen } = this;
     this.seen = false;
-    if (!this.mirror || level === null || camera.position.y <= level + 0.05) { mirrorPlane.value.y = 0; return; }
-    this.mirror.render(this.renderer, scene, camera, level, [this, ...hidden]);
-    mirrorPicture.value = this.mirror.target.texture;
-    mirrorMatrix.value.copy(this.mirror.matrix);
-    mirrorPlane.value.set(level, 1);
-    this.seen = false;
-  }
-
-  private nearestLevel({ x, z }: THREE.Vector3): number | null {
-    const { preview } = this;
-    if (!preview) return null;
-    let best: number | null = null, away = Infinity;
-    const offer = (level: number, distance: number) => { if (distance < away) { best = level; away = distance; } };
+    if (!preview || !seen) return null;
+    let best: Shiny | null = null;
+    const offer = (level: number, away: number) => { if (away < (best?.away ?? Infinity)) best = { level, away }; };
     if (preview.water.visible) {
       if (hasSeaSurface(preview.water)) offer(preview.water.level_m + LIFT, groundHeight(preview.terrain, x, z) < preview.water.level_m ? 0 : 60);
       for (const body of preview.water.bodies ?? []) if (body.kind === "lake") offer(body.level_m + LIFT, Math.max(0, Math.hypot(x - body.center[0], z - body.center[1]) - body.radius_m));
@@ -168,7 +157,6 @@ export class Waters extends THREE.Group {
     this.clear();
     this.bed?.dispose();
     this.bed = this.bedOf = null;
-    this.mirror?.dispose();
     this.uniforms.wavePicture.value?.dispose();
     this.uniforms.wavePicture.value = null;
   }
