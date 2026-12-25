@@ -43,15 +43,29 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import Browser, Page, TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    Error as PlaywrightError,
+    Page,
+    TimeoutError as PlaywrightTimeoutError,
+    expect,
+    sync_playwright,
+)
 
 
 def save_screenshot(page: Page, path: Path) -> None:
-    """Save optional evidence without hanging the test on software WebGL runners."""
-    try:
-        page.screenshot(path=str(path), timeout=5000)
-    except PlaywrightTimeoutError:
-        print(f"Screenshot unavailable: {path.name}", flush=True)
+    """Save optional evidence without hanging or failing the test on software WebGL runners."""
+    for _ in range(3):
+        try:
+            page.screenshot(path=str(path), timeout=5000)
+            return
+        except PlaywrightTimeoutError:
+            break
+        except PlaywrightError:
+            # Chromium refuses while it has no finished frame, such as just after another page's 3D view closed.
+            page.wait_for_timeout(500)
+    print(f"Screenshot unavailable: {path.name}", flush=True)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = (
@@ -171,6 +185,9 @@ class Studio:
 
     def shot(self, name: str) -> None:
         save_screenshot(self.page, self.out / f"{name}.png")
+
+    def hold_view(self, hold: bool) -> None:
+        self.page.evaluate("hold => window.holdFrames(hold)", hold)
 
     def button(self, name: str):
         return self.page.get_by_role("button", name=name, exact=True)
@@ -566,6 +583,20 @@ def local_ai(studio: Studio) -> str:
     return "the offer came after a world, showed progress, paused, and stayed away after Not now"
 
 
+# Lets a test hold the 3D view still: it draws a new frame whenever it can, each
+# takes a processor up to seconds, and every key press and picture waits for one.
+HOLD_FRAMES = """
+(() => {
+  const next = window.requestAnimationFrame.bind(window);
+  let held = null;
+  window.requestAnimationFrame = (callback) => held ? held.push(callback) : next(callback);
+  window.holdFrames = (hold) => {
+    if (hold) held = held ?? [];
+    else { const waiting = held ?? []; held = null; waiting.forEach((callback) => next(callback)); }
+  };
+})();
+"""
+
 # What has the keyboard focus, by the name a screen reader says, and whether a ring shows it.
 FOCUS = """
 () => {
@@ -639,12 +670,15 @@ def accessibility(studio: Studio) -> str:
             page.set_viewport_size({"width": width, "height": 450 if width == 800 else 900})
             page.evaluate("size => { document.documentElement.style.fontSize = size; }", text)
             problems.extend(f"{where} {size}: {name!r} is out of reach" for name in page.evaluate(OUT_OF_REACH, part))
-            studio.shot(f"large-{where.lower()}-{width}")
+            if where in ("Home", "World", "Objects"):
+                studio.shot(f"large-{where.lower()}-{width}")
         page.set_viewport_size({"width": 1600, "height": 900})
         page.evaluate("document.documentElement.style.fontSize = ''")
+        print(f"  {where} checked", flush=True)
 
     check("Home", "main, header")
     world = studio.open_world()
+    studio.hold_view(True)
     check("World", "main, header")
     tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground")
     for tool in tools:
@@ -687,6 +721,7 @@ def without_a_mouse(studio: Studio) -> str:
             keys.press(key)
             passed.append(focused())
             if passed[-1] == name:
+                print(f"  {name}: {len(passed)} presses", flush=True)
                 return
         raise AssertionError(f"{key} never reached {name!r}: {passed}")
 
@@ -698,6 +733,7 @@ def without_a_mouse(studio: Studio) -> str:
     page.wait_for_url(re.compile(r"#/world/"), timeout=GENERATION_TIMEOUT_MS)
     studio.wait_until_drawn()
     assert page.evaluate("document.activeElement !== document.body"), "the keyboard was lost when the world opened"
+    studio.hold_view(True)
 
     keys.press("/")
     prompt = page.get_by_label("Change this world")
@@ -729,6 +765,7 @@ def without_a_mouse(studio: Studio) -> str:
     go_to("Plants")
     keys.press("Enter")
     go_to("World view")
+    studio.hold_view(False)
     keys.press("ArrowRight")
     keys.press("+")
     studio.shot("keyboard")
@@ -737,7 +774,9 @@ def without_a_mouse(studio: Studio) -> str:
     assert planted.value.ok, f"planting failed (HTTP {planted.value.status}): {planted.value.text()}"
     expect(studio.button("Undo")).to_be_enabled(timeout=30_000)
 
+    studio.hold_view(True)
     go_to("Play world", "Shift+Tab")
+    studio.hold_view(False)
     keys.press("Enter")
     page.get_by_role("list", name="Controls").wait_for(timeout=60_000)
     assert focused() == "World exploration", f"the keyboard is on {focused()!r} while playing"
@@ -775,6 +814,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
+    context.add_init_script(HOLD_FRAMES)
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
