@@ -36,7 +36,7 @@ function sculptedMaterial(model: Model, surface: TerrainSurface, fine: boolean, 
         #ifdef FALLEN_WOOD
         vec3 tone = carved * mix(0.82, 1.18, local);
         #else
-        vec3 tint = groundTint[2], tone = carved * mix(tint * tint, vec3(1.0), groundBase == 3 ? 0.8 : 0.0) * mix(0.92, 1.12, broad);
+        vec3 tint = groundTint(2), tone = carved * mix(tint * tint, vec3(1.0), groundSandy * 0.8) * mix(0.92, 1.12, broad);
         #endif
         float near = 1.0 - smoothstep(6.0, 34.0, away);
         #if defined(GROUND_DETAILED) && !defined(FALLEN_WOOD)
@@ -51,10 +51,10 @@ function sculptedMaterial(model: Model, surface: TerrainSurface, fine: boolean, 
         float snow = weight[4] * smoothstep(0.42, 0.66, flatness);
         float sand = weight[3] * smoothstep(0.72, 0.92, flatness) * 0.75;
         // Moss likes level, shaded and damp places near green ground.
-        float moss = (weight[0] + weight[5]) * smoothstep(0.50, 0.86, flatness) * smoothstep(0.42, 0.66, broad * 0.45 + local * 0.55 + (1.0 - shade) * 0.5) * float(groundBase == 0);
+        float moss = (weight[0] + weight[5]) * smoothstep(0.50, 0.86, flatness) * smoothstep(0.42, 0.66, broad * 0.45 + local * 0.55 + (1.0 - shade) * 0.5) * (1.0 - groundPaved - groundSandy);
         if (moss > 0.01) {
           float tuft = groundNoise(at.xz * 26.0 + at.y * 17.0) * 0.6 + groundNoise(at.zx * 71.0) * 0.4;
-          vec3 green = mix(vec3(0.055, 0.075, 0.018), vec3(0.17, 0.20, 0.055), tuft) * groundTint[0] * groundMeadow(broad, local);
+          vec3 green = mix(vec3(0.055, 0.075, 0.018), vec3(0.17, 0.20, 0.055), tuft) * groundTint(0) * groundMeadow(broad, local);
           float grown = smoothstep(0.25, 0.75, moss * 1.25 + (tuft - 0.5) * 0.5);
           tone = mix(tone, green, grown * 0.88);
           rockCover = grown;
@@ -63,7 +63,7 @@ function sculptedMaterial(model: Model, surface: TerrainSurface, fine: boolean, 
           float amount = layer == 3 ? sand : snow;
           if (amount < 0.02) continue;
           groundFlat(layer, at, dx, dy, 0.0, 0.0, colour, bump, finish);
-          vec3 laid = colour.rgb * groundTint[layer];
+          vec3 laid = colour.rgb * groundTint(layer);
           tone = mix(tone, laid * laid, amount);
           rockGrain = mix(rockGrain, bump * 0.4, amount);
           rockCover = max(rockCover, amount);

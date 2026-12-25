@@ -1,11 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { api, chatStream, generateStream, Refused } from "./api";
+import { api, chatStream, generateStream, Refused, togetherStream } from "./api";
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage, saying } from "./lib/stages";
-import type { Preview, Project, ProjectSummary, SceneObject, StageRow, SystemInfo } from "./types";
+import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -13,9 +13,11 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
-import { addables, addCommand, type Addable } from "./lib/starters";
+import { addables, addCommand, type Addable, copiesOf } from "./lib/starters";
+import { readPartTalk, type PartAsk } from "./lib/partTalk";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
+import { onSolidGround } from "./viewport/ground/pads";
 import { copyEdits } from "./viewport/poses";
 import { QUALITY_NAMES, savedChoice, saveChoice, type QualityChoice, type QualityLevel } from "./viewport/quality";
 import { fileName, saveFile } from "./lib/saveFile";
@@ -34,6 +36,7 @@ import { findables } from "./lib/studioActions";
 import { skyOf } from "./lib/skies";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Home } from "./components/home/Home";
+import { useFloors } from "./components/maps/useFloors";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
@@ -55,6 +58,7 @@ import "./App.css";
 
 // three.js and the viewport load in their own chunk, so the studio's first
 // download stays small and the page draws while the 3D engine arrives.
+const ModelEditor = lazy(() => import("./components/ModelEditor").then((module) => ({ default: module.ModelEditor })));
 const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ default: module.Viewport })));
 
 /** The most objects one change can hold. */
@@ -63,11 +67,15 @@ const NOTHING: ReadonlySet<string> = new Set();
 
 const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, level: "high", settled: false };
 
+const fromWords = (project: Project, words: string) => (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => generateStream(project.id, words, onEvent, signal);
+
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [newRelease, setNewRelease] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [project, setProject] = useState<Project | null>(null);
+  const [saved, setProject] = useState<Project | null>(null);
+  // Buildings and what stands around them, on the level ground that is drawn for them.
+  const project = useMemo(() => saved?.preview ? { ...saved, preview: onSolidGround(saved.preview) } : saved, [saved]);
   const [selected, setSelected] = useState<string[]>([]);
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;
@@ -105,6 +113,10 @@ export default function App() {
   const [kept, setKept] = useState<{ state: Saving; again?: () => void }>({ state: "saved" });
   const [exporting, setExporting] = useState(false);
   /** One model that is looked at by itself, and what puts it in the world if it isn't there. */
+  /** The model that is being changed, and whether it stands in the world. */
+  const [editing, setEditing] = useState<{ thing: SceneObject; placed: boolean } | null>(null);
+  /** Goes up when something was added to the library from outside its panel. */
+  const [libraryAt, setLibraryAt] = useState(0);
   const [closely, setClosely] = useState<{ thing: SceneObject; add?: string } | null>(null);
   const [stats, setStats] = useState<ViewportStats>(EMPTY_STATS);
   /** The world that was just made, which appears part by part. */
@@ -210,6 +222,7 @@ export default function App() {
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
+  const viewNow = useCallback(() => viewportRef.current, []);
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
@@ -431,7 +444,8 @@ export default function App() {
       current.map((item) => (item.id === id ? { ...item, picture_at } : item)))).catch(() => undefined);
   }, []);
 
-  async function runGeneration(active: Project, text: string): Promise<boolean> {
+  /** Makes a world, step by step. `make` starts the work and passes on what it says. */
+  async function runGeneration(make: (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => Promise<void>): Promise<boolean> {
     setBusy(true);
     setError(null);
     setStages(initialStages());
@@ -442,9 +456,7 @@ export default function App() {
     const outcome: { project: Project | null; failed: boolean } = { project: null, failed: false };
 
     try {
-      await generateStream(
-        active.id,
-        text,
+      await make(
         (event) => {
           if (event.event === "stage") {
             setStages((current) => mergeStage(current, event));
@@ -498,7 +510,7 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Could not create a project.");
       return;
     }
-    if (!await runGeneration(made, text)) {
+    if (!await runGeneration(fromWords(made, text))) {
       // Leave no empty world behind, and keep the words so they can try again.
       setPrompt(text);
       await api.deleteProject(made.id).catch(() => undefined);
@@ -522,6 +534,11 @@ export default function App() {
     }
   }
 
+  /** Turns the view to a floor, once the world it is in now is drawn. */
+  function lookAt({ x, z, size_m }: Pick<Place, "x" | "z" | "size_m">) {
+    window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50);
+  }
+
   async function handleChat(message: string) {
     if (busy) return;
     if (!project?.preview) return;
@@ -532,16 +549,20 @@ export default function App() {
     // Finding it takes a moment, and only a spell needs an enemy near the start.
     const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
+      const part = selectedObject && !["person", "building", "tree"].includes(selectedObject.kind) ? readPartTalk(message) : null;
+      if (part && await changePart(selectedObject!, part, message)) return;
       await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
           const made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
+          const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
           // Something new is worth seeing, wherever the person was looking.
-          if (made.length) viewportRef.current?.focus(made);
+          if (joined) lookAt(joined);
+          else if (made.length) viewportRef.current?.focus(made);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -549,7 +570,8 @@ export default function App() {
         }
       });
       if (!finished) throw new Error("It stopped before the change was made. Try again.");
-      await refreshProjects();
+      // The change is made, so nobody waits for the home screen's list, and an Undo pressed right away counts.
+      refreshProjects().catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
     } finally {
@@ -557,6 +579,26 @@ export default function App() {
       setBusy(false);
       api.system().then(setSystem).catch(() => undefined);
     }
+  }
+
+  /** Changes a part of a model by words. False leaves the message to the rest of the chat. */
+  async function changePart(thing: SceneObject, ask: PartAsk, message: string): Promise<boolean> {
+    const file = await viewportRef.current?.modelFile(thing);
+    if (!project || !file) return false;
+    const [{ openDraft }, { doPartTalk }, { writeDraft }] = await Promise.all([import("./viewport/editor/draft"), import("./viewport/editor/talk"), import("./viewport/editor/write")]);
+    const model = await openDraft(await file.arrayBuffer()).catch(() => null);
+    // Something in one piece is the thing itself, which the chat knows how to change.
+    if (!model || model.draft.length < 2) return false;
+    const answer = doPartTalk(model.draft, ask, thing.label);
+    if ("missing" in answer) {
+      if (ask.ours) setError(answer.missing);
+      return ask.ours;
+    }
+    const changed = new Blob([writeDraft(model.source, answer.draft, thing.label)], { type: "model/gltf-binary" });
+    const result = await api.bringBack(project.id, thing.id, changed, false, true, { message, reply: answer.reply });
+    flushSync(() => setProject(result.project));
+    await refreshProjects();
+    return true;
   }
 
   async function handleLoadModel() {
@@ -590,6 +632,23 @@ export default function App() {
     }
   }
 
+  const floors = useFloors({
+    project: route.view === "world" && project?.id === route.id ? project : null, projects, open: panels.tool === "maps", busy, refresh: refreshProjects,
+    run: async (work) => {
+      setBusy(true);
+      setError(null);
+      try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "That didn't work. Try again."); } finally { setBusy(false); }
+    },
+    show: (next) => { setProject(next); setSelected((ids) => ids.filter((id) => sceneHas(next, id))); },
+    say: setNotice, goTo: (id) => go({ view: "world", id }), rename: renameProject, remove: (id) => void deleteProject(id),
+    make: (floor, words) => {
+      setProject(floor);
+      go({ view: "world", id: floor.id });
+      void runGeneration(fromWords(floor, words)).then((done) => { if (!done) setPrompt(words); });
+    },
+    lookAt,
+  });
+
   const queue = (commands: EditCommand[], near?: [number, number]) => {
     if (!project || (busy && !saving.current)) return Promise.resolve(null);
     // One after the other, so letting go of a slider while the last change is being saved loses nothing.
@@ -602,24 +661,34 @@ export default function App() {
   /** Puts something new where it makes sense, near what the view looks at. */
   const addThing = (id: string) => void queue([addCommand(id, [0, 0, 0])], lookedAt());
 
-  const save = async (projectId: string, commands: EditCommand[], near?: [number, number]) => {
+  const save = (projectId: string, commands: EditCommand[], near?: [number, number]) => settle(() => api.edit(projectId, commands, near), () => void queue(commands, near));
+  /** Puts a changed model where the old one stands. */
+  const bringBack = (id: string, file: File, every: boolean, exact = false) => {
+    if (!project || (busy && !saving.current)) return Promise.resolve(false);
+    const next = editQueue.current.then(() => settle(() => api.bringBack(project.id, id, file, every, exact), () => void bringBack(id, file, every, exact)));
+    editQueue.current = next;
+    return next.then((done) => { if (done) setNotice("The changed model is in its place."); return Boolean(done); });
+  };
+
+  /** Shows what a change came to. `again` tries the same once more. */
+  const settle = async (change: () => ReturnType<typeof api.edit>, again: () => void) => {
     saving.current = true;
     // Most changes are saved before anyone could notice, so the buttons only wait for slow ones.
     const slow = window.setTimeout(() => { setBusy(true); setKept({ state: "saving" }); }, 250);
     setError(null);
     try {
-      const result = await api.edit(projectId, commands, near);
+      const result = await change();
       setProject(result.project);
       setKept({ state: "saved" });
-      const change = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
+      const first = result.changes[0], here = (id?: string): id is string => Boolean(id) && sceneHas(result.project, id!);
       const changed = [...new Set(result.changes.map((item) => item.object_id).filter(here))];
       // What is new gets selected. A change to some of what is selected keeps the rest.
       setSelected((ids) => (changed.some((id) => !ids.includes(id)) ? changed : ids.filter(here)));
       void refreshProjects();
-      return { objectId: change?.object_id, featureId: change?.feature_id };
+      return { objectId: first?.object_id, featureId: first?.feature_id };
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
-      setKept(cause instanceof Refused ? { state: "saved" } : { state: "failed", again: () => void queue(commands, near) });
+      setKept(cause instanceof Refused ? { state: "saved" } : { state: "failed", again });
       return null;
     } finally {
       window.clearTimeout(slow);
@@ -630,6 +699,8 @@ export default function App() {
 
   function change() {
     const message = prompt.trim();
+    // A floor that is still empty gets its world from the first words.
+    if (project && !project.preview) return void (message && runGeneration(fromWords(project, message)));
     setPrompt("");
     void handleChat(message);
   }
@@ -796,7 +867,7 @@ export default function App() {
     return [[
       { label: "Look at it", keys: KEYS.lookAt, run: () => viewportRef.current?.focus(selected[0]) },
       ...(one ? [{ label: "Rename", keys: KEYS.rename, disabled: busy, run: () => rename(one.id) }] : []),
-      ...(one && one.kind !== "person" ? [{ label: "Open the model", run: () => setClosely({ thing: one }) }] : []),
+      ...(one && one.kind !== "person" ? [{ label: "Edit the model", disabled: busy, run: () => setEditing({ thing: one, placed: true }) }, { label: "Look at the model", run: () => setClosely({ thing: one }) }] : []),
     ], [
       { label: "Copy", keys: KEYS.copy, run: copySelected },
       { label: "Duplicate", keys: KEYS.duplicate, disabled: busy, run: duplicateSelected },
@@ -886,6 +957,8 @@ export default function App() {
         {topBar}
         <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
           onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onOpenFile={(file) => void openFile(file)}
+          onTogether={(wish: Together) => { show({ tool: "maps" }); void runGeneration((onEvent, signal) => togetherStream(wish, onEvent, signal)); }}
+          onNewFloor={(master) => { show({ tool: "maps" }); floors.startIn(master); go({ view: "world", id: master }); }}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
             : <PromptBar project={null} value={prompt} selected={null} pending={null} busy={false} notice=""
               onChange={setPrompt} onSubmit={() => void generate(prompt)} />} />
@@ -918,10 +991,11 @@ export default function App() {
         )}
         {!playing && panels.tool && preview && project && (
           <Dock side="left" title={toolLabel(panels.tool)} onClose={() => show({ tool: null })}>
-            {panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
+            {panels.tool === "maps" ? floors.panel
+            : panels.tool === "objects" ? <ObjectsPanel key={project.id} objects={preview.objects} selected={selected}
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
-            : panels.tool === "library" ? <LibraryPanel key={project.id} project={project} busy={busy}
+            : panels.tool === "library" ? <LibraryPanel key={`${project.id}-${libraryAt}`} project={project} busy={busy}
               onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
@@ -967,10 +1041,12 @@ export default function App() {
               }}
             />
           </Suspense>
+          {!playing && floors.bar}
+          {!preview && project && busy && <div className="stage__making"><GenerationProgress stages={stages} headline={headline} /></div>}
           {!playing && (
             <div className="stage__dock">
-              <PromptBar key={project?.id} project={project} value={prompt} selected={selectedObject} pending={pendingChat}
-                busy={busy || !preview} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
+              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} pending={pendingChat}
+                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}
@@ -995,6 +1071,8 @@ export default function App() {
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
+              onEdit={() => setEditing({ thing: selectedObject, placed: true })}
+              onBringBack={(file, every) => bringBack(selectedObject.id, file, every)}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
@@ -1002,9 +1080,15 @@ export default function App() {
 
       {settingsWindow}
       {finder}
+      {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
       {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
-        onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)} />}
+        onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)}
+        onEdit={() => { setClosely(null); setEditing({ thing: closely.thing, placed: !closely.add }); }} />}
+      {editing && project && <Suspense fallback={null}><ModelEditor key={editing.thing.id} thing={editing.thing} placed={editing.placed} view={viewNow} onClose={() => setEditing(null)}
+        copies={copiesOf(editing.thing, preview?.objects ?? [])}
+        onPutBack={(file, every) => bringBack(editing.thing.id, file, every, true)}
+        onKeep={async (name, file) => { await api.importModel(project.id, name, "Yours, as the model it was made from", file); setLibraryAt((times) => times + 1); }} /></Suspense>}
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}

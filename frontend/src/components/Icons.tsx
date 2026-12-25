@@ -355,6 +355,12 @@ export const Mountain = (p: IconProps) => (
   </Svg>
 );
 
+/** A folded map. */
+export const MapIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 4L3.5 6.5v13.5L9 17.5l6 2.5 5.5-2.5V4L15 6.5 9 4zM9 4v13.5M15 6.5V20" />
+  </Svg>
+);
 export const Sliders = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" />

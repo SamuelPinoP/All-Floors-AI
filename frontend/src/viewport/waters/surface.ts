@@ -127,13 +127,20 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
         #endif
         waterFoam = clamp(waterFoam * waterStyle.z, 0.0, 1.2);
         waterFoam = clamp(smoothstep(1.02 - waterFoam, 1.30 - waterFoam * 0.8, bubbles) * min(1.0, waterFoam * 1.6), 0.0, 1.0);
+        vec3 foamTone = vec3(0.86, 0.91, 0.92);
+        #ifdef RUNNING
+        // White water is thick and thin rather than there or not: it folds over itself and shows its own shade.
+        float folds = high * 0.35 + wave(vCourse.xy * vec2(1.0, 0.45) - vec2(0.0, t * pace * 0.6), 3.4, 0.25, vec2(0.21)).z * 0.45, thick = clamp(0.62 + folds * 0.7, 0.0, 1.0);
+        waterFoam = mix(waterFoam, clamp(thick * 1.15 * min(1.0, waterStyle.z), 0.0, 1.0), smoothstep(0.35, 0.9, vRush));
+        foamTone = mix(foamTone, mix(vec3(0.50, 0.63, 0.68), vec3(0.92, 0.955, 0.965), thick), smoothstep(0.2, 0.8, vRush));
+        #endif
 
         // Shallow water takes on a lighter, greener tone of its own colour.
         float down = waterDepth / max(0.30, abs(dot(normalize(cameraPosition - vWaterAt), up)));
         vec3 shallow = mix(diffuseColor.rgb, vec3(0.10, 0.46, 0.42), 0.55) * 1.35;
         diffuseColor.rgb = mix(shallow, diffuseColor.rgb, 1.0 - exp(-waterDepth * 0.42));
         diffuseColor.a = 1.0 - exp(-down * waterStyle.x);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.92), waterFoam);
+        diffuseColor.rgb = mix(diffuseColor.rgb, foamTone, waterFoam);
         diffuseColor.a = max(diffuseColor.a, waterFoam);
       }`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(clamp(waterRough + 0.20 * smoothstep(30.0, 700.0, waterAway), 0.04, 1.0), 0.95, waterFoam);")

@@ -1,7 +1,8 @@
 import type { Preview } from "../../types";
 import catalog from "../models/catalog.json";
+import { landsOf, type Land } from "../lands";
 import { groundHeight } from "../playWorld";
-import { hasSeaSurface } from "../water";
+import { hasSeaSurface, inBody } from "../water";
 
 export type RockModel = keyof typeof catalog.rocks;
 
@@ -84,28 +85,35 @@ function takenBy(preview: Preview): Taken {
 }
 
 function scatter(preview: Preview): Rock[] {
-  const { terrain, theme } = preview, { size_m: size, seed, preset } = terrain;
+  const taken = takenBy(preview);
+  // A floor has the rocks it had as a world of its own, at the same places.
+  return landsOf(preview).flatMap((land, index) => scatterOn(preview, land, taken, index === 0));
+}
+
+/** Rocks on one kind of land. Places are its own until a rock is put down in the world. */
+function scatterOn(preview: Preview, land: Land, taken: Taken, own: boolean): Rock[] {
+  const { terrain } = preview, { size, seed, preset, theme } = land, cos = Math.cos(land.yaw), sin = Math.sin(land.yaw);
   if (theme === "cyberpunk" || theme === "industrial" || !terrain.heights?.length || terrain.resolution < 9) return [];
-  const dry = preset === "canyon" || preset === "plateau", half = size / 2, cell = size / (terrain.resolution - 1);
-  const height = (x: number, z: number) => groundHeight(terrain, x, z);
+  const dry = preset === "canyon" || preset === "plateau", half = size / 2, cell = terrain.size_m / (terrain.resolution - 1);
+  const height = (x: number, z: number) => groundHeight(terrain, ...land.out(x, z));
   /** Rise over run, and which way is down. */
   const fall = (x: number, z: number, reach = cell) => {
     const dx = (height(x - reach, z) - height(x + reach, z)) / (2 * reach), dz = (height(x, z - reach) - height(x, z + reach)) / (2 * reach);
     return { steep: Math.hypot(dx, dz), dx, dz };
   };
-  const taken = takenBy(preview), rocks: Rock[] = [], broken = dry ? SANDSTONE : GRANITE;
+  const rocks: Rock[] = [], broken = dry ? SANDSTONE : GRANITE;
   const add = (model: RockModel, x: number, z: number, scale: number, turn: number, sunk: number, lean = 0.5): boolean => {
-    const [w, h, d] = catalog.rocks[model].size, wide = Math.max(w, d) / 2 * scale;
-    if (Math.max(Math.abs(x), Math.abs(z)) > half - wide * 0.5 || taken.at(x, z, wide * 0.8)) return false;
-    const { dx, dz } = fall(x, z, Math.max(cell * 0.5, wide * 0.6)), here = height(x, z), cos = Math.cos(turn), sin = Math.sin(turn);
+    const [w, h, d] = catalog.rocks[model].size, wide = Math.max(w, d) / 2 * scale, [px, pz] = land.out(x, z);
+    if (Math.max(Math.abs(x), Math.abs(z)) > half - wide * 0.5 || !land.holds(px, pz) || taken.at(px, pz, wide * 0.8)) return false;
+    const { dx, dz } = fall(x, z, Math.max(cell * 0.5, wide * 0.6)), here = height(x, z), turnX = Math.cos(turn), turnZ = Math.sin(turn);
     // Its lowest edge must reach the ground all round, or a rock on a slope hangs in the air.
     let gap = 0;
     for (let i = 0; i < 8; i++) {
-      const u = Math.cos(i * Math.PI / 4) * w * 0.42 * scale, v = Math.sin(i * Math.PI / 4) * d * 0.42 * scale, ex = cos * u + sin * v, ez = cos * v - sin * u;
+      const u = Math.cos(i * Math.PI / 4) * w * 0.42 * scale, v = Math.sin(i * Math.PI / 4) * d * 0.42 * scale, ex = turnX * u + turnZ * v, ez = turnX * v - turnZ * u;
       gap = Math.max(gap, here - (dx * ex + dz * ez) * lean - height(x + ex, z + ez));
     }
     const deep = Math.min(h * scale * 0.62, Math.max(h * scale * sunk, gap + catalog.rocks[model].low * scale * 0.7));
-    rocks.push({ model, x, y: here - deep, z, turn, size: scale, lean: [dx * lean, dz * lean] });
+    rocks.push({ model, x: px, y: here - deep, z: pz, turn: turn + land.yaw, size: scale, lean: [(dx * cos + dz * sin) * lean, (dz * cos - dx * sin) * lean] });
     return true;
   };
   /** Tries spread evenly over the world, one for each square of this many metres a side. */
@@ -116,9 +124,10 @@ function scatter(preview: Preview): Rock[] {
     }
   };
   const sea = hasSeaSurface(preview.water) ? terrain.water_level_m : null, lakes = preview.water.visible ? preview.water.bodies ?? [] : [];
-  const waterAt = (x: number, z: number) => {
+  const waterAt = (u: number, v: number) => {
+    const [x, z] = land.out(u, v);
     let level = sea ?? -Infinity;
-    for (const lake of lakes) if (Math.hypot(x - lake.center[0], z - lake.center[1]) < lake.radius_m * 1.25) level = Math.max(level, lake.level_m);
+    for (const lake of lakes) if (inBody(lake, x, z, 1.25)) level = Math.max(level, lake.level_m);
     return level;
   };
 
@@ -156,7 +165,7 @@ function scatter(preview: Preview): Rock[] {
     }
   });
   // Boulders that ice carried down into the valleys and left in the meadows, most of them near others.
-  const rugged = ease(0.10, 0.22, terrain.relief_m / size);
+  const rugged = ease(0.10, 0.22, land.relief / size);
   if (!dry) spread(40, 53, (x, z, roll) => {
     if (roll(0) > rugged * (0.14 + 0.66 * ease(0.42, 0.62, patches(x * 0.008 + 4, z * 0.008))) || fall(x, z, cell * 2).steep > 0.38 || height(x, z) < waterAt(x, z) + 0.2) return;
     const main = 1.0 + 1.7 * roll(1) ** 1.6;
@@ -181,8 +190,8 @@ function scatter(preview: Preview): Rock[] {
     const rough = Math.max(ease(0.60, 0.74, patches(x * 0.021 + 9, z * 0.021)), ease(0.25, 0.5, fall(x, z).steep) * 0.8);
     if (roll(0) < rough * 0.6) add(roll(1) < 0.4 ? STONES[Math.floor(roll(2) * 2)] : broken[Math.floor(roll(2) * broken.length)], x + (roll(5) - 0.5) * 6, z + (roll(6) - 0.5) * 6, 0.3 + 1.7 * roll(3) ** 2.4, roll(4) * 6.283, 0.22);
   });
-  // Stones that a river rolled along its bed and left on its banks.
-  for (const river of preview.rivers ?? []) {
+  // Stones that a river rolled along its bed and left on its banks, once for the whole world.
+  if (own) for (const river of preview.rivers ?? []) {
     if (preview.hidden_water_ids?.includes(river.id)) continue;
     let index = 0;
     for (let i = 1; i < river.points.length; i++) {

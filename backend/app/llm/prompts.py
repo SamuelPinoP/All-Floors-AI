@@ -42,7 +42,7 @@ Return exactly one JSON object with this shape (all lengths in metres):
     "sidewalks": true
   },
   "props": [{"kind": "streetlight|vending_machine|neon_sign|billboard|bench|vehicle|planter|crate|antenna|dumpster", "count": 0-120}],
-  "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-1200},
+  "vegetation": {"species": "pine|broadleaf|palm|mixed|dead|dry", "count": 0-3000},
   "people": {"count": 0-60},
   "water": {"sea": false, "river": false, "lake": false},
   "lighting": {"time_of_day": "dawn|day|dusk|night", "weather": "clear|overcast|foggy|rain|storm|snow", "fog": 0.0-1.0, "neon": false},

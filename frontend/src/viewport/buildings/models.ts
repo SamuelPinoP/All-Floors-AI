@@ -2,8 +2,11 @@ import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
 import { dress, raise, type Own } from "./buildings";
+import { leavesOf, raiseLeaf, type Leaf } from "./doors";
+import { planOf } from "./plan";
+import { insideOf } from "./rooms";
 import { wheelsOf } from "../streets/furniture";
-import { Shape } from "./shape";
+import { Shape, type LeafLook } from "./shape";
 import { createWallTextures, WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
 
 const LOOKS = {
@@ -28,9 +31,9 @@ export function wallPictures(renderer: THREE.WebGLRenderer, wall: Wall, side: nu
 const NAMES: Record<Wall, string> = {
   plain: "Paint", plaster: "Plaster", brick: "Brick", siding: "Siding", stone: "Stone", concrete: "Concrete",
   tiles: "Roof tiles", slate: "Slate", seam: "Metal sheets", planks: "Planks", gravel: "Gravel",
-  enamel: "Enamel", asphalt: "Asphalt", slabs: "Paving slabs",
+  enamel: "Enamel", asphalt: "Asphalt", slabs: "Paving slabs", parquet: "Parquet", cloth: "Cloth", tile: "Tiles", wood: "Wood",
 };
-const ROUGH: Partial<Record<Wall, number>> = { plain: 0.6, tiles: 0.8, slate: 0.65, seam: 0.45, enamel: 0.3 };
+const ROUGH: Partial<Record<Wall, number>> = { plain: 0.6, tiles: 0.8, slate: 0.65, seam: 0.45, enamel: 0.3, parquet: 0.4, tile: 0.25, wood: 0.5 };
 
 /** Splits walls by what they are made of, with a colour at each corner and places on that wall's picture. */
 function byWall(walls: THREE.BufferGeometry): [Wall, THREE.BufferGeometry][] {
@@ -75,29 +78,38 @@ export class PlainWalls {
   }
 }
 
-/** Buildings and street things as plain meshes. The rooms behind their windows stay in the studio. */
+/** Buildings and street things as plain meshes, with the rooms behind their doors. The painted rooms behind other windows stay in the studio. */
 export class BuildingModels {
   private glass = new THREE.MeshStandardMaterial({ name: "Window", color: "#26313a", roughness: 0.05, metalness: 0.2 });
   private clear = new THREE.MeshStandardMaterial({ name: "Glass", color: "#cfe0dd", roughness: 0.05, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
   private light = new THREE.MeshBasicMaterial({ name: "Glow", vertexColors: true, side: THREE.DoubleSide });
 
-  /** `body` gives the finished model of a street thing that has one. */
-  constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh[] | null) {}
+  /** `body` gives the finished model of a street thing that has one. `shut` leaves out the rooms of buildings, for a copy that is seen from far away. */
+  constructor(private surfaces: PlainWalls, private fine = 2, private old = false, private body?: (object: SceneObject) => THREE.Mesh[] | null, private shut = false) {}
 
-  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls and roof. `apart` keeps wheels as parts of their own, around their hubs. */
+  /** The parts of one object, standing at the middle of the world. `own` goes on its outer walls and roof. `apart` keeps wheels and doors as parts of their own, around their hubs and hinges. */
   parts(object: SceneObject, own: Own = {}, apart = false): THREE.Mesh[] {
     const shape = new Shape(), body = this.body?.(object), wheels = apart && !body ? wheelsOf(object, this.fine) : [];
-    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, body ? true : wheels.length ? "wheels" : false);
+    raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, this.fine, this.old, undefined, { modelled: body ? true : wheels.length ? "wheels" : false, shut: this.shut });
     const turning = wheels.flatMap(({ name, hub, build }) => {
       const wheel = new Shape();
       build(wheel);
       return this.meshes(wheel, object).map((mesh) => { mesh.userData.apart = name; mesh.position.set(...hub); return mesh; });
     });
-    return [...(body ?? []), ...this.meshes(shape, object, own), ...turning];
+    const inside = this.shut ? null : insideOf(object), doors = apart && inside ? leavesOf(inside, planOf(object).look).flatMap((leaf, i) => this.door(leaf, i, shape.hung[leaf.door], object)) : [];
+    return [...(body ?? []), ...this.meshes(shape, object, own, doors.length > 0), ...turning, ...doors];
   }
 
-  private meshes(shape: Shape, object: SceneObject, own: Own = {}): THREE.Mesh[] {
-    const { walls, panes, lights, clear } = shape.build(), parts: THREE.Mesh[] = [];
+  /** A leaf that turns around its hinge, or slides from where it stands. */
+  private door(leaf: Leaf, i: number, look: LeafLook, object: SceneObject): THREE.Mesh[] {
+    const shape = new Shape(), edge = leaf.hinge ? (leaf.hinge === "left" ? -1 : 1) * leaf.w / 2 : 0;
+    shape.within(-edge, 0, 0, 0, () => raiseLeaf(shape, leaf, look));
+    return this.meshes(shape, object).map((mesh) => { mesh.userData.apart = `Door_${i + 1}`; mesh.position.set(leaf.x + edge, leaf.y, leaf.z); return mesh; });
+  }
+
+  /** `hung` says that the doors are parts of their own. */
+  private meshes(shape: Shape, object: SceneObject, own: Own = {}, hung = false): THREE.Mesh[] {
+    const { walls, panes, lights, clear, glazing, inside, stuff, leaves, backs, sheets } = shape.build(), parts: THREE.Mesh[] = [];
     const add = (name: string, geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
       if (!geometry?.index?.count) return;
       const mesh = new THREE.Mesh(geometry, material);
@@ -117,8 +129,12 @@ export class BuildingModels {
       for (const [wall, geometry] of byWall(rest)) add(NAMES[wall], geometry, this.surfaces.get(wall));
     }
     for (const name of ["pane", "room", "coat"]) panes?.deleteAttribute(name);
+    // What is in the rooms is lit by the program that shows it, like everything else.
+    for (const [name, geometry] of [["Rooms", inside], ["Furniture", stuff], ...(hung ? [] : [["Door", leaves], ["Door", backs]] as const)] as const) {
+      if (geometry) for (const [wall, part] of byWall(geometry)) add(`${name} ${NAMES[wall].toLowerCase()}`, part, this.surfaces.get(wall));
+    }
     add("Windows", panes, this.glass);
-    add("Glass", clear, this.clear);
+    for (const glass of [clear, glazing, hung ? null : sheets]) add("Glass", glass, this.clear);
     add("Glow", lights, this.light);
     return parts;
   }

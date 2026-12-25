@@ -46,17 +46,13 @@ STEPS = len(ARCHIVES) + len(MODELS)
 SPACE_GB = 10
 
 
-def install(
-    root: Path,
-    report: Callable[[dict], None],
-    cancelled: Callable[[], bool],
+def fetcher(
+    names: list[str], staging: Path, message: str, report: Callable[[dict], None], cancelled: Callable[[], bool],
     transfer=stage,
-) -> None:
-    runtime = root / ".runtime"
-    staging = runtime / "model-setup"
-
+) -> Callable[[File], Path]:
+    """Something that downloads one of the files called `names`, goes on where it stopped, and checks it."""
     def fetch(file: File) -> Path:
-        step = [entry.name for entry in (*ARCHIVES, *MODELS)].index(file.name) + 1
+        step = names.index(file.name) + 1
         target = staging / file.name
         last_bucket = -1
 
@@ -67,7 +63,7 @@ def install(
             done, total = value
             bucket = done // (16 * 1024 * 1024)
             if bucket != last_bucket or done == total:
-                report({"message": "Downloading local AI", "done": done, "total": total, "step": step})
+                report({"message": message, "done": done, "total": total, "step": step})
                 last_bucket = bucket
 
         transfer(file.url, target, progress)
@@ -80,6 +76,21 @@ def install(
             target.rename(target.with_name(target.name + ".incomplete-" + uuid.uuid4().hex))
             raise ValueError(f"{file.name} did not match the expected checksum. Run setup again to download it anew.")
         return target
+
+    return fetch
+
+
+def install(
+    root: Path,
+    report: Callable[[dict], None],
+    cancelled: Callable[[], bool],
+    transfer=stage,
+) -> None:
+    runtime = root / ".runtime"
+    staging = runtime / "model-setup"
+
+    names = [entry.name for entry in (*ARCHIVES, *MODELS)]
+    fetch = fetcher(names, staging, "Downloading local AI", report, cancelled, transfer)
 
     llama = runtime / "llama"
     if not (llama / "llama-server.exe").is_file():
@@ -115,6 +126,10 @@ def install(
 class LocalAiSetup:
     """One download at a time, in its own thread, that the studio can start, pause and watch."""
 
+    what = "Local AI"
+    steps = STEPS
+    space_gb = SPACE_GB
+
     def __init__(self, settings: Settings, run: Callable[..., None] = install) -> None:
         self.settings = settings
         self._run = run
@@ -124,21 +139,28 @@ class LocalAiSetup:
         self._state = "idle"
         self._event: dict = {"message": "", "done": 0, "total": None, "step": 0}
 
+    def installed(self) -> bool:
+        return self.settings.model_configured
+
+    def staging(self) -> Path:
+        """Where unfinished downloads wait."""
+        return ROOT / ".runtime" / "model-setup"
+
     def status(self) -> dict:
         with self._lock:
-            started = (ROOT / ".runtime" / "model-setup").is_dir()
-            state = "installed" if self.settings.model_configured else self._state
+            started = self.staging().is_dir()
+            state = "installed" if self.installed() else self._state
             if state == "idle" and started:
                 state = "paused"
-            return {"state": state, "steps": STEPS, "space_gb": SPACE_GB, **self._event}
+            return {"state": state, "steps": self.steps, "space_gb": self.space_gb, **self._event}
 
     def start(self) -> dict:
         with self._lock:
-            if not self.settings.model_configured and (self._thread is None or not self._thread.is_alive()):
+            if not self.installed() and (self._thread is None or not self._thread.is_alive()):
                 self._stop.clear()
                 self._state = "downloading"
                 self._event = {"message": "Starting the download", "done": 0, "total": None, "step": 0}
-                self._thread = threading.Thread(target=self._work, name="local-ai-setup", daemon=True)
+                self._thread = threading.Thread(target=self._work, name=f"{type(self).__name__}-setup", daemon=True)
                 self._thread.start()
         return self.status()
 
@@ -160,16 +182,16 @@ class LocalAiSetup:
     def _work(self) -> None:
         try:
             free = shutil.disk_usage(ROOT).free
-            if free < SPACE_GB * 1024**3 and not (ROOT / ".runtime" / "model-setup").is_dir():
-                raise OSError(f"Local AI needs {SPACE_GB} GB, and this drive has {free // 1024**3} GB free.")
+            if free < self.space_gb * 1024**3 and not self.staging().is_dir():
+                raise OSError(f"{self.what} needs {self.space_gb} GB, and this drive has {free // 1024**3} GB free.")
             self._run(ROOT, self._report, self._stop.is_set)
-            state, message = "installed", "Local AI is ready"
+            state, message = "installed", f"{self.what} is ready"
         except InterruptedError:
             state, message = "paused", ""
         except urllib.error.URLError:
             state, message = "failed", "The download stopped. Check your connection and resume it."
         except (OSError, ValueError, zipfile.BadZipFile) as error:
-            log.warning("Local AI setup failed: %s", error)
+            log.warning("%s setup failed: %s", self.what, error)
             state, message = "failed", str(error)
         with self._lock:
             self._state = state

@@ -1,5 +1,7 @@
 import type { Preview, SceneObject } from "../types";
 import { walksAbout } from "../lib/people";
+import { BUILDING_DOOR } from "./buildings/doors";
+import { insideOf, openUp, type Block } from "./buildings/rooms";
 import { gridHeight, shapeOf } from "./ground/shape";
 import { hitsRock } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
@@ -13,27 +15,49 @@ export function groundHeight(terrain: Terrain, x: number, z: number): number {
   return shape ? gridHeight(shape.heights, shape.side, terrain.size_m, x, z) : gridHeight(terrain.heights, terrain.resolution, terrain.size_m, x, z);
 }
 
+/** What feet stand on where nothing else is: the land, or the street that lies over it. */
+export const landAt = (preview: Preview, x: number, z: number) => Math.max(groundHeight(preview.terrain, x, z), preview.street?.(x, z) ?? -Infinity);
+
 /** How high a foot steps up without a jump, and how much room a body needs above it, in metres. */
 export const STEP = 0.45;
-const TALL = 1.75;
+export const TALL = 1.75;
 /** Bins, barrels and barriers are lower than this, so somebody on a bridge passes above them. */
 const LOW = 1.2;
 
+/** How near a body comes to the walls and the furniture of a building. Less than elsewhere, so that a door is easy to walk through. */
+const SLIM = 0.27;
+
 const topOf = (object: SceneObject) => object.position[1] + object.size[1];
+
+/** Where a spot is in an object's own metres, from the middle of its foot. */
+function within(point: Point, { position, rotation_y }: SceneObject): Point {
+  const dx = point.x - position[0], dz = point.z - position[2], cos = Math.cos(rotation_y), sin = Math.sin(rotation_y);
+  return { x: cos * dx - sin * dz, z: sin * dx + cos * dz };
+}
+const gapTo = ({ x, z }: Point, { x0, x1, z0, z1 }: Block) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+/** Whether feet at `foot` over the building's own foot walk into a part of it: not over it, and not under it. */
+const stops = ({ y0, y1 }: Block, foot: number) => y1 > foot + STEP && y0 < foot + TALL;
 
 /** Whether an object stands in the way. With `feet`, one that is low enough to step on or high enough to pass under doesn't. */
 export function hitsObject(point: Point, object: SceneObject, radius = 0.38, feet?: number): boolean {
   if (feet !== undefined && (topOf(object) <= feet + STEP && standsOn(object) || object.position[1] >= feet + TALL)) return false;
   // Whoever walks about is somewhere else by now. The crowd knows where.
   if (walksAbout(object)) return false;
+  // Somebody who walks can go in: only its walls and furniture stop them.
+  const inside = feet === undefined ? null : insideOf(object);
+  if (inside) {
+    const at = within(point, object), foot = feet! - object.position[1], slim = Math.min(radius, SLIM);
+    if (Math.abs(at.x) > object.size[0] / 2 + 2 || Math.abs(at.z) > object.size[2] / 2 + 2) return false;
+    return inside.blocks.some((block) => stops(block, foot) && gapTo(at, block) < slim);
+  }
   const dx = point.x - object.position[0], dz = point.z - object.position[2];
   if (object.kind === "tree") {
     if (object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)) return false;
     const trunk = Math.min(1.1, Math.max(0.25, object.size[0] * 0.1));
     return Math.hypot(dx, dz) < trunk + radius;
   }
-  const cos = Math.cos(object.rotation_y), sin = Math.sin(object.rotation_y);
-  const x = cos * dx - sin * dz, z = sin * dx + cos * dz;
+  if (object.category === BUILDING_DOOR) radius = Math.min(radius, SLIM);
+  const { x, z } = within(point, object);
   const nearestX = Math.max(-object.size[0] / 2, Math.min(object.size[0] / 2, x));
   const nearestZ = Math.max(-object.size[2] / 2, Math.min(object.size[2] / 2, z));
   return Math.hypot(x - nearestX, z - nearestZ) < radius;
@@ -50,12 +74,42 @@ export interface Floor {
 
 /** What feet at a height come down on: the ground, or the top of an object under them. */
 export function floorAt(preview: Preview, x: number, z: number, feet: number): Floor {
-  let floor: Floor = { height: groundHeight(preview.terrain, x, z), object: null };
+  let floor: Floor = { height: landAt(preview, x, z), object: null };
   for (const object of preview.objects) {
-    const top = topOf(object);
-    if (top > floor.height && top <= feet + STEP && standsOn(object) && hitsObject({ x, z }, object, 0.16)) floor = { height: top, object };
+    const top = topOf(object), inside = insideOf(object);
+    if (inside) {
+      const at = within({ x, z }, object), foot = feet - object.position[1];
+      if (Math.abs(at.x) > object.size[0] / 2 + 2 || Math.abs(at.z) > object.size[2] / 2 + 2) continue;
+      for (const part of [...inside.floors, ...inside.blocks]) {
+        const height = object.position[1] + part.y1;
+        if (height > floor.height && part.y1 <= foot + STEP && gapTo(at, part) < 0.16) floor = { height, object };
+      }
+    } else if (top > floor.height && top <= feet + STEP && standsOn(object) && hitsObject({ x, z }, object, 0.16)) floor = { height: top, object };
   }
   return floor;
+}
+
+/** How high somebody's head can go at a spot: under the ceiling of the room they are in, or anywhere. */
+export function lidOver(preview: Preview, x: number, z: number, feet: number): number {
+  let lid = Infinity;
+  for (const object of preview.objects) {
+    const inside = insideOf(object);
+    if (!inside) continue;
+    const at = within({ x, z }, object), foot = feet - object.position[1];
+    if (Math.abs(at.x) > object.size[0] / 2 || Math.abs(at.z) > object.size[2] / 2) continue;
+    for (const part of inside.blocks) if (part.y0 >= foot + TALL - 0.3 && gapTo(at, part) === 0) lid = Math.min(lid, object.position[1] + part.y0);
+  }
+  return lid;
+}
+
+/** The objects around somebody without what already touches them, such as a door that closed on them, so nothing holds them. Of a building only that part goes. */
+export function letGo(objects: SceneObject[], point: Point, feet: number): SceneObject[] {
+  return objects.flatMap((object) => {
+    if (!hitsObject(point, object, undefined, feet)) return [object];
+    if (!insideOf(object)) return [];
+    const at = within(point, object), foot = feet - object.position[1];
+    return [openUp(object, (block) => !stops(block, foot) || gapTo(at, block) >= SLIM)];
+  });
 }
 
 /** Whether something of the wild, such as a boulder, stands at a spot. */
@@ -65,10 +119,10 @@ export type Blocked = (point: Point) => boolean;
 export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number): boolean {
   const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
-  const water = waterLevelAt(preview, point.x, point.z);
-  if (water !== null && groundHeight(preview.terrain, point.x, point.z) < water + 0.15) return false;
+  const water = waterLevelAt(preview, point.x, point.z), land = landAt(preview, point.x, point.z);
+  if (water !== null && land < water + 0.15) return false;
   return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview)
-    && !(hitsClutter(point, preview) && (feet === undefined || feet < groundHeight(preview.terrain, point.x, point.z) + LOW));
+    && !(hitsClutter(point, preview) && (feet === undefined || feet < land + LOW));
 }
 
 export function findSpawn(preview: Preview, blocked?: Blocked): Point | null {

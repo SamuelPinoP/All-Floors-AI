@@ -5,6 +5,7 @@ import { groundHeight } from "../playWorld";
 import { SEA_REACH } from "../surroundings";
 import { createBed, type Bed } from "./bed";
 import { lakeMesh, riverMesh, still } from "./courses";
+import { createFallMaterial, createMist, fallGeometry } from "./falls";
 import type { MirrorUniforms, Shiny } from "../reflections";
 import type { WeatherUniforms } from "../terrainSurface";
 import { createWaterMaterial, createWaterUniforms, type WaterLook } from "./surface";
@@ -22,7 +23,6 @@ export class Waters extends THREE.Group {
   private items: { dispose: () => void }[] = [];
   private bed: Bed | null = null;
   private bedOf: Preview["terrain"] | null = null;
-  private spray: THREE.Points[] = [];
   private preview: Preview | null = null;
   /** Whether any water was in view when the last frame was drawn. */
   private seen = false;
@@ -32,12 +32,14 @@ export class Waters extends THREE.Group {
     this.uniforms = createWaterUniforms(mirror, weather);
   }
 
+  /** The ground under the water moved. */
+  refresh() { this.bed?.refresh(); }
+
   /** Draw a world's water. The old water goes last, so its shaders are still there for the new. */
   fill(preview: Preview, outside: ((x: number, z: number) => number) | null) {
     const old = this.items;
     this.items = [];
     this.clear();
-    this.spray = [];
     this.preview = preview;
     this.uniforms.wavePicture.value ??= wavePicture(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     if (this.bedOf !== preview.terrain) {
@@ -71,6 +73,7 @@ export class Waters extends THREE.Group {
   }
 
   private addFeature(feature: WaterFeature, ground: (x: number, z: number) => number) {
+    if (feature.kind === "waterfall") return this.addFall(feature, ground);
     const look: WaterLook = { colour: feature.color, murk: 0.12 + feature.opacity ** 3 * 0.9, roughness: feature.roughness * 0.5, speed: feature.speed, foam: feature.foam * 2, waves: 0.5, running: feature.kind !== "surface" };
     let geometry: THREE.BufferGeometry;
     if (feature.kind === "river") geometry = riverMesh({ points: feature.points, width_m: feature.width }, ground, 1);
@@ -81,23 +84,20 @@ export class Waters extends THREE.Group {
       geometry.setIndex(indices);
       geometry.computeVertexNormals();
       still(geometry);
-      if (feature.kind === "waterfall") this.pour(geometry, feature);
     }
-    const mesh = this.show(geometry, look);
-    mesh.userData.waterId = feature.id;
-    this.addSpray(feature);
+    this.show(geometry, look).userData.waterId = feature.id;
   }
 
-  /** A waterfall's water runs down its own length, all of it white. */
-  private pour(geometry: THREE.BufferGeometry, feature: WaterFeature) {
-    const course = geometry.getAttribute("course") as THREE.BufferAttribute, rush = geometry.getAttribute("rush") as THREE.BufferAttribute, path = feature.points;
-    const along = [0];
-    for (let i = 1; i < path.length; i++) along.push(along[i - 1] + Math.hypot(...path[i].map((value, k) => value - path[i - 1][k])));
-    for (let i = 0; i < course.count; i++) {
-      const at = i % (path.length * 2), step = Math.floor(at / 2), a = path[Math.max(0, step - 1)], b = path[Math.min(path.length - 1, step + 1)], flat = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-      course.setXYZW(i, (at % 2 - 0.5) * feature.width, along[step], (b[0] - a[0]) / flat, (b[2] - a[2]) / flat);
-      rush.setX(i, 0.85);
-    }
+  private addFall(feature: WaterFeature, ground: (x: number, z: number) => number) {
+    const geometry = fallGeometry(feature, ground), material = createFallMaterial(feature, this.uniforms), sheet = new THREE.Mesh(geometry, material), mist = createMist(feature, this.uniforms);
+    sheet.receiveShadow = true;
+    sheet.renderOrder = 2;
+    sheet.userData.waterId = feature.id;
+    this.items.push(geometry, material);
+    this.add(sheet);
+    if (!mist) return;
+    this.items.push(mist.geometry, mist.material as THREE.Material);
+    this.add(mist);
   }
 
   private show(geometry: THREE.BufferGeometry, look: WaterLook): THREE.Mesh {
@@ -109,32 +109,7 @@ export class Waters extends THREE.Group {
     return mesh;
   }
 
-  private addSpray(feature: WaterFeature) {
-    if (feature.kind !== "waterfall") return;
-    const base: number[] = [], [x, y, z] = feature.points[feature.points.length - 1];
-    for (let i = 0; i < Math.round(feature.splash * 90); i++) {
-      const angle = i * 2.399963, r = (i % 13) / 13 * feature.width * 0.5;
-      base.push(x + Math.cos(angle) * r, y + (i % 7) * feature.splash * 0.12, z + Math.sin(angle) * r);
-    }
-    if (!base.length) return;
-    const geometry = new THREE.BufferGeometry(), material = new THREE.PointsMaterial({ color: "#d4f5ed", size: 0.24, transparent: true, opacity: 0.65, depthWrite: false });
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(base, 3));
-    this.items.push(geometry, material);
-    const points = new THREE.Points(geometry, material);
-    points.userData.splash = { base: Float32Array.from(base), strength: feature.splash };
-    this.spray.push(points);
-    this.add(points);
-  }
-
-  tick(delta: number) {
-    const time = this.uniforms.waterTime.value += delta;
-    this.spray.forEach((points, i) => {
-      const { base, strength } = points.userData.splash as { base: Float32Array; strength: number }, position = points.geometry.getAttribute("position") as THREE.BufferAttribute;
-      (points.material as THREE.PointsMaterial).opacity = 0.55 + Math.sin(time * 2 + i) * 0.15;
-      for (let j = 0; j < position.count; j++) position.setY(j, base[j * 3 + 1] + Math.sin((time * 0.8 + j * 0.618) % 1 * Math.PI) * strength * 0.7);
-      position.needsUpdate = true;
-    });
-  }
+  tick(delta: number) { this.uniforms.waterTime.value += delta; }
 
   /** The water nearest to the viewer, or null while none was in view. */
   shiny({ x, z }: THREE.Vector3): Shiny | null {

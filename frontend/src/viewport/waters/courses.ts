@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { River, WaterBody } from "../../types";
+import { inBody } from "../water";
 
 /** A water mesh: `course` is metres across and along the flow, then the way it flows; `rush` is 0 where it is calm and 1 in rapids. */
 export function waterMesh(positions: number[], course: number[], rush: number[], index: number[]): THREE.BufferGeometry {
@@ -26,9 +27,10 @@ type Ground = (x: number, z: number) => number;
 /** A lake as wide as its basin: it spreads from the middle until the ground is higher than the water. */
 export function lakeMesh(body: WaterBody, ground: Ground, cell: number): THREE.BufferGeometry {
   const [cx, cz] = body.center, reach = Math.ceil(body.radius_m * 1.6 / cell), side = reach * 2 + 1;
-  const deep = (i: number, j: number) => ground(cx + i * cell, cz + j * cell) < body.level_m;
+  const deep = (i: number, j: number) => inBody(body, cx + i * cell, cz + j * cell, 1.6) && ground(cx + i * cell, cz + j * cell) < body.level_m;
   const wet = new Uint8Array(side * side), at = (i: number, j: number) => (j + reach) * side + i + reach, queue: [number, number][] = [];
-  const near = Math.max(1, Math.round(body.radius_m * 0.25 / cell));
+  // A sea that became a lake may have its water anywhere on its floor.
+  const near = body.area ? reach : Math.max(1, Math.round(body.radius_m * 0.25 / cell));
   for (let j = -near; j <= near; j++) for (let i = -near; i <= near; i++) if (deep(i, j)) { wet[at(i, j)] = 1; queue.push([i, j]); }
   while (queue.length) {
     const [i, j] = queue.pop()!;
