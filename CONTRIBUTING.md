@@ -122,7 +122,7 @@ Run these on the final commit before you open or update a PR, and copy their rea
 | Backend lint and tests (Windows, Python 3.14) | The backend works on the owner's setup |
 | Backend lint and tests (Linux, Python 3.11) | The backend works on the oldest Python the README promises |
 | Build the studio and smoke-test the app | On Windows, `setup.ps1` installs and builds from nothing, `start.ps1` starts the app and closing it frees the port, the export and viewport asset builders match, and the app goes from prompt to scene and object export end to end |
-| Browser end-to-end test | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshot-and-trace` artifact |
+| Browser end-to-end test (three parts at once) | The studio in Chromium turns a prompt into a scene the viewport really draws, and play, chat, undo and the editors work; the screenshots, and the trace of a failed test, are uploaded as the `e2e-screenshots-…` artifacts |
 | All checks passed | Every job above succeeded. A failed, skipped or cancelled job fails it |
 
 The smoke test and the browser test write tables to the run's summary page, and the browser test links its screenshot there. A ruleset can require these checks by name before merging (#5), so renaming a job means updating the ruleset.

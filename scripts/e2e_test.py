@@ -24,7 +24,7 @@ then `python -m playwright install chromium --only-shell`), and the studio build
 No model is loaded and nothing leaves this PC.
 
 Usage:
-    python scripts/e2e_test.py [--out DIR] [--only NAME ...] [--list]
+    python scripts/e2e_test.py [--out DIR] [--only NAME ...] [--shard I/N] [--list]
 """
 
 from __future__ import annotations
@@ -38,7 +38,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -119,6 +120,41 @@ def wait_for_server(server: subprocess.Popen, base: str) -> None:
             pass
         time.sleep(0.5)
     raise TimeoutError("no answer from /api/health within 60 s")
+
+
+@contextmanager
+def running_app(log_path: Path) -> Iterator[str]:
+    """Start the real app with a throwaway data folder and no model; yields its address."""
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="p2w-e2e-", ignore_cleanup_errors=True) as temporary:
+        data_dir = Path(temporary)
+        # The deterministic planner: no model files, and a port nothing listens on.
+        env = dict(
+            os.environ,
+            P2W_DATA_DIR=str(data_dir),
+            P2W_MODEL_PATH=str(data_dir / "no-model.gguf"),
+            P2W_LLAMA_SERVER=str(data_dir / "no-llama-server.exe"),
+            P2W_LLAMA_PORT=str(free_port()),
+            P2W_AUTO_START_MODEL="0",
+            PYTHONUNBUFFERED="1",
+        )
+        with log_path.open("w", encoding="utf-8") as log:
+            server = subprocess.Popen(
+                [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend",
+                 "--host", "127.0.0.1", "--port", str(port)],
+                cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+            )
+            try:
+                wait_for_server(server, base)
+                yield base
+            finally:
+                server.terminate()
+                try:
+                    server.wait(15)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
 
 
 def project_ids(base: str) -> set[str]:
@@ -358,12 +394,21 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     return failure, detail
 
 
+def shard(text: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+)/(\d+)", text)
+    if not match or not 1 <= int(match[1]) <= int(match[2]) <= len(TESTS):
+        raise argparse.ArgumentTypeError(f"use I/N, with N from 1 to {len(TESTS)}")
+    return int(match[1]), int(match[2])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path(tempfile.gettempdir()) / "all-floors-ai-e2e",
                         help="Folder for the screenshots, and the trace of a test that fails.")
     parser.add_argument("--only", nargs="+", choices=list(TESTS), metavar="NAME",
                         help=f"Run only these tests: {', '.join(TESTS)}.")
+    parser.add_argument("--shard", type=shard, metavar="I/N",
+                        help="Run part I of N, so CI can split the tests over several machines.")
     parser.add_argument("--list", action="store_true", help="List the tests and exit.")
     args = parser.parse_args()
     if args.list:
@@ -377,48 +422,26 @@ def main() -> int:
         print("The studio is not built. Run `npm --prefix frontend run build` first.", file=sys.stderr)
         return 1
 
-    port = free_port()
-    base = f"http://127.0.0.1:{port}"
-    data_dir = Path(tempfile.mkdtemp(prefix="p2w-e2e-"))
-    # The deterministic planner: no model files, and a port nothing listens on.
-    env = dict(
-        os.environ,
-        P2W_DATA_DIR=str(data_dir),
-        P2W_MODEL_PATH=str(data_dir / "no-model.gguf"),
-        P2W_LLAMA_SERVER=str(data_dir / "no-llama-server.exe"),
-        P2W_LLAMA_PORT=str(free_port()),
-        P2W_AUTO_START_MODEL="0",
-        PYTHONUNBUFFERED="1",
-    )
+    names = list(args.only or TESTS)
+    if args.shard:
+        index, count = args.shard
+        names = names[index - 1::count]
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None
-    with log_path.open("w", encoding="utf-8") as log:
-        server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend",
-             "--host", "127.0.0.1", "--port", str(port)],
-            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-        )
-        try:
-            wait_for_server(server, base)
-            with sync_playwright() as playwright:
-                # Software WebGL, so the test runs the same on a runner without a GPU.
-                browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
-                for name in args.only or TESTS:
-                    started = time.perf_counter()
-                    failure, detail = run_test(browser, base, out, name)
-                    results.append((TESTS[name][0], failure, detail, time.perf_counter() - started))
-                    print(f"[{'FAIL' if failure else 'pass'}] {TESTS[name][0]}: {failure or detail} "
-                          f"({results[-1][3]:.1f} s)", flush=True)
-                browser.close()
-        except Exception as exc:  # the server or the browser itself, not one test
-            broken = f"{type(exc).__name__}: {exc}"
-        finally:
-            server.terminate()
-            try:
-                server.wait(15)
-            except subprocess.TimeoutExpired:
-                server.kill()
+    try:
+        with running_app(log_path) as base, sync_playwright() as playwright:
+            # Software WebGL, so the test runs the same on a runner without a GPU.
+            browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            for name in names:
+                started = time.perf_counter()
+                failure, detail = run_test(browser, base, out, name)
+                results.append((TESTS[name][0], failure, detail, time.perf_counter() - started))
+                print(f"[{'FAIL' if failure else 'pass'}] {TESTS[name][0]}: {failure or detail} "
+                      f"({results[-1][3]:.1f} s)", flush=True)
+            browser.close()
+    except Exception as exc:  # the server or the browser itself, not one test
+        broken = f"{type(exc).__name__}: {exc}"
 
     table = ["| Test | Result | Detail | Time |", "|---|---|---|---:|"]
     for title, failure, detail, seconds in results:

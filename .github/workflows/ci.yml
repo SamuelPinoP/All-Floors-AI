@@ -137,8 +137,12 @@ jobs:
         run: python scripts/run_backend_tests.py
 
   e2e:
-    name: Browser end-to-end test
+    name: Browser end-to-end test (part ${{ matrix.part }} of 3)
     needs: studio-checks
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -159,16 +163,17 @@ jobs:
           python -m playwright install chromium --only-shell
       # One test per thing a person does in the studio (scripts/e2e_test.py
       # --list), each on a page of its own, so a failure names what broke.
-      # Chromium draws WebGL in software, so no graphics card is needed.
+      # Chromium draws WebGL in software, so no graphics card is needed. That is
+      # slow, so three machines share the tests; a new test joins a part by itself.
       - name: Use the studio in a browser
         timeout-minutes: 8
-        run: python scripts/e2e_test.py --out e2e-artifacts
+        run: python scripts/e2e_test.py --shard ${{ matrix.part }}/3 --out e2e-artifacts
       - name: Upload the screenshots, and the trace of a failed test
         id: upload
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-screenshot-and-trace
+          name: e2e-screenshots-${{ matrix.part }}
           path: e2e-artifacts
           retention-days: 14
           if-no-files-found: warn
@@ -177,7 +182,7 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
-          echo "Screenshots, server log and the trace of any failed test: [download e2e-screenshot-and-trace]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Screenshots, server log and the trace of any failed test: [download the pictures]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
           echo "Open a trace at https://trace.playwright.dev or with: python -m playwright show-trace trace-NAME.zip" >> "$GITHUB_STEP_SUMMARY"
 
   studio:
