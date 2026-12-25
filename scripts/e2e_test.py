@@ -61,6 +61,8 @@ from playwright.sync_api import (
 # A machine without a graphics card can stand still for half a minute while the world
 # is drawn, so what a test expects to see gets longer than Playwright's own 5 seconds.
 expect.set_options(timeout=60_000)
+# Finding and pressing something waits for a finished picture too. Two tests ran past 30 seconds on such a machine.
+SLOW = 90_000
 
 
 def save_screenshot(page: Page, path: Path) -> None:
@@ -216,8 +218,8 @@ class Studio:
 
     def wait_until_drawn(self) -> None:
         # The view sets this once the world's objects are built and a frame is drawn.
-        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=30_000)
-        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=30_000)
+        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=SLOW)
+        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=SLOW)
 
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
@@ -285,7 +287,7 @@ def prompt_to_scene(studio: Studio) -> str:
     page, base = studio.page, studio.base
     page.goto(base)
     before = project_ids(base)
-    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=30_000)
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=SLOW)
     studio.shot("home")
     page.get_by_label("Describe a world").fill(PROMPT)
     studio.button("Generate").click()
@@ -361,7 +363,7 @@ def from_a_picture(studio: Studio) -> str:
     files.set_input_files({"name": "notes.png", "mimeType": "image/png", "buffer": b"not a picture"})
     page.get_by_text("can't read this file as a picture").wait_for(timeout=15_000)
     files.set_input_files({"name": "alps.png", "mimeType": "image/png", "buffer": picture_file(mountains)})
-    page.get_by_text("Read from its colours, without AI").wait_for(timeout=30_000)
+    page.get_by_text("Read from its colours, without AI").wait_for(timeout=SLOW)
     words = prompt.input_value()
     assert words.startswith("Give it a bridge. Snow-capped mountains"), f"the picture became {words!r}"
     studio.shot("picture")
@@ -514,24 +516,24 @@ def chat_and_undo(studio: Studio) -> str:
     studio.button("Conversation").click()
     link.wait_for(timeout=15_000)
     studio.button("Undo").click()
-    link.wait_for(state="detached", timeout=30_000)
+    link.wait_for(state="detached", timeout=SLOW)
     # The scene updates before the restore request finishes refreshing the project
     # list. Wait until the controls can accept another edit before sending the shortcut.
-    expect(studio.button("Redo")).to_be_enabled(timeout=30_000)
+    expect(studio.button("Redo")).to_be_enabled(timeout=SLOW)
     page.keyboard.press("Control+y")
-    link.wait_for(timeout=30_000)
+    link.wait_for(timeout=SLOW)
     answers = page.locator(".prompt__answer")
     more = {"Add three streetlights.": "Added 3 streetlights.", "Make it dusk": "It's dusk now.",
             "Add two benches": "Added 2 benches.", "Make it foggy": "It's foggy now."}
     for number, (message, answer) in enumerate(more.items(), start=2):
-        expect(prompt).to_be_enabled(timeout=30_000)
+        expect(prompt).to_be_enabled(timeout=SLOW)
         prompt.fill(message)
         prompt.press("Enter")
         expect(answers).to_have_count(number, timeout=GENERATION_TIMEOUT_MS)
         expect(answers.last).to_have_text(answer)
     for message in ("Make it foggy", "Add two benches"):
-        page.get_by_role("button", name=f"Undo: {message}").click(timeout=30_000)
-        page.get_by_role("button", name=f"Redo: {message}").wait_for(timeout=30_000)
+        page.get_by_role("button", name=f"Undo: {message}").click(timeout=SLOW)
+        page.get_by_role("button", name=f"Redo: {message}").wait_for(timeout=SLOW)
     expect(page.locator(".prompt__answer--undone")).to_have_count(2)
     studio.shot("chat-undone")
     studio.button("Details").click()
@@ -576,7 +578,7 @@ def things_that_do_something(studio: Studio) -> str:
     menu = page.get_by_role("dialog", name="Paused")
     menu.get_by_role("button", name="Go to my saved place").click()
     menu.get_by_role("button", name="Keep playing").click()
-    page.get_by_text("1 / 1").wait_for(timeout=30_000)
+    page.get_by_text("1 / 1").wait_for(timeout=SLOW)
     page.get_by_text("Lost crate: Hello!").wait_for(timeout=10_000)
     studio.shot("picked-up")
     return "a crate was made something to pick up, with a rule that speaks, and picked up in Play"
@@ -974,7 +976,7 @@ def exports(studio: Studio) -> str:
     studio.button("Home").click()
     page.get_by_label("Open a world file").set_input_files(
         {"name": "kept.allfloors", "mimeType": "application/octet-stream", "buffer": kept})
-    page.wait_for_url(re.compile(r"#/world/"), timeout=30_000)
+    page.wait_for_url(re.compile(r"#/world/"), timeout=SLOW)
     studio.wait_until_drawn()
     assert page.url != first, "the world file replaced the world it came from"
     again = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
@@ -1008,6 +1010,7 @@ def a_game(studio: Studio) -> str:
     context = studio.page.context.browser.new_context(
         viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
     try:
+        context.set_default_timeout(SLOW)
         page = context.new_page()
         errors: list[str] = []
         asked: list[str] = []
@@ -1055,7 +1058,7 @@ def a_game(studio: Studio) -> str:
         sounds = (folder / "sounds.js").read_text(encoding="ascii").count(".mp3") - lasting
         assert sounds > 10, f"the game took only {sounds} sounds along"
         page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)"
-                               " && window.testSound.played > 1", arg=sounds, timeout=30_000)
+                               " && window.testSound.played > 1", arg=sounds, timeout=SLOW)
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
@@ -1109,6 +1112,7 @@ def things_that_fall(studio: Studio) -> str:
     page.goto("about:blank")
     context = page.context.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=0.5, offline=True)
     try:
+        context.set_default_timeout(SLOW)
         game = context.new_page()
         errors: list[str] = []
         game.on("pageerror", lambda error: errors.append(str(error)))
@@ -1265,7 +1269,7 @@ def model_editor(studio: Studio) -> str:
     box = stage.bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     colour = window.get_by_label("Color", exact=True)
-    expect(colour).to_be_visible(timeout=30_000)
+    expect(colour).to_be_visible(timeout=SLOW)
     colour.fill("#b3261e")
     colour.blur()
     undo, save = window.get_by_role("button", name="Undo"), window.get_by_role("button", name="Save", exact=True)
@@ -1308,9 +1312,9 @@ def model_editor(studio: Studio) -> str:
     with page.expect_response(lambda response: "/model?" in response.url and "message=" in response.url) as asked:
         prompt.press("Enter")
     assert asked.value.ok, f"the part was not changed: {asked.value.text()}"
-    expect(page.locator(".prompt__answer")).to_have_text("I made the ball of Boulder dark green.", timeout=30_000)
+    expect(page.locator(".prompt__answer")).to_have_text("I made the ball of Boulder dark green.", timeout=SLOW)
     studio.button("Add").click()
-    expect(studio.button("Add Red boulder")).to_be_visible(timeout=30_000)
+    expect(studio.button("Add Red boulder")).to_be_visible(timeout=SLOW)
     return "a boulder got another colour, a dent and a ball on top, took its place again and is in the library too"
 
 
@@ -1391,7 +1395,7 @@ def accessibility(studio: Studio) -> str:
     """Every screen in the accessibility tree, and every control in reach at twice the size."""
     page = studio.page
     page.goto(studio.base)
-    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=30_000)
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=SLOW)
     problems = [f"home: {problem}" for problem in screen_reader_problems(page)]
 
     def check(where: str, part: str) -> None:
@@ -1459,7 +1463,7 @@ def without_a_mouse(studio: Studio) -> str:
         raise AssertionError(f"{key} never reached {name!r}: {passed}")
 
     page.goto(studio.base)
-    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=30_000)
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=SLOW)
     go_to("Describe a world")
     keys.type(SMALL_WORLD)
     keys.press("Enter")
@@ -1505,7 +1509,7 @@ def without_a_mouse(studio: Studio) -> str:
     with page.expect_response(lambda response: response.url.endswith("/edits")) as planted:
         keys.press("Enter")
     assert planted.value.ok, f"planting failed (HTTP {planted.value.status}): {planted.value.text()}"
-    expect(studio.button("Undo")).to_be_enabled(timeout=30_000)
+    expect(studio.button("Undo")).to_be_enabled(timeout=SLOW)
 
     studio.hold_view(True)
     go_to("Play world", "Shift+Tab")
@@ -1517,10 +1521,10 @@ def without_a_mouse(studio: Studio) -> str:
     assert game["name"] == "World exploration", f"the keyboard is on {game['name']!r} while playing"
     assert not game["ring"], "a frame lies over the world while playing"
     keys.press("Escape")
-    page.get_by_role("dialog", name="Paused").wait_for(timeout=30_000)
+    page.get_by_role("dialog", name="Paused").wait_for(timeout=SLOW)
     go_to("Leave the world")
     keys.press("Enter")
-    expect(studio.button("Play world")).to_be_enabled(timeout=30_000)
+    expect(studio.button("Play world")).to_be_enabled(timeout=SLOW)
     assert page.evaluate("document.activeElement !== document.body"), "the keyboard was lost when Play ended"
     return "a world made, changed, undone, walked through, planted and played with the keyboard alone"
 
@@ -1593,7 +1597,7 @@ def a_master_and_its_floor(studio: Studio) -> str:
     prompt.press("Enter")
     expect(page.locator(".prompt__answer")).to_have_text("Added a modern building.", timeout=GENERATION_TIMEOUT_MS)
     studio.shot("floor")
-    bar.get_by_role("button", name="Bring into master").click(timeout=30_000)
+    bar.get_by_role("button", name="Bring into master").click(timeout=SLOW)
 
     floors = page.get_by_role("list", name="Floors")
     floors.get_by_text("In the master").wait_for(timeout=GENERATION_TIMEOUT_MS)
@@ -1603,13 +1607,13 @@ def a_master_and_its_floor(studio: Studio) -> str:
     joined = httpx.get(f"{studio.base}/api/projects/{master['id']}", timeout=30).json()["preview"]
     houses = [item["id"] for item in joined["objects"] if item["kind"] == "building"]
     assert len(houses) == 1 and houses[0].startswith("f1_"), f"the floor's building isn't in the master: {houses}"
-    studio.button("Undo").click(timeout=30_000)
+    studio.button("Undo").click(timeout=SLOW)
     floors.get_by_text("Not in yet").wait_for(timeout=GENERATION_TIMEOUT_MS)
-    expect(prompt).to_be_enabled(timeout=30_000)
+    expect(prompt).to_be_enabled(timeout=SLOW)
     prompt.fill("Bring floor 1 into the master")
     prompt.press("Enter")
     expect(page.locator(".prompt__answer").last).to_contain_text("Old mill is in the master now", timeout=GENERATION_TIMEOUT_MS)
-    floors.get_by_text("In the master").wait_for(timeout=30_000)
+    floors.get_by_text("In the master").wait_for(timeout=SLOW)
     return "a floor from the master's land with a building of its own, brought in, undone, and brought in by a sentence"
 
 
@@ -1633,7 +1637,7 @@ def cast_a_spell(studio: Studio) -> str:
     page.wait_for_function("document.querySelector('[data-enemy]').style.opacity === '1'", timeout=60_000)
     studio.shot("spell-aim")
     page.keyboard.press("q")
-    page.wait_for_function("!document.querySelector('[data-slot]').classList.contains('fight__slot--ready')", timeout=30_000)
+    page.wait_for_function("!document.querySelector('[data-slot]').classList.contains('fight__slot--ready')", timeout=SLOW)
     # The shards land one after the other, and each takes some of its health.
     health = "Number(document.querySelector('[data-health]').style.transform.match(/scaleX\\((.*)\\)/)?.[1] ?? 1)"
     page.wait_for_function(f"{health} < 0.95", timeout=120_000)
@@ -1685,6 +1689,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     context.add_init_script(HOLD_FRAMES)
     # The greeting has a test of its own, and would lie over the world in the others.
     context.add_init_script("try { localStorage.setItem('p2w-first-steps', '1'); } catch { /* a game in a frame of its own has no storage */ }")
+    context.set_default_timeout(SLOW)
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
