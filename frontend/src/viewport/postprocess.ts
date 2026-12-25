@@ -108,13 +108,75 @@ class ContactShadePass extends Pass {
   }
 }
 
+/** The blur of a lens: whatever is nearer or further than the focus spreads into a soft disc. For photos only. */
+class LensPass extends Pass {
+  private quad = new FullScreenQuad();
+  private material = new THREE.ShaderMaterial({
+    uniforms: { depthMap: { value: null }, unproject: { value: new THREE.Matrix4() }, pixel: { value: new THREE.Vector2() }, picture: { value: null }, focus: { value: 10 }, size: { value: 0 } },
+    defines: { SPOTS: 96 }, vertexShader: VERTEX, depthTest: false, depthWrite: false,
+    fragmentShader: `${DEPTH}
+      uniform sampler2D picture;
+      uniform float focus, size;
+      const float WIDEST = 0.028;
+      /** Half the width of the disc a point becomes, in shares of the picture's height. */
+      float disc(float away) { return min(size * 0.5 * abs(away - focus) / away, WIDEST); }
+      void main() {
+        float here = -viewAt(at).z, own = disc(here), edge = pixel.y * 0.75;
+        vec3 sum = texture2D(picture, at).rgb;
+        float total = 1.0, reach = min(size * 0.5 * max(1.0, focus), WIDEST);
+        for (int i = 0; i < SPOTS; i++) {
+          float r = sqrt((float(i) + 0.5) / float(SPOTS)) * reach, turn = float(i) * 2.39996323;
+          vec2 spot = at + vec2(cos(turn) * pixel.x / pixel.y, sin(turn)) * r;
+          float away = -viewAt(spot).z, wide = disc(away);
+          // What lies behind something sharp must not spill over it.
+          if (away > here) wide = min(wide, own * 2.0);
+          sum += mix(sum / total, min(texture2D(picture, spot).rgb, vec3(12.0)), smoothstep(r - edge, r + edge, wide));
+          total += 1.0;
+        }
+        gl_FragColor = vec4(sum / total, 1.0);
+      }`,
+  });
+  depth: () => THREE.DepthTexture | null = () => null;
+
+  constructor(private camera: THREE.PerspectiveCamera) {
+    super();
+    this.enabled = false;
+  }
+
+  /** `size` is how wide something infinitely far away becomes, in shares of the picture's height. */
+  set(focus: number, size: number) {
+    this.enabled = size > 0.0004;
+    this.material.uniforms.focus.value = focus;
+    this.material.uniforms.size.value = size;
+  }
+
+  setSize(width: number, height: number) { this.material.uniforms.pixel.value.set(1 / width, 1 / height); }
+
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    const { uniforms } = this.material;
+    uniforms.depthMap.value = this.depth();
+    uniforms.unproject.value.copy(this.camera.projectionMatrixInverse);
+    uniforms.picture.value = readBuffer.texture;
+    this.quad.material = this.material;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+
+  dispose() {
+    this.material.dispose();
+    this.quad.dispose();
+  }
+}
+
 /** The finishing steps after the scene is drawn: contact shading, light and mist in the air, glow around bright things, and film-like colour. */
 export class Finish {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private passes: Pass[];
+  /** Off, except in photo mode. */
+  readonly lens: LensPass;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number, air: Air | null) {
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number, air: Air | null) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
@@ -122,7 +184,9 @@ export class Finish {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
     const shade = new ContactShadePass(camera, samples);
     if (air) air.depth = () => shade.depth;
-    this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.bloom, new OutputPass()];
+    this.lens = new LensPass(camera);
+    this.lens.depth = () => shade.depth;
+    this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.lens, this.bloom, new OutputPass()];
     for (const pass of this.passes) this.composer.addPass(pass);
   }
 
@@ -134,7 +198,11 @@ export class Finish {
   render(night: number) {
     this.bloom.strength = 0.14 + night * 0.18;
     this.bloom.threshold = 1.05 - night * 0.2;
+    // Every step covers the whole picture. Clearing first would wipe the depth that later steps still read.
+    const { autoClear } = this.renderer;
+    this.renderer.autoClear = false;
     this.composer.render();
+    this.renderer.autoClear = autoClear;
   }
 
   dispose() {
