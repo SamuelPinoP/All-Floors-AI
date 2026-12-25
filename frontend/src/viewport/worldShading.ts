@@ -9,7 +9,11 @@ const AIR = 0.2;
 
 let installed = false;
 
-/** Marks the spotlight that carries the clouds' shadows (clouds.ts) among those that carry maps. */
+/**
+ * Marks the spotlight that carries the weather among those of the street lamps. Its picture is the map
+ * of the clouds' shadows (clouds.ts), and its colour says how much snow, red, and water, green, lie
+ * on the land (weather.ts).
+ */
 export const CLOUD_MARK = 99;
 
 const mapLights = (code: string) => `
@@ -24,6 +28,50 @@ const mapLights = (code: string) => `
 /** Clouds take a share of the sunlight where their shadow falls. */
 const CLOUD_SHADE = mapLights(`if ( spotLights[ i ].decay > ${(CLOUD_MARK / 2).toFixed(1)} )
       sunShade *= 1.0 - vSpotLightCoord[ i ].z * ( 1.0 - texture2D( spotLightMap[ i ], vSpotLightCoord[ i ].xy ).r );`);
+
+/**
+ * Snow and rain on everything the weather reaches. Snow gathers on what faces up, first in patches,
+ * and water darkens rough surfaces and makes them shine. Materials that do this in their own way
+ * define OWN_WEATHER, or OWN_WET when only the water is theirs.
+ */
+const COAT = `
+#if defined( STANDARD ) && defined( USE_FOG ) && ( NUM_SPOT_LIGHTS > 0 ) && ! defined( OWN_WEATHER )
+  {
+    vec2 lying = vec2( 0.0 );
+    #pragma unroll_loop_start
+    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+      if ( spotLights[ i ].decay > ${(CLOUD_MARK / 2).toFixed(1)} ) lying = spotLights[ i ].color.rg;
+    }
+    #pragma unroll_loop_end
+    #ifdef USE_SKINNING
+      lying *= vec2( 0.35, 0.5 );
+    #endif
+    if ( lying.x + lying.y > 0.004 ) {
+      // Mostly the shape's own direction: snow evens out the small relief of bark and brick.
+      vec3 coatUp = transpose( mat3( viewMatrix ) ) * normalize( mix( nonPerturbedNormal, geometryNormal, 0.2 ) ), coatAt = cameraPosition + vFogRay;
+      #ifndef OWN_WET
+        material.diffuseColor *= mix( 1.0, 0.60, lying.y * ( 0.45 + 0.55 * max( coatUp.y, 0.0 ) ) * smoothstep( 0.25, 0.65, material.roughness ) );
+        #ifdef LEAF_THROUGH
+          // A crown of leaves that all mirrored the sky would look frosted.
+          float wetShine = 0.7;
+        #else
+          float wetShine = 0.34;
+        #endif
+        material.roughness = mix( material.roughness, min( material.roughness, wetShine ), lying.y * smoothstep( 0.15, 0.95, coatUp.y ) );
+      #endif
+      #ifdef LEAF_THROUGH
+        // Leaves shed some of it, and it lies on them in clumps.
+        lying *= vec2( LEAF_THROUGH < 0.5 ? 0.58 : 0.72, 0.45 );
+        float drift = ( sin( coatAt.x * 3.1 + coatAt.y * 4.7 ) * sin( coatAt.z * 3.7 - coatAt.y * 2.9 ) + sin( coatAt.x * 9.7 - coatAt.y * 13.1 ) * sin( coatAt.z * 11.3 + coatAt.y * 7.9 ) * 0.6 ) * 1.6;
+      #else
+      float drift = sin( coatAt.x * 1.7 + sin( coatAt.z * 2.3 ) * 1.3 ) * sin( coatAt.z * 1.9 + sin( coatAt.x * 1.1 ) * 1.7 ) * 0.5 + sin( coatAt.x * 6.1 + coatAt.y * 5.3 ) * sin( coatAt.z * 5.7 ) * 0.22;
+      #endif
+      float white = smoothstep( 1.1 - lying.x * 1.1, 1.45 - lying.x * 1.1, coatUp.y * 0.92 + drift * 0.22 );
+      material.diffuseColor = mix( material.diffuseColor, vec3( 0.89, 0.88, 0.89 ), white * 0.96 );
+      material.roughness = mix( material.roughness, 0.82, white );
+    }
+  }
+#endif`;
 
 /**
  * What the lamp map holds (streets/lampLight.ts): its left half the colour of the lamps' light on
@@ -101,6 +149,7 @@ export function installWorldShading() {
   const end = lights.indexOf("#if ( NUM_RECT_AREA_LIGHTS > 0 )");
   if (start < 0 || end < start) throw new Error("three.js changed its directional light shader; update worldShading.ts.");
   chunks.lights_fragment_begin = `${lights.slice(0, start)}
+${COAT}
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
   float sunShade = 1.0;
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0

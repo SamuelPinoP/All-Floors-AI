@@ -1161,6 +1161,21 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     return failure, detail
 
 
+# About how many seconds each test took on one of CI's machines, so that every part gets about as much to do.
+# One that isn't here counts as a minute.
+SECONDS = {"scene": 125, "home": 39, "handles": 84, "play": 45, "keyboard": 58, "accessibility": 24, "chat": 188,
+           "parts": 71, "materials": 123, "plants": 77, "water": 43, "atmosphere": 51, "objects": 113, "exports": 63,
+           "game": 62, "falling": 29, "local-ai": 63}
+
+
+def part_of(names: list[str], index: int, count: int) -> list[str]:
+    """The tests of one part. The longest go out first, each to the part with the least to do so far."""
+    parts: list[list[str]] = [[] for _ in range(count)]
+    for name in sorted(names, key=lambda name: -SECONDS.get(name, 60)):
+        min(parts, key=lambda part: sum(SECONDS.get(other, 60) for other in part)).append(name)
+    return [name for name in names if name in parts[index - 1]]
+
+
 def shard(text: str) -> tuple[int, int]:
     match = re.fullmatch(r"(\d+)/(\d+)", text)
     if not match or not 1 <= int(match[1]) <= int(match[2]) <= len(TESTS):
@@ -1192,7 +1207,7 @@ def main() -> int:
     names = list(args.only or TESTS)
     if args.shard:
         index, count = args.shard
-        names = names[index - 1::count]
+        names = part_of(names, index, count)
     log_path = out / "server.log"
     results: list[tuple[str, str | None, str, float]] = []
     broken: str | None = None
