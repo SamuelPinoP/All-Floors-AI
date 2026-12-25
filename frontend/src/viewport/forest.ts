@@ -94,6 +94,7 @@ const LEAF_EDGE = "vec3 cardFace = normalize(cross(dFdx(vViewPosition), dFdy(vVi
 
 /** Turns the surface of a leafy card into that of the leaf that is seen there. */
 const LEAF_FACES = /* glsl */ `
+  vec3 leafSide = normal;
   float leafNear = 1.0 - smoothstep(1.0, 4.5, leafBlur);
   if (leafNear > 0.0) {
     vec3 cardX = dFdx(-vViewPosition), cardY = dFdy(-vViewPosition);
@@ -102,7 +103,10 @@ const LEAF_FACES = /* glsl */ `
     vec3 across = normalize((cardX * pictureY.y - cardY * pictureX.y) * turned), along = normalize((cardY * pictureX.x - cardX * pictureY.x) * turned);
     vec3 shape = texture2D(leafShape, vMapUv).xyz * 2.0 - 1.0;
     vec3 leafFace = normalize(across * shape.x + along * shape.y + normalize(cross(across, along)) * shape.z);
+    // The upper side is waxy, the underside dull.
     if (dot(leafFace, vViewPosition) < 0.0) leafFace = -leafFace;
+    else roughnessFactor = mix(roughnessFactor, 0.52, leafNear);
+    leafSide = normalize(mix(normal, leafFace, leafNear));
     normal = normalize(mix(normal, leafFace, 0.55 * leafNear));
   }
 `;
@@ -277,7 +281,7 @@ export class Forest extends THREE.Object3D {
     const smooth = this.quality.antialias, side = this.quality.leafSize, sharp = Math.min(8, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
     const drawn = kind === "broadleaf" && this.renderer ? drawSprigs(this.renderer, side, sharp) : null, map = drawn?.textures[0] ?? (kind === "broadleaf" ? new THREE.Texture() : leafTexture(kind, side, sharp));
     const material = new THREE.MeshStandardMaterial({
-      map, alphaTest: 0.42, alphaToCoverage: smooth, side: THREE.DoubleSide, vertexColors: true, roughness: drawn ? 0.74 : 0.88, metalness: 0,
+      map, alphaTest: 0.42, alphaToCoverage: smooth, side: THREE.DoubleSide, vertexColors: true, roughness: drawn ? 0.80 : 0.88, metalness: 0,
     });
     // Smaller copies of a picture blur its leaves away; make up for it so far crowns stay full.
     const picture = `
@@ -295,12 +299,12 @@ export class Forest extends THREE.Object3D {
         shader.uniforms.leafShape = { value: drawn.textures[1] };
         shader.vertexShader = `varying float vDeep;\n${shader.vertexShader.replace("#include <color_vertex>", "#include <color_vertex>\nvDeep = color.g;")}`;
       }
-      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n${drawn ? "uniform sampler2D leafShape;\nvarying float vDeep;\n" : ""}` + shader.fragmentShader
+      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n${drawn ? "#define LEAF_SIDE leafSide\n#define LEAF_OPEN vDeep\nuniform sampler2D leafShape;\nvarying float vDeep;\n" : ""}` + shader.fragmentShader
         .replace("#include <map_fragment>", `${picture}\n ${drawn ? `${LEAF_COLOUR}\n${LEAF_EDGE}` : "sampledDiffuseColor.rgb *= 2.1;"}\n diffuseColor *= sampledDiffuseColor;`)
         // Both sides of a leaf use the crown's own shape, so a crown is lit as one soft mass. Close by, each leaf also shows which way it faces.
         .replace("#include <normal_fragment_begin>", `vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;\n${drawn ? LEAF_FACES : ""}`)
-        // Leaves inside the crown mirror other leaves, not the sky.
-        .replace("#include <aomap_fragment>", `#include <aomap_fragment>\n${drawn ? "reflectedLight.indirectSpecular *= 0.6 * vDeep * vDeep;" : ""}`);
+        // Inside the crown, little of the sky is in sight.
+        .replace("#include <aomap_fragment>", `#include <aomap_fragment>\n${drawn ? "reflectedLight.indirectDiffuse *= mix(0.42, 1.0, vDeep);\n reflectedLight.indirectSpecular *= 0.6 * vDeep * vDeep;" : ""}`);
     };
     material.customProgramCacheKey = () => `tree-leaf-${kind}-${drawn ? "faces" : "flat"}`;
     const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.42, side: THREE.DoubleSide });

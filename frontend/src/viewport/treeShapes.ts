@@ -232,7 +232,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
   }
   const look = (at: THREE.Vector3) => {
     const whole = at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R)), deep = clamp(Math.max(whole.length(), 1 - Math.max(0, 1.05 - depthIn(masses, at)) * 1.4), 0, 1);
-    return lerp(0.30, 1.04, deep ** 1.7) * lerp(0.70, 1.06, clamp(whole.y * 0.5 + 0.55, 0, 1));
+    return lerp(0.40, 1.04, deep ** 1.7) * lerp(0.74, 1.06, clamp(whole.y * 0.5 + 0.55, 0, 1));
   };
   const normalAt = (at: THREE.Vector3) => {
     // A crown is lit mass by mass: each spot faces away from the middle of the mass it belongs to.
