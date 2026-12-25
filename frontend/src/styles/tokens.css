@@ -11,6 +11,8 @@
   --surface-field: #131316;
   --surface-glass: rgba(24, 24, 27, 0.9);
   --surface-hover: rgba(255, 255, 255, 0.07);
+  /* Over a picture with words on it. */
+  --veil: rgba(17, 17, 19, 0.32);
   --scrim: rgba(8, 8, 10, 0.62);
   --line: #323237;
   --line-strong: #4c4c53;
@@ -43,7 +45,7 @@
   --type-m: 0.875rem;
   --type-l: 1rem;
   --type-xl: 1.25rem;
-  --type-2xl: 1.75rem;
+  --type-2xl: 2.25rem;
   /* Only for the name of a game on its own title screen. */
   --type-title: clamp(2.5rem, 7vw, 4.75rem);
   --weight-normal: 400;
@@ -69,6 +71,8 @@
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-2: 0 10px 32px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.4);
+  /* Under words that stand on a picture. */
+  --shadow-text: 0 1px 2px rgba(0, 0, 0, 0.55), 0 2px 24px rgba(0, 0, 0, 0.65);
   --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px var(--accent);
 
   --motion-fast: 120ms;

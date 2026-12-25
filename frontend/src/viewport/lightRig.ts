@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { AtmosphereSettings } from "../types";
+import { Clouds } from "./clouds";
 import type { Quality } from "./quality";
 import { applySky, createSkyDomeMaterial, createSkyUniforms } from "./skyDome";
 import { createReflectionSky } from "./skyEnvironment";
@@ -22,6 +23,8 @@ export class LightRig {
   private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private layers: Layer[] = [];
   private generator: THREE.PMREMGenerator;
+  /** Clouds with depth, from medium quality up. */
+  readonly clouds: Clouds | null = null;
   private environment: THREE.WebGLRenderTarget | null = null;
   private environmentKey = "";
   private environmentAt = -Infinity;
@@ -31,7 +34,7 @@ export class LightRig {
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, private quality: Quality) {
     installWorldShading();
     this.generator = new THREE.PMREMGenerator(renderer);
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), createSkyDomeMaterial(this.uniforms, quality.detailedGround));
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), createSkyDomeMaterial(this.uniforms, quality.detailedGround, Boolean(quality.clouds)));
     this.dome.frustumCulled = false;
     // After everything solid, which hides most of it.
     this.dome.renderOrder = 1000;
@@ -45,6 +48,10 @@ export class LightRig {
       light.shadow.radius = i === 0 ? 1.6 : 1.2;
       this.group.add(light, light.target);
       this.layers.push({ light, centre: new THREE.Vector3(Infinity, 0, 0), radius: 0, direction: new THREE.Vector3() });
+    }
+    if (quality.clouds) {
+      this.clouds = new Clouds(renderer, this.uniforms, quality.clouds);
+      this.group.add(this.clouds.light);
     }
     this.group.visible = false;
     scene.add(this.group);
@@ -79,6 +86,7 @@ export class LightRig {
     this.group.visible = true;
     this.scene.background = null;
     applySky(this.uniforms, state);
+    this.clouds?.apply(state, this.size, gradual);
     this.layers.forEach(({ light }, index) => {
       light.color.setRGB(...state.light);
       light.intensity = index === 0 ? state.lightIntensity : 0;
@@ -114,6 +122,7 @@ export class LightRig {
     this.uniforms.cloudTime.value += delta;
     this.uniforms.cloudWind.value.copy(wind);
     if (!this.state) return;
+    this.clouds?.update(delta, wind);
     const wanted = new THREE.Vector3(...this.state.lightDirection).normalize();
     const whole = this.size * 0.72, count = this.layers.length;
     this.layers.forEach((layer, index) => {
@@ -167,6 +176,7 @@ export class LightRig {
     this.dome.geometry.dispose();
     this.dome.material.dispose();
     for (const { light } of this.layers) light.dispose();
+    this.clouds?.dispose();
     this.environment?.dispose();
     this.generator.dispose();
   }
