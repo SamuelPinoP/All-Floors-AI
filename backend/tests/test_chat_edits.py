@@ -3,8 +3,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
+
+from app import sample
 from app.llm.client import ModelStatus
 from app.llm.edit_prompts import normalize_chat_proposal
+from neon_harbor import NEON_HARBOR
 
 
 class FakeEditModel:
@@ -57,6 +61,12 @@ def _prepare_model(client, tmp_path, replies: list[str | Exception]) -> FakeEdit
     manager = FakeEditModel(replies)
     client.app.state.generation.manager = manager
     return manager
+
+
+@pytest.fixture(autouse=True)
+def _start_in_a_city(monkeypatch):
+    """These edits need streets, signs and few enough trees to remove in one go."""
+    monkeypatch.setattr(sample, "SAMPLE_BLUEPRINT", NEON_HARBOR)
 
 
 def _sample(client) -> dict[str, Any]:

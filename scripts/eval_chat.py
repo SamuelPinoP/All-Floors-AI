@@ -20,18 +20,18 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend" / "tests")]
 
 from app.config import default_settings  # noqa: E402
 from app.engines.blockout import build_preview  # noqa: E402
 from app.llm.client import LocalModelManager  # noqa: E402
 from app.orchestrator.planner import build_plan, execute_plan  # noqa: E402
 from app.orchestrator.validation import validate_blueprint  # noqa: E402
-from app.sample import SAMPLE_BLUEPRINT  # noqa: E402
 from app.schemas import EnvironmentBlueprint  # noqa: E402
 from app.services.generation import GenerationService  # noqa: E402
 from app.services.scene_edits import SceneEditBatch  # noqa: E402
 from app.store import Store  # noqa: E402
+from neon_harbor import NEON_HARBOR  # noqa: E402
 
 CASES = ROOT / "scripts" / "data" / "chat_cases.json"
 OUT = ROOT / "portfolio" / "benchmarks" / "m4-chat.json"
@@ -99,7 +99,7 @@ def percentile(values: list[float], fraction: float) -> float | None:
 
 
 async def seed_project(service: GenerationService, store: Store) -> dict:
-    blueprint = json.loads(json.dumps(SAMPLE_BLUEPRINT))
+    blueprint = json.loads(json.dumps(NEON_HARBOR))
     blueprint.update(name="Chat evaluation scene", theme="modern")
     blueprint["terrain"].update(preset="hills", size_m=200, relief_m=4, water_coverage=0)
     blueprint["buildings"]["count"] = 0
