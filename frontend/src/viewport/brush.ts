@@ -22,7 +22,7 @@ const PAINT = 0xe9b76b, ERASE = 0xe26d5c;
 /** The most touches one stroke is made of, so it stays one quick change. */
 const LONGEST = 40;
 
-/** A round brush on the ground. While it is out, the left button paints and the right one turns the camera. */
+/** A round brush on the ground. While it is out, the left button paints and the right one still looks around. */
 export class Brush {
   private scene = new THREE.Scene();
   private tool: BrushTool | null = null;
