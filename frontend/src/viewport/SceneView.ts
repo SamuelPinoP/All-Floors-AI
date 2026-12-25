@@ -45,7 +45,9 @@ import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
 import type { Foe } from "../engine/foes";
 import { Foes } from "./foes/foes";
+import { FieldPreview } from "./magic/fieldPreview";
 import { Magic } from "./magic/magic";
+import type { FieldShape } from "../engine/fields";
 import { TIMING } from "../engine/spells";
 import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
@@ -296,6 +298,8 @@ export class SceneView {
   private magic: Magic | null = null;
   private sound = new WorldSound();
   private fightSound = new FightSound(this.sound);
+  /** A field spell that is being set up, shown in the world. */
+  private field: FieldPreview | null = null;
   /** What covers the ground, for the sound of steps. */
   private cover: Cover = {};
   private follow = new FollowCamera();
@@ -1259,6 +1263,46 @@ export class SceneView {
     return portrait(this.renderer, thing).toDataURL("image/png");
   }
 
+  /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. */
+  showField(shape: FieldShape | null) {
+    if (this.disposed) return;
+    if (!shape || this.walker || !this.preview) {
+      if (this.field) { if (this.field.pass) this.finish?.show(null); this.field.dispose(); this.field = null; }
+      return;
+    }
+    if (this.field) { this.field.shape = shape; return; }
+    const start = this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }, x = (start?.x ?? target.x) + ahead.x * 1.2, z = (start?.z ?? target.z) + ahead.z * 1.2;
+    const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
+    if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
+    // From above and beside it, so that its whole length can be seen.
+    const long = Math.min(shape.long, 120), middle = new THREE.Vector3(x + ahead.x * long * 0.42, 0, z + ahead.z * long * 0.42), away = long * 0.55 + 9;
+    middle.y = this.walkSurface(middle.x, middle.z) + shape.high * 0.4;
+    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.8 - ahead.x * away * 0.75, middle.y + away * 0.42 + 3, middle.z + ahead.x * away * 0.8 - ahead.z * away * 0.75);
+    from.y = Math.max(from.y, this.lowest(from.x, from.z));
+    this.steering.go([from.toArray(), middle.toArray()]);
+  }
+
+  /** Draws what an enemy and what a friend sees who stands in the field that is shown. */
+  fieldViews(enemy: HTMLCanvasElement, friend: HTMLCanvasElement) {
+    const { field, camera, rig } = this, sky = rig.state;
+    if (!field || !sky || this.walker) return;
+    const at = camera.position.clone(), turn = camera.quaternion.clone(), picture = this.renderer.domElement;
+    for (const [canvas, whose, tall] of [[enemy, "enemy", 2.6], [friend, "friend", 1.65]] as const) {
+      const { from, to } = field.inside(tall), wide = canvas.width / canvas.height, width = Math.min(picture.width, picture.height * wide), height = width / wide;
+      camera.position.copy(from);
+      camera.lookAt(to);
+      camera.updateMatrixWorld();
+      field.update(9, sky, this.scene.environment, whose);
+      this.draw();
+      canvas.getContext("2d")?.drawImage(picture, (picture.width - width) / 2, (picture.height - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
+    }
+    camera.position.copy(at);
+    camera.quaternion.copy(turn);
+    camera.updateMatrixWorld();
+    field.update(9, sky, this.scene.environment);
+    this.draw();
+  }
+
   /** A small JPEG of the world as it looks now. */
   async picture(): Promise<Blob | null> {
     await Promise.all([this.arrival.settled(), this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
@@ -1595,6 +1639,7 @@ export class SceneView {
     this.test?.cancel();
     this.probe?.cancel();
     if (!this.preview || this.walker) return false;
+    this.showField(null);
     this.steering.settle();
     const spawn = this.opening(this.preview);
     if (!spawn) return false;
@@ -2005,6 +2050,8 @@ export class SceneView {
   }
 
   dispose() {
+    this.field?.dispose();
+    this.field = null;
     this.stopPlay();
     this.test?.cancel();
     this.probe?.cancel();
@@ -2671,6 +2718,7 @@ export class SceneView {
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
       if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw });
     }
+    if (this.field && this.rig.state) this.field.update(delta, this.rig.state, this.scene.environment);
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
       this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);

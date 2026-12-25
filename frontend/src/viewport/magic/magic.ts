@@ -3,10 +3,11 @@ import type { Fight } from "../../engine/fight";
 import type { Foe } from "../../engine/foes";
 import type { Quality } from "../quality";
 import type { SkyState } from "../skyModel";
+import { Dark } from "./dark";
 import { Earth, type Thud } from "./earth";
 import { Fire } from "./fire";
 import { Ice } from "./ice";
-import { around, type Around } from "./light";
+import { around, takeLight, type Around } from "./light";
 import { Lightning } from "./lightning";
 import { Marks } from "./marks";
 import { Motes } from "./motes";
@@ -69,6 +70,7 @@ export class Magic {
   private ice: Ice;
   private fire: Fire;
   private lightning: Lightning;
+  private dark: Dark;
   private earth: Earth;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
@@ -86,11 +88,12 @@ export class Magic {
     this.ice = new Ice(this.stage);
     this.fire = new Fire(this.stage);
     this.lightning = new Lightning(this.stage);
+    this.dark = new Dark(this.stage);
     this.earth = new Earth(this.stage);
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -98,18 +101,15 @@ export class Magic {
     this.eye.copy(camera.position);
     light.time.value += delta;
     this.lights.bright = 1 - 0.86 * sky.night;
-    light.sunWay.value.set(...sky.lightDirection).normalize();
-    light.sunLight.value.setRGB(...sky.light).multiplyScalar(sky.lightIntensity);
-    light.skyLight.value.setRGB(...sky.zenith).lerp(new THREE.Color(...sky.haze), 0.45).multiplyScalar(sky.skyIntensity * 0.62);
-    light.sky.value = picture;
-    light.skyPower.value = sky.skyIntensity;
+    takeLight(light, sky, picture);
     // While the game waits, the last step would happen again in every frame.
     if (delta > 0) {
       for (const event of fight.happened) {
         const cast = "cast" in event ? event.cast : null, kind = cast?.spell.element;
         if (!kind || kind === "ice") this.ice.happen(event);
         else if (kind === "fire") this.fire.happen(event);
-        else this.lightning.happen(event, cast);
+        else if (kind === "lightning") this.lightning.happen(event, cast);
+        this.dark.happen(event);
         this.earth.happen(event);
       }
       for (const thud of thuds) this.earth.thud(thud);
@@ -120,6 +120,7 @@ export class Magic {
     this.ice.update(delta, fight.casts);
     this.fire.update(delta, fight.casts, foes, this.eye);
     this.lightning.update(delta, fight.casts, foes, this.calm);
+    this.dark.update(delta, fight.fields, foes, this.eye);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
     stage.trails.update(delta, this.eye);
@@ -134,6 +135,7 @@ export class Magic {
     this.ice.dispose();
     this.fire.dispose();
     this.lightning.dispose();
+    this.dark.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();
