@@ -29,7 +29,12 @@ import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { PICTURE_SIDE } from "../lib/exportPictures";
-import { ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
+import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
+import { plainName } from "./gamePack";
+import { dressed, toWorkOn } from "./models/dress";
+import { readModel } from "./models/files";
+import { openGlb } from "./models/glbFile";
+import { propFile } from "./streets/props";
 import { hasSeaSurface, waterLevelAt } from "./water";
 import { Reflections } from "./reflections";
 import { farCity, Skyline } from "./skyline";
@@ -55,7 +60,8 @@ import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
 import { Rocks } from "./scenery/rocks";
-import { PackMaker, worldPack, solidsOf } from "./worldPack";
+import { PackMaker, solidsOf, worldPack } from "./worldPack";
+import { Workbench } from "./editor/workbench";
 import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
@@ -358,7 +364,7 @@ export class SceneView {
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
-    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.forest = new Forest(this.quality, this.foliageWind, this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
@@ -1196,17 +1202,28 @@ export class SceneView {
     return surfaces;
   }
 
-  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side)); }
+  private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side), this.renderer); }
 
   /** One object as a binary glTF file, standing at the origin. */
   async exportObject(id: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
     const object = this.objectsById.get(id);
     if (!object) throw new Error("This object is no longer in the world.");
+    return this.modelFile(object, side);
+  }
+
+  /** The model of something that needn't be in the world, at its real size with its foot at the origin. */
+  async modelFile(object: SceneObject, side: number = PICTURE_SIDE): Promise<Blob> {
+    await this.buildings.props.ready;
+    const { id } = object;
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
     const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
     if (body) return toGlb(personModel(placed, body));
-    return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side))[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
+    // Finished models have parts and names of their own, which are what somebody needs who wants to change them.
+    const { props, old } = this.buildings, car = props.carOf(object, old), brought = props.broughtFor(object, old);
+    if (car) return inWorldSize(openGlb(toWorkOn(dressed(await readModel(`cars/${car.name}.glb`), `SM_${car.name}`, plainName(object.label), car.paint).buffer).buffer), object.label, car.scale, new THREE.Vector3());
+    if (brought?.made) return inWorldSize(openGlb(toWorkOn(await readModel(propFile(`own/${brought.name}`))).buffer), object.label, new THREE.Vector3(...object.size).divide(brought.made.size), brought.made.foot);
+    return toGlb(treeKind(placed) ? exportTrees([placed], this.treeLooks(side), 0)[0] : new ObjectModels(new PlainWalls(this.buildings.pictures(side)), undefined, undefined, this.buildings.old, (thing) => this.buildings.props.alone(thing, this.buildings.old)).model(placed, this.ownSurfaces().get(id)));
   }
 
   /** The models of this world, or of one object in it, as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
@@ -1229,6 +1246,11 @@ export class SceneView {
     await this.buildings.props.ready;
     if (this.disposed) return null;
     return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size, solidsOf(object));
+  }
+
+  /** A table to change a model on. Dispose of it afterwards. */
+  workbench(canvas: HTMLElement, hooks: ConstructorParameters<typeof Workbench>[2]): Workbench {
+    return new Workbench(this.renderer, canvas, hooks);
   }
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {

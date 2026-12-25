@@ -608,6 +608,15 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     return _asset_summary(project["asset_library"][entry["id"]])
 
 
+async def _model_file(request: Request) -> bytes:
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > own_models.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=own_models.TOO_LARGE)
+    return bytes(raw)
+
+
 @router.post("/projects/{project_id}/assets/model")
 async def import_model(
     project_id: str,
@@ -617,12 +626,8 @@ async def import_model(
     height_m: Annotated[float | None, Query(gt=0, le=own_models.MAX_SIZE_M, allow_inf_nan=False)] = None,
 ) -> dict[str, Any]:
     """A GLB file with its own pictures, for this project's library."""
-    raw = bytearray()
-    async for chunk in request.stream():
-        raw += chunk
-        if len(raw) > own_models.MAX_BYTES:
-            raise HTTPException(status_code=413, detail=own_models.TOO_LARGE)
-    folder, content, label, rights = _settings(request).models_dir, bytes(raw), name.strip(), license.strip()
+    content = await _model_file(request)
+    folder, label, rights = _settings(request).models_dir, name.strip(), license.strip()
     if not label or not rights:
         raise HTTPException(status_code=422, detail="A name and license are required.")
 
@@ -640,6 +645,35 @@ async def import_model(
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.post("/projects/{project_id}/objects/{object_id}/model")
+async def bring_back_model(
+    project_id: str, object_id: str, request: Request, every: Annotated[bool, Query()] = False,
+    exact: Annotated[bool, Query()] = False,
+    message: Annotated[str | None, Query(min_length=1, max_length=1200)] = None,
+    reply: Annotated[str | None, Query(min_length=1, max_length=400)] = None,
+) -> dict[str, Any]:
+    """A changed version of an object's model, in its place. With `every`, all copies of a brought model change.
+    `exact` is for a file that the studio saved itself, at the object's real size. A chat message that asked for
+    the change comes with its answer, and both are kept with the rest of the chat."""
+    raw = await _model_file(request)
+    project = await asyncio.to_thread(request.app.state.store.get, project_id)
+    things = ((project or {}).get("preview") or {}).get("objects") or []
+    thing = next((item for item in things if item["id"] == object_id), None)
+    if thing is None:
+        raise HTTPException(status_code=404, detail="This object is no longer in the world.")
+    model = own_models.model_of(thing) if every else None
+    ids = [item["id"] for item in things if model and own_models.model_of(item) == model] or [object_id]
+    try:
+        entry, place = await asyncio.to_thread(own_models.changed, _settings(request).models_dir, raw, thing, exact)
+        await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
+        batch = SceneEditBatch.model_validate({"commands": [
+            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place}]})
+        said = (message, reply) if message and reply else None
+        return await request.app.state.generation.apply_edits(project_id, batch, said)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/models/{name}.glb")
