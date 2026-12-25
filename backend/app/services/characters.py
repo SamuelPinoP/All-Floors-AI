@@ -326,11 +326,10 @@ def _by_rules(
         r"\bare you (?:an? )?(?:robot|ai|real|human|person|computer|bot)\b|chatgpt|who made you", text
     ):
         return f"I'm {person['label']}, a character in this world, not a real person. I answer from what I know here."
-    if match := re.match(
-        r"(?:is|are) there (?:(?:an?|any|some) )?(.+?)(?: (?:near|close|around|nearby|by)\b.*)?$", text
-    ):
+    if match := re.match(r"(?:is|are) there (?:(?:an?|any|some) )?(.+)", text):
+        what = re.split(r" (?:near|close|around|nearby|by)\b", match[1], maxsplit=1)[0]
         try:
-            way = _way(scene.here, people_chat.find_place(project, match[1], scene.here))
+            way = _way(scene.here, people_chat.find_place(project, what, scene.here))
             return f"Yes, {way}."
         except people_chat.CannotDirect:
             return "Not that I know of."

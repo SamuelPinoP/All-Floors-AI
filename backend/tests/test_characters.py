@@ -80,7 +80,7 @@ def test_the_rules_answer_honestly(client, village, message, expected):
 def test_a_message_full_of_gaps_is_answered_at_once(client, village):
     people, things = village
     mara, gap = f"{people}/{things['Mara']['id']}", " " * 370
-    for message in (f"walk to{gap}x", f"walk{gap}x", f"is there a{gap}x", "walk " + "and " * 90 + "x"):
+    for message in (f"walk to{gap}x", f"walk{gap}x", f"is there a{gap}x", "walk " + "and " * 90 + "x", "is there a" * 38):
         began = time.perf_counter()
         assert client.post(f"{mara}/talk", json={"message": message, **HERE}).status_code == 200
         assert time.perf_counter() - began < 0.5

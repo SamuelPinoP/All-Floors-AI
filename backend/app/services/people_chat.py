@@ -766,10 +766,11 @@ class _World:
         if labels:
             obj = nearest(labels)
             return self._at(obj, self._called(obj), near)
-        if match := re.fullmatch(r"(.+?) (?:number )?(\d{1,6})", said):
-            kinds = self._matching(match[1])
-            if kinds and 1 <= int(match[2]) <= len(kinds):
-                obj = kinds[int(match[2]) - 1]
+        kind, _, number = said.rpartition(" ")
+        if kind and number.isdecimal() and len(number) <= 6:
+            kinds = self._matching(kind.removesuffix(" number"))
+            if kinds and 1 <= int(number) <= len(kinds):
+                obj = kinds[int(number) - 1]
                 return self._at(obj, self._called(obj), near)
         if said in _MIDDLE:
             x, z = self.middle()
