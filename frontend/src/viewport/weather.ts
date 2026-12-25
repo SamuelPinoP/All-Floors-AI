@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
-import type { Wind } from "./groundCover";
 import type { QualityLevel } from "./quality";
 import type { SkyState } from "./skyModel";
+import type { Wind } from "./wind";
 
 /** Metres around the viewer in which rain and snow fall, and that the shelter map covers. */
 const RAIN_BOX = [34, 20, 34] as const, SNOW_BOX = [30, 16, 30] as const, SHELTER = 56;
