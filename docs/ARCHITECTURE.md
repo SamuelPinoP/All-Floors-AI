@@ -82,6 +82,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/engines/erosion.py` | Hydraulic droplet erosion and thermal talus erosion with measured statistics |
 | `app/engines/hydrology.py` | Priority-flood fill, D8 flow directions, flow accumulation and river tracing |
 | `app/engines/terrain_export.py` | Heightmap, normal map, masks, OBJ and metadata ZIP |
+| `app/engines/game_export.py` | A finished game: the player from the studio's build, one world and a page, as a ZIP |
 | `app/engines/asset_mesh.py` | An older builder of the same recipes, for triangle counts and the pictures in the library |
 | `app/engines/assets.py` | 19-archetype catalog, deterministic recipes, art-direction colour use |
 | `app/engines/blockout.py` | Roads, placed objects, detailed asset recipes, lighting, preview v3 payload |
@@ -232,6 +233,7 @@ Every object has a stable ID, label, category, position, size, rotation, colour 
 | GET | `/api/projects/{id}/export` | Download project JSON |
 | GET | `/api/projects/{id}/terrain/export` | Download terrain ZIP (heightmap, normal map, masks, OBJ, metadata) |
 | POST | `/api/projects/{id}/export/godot` | Send the world as GLB, get a Godot 4 project ZIP around it |
+| POST | `/api/projects/{id}/export/game` | Title, author, opening words and goal in, a game that plays without the studio out |
 | GET | `/api/projects/{id}/assets` | List reusable project assets with source and license metadata |
 | POST | `/api/projects/{id}/assets/import` | Import a local geometry-only OBJ with a name and license |
 | GET | `/api/projects/{id}/assets/{asset_id}/thumbnail` | Render an isometric thumbnail from the asset mesh |
@@ -325,6 +327,8 @@ The people of Play are modelled in code too, in `viewport/character/`. `sculpt.t
 The land doesn't stop at the edge of the editable terrain. `viewport/surroundings.ts` continues it in its own style (mountain ranges, rolling hills, mesas, a coast that runs on, or open sea with far islands) until haze hides it. It is scenery: nothing can be placed or walked on there, and exports leave it out.
 
 Light comes from one place. `viewport/skyModel.ts` turns the atmosphere settings (hour, cloud, haze and any colours someone picked) into the colours and strengths of the sun or moon, sky and haze. The stock colours mean "follow the sun". `viewport/lightRig.ts` applies them: the sky dome (`skyDome.ts`), reflections, and up to three shadow maps, each covering a wider area around the camera or player. `viewport/worldShading.ts` teaches every built-in material to use the sharpest map that covers it, and to fade into haze that meets the sky's horizon. From medium quality up, `viewport/postprocess.ts` adds contact shading, bloom and film-like colour. Building façades and roof details are part of the objects' geometry. New parametric recipes carry a detail version so saved recipes retain their original geometry. Coastal placement groups buildings and vegetation near streets where terrain permits.
+
+**Games.** `game/` is the player inside every exported game: `Game.tsx` is its title screen, menus, goal and ending around the same `SceneView` the studio uses, `session.ts` its saves and settings, `gamepad.ts` and `TouchPad.tsx` the other ways to steer. `vite.game.config.js` builds it as one classic script with its workers inside, because a browser lets a page opened from the disk load neither modules nor data files. For the same reason the world travels as a script, `world.js`. The backend writes that file from the saved preview, without what only the studio needs. `viewport/walkable.ts` checks that a player can walk to the goal before the studio offers it.
 
 The viewport clears when a project has no preview, so an empty project never shows the previous scene. A viewport that draws nothing reports **Idle** in Details instead of a misleading frame rate.
 

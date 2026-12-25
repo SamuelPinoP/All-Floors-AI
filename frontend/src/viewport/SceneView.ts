@@ -33,9 +33,10 @@ import type { AtmosphereSettings, MaterialSettings } from "../types";
 import { canWalk, groundHeight } from "./playWorld";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
+import { canReach } from "./walkable";
 import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
-import { initialTime, nearbyObject, type PlayPosition } from "./playSession";
+import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
 import { pictureOf } from "./picture";
 import { keyView } from "./keyView";
@@ -74,6 +75,9 @@ interface Callbacks {
   /** The part of a new world that is appearing, or null when it is all there. */
   onArriving?: (part: ArrivalPart | null) => void;
 }
+
+/** For a page that only plays, and so never selects, drags or paints. */
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onStroke() {}, onStats() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -205,6 +209,9 @@ export class SceneView {
   private player: Person | null = null;
   private guidePerson: Person | null = null;
   private playKeys = new Set<string>();
+  /** What a gamepad or a touch screen asks for, beside the keys. */
+  private steer = { forward: 0, right: 0, run: false };
+  private look = { speed: 1, inverted: false };
   private walk: Walker = standing(0, 0);
   private follow = new FollowCamera();
   private jumpAsked = false;
@@ -233,9 +240,9 @@ export class SceneView {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
   } | null = null;
 
-  constructor(container: HTMLElement, callbacks: Callbacks) {
+  constructor(container: HTMLElement, callbacks: Partial<Callbacks>) {
     this.container = container;
-    this.callbacks = callbacks;
+    this.callbacks = { ...UNHEARD, ...callbacks };
     this.arrival = new Arrival((part) => this.callbacks.onArriving?.(part));
 
     this.quality = chooseQuality();
@@ -993,13 +1000,25 @@ export class SceneView {
     if (on && this.holdsPointer()) document.exitPointerLock();
   }
 
+  /** Where Play begins. */
+  private opening(preview: Preview) {
+    return openingView(preview, this.outsideHeight, this.rig.lightAt(initialTime(preview.lighting.time_of_day) * 24));
+  }
+
+  /** Whether a player can walk from where Play begins to an object. */
+  canReach(id: string): boolean {
+    this.settle();
+    const goal = this.objectsById.get(id), spawn = this.preview && this.opening(this.preview);
+    return Boolean(this.preview && goal && spawn && canReach(this.preview, spawn, goal, FOUND_AT));
+  }
+
   startPlay(): boolean {
     this.settle();
     if (!this.preview || this.walker) return false;
     this.steering.settle();
-    this.playTime = initialTime(this.preview.lighting.time_of_day);
-    const spawn = openingView(this.preview, this.outsideHeight, this.rig.lightAt(this.playTime * 24));
+    const spawn = this.opening(this.preview);
     if (!spawn) return false;
+    this.playTime = initialTime(this.preview.lighting.time_of_day);
     this.editorCamera = {
       position: this.camera.position.clone(), target: this.controls.target.clone(),
       near: this.camera.near, far: this.camera.far, fov: this.camera.fov, autoRotate: this.controls.autoRotate,
@@ -1099,23 +1118,48 @@ export class SceneView {
     this.setSelection(this.selected);
   }
 
-  private onPlayKeyDown = (event: KeyboardEvent) => {
-    if (this.paused) return;
-    if (event.code === "KeyE" && !event.repeat && this.preview) {
-      if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walk.x,
-        this.guidePosition.z - this.walk.z) < 3.5) {
-        this.listener?.use({ id: "play-guide", label: "World guide", kind: "prop",
-          category: "guide", position: [this.guidePosition.x, 0, this.guidePosition.z], size: [1, 2, 1],
-          rotation_y: 0, color: "#c08d50", accent: "#c08d50", emissive: 0 });
-        return;
-      }
-      const object = nearbyObject(this.preview.objects, this.walk.x, this.walk.z);
-      if (object) this.listener?.use(object);
+  /** Use what is close enough: talk to the guide, or look at an object. */
+  useNearby() {
+    if (!this.walker || this.paused || !this.preview) return;
+    if (this.guidePosition && Math.hypot(this.guidePosition.x - this.walk.x,
+      this.guidePosition.z - this.walk.z) < 3.5) {
+      this.listener?.use({ id: "play-guide", label: "World guide", kind: "prop",
+        category: "guide", position: [this.guidePosition.x, 0, this.guidePosition.z], size: [1, 2, 1],
+        rotation_y: 0, color: "#c08d50", accent: "#c08d50", emissive: 0 });
       return;
     }
+    const object = nearbyObject(this.preview.objects, this.walk.x, this.walk.z);
+    if (object) this.listener?.use(object);
+  }
+
+  jump() {
+    if (this.walker && !this.paused) this.jumpAsked = true;
+  }
+
+  /** Walk without keys: how far a stick is pushed, from -1 to 1 each way. */
+  steerBy(forward: number, right: number, run: boolean) {
+    this.steer = { forward, right, run };
+  }
+
+  /** Turn the view by a distance on screen, in pixels. */
+  lookBy(across: number, down: number) {
+    if (!this.walker || this.paused) return;
+    const { speed, inverted } = this.look;
+    this.walkYaw -= across * 0.005 * speed;
+    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004 * speed * (inverted ? -1 : 1), this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
+  }
+
+  /** How fast the view turns, next to 1, and whether up and down are swapped. */
+  setLook(speed: number, inverted: boolean) {
+    this.look = { speed, inverted };
+  }
+
+  private onPlayKeyDown = (event: KeyboardEvent) => {
+    if (this.paused) return;
+    if (event.code === "KeyE" && !event.repeat) return this.useNearby();
     if (event.code === "Space") {
       event.preventDefault();
-      if (!event.repeat) this.jumpAsked = true;
+      if (!event.repeat) this.jump();
       return;
     }
     const key = event.key.toLowerCase();
@@ -1146,8 +1190,7 @@ export class SceneView {
       this.dragPointer.x = event.clientX;
       this.dragPointer.y = event.clientY;
     }
-    this.walkYaw -= across * 0.005;
-    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004, this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
+    this.lookBy(across, down);
   };
   private onPlayPointerUp = () => { this.dragPointer = null; };
 
@@ -1168,11 +1211,13 @@ export class SceneView {
   private updateWalker(delta: number) {
     if (!this.walker || !this.preview) return;
     const has = (...keys: string[]) => keys.some((key) => this.playKeys.has(key)) ? 1 : 0;
-    const forward = has("w", "arrowup") - has("s", "arrowdown");
-    const right = has("d") - has("a");
+    const steer = this.paused ? { forward: 0, right: 0, run: false } : this.steer;
+    const forward = has("w", "arrowup") - has("s", "arrowdown") + steer.forward;
+    const right = has("d") - has("a") + steer.right;
     // Without a mouse, the left and right arrows turn.
     this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
-    const magnitude = Math.hypot(forward, right) || 1, speed = (this.playKeys.has("shift") ? SPRINT : JOG) / magnitude;
+    // A stick that is only half pushed walks slowly.
+    const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     this.walk = advance(this.walk, (-sin * forward + cos * right) * speed, (-cos * forward - sin * right) * speed, this.jumpAsked, delta, this.preview);
     this.jumpAsked = false;

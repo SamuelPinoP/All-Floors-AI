@@ -26,8 +26,18 @@ export interface PlaySave {
   quest: PlayQuest | null;
 }
 
+/** How close a player has to come to have found something, in metres from its walls. */
+export const FOUND_AT = 3;
+
 export function initialTime(timeOfDay: string): number {
   return (OPENING_HOUR[timeOfDay] ?? OPENING_HOUR.day) / 24;
+}
+
+/** Metres over the ground between a point and the walls of an object. 0 is inside it. */
+export function gapTo(object: SceneObject, x: number, z: number): number {
+  const dx = x - object.position[0], dz = z - object.position[2];
+  const c = Math.cos(object.rotation_y), s = Math.sin(object.rotation_y);
+  return Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - object.size[0] / 2), Math.max(0, Math.abs(s * dx + c * dz) - object.size[2] / 2));
 }
 
 export function nearbyObject(objects: SceneObject[], x: number, z: number): SceneObject | null {
@@ -35,12 +45,7 @@ export function nearbyObject(objects: SceneObject[], x: number, z: number): Scen
   let distance = 5;
   for (const object of objects) {
     if (object.kind === "tree" || object.kind === "streetlight") continue;
-    const dx = x - object.position[0], dz = z - object.position[2];
-    const c = Math.cos(object.rotation_y), s = Math.sin(object.rotation_y);
-    const localX = c * dx - s * dz, localZ = s * dx + c * dz;
-    const gapX = Math.max(0, Math.abs(localX) - object.size[0] / 2);
-    const gapZ = Math.max(0, Math.abs(localZ) - object.size[2] / 2);
-    const gap = Math.hypot(gapX, gapZ);
+    const gap = gapTo(object, x, z);
     if (gap < distance) { distance = gap; nearest = object; }
   }
   return nearest;
@@ -53,7 +58,7 @@ export function validPlaySave(value: unknown, preview: Preview): value is PlaySa
   if (save.version !== 1 || save.seed !== preview.terrain.seed || !p) return false;
   if (![p.x, p.z, p.yaw, p.pitch, p.time].every(Number.isFinite)) return false;
   if (Math.abs(p.x) > preview.terrain.size_m / 2 || Math.abs(p.z) > preview.terrain.size_m / 2 ||
-      p.time < 0 || p.time >= 1 || p.pitch < -0.18 || p.pitch > 0.9 ||
+      p.time < 0 || p.time >= 1 || p.pitch < -1.2 || p.pitch > 1.3 ||
       typeof p.firstPerson !== "boolean" || typeof p.cycle !== "boolean") return false;
   const q = save.quest;
   return q === null || Boolean(q && typeof q.title === "string" && typeof q.description === "string" &&

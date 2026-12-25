@@ -19,6 +19,9 @@ describe("play sessions", () => {
     expect(nearbyObject([object], 5, 0)?.id).toBe(object.id);
     expect(nearbyObject([object], 20, 0)).toBeNull();
   });
+  it("restores a place saved while looking far up or down", () => {
+    for (const pitch of [-1.2, 1.3]) expect(validPlaySave({ ...save, position: { ...save.position, pitch } }, preview)).toBe(true);
+  });
   it("restores only compatible saves", () => {
     expect(validPlaySave(save, preview)).toBe(true);
     expect(validPlaySave({ ...save, seed: 43 }, preview)).toBe(false);
