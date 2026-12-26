@@ -103,6 +103,8 @@ In Play, walk up to somebody and press **E**. They stop, turn to you and answer 
 
 Ask them to go somewhere, sit down, wave or wait, and they do it. That is a change to the world like any other, so **Ctrl Z** takes it back after Play.
 
+They speak out loud, each with a voice of their own from the ones that Windows has. The loudspeaker in the window turns that off, and **Character** lets you choose a voice and hear it first. Only voices that work on this PC are used, never the ones that send your words to a server.
+
 With the local AI they answer in their own words. Without it, simple rules answer from the same facts, and the window says which of the two it was. To write a character yourself, select a person and fill in **Character**: who they are, what they want and how they talk.
 
 ## Change a model
@@ -112,10 +114,11 @@ Every model can be changed right here: what the studio made, what you brought an
 - **Move**, **Turn** and **Resize** it with the handles (**W**, **E**, **R**), or type its position, size and turn. A car door turns at its hinge.
 - **Look** gives it another color, roughness, metal, glow, or makes it see-through. With **On every part with this surface**, everything of the same material changes.
 - **Sculpt** (**T**) shapes it with a brush: grab, pull, push, smooth or flatten. **Shape** makes the whole part thicker, narrower at one end, twisted, bent or smoother.
+- **Cut out** (**C**) marks an area with a brush and makes it a part of its own, so a stripe, a panel or a roof can have its own color.
 - **Duplicate**, **Mirror** and **Delete** it, **Take apart** a part whose pieces don't touch, or **Add a shape**: a box, ball, cylinder, cone, ring or plate.
 - **Ctrl Z** and **Ctrl Y** go back and forth, and the eye hides a part while you work behind it.
 
-Or say it. With a car selected, type `Make the doors of this car red`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
+Or say it. With a car selected, type `Make the roof of this car red`, `Make the doors black`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
 
 **Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it, and a changed tree stands still in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
 
@@ -229,7 +232,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 - The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
 - A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
-- People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
+- People answer only in the studio, not in a game you export, and their voices are the ones that Windows has, which sound like a computer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 

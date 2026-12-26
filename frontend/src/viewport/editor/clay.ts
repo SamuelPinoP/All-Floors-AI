@@ -208,7 +208,7 @@ export function formed(shapes: THREE.BufferGeometry[], { swell, taper, twist, be
 }
 
 /** The corners that some faces use, and nothing else. */
-function compact(shape: THREE.BufferGeometry, corners: number[]): THREE.BufferGeometry {
+export function compact(shape: THREE.BufferGeometry, corners: number[]): THREE.BufferGeometry {
   const at = new Map<number, number>(), index = corners.map((corner) => { if (!at.has(corner)) at.set(corner, at.size); return at.get(corner)!; }), used = [...at.keys()], next = new THREE.BufferGeometry();
   for (const [name, source] of Object.entries(shape.attributes)) {
     const values = new Float32Array(used.length * source.itemSize);

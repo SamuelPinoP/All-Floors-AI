@@ -104,7 +104,7 @@ export interface PersonLook extends Look {
   /** Which face, out of a million. People saved before faces had numbers go by their id. */
   face?: number;
   /** What was written about them, for when they talk. */
-  persona?: { about: string; wants: string; manner: string } | null;
+  persona?: { about: string; wants: string; manner: string; voice?: string } | null;
 }
 
 export interface FoliageSettings {
