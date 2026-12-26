@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { Booth } from "../portrait";
-import { boxOf, placeOf, pivotOf, poseFrom, type Draft, type Part } from "./draft";
-import { Clay, type Brush } from "./clay";
+import { boxOf, placeOf, pivotOf, poseFrom, type Draft, type Marks, type Part } from "./draft";
+import { Clay, compact, type Brush } from "./clay";
 
-export type Tool = "move" | "turn" | "resize" | "sculpt";
+export type Tool = "move" | "turn" | "resize" | "sculpt" | "cut";
 export interface BenchView { turn: number; tilt: number; near: number; at: THREE.Vector3 }
 export interface Touch { brush: Brush; reach: number; strength: number }
 
@@ -35,6 +35,9 @@ export class Workbench {
   private place = new THREE.Matrix4();
   private outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: ACCENT, depthTest: false, transparent: true, opacity: 0.8 }));
   private ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64), new THREE.MeshBasicMaterial({ color: ACCENT, depthTest: false, transparent: true, side: THREE.DoubleSide }));
+  /** What is marked to be cut out, shown on top of the part. */
+  private marked = new THREE.Group();
+  private marker = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide });
   private ray = new THREE.Raycaster();
   private tool: Tool = "move";
   private clay: { id: string; clay: Clay; from: THREE.BufferGeometry } | null = null;
@@ -58,11 +61,11 @@ export class Workbench {
     });
     this.control.addEventListener("mouseUp", () => { if (this.picked) this.hooks.onPose(this.picked.id, poseFrom(this.now())); });
     this.ring.visible = this.outline.visible = false;
-    this.over.add(this.control.getHelper(), this.pivot, this.outline, this.ring);
+    this.over.add(this.control.getHelper(), this.pivot, this.outline, this.ring, this.marked);
   }
 
   /** The handles have hold of the pointer. */
-  get busy() { return this.control.dragging || this.control.axis !== null && this.tool !== "sculpt"; }
+  get busy() { return this.control.dragging || this.control.axis !== null && this.tool !== "sculpt" && this.tool !== "cut"; }
 
   private now() { return this.pivot.matrix.clone().multiply(this.start).multiply(this.place); }
 
@@ -100,7 +103,7 @@ export class Workbench {
     }
     for (const [id, node] of this.nodes) node.visible = !hidden.has(id);
     this.ring.visible = false;
-    if (!this.picked || tool === "sculpt") this.control.detach(); else {
+    if (!this.picked || tool === "sculpt" || tool === "cut") this.control.detach(); else {
       this.pivot.position.copy(pivotOf(this.picked));
       this.pivot.quaternion.set(...this.picked.turn);
       this.pivot.scale.setScalar(1);
@@ -162,6 +165,39 @@ export class Workbench {
     return true;
   }
 
+  /** Shows which triangles of the picked part are marked. */
+  showMarks(marks: Marks | null) {
+    for (const mesh of this.marked.children) (mesh as THREE.Mesh).geometry.dispose();
+    this.marked.clear();
+    const part = this.picked;
+    if (!part || !marks) return;
+    part.skins.forEach(({ geometry }, k) => {
+      if (!marks[k]?.size) return;
+      const index = geometry.index, corners = [...marks[k]].flatMap((face) => [0, 1, 2].map((c) => (index ? index.getX(face * 3 + c) : face * 3 + c)));
+      this.marked.add(new THREE.Mesh(compact(geometry, corners), this.marker));
+    });
+    this.marked.matrixAutoUpdate = false;
+    this.marked.matrix.copy(placeOf(part));
+    this.marked.updateMatrixWorld(true);
+  }
+
+  /** The triangles of the picked part under the brush that face the same way as where it touches. */
+  under(x: number, y: number, reach: number): Set<number>[] | null {
+    const part = this.picked, node = part && this.nodes.get(part.id), hit = node && this.hits(x, y, node)[0];
+    if (!part || !node || !hit) return null;
+    const inside = node.matrixWorld.clone().invert(), centre = hit.point.clone().applyMatrix4(inside), out = hit.face!.normal, wide = reach * this.size * 0.5 / Math.cbrt(Math.abs(node.matrixWorld.determinant()) || 1);
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    return part.skins.map(({ geometry }) => {
+      const at = geometry.getAttribute("position"), index = geometry.index, count = (index?.count ?? at.count) / 3, found = new Set<number>();
+      for (let face = 0; face < count; face++) {
+        [a, b, c].forEach((corner, k) => corner.fromBufferAttribute(at, index ? index.getX(face * 3 + k) : face * 3 + k));
+        if (Math.min(a.distanceTo(centre), b.distanceTo(centre), c.distanceTo(centre), new THREE.Vector3().add(a).add(b).add(c).divideScalar(3).distanceTo(centre)) > wide) continue;
+        if (b.clone().sub(a).cross(c.clone().sub(a)).normalize().dot(out) > 0.3) found.add(face);
+      }
+      return found;
+    });
+  }
+
   /** One touch of the brush. The first one of a stroke says what it holds. */
   touch(x: number, y: number, { brush, reach, strength }: Touch, first: boolean): boolean {
     const part = this.picked, node = part && this.nodes.get(part.id);
@@ -206,5 +242,7 @@ export class Workbench {
     this.booth = null;
     this.outline.geometry.dispose();
     this.ring.geometry.dispose();
+    this.showMarks(null);
+    this.marker.dispose();
   }
 }
