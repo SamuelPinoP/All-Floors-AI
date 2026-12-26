@@ -1695,6 +1695,9 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
+    # Errors the studio caught and logged itself, said only when the test fails.
+    logged: list[str] = []
+    page.on("console", lambda line: logged.append(line.text) if line.type == "error" else None)
     failure, detail = None, ""
     try:
         detail = TESTS[name][1](Studio(page, base, out))
@@ -1704,6 +1707,8 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
         # A test that ran out of time often did so because the page broke first: say how.
         if page_errors and "uncaught errors in the page" not in failure:
             failure += f"\nUncaught errors in the page before that: {page_errors[:5]}"
+        if logged:
+            failure += f"\nErrors the page logged: {[line[:300] for line in logged[-5:]]}"
         save_screenshot(page, out / f"failed-{name}.png")
     finally:
         context.tracing.stop(path=str(out / f"trace-{name}.zip") if failure else None)
