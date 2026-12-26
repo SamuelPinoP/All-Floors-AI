@@ -20,3 +20,19 @@ Red on GitHub are six: #472, #482, #460, #350, #212 and #214. #487 isn't red, bu
 After #472: `handover/smart-exports`, then `handover/smart-exports-models`. The other finished branches are in the table in [HANDOVER.md](HANDOVER.md).
 
 Two traps from today: a push to a branch in checks starts them all again (15 to 35 minutes), and a merge ahead of another pull request in the same files costs that one a new round.
+
+## Opened by Samuel's side on Dec 25, 8 PM Eastern (01:30 UTC, Dec 26)
+
+GitHub wins over this list. Two tasks work here: one finishes #491, #487, #482 and #460 and is the only one that merges until then. The other works through the tickets and merges these afterwards, one at a time.
+
+| What | From | State |
+|---|---|---|
+| #492: trunks with roots and bark, cut a part out of a model | `handover/trunks` with `handover/cut-parts` | joined with `main`, checks running. Part of #267 and #421: the brush doesn't stop at a soft crease or a surface's border yet, and a part's turning point can't be moved |
+| #493: foothills, brooks, roads past the edge | `handover/foothills` | joined with `main`, checks running. Finishes #484, part of #485: a river still stops at the edge |
+| #494: ghost ship spell | `handover/ghost-ship` | joined with `main`, checks running. Part of #433: speed and colour can't be changed yet |
+| #496: a stuck download starts once more (#352) | made anew: `handover/download-retry` no longer fits | checks running. It also keeps the six-hour object maker trial off branches: joining `main` into one started it |
+| #497: the local AI has room to answer in a large world | new, part of #462 | checks running. Not tried with the real model |
+
+Closed, because their work is in `main` through #372: #345 and #393.
+
+Next: `smart-exports`, `smart-exports-models`, `export-plants`; after #487 `stone-path` and `clearing`; then #436 and what is left of #421 and #433.
