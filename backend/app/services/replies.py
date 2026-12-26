@@ -107,6 +107,11 @@ def _brought(change: dict[str, Any], names: dict[Any, dict[str, Any]]) -> str:
     return text
 
 
+# When a request, the world and the answer don't fit into what the local AI can hold at once.
+TOO_MUCH = ("That was more than the local AI can take in at once, so nothing changed. "
+            "Ask for one thing at a time, or select what you mean first.")
+
+
 def nothing_changed(engine: dict[str, Any]) -> str:
     """What to say, and what to try, when a message led to no change."""
     if engine.get("attempts"):
