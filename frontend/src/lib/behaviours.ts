@@ -1,7 +1,7 @@
 import type { SceneObject } from "../types";
-import type { Act, Action, Parts, Rule, When } from "../engine/parts";
+import type { Act, Action, Lasting, Noise, Parts, Rule, When } from "../engine/parts";
 
-export type Behaviour = "none" | "door" | "lift" | "moving" | "spins" | "pick_up" | "lamp" | "speaks" | "button" | "finish" | "danger" | "loose" | "enemy" | "own";
+export type Behaviour = "none" | "door" | "lift" | "moving" | "spins" | "pick_up" | "lamp" | "speaks" | "button" | "finish" | "danger" | "loose" | "sounds" | "enemy" | "own";
 
 /** What an object can do in Play, in the words of the panel. The backend fits each to the object's size. */
 export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
@@ -17,6 +17,7 @@ export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
   { value: "finish", label: "Finishes the game" },
   { value: "danger", label: "Sends you back to the start" },
   { value: "loose", label: "Falls and can be pushed" },
+  { value: "sounds", label: "Makes a sound" },
 ];
 
 /** What can walk up to the player and strike. */
@@ -24,7 +25,7 @@ const ENEMY = { value: "enemy", label: "Is an enemy" } as const;
 const fights = ({ prop_kind }: SceneObject) => prop_kind === "golem";
 
 /** Plants and people stay where they are, so they only get what needs no moving. */
-const FIXED: Behaviour[] = ["none", "speaks", "button", "finish", "danger"];
+const FIXED: Behaviour[] = ["none", "speaks", "button", "finish", "danger", "sounds"];
 export const stays = ({ kind }: SceneObject) => kind === "tree" || kind === "person";
 export const behavioursOf = (object: SceneObject) => (stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : fights(object) ? [BEHAVIOURS[0], ENEMY, ...BEHAVIOURS.slice(1)] : BEHAVIOURS);
 
@@ -32,8 +33,10 @@ export const behavioursOf = (object: SceneObject) => (stays(object) ? BEHAVIOURS
 export function behaviourOf(parts?: Parts): Behaviour {
   if (!parts) return "none";
   if (parts.foe) return "enemy";
-  const { motion, light, item, body, rules = [] } = parts, acts = rules.flatMap((rule) => rule.do.map(({ act }) => act)), whens = rules.map(({ when }) => when).join();
+  const { motion, light, item, body, sound, rules = [] } = parts, acts = rules.flatMap((rule) => rule.do.map(({ act }) => act)), whens = rules.map(({ when }) => when).join();
   const only = (when: string, ...wanted: Act[]) => whens === when && acts.join() === wanted.join();
+  // A sound goes beside anything else: a door that hums is still a door.
+  if (sound && !motion && !light && !item && !body && !rules.length) return "sounds";
   if (body) return !light && !item && !rules.length ? "loose" : "own";
   if (item) return motion?.way !== "slide" && motion?.way !== "swing" && !light && !rules.length ? "pick_up" : "own";
   if (light) return !motion && only("near,leave", "light_on", "light_off") ? "lamp" : "own";
@@ -66,6 +69,10 @@ export const ACTS: ReadonlyArray<{ value: Act; label: string }> = [
   { value: "light_on", label: "Switch its light on" },
   { value: "light_off", label: "Switch its light off" },
   { value: "light_toggle", label: "Switch its light" },
+  { value: "play", label: "Play a sound" },
+  { value: "sound_on", label: "Start its sound" },
+  { value: "sound_off", label: "Stop its sound" },
+  { value: "sound_toggle", label: "Start or stop its sound" },
   { value: "hide", label: "Make it disappear" },
   { value: "show", label: "Bring it back" },
   { value: "take", label: "Pick it up" },
@@ -75,20 +82,47 @@ export const ACTS: ReadonlyArray<{ value: Act; label: string }> = [
   { value: "signal", label: "Send a signal" },
 ];
 
+/** Sounds that go on where a thing stands. */
+export const LASTING: ReadonlyArray<{ value: Lasting; label: string }> = [
+  { value: "fire", label: "A crackling fire" },
+  { value: "fountain", label: "A fountain" },
+  { value: "stream", label: "A stream" },
+  { value: "machine", label: "A machine" },
+  { value: "wind", label: "Wind" },
+  { value: "leaves", label: "Rustling leaves" },
+  { value: "crickets", label: "Crickets" },
+];
+
+/** Sounds that a rule can play. */
+export const NOISES: ReadonlyArray<{ value: Noise; label: string }> = [
+  { value: "bell", label: "A bell" },
+  { value: "click", label: "A click" },
+  { value: "coin", label: "A coin" },
+  { value: "win", label: "A cheer of bells" },
+  { value: "door_open", label: "A door that opens" },
+  { value: "door_close", label: "A door that shuts" },
+  { value: "knock_wood", label: "Something wooden that lands" },
+  { value: "knock_metal", label: "Something metal that lands" },
+  { value: "knock_stone", label: "A stone that lands" },
+  { value: "splash", label: "A splash" },
+  { value: "thunder", label: "Thunder" },
+];
+
 /** What an act needs beside its name. */
-export const needsObject = (act: Act) => ["open", "close", "toggle", "light_on", "light_off", "light_toggle", "hide", "show", "take"].includes(act);
+export const needsObject = (act: Act) => ["open", "close", "toggle", "light_on", "light_off", "light_toggle", "play", "sound_on", "sound_off", "sound_toggle", "hide", "show", "take"].includes(act);
 export const needsText = (act: Act) => act === "say" || act === "win" || act === "signal";
 export const needsDistance = (when: When) => when === "near" || when === "leave" || when === "use";
 
 /** The objects an act could be about: a door for "open", a lamp for "light on". */
 export const fitting = (act: Act, objects: SceneObject[]) => objects.filter(({ parts, ...object }) =>
-  act === "open" || act === "close" || act === "toggle" ? parts?.motion : act.startsWith("light") ? parts?.light : act === "take" ? parts?.item : !stays(object as SceneObject));
+  act === "open" || act === "close" || act === "toggle" ? parts?.motion : act.startsWith("light") ? parts?.light : act.startsWith("sound") ? parts?.sound : act === "play" ? true : act === "take" ? parts?.item : !stays(object as SceneObject));
 
 /** A rule that can be saved: every field that its kind needs has something in it. */
 export function readyRule(rule: Rule): Rule {
   const act = (action: Action): Action => {
-    const { act: name, object, text, to, after } = action;
+    const { act: name, object, text, to, sound, after } = action;
     return { act: name, ...(needsObject(name) && object ? { object } : {}), ...(needsText(name) ? { text: text?.trim() || (name === "signal" ? "go" : name === "win" ? "You made it!" : "Hello!") } : {}),
+      ...(name === "play" ? { sound: sound ?? "bell" } : {}),
       ...(name === "send_player" && to ? { to } : {}), ...(after ? { after } : {}) };
   };
   const { when, within, signal, seconds, once, needs } = rule;
