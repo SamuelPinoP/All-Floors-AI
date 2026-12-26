@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Preview, SceneObject } from "../types";
 import type { Ear } from "./hearing";
-import { cutsOf, roundOf } from "./recordings";
+import { cutsOf, MUSIC, roundOf } from "./recordings";
 import { WorldSound, type Feet } from "./worldSound";
 
 /** Stands in for the browser's speakers and writes down what is sent to them. */
@@ -10,7 +10,7 @@ class Speakers {
   sampleRate = 8000;
   currentTime = 0;
   destination = { connect: () => null };
-  sources: { when: number; from: number; file: string; loop: boolean; loopEnd: number; stopped: boolean; into: { gain: { value: number } } }[] = [];
+  sources: { when: number; from: number; file: string; loop: boolean; loopEnd: number; stopped: boolean; pitch: number; into: { gain: { value: number } } }[] = [];
   /** A file that is read is the name of the file here. */
   decodeAudioData = async (bytes: ArrayBuffer) => ({ file: new TextDecoder().decode(bytes) });
   private dial = (value = 1) => ({ value, setTargetAtTime(to: number) { this.value = to; } });
@@ -22,7 +22,7 @@ class Speakers {
     const known = this.sources, source = {
       buffer: null as null | { file: string }, loop: false, loopEnd: 0, playbackRate: this.dial(), into: null as never as { gain: { value: number } }, stopped: false,
       connect(to: { gain: { value: number } }) { source.into = to; return to; },
-      start(when = 0, from = 0) { known.push({ when, from, file: source.buffer!.file, loop: source.loop, loopEnd: source.loopEnd, get stopped() { return source.stopped; }, into: source.into }); },
+      start(when = 0, from = 0) { known.push({ when, from, file: source.buffer!.file, loop: source.loop, loopEnd: source.loopEnd, pitch: source.playbackRate.value, get stopped() { return source.stopped; }, into: source.into }); },
       stop() { source.stopped = true; },
     };
     return source;
@@ -148,6 +148,115 @@ describe("the sound of a world in Play", () => {
     expect(speakers.state).toBe("running");
   });
 
+  it("goes on softer while somebody talks to the player", async () => {
+    const { speakers, sound, go } = setup();
+    const gains: { gain: { value: number } }[] = [], make = speakers.createGain;
+    speakers.createGain = () => { const gain = make(); gains.push(gain); return gain; };
+    sound.start(world);
+    await read();
+    go(1);
+    const around = gains[1].gain;
+    expect(around.value).toBe(1);
+    sound.hush(true);
+    expect(around.value).toBeLessThan(0.5);
+    expect(speakers.state).toBe("running");
+    sound.pause(true);
+    expect(around.value).toBe(0);
+    sound.pause(false);
+    expect(around.value).toBeLessThan(0.5);
+    sound.hush(false);
+    expect(around.value).toBe(1);
+  });
+
+  describe("what somebody turned down", () => {
+    const walks = (sound: Preview["sound"]) => {
+      const { speakers, sound: heard, go } = setup();
+      heard.start({ ...world, sound } as Preview);
+      return { speakers, go, heard };
+    };
+    const steps = async (sound: Preview["sound"]) => {
+      const { speakers, go } = walks(sound);
+      go(0.1);
+      await read();
+      go(2, { pace: 2 });
+      return speakers.sources.filter(({ file }) => file === "step-grass.mp3");
+    };
+
+    it("steps alone, and as low as asked", async () => {
+      const [plain, soft, deep] = [await steps(undefined), await steps({ steps: { volume: 0.5 } }), await steps({ "step-grass": { pitch: 0.8 } })];
+      expect(plain.length).toBeGreaterThan(1);
+      expect(soft[0].into.gain.value / plain[0].into.gain.value).toBeCloseTo(0.25);
+      expect(deep[0].pitch / plain[0].pitch).toBeCloseTo(0.8);
+    });
+
+    it("a single sound counts on top of its kind, and silence plays nothing", async () => {
+      const both = await steps({ steps: { volume: 0.5 }, "step-grass": { volume: 2 } }), plain = await steps(undefined);
+      expect(both[0].into.gain.value).toBeCloseTo(plain[0].into.gain.value);
+      expect(await steps({ steps: { volume: 0 } })).toHaveLength(0);
+      expect(await steps({ nature: { volume: 0 } })).not.toHaveLength(0);
+    });
+
+    it("somebody's own recordings take the place of the studio's, in turn", async () => {
+      const own = await (async () => {
+        const { speakers, go } = walks({ "step-grass": { volume: 0.5, takes: [{ file: "s1.wav", start: 0.2, end: 0.5 }, { file: "s2.wav", end: 0.4 }] } });
+        go(0.1);
+        await read();
+        go(3, { pace: 2 });
+        return speakers.once.filter(({ file }) => !file.startsWith("bird"));
+      })();
+      expect(new Set(own.map(({ file, from }) => `${file} ${from}`))).toEqual(new Set(["own/s1.wav 0.2", "own/s2.wav 0"]));
+    });
+
+    it("nature goes quiet by itself", async () => {
+      const { speakers, go } = walks({ nature: { volume: 0 } });
+      go(0.1);
+      await read();
+      go(3);
+      expect(speakers.loops).toHaveLength(0);
+    });
+  });
+
+  describe("music", () => {
+    const singing = { ...world, music: { piece: "forest", volume: 0.5 } } as Preview;
+    const tune = (speakers: Speakers) => speakers.loops.filter(({ file }) => file === "music/forest.mp3");
+
+    it("plays once Play starts, goes round and stops with it", async () => {
+      const { speakers, sound, go } = setup();
+      sound.start(singing);
+      go(0.1);
+      await read();
+      go(1);
+      expect(tune(speakers)).toHaveLength(1);
+      expect([tune(speakers)[0].from, tune(speakers)[0].loopEnd]).toEqual(MUSIC.forest);
+      expect(tune(speakers)[0].into.gain.value).toBe(0.25);
+      sound.stop();
+      expect(speakers.loops).toHaveLength(0);
+    });
+
+    it("goes on under a menu, and has a volume of its own", async () => {
+      const { speakers, sound, go } = setup();
+      sound.setVolume(0, 0.8);
+      sound.start(singing);
+      go(0.1);
+      await read();
+      go(1, { pace: 4 });
+      expect(speakers.sources.map(({ file }) => file)).toEqual(["music/forest.mp3"]);
+      sound.pause(true);
+      vi.advanceTimersByTime(20_000);
+      expect(speakers.state).toBe("running");
+      sound.setVolume(0, 0);
+      expect(speakers.state).toBe("suspended");
+    });
+
+    it("a piece that nobody knows is silence", async () => {
+      const { speakers, sound, go } = setup();
+      sound.start({ ...world, music: { piece: "polka" } } as Preview);
+      await read();
+      go(1);
+      expect(speakers.sources.some(({ file }) => file.startsWith("music/"))).toBe(false);
+    });
+  });
+
   it("volume 0 opens nothing, and turning it up in Play brings the sound back", async () => {
     const { speakers, open, sound, go } = setup();
     sound.setVolume(0);
@@ -216,6 +325,38 @@ describe("the sound of a world in Play", () => {
     go(1 / 60);
     for (const label of ["Crate", "Boulder", "Ball", "Steel drum"]) sound.knock({ kind: "prop", label, position: [1, 0, 0], size: [1, 1, 1] } as unknown as SceneObject, 6);
     expect(speakers.once.map(({ file }) => file)).toEqual(["knock-wood.mp3", "knock-stone.mp3", "knock-soft.mp3", "knock-metal.mp3"]);
+  });
+
+  it("a fire is heard from its side, softer further away, and not when it's too far or out", async () => {
+    const { speakers, sound, go } = setup(), object = { kind: "prop", label: "Campfire", position: [8, 0, 0], size: [1, 1, 1], rotation_y: 0 } as unknown as SceneObject;
+    let burning = true;
+    sound.start(world, () => (burning ? [{ id: "f", object, name: "fire", volume: 1, reach: 20 }] : []));
+    await read();
+    go(0.3, {}, { wind: 0 });
+    await read();
+    go(0.3, {}, { wind: 0 });
+    const fire = () => speakers.sources.filter(({ file, stopped }) => file === "fire.mp3" && !stopped), loud = () => fire()[0].into.gain.value;
+    expect(fire()).toHaveLength(1);
+    const far = loud();
+    go(0.3, {}, { x: 6, wind: 0 });
+    expect(loud()).toBeGreaterThan(far * 1.5);
+    go(0.3, {}, { x: -40, wind: 0 });
+    expect(fire()).toHaveLength(0);
+    go(0.3, {}, { x: 6, wind: 0 });
+    expect(fire()).toHaveLength(1);
+    burning = false;
+    go(0.3, {}, { x: 6, wind: 0 });
+    expect(fire()).toHaveLength(0);
+  });
+
+  it("a door is heard where it is", async () => {
+    const { speakers, sound, go } = setup(), door = (x: number) => ({ kind: "prop", label: "Door", position: [x, 0, 0], size: [1, 2, 0.2], rotation_y: 0 }) as unknown as SceneObject;
+    sound.start(world);
+    await read();
+    go(1 / 60);
+    for (const x of [2, 15, 300]) sound.noise("door_open", door(x));
+    expect(speakers.once.map(({ file }) => file)).toEqual(["door-open.mp3", "door-open.mp3"]);
+    expect(speakers.once[0].into.gain.value).toBeGreaterThan(speakers.once[1].into.gain.value * 2);
   });
 
   it("a world without its sound files is quiet and still plays", async () => {

@@ -2,8 +2,9 @@ The sounds in this folder are free for any use: they are in the public domain
 under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Nobody has
 to be named when a game or a film uses them.
 
-Steps, landings, knocks, doors, splashes, the creek, waves, leaves, thunder, ice, fire,
-golems, coins and latches are built from recordings that their authors gave away under CC0:
+Steps, landings, knocks, splashes, the creek, waves, leaves, thunder, ice, fire,
+golems, coins, latches, doors, a bell and a motor are built from recordings that
+their authors gave away under CC0:
 
 - Kenney (https://kenney.nl): "Impact Sounds" and "RPG Audio".
 - Ryding, worthahep88, lolamadeus and Yuval (https://freesound.org, sounds
@@ -11,6 +12,10 @@ golems, coins and latches are built from recordings that their authors gave away
 - Ali_6868 (https://freesound.org, pack 21608), as cut for C-Dogs SDL.
 - Wyzowl: "SFX Kit".
 - rubberduck (https://opengameart.org): "100 CC0 SFX".
+- Versilian Studios (https://github.com/sgossner/VSCO-2-CE): "VSCO 2 Community
+  Edition", the instruments that play the music.
 
-Wind, rain, crickets, birds and the notes of chimes were made for All Floors AI.
-docs/MODELS.md in the project says more, and art/sounds.py makes the files again.
+Wind, rain, crickets, birds, fire and the notes of chimes were made for All
+Floors AI, and so were the five pieces of music.
+docs/MODELS.md in the project says more, and art/sounds.py and art/music.py
+make the files again.
