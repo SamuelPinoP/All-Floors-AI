@@ -195,6 +195,8 @@ def describe(
             parts.append(music_said(change.get("piece")))
         elif kind in {"add_sound_file", "remove_sound_file"}:
             parts.append("added a sound file" if kind == "add_sound_file" else "removed a sound file")
+        elif kind in {"add_sound_version", "use_sound_version", "remove_sound_version"}:
+            parts.append("took a version away" if kind == "remove_sound_version" else "changed which version is heard")
         elif kind == "set_sound":
             parts.append(sound_said(change))
         elif kind == "set_wind":

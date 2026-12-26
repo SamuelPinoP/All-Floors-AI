@@ -1,0 +1,153 @@
+.further {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.further > p {
+  margin: 0;
+}
+
+.further__programs {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.further__program {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+
+.further__program:hover {
+  background: var(--surface-hover);
+}
+
+.further__program[data-picked] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.further__program:has(:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+.further__pick {
+  flex: none;
+  margin: var(--space-1) 0 0;
+  accent-color: var(--accent);
+}
+
+.further__about {
+  display: grid;
+  flex: 1;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.further__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.further__name {
+  color: var(--text-1);
+  font-weight: var(--weight-medium);
+}
+
+.further__label {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-round);
+  color: var(--text-2);
+  font-size: var(--type-xs);
+  font-weight: var(--weight-medium);
+}
+
+.further__label--recommended {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.further__price {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--type-s);
+}
+
+.further__best,
+.further__why {
+  color: var(--text-2);
+  font-size: var(--type-s);
+}
+
+.further__why {
+  color: var(--text-1);
+}
+
+.further__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--type-s);
+}
+
+.further__links a {
+  color: var(--accent-strong);
+}
+
+.further__note {
+  color: var(--text-2);
+  font-size: var(--type-s);
+}
+
+.further__steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+  list-style: decimal;
+}
+
+.further__get {
+  justify-self: start;
+}
+
+.further__folder,
+.further__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.further__place {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-s);
+  background: var(--surface-field);
+  color: var(--text-2);
+  font-size: var(--type-s);
+  user-select: all;
+}
+
+.further__back {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 15rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.further__file {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
