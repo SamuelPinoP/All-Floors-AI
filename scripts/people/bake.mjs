@@ -6,6 +6,7 @@
 // Needs `meshoptimizer` and `sharp`, which the studio itself doesn't use: `npm install --no-save meshoptimizer sharp`.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { comb } from "./comb.mjs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { readPack, readTargets, writeParts } from "./packs.mjs";
@@ -162,6 +163,41 @@ async function fillClear(picture, width) {
   return out;
 }
 
+/** Turns locks of hair around that show the head their front, since they are lit as if they lay the other way. */
+function faceOut(index, positions, group) {
+  const out = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => positions.subarray(index[t + k] * 3, index[t + k] * 3 + 3)), e = [0, 1, 2].map((k) => b[k] - a[k]), f = [0, 1, 2].map((k) => c[k] - a[k]);
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    // Away from the line that goes up through the middle of the head.
+    out[group[t / 3]] = (out[group[t / 3]] ?? 0) + n[0] * a[0] + n[2] * (a[2] - 0.6);
+  }
+  for (let t = 0; t < index.length; t += 3) if (out[group[t / 3]] < 0) [index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]];
+}
+
+/** How many pixels of a picture a tenth of a metre takes on each group of triangles, going by most of them. */
+function inPixels(uv, index, positions, width, group) {
+  const all = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => index[t + k]), flat = Math.abs((uv[b * 2] - uv[a * 2]) * (uv[c * 2 + 1] - uv[a * 2 + 1]) - (uv[c * 2] - uv[a * 2]) * (uv[b * 2 + 1] - uv[a * 2 + 1])) * width * width;
+    const [u, v] = [b, c].map((other) => [0, 1, 2].map((k) => positions[other * 3 + k] - positions[a * 3 + k])), real = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+    if (flat && real) (all[group[t / 3]] ??= []).push(Math.sqrt(flat / real));
+  }
+  return all.map((list) => list.sort((a, b) => a - b)[list.length >> 1]);
+}
+
+/** Says how high up on somebody a place on the picture of their hair is. */
+function heights(uv, index, positions, width) {
+  const SIDE = 256, sums = new Float32Array(SIDE * SIDE), count = new Uint16Array(SIDE * SIDE);
+  for (let t = 0; t < index.length; t += 3) for (let a = 0; a <= 12; a++) for (let b = 0; b <= 12 - a; b++) {
+    const w = [a / 12, b / 12, 1 - (a + b) / 12], sum = (list, n, k) => w.reduce((s, x, c) => s + x * list[index[t + c] * n + k], 0);
+    const i = Math.min(SIDE - 1, Math.floor((1 - (((sum(uv, 2, 1) % 1) + 1) % 1)) * SIDE)) * SIDE + Math.min(SIDE - 1, Math.floor((((sum(uv, 2, 0) % 1) + 1) % 1) * SIDE));
+    sums[i] += sum(positions, 3, 1);
+    count[i]++;
+  }
+  return (x, y) => { const i = Math.floor(y * SIDE / width) * SIDE + Math.floor(x * SIDE / width); return count[i] ? sums[i] / count[i] : null; };
+}
+
 /** Which way the strands run on a picture of hair: twice the angle, as a cosine and a sine, with less of both where they run every way. */
 async function flow(picture, width, name) {
   const SIDE = 128, cell = width / SIDE, sums = new Float32Array(SIDE * SIDE * 3), out = Buffer.alloc(SIDE * SIDE * 3, 127);
@@ -272,6 +308,7 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
   const worn = fit(item, middle), positions = spread(from, worn), island = islands(item);
   const total = Math.max(...island) + 1, low = Array(total).fill(9), high = Array(total).fill(-9), sum = Array.from({ length: total }, () => [0, 0, 0, 0]);
   index.forEach((v, i) => { const g = island[face[(i / 3) | 0]], y = positions[v * 3 + 1]; low[g] = Math.min(low[g], y); high[g] = Math.max(high[g], y); });
+  if (item.folder === "hair") faceOut(index, positions, face.map((f) => island[f]));
   let picture = null;
   if (material?.diffuse) {
     picture = await raw(material.diffuse, width, 4);
@@ -296,13 +333,17 @@ async function piece(item, folder, { width = 1024, far = 500, mid = 0.4, most = 
       if (!slots[g]) { out.set([picture[s * 4], picture[s * 4 + 1], picture[s * 4 + 2], alpha], i * 4); continue; }
       let light = lightOf(picture, s * 4) / bright[g];
       if (soft && item.plain({ low: low[g], high: high[g] })) light = 0.9 + Math.max(-0.008, Math.min(0.008, (light - lightOf(soft, s * 4) / bright[g]) * 0.4));
-      if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** (item.id === "swept" ? 0.3 : 0.55)));
+      if (even) light = Math.max(0.46, Math.min(1, 0.76 * even[s] ** 0.55));
       // Brows are drawn in black ink: most of it has to go, or nobody could have fair ones.
       if (item.folder === "brows") light = 0.7 + 0.3 * light;
       light = Math.min(1, light);
       out.set([light * 255, light * 255, light * 255, alpha], i * 4);
     }
     picture = out;
+    if (item.ends !== undefined) {
+      const sizes = inPixels(uv, index, positions, width, face.map((f) => island[f]));
+      out.set(comb(out, width, { ends: item.ends, sides: item.ends && item.id !== "ponytail" ? 0.09 : 0, height: heights(uv, index, positions, width), size: (i) => near[i] === i ? sizes[map[i]] ?? 0 : 0 }));
+    }
     if (cut) out.set(await fillClear(out, width));
     if (item.folder === "hair") await flow(out, width, `${folder}-${item.id}-flow.webp`);
     await save(cut ? out : Uint8Array.from({ length: width * width * 3 }, (_, i) => out[((i / 3) | 0) * 4 + (i % 3)]), width, width, cut ? 4 : 3, `${folder}-${item.id}.webp`, 78);
@@ -447,10 +488,13 @@ await piece({ ...pieces.find(({ id }) => id === "eyes"), keep: clear }, "face", 
 if (!only || only.includes("eyes")) for (const id of EYES) await sharp(join(pictures, `eyes_${id}.png`)).resize(256, 256).flatten({ background: "#e8e0dc" }).webp({ quality: 88 }).toFile(join(target, `eyes-${id}.webp`));
 // ---- Beards: the skin of the jaw again, eight times, each a little further out and with fewer hairs left.
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-const lips = (x, y, z) => smooth(6.46, 6.51, y) * smooth(6.74, 6.70, y) * smooth(0.33, 0.25, Math.abs(x)) * smooth(1.30, 1.38, z);
-const overLip = (x, y, z) => smooth(6.71, 6.76, y + Math.abs(x) * 0.28) * smooth(6.93, 6.86, y + Math.abs(x) * 0.3) * smooth(0.40, 0.31, Math.abs(x)) * smooth(1.25, 1.34, z) * smooth(0, 0.02, 1.665 - z);
+const lips = (x, y, z) => smooth(6.735, 6.765, y - Math.abs(x) * 0.22) * smooth(6.925, 6.895, y + Math.abs(x) * 0.2) * smooth(0.29, 0.24, Math.abs(x)) * smooth(1.20, 1.28, z);
+// Between the nose and the lips, and down past the corners of the mouth. It thins out towards its ends.
+const overLip = (x, y, z) => smooth(6.885, 6.935, y + Math.max(0, Math.abs(x) - 0.05) * 0.42) * smooth(7.10, 7.02, y + Math.abs(x) * 0.42) * smooth(0.44, 0.30, Math.abs(x)) * smooth(1.2, 1.3, z);
+// Little grows right under the lower lip, but for the tuft in the middle.
+const underLip = (x, y) => 1 - 0.75 * smooth(6.58, 6.66, y) * smooth(6.80, 6.74, y) * smooth(0.05, 0.10, Math.abs(x)) * smooth(0.30, 0.20, Math.abs(x));
 const BEARDS = {
-  full: { long: (y) => 0.045 + 0.085 * smooth(6.70, 6.25, y), grows: (x, y, z) => Math.max(overLip(x, y, z), smooth(0.10, -0.14, y - (7.13 - (z - 0.55) * 0.36)) * smooth(0.42, 0.62, z) * smooth(6.06, 6.36, y + (z - 0.9) * 0.2) * (1 - lips(x, y, z))) },
+  full: { long: (y) => 0.045 + 0.085 * smooth(6.70, 6.25, y), grows: (x, y, z) => Math.max(overLip(x, y, z), smooth(0.14, -0.20, y - (7.13 - (z - 0.55) * 0.36)) * smooth(0.40, 0.66, z) * smooth(6.02, 6.42, y + (z - 0.9) * 0.2) * underLip(x, y)) * (1 - lips(x, y, z)) },
   moustache: { long: () => 0.05, grows: overLip },
 };
 const LAYERS = 8, TILES = 12, mouth = (v) => middle[v * 3 + 2] < 1.36 - Math.abs(middle[v * 3]) * 0.55 && Math.abs(middle[v * 3]) < 0.42 && middle[v * 3 + 1] > 6.4;

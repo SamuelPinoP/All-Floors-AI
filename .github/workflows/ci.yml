@@ -21,10 +21,20 @@ permissions:
 
 # GitHub's own download of the repository sometimes stands still until the job
 # runs out of time (twice on #300). This makes git give up after 20 seconds
-# without data, and the checkout step then tries again by itself.
+# without data, and the checkout step then tries again by itself. Git doesn't
+# always notice (#348 stood still for ten minutes), so in every workflow a first
+# checkout that takes two minutes is stopped and started once more.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
+  # More than half of the repository is videos and pictures for people to look at,
+  # which no test opens. A slow download of them once took ten minutes (#412).
+  WITHOUT_PICTURES: |
+    /*
+    !/portfolio/designs/
+    !/portfolio/progress/
+    !/portfolio/screenshots/
+    !/portfolio/videos/
 
 # If a ruleset requires these checks before merging, it matches them by job
 # name. Renaming a job means updating the ruleset too, or pull requests wait
@@ -43,6 +53,15 @@ jobs:
       # the old files: with every branch's models and pictures they are 250 MB, and
       # fetching them ran out of time (#369).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           filter: blob:none
@@ -91,6 +110,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -139,6 +170,18 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -156,16 +199,28 @@ jobs:
         run: python scripts/run_backend_tests.py
 
   e2e:
-    name: Browser end-to-end test (part ${{ matrix.part }} of 4)
+    name: Browser end-to-end test (part ${{ matrix.part }} of 5)
     needs: studio-checks
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -183,12 +238,14 @@ jobs:
       # One test per thing a person does in the studio (scripts/e2e_test.py
       # --list), each on a page of its own, so a failure names what broke.
       # Chromium draws WebGL in software, so no graphics card is needed. That is
-      # slow, so four machines share the tests; a new test joins a part by itself.
-      # One machine can take twice as long as the next, so the limit is far above
-      # the usual five minutes. It only stops a test that hangs.
+      # slow, so five machines share the tests; a new test joins a part by itself.
+      # One machine can take twice as long as the next: on Dec 25 parts of about the
+      # same size took 6 minutes on one and 14 on another, a minute short of the old
+      # 15-minute limit. So the limit is two and a half times the slowest part on a
+      # fast machine. It only stops a test that hangs.
       - name: Use the studio in a browser
-        timeout-minutes: 15
-        run: python scripts/e2e_test.py --shard ${{ matrix.part }}/4 --out e2e-artifacts
+        timeout-minutes: 30
+        run: python scripts/e2e_test.py --shard ${{ matrix.part }}/5 --out e2e-artifacts
       - name: Upload the screenshots, and the trace of a failed test
         id: upload
         if: always()
@@ -215,6 +272,18 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -267,10 +336,11 @@ jobs:
 
   # One name for "everything above passed", so a rule can require it and a job
   # can be added, split or renamed without touching the ruleset. A job that was
-  # skipped or cancelled counts as not passed.
+  # skipped or ran out of time counts as not passed. A run that a newer push stopped
+  # doesn't wait for a machine to say so: that kept the newer run waiting (#350).
   all-checks:
     name: All checks passed
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [guard, studio-checks, backend, e2e, studio]
     runs-on: ubuntu-latest
     timeout-minutes: 2

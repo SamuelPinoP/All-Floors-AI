@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { SkyState } from "../skyModel";
 
 /** The light of the world that every effect shares, and the picture behind it when there is one. */
 export interface Around {
@@ -26,6 +27,15 @@ export const around = (): Around => ({
   sky: { value: null }, skyPower: { value: 1 }, glowAt: { value: [new THREE.Vector3(), new THREE.Vector3()] }, glowLight: { value: [new THREE.Color(0), new THREE.Color(0)] }, flare: { value: new THREE.Color(0) },
   time: { value: 0 },
 });
+
+/** Takes over the sun and the sky of the world as they are now. */
+export function takeLight(light: Around, sky: SkyState, picture: THREE.Texture | null) {
+  light.sunWay.value.set(...sky.lightDirection).normalize();
+  light.sunLight.value.setRGB(...sky.light).multiplyScalar(sky.lightIntensity);
+  light.skyLight.value.setRGB(...sky.zenith).lerp(new THREE.Color(...sky.haze), 0.45).multiplyScalar(sky.skyIntensity * 0.62);
+  light.sky.value = picture;
+  light.skyPower.value = sky.skyIntensity;
+}
 
 /** What every effect's shader starts with. */
 export const AROUND = `

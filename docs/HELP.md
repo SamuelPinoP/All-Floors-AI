@@ -103,6 +103,8 @@ In Play, walk up to somebody and press **E**. They stop, turn to you and answer 
 
 Ask them to go somewhere, sit down, wave or wait, and they do it. That is a change to the world like any other, so **Ctrl Z** takes it back after Play.
 
+They speak out loud, each with a voice of their own from the ones that Windows has. The loudspeaker in the window turns that off, and **Character** lets you choose a voice and hear it first. Only voices that work on this PC are used, never the ones that send your words to a server.
+
 With the local AI they answer in their own words. Without it, simple rules answer from the same facts, and the window says which of the two it was. To write a character yourself, select a person and fill in **Character**: who they are, what they want and how they talk.
 
 ## Change a model
@@ -112,10 +114,11 @@ Every model can be changed right here: what the studio made, what you brought an
 - **Move**, **Turn** and **Resize** it with the handles (**W**, **E**, **R**), or type its position, size and turn. A car door turns at its hinge.
 - **Look** gives it another color, roughness, metal, glow, or makes it see-through. With **On every part with this surface**, everything of the same material changes.
 - **Sculpt** (**T**) shapes it with a brush: grab, pull, push, smooth or flatten. **Shape** makes the whole part thicker, narrower at one end, twisted, bent or smoother.
+- **Cut out** (**C**) marks an area with a brush and makes it a part of its own, so a stripe, a panel or a roof can have its own color.
 - **Duplicate**, **Mirror** and **Delete** it, **Take apart** a part whose pieces don't touch, or **Add a shape**: a box, ball, cylinder, cone, ring or plate.
 - **Ctrl Z** and **Ctrl Y** go back and forth, and the eye hides a part while you work behind it.
 
-Or say it. With a car selected, type `Make the doors of this car red`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
+Or say it. With a car selected, type `Make the roof of this car red`, `Make the doors black`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
 
 **Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it, and a changed tree stands still in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
 
@@ -140,11 +143,15 @@ Say what a spell should do, and it's on that key the next time you press Play:
 - `Add a frost spell on R that rains 40 icicles on the enemy every 8 seconds`
 - `Create a fire spell that throws 5 fireballs with R`
 - `A lightning spell on F that strikes the enemy three times`
+- `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
+- `A spell on G that sends a ghost ship 20 feet tall at the enemy`, then `Make the ghost ship 40 feet tall`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
 **Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
+
+A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
 
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
@@ -226,7 +233,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 - The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
 - A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
-- People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
+- People answer only in the studio, not in a game you export, and their voices are the ones that Windows has, which sound like a computer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GROUND_MEADOW, GROUND_NOISE } from "../terrainSurface";
+import { GROUND_MEADOW, GROUND_NOISE, GROUND_VARIES } from "../terrainSurface";
 import { WIND_GLSL } from "../wind";
 import { DICE_GLSL } from "./places";
 
@@ -17,7 +17,11 @@ export const PLANT = /* glsl */ `
   varying vec3 vCover;
   // Across a blade from -1 to 1, along it from 0 to 1, how close by it is, and how much it shines.
   varying vec4 vBlade;
+  // How much sun finds its way to it past the grass around it. coverMown is how tall that grass is, in metres, or 0 where the picture quality leaves its shade out.
+  varying float vSunlit;
+  uniform float coverMown;
   ${GROUND_NOISE}
+  ${GROUND_VARIES}
   ${GROUND_MEADOW}
   ${DICE_GLSL}
   ${WIND_GLSL}
@@ -48,6 +52,26 @@ export const PLANT = /* glsl */ `
   vec2 coverSway(float height) {
     float flutter = sin(windTime * 5.0 + coverDice.w * 40.0 + coverRoot.x) * 0.05;
     return windDirection * windStrength * height * (0.10 + windGust(coverRoot.xz, windTime, windDirection) + flutter);
+  }
+  // How high the grass stands at a place: by parts of the meadow, and bunch by bunch.
+  float coverTop(vec2 at) {
+    return coverMown * mix(0.40, 0.96, smoothstep(0.30, 0.70, groundLocal(at) * 0.6 + coverBroad * 0.4)) * mix(0.72, 1.12, groundNoise(at * 1.7 + 4.0));
+  }
+  float coverLight(vec3 at) {
+    float stands = COVER_STANDS;
+    if (coverMown * stands <= 0.0) return 1.0;
+    float climb = max(coverSun.y, 0.07), flat2 = max(length(coverSun.xz), 0.001), high = at.y - coverRoot.y;
+    vec2 way = coverSun.xz / flat2;
+    // Blades between here and the open sky: the lower the sun, the longer its way through them.
+    float light = exp(-max(0.0, coverTop(at.xz) * 0.92 - high) / climb * 1.5);
+    // Tall bunches towards the sun, which lean with the wind.
+    vec2 lean = coverSway(coverMown * 0.8);
+    if (coverAway < 26.0) for (int i = 0; i < 3; i++) {
+      float far = i == 0 ? 0.32 : i == 1 ? 0.85 : 1.9;
+      float over = coverTop(at.xz + way * far - lean) - dot(coverUp.xz, way) / coverUp.y * far - high - far * climb / flat2;
+      light *= 1.0 - 0.60 * smoothstep(-0.04, 0.14, over) * (1.0 - smoothstep(16.0, 26.0, coverAway));
+    }
+    return mix(1.0, mix(0.10, 1.0, light), stands);
   }
   vec2 coverPush(vec2 at, float height, out float pressed) {
     vec2 from = at - coverFeet.xz;
@@ -237,7 +261,7 @@ export const STALK = /* glsl */ `
       float reach = loose ? mix(0.052, 0.010, position.y) * mix(0.5, 1.0, fract(round3 * 0.37)) : 0.0035 * sin(min(1.0, position.y * 0.9 + 0.12) * 3.0);
       vec3 seat = point + out3 * reach - (loose ? vec3(0.0, reach * 0.55, 0.0) : vec3(0.0));
       vec3 grain = loose ? normalize(out3 * 0.5 + along * 0.2 - vec3(0.0, 0.9, 0.0)) : normalize(along + out3 * 0.55);
-      float span = max(loose ? 0.015 : 0.012, coverAway * 0.0011), wide = max(span * 0.24, coverAway * 0.0006);
+      float span = max(loose ? 0.009 : 0.012, coverAway * 0.0011), wide = max(span * 0.26, coverAway * 0.0006);
       vec3 cross3 = normalize(cross(grain, vec3(look.x, 0.3, look.y)));
       int corner = int(position.x + 0.5);
       point = seat + (corner == 0 ? vec3(0.0) : corner == 1 ? grain * span * 0.45 + cross3 * wide : corner == 2 ? grain * span : grain * span * 0.45 - cross3 * wide);
@@ -249,29 +273,26 @@ export const STALK = /* glsl */ `
   }
 `;
 
-/** A stem with a ring of petals and a round middle. `part`: 0 stem, 1 petal, 2 middle. */
+/** A flower from some steps away: a stem, seven petals and a round middle. `part`: 0 stem, 1 petal, 2 middle; `which` petal, from 0 to 1. */
 export function flower(): THREE.BufferGeometry {
   const position: number[] = [], part: number[] = [], index: number[] = [];
-  const add = (x: number, y: number, z: number, kind: number) => { position.push(x, y, z); part.push(kind); return part.length - 1; };
+  const add = (x: number, y: number, z: number, kind: number, which = 0) => { position.push(x, y, z); part.push(kind, which); return part.length / 2 - 1; };
   const stem = [add(-1, 0, 0, 0), add(1, 0, 0, 0), add(-1, 0.55, 0, 0), add(1, 0.55, 0, 0), add(0, 1, 0, 0)];
   index.push(stem[0], stem[1], stem[2], stem[1], stem[3], stem[2], stem[2], stem[3], stem[4]);
   for (let i = 0; i < 7; i++) {
-    const a = i / 7 * Math.PI * 2, wide = 0.34, reach = 1;
-    const at = (turn: number, r: number, y: number) => add(Math.cos(turn) * r, y, Math.sin(turn) * r, 1);
-    const near = at(a, 0.16, 0), left = at(a - wide, reach * 0.72, 0.16), right = at(a + wide, reach * 0.72, 0.16), tip = at(a, reach, 0.10);
+    const a = i / 7 * Math.PI * 2, wide = 0.40;
+    const at = (turn: number, r: number, y: number) => add(Math.cos(turn) * r, y, Math.sin(turn) * r, 1, i / 6);
+    const near = at(a, 0.16, 0), left = at(a - wide, 0.76, 0.16), right = at(a + wide, 0.76, 0.16), tip = at(a, 1, 0.10);
     index.push(near, right, left, left, right, tip);
   }
   const middle = add(0, 0.2, 0, 2), ring = Array.from({ length: 6 }, (_, i) => add(Math.cos(i / 3 * Math.PI) * 0.27, 0.06, Math.sin(i / 3 * Math.PI) * 0.27, 2));
   ring.forEach((point, i) => index.push(middle, ring[(i + 1) % 6], point));
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute("part", new THREE.Float32BufferAttribute(part, 1));
-  geometry.setIndex(index);
-  return geometry;
+  return shape(position, index).setAttribute("part", new THREE.Float32BufferAttribute(part, 2));
 }
 
+/** Stands where the modelled flowers stand (flowers.ts), and is as tall, wide and coloured as they are. */
 export const FLOWER = /* glsl */ `
-  attribute float part;
+  attribute vec2 part;
   uniform vec3 coverPetals[4];
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
@@ -279,27 +300,32 @@ export const FLOWER = /* glsl */ `
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
     vec4 dice = coverRandom(coverId * 2.3 + coverSalt * 1.9);
-    float turn = dice.x * 6.2831, height = mix(0.26, 0.50, dice.y) * grow;
+    int kind = int(coverKind.x + 0.5);
+    // Daisy, dandelion, poppy, bellflower, lavender: how tall the plant and how wide its flower is.
+    vec2 build = kind == 0 ? vec2(0.50, 0.040) : kind == 1 ? vec2(0.30, 0.034) : kind == 2 ? vec2(0.54, 0.052) : kind == 3 ? vec2(0.58, 0.022) : vec2(0.48, 0.017);
+    float turn = dice.x * 6.2831, grown = mix(0.78, 1.22, dice.y) * grow, height = build.x * grown, pressed;
     vec2 aim = vec2(cos(turn), sin(turn));
-    float pressed;
-    vec2 bend = aim * height * 0.22 + coverSway(height) * 0.8 + coverPush(coverRoot.xz, height, pressed);
+    vec2 bend = aim * height * 0.08 + coverSway(height) * 0.9 + coverPush(coverRoot.xz, height, pressed);
     height *= 1.0 - pressed * 0.5;
-    vec3 top = coverRoot + vec3(bend.x, height, bend.y);
-    if (part < 0.5) {
+    if (part.x < 0.5) {
       float t = position.y;
       vec2 look = normalize(coverEye.xz - coverRoot.xz + 0.001);
       point = coverRoot + vec3(bend.x * t * t, height * t, bend.y * t * t);
-      point.xz += vec2(-look.y, look.x) * position.x * max(0.006, coverAway * 0.0006);
+      point.xz += vec2(-look.y, look.x) * position.x * max(0.004, coverAway * 0.0005);
       facing = normalize(coverUp + coverSun * 0.4);
       vCover = vec3(0.10, 0.17, 0.045) * mix(0.4, 1.0, t);
     } else {
-      float size = max(mix(0.042, 0.072, dice.z), coverAway * 0.0011) * grow;
+      // Bells and lavender hang along the upper half of their stem.
+      float size = max(build.y * grown, coverAway * 0.0011), along = kind > 2 ? (kind == 3 ? mix(0.52, 1.0, part.y) : mix(0.76, 1.0, part.y)) : 1.0;
+      vec3 seat = coverRoot + vec3(bend.x * along * along, height * along, bend.y * along * along);
       vec3 axis = normalize(vec3(bend.x, height * 1.1, bend.y) + vec3(aim.x, 0.0, aim.y) * 0.25 * height);
       vec3 east = normalize(cross(axis, vec3(0.31, 0.12, 0.94))), north = cross(east, axis);
-      point = top + (east * position.x + north * position.z + axis * position.y) * size;
+      float cup = kind == 2 ? 3.2 : kind > 2 ? 4.0 : 1.0;
+      point = seat + (east * position.x + north * position.z + axis * position.y * cup) * size;
+      if (kind > 2 && part.x > 1.5) point = seat;
       facing = normalize(axis + coverSun * 0.35);
-      int kind = int(coverKind.x + 0.5);
-      vCover = part < 1.5 ? coverPetals[kind] * mix(0.7, 1.0, length(position.xz)) : (kind == 1 ? vec3(0.45, 0.20, 0.03) : vec3(0.80, 0.50, 0.04));
+      vec3 own = coverPetals[min(kind, 3)] * (0.86 + dice.w * 0.22);
+      vCover = part.x < 1.5 ? own * mix(0.7, 1.0, length(position.xz)) : kind == 2 ? vec3(0.05, 0.05, 0.04) : kind == 1 ? own * vec3(0.9, 0.75, 0.6) : vec3(0.80, 0.50, 0.04);
     }
   }
 `;
@@ -321,6 +347,25 @@ export function fern(fronds: number): THREE.BufferGeometry {
   return shape(position, index);
 }
 
+/** The same fronds close by: a stem with leaflets of their own, longest below the middle and swept towards the tip. */
+export function leafyFern(fronds: number, pairs: number): THREE.BufferGeometry {
+  const position: number[] = [], index: number[] = [];
+  for (let frond = 0; frond < fronds; frond++) {
+    let row = position.length / 3;
+    for (let i = 0; i <= 6; i++, row += 2) {
+      position.push(-0.03 * (1.1 - i / 6), i / 6, frond, 0.03 * (1.1 - i / 6), i / 6, frond);
+      if (i) index.push(row - 2, row - 1, row, row - 1, row + 1, row);
+    }
+    for (let i = 0; i < pairs; i++) for (const side of [-1, 1]) {
+      const t = 0.14 + 0.84 * (i + (side > 0 ? 0.5 : 0)) / pairs, long = Math.sin(Math.min(1, (t - 0.05) * 1.12) ** 0.72 * Math.PI) * 1.12 + 0.05, wide = 0.40 / pairs, sweep = 0.055 * long, first = position.length / 3;
+      // Foot, front, tip and back, with a lobe on each side of the middle.
+      for (const [out, along] of [[0, -0.5], [0, 0.5], [0.34, 1], [0.70, 0.62], [1, 0], [0.70, -0.62], [0.34, -1]]) position.push(side * long * out, t + sweep * out * out + wide * along, frond);
+      for (let k = 1; k < 6; k++) index.push(first, first + k, first + k + 1);
+    }
+  }
+  return shape(position, index);
+}
+
 export const FERN = /* glsl */ `
   uniform float coverFronds;
   void coverVertex(out vec3 point, out vec3 facing) {
@@ -337,8 +382,8 @@ export const FERN = /* glsl */ `
     float rise = reach * (1.25 * t - 0.95 * t * t) * (1.0 - pressed * 0.7);
     point = coverRoot + vec3(bend.x, rise - dot(coverUp.xz, bend) / coverUp.y * 0.6, bend.y);
     point += vec3(-aim.y, 0.0, aim.x) * position.x * reach * 0.20;
-    point.y -= abs(position.x) * reach * 0.05;
-    facing = normalize(coverUp + vec3(aim.x, 0.0, aim.y) * 0.25 + coverSun * 0.35);
+    point.y -= position.x * position.x * reach * 0.07;
+    facing = normalize(coverUp + vec3(aim.x, 0.0, aim.y) * 0.25 + vec3(-aim.y, 0.0, aim.x) * position.x * 0.45 + coverSun * 0.2);
     vec3 tone = mix(vec3(0.27, 0.40, 0.14), vec3(0.47, 0.62, 0.22), t * 0.7 + dice.z * 0.3) * mix(1.0, 0.82, abs(position.x) * 0.5) * coverTint;
     vCover = tone * tone * mix(0.35, 1.0, smoothstep(0.0, 0.5, t));
   }
@@ -369,6 +414,9 @@ export const STONE = /* glsl */ `
     facing = normalize(mix(normalAt, normalize(body), 0.4));
     vec3 tone = mix(vec3(0.42, 0.40, 0.375), vec3(0.64, 0.615, 0.575), dice.w * 0.7 + stoneBump(way * 2.0, seed) * 0.3) * coverTint;
     tone = mix(tone, vec3(0.40, 0.43, 0.24), smoothstep(0.45, 0.95, facing.y) * smoothstep(0.35, 0.6, coverLocal) * 0.35 * coverGreen);
+    // Under trees moss creeps over the top of a stone and down into its dents.
+    float moss = smoothstep(0.25, 0.75, coverKind.x) * smoothstep(0.05, 0.55, facing.y + stoneBump(way * 1.6, seed + 5.0) * 0.9 + (dice.y - 0.5) * 0.7);
+    tone = mix(tone, mix(vec3(0.27, 0.38, 0.12), vec3(0.46, 0.56, 0.19), groundNoise(way.xz * 9.0 + seed)), moss * 0.92);
     vCover = tone * tone * mix(0.5, 1.0, smoothstep(-0.5, 0.3, way.y));
   }
 `;
@@ -420,7 +468,7 @@ export const MUSHROOM = /* glsl */ `
     const vec2 LINE[9] = vec2[9](vec2(0.20, -0.1), vec2(0.15, 0.25), vec2(0.13, 0.62), vec2(0.72, 0.60), vec2(1.0, 0.66), vec2(0.94, 0.80), vec2(0.68, 0.96), vec2(0.34, 1.05), vec2(0.0, 1.08));
     int row = int(position.y);
     vec4 dice = coverRandom(coverId * 5.3 + coverSalt);
-    float size = mix(0.05, 0.15, dice.x * dice.x) * grow, wide = mix(0.45, 0.85, dice.y), turn = position.x * 6.2831;
+    float size = mix(0.03, 0.09, dice.x * dice.x) * grow, wide = mix(0.45, 0.85, dice.y), turn = position.x * 6.2831;
     vec2 line = LINE[row], next = LINE[min(8, row + 1)], last = LINE[max(0, row - 1)], along = next - last;
     vec3 out3 = vec3(cos(turn), 0.0, sin(turn));
     point = coverRoot + out3 * line.x * size * wide + vec3((dice.z - 0.5) * 0.3 * line.y, line.y, (dice.w - 0.5) * 0.3 * line.y) * size;

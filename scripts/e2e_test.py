@@ -59,6 +59,13 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+# A machine without a graphics card can stand still for half a minute while the world
+# is drawn, so what a test expects to see gets longer than Playwright's own 5 seconds.
+expect.set_options(timeout=60_000)
+# A click or a wait with no time of its own gets a minute and a half, not Playwright's 30 seconds:
+# on Dec 25 a slow machine needed longer than that to finish the click that downloads a GLB.
+WAIT_MS = 90_000
+
 
 def save_screenshot(page: Page, path: Path) -> None:
     """Save optional evidence without hanging or failing the test on software WebGL runners."""
@@ -213,8 +220,9 @@ class Studio:
 
     def wait_until_drawn(self) -> None:
         # The view sets this once the world's objects are built and a frame is drawn.
-        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=30_000)
-        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=30_000)
+        # A slow machine took longer than 30 seconds to draw the first frame on Dec 25.
+        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=WAIT_MS)
+        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=WAIT_MS)
 
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
@@ -683,18 +691,18 @@ def sound_levels(studio: Studio) -> str:
     studio.button("Sound").click()
     command = studio.saves_slider("Steps (%)", "ArrowLeft", "The volume of the steps")
     assert command == {"type": "set_sound", "of": "steps", "volume": 0.75}, command
-    page.get_by_label("Sound", exact=True).select_option(label="Doors")
+    page.get_by_role("combobox", name="Sound", exact=True).select_option(label="Doors")
     command = studio.saves_slider("Pitch (%)", "ArrowLeft", "The pitch of the doors")
     assert command == {"type": "set_sound", "of": "door", "pitch": 0.75}, command
     with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
-        page.get_by_label("Piece", exact=True).select_option("snow")
+        page.get_by_role("combobox", name="Piece", exact=True).select_option("snow")
     assert studio.command(saved.value, "The music") == {"type": "set_music", "piece": "snow"}
     command = studio.saves_slider("Music (%)", "ArrowLeft", "The volume of the music")
     assert command["volume"] == 0.75, command
     studio.shot("sound-panel")
     page.get_by_role("textbox", name="Change this world").fill("Make the steps louder")
     page.keyboard.press("Enter")
-    page.get_by_text("Set the steps to 100%", exact=False).wait_for(timeout=30_000)
+    page.get_by_text("Set the steps to 100%", exact=False).first.wait_for(timeout=30_000)
     expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("100")
     studio.button("Undo").click()
     expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("75", timeout=15_000)
@@ -1114,6 +1122,7 @@ def a_game(studio: Studio) -> str:
 
     context = studio.page.context.browser.new_context(
         viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         page = context.new_page()
         errors: list[str] = []
@@ -1215,6 +1224,7 @@ def things_that_fall(studio: Studio) -> str:
         archive.extractall(folder)
     page.goto("about:blank")
     context = page.context.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         game = context.new_page()
         errors: list[str] = []
@@ -1789,6 +1799,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # the 3D pixels. A processor draws them, and at full size one frame in play
     # mode can take longer than a click may wait.
     context = browser.new_context(viewport={"width": 1600, "height": 900}, device_scale_factor=0.5)
+    context.set_default_timeout(WAIT_MS)
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
@@ -1812,9 +1823,10 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 110, "further": 60, "home": 45, "handles": 150, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
-           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "first-steps": 40, "exports": 55,
-           "game": 90, "local-ai": 110, "spell": 130, "own-models": 110, "model-editor": 110}
+SECONDS = {"scene": 180, "further": 95, "home": 45, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
+           "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
+           "own-models": 160, "model-editor": 70}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:

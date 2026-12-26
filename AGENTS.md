@@ -13,6 +13,7 @@ It runs on the owner's PC (Windows 11, RTX 4070 Laptop with 8 GB of VRAM, 32 GB 
 - The work order is the [roadmap board](https://github.com/users/SamuelPinoP/projects/6): take the open issue with the lowest **Order** whose blockers are closed, or the issue the owner names. Each milestone has an epic (#1, #8, #20, …) listing its pieces in order. Check open PRs and branches first: another agent may already be on it.
 - Before you set up, run or test anything, read [CONTRIBUTING.md](CONTRIBUTING.md).
 - Before you write code, read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Before you change anything people see, read [docs/QUALITY.md](docs/QUALITY.md): what a tree, a building, a person, a window or a spell must pass, and how a look is finished in one small place before it spreads. Say in the pull request which lines it passes and which it doesn't yet.
 - Freebuff: also read [the Freebuff section](#freebuff) at the end, every session. Other agents skip it unless they're reviewing a Freebuff PR.
 - Each fact has one home: rules here, how-to in CONTRIBUTING.md, design in `docs/`, plans and decisions in issues and PRs. Link to it instead of copying it, and keep no handoff, plan or notes files. GitHub wins over any copy.
 
