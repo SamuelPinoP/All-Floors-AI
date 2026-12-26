@@ -17,8 +17,8 @@ from app.services.parts import Name, PartModel
 MAX_SPELLS = 10
 MOST_AT_ONCE = 60
 
-Element = Literal["ice", "fire", "lightning", "dark"]
-ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark")
+Element = Literal["ice", "fire", "lightning", "dark", "ghost"]
+ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark", "ghost")
 
 
 class Usual(NamedTuple):
@@ -37,6 +37,8 @@ USUAL: dict[str, Usual] = {
     "lightning": Usual(3, "fall", "Lightning", "lightning bolt", "lightning bolts"),
     # Not thrown at anybody: it fills a space, which `FieldShape` describes.
     "dark": Usual(1, "throw", "Dark glass", "field of dark glass", "fields of dark glass"),
+    # A pale ship that sails at an enemy and runs through it (#433). `Spell.tall` says how large it is.
+    "ghost": Usual(1, "throw", "Ghost ship", "ghost ship", "ghost ships"),
 }
 # Keys that already do something in Play.
 TAKEN = {"w": "walks forward", "a": "walks to the left", "s": "walks back", "d": "walks to the right",
@@ -78,6 +80,8 @@ class Spell(PartModel):
     cooldown: float = Field(default=5, ge=0, le=120, allow_inf_nan=False)
     # Only for a spell that fills a space.
     field: FieldShape | None = None
+    # Only for a ghost ship: metres from its keel to the top of its mast.
+    tall: float | None = Field(default=None, ge=1, le=30, allow_inf_nan=False)
 
     @field_validator("key")
     @classmethod
@@ -113,6 +117,13 @@ def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
             "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name, "key": key,
             "element": "dark", "way": "throw", "aim": ask.aim, "count": 1, "damage": 0.0,
             "reach": ask.reach, "cooldown": ask.cooldown, "field": shape,
+        }
+    if ask.element == "ghost":
+        return {
+            "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name, "key": key,
+            "element": "ghost", "way": "throw", "aim": ask.aim, "count": 1,
+            "damage": ask.damage if ask.damage is not None else 100.0, "reach": ask.reach, "cooldown": ask.cooldown,
+            "tall": ask.tall or (old or {}).get("tall") or 6.0,
         }
     return {
         "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name,

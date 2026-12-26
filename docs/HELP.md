@@ -144,6 +144,7 @@ Say what a spell should do, and it's on that key the next time you press Play:
 - `Create a fire spell that throws 5 fireballs with R`
 - `A lightning spell on F that strikes the enemy three times`
 - `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
+- `A spell on G that sends a ghost ship 20 feet tall at the enemy`, then `Make the ghost ship 40 feet tall`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
