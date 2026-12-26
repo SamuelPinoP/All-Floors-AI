@@ -21,12 +21,13 @@ import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, groundKinds, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
-import { Crowd } from "./people/crowd";
+import { Crowd, free } from "./people/crowd";
 import { Ground } from "./people/ground";
 import { Tailor } from "./people/tailor";
 import { Trail } from "./people/trail";
 import type { Person } from "./character/person";
-import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest";
+import { exportTrees, Forest, treeKind, TreeLooks } from "./forest";
+import { barkPictures } from "./treeBark";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { PICTURE_SIDE } from "../lib/exportPictures";
@@ -370,7 +371,7 @@ export class SceneView {
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
-    this.forest = new Forest(this.quality, this.foliageWind, this.renderer);
+    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
@@ -1183,7 +1184,7 @@ export class SceneView {
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
-    const people = await this.crowd.still("middle");
+    const people = await this.crowd.outfits("middle");
     const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
@@ -1196,7 +1197,10 @@ export class SceneView {
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
-    })).finally(() => terrain.geometry.dispose());
+    })).finally(() => {
+      terrain.geometry.dispose();
+      for (const outfit of people.values()) free(outfit);
+    });
   }
 
   /** Surfaces that were made for a single object, by its id. */
@@ -1224,8 +1228,12 @@ export class SceneView {
     await this.buildings.props.ready;
     const { id } = object;
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
-    if (body) return toGlb(personModel(placed, body));
+    const body = object.kind === "person" && (await this.crowd.outfits("near", id)).get(id);
+    if (body) {
+      const { group, clips } = personModel(placed, body);
+      group.animations = clips;
+      return toGlb(group).finally(() => free(body));
+    }
     // Finished models have parts and names of their own, which are what somebody needs who wants to change them.
     const { props, old } = this.buildings, car = props.carOf(object, old), brought = props.broughtFor(object, old);
     if (car) return inWorldSize(openGlb(toWorkOn(dressed(await readModel(`cars/${car.name}.glb`), `SM_${car.name}`, plainName(object.label), car.paint).buffer).buffer), object.label, car.scale, new THREE.Vector3());
