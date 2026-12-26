@@ -21,9 +21,10 @@ export interface GameSettings {
   inverted: boolean;
   /** How loud, from 0 to 1. */
   sound: number;
+  music: number;
 }
 
-export const DEFAULTS: GameSettings = { quality: "auto", look: 1, inverted: false, sound: 0.7 };
+export const DEFAULTS: GameSettings = { quality: "auto", look: 1, inverted: false, sound: 0.7, music: 0.7 };
 
 type Shelf = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -47,12 +48,13 @@ export const writeSave = (shelf: Shelf, id: string, save: GameSave) => write(she
 
 export function readSettings(shelf: Shelf): GameSettings {
   const saved = read(shelf, "all-floors-settings") as Partial<GameSettings> | null;
+  const loud = (name: "sound" | "music") => { const value = saved?.[name]; return typeof value === "number" && value >= 0 && value <= 1 ? value : DEFAULTS[name]; };
   const levels = ["auto", "low", "medium", "high", "ultra"];
   return {
     quality: levels.includes(saved?.quality as string) ? saved!.quality! : DEFAULTS.quality,
     look: typeof saved?.look === "number" && saved.look >= 0.2 && saved.look <= 3 ? saved.look : DEFAULTS.look,
     inverted: saved?.inverted === true,
-    sound: typeof saved?.sound === "number" && saved.sound >= 0 && saved.sound <= 1 ? saved.sound : DEFAULTS.sound,
+    sound: loud("sound"), music: loud("music"),
   };
 }
 

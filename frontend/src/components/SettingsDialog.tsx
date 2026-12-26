@@ -45,6 +45,7 @@ export function SettingsDialog({ tab, onTab, settings, onChange, quality, level,
           </FieldGroup>
           <FieldGroup title="Sound">
             <Slider label="Volume in Play" unit="%" min={LIMITS.sound[0]} max={LIMITS.sound[1]} step={5} value={settings.sound} onChange={(sound) => set({ sound })} />
+            <Slider label="Music in Play" unit="%" min={LIMITS.music[0]} max={LIMITS.music[1]} step={5} value={settings.music} onChange={(music) => set({ music })} />
           </FieldGroup>
           <FieldGroup title="Snapping">
             <div className="settings__pair">

@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from app.engines.game_export import NO_PICTURE, GameOptions, export_game, game_file, program_name
+from app.engines.game_export import NO_PICTURE, GameOptions, export_game, game_file, program_name, sounds_in
 
 HEAD = "window.ALL_FLOORS_GAME = "
 
@@ -26,8 +26,8 @@ def player(settings):
         path.parent.mkdir(parents=True)
         path.write_text(name, encoding="utf-8")
     sounds = settings.frontend_dist / "sounds"
-    sounds.mkdir()
-    for name in ("step-grass.mp3", "wind.mp3", "LICENSE.txt"):
+    (sounds / "music").mkdir(parents=True)
+    for name in ("step-grass.mp3", "wind.mp3", "LICENSE.txt", "music/morning.mp3", "music/city.mp3"):
         (sounds / name).write_text(name, encoding="utf-8")
     return folder
 
@@ -95,6 +95,26 @@ def test_physics_only_goes_into_games_where_something_falls(client, player):
     files = unpacked(client.post(f"/api/projects/{project}/export/game", json={"title": "Valley"}).content)
     assert {"physics.js", "PHYSICS LICENSE.txt"} <= set(files)
     assert world_in(files)["preview"]["objects"][-1]["parts"]["body"]["shape"] == "ball"
+
+
+def test_a_game_takes_only_the_music_that_plays(client, player):
+    project = client.get("/api/projects").json()["projects"][0]["id"]
+    edit = {"commands": [{"type": "set_music", "piece": "city", "volume": 0.5}]}
+    assert client.post(f"/api/projects/{project}/edits", json=edit).status_code == 200
+    files = unpacked(client.post(f"/api/projects/{project}/export/game", json={"title": "Valley"}).content)
+    assert set(shelf_in(files, "sounds")) == {"step-grass.mp3", "wind.mp3", "music/city.mp3"}
+    assert world_in(files)["preview"]["music"] == {"piece": "city", "volume": 0.5}
+
+
+@pytest.mark.parametrize(("spells", "foe", "more"), [
+    (False, False, set()), (True, False, {"ice-hit.mp3", "fire-burn.mp3", "bolt-hit.mp3"}),
+    (False, True, {"golem-step.mp3"}),
+])
+def test_only_a_game_with_a_fight_takes_the_sounds_of_one(tmp_path, spells, foe, more):
+    for name in ("fire.mp3", "wind.mp3", "ice-hit.mp3", "fire-burn.mp3", "bolt-hit.mp3", "golem-step.mp3"):
+        (tmp_path / name).touch()
+    preview = {"objects": [{"parts": {"foe": {}} if foe else None}, {}], "spells": [{"id": "s"}] if spells else []}
+    assert set(sounds_in(preview, tmp_path)) == {"fire.mp3", "wind.mp3"} | more
 
 
 def test_a_game_takes_only_the_people_it_shows(client, player):

@@ -34,6 +34,7 @@ from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.starters import starters
+from app.services import own_sounds
 from app.world_file import MAX_FILE_BYTES, WorldFileError
 
 log = logging.getLogger("prompt2world.api")
@@ -485,8 +486,9 @@ async def save_world_file(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     try:
-        floors, models = request.app.state.generation.floors, _settings(request).models_dir
-        content = await asyncio.to_thread(floor_files.save, store, floors, project, picture, models)
+        floors, kept = request.app.state.generation.floors, _settings(request)
+        content = await asyncio.to_thread(
+            floor_files.save, store, floors, project, picture, kept.models_dir, kept.sounds_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -503,8 +505,9 @@ async def open_world_file(request: Request) -> dict[str, Any]:
         if len(raw) > MAX_FILE_BYTES:
             raise HTTPException(status_code=413, detail="This world file is too large to open.")
     try:
-        return await asyncio.to_thread(floor_files.open_file, request.app.state.store, bytes(raw),
-                                       _settings(request).models_dir)
+        kept = _settings(request)
+        return await asyncio.to_thread(
+            floor_files.open_file, request.app.state.store, bytes(raw), kept.models_dir, kept.sounds_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -543,7 +546,8 @@ async def export_playable_game(project_id: str, body: GameRequest, request: Requ
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
-    options = GameOptions(**body.model_dump(), own_models=_settings(request).models_dir)
+    kept = _settings(request)
+    options = GameOptions(**body.model_dump(), own_sounds=kept.sounds_dir, own_models=kept.models_dir)
     player = _settings(request).frontend_dist / "game"
     try:
         content = await asyncio.to_thread(export_game, project, options, player, picture)
@@ -606,6 +610,30 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.post("/sounds", status_code=201)
+async def keep_sound(request: Request) -> dict[str, str]:
+    """A sound file from this PC, for any world that names it afterwards."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > own_sounds.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=own_sounds.TOO_LARGE)
+    try:
+        return {"file": await asyncio.to_thread(own_sounds.keep, _settings(request).sounds_dir, bytes(raw))}
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+
+
+@router.get("/sounds/{name}")
+async def own_sound(name: str, request: Request) -> FileResponse:
+    """A sound that somebody brought. Its name says what is in it, so it never changes."""
+    path = own_sounds.path_of(_settings(request).sounds_dir, name)
+    if path is None or not await asyncio.to_thread(path.is_file):
+        raise HTTPException(status_code=404, detail="This sound is gone.")
+    return FileResponse(path, media_type=own_sounds.MEDIA[path.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 async def _model_file(request: Request) -> bytes:
