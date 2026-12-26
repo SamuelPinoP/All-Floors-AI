@@ -20,14 +20,16 @@ describe("what an object does in Play", () => {
     ["danger", { rules: [{ when: "touch", do: [{ act: "say", text: "Ouch" }, { act: "send_player" }] }] }],
     ["own", { rules: [{ when: "start", do: [{ act: "say", text: "Hi" }] }] }],
     ["loose", { body: { weight: 16 } }],
+    ["sounds", { sound: { name: "fire" } }],
+    ["door", { motion: { way: "swing" }, sound: { name: "machine" }, rules: [near("open"), leave("close")] }],
     ["own", { body: { weight: 16 }, rules: [{ when: "near", do: [{ act: "say", text: "Careful!" }] }] }],
     ["own", { motion: { way: "swing" }, light: {}, rules: [near("open"), leave("close")] }],
   ])("knows a %s", (name, parts) => expect(behaviourOf(parts)).toBe(name));
 
   it("offers plants and people only what needs no moving", () => {
     const tree = { kind: "tree" } as SceneObject;
-    expect(behavioursOf(tree).map(({ value }) => value)).toEqual(["none", "speaks", "button", "finish", "danger"]);
-    expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(12);
+    expect(behavioursOf(tree).map(({ value }) => value)).toEqual(["none", "speaks", "button", "finish", "danger", "sounds"]);
+    expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(13);
     // Only what can walk and strike can be an enemy.
     expect(behavioursOf({ kind: "prop", prop_kind: "golem" } as SceneObject).map(({ value }) => value)).toContain("enemy");
     expect(behaviourOf({ foe: {} })).toBe("enemy");
@@ -36,6 +38,13 @@ describe("what an object does in Play", () => {
   it("finds what an act can be about", () => {
     const objects = [{ id: "door", parts: { motion: { way: "swing" } } }, { id: "lamp", parts: { light: {} } }, { id: "oak", kind: "tree" }, { id: "box" }] as SceneObject[];
     expect(["open", "light_on", "hide", "take"].map((act) => fitting(act as "open", objects).map(({ id }) => id))).toEqual([["door"], ["lamp"], ["door", "lamp", "box"], []]);
+  });
+
+  it("lets a rule play a sound anywhere, and start only what has one", () => {
+    const objects = [{ id: "fire", parts: { sound: {} } }, { id: "oak", kind: "tree" }] as SceneObject[];
+    expect(fitting("sound_on", objects).map(({ id }) => id)).toEqual(["fire"]);
+    expect(fitting("play", objects)).toHaveLength(2);
+    expect(readyRule({ when: "use", do: [{ act: "play" }] })).toEqual({ when: "use", within: 3, do: [{ act: "play", sound: "bell" }] });
   });
 
   it("fills in what a rule needs and drops what it doesn't", () => {

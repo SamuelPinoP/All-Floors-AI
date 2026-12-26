@@ -7,6 +7,7 @@ export interface Parts {
   light?: LightPart;
   item?: ItemPart;
   body?: BodyPart;
+  sound?: SoundPart;
   foe?: FoePart;
   rules?: Rule[];
 }
@@ -47,6 +48,19 @@ export interface BodyPart {
   shape?: "box" | "ball" | "barrel";
 }
 
+/** Sounds that go on and on where a thing stands. */
+export type Lasting = "fire" | "fountain" | "machine" | "stream" | "wind" | "leaves" | "crickets";
+/** Sounds that a rule can play, once. */
+export type Noise = "bell" | "click" | "coin" | "win" | "door_open" | "door_close" | "knock_wood" | "knock_metal" | "knock_stone" | "splash" | "thunder";
+
+export interface SoundPart {
+  name?: Lasting;
+  /** Metres from its walls where it can still be heard. */
+  reach?: number;
+  volume?: number;
+  on?: boolean;
+}
+
 /** It's an enemy: it notices the player, comes for them and strikes. */
 export interface FoePart {
   /** How much it takes before it falls. */
@@ -59,8 +73,8 @@ export interface FoePart {
   notice?: number;
 }
 
-export type Act = "open" | "close" | "toggle" | "light_on" | "light_off" | "light_toggle" | "take" | "show" | "hide"
-  | "say" | "signal" | "send_player" | "win";
+export type Act = "open" | "close" | "toggle" | "light_on" | "light_off" | "light_toggle" | "sound_on" | "sound_off" | "sound_toggle"
+  | "take" | "show" | "hide" | "say" | "play" | "signal" | "send_player" | "win";
 
 export interface Action {
   act: Act;
@@ -69,6 +83,8 @@ export interface Action {
   text?: string;
   /** Where the player is sent. Without a place, back to the start. */
   to?: [number, number, number];
+  /** What it plays. */
+  sound?: Noise;
   /** Seconds to wait first. */
   after?: number;
 }

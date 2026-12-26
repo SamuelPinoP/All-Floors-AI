@@ -21,7 +21,10 @@ from app.services.atmosphere import (
 )
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
-from app.services.parts import Behaviour, Parts, behaviour
+from app.services.music import Music, Piece, fitting
+from app.services.own_sounds import FileName, Kept, Take
+from app.services.sound_mix import KINDS, Heard, with_sound, without_file
+from app.services.parts import Behaviour, Parts, behaviour, called
 from app.services.pieces import USUAL
 from app.services.spells import Spell, with_spell
 from app.services.water_features import WaterFeature
@@ -315,6 +318,55 @@ class SetWind(EditModel):
     wind: WindSettings
 
 
+class SetMusic(EditModel):
+    type: Literal["set_music"]
+    # "fitting" is the one that suits the world. None is silence.
+    piece: Piece | Literal["fitting", "own"] | None
+    volume: float | None = Field(default=None, ge=0.05, le=2, allow_inf_nan=False)
+    # What plays when it is "own".
+    take: Take | None = None
+
+    @model_validator(mode="after")
+    def _has_its_file(self) -> SetMusic:
+        if (self.piece == "own") != (self.take is not None):
+            raise ValueError("Music of your own needs its file.")
+        return self
+
+
+class AddSoundFile(EditModel):
+    """A file that was kept goes into the list of a world."""
+
+    type: Literal["add_sound_file"]
+    file: str = FileName
+    about: Kept
+
+
+class RemoveSoundFile(EditModel):
+    type: Literal["remove_sound_file"]
+    file: str = FileName
+
+
+class SetSound(EditModel):
+    type: Literal["set_sound"]
+    of: Heard | Literal["music", "everything"]
+    volume: float | None = Field(default=None, ge=0, le=2, allow_inf_nan=False)
+    # Times what it is now: 0.7 is quieter.
+    by: float | None = Field(default=None, ge=0.05, le=10, allow_inf_nan=False)
+    pitch: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)
+    # Recordings of one's own, heard in turn. An empty list brings the studio's back.
+    takes: list[Take] | None = Field(default=None, max_length=16)
+
+    @model_validator(mode="after")
+    def _says_something(self) -> SetSound:
+        if self.volume is None and self.by is None and self.pitch is None and self.takes is None:
+            raise ValueError("Say how loud or how high the sound should be.")
+        if self.takes is not None and self.of in ("music", "everything", *KINDS):
+            raise ValueError("Choose a single sound for your recording.")
+        if self.pitch is not None and self.of in ("music", "everything"):
+            raise ValueError("Only sounds can be made higher or deeper.")
+        return self
+
+
 class UpsertWater(EditModel):
     type: Literal["upsert_water"]
     feature: WaterFeature
@@ -432,7 +484,8 @@ class TakeOutFloor(EditModel):
 _Edit = (
     AddObject | AddAssetInstance | ReplaceModel | DuplicateObject | GroupObjects | UpdateObject | MoveObject
     | DeleteObjects | SetParts | GiveBehaviour
-    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
+    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind | SetMusic
+    | SetSound | AddSoundFile | RemoveSoundFile
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
     | SetSpell | RemoveSpell
@@ -663,6 +716,13 @@ def _behave(
     name: str, obj: dict[str, Any], others: list[dict[str, Any]], *, text: str | None = None, target: str | None = None
 ) -> Parts | None:
     """A ready-made behaviour. A button without a target works the nearest thing that opens or shines."""
+    if name == "sounds":
+        if text and not called(text):
+            raise SceneEditError(
+                "I know the sound of a fire, a fountain, a machine, a stream, wind, leaves and crickets.")
+        # A door that creaks still opens.
+        fresh = behaviour(name, obj["size"], text=text)
+        return Parts.model_validate((obj.get("parts") or {}) | {"sound": fresh.sound})
     if name != "button":
         return behaviour(name, obj["size"], text=text, kind=obj.get("prop_kind") or obj.get("kind"))
 
@@ -892,6 +952,14 @@ def _join_copies(copies: dict[str, str], objects: list[dict[str, Any]], replay: 
             _put_parts(item, kept)
 
 
+def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
+    for part in ("sound", "music", "sound_files"):
+        if edit.get(part):
+            result[part] = copy.deepcopy(edit[part])
+        elif part in edit:
+            result.pop(part, None)
+
+
 def _put_parts(obj: dict[str, Any], parts: dict[str, Any] | None) -> None:
     if parts:
         obj["parts"] = copy.deepcopy(parts)
@@ -955,6 +1023,13 @@ def apply_scene_edit_log(
                 _put_parts(objects[_object_index(objects, object_id)], edit.get("parts"))
         elif edit_type == "set_terrain_material":
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
+        elif edit_type == "set_music":
+            if edit["music"]:
+                result["music"] = copy.deepcopy(edit["music"])
+            else:
+                result.pop("music", None)
+        elif edit_type in ("set_sound", "add_sound_file", "remove_sound_file"):
+            _put_sounds(result, edit)
         elif edit_type == "set_wind":
             result["wind"] = copy.deepcopy(edit["wind"])
             if result.get("atmosphere"):
@@ -1100,6 +1175,43 @@ def apply_object_commands(
             objects[:] = [obj for obj in objects if obj["id"] not in ids]
             replay.append({"type": "delete_objects", "object_ids": ids})
             changes.append({"type": command.type, "object_ids": ids})
+        elif isinstance(command, SetMusic):
+            music = None
+            if command.piece:
+                volume = command.volume or (result.get("music") or {}).get("volume") or 1
+                piece = fitting(result) if command.piece == "fitting" else command.piece
+                music = Music(piece=piece, volume=volume, take=command.take).saved()
+                result["music"] = music
+            else:
+                result.pop("music", None)
+            replay.append({"type": command.type, "music": music})
+            changes.append({"type": command.type, "piece": music and music["piece"]})
+        elif isinstance(command, SetSound):
+            try:
+                sound, music = with_sound(
+                    result, command.of, command.volume, command.by, command.pitch, command.takes)
+            except ValueError as error:
+                raise SceneEditError(str(error)) from error
+            replay.append({"type": command.type, "sound": sound, "music": music})
+            _put_sounds(result, replay[-1])
+            first = KINDS[0] if command.of == "everything" else command.of
+            shown = music if command.of == "music" else sound.get(first)
+            changes.append({"type": command.type, "of": command.of, "pitch": command.pitch,
+                            "volume": None if command.volume is None and command.by is None
+                            else (shown or {"volume": 1})["volume"],
+                            "takes": None if command.takes is None else len(command.takes)})
+        elif isinstance(command, (AddSoundFile, RemoveSoundFile)):
+            files = dict(result.get("sound_files") or {})
+            if isinstance(command, AddSoundFile):
+                files[command.file] = command.about.model_dump()
+                replay.append({"type": command.type, "sound_files": files})
+            elif files.pop(command.file, None) is None:
+                raise SceneEditError("This file is no longer in the list.")
+            else:
+                sound, music = without_file(result, command.file)
+                replay.append({"type": command.type, "sound_files": files, "sound": sound, "music": music})
+            _put_sounds(result, replay[-1])
+            changes.append({"type": command.type})
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind

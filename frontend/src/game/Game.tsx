@@ -94,9 +94,9 @@ export function Game({ game }: { game: GameFile }) {
       return;
     }
     if (from) world.restorePlayPosition(from.position, from.world);
-    const { look, inverted, sound } = readSettings(localStorageOrNone());
+    const { look, inverted, sound, music } = readSettings(localStorageOrNone());
     world.setLook(look, inverted);
-    world.setVolume(sound);
+    world.setVolume(sound, music);
     now.current = { open: null, stage: "playing", found: from?.found ?? false, seconds: from?.seconds ?? 0, held: false };
     setFirstPerson(from?.position.firstPerson ?? false);
     setFound(from?.found ?? false);
@@ -197,8 +197,10 @@ export function Game({ game }: { game: GameFile }) {
 
   useEffect(() => {
     if (!caption) return;
-    const timer = window.setTimeout(() => setCaption(""), 4000 + caption.length * 55);
-    return () => window.clearTimeout(timer);
+    // Counted in short steps, so a moment when the PC stands still doesn't use up the time to read.
+    let left = 4000 + caption.length * 55;
+    const timer = window.setInterval(() => { if ((left -= 250) <= 0) setCaption(""); }, 250);
+    return () => window.clearInterval(timer);
   }, [caption]);
 
   const turnView = useCallback(() => {
@@ -281,7 +283,7 @@ export function Game({ game }: { game: GameFile }) {
     setSettings(next);
     writeSettings(localStorageOrNone(), next);
     view.current?.setLook(next.look, next.inverted);
-    view.current?.setVolume(next.sound);
+    view.current?.setVolume(next.sound, next.music);
   }
 
   function closeSettings() {
@@ -364,7 +366,7 @@ export function Game({ game }: { game: GameFile }) {
           </div>
         </Dialog>
       )}
-      {open === "settings" && <SettingsDialog settings={settings} onChange={change} onClose={closeSettings} />}
+      {open === "settings" && <SettingsDialog settings={settings} music={Boolean(game.preview.music)} onChange={change} onClose={closeSettings} />}
       {open === "controls" && <ControlsDialog spells={game.preview.spells ?? []} onClose={() => show(now.current.stage === "playing" ? "menu" : null)} />}
       {open === "ending" && (
         <Dialog title={ending !== null || !(goal || game.collect) ? "You did it!" : goal ? `You found ${named(goal.label)}!` : "You found everything!"} onClose={goOn}>

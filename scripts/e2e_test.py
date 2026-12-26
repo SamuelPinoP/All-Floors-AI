@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 import zlib
 import zipfile
 from collections.abc import Callable, Iterator
@@ -57,6 +58,13 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
+
+# A machine without a graphics card can stand still for half a minute while the world
+# is drawn, so what a test expects to see gets longer than Playwright's own 5 seconds.
+expect.set_options(timeout=60_000)
+# A click or a wait with no time of its own gets a minute and a half, not Playwright's 30 seconds:
+# on Dec 25 a slow machine needed longer than that to finish the click that downloads a GLB.
+WAIT_MS = 90_000
 
 
 def save_screenshot(page: Page, path: Path) -> None:
@@ -212,8 +220,9 @@ class Studio:
 
     def wait_until_drawn(self) -> None:
         # The view sets this once the world's objects are built and a frame is drawn.
-        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=30_000)
-        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=30_000)
+        # A slow machine took longer than 30 seconds to draw the first frame on Dec 25.
+        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=WAIT_MS)
+        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=WAIT_MS)
 
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
@@ -676,6 +685,65 @@ def atmosphere(studio: Studio) -> str:
     return "a sky was picked from its picture, the fog slider saved one step that undo took back, and a look was named"
 
 
+def sound_levels(studio: Studio) -> str:
+    page = studio.page
+    studio.open_world()
+    studio.button("Sound").click()
+    command = studio.saves_slider("Steps (%)", "ArrowLeft", "The volume of the steps")
+    assert command == {"type": "set_sound", "of": "steps", "volume": 0.75}, command
+    page.get_by_role("combobox", name="Sound", exact=True).select_option(label="Doors")
+    command = studio.saves_slider("Pitch (%)", "ArrowLeft", "The pitch of the doors")
+    assert command == {"type": "set_sound", "of": "door", "pitch": 0.75}, command
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("combobox", name="Piece", exact=True).select_option("snow")
+    assert studio.command(saved.value, "The music") == {"type": "set_music", "piece": "snow"}
+    command = studio.saves_slider("Music (%)", "ArrowLeft", "The volume of the music")
+    assert command["volume"] == 0.75, command
+    studio.shot("sound-panel")
+    page.get_by_role("textbox", name="Change this world").fill("Make the steps louder")
+    page.keyboard.press("Enter")
+    page.get_by_text("Set the steps to 100%", exact=False).first.wait_for(timeout=30_000)
+    expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("100")
+    studio.button("Undo").click()
+    expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("75", timeout=15_000)
+    return "the steps were turned down alone and by a sentence, the doors made deeper, and a piece of music put on and turned down"
+
+
+def own_recordings(studio: Studio) -> str:
+    page = studio.page
+    studio.open_world()
+    recording = studio.out / "boots.wav"
+    with wave.open(str(recording), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", ""))
+        # Two knocks in a second, each one fading.
+        file.writeframes(b"".join(struct.pack("<h", int(20000 * math.exp(-(i % 4000) / 400) * math.sin(i * 0.9))) for i in range(8000)))
+    studio.button("Sound").click()
+    page.get_by_label("Use a recording", exact=True).set_input_files(recording)
+    editor = page.get_by_role("dialog", name="A recording for steps on grass")
+    editor.wait_for(timeout=15_000)
+    end = editor.get_by_role("slider", name="End (s)", exact=True)
+    end.focus()
+    for _ in range(50):
+        page.keyboard.press("ArrowLeft")
+    editor.get_by_role("textbox", name="License").fill("CC0")
+    studio.shot("sound-editor")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        editor.get_by_role("button", name="Use it").click()
+    assert saved.value.ok, saved.value.text()
+    kept, used = saved.value.request.post_data_json["commands"]
+    assert kept["about"]["name"] == "boots" and kept["about"]["license"] == "CC0", kept
+    assert used["of"] == "step-grass" and 0.4 < used["takes"][0]["end"] < 0.6, used
+    editor.wait_for(state="detached")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Save as a file").last.click()
+    with wave.open(str(download.value.path())) as file:
+        seconds = file.getnframes() / file.getframerate()
+    assert abs(seconds - used["takes"][0]["end"]) < 0.02, f"the saved file is {seconds:.2f} s long"
+    studio.button("Take boots away").click()
+    page.get_by_label("Use a recording", exact=True).wait_for(state="attached", timeout=15_000)
+    return f"a WAV file became the steps on grass, cut to {seconds:.2f} s, and was saved as a file and taken away again"
+
+
 def handles(studio: Studio) -> str:
     """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
@@ -1003,6 +1071,7 @@ def a_game(studio: Studio) -> str:
 
     context = studio.page.context.browser.new_context(
         viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         page = context.new_page()
         errors: list[str] = []
@@ -1104,6 +1173,7 @@ def things_that_fall(studio: Studio) -> str:
         archive.extractall(folder)
     page.goto("about:blank")
     context = page.context.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         game = context.new_page()
         errors: list[str] = []
@@ -1407,7 +1477,7 @@ def accessibility(studio: Studio) -> str:
     world = studio.open_world()
     studio.hold_view(True)
     check("World", "main, header")
-    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground", "Spells")
+    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground", "Sound", "Spells")
     for tool in tools:
         studio.button(tool).click()
         expect(studio.button(tool)).to_have_attribute("aria-pressed", "true")
@@ -1657,6 +1727,8 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "sound": ("How loud everything is", sound_levels),
+    "recording": ("A recording of one's own", own_recordings),
     "floors": ("A master and its floor", a_master_and_its_floor),
     "first-steps": ("First steps", first_steps),
     "objects": ("Name and hide things", object_list),
@@ -1675,6 +1747,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # the 3D pixels. A processor draws them, and at full size one frame in play
     # mode can take longer than a click may wait.
     context = browser.new_context(viewport={"width": 1600, "height": 900}, device_scale_factor=0.5)
+    context.set_default_timeout(WAIT_MS)
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
@@ -1698,9 +1771,10 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 110, "home": 45, "handles": 150, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
-           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "first-steps": 40, "exports": 55,
-           "game": 90, "local-ai": 110, "spell": 130, "own-models": 110, "model-editor": 110}
+SECONDS = {"scene": 180, "home": 45, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
+           "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
+           "own-models": 160, "model-editor": 70}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:

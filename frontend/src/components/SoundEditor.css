@@ -1,0 +1,62 @@
+.wave {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.wave__picture {
+  width: 100%;
+  height: 9rem;
+  border-radius: var(--radius-m);
+  background: var(--surface-field);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.wave__sound {
+  stroke: var(--accent);
+  stroke-width: 0.8;
+}
+
+.wave__left-out {
+  fill: var(--surface-1);
+  opacity: 0.78;
+}
+
+.wave__fade {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.wave__edge {
+  stroke: var(--text-1);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.wave__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wave__length {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--type-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.wave__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.wave__note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-s);
+}

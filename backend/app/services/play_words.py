@@ -6,6 +6,7 @@ import math
 import re
 from typing import Any
 
+from app.services.parts import called
 from app.services.pieces import PIECES
 
 _COUNTS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -51,6 +52,7 @@ _DOES: list[tuple[re.Pattern[str], str]] = [(re.compile(pattern, re.I), name) fo
     (rf"{_MAKE}(?:something\s+to\s+pick\s+up|a\s+pick-?\s?up|collectible|collectable)", "pick_up"),
     (r"(?:please\s+)?let\s+(?:me|the\s+player|players)\s+(?:pick\s+up|collect)\s+(?P<target>.+)", "pick_up"),
     (rf"{_MAKE}(?:light\s+up|switch\s+on|turn\s+on|shine){_NEAR}", "lamp"),
+    (rf"{_MAKE}(?:sound\s+like\s+(?:(?:an?|the|some)\s+)?(?P<text>[a-z ]+)|(?P<sound>crackle|hum|rustle))", "sounds"),
     (rf"{_MAKE}(?:the\s+)?(?:finish|goal|end)(?:\s+of\s+the\s+game)?", "finish"),
     (rf"{_MAKE}(?:dangerous|deadly)(?:\s+to\s+touch)?", "danger"),
     (rf"{_MAKE}(?:fall(?:\s+(?:over|down))?|loose|heavy|pushable|movable|roll(?:\s+(?:around|away))?"
@@ -114,7 +116,8 @@ def does_wanted(text: str) -> tuple[str, str, str | None, str | None] | None:
         found = pattern.fullmatch(text)
         if found:
             more = found.groupdict()
-            return found["target"], name, more.get("text"), more.get("other")
+            said = more.get("text") or more.get("sound")
+            return None if name == "sounds" and not called(said) else (found["target"], name, said, more.get("other"))
     return None
 
 
