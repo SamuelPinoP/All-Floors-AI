@@ -35,6 +35,7 @@ const TOOLS: Array<[Tool, string, string]> = [
   ["objects", "Objects", "list outliner scene search hide rename"], ["library", "Add", "library assets new place insert import model"],
   ["sky", "Sky", "light weather time day night fog clouds rain sun atmosphere wind"], ["water", "Water", "river lake sea waterfall ocean stream"],
   ["plants", "Plants", "trees forest brush paint shrubs grass foliage"], ["ground", "Ground", "terrain surface material sand gravel texture"],
+  ["sound", "Sound", "volume loud quiet mute steps footsteps music piece audio noise"],
 ];
 const DETAILS: Record<DetailsTab, string> = {
   world: "about seed", terrain: "map erosion heightmap", steps: "plan rebuild", checks: "validation problems", history: "changes undo",

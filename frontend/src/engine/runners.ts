@@ -17,7 +17,7 @@ const TOUCH = 0.55;
 /** Something a floor above or below isn't near. */
 const SAME_FLOOR = 2.2;
 
-const motion: Runner<"motion"> = (part, me) => {
+const motion: Runner<"motion"> = (part, me, world) => {
   const seconds = Math.max(0.1, part.seconds ?? 1), rest = part.wait ?? 0;
   // `going` is for something that moves by itself: closing it brings it home, opening it sets it off again.
   let progress = 0, wish = 0, going = Boolean(part.always), waited = rest;
@@ -34,9 +34,17 @@ const motion: Runner<"motion"> = (part, me) => {
         waited = 0;
         wish = 1 - wish;
       }
-      const step = delta / seconds;
+      const step = delta / seconds, before = progress;
       progress = wish > progress ? Math.min(wish, progress + step) : Math.max(wish, progress - step);
       show();
+      const there = progress === wish;
+      if (part.way === "swing") {
+        if (!before) world.noise("door_open", me);
+        if (!progress) world.noise("door_close", me);
+      } else {
+        if (there && !part.always) world.noise("lift_stop", me);
+        me.driven = !there;
+      }
     },
     act({ act }) {
       if (act !== "open" && act !== "close" && act !== "toggle") return false;
@@ -72,6 +80,22 @@ const light: Runner<"light"> = (part, me) => {
     },
     save: () => (on === first ? undefined : on),
     load(saved) { on = Boolean(saved); me.lit = on ? 1 : 0; },
+  };
+};
+
+const sound: Runner<"sound"> = (part, me) => {
+  const first = part.on ?? true, heard = { name: part.name ?? "fire", volume: part.volume ?? 1, reach: part.reach ?? 20 };
+  let on = first;
+  const turn = (to: boolean) => { on = to; me.sounding = on ? heard : null; };
+  turn(first);
+  return {
+    act({ act }) {
+      if (act !== "sound_on" && act !== "sound_off" && act !== "sound_toggle") return false;
+      turn(act === "sound_on" || (act === "sound_toggle" && !on));
+      return true;
+    },
+    save: () => (on === first ? undefined : on),
+    load(saved) { turn(Boolean(saved)); },
   };
 };
 
@@ -165,4 +189,4 @@ const rules: Runner<"rules"> = (list, me, world) => {
 };
 
 /** Every kind of part, in the order they run each frame: rules before things are picked up, so a coin can still say something. A new kind is one more line here. */
-export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, body, foe, rules, item };
+export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, sound, body, foe, rules, item };

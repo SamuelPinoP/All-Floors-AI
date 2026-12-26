@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cutsOf, fileOf, LOOPS, roundOf, SHOTS } from "./recordings";
+import { MUSIC as CHOICES } from "../lib/music";
+import { nameOf } from "./mix";
+import { AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SHOTS } from "./recordings";
 
 const { readFile, readdir } = await import("node:fs/promises" as string) as { readFile: (path: string) => Promise<Uint8Array>; readdir: (path: string) => Promise<string[]> };
 const FOLDER = "public/sounds";
@@ -35,16 +37,39 @@ describe("the files of sounds", () => {
 
   it.each(LOOPS)("%s goes round for a while, with more of it on both sides", async (name) => {
     const [start, end] = roundOf(name);
-    expect(end - start).toBeGreaterThan(20);
+    expect(end - start).toBeGreaterThan((AMBIENCE as readonly string[]).includes(name) ? 20 : 10);
     // A browser may put a few hundredths of a second before what it reads.
     expect(start).toBeGreaterThanOrEqual(0.1);
     expect(await secondsOf(fileOf(name))).toBeGreaterThan(end + 0.1);
   });
 
+  it.each(Object.keys(MUSIC))("the music for %s goes round for more than a minute", async (piece) => {
+    const [start, end] = MUSIC[piece];
+    expect(end - start).toBeGreaterThan(75);
+    expect(await secondsOf(musicFile(piece))).toBeGreaterThan(end + 0.1);
+  });
+
+  it("can each be changed by itself in the panel", () => {
+    expect([...SHOTS, ...LOOPS].filter((heard) => !nameOf(heard))).toEqual([]);
+  });
+
+  it("can all be chosen in the panel", () => {
+    expect(CHOICES.map(({ value }) => value)).toEqual(["none", ...Object.keys(MUSIC)]);
+  });
+
+  it("are behind every name that a world may be saved with", () => {
+    for (const shot of Object.values(NOISES)) expect(SHOTS).toContain(shot);
+    for (const loop of Object.values(LASTING)) expect(LOOPS).toContain(loop);
+  });
+
   it("are all used, and small enough to take along in every game", async () => {
-    const used = new Set([...SHOTS, ...LOOPS].map(fileOf)), there = (await readdir(FOLDER)).filter((file) => file !== "LICENSE.txt");
+    const used = new Set([...SHOTS, ...LOOPS].map(fileOf)), there = (await readdir(FOLDER)).filter((file) => file.endsWith(".mp3"));
     expect(there.sort()).toEqual([...used].sort());
-    const sizes = await Promise.all(there.map(async (file) => (await readFile(`${FOLDER}/${file}`)).length));
-    expect(sizes.reduce((sum, size) => sum + size, 0)).toBeLessThan(6_000_000);
+    const size = async (files: string[]) => (await Promise.all(files.map(async (file) => (await readFile(`${FOLDER}/${file}`)).length))).reduce((sum, one) => sum + one, 0);
+    // Only a game with spells or enemies takes these (`sounds_in` in the backend's game_export.py).
+    const fight = there.filter((file) => /^(ice|fire|bolt|golem)-/.test(file));
+    expect(fight.length).toBeGreaterThan(10);
+    expect(await size(there.filter((file) => !fight.includes(file)))).toBeLessThan(6_000_000);
+    expect(await size(fight)).toBeLessThan(1_500_000);
   });
 });
