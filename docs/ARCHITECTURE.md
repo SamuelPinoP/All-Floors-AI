@@ -33,7 +33,7 @@ The product vision defines five subsystems. Their current state:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ Browser: React 18 + TypeScript + Vite + Three.js            │
+│ Browser: React 19 + TypeScript + Vite + Three.js            │
 │  project rail · viewport · inspector · performance panel    │
 └───────────────┬───────────────────────────────┬─────────────┘
                 │ REST                          │ SSE

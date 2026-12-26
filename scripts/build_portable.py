@@ -19,8 +19,8 @@ PYTHON_ARCHIVE = f"python-{PYTHON_VERSION}-embed-amd64.zip"
 PYTHON_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/{PYTHON_ARCHIVE}"
 PACKAGE = "All-Floors-AI"
 ARCHIVE = "All-Floors-AI-windows-x64.zip"
-FRONTEND_LICENSES = ("react", "react-dom", "three", "scheduler", "loose-envify", "js-tokens",
-                     "@dimforge/rapier3d-deterministic-compat")
+# The packages in the studio's own files: everything in frontend/package-lock.json that isn't only for building.
+FRONTEND_LICENSES = ("react", "react-dom", "three", "scheduler", "@dimforge/rapier3d-deterministic-compat")
 
 
 def unpack_python(archive: Path, destination: Path) -> None:

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { AROUND, skyDefines, type Around } from "./light";
+import { AROUND, SKY_LOOKUP, skyDefines, type Around } from "./light";
 import { crystal, type Side } from "./crystal";
 
 /** One piece of ice that is drawn. */
@@ -44,8 +44,7 @@ const VERTEX = `
  */
 const FRAGMENT = `
   ${AROUND}
-  uniform sampler2D envMap;
-  uniform vec4 sides[SIDES];
+    uniform vec4 sides[SIDES];
   uniform vec3 thin;
   flat varying mat3 vBack;
   flat varying vec3 vWide;
@@ -53,7 +52,7 @@ const FRAGMENT = `
   flat varying vec2 vMore;
   varying vec3 vLocal, vWorld;
   #include <common>
-  #include <cube_uv_reflection_fragment>
+  ${SKY_LOOKUP}
   vec4 side[SIDES];
 
   /** From a place inside along a way: how far to the far side, and which side that is. */
@@ -211,7 +210,7 @@ export class Glass extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.Shade
   /** Shows these pieces, and no others. */
   show(pieces: readonly Piece[]) {
     const size = skyDefines(this.around.sky.value), { defines } = this.material;
-    if (defines.CUBEUV_MAX_MIP !== size.CUBEUV_MAX_MIP) { Object.assign(defines, size); this.material.needsUpdate = true; }
+    if (defines.SKY_MAX_LOD !== size.SKY_MAX_LOD) { Object.assign(defines, size); this.material.needsUpdate = true; }
     this.count = Math.min(this.most, pieces.length);
     this.visible = this.count > 0;
     for (let i = 0; i < this.count; i++) {

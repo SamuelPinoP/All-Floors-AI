@@ -304,7 +304,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
     playStart: () => viewRef.current?.playStart() ?? null,
-    portrait: (object) => viewRef.current?.portrait(object) ?? null,
+    // The world comes first, and pictures of other things after it.
+    portrait: (object) => (drawn || !preview ? viewRef.current?.portrait(object) : null) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),

@@ -105,23 +105,36 @@ function turnedBumps(bumps: THREE.Texture): THREE.Texture {
 
 /** Turns the bumps of a model around for its file. The exporter turns the pictures over but not what they say. */
 function turnBumps(root: THREE.Object3D): () => void {
-  const before = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>(), copies = new Map<THREE.Material, THREE.Material>();
-  const copyOf = (material: THREE.Material) => {
-    const { normalMap } = material as THREE.MeshStandardMaterial;
-    if (!normalMap?.flipY || !normalMap.image) return material;
-    if (!copies.has(material)) {
+  const before = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>(), copies = new Map<string, THREE.Material>();
+  const copyOf = (material: THREE.Material, tangents: boolean) => {
+    const { normalMap, normalScale } = material as THREE.MeshStandardMaterial;
+    if (!normalMap?.image || !normalScale) return material;
+    const key = `${material.uuid} ${tangents}`;
+    if (!copies.has(key)) {
       const copy = material.clone() as THREE.MeshStandardMaterial;
-      copy.normalMap = turnedBumps(normalMap);
-      copies.set(material, copy);
+      if (normalMap.flipY) copy.normalMap = turnedBumps(normalMap);
+      copy.normalScale = fileBumpScale(normalScale, tangents);
+      copies.set(key, copy);
     }
-    return copies.get(material)!;
+    return copies.get(key)!;
   };
   root.traverse((part) => {
     if (!(part instanceof THREE.Mesh)) return;
+    const tangents = part.geometry.hasAttribute("tangent");
     before.set(part, part.material);
-    part.material = Array.isArray(part.material) ? part.material.map(copyOf) : copyOf(part.material);
+    part.material = Array.isArray(part.material) ? part.material.map((one) => copyOf(one, tangents)) : copyOf(part.material, tangents);
   });
   return () => { for (const [mesh, material] of before) mesh.material = material; };
+}
+
+/**
+ * The bumps' strength as three.js 0.188's exporter reads it. That exporter turns green around by itself,
+ * for a mesh without tangents unless `y` is below 0, and with tangents when it is: the bumps above are
+ * already what the file needs, so the sign says that they are, and the exporter keeps them as they are.
+ */
+export function fileBumpScale(scale: THREE.Vector2, tangents: boolean): THREE.Vector2 {
+  const x = Math.abs(scale.x), y = Math.abs(scale.y);
+  return new THREE.Vector2(x, tangents ? y : -y);
 }
 
 /** The same surface without what only the studio's own shaders can draw. */
