@@ -1,5 +1,6 @@
-import type { ChatStreamEvent, LibraryAsset, Project, ProjectSummary, StreamEvent, SystemInfo } from "./types";
+import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo, Together } from "./types";
 import type { LocalAi } from "./lib/localAi";
+import type { Maker, MakerJob } from "./lib/maker";
 import type { PictureLook } from "./lib/pictures";
 import type { Seen } from "./lib/usePicture";
 import type { PlayQuest } from "./viewport/playSession";
@@ -70,10 +71,31 @@ export const api = {
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
+  /** Keeps a sound file on this PC and says what it is called there. */
+  keepSound: (file: Blob) => request<{ file: string }>("/api/sounds", {
+    method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
+  }),
+  /** A GLB file with its own pictures. */
+  importModel: (id: string, name: string, license: string, file: Blob) =>
+    request<LibraryAsset>(`/api/projects/${id}/assets/model?${new URLSearchParams({ name, license })}`, {
+      method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
+    }),
   /** With `near`, the backend finds a good place close to it for what the commands add. */
   edit: (id: string, commands: Array<Record<string, unknown>>, near?: [number, number]) =>
-    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/edits`, {
+    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }>; said?: string }>(`/api/projects/${id}/edits`, {
       method: "POST", body: JSON.stringify({ commands, near }),
+    }),
+  /** A master and the floors under it, asked from any of them. */
+  maps: (id: string) => request<Maps>(`/api/projects/${id}/maps`),
+  startFloor: (master: string, floor: { how: "words" | "land" | "world"; place: Place; name?: string; world_id?: string }) =>
+    request<Project>(`/api/projects/${master}/maps`, { method: "POST", body: JSON.stringify(floor) }),
+  moveFloor: (id: string, { x, z, size_m, turn }: Place) =>
+    request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
+  leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
+  /** A changed version of an object's model, in its place. `every` changes all copies of a model that somebody brought. `exact`: the file was saved by the studio, at its real size. `said` is the chat message that asked for it, and its answer. */
+  bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string }) =>
+    request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/objects/${encodeURIComponent(object)}/model?${new URLSearchParams({ every: String(every), exact: String(exact), ...said })}`, {
+      method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
     }),
   /** What a photo or a sketch shows, in words. The server is on this PC, and it keeps nothing. */
   readPicture: (look: PictureLook) => request<Seen>("/api/pictures/read", { method: "POST", body: JSON.stringify(look) }),
@@ -127,6 +149,15 @@ export const api = {
   localAi: () => request<LocalAi>("/api/local-ai"),
   startLocalAi: () => request<LocalAi>("/api/local-ai/start", { method: "POST" }),
   pauseLocalAi: () => request<LocalAi>("/api/local-ai/pause", { method: "POST" }),
+  /** What makes objects from pictures and words on this PC. */
+  maker: () => request<Maker>("/api/maker"),
+  startMaker: (part: "objects" | "words") => request<Maker>(`/api/maker/${part}/start`, { method: "POST" }),
+  pauseMaker: (part: "objects" | "words") => request<Maker>(`/api/maker/${part}/pause`, { method: "POST" }),
+  stopMaking: () => request<Maker>("/api/maker/stop", { method: "POST" }),
+  make: (id: string, asked: { name: string; height_m: number; words: string }, picture: Blob | null) =>
+    request<MakerJob>(`/api/projects/${id}/make?${new URLSearchParams({ ...asked, height_m: String(asked.height_m) })}`, {
+      method: "POST", body: picture, headers: { "Content-Type": picture?.type || "application/octet-stream" },
+    }),
   unloadModel: () => request<Record<string, unknown>>("/api/system/model/unload", { method: "POST" }),
 };
 
@@ -144,6 +175,10 @@ export async function generateStream(
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/blueprint/stream`, { prompt }, onEvent, signal);
 }
+
+/** Makes a new master from words and joins saved worlds in it, with the same steps as a new world. */
+export const togetherStream = (wish: Together, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<void> =>
+  postStream("/api/worlds/together/stream", wish, onEvent, signal);
 
 export async function chatStream(
   projectId: string,

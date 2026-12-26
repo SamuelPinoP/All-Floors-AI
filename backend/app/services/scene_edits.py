@@ -21,7 +21,10 @@ from app.services.atmosphere import (
 )
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
 from app.services.materials import MaterialSettings
-from app.services.parts import Behaviour, Parts, behaviour
+from app.services.music import Music, Piece, fitting
+from app.services.own_sounds import FileName, Kept, Take
+from app.services.sound_mix import KINDS, Heard, with_sound, without_file
+from app.services.parts import Behaviour, Parts, behaviour, called
 from app.services.pieces import USUAL
 from app.services.spells import Spell, with_spell
 from app.services.water_features import WaterFeature
@@ -31,8 +34,9 @@ MAX_COMMANDS_PER_BATCH = 50
 # Planting saves each plant, so one brush stroke can be dozens of edits.
 MAX_PERSISTED_OBJECT_EDITS = 5000
 MAX_SELECTED_OBJECTS = 100
-# A generated world stops at 320 objects. People can plant and place more than that by hand.
 MAX_SCENE_OBJECTS = 1500
+# A land of more than a kilometre has more room, and so has a master for what its floors bring.
+MAX_MASTER_OBJECTS = 6000
 MAX_BRUSH_TOUCHES = 40
 MAX_PEOPLE = 120
 PLAIN_COLOR = "#d8d6d1"
@@ -237,6 +241,18 @@ class AddAssetInstance(EditModel):
     rotation_y: Angle = 0
 
 
+class ReplaceModel(EditModel):
+    """Another version of a model in the place of the one that is there. Everything else about the objects stays."""
+
+    type: Literal["replace_model"]
+    object_ids: list[str] = Field(min_length=1, max_length=MAX_SCENE_OBJECTS)
+    asset_id: str = Field(min_length=1, max_length=80)
+    was: Vec3 | None = None
+    """How large the old version is by itself, when an object may show it larger or smaller."""
+    offset: Vec3 = (0, 0, 0)
+    """From where the old version stands to where the new one does, before they are made larger or smaller."""
+
+
 class DuplicateObject(EditModel):
     type: Literal["duplicate_object"]
     object_id: str = Field(min_length=1, max_length=80)
@@ -300,6 +316,55 @@ class EraseFoliage(EditModel):
 class SetWind(EditModel):
     type: Literal["set_wind"]
     wind: WindSettings
+
+
+class SetMusic(EditModel):
+    type: Literal["set_music"]
+    # "fitting" is the one that suits the world. None is silence.
+    piece: Piece | Literal["fitting", "own"] | None
+    volume: float | None = Field(default=None, ge=0.05, le=2, allow_inf_nan=False)
+    # What plays when it is "own".
+    take: Take | None = None
+
+    @model_validator(mode="after")
+    def _has_its_file(self) -> SetMusic:
+        if (self.piece == "own") != (self.take is not None):
+            raise ValueError("Music of your own needs its file.")
+        return self
+
+
+class AddSoundFile(EditModel):
+    """A file that was kept goes into the list of a world."""
+
+    type: Literal["add_sound_file"]
+    file: str = FileName
+    about: Kept
+
+
+class RemoveSoundFile(EditModel):
+    type: Literal["remove_sound_file"]
+    file: str = FileName
+
+
+class SetSound(EditModel):
+    type: Literal["set_sound"]
+    of: Heard | Literal["music", "everything"]
+    volume: float | None = Field(default=None, ge=0, le=2, allow_inf_nan=False)
+    # Times what it is now: 0.7 is quieter.
+    by: float | None = Field(default=None, ge=0.05, le=10, allow_inf_nan=False)
+    pitch: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)
+    # Recordings of one's own, heard in turn. An empty list brings the studio's back.
+    takes: list[Take] | None = Field(default=None, max_length=16)
+
+    @model_validator(mode="after")
+    def _says_something(self) -> SetSound:
+        if self.volume is None and self.by is None and self.pitch is None and self.takes is None:
+            raise ValueError("Say how loud or how high the sound should be.")
+        if self.takes is not None and self.of in ("music", "everything", *KINDS):
+            raise ValueError("Choose a single sound for your recording.")
+        if self.pitch is not None and self.of in ("music", "everything"):
+            raise ValueError("Only sounds can be made higher or deeper.")
+        return self
 
 
 class UpsertWater(EditModel):
@@ -399,11 +464,30 @@ class SetTerrain(EditModel):
         return self
 
 
+FloorNumber = Annotated[int, Field(ge=1, le=999)]
+
+
+class BringFloor(EditModel):
+    """Bring a map into the master it lies on, or bring it up to date there. `services/floors.py` does it."""
+
+    type: Literal["bring_floor"]
+    floor: FloorNumber
+    # Where both changed the same thing, take the floor's version instead of the master's.
+    theirs: bool = False
+
+
+class TakeOutFloor(EditModel):
+    type: Literal["take_out_floor"]
+    floor: FloorNumber
+
+
 _Edit = (
-    AddObject | AddAssetInstance | DuplicateObject | GroupObjects | UpdateObject | MoveObject | DeleteObjects
-    | SetParts | GiveBehaviour
-    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind
+    AddObject | AddAssetInstance | ReplaceModel | DuplicateObject | GroupObjects | UpdateObject | MoveObject
+    | DeleteObjects | SetParts | GiveBehaviour
+    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind | SetMusic
+    | SetSound | AddSoundFile | RemoveSoundFile
     | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
+    | BringFloor | TakeOutFloor
     | SetSpell | RemoveSpell
 )
 SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
@@ -632,6 +716,13 @@ def _behave(
     name: str, obj: dict[str, Any], others: list[dict[str, Any]], *, text: str | None = None, target: str | None = None
 ) -> Parts | None:
     """A ready-made behaviour. A button without a target works the nearest thing that opens or shines."""
+    if name == "sounds":
+        if text and not called(text):
+            raise SceneEditError(
+                "I know the sound of a fire, a fountain, a machine, a stream, wind, leaves and crickets.")
+        # A door that creaks still opens.
+        fresh = behaviour(name, obj["size"], text=text)
+        return Parts.model_validate((obj.get("parts") or {}) | {"sound": fresh.sound})
     if name != "button":
         return behaviour(name, obj["size"], text=text, kind=obj.get("prop_kind") or obj.get("kind"))
 
@@ -861,6 +952,14 @@ def _join_copies(copies: dict[str, str], objects: list[dict[str, Any]], replay: 
             _put_parts(item, kept)
 
 
+def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
+    for part in ("sound", "music", "sound_files"):
+        if edit.get(part):
+            result[part] = copy.deepcopy(edit[part])
+        elif part in edit:
+            result.pop(part, None)
+
+
 def _put_parts(obj: dict[str, Any], parts: dict[str, Any] | None) -> None:
     if parts:
         obj["parts"] = copy.deepcopy(parts)
@@ -924,6 +1023,13 @@ def apply_scene_edit_log(
                 _put_parts(objects[_object_index(objects, object_id)], edit.get("parts"))
         elif edit_type == "set_terrain_material":
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
+        elif edit_type == "set_music":
+            if edit["music"]:
+                result["music"] = copy.deepcopy(edit["music"])
+            else:
+                result.pop("music", None)
+        elif edit_type in ("set_sound", "add_sound_file", "remove_sound_file"):
+            _put_sounds(result, edit)
         elif edit_type == "set_wind":
             result["wind"] = copy.deepcopy(edit["wind"])
             if result.get("atmosphere"):
@@ -959,6 +1065,8 @@ def apply_object_commands(
     objects = result.setdefault("objects", [])
     replay: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
+    big = preview.get("floors") or blueprint.terrain.size_m > 1000
+    most = MAX_MASTER_OBJECTS if big else MAX_SCENE_OBJECTS
     # What was copied together, as old ID and new one.
     copies: dict[str, str] = {}
 
@@ -1026,7 +1134,8 @@ def apply_object_commands(
                 if command.feature_id in original_ids and command.feature_id not in hidden:
                     hidden.append(command.feature_id)
                 changes.append({"type": command.type, "feature_id": command.feature_id})
-            replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden)})
+            replay.append({"type": "set_water_features", "features": copy.deepcopy(features), "hidden": list(hidden),
+                           "feature_id": changes[-1]["feature_id"]})
         elif isinstance(command, (SetSpell, RemoveSpell)):
             spells = list(result.get("spells") or [])
             if isinstance(command, SetSpell):
@@ -1042,12 +1151,11 @@ def apply_object_commands(
                 spells.remove(gone)
                 changes.append({"type": command.type, "spell_id": gone["id"], "spell": copy.deepcopy(gone)})
             result["spells"] = spells
-            replay.append({"type": "set_spells", "spells": copy.deepcopy(spells)})
+            replay.append({"type": "set_spells", "spells": copy.deepcopy(spells), "spell_id": changes[-1]["spell_id"]})
         elif isinstance(command, ScatterFoliage):
             touches = [command.settings.center, *command.path]
-            if len(objects) + command.settings.count * len(touches) > MAX_SCENE_OBJECTS:
-                raise SceneEditError(
-                    f"A world can hold {MAX_SCENE_OBJECTS} things. Plant fewer, or clear some first.")
+            if len(objects) + command.settings.count * len(touches) > most:
+                raise SceneEditError(f"A world can hold {most} things. Plant fewer, or clear some first.")
             placed: list[dict[str, Any]] = []
             for index, center in enumerate(touches):
                 seed = (command.settings.seed + index * 7919) % 1_000_001
@@ -1067,6 +1175,43 @@ def apply_object_commands(
             objects[:] = [obj for obj in objects if obj["id"] not in ids]
             replay.append({"type": "delete_objects", "object_ids": ids})
             changes.append({"type": command.type, "object_ids": ids})
+        elif isinstance(command, SetMusic):
+            music = None
+            if command.piece:
+                volume = command.volume or (result.get("music") or {}).get("volume") or 1
+                piece = fitting(result) if command.piece == "fitting" else command.piece
+                music = Music(piece=piece, volume=volume, take=command.take).saved()
+                result["music"] = music
+            else:
+                result.pop("music", None)
+            replay.append({"type": command.type, "music": music})
+            changes.append({"type": command.type, "piece": music and music["piece"]})
+        elif isinstance(command, SetSound):
+            try:
+                sound, music = with_sound(
+                    result, command.of, command.volume, command.by, command.pitch, command.takes)
+            except ValueError as error:
+                raise SceneEditError(str(error)) from error
+            replay.append({"type": command.type, "sound": sound, "music": music})
+            _put_sounds(result, replay[-1])
+            first = KINDS[0] if command.of == "everything" else command.of
+            shown = music if command.of == "music" else sound.get(first)
+            changes.append({"type": command.type, "of": command.of, "pitch": command.pitch,
+                            "volume": None if command.volume is None and command.by is None
+                            else (shown or {"volume": 1})["volume"],
+                            "takes": None if command.takes is None else len(command.takes)})
+        elif isinstance(command, (AddSoundFile, RemoveSoundFile)):
+            files = dict(result.get("sound_files") or {})
+            if isinstance(command, AddSoundFile):
+                files[command.file] = command.about.model_dump()
+                replay.append({"type": command.type, "sound_files": files})
+            elif files.pop(command.file, None) is None:
+                raise SceneEditError("This file is no longer in the list.")
+            else:
+                sound, music = without_file(result, command.file)
+                replay.append({"type": command.type, "sound_files": files, "sound": sound, "music": music})
+            _put_sounds(result, replay[-1])
+            changes.append({"type": command.type})
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind
@@ -1080,8 +1225,8 @@ def apply_object_commands(
             replay.append({"type": command.type, "material": material})
             changes.append({"type": command.type})
         elif isinstance(command, (AddAssetInstance, DuplicateObject)):
-            if len(objects) >= MAX_SCENE_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
+            if len(objects) >= most:
+                raise SceneEditError(f"A scene can contain at most {most} objects.")
             object_id = "edit_" + uuid.uuid4().hex[:12]
             if isinstance(command, AddAssetInstance):
                 entry = (library or {}).get(command.asset_id)
@@ -1107,6 +1252,29 @@ def apply_object_commands(
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
             changes.append({"type": command.type, "object_id": object_id, "label": obj["label"]})
+        elif isinstance(command, ReplaceModel):
+            entry = (library or {}).get(command.asset_id)
+            if entry is None:
+                raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
+            ids = list(dict.fromkeys(command.object_ids))
+            for object_id in ids:
+                obj = objects[_object_index(objects, object_id)]
+                if obj["kind"] == "person":
+                    raise SceneEditError("A person moves with a skeleton, so their model can't be swapped.")
+                scale = [now / was for now, was in zip(obj["size"], command.was or obj["size"], strict=True)]
+                x, y, z = (value * by for value, by in zip(command.offset, scale, strict=True))
+                turn = obj["rotation_y"]
+                spot = [obj["position"][0] + x * math.cos(turn) + z * math.sin(turn), obj["position"][1] + y,
+                        obj["position"][2] - x * math.sin(turn) + z * math.cos(turn)]
+                new = instance(entry, [round(value, 4) for value in spot], turn, object_id)
+                new["size"] = [round(value * by, 4) for value, by in zip(entry["size"], scale, strict=True)]
+                _validate_bounds(blueprint, tuple(new["position"]), tuple(new["size"]))
+                kept = {name: obj[name] for name in ("label", "group_id", "group_name", "parts") if obj.get(name)}
+                obj.clear()
+                obj.update(new, **kept)
+                replay += [{"type": "delete_objects", "object_ids": [object_id]},
+                           {"type": "add_object", "object": copy.deepcopy(obj)}]
+            changes.append({"type": command.type, "object_ids": ids, "label": entry["label"]})
         elif isinstance(command, GroupObjects):
             ids = list(dict.fromkeys(command.object_ids))
             selected = [objects[_object_index(objects, object_id)] for object_id in ids]
@@ -1127,8 +1295,8 @@ def apply_object_commands(
             changes.append({"type": "set_parts", "object_ids": ids,
                             "behaviour": command.behaviour if isinstance(command, GiveBehaviour) else None})
         elif isinstance(command, AddObject):
-            if len(objects) >= MAX_SCENE_OBJECTS:
-                raise SceneEditError(f"A scene can contain at most {MAX_SCENE_OBJECTS} objects.")
+            if len(objects) >= most:
+                raise SceneEditError(f"A scene can contain at most {most} objects.")
             obj = new_object(blueprint, command, objects)
             if does := command.behaviour or USUAL.get(command.kind):
                 _put_parts(obj, _fitting_parts(obj, objects, _behave(does, obj, objects, text=command.text)))

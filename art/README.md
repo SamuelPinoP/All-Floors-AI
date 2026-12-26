@@ -50,7 +50,7 @@ CI runs `python art/catalog.py --check`, which needs only Python. It fails when 
 
 ## Sounds
 
-`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, landings, knocks, splashes, the creek, waves, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Wind, rain, crickets, birds and the notes of chimes are made by the script itself.
+`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, landings, knocks, doors, splashes, the creek, waves, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Wind, rain, crickets, birds and the notes of chimes are made by the script itself.
 
 ```bash
 .venv-art/bin/pip install numpy scipy                         # and FFmpeg on the PATH
@@ -60,3 +60,13 @@ CI runs `python art/catalog.py --check`, which needs only Python. It fails when 
 - A sound that is heard once has several ways, one after the other in its file, and the player never hears the same one twice in a row. Steps have eight.
 - A sound that goes on is longer than the part that goes round, because a browser may add a few hundredths of a second when it reads an MP3.
 - A new sound is a group in `MAKERS`, its name in `SHOTS` or `LOOPS` in `frontend/src/sound/recordings.ts`, and, when it comes from a new recording, a line in the table of `docs/MODELS.md`. Only public-domain recordings whose author can be named go in.
+
+## Music
+
+`music.py` holds the five pieces as notes, chords and who plays them, and plays them with public-domain recordings of an orchestra. It writes `frontend/public/sounds/music` and `frontend/src/sound/music.json`.
+
+```bash
+.venv-art/bin/python art/music.py morning                     # one piece, or all of them without a name
+```
+
+A new piece is a function in `PIECES`, its name in `Piece` in `backend/app/services/music.py` with the words that people use for it, and a line in `frontend/src/lib/music.ts`. The last bar has to lead into the first one, because a piece goes round.

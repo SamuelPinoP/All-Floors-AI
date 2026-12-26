@@ -20,7 +20,7 @@ export function contactShadowVertices(object: SceneObject, terrain: Preview["ter
       : Math.max(0, Math.hypot(x / (halfX + fade), z / (halfZ + fade)) - 0.35) / 0.65;
     const t = Math.max(0, Math.min(1, distance));
     const alpha = (building ? 0.32 : 0.25) * (1 - t * t * (3 - 2 * t));
-    positions.push(wx, groundHeight(terrain, wx, wz) + 0.21, wz);
+    positions.push(wx, groundHeight(terrain, wx, wz) + (building ? 0.055 : 0.21), wz);
     colors.push(0.018, 0.023, 0.032, alpha);
   }
   for (let row = 0; row < segments; row++) for (let col = 0; col < segments; col++) {

@@ -2,10 +2,10 @@ import type * as THREE from "three";
 import { drawSurfaces, type SurfaceTextures } from "../surfaceTextures";
 
 /** What buildings are made of, in the order the pictures are stored. */
-export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel", "enamel", "asphalt", "slabs"] as const;
+export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel", "enamel", "asphalt", "slabs", "parquet", "cloth", "tile", "wood"] as const;
 export type Wall = (typeof WALLS)[number];
 /** Metres one tile of each covers. */
-export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6, 2, 2.6, 3.2] as const;
+export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6, 2, 2.6, 3.2, 1.6, 0.4, 1.2, 1.4] as const;
 /** How much of a wall's shine is metal. The others have none. */
 export const WALL_METAL: Partial<Record<Wall, number>> = { seam: 0.45, enamel: 0.35 };
 
@@ -124,6 +124,41 @@ const LAYERS = /* glsl */ `
     vec3 col = vec3(0.86 + id.x * 0.12 + (wear - 0.5) * 0.24) * (0.92 + pit * 0.16);
     return vec4(mix(col * 0.55, col, slab) * (1.0 - gum * 0.25), slab * (0.62 + id.y * 0.06) + pit * 0.08);
   }
+  // Boards of a floor, end to end, each cut from its own part of the tree.
+  vec4 parquet(vec2 uv) {
+    float row = uv.x * 12.0, f = fract(row);
+    int id = int(floor(row));
+    vec2 h = hash2(ivec2(id, 0), 12, 227);
+    float along = uv.y * 2.0 + h.x * 2.0, end = fract(along), part = hash2(ivec2(id, int(floor(along)) % 2), 12, 229).x;
+    vec2 cut = vec2(uv.x + part * 0.37, end * 0.035 + part * 0.6);
+    float rings = fbm(cut, 40, 5, 233), pore = fbm(vec2(uv.x + part, end * 0.05 + h.y), 160, 2, 239);
+    float gap = smoothstep(0.0, 0.03, min(f, 1.0 - f)) * smoothstep(0.0, 0.004, min(end, 1.0 - end));
+    float tone = (0.80 + part * 0.26) * (0.80 + rings * 0.40) * (0.95 + pore * 0.10);
+    return vec4(vec3(tone, tone * mix(0.97, 1.02, part), tone * mix(0.92, 1.04, part)) * mix(0.45, 1.0, gap), gap * (0.72 + rings * 0.14));
+  }
+  // Threads that go over and under each other.
+  vec4 cloth(vec2 uv) {
+    vec2 p = uv * 64.0;
+    ivec2 id = ivec2(floor(p));
+    vec2 f = fract(p) - 0.5;
+    bool over = (id.x + id.y) % 2 == 0;
+    float thread = over ? 1.0 - f.x * f.x * 3.4 : 1.0 - f.y * f.y * 3.4, dip = over ? f.y : f.x;
+    float h = thread * (1.0 - dip * dip * 1.6), tone = hash2(id, 64, 241).x, fuzz = fbm(uv, 24, 3, 251);
+    return vec4(vec3((0.70 + h * 0.30) * (0.93 + tone * 0.10) * (0.90 + fuzz * 0.18)), 0.2 + h * 0.6);
+  }
+  vec4 tile(vec2 uv) {
+    vec2 p = uv * 6.0, f = fract(p), edge = min(f, 1.0 - f) * 0.2;
+    vec2 h = hash2(ivec2(floor(p)), 6, 257);
+    float face = smoothstep(0.0025, 0.0055, min(edge.x, edge.y)), cloud = fbm(uv + h.x, 8, 3, 263);
+    return vec4(mix(vec3(0.70, 0.69, 0.66), vec3(0.94 + h.y * 0.06 + (cloud - 0.5) * 0.05), face), face * 0.8);
+  }
+  // Planed wood in one piece, for furniture.
+  vec4 wood(vec2 uv) {
+    float bend = fbm(vec2(uv.x, uv.y), 3, 3, 269) * 0.05, rings = fbm(vec2(uv.x + bend, uv.y * 0.0 + floor(uv.y) + bend * 0.6), 26, 4, 271);
+    float grain = fbm(vec2(uv.x * 3.0 + bend, uv.y * 0.25), 36, 4, 277), pore = fbm(vec2(uv.x * 4.0, uv.y * 0.5), 64, 2, 281);
+    float tone = 0.80 + rings * 0.22 + grain * 0.20 - smoothstep(0.62, 0.80, pore) * 0.10;
+    return vec4(tone, tone * 0.985, tone * 0.96, 0.6 + grain * 0.1);
+  }
   vec4 surface(int layer, vec2 uv) {
     if (layer == 0) return plain(uv);
     if (layer == 1) return plaster(uv);
@@ -138,12 +173,16 @@ const LAYERS = /* glsl */ `
     if (layer == 10) return gravel(uv);
     if (layer == 11) return vec4(1.0, 1.0, 1.0, 0.6);
     if (layer == 12) return asphalt(uv);
-    return slabs(uv);
+    if (layer == 13) return slabs(uv);
+    if (layer == 14) return parquet(uv);
+    if (layer == 15) return cloth(uv);
+    if (layer == 16) return tile(uv);
+    return wood(uv);
   }
 `;
 
-const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05, 0.0, 0.004, 0.014];
-const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98, 0.24, 0.93, 0.86];
+const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05, 0.0, 0.004, 0.014, 0.003, 0.0016, 0.003, 0.0012];
+const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98, 0.24, 0.93, 0.86, 0.42, 0.96, 0.22, 0.50];
 
 export function createWallTextures(renderer: THREE.WebGLRenderer, size: number, only?: Wall): SurfaceTextures {
   return drawSurfaces(renderer, size, { layers: LAYERS, relief: RELIEF, roughness: ROUGHNESS }, only && WALLS.indexOf(only));

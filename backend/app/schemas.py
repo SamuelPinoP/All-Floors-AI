@@ -101,9 +101,13 @@ class PeopleSpec(StrictModel):
     count: int = Field(default=0, ge=0, le=60)
 
 
+# Trees in one world, on 2 km of land.
+MAX_TREES = 3000
+
+
 class VegetationSpec(StrictModel):
     species: VegetationSpecies = "mixed"
-    count: int = Field(default=120, ge=0, le=1200)
+    count: int = Field(default=120, ge=0, le=MAX_TREES)
 
 
 class WaterSpec(StrictModel):

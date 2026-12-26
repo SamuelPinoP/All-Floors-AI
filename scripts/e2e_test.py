@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 import zlib
 import zipfile
 from collections.abc import Callable, Iterator
@@ -57,6 +58,13 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
+
+# A machine without a graphics card can stand still for half a minute while the world
+# is drawn, so what a test expects to see gets longer than Playwright's own 5 seconds.
+expect.set_options(timeout=60_000)
+# A click or a wait with no time of its own gets a minute and a half, not Playwright's 30 seconds:
+# on Dec 25 a slow machine needed longer than that to finish the click that downloads a GLB.
+WAIT_MS = 90_000
 
 
 def save_screenshot(page: Page, path: Path) -> None:
@@ -79,6 +87,8 @@ PROMPT = (
     "magenta and cyan neon signs, 8 vehicles, 24 streetlights, vending machines and trees."
 )
 # A light world for the tests that aren't about generation: 11 objects, no roads.
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 SMALL_WORLD = "A 200 m meadow at noon with 3 cottages, 2 benches and 6 trees."
 GENERATION_TIMEOUT_MS = 120_000
 
@@ -210,8 +220,9 @@ class Studio:
 
     def wait_until_drawn(self) -> None:
         # The view sets this once the world's objects are built and a frame is drawn.
-        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=30_000)
-        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=30_000)
+        # A slow machine took longer than 30 seconds to draw the first frame on Dec 25.
+        self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=WAIT_MS)
+        expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=WAIT_MS)
 
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
@@ -674,6 +685,65 @@ def atmosphere(studio: Studio) -> str:
     return "a sky was picked from its picture, the fog slider saved one step that undo took back, and a look was named"
 
 
+def sound_levels(studio: Studio) -> str:
+    page = studio.page
+    studio.open_world()
+    studio.button("Sound").click()
+    command = studio.saves_slider("Steps (%)", "ArrowLeft", "The volume of the steps")
+    assert command == {"type": "set_sound", "of": "steps", "volume": 0.75}, command
+    page.get_by_role("combobox", name="Sound", exact=True).select_option(label="Doors")
+    command = studio.saves_slider("Pitch (%)", "ArrowLeft", "The pitch of the doors")
+    assert command == {"type": "set_sound", "of": "door", "pitch": 0.75}, command
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("combobox", name="Piece", exact=True).select_option("snow")
+    assert studio.command(saved.value, "The music") == {"type": "set_music", "piece": "snow"}
+    command = studio.saves_slider("Music (%)", "ArrowLeft", "The volume of the music")
+    assert command["volume"] == 0.75, command
+    studio.shot("sound-panel")
+    page.get_by_role("textbox", name="Change this world").fill("Make the steps louder")
+    page.keyboard.press("Enter")
+    page.get_by_text("Set the steps to 100%", exact=False).first.wait_for(timeout=30_000)
+    expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("100")
+    studio.button("Undo").click()
+    expect(page.get_by_role("slider", name="Steps (%)", exact=True)).to_have_value("75", timeout=15_000)
+    return "the steps were turned down alone and by a sentence, the doors made deeper, and a piece of music put on and turned down"
+
+
+def own_recordings(studio: Studio) -> str:
+    page = studio.page
+    studio.open_world()
+    recording = studio.out / "boots.wav"
+    with wave.open(str(recording), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", ""))
+        # Two knocks in a second, each one fading.
+        file.writeframes(b"".join(struct.pack("<h", int(20000 * math.exp(-(i % 4000) / 400) * math.sin(i * 0.9))) for i in range(8000)))
+    studio.button("Sound").click()
+    page.get_by_label("Use a recording", exact=True).set_input_files(recording)
+    editor = page.get_by_role("dialog", name="A recording for steps on grass")
+    editor.wait_for(timeout=15_000)
+    end = editor.get_by_role("slider", name="End (s)", exact=True)
+    end.focus()
+    for _ in range(50):
+        page.keyboard.press("ArrowLeft")
+    editor.get_by_role("textbox", name="License").fill("CC0")
+    studio.shot("sound-editor")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        editor.get_by_role("button", name="Use it").click()
+    assert saved.value.ok, saved.value.text()
+    kept, used = saved.value.request.post_data_json["commands"]
+    assert kept["about"]["name"] == "boots" and kept["about"]["license"] == "CC0", kept
+    assert used["of"] == "step-grass" and 0.4 < used["takes"][0]["end"] < 0.6, used
+    editor.wait_for(state="detached")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Save as a file").last.click()
+    with wave.open(str(download.value.path())) as file:
+        seconds = file.getnframes() / file.getframerate()
+    assert abs(seconds - used["takes"][0]["end"]) < 0.02, f"the saved file is {seconds:.2f} s long"
+    studio.button("Take boots away").click()
+    page.get_by_label("Use a recording", exact=True).wait_for(state="attached", timeout=15_000)
+    return f"a WAV file became the steps on grass, cut to {seconds:.2f} s, and was saved as a file and taken away again"
+
+
 def handles(studio: Studio) -> str:
     """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
@@ -1001,6 +1071,7 @@ def a_game(studio: Studio) -> str:
 
     context = studio.page.context.browser.new_context(
         viewport={"width": 1280, "height": 720}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         page = context.new_page()
         errors: list[str] = []
@@ -1102,6 +1173,7 @@ def things_that_fall(studio: Studio) -> str:
         archive.extractall(folder)
     page.goto("about:blank")
     context = page.context.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=0.5, offline=True)
+    context.set_default_timeout(WAIT_MS)
     try:
         game = context.new_page()
         errors: list[str] = []
@@ -1166,6 +1238,146 @@ def local_ai(studio: Studio) -> str:
     expect(studio.button("Resume download")).to_be_visible()
     studio.shot("local-ai-home")
     return "the offer came after a world, showed progress, paused, and stayed away after Not now"
+
+
+def own_models(studio: Studio) -> str:
+    """Bring in a GLB file, put it in the world, and make an object from a picture. The test plays the AI model."""
+    page = studio.page
+    download = {"state": "idle", "message": "", "done": 0, "total": None, "step": 0, "steps": 7, "space_gb": 20}
+    maker = {"problem": None, "parts": {"objects": dict(download), "words": download}, "job": None}
+    objects = maker["parts"]["objects"]
+
+    def answer(route) -> None:
+        if route.request.url.endswith("/objects/start"):
+            objects.update(state="downloading", message="Downloading the object maker", step=2, done=2**30, total=2**32)
+        route.fulfill(json=maker)
+
+    def begin(route) -> None:
+        assert route.request.post_data_buffer.startswith(b"\x89PNG"), "the picture was not sent"
+        maker["job"] = {"id": "made_1", "project": page.url.rsplit("/", 1)[-1], "label": "Old stone", "words": "",
+                        "state": "working", "message": "Adding detail", "stage": 3, "stages": 6, "seconds": 75,
+                        "picture": False, "asset": None}
+        route.fulfill(json=maker["job"], status=202)
+
+    page.route("**/api/maker**", answer)
+    page.route("**/api/maker/**", answer)
+    page.route("**/api/projects/*/make?**", begin)
+    world = studio.open_world()
+    studio.button("Add").click()
+
+    page.get_by_text("Bring in your own model", exact=True).click()
+    page.get_by_label("GLB file with its pictures, or an OBJ shape").set_input_files(
+        ROOT / "frontend" / "public" / "models" / "rocks" / "granite_boulder_a.glb")
+    expect(page.get_by_label("Name", exact=True)).to_have_value("granite boulder a")
+    page.get_by_label("License or usage rights").fill("CC0")
+    with page.expect_response(lambda response: "/assets/model?" in response.url) as kept:
+        studio.button("Add model").click()
+    assert kept.value.ok, f"the model was refused: {kept.value.text()}"
+    card = studio.button("Add granite boulder a")
+    expect(card.locator("img")).to_have_js_property("complete", True, timeout=60_000)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as added:
+        card.click()
+    objects_now = added.value.json()["project"]["preview"]["objects"]
+    boulder = next(item for item in objects_now if item["label"] == "granite boulder a")
+    assert boulder["asset"]["archetype"] == "own_model" and len(objects_now) == len(world["preview"]["objects"]) + 1
+    studio.shot("own-model")
+
+    page.get_by_text("Make something new with AI", exact=True).click()
+    studio.button("Download").click()
+    expect(page.get_by_role("progressbar", name="Download")).to_have_attribute("aria-valuenow", "25")
+    objects["state"] = "installed"
+    studio.shot("maker-download")
+    make = studio.button("Make it")
+    expect(make).to_be_disabled(timeout=60_000)
+    page.get_by_label("Picture of one thing").set_input_files(
+        {"name": "old_stone.png", "mimeType": "image/png", "buffer": TINY_PNG})
+    make.click()
+    expect(page.get_by_role("progressbar", name="Making Old stone")).to_have_attribute("aria-valuenow", "50")
+    expect(page.get_by_text("Adding detail · 1 min 15 s")).to_be_visible()
+    studio.shot("maker-working")
+    maker["job"].update(state="done", message="Old stone is ready.", asset=boulder["library_asset_id"])
+    with page.expect_response(lambda response: response.url.endswith("/edits"), timeout=90_000) as placed:
+        # Without a graphics card the pictures of the things in the panel can hold the page for a while.
+        studio.button("Put it in the world").click(timeout=60_000)
+    assert placed.value.request.post_data_json["commands"][0]["asset_id"] == boulder["library_asset_id"]
+    return "a GLB file stood in the world with its pictures, and an object from a picture went the same way"
+
+
+def model_editor(studio: Studio) -> str:
+    """Change a model part by part in the studio, put it back in the world, and keep it as a model of one's own."""
+    page = studio.page
+    world = studio.open_world()
+    project, before = page.url.rsplit("/", 1)[-1], len(world["preview"]["objects"])
+    boulder = (ROOT / "frontend" / "public" / "models" / "rocks" / "granite_boulder_a.glb").read_bytes()
+    url = f"{studio.base}/api/projects/{project}"
+    entry = httpx.post(f"{url}/assets/model", params={"name": "Boulder", "license": "CC0"}, content=boulder, timeout=60)
+    placed = httpx.post(f"{url}/edits", timeout=60, json={"commands": [
+        {"type": "add_asset_instance", "asset_id": entry.json()["id"], "position": [0, 0, 0]}]}).json()
+    thing = next(item for item in placed["project"]["preview"]["objects"] if item["label"] == "Boulder")
+    page.reload()
+    studio.wait_until_drawn()
+    studio.button("Objects").click()
+    page.get_by_role("treeitem", name="Boulder", exact=True).click()
+    studio.button("Edit").click()
+
+    window = page.get_by_role("dialog", name="Edit Boulder")
+    parts = window.get_by_role("list", name="Parts").get_by_role("listitem")
+    expect(parts).to_have_count(1, timeout=60_000)
+    stage = window.get_by_role("img", name="Boulder. Turn it")
+    painted = "c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 200; return n / (d.length / 4); }"
+    page.wait_for_function(f"c => ({painted})(c) > 0.05", arg=stage.element_handle(), timeout=60_000)
+
+    # A click in the picture picks what is there.
+    box = stage.bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    colour = window.get_by_label("Color", exact=True)
+    expect(colour).to_be_visible(timeout=30_000)
+    colour.fill("#b3261e")
+    colour.blur()
+    undo, save = window.get_by_role("button", name="Undo"), window.get_by_role("button", name="Save", exact=True)
+    expect(undo).to_be_enabled()
+
+    # A brush stroke across it is one step more.
+    window.get_by_role("button", name="Sculpt").click()
+    window.get_by_role("tab", name="Pull").click()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2 + 30, box["y"] + box["height"] / 2, steps=4)
+    page.mouse.up()
+    window.get_by_role("button", name="Ball", exact=True).click()
+    expect(parts).to_have_count(2)
+    window.get_by_role("button", name="Undo").click()
+    expect(parts).to_have_count(1)
+    window.get_by_role("button", name="Redo").click()
+    expect(parts).to_have_count(2)
+    studio.shot("model-editor")
+
+    window.get_by_role("button", name="Save as a new model").click()
+    page.get_by_role("dialog", name="Save as a new model").get_by_label("Name").fill("Red boulder")
+    with page.expect_response(lambda response: "/assets/model?" in response.url) as kept:
+        page.get_by_role("dialog", name="Save as a new model").get_by_role("button", name="Save", exact=True).click()
+    assert kept.value.ok, f"the new model was refused: {kept.value.text()}"
+    with page.expect_response(lambda response: "/model?" in response.url and "/objects/" in response.url) as back:
+        save.click()
+    assert back.value.ok, f"the changed model was refused: {back.value.text()}"
+    now = back.value.json()["project"]["preview"]["objects"]
+    changed = next(item for item in now if item["id"] == thing["id"])
+    assert len(now) == before + 1 and changed["label"] == "Boulder", "the boulder lost its place or its name"
+    assert changed["size"][1] > thing["size"][1] * 1.05, f"the ball on top is missing: {thing['size']} to {changed['size']}"
+    names = [json.dumps(item.get("asset")) for item in (thing, changed)]
+    assert names[0] != names[1], "the world still shows the old model"
+    expect(window).to_be_hidden()
+
+    # The same in words, for the part that is called Ball.
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Make the ball on this boulder dark green")
+    with page.expect_response(lambda response: "/model?" in response.url and "message=" in response.url) as asked:
+        prompt.press("Enter")
+    assert asked.value.ok, f"the part was not changed: {asked.value.text()}"
+    expect(page.locator(".prompt__answer")).to_have_text("I made the ball of Boulder dark green.", timeout=30_000)
+    studio.button("Add").click()
+    expect(studio.button("Add Red boulder")).to_be_visible(timeout=30_000)
+    return "a boulder got another colour, a dent and a ball on top, took its place again and is in the library too"
 
 
 # Lets a test hold the 3D view still: it draws a new frame whenever it can, each
@@ -1265,7 +1477,7 @@ def accessibility(studio: Studio) -> str:
     world = studio.open_world()
     studio.hold_view(True)
     check("World", "main, header")
-    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground", "Spells")
+    tools = ("Objects", "Add", "Sky", "Water", "Plants", "Ground", "Sound", "Spells")
     for tool in tools:
         studio.button(tool).click()
         expect(studio.button(tool)).to_have_attribute("aria-pressed", "true")
@@ -1331,7 +1543,7 @@ def without_a_mouse(studio: Studio) -> str:
     expect(prompt).to_be_focused()
     go_to("Undo: Add two benches", "Shift+Tab")
     keys.press("Enter")
-    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=30_000)
+    expect(page.get_by_role("button", name="Redo: Add two benches")).to_be_focused(timeout=120_000)
 
     go_to("Objects", "Shift+Tab")
     keys.press("Enter")
@@ -1427,6 +1639,46 @@ def talk_to_someone(studio: Studio) -> str:
     return "walk up to somebody, a greeting, an answer, being remembered, and a request they carry out"
 
 
+def a_master_and_its_floor(studio: Studio) -> str:
+    """Start a floor from the master's land, build on it, bring it in with a button, and again with a sentence."""
+    page = studio.page
+    master = studio.open_world("A flat 400 m meadow at noon with no houses and 10 trees")
+    page.get_by_role("navigation", name="Tools").get_by_role("button", name="Maps").click()
+    studio.button("New floor").click()
+    dialog = page.get_by_role("dialog", name="New floor")
+    studio.shot("new-floor")
+    dialog.get_by_role("radio", name=re.compile("Use the land there")).click()
+    dialog.get_by_label("Name", exact=True).fill("Old mill")
+    dialog.get_by_role("button", name="Add the floor").click()
+
+    bar = page.get_by_role("group", name="This floor and its master")
+    bar.get_by_text("Old mill").wait_for(timeout=60_000)
+    studio.wait_until_drawn()
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Add a modern building 10 feet tall with white walls.")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_have_text("Added a modern building.", timeout=GENERATION_TIMEOUT_MS)
+    studio.shot("floor")
+    bar.get_by_role("button", name="Bring into master").click(timeout=30_000)
+
+    floors = page.get_by_role("list", name="Floors")
+    floors.get_by_text("In the master").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    expect(bar).to_have_count(0)
+    studio.wait_until_drawn()
+    studio.shot("master")
+    joined = httpx.get(f"{studio.base}/api/projects/{master['id']}", timeout=30).json()["preview"]
+    houses = [item["id"] for item in joined["objects"] if item["kind"] == "building"]
+    assert len(houses) == 1 and houses[0].startswith("f1_"), f"the floor's building isn't in the master: {houses}"
+    studio.button("Undo").click(timeout=30_000)
+    floors.get_by_text("Not in yet").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    expect(prompt).to_be_enabled(timeout=30_000)
+    prompt.fill("Bring floor 1 into the master")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer").last).to_contain_text("Old mill is in the master now", timeout=GENERATION_TIMEOUT_MS)
+    floors.get_by_text("In the master").wait_for(timeout=30_000)
+    return "a floor from the master's land with a building of its own, brought in, undone, and brought in by a sentence"
+
+
 def cast_a_spell(studio: Studio) -> str:
     """Describe a spell in the chat, then cast it in Play at the enemy that came with it."""
     page = studio.page
@@ -1475,12 +1727,17 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
+    "sound": ("How loud everything is", sound_levels),
+    "recording": ("A recording of one's own", own_recordings),
+    "floors": ("A master and its floor", a_master_and_its_floor),
     "first-steps": ("First steps", first_steps),
     "objects": ("Name and hide things", object_list),
     "exports": ("Exports", exports),
     "game": ("A game without the studio", a_game),
     "falling": ("Things that fall", things_that_fall),
     "local-ai": ("Local AI offer", local_ai),
+    "own-models": ("Your own models", own_models),
+    "model-editor": ("Editing a model", model_editor),
 }
 
 
@@ -1490,6 +1747,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     # the 3D pixels. A processor draws them, and at full size one frame in play
     # mode can take longer than a click may wait.
     context = browser.new_context(viewport={"width": 1600, "height": 900}, device_scale_factor=0.5)
+    context.set_default_timeout(WAIT_MS)
     # Explicit screenshots are saved by the tests. Capturing every WebGL frame
     # makes trace finalization prohibitively slow on software renderers.
     context.tracing.start(screenshots=False, snapshots=True)
@@ -1513,9 +1771,10 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 110, "home": 45, "handles": 150, "play": 80, "keyboard": 50, "accessibility": 25, "chat": 270,
-           "parts": 125, "materials": 95, "plants": 60, "water": 70, "atmosphere": 100, "objects": 90, "first-steps": 40, "exports": 55,
-           "game": 90, "local-ai": 110, "spell": 130}
+SECONDS = {"scene": 180, "home": 45, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
+           "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
+           "own-models": 160, "model-editor": 70}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:

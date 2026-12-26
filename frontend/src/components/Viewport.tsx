@@ -1,3 +1,4 @@
+import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { FieldShape } from "../engine/fields";
@@ -16,6 +17,7 @@ import { hasChosenPicture } from "../lib/chosenPicture";
 import { ASSET_DRAG, type EditScene } from "../lib/edits";
 import { addCommand } from "../lib/starters";
 import { arrivalParts, type ArrivalPart } from "../viewport/arrival";
+import { groundHeight } from "../viewport/playWorld";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
@@ -41,10 +43,16 @@ export interface ViewportHandle {
   inspect: (object: SceneObject) => Promise<Turntable | null>;
   /** The files a game engine wants of something that needn't be in the world. */
   packThing: (object: SceneObject) => Promise<Blob>;
+  /** The model of something that needn't be in the world, as a GLB file with its parts and names. */
+  modelFile: (object: SceneObject) => Promise<Blob>;
+  /** Draws a model that is being changed, and lets the pointer move its parts. */
+  workbench: (...args: Parameters<SceneView["workbench"]>) => Workbench | null;
   /** Looks at what is selected, or at the world, from one side. */
   look: (side: Side | "world") => void;
   /** Goes over to a spot on the ground. */
-  goTo: (spot: [number, number, number]) => void;
+  goTo: (spot: [number, number, number], far?: number) => void;
+  /** How high the ground is at a place. */
+  groundAt: (x: number, z: number) => number;
   /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
   pointedAt: () => [number, number];
   /** Shows changes that aren't saved yet. Null goes back to what is saved. */
@@ -299,8 +307,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    workbench: (...args) => viewRef.current?.workbench(...args) ?? null,
     look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
-    goTo: (spot) => viewRef.current?.goTo(spot),
+    goTo: (spot, far) => viewRef.current?.goTo(spot, far),
+    groundAt: (x, z) => (preview ? groundHeight(preview.terrain, x, z) : 0),
     pointedAt: () => {
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
       return spot ? [spot[0], spot[2]] : viewRef.current?.lookedAt() ?? [0, 0];

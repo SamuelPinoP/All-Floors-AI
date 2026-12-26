@@ -1,7 +1,9 @@
 import type { Preview, SceneObject } from "../types";
+import { planOf } from "../viewport/buildings/plan";
+import { insideOf } from "../viewport/buildings/rooms";
 import { groundHeight } from "../viewport/playWorld";
 import { inRiver, waterLevelAt } from "../viewport/water";
-import type { Ground, Loop, Stuff } from "./recordings";
+import type { Ambient, Ground, Stuff } from "./recordings";
 
 /** Where the player hears from, and what the weather is like there. */
 export interface Ear {
@@ -15,11 +17,13 @@ export interface Ear {
   wind: number;
   /** 0 to 1. */
   rain: number;
+  /** In a room, where little of the weather is heard. */
+  indoors?: boolean;
 }
 
 /** How loud something is, from 0 to 1, and from which side: -1 is left, 1 is right. */
 export interface Heard { volume: number; side: number }
-export type Ambience = Record<Loop, Heard> & { /** Birds that sing in a minute. */ birds: number };
+export type Ambience = Record<Ambient, Heard> & { /** Birds that sing in a minute. */ birds: number };
 
 type Water = { x: number; z: number; loop: "stream" | "shore"; reach: number };
 
@@ -123,7 +127,8 @@ export const madeOf = ({ kind, label, prop_kind }: SceneObject): Ground =>
 
 /** What a foot comes down on. */
 export function underfoot(preview: Preview, cover: Cover, { x, z }: { x: number; z: number }, on: SceneObject | null, street: boolean, snowed = false): Ground {
-  if (on) return madeOf(on);
+  // Homes have floors of wood.
+  if (on) return insideOf(on) && ["house", "villa"].includes(planOf(on).look) ? "wood" : madeOf(on);
   if (street) return snowed ? "snow" : "stone";
   const { resolution: n, size_m: size } = preview.terrain, level = waterLevelAt(preview, x, z);
   if (inRiver(preview, x, z) || (level !== null && groundHeight(preview.terrain, x, z) < level + 0.05)) return "water";

@@ -87,6 +87,9 @@ def test_a_rule_names_only_what_is_there(world):
     {"rules": [{"when": "signal", "do": [{"act": "say", "text": "Hi"}]}]},
     {"rules": [{"when": "near", "do": [{"act": "say"}]}]},
     {"rules": [{"when": "near", "do": []}]},
+    {"rules": [{"when": "near", "do": [{"act": "play"}]}]},
+    {"rules": [{"when": "near", "do": [{"act": "play", "sound": "https://example.com/a.mp3"}]}]},
+    {"sound": {"name": "shouting"}},
     {"rules": [{"when": "near", "do": [{"act": "eval", "text": "alert(1)"}]}]},
     {"rules": [{"when": "start", "do": [{"act": "win"}]}] * (MAX_RULES + 1)},
     {"script": "fetch('https://example.com')"},
@@ -94,6 +97,26 @@ def test_a_rule_names_only_what_is_there(world):
 def test_only_known_parts_are_taken(parts):
     with pytest.raises(ValidationError):
         Parts.model_validate(parts)
+
+
+def test_a_sound_goes_beside_what_a_thing_does(world):
+    client, project = world
+    house = of_kind(project, "building")
+    find = lambda item: next(obj for obj in item["preview"]["objects"] if obj["id"] == house["id"])  # noqa: E731
+    give = {"type": "give_behaviour", "object_ids": [house["id"]]}
+    door = find(edit(client, project, give | {"behaviour": "door"}))["parts"]
+    made = find(edit(client, project, give | {"behaviour": "sounds", "text": "an old engine"}))["parts"]
+    assert made["sound"]["name"] == "machine" and made["motion"] == door["motion"] and made["rules"] == door["rules"]
+    said = client.post(f"/api/projects/{project['id']}/chat/edits",
+                       json={"message": f"Make {house['label']} sound like a fountain"})
+    assert said.status_code == 200, said.text
+    assert find(said.json()["project"])["parts"]["sound"]["name"] == "fountain"
+    assert "sound" in said.json()["reply"]
+    # A tree may rustle, though it can't move.
+    tree = of_kind(project, "tree")["id"]
+    edit(client, project, {"type": "give_behaviour", "object_ids": [tree], "behaviour": "sounds", "text": "leaves"})
+    unknown = edit(client, project, give | {"behaviour": "sounds", "text": "a dog"}, status=422)
+    assert "I know the sound of" in json.dumps(unknown)
 
 
 def test_a_world_file_keeps_the_parts(world):

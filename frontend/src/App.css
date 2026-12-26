@@ -46,6 +46,14 @@
   color: var(--text-3);
 }
 
+/* While the first world of an empty floor is made. */
+.stage__making {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
 .boot {
   display: grid;
   height: 100%;

@@ -71,6 +71,14 @@ describe("things with weight", () => {
     expect(at("b").position[0]).toBeLessThan(-1.5);
   });
 
+  it("lie on the floor of a building that can be walked into, and on the roof of one that can't", () => {
+    const home = { ...thing("home", [0, 0, 0], [8, 6, 8]), kind: "building" } as SceneObject;
+    const floor = { foot: [0, -0.2, 0] as [number, number, number], size: [8, 0.5, 8] as [number, number, number], turn: 0 };
+    const land = (hollow: boolean) => { const { run, at } = play([home, crate("a", 0, hollow ? 2 : 7, 0)], { ...flat(), hollow: () => hollow ? [floor] : null }); run(3); return at("a").position[1]; };
+    expect(land(true)).toBeCloseTo(0.3, 1);
+    expect(land(false)).toBeCloseTo(6, 1);
+  });
+
   it("land on the ground that is drawn, on every slope of it", () => {
     const n = 9, size = 40, heights = Array.from({ length: n * n }, (_, i) => Math.sin(i * 12.9898) * 3 + (i % n) * 0.4);
     const terrain = { resolution: n, size_m: size, heights } as unknown as Preview["terrain"];

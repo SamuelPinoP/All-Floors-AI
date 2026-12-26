@@ -146,7 +146,7 @@ def test_a_failed_download_says_why_and_can_be_tried_again(local_ai):
 
 
 def test_a_full_drive_is_refused_before_downloading(local_ai, monkeypatch):
-    monkeypatch.setattr(setup, "SPACE_GB", 10**9)
+    monkeypatch.setattr(setup.LocalAiSetup, "space_gb", 10**9)
     ai = local_ai(lambda *_: pytest.fail("Nothing may be downloaded."))
     ai.start()
     wait_until(lambda: ai.status()["state"] == "failed")

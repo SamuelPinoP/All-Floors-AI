@@ -13,7 +13,9 @@ const QUALITIES = [
   { value: "ultra", label: "Highest" },
 ] as const;
 
-export function SettingsDialog({ settings, onChange, onClose }: {
+export function SettingsDialog({ settings, music, onChange, onClose }: {
+  /** Whether the game has any. */
+  music: boolean;
   settings: GameSettings; onChange: (settings: GameSettings) => void; onClose: () => void;
 }) {
   const [full, setFull] = useState(() => Boolean(document.fullscreenElement));
@@ -31,6 +33,7 @@ export function SettingsDialog({ settings, onChange, onClose }: {
       <div className="game__settings">
         <Select label="Picture quality" value={settings.quality} options={QUALITIES} onChange={(quality) => onChange({ ...settings, quality })} />
         <Slider label="Sound" unit="%" min={0} max={100} step={5} value={Math.round(settings.sound * 100)} onChange={(sound) => onChange({ ...settings, sound: sound / 100 })} />
+        {music && <Slider label="Music" unit="%" min={0} max={100} step={5} value={Math.round(settings.music * 100)} onChange={(value) => onChange({ ...settings, music: value / 100 })} />}
         <Slider label="Look speed" min={0.2} max={3} step={0.1} value={settings.look} onChange={(look) => onChange({ ...settings, look })} />
         <Switch label="Swap up and down when looking" checked={settings.inverted} onChange={(inverted) => onChange({ ...settings, inverted })} />
         {document.fullscreenEnabled && <Switch label="Full screen" checked={full} onChange={fill} />}

@@ -94,6 +94,8 @@ class LocalModelManager:
         self._start_lock = asyncio.Lock()
         self._infer_lock = asyncio.Lock()
         self._external = False
+        # Why the model may not load now, while something else needs the graphics card.
+        self.lent_to: str | None = None
         # Whether the server this manager started can look at pictures.
         self._sees = False
 
@@ -209,6 +211,8 @@ class LocalModelManager:
         return await self.start(progress, sees=True)
 
     async def start(self, progress: ProgressCallback | None = None, *, sees: bool = False) -> ModelStatus:
+        if self.lent_to:
+            raise ModelUnavailable(self.lent_to)
         async with self._start_lock:
             ready, model_id = await self._http_ready()
             if ready:
@@ -348,6 +352,15 @@ class LocalModelManager:
         self._load_ms = None
         self._message = "Model unloaded. VRAM is free."
         return self._base_status()
+
+    async def lend(self, why: str) -> None:
+        """Frees the graphics card for something else, once the answer that is being written is done.
+
+        Until `lent_to` is None again, nothing loads the model, and whoever asks hears `why`.
+        """
+        self.lent_to = why
+        async with self._start_lock, self._infer_lock:
+            await self.stop()
 
     async def shutdown(self) -> None:
         await self.stop()

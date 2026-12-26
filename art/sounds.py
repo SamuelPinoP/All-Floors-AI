@@ -347,6 +347,100 @@ def knocks() -> dict:
     return listed
 
 
+def doors() -> dict:
+    """The doors of buildings: a wooden one that opens and falls shut, a glass one that glides and a steel gate that rolls up."""
+    roll = np.random.default_rng(345)
+    room = outdoors(roll, 0.35, -20, 4000)
+    opens, shuts, creaks = (pick("kenney", f"rpg-audio/{name}") for name in ("doorOpen", "doorClose", "creak"))
+    listed, cuts = {}, []
+    for n, (by, creak) in enumerate(((1, 1), (1, 0), (0.93, 2))):
+        latch = loud(band(faster(opens[n % 2], by), 80, 7000), 0)[:int(0.95 * RATE)]
+        cuts.append(placed(lay([(0, latch), (0.34, loud(band(faster(creaks[creak], 0.86), 200, 4000), -17))], 1.05), room))
+    listed["door-open"] = shelfful("door-open", [ends(cut * db(-17), 0.004, 0.25) for cut in cuts], 96)
+    cuts = []
+    for shut in shuts:
+        # From just before the blow: the door is shut when it is heard.
+        blow = int(np.argmax(np.convolve(shut ** 2, np.ones(1000), "same")))
+        cuts.append(placed(lay([(0, held(loud(band(shut[max(0, blow - int(0.07 * RATE)):], 55, 6000), 0), 1.8))], 0.6), room))
+    listed["door-close"] = shelfful("door-close", [ends(cut * db(-14), 0.004, 0.2) for cut in cuts], 96)
+    rail, pane = recorded("wyzowl", "mechanical/mechanical-slider-light.flac"), recorded("wyzowl", "foley/foley-glass-slide.flac")
+    cuts = []
+    for by in (0.52, 0.58):
+        # The same slide, slower: rollers in a rail, and air at the seal of the panes.
+        glide = lay([(0, loud(band(faster(pane, by), 120, 2600), -3)), (0.05, loud(band(faster(rail, by), 90, 3000), -5))], 1.2)
+        cuts.append(placed(glide, room))
+    listed["door-slide"] = shelfful("door-slide", [ends(cut * db(-23), 0.05, 0.3) for cut in cuts], 96)
+    slats, drum = pick("kenney", "impact-sounds/impactMetal_light"), recorded("wyzowl", "mechanical/mechanical-slider-heavy.flac")
+    cuts = []
+    for _ in range(2):
+        # Slat after slat over the drum, each a little different, and a stop at the top.
+        parts, at = [(0.02, loud(band(faster(drum, 0.3), 45, 900), -4))], 0.06
+        while at < 2.3:
+            parts.append((at, loud(band(faster(slats[roll.integers(len(slats))], roll.uniform(0.7, 0.95)), 150, 5000), roll.uniform(-15, -9))))
+            at += roll.uniform(0.075, 0.105)
+        parts.append((at + 0.03, loud(band(faster(slats[0], 0.55), 60, 4000), -3)))
+        cuts.append(placed(held(lay(parts, 3), 1.6), room))
+    listed["gate"] = shelfful("gate", [ends(cut * db(-17), 0.02, 0.4) for cut in cuts], 96)
+    return listed
+
+
+def bells() -> dict:
+    """The clunk of a lift that stops, and a bell."""
+    heavy, soft, plate = pick("kenney", "impact-sounds/impactPlate_heavy"), pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactMetal_heavy")
+    struck, listed, cuts = pick("kenney", "impact-sounds/impactBell_heavy"), {}, []
+    for n in range(3):
+        cuts.append(ends(lay([(0, loud(band(faster(plate[n], 0.62), 60, 3500), 0)), (0.006, loud(band(soft[n], 40, 260), 0)), (0.09, loud(band(faster(heavy[n], 0.7), 80, 2500), -9))], 0.8), 0.002, 0.3) * db(-16))
+    listed["lift-stop"] = shelfful("lift-stop", cuts, 96)
+    room = outdoors(np.random.default_rng(83), 0.9, -15, 6000)
+    listed["bell"] = shelfful("bell", [ends(placed(loud(faster(struck[n], 0.8), -17), room), 0.001, 0.5) for n in range(2)], 112)
+    return listed
+
+
+def things() -> dict:
+    """What goes on and on where it stands: a fire, a fountain and a motor. One channel, because each has a place."""
+    listed, roll = {}, np.random.default_rng(91)
+    # Fire: air that is drawn in, embers that hiss, and wood that cracks, now a little and now a lot at once.
+    length, count = 22, 22 * RATE
+    out = 0.52 * around(endless(length, 5.5, roll, 40, 900), 60, 330) * (0.75 + 0.25 * drift(length, 0.4, 5, roll))
+    out += 0.055 * around(endless(length, 3, roll, 500, 12000), 700, 6000) * np.clip(0.7 + 0.4 * drift(length, 0.3, 4, roll), 0.1, 2)
+    lively = np.clip(0.55 + 0.5 * drift(length, 0.15, 1.5, roll), 0.05, 2)
+    wood = pick("kenney", "impact-sounds/impactWood_light") + pick("kenney", "impact-sounds/impactPlank_medium")
+    for at in roll.integers(0, count, 900):
+        if roll.random() > lively[at] / 1.6:
+            continue
+        size = int(roll.uniform(0.0015, 0.014) * RATE) * 3
+        pitch, strong = roll.uniform(900, 6500), min(6.0, roll.pareto(1.9) + 0.12)
+        t = np.arange(size) / RATE
+        crack = (roll.standard_normal(size) * 0.7 + np.sin(2 * np.pi * pitch * t)) * np.exp(-t / (size / RATE / 4))
+        out[(at + np.arange(size)) % count] += crack * strong * 0.42
+    for at in roll.integers(0, count, 9):
+        snap = loud(band(faster(wood[roll.integers(len(wood))], roll.uniform(1.3, 2.2)), 500, 9000), 0)[:int(0.12 * RATE)]
+        out[(at + np.arange(len(snap))) % count] += snap * roll.uniform(0.6, 1.8)
+    listed["fire"] = loop("fire", held(out / np.sqrt((out ** 2).mean()), 5), -23, 80)
+    # A fountain: water that falls into water, all the same and never still.
+    length, count = 18, 18 * RATE
+    creek = [piece / np.sqrt((piece ** 2).mean()) for piece in pick("minetest", "env_sounds/sounds/env_sounds_water")]
+    out = 0.5 * around(endless(length, 2.4, roll, 200, 14000), 500, 7500)
+    for n in range(26):
+        piece = faster(creek[n % len(creek)], roll.uniform(1.05, 1.6))
+        piece = piece * np.hanning(len(piece))
+        out[(roll.integers(count) + np.arange(len(piece))) % count] += piece * 0.55
+    listed["fountain"] = loop("fountain", out, -23, 80)
+    # A motor under a deck: a low hum with its overtones, and a chain that runs over a wheel.
+    length, count = 12, 12 * RATE
+    t = np.arange(count) / RATE
+    out = sum(much * np.sin(2 * np.pi * 48 * by * t + roll.uniform(0, 6)) for by, much in ((1, 0.8), (2, 1), (3, 0.5), (4, 0.42), (6, 0.2), (8, 0.13), (12, 0.06)))
+    out *= 1 + 0.12 * drift(length, 0.5, 7, roll)
+    links = [band(faster(sound, by), 400, 5000) for sound in pick("kenney", "impact-sounds/impactMetal_light") for by in (0.8, 1)]
+    links = [ends(link[:int(0.09 * RATE)], 0.001, 0.05) / np.sqrt((link ** 2).mean()) for link in links]
+    for k in range(length * 9):
+        link = links[roll.integers(len(links))] * roll.uniform(0.05, 0.13)
+        out[(int((k / 9 + roll.uniform(-0.006, 0.006)) * RATE) + np.arange(len(link))) % count] += link
+    out += 0.3 * around(endless(length, 4, roll, 60, 3000), 90, 900)
+    listed["machine"] = loop("machine", out, -24, 80)
+    return listed
+
+
 # ---- Water and weather ---------------------------------------------------------------------------
 
 def loop(name: str, sound: np.ndarray, level: float, kbps: int = 112) -> dict:
@@ -872,8 +966,8 @@ def chimes() -> dict:
     return listed
 
 
-MAKERS = {"steps": steps, "knocks": knocks, "stream": stream, "wind": wind, "leaves": leaves, "rain": rain, "shore": shore,
-          "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
+MAKERS = {"steps": steps, "knocks": knocks, "doors": doors, "bells": bells, "things": things, "stream": stream, "wind": wind, "leaves": leaves,
+          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
 
 
 def main() -> None:

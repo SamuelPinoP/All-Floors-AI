@@ -27,6 +27,12 @@ Allowed command objects:
 - scatter_foliage: type and settings with center [x,z], species (pine, broadleaf, shrub, grass, moss),
   seed, detail, radius, count, height, width, variation, max_slope, mask and color.
 - erase_foliage: type, center [x,z], radius.
+- set_music: type and piece: morning (calm strings and flute), forest (quiet and mysterious), journey (brisk horns),
+  city (piano at night), snow (bells and harp), fitting (whichever suits the world) or null for silence.
+- set_sound: type and of: steps, nature, things, fights, music, everything, or one sound (step-grass, step-sand,
+  step-stone, step-snow, step-wood, step-water, landing, wind, leaves, stream, shore, rain, crickets, bird, thunder,
+  door, lift, coin, bell, fire, fountain, machine, ice, golem). With volume from 0 to 2 (1 is how it came), or by,
+  which multiplies how loud it is now (0.7 is quieter, 1.35 louder), or pitch from 0.5 (deeper) to 2.
 - set_wind: type and wind with direction in degrees, strength, speed and time in seconds.
 - upsert_water: type and feature with optional id, label, kind (surface, river, waterfall),
   points as [x,y,z] in metres, width, depth, speed, foam, splash, color, opacity and roughness.
@@ -41,7 +47,8 @@ Allowed command objects:
   is played: door (opens when the player comes near), lift (goes up with the player), moving (back and forth),
   spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
   button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
-  loose (it has weight: it falls, rolls, stacks and can be pushed), none.
+  loose (it has weight: it falls, rolls, stacks and can be pushed),
+  sounds (text says which: fire, fountain, machine, stream, wind, leaves or crickets), none.
 - set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning, dark or ghost,
   a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), aim
   (enemy or look), optional name, damage of each one, reach in metres and cooldown in seconds. Include the id of a
@@ -60,6 +67,9 @@ Allowed command objects:
 - apply_atmosphere_preset: type and name, such as Sunlit valley or Rainy forest.
 - save_atmosphere_preset: type, name and settings.
 - set_terrain: type and one or more of preset, size_m, relief_m, water_coverage, roughness.
+- bring_floor: type and floor, a number from "floors" in the scene summary. The floors are maps made apart. It brings
+  one into this world at its place, or brings its newest work in when it is there already.
+- take_out_floor: type and floor. It takes a floor out of this world again.
 
 Rules:
 - Use object IDs exactly as supplied by the scene summary. Never invent an ID.
@@ -265,7 +275,7 @@ def relevant_label_tokens(message: str) -> set[str]:
 
 
 def compact_scene_summary(
-    project: dict[str, Any], message: str, selected_object_id: str | None
+    project: dict[str, Any], message: str, selected_object_id: str | None, maps: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Summarize a project for command selection without sending its full preview."""
     preview = project.get("preview") or {}
@@ -339,8 +349,13 @@ def compact_scene_summary(
     blueprint = project.get("blueprint") or {}
     terrain = blueprint.get("terrain") or {}
     lighting = blueprint.get("lighting") or {}
+    # Only a master has floors to bring in.
+    floors = maps["floors"] if maps and maps["master"]["id"] == project.get("id") else []
     return {
         "project": str(project.get("name") or "Untitled Environment")[:60],
+        **({"floors": [{"floor": floor["number"], "name": floor["name"][:60],
+                        "in_the_master": floor["state"] in ("in", "changed", "kept"),
+                        "changed_since": floor["state"] == "changed"} for floor in floors]} if floors else {}),
         "recent_conversation": [
             {"message": str(turn.get("message") or "")[:300],
              "reply": str(turn.get("reply") or "")[:300],

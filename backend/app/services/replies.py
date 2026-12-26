@@ -6,6 +6,9 @@ import re
 from collections import Counter
 from typing import Any
 
+from app.services.music import said as music_said
+from app.services.sound_mix import said as sound_said
+
 TRY = "\"Add three streetlights\" or \"Set lighting to dusk\""
 
 _TIMES = {"dawn": "dawn", "day": "daytime", "dusk": "dusk", "night": "night"}
@@ -79,7 +82,29 @@ def _does(behaviour: str | None, name: str) -> str:
         "button": f"made {name} a button", "finish": f"made {name} the finish",
         "danger": f"made {name} dangerous to touch", "enemy": f"made {name} an enemy",
         "loose": f"gave {name} weight, so it falls and can be pushed",
+        "sounds": f"gave {name} a sound",
     }.get(behaviour or "", f"changed what {name} does in Play")
+
+
+def _brought(change: dict[str, Any], names: dict[Any, dict[str, Any]]) -> str:
+    """What bringing a map into the master did."""
+    name = change["name"]
+    if change.get("first"):
+        count = change["things"]
+        return f"{name} is in the master now, with {count} {'thing' if count == 1 else 'things'}"
+    if change.get("anew"):
+        return f"{name} was made anew, so its new world took the place of the old one"
+    news = [f"{change[key]} {word}" for key, word in (("added", "new"), ("changed", "changed"), ("removed", "gone"))
+            if change.get(key)]
+    if change.get("land"):
+        news.append("new ground")
+    text = f"{name} is up to date in the master" + (f": {_listed(news)}" if news else "")
+    if change.get("moved"):
+        text += ". It moved to its new place"
+    kept = [names[item] for item in change.get("kept") or [] if item in names]
+    if kept:
+        text += f". {_named(kept)} {'keeps' if len(kept) == 1 else 'keep'} what you changed here"
+    return text
 
 
 def nothing_changed(engine: dict[str, Any]) -> str:
@@ -146,6 +171,10 @@ def describe(
                 sentences.append("The neon lights are on" if values["neon"] else "The neon lights are off")
         elif kind == "set_terrain":
             parts.append("reshaped the land")
+        elif kind == "bring_floor":
+            sentences.append(_brought(change, new))
+        elif kind == "take_out_floor":
+            sentences.append(f"{change['name']} is out of the master, and the land that was there is back")
         elif kind == "group_objects":
             parts.append("grouped them" if change.get("label") != "Ungrouped" else "ungrouped them")
         elif kind in {"upsert_water", "remove_water"}:
@@ -157,6 +186,12 @@ def describe(
             sentences.append(f"Press Play, then {spell['key'].upper()}, to cast {spell['name']}")
         elif kind == "remove_spell":
             parts.append(f"removed {change['spell']['name']}")
+        elif kind == "set_music":
+            parts.append(music_said(change.get("piece")))
+        elif kind in {"add_sound_file", "remove_sound_file"}:
+            parts.append("added a sound file" if kind == "add_sound_file" else "removed a sound file")
+        elif kind == "set_sound":
+            parts.append(sound_said(change))
         elif kind == "set_wind":
             parts.append("changed the wind")
         elif kind == "set_terrain_material":

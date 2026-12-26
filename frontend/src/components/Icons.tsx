@@ -24,6 +24,21 @@ function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode
   );
 }
 
+export const Pencil = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19 4 20z" />
+    <path d="M14 6.5l3.5 3.5" />
+  </Svg>
+);
+
+export const Speaker = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
+    <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
+    <path d="M18 6.5a7.8 7.8 0 0 1 0 11" />
+  </Svg>
+);
+
 export const Picture = (p: IconProps) => (
   <Svg {...p}>
     <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
@@ -355,6 +370,12 @@ export const Mountain = (p: IconProps) => (
   </Svg>
 );
 
+/** A folded map. */
+export const MapIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 4L3.5 6.5v13.5L9 17.5l6 2.5 5.5-2.5V4L15 6.5 9 4zM9 4v13.5M15 6.5V20" />
+  </Svg>
+);
 export const Sliders = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" />

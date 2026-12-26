@@ -30,6 +30,15 @@ it("shows each step from where the object is saved, and can put it back", () => 
   expect(at()).toEqual(before);
 });
 
+it("takes one object out and puts it back, and leaves the others where they moved to", () => {
+  const { mover, objects, at } = scene(), before = at();
+  mover.show([{ ...poseOf(objects.get("a")!), position: [3, 0, 0] }]);
+  mover.hide("b");
+  expect(at().slice(9)).toEqual(Array(9).fill(0));
+  mover.bring("b");
+  expect(at()).toEqual([3, 0, 0, 4, 0, 0, 3, 1, 0, ...before.slice(9)]);
+});
+
 it("moves an object in a mesh whose faces share corners, and lights that have no normals", () => {
   const geometry = new THREE.BufferGeometry(), square = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
   geometry.setAttribute("position", new THREE.Float32BufferAttribute([...square, ...square.map((value, i) => i % 3 ? value : value + 10)], 3));

@@ -37,7 +37,12 @@ export interface Spread {
   amount: number;
   /** Tiles from one side of the square around you to the other. */
   tiles?: number;
+  /** Fields with the same salt and gap have their plants at the same places. */
+  salt?: number;
 }
+
+/** The surface whose colour a plant takes, and what each kind of land has of it (places.ts). */
+export interface Lands { layer: number; kinds: THREE.Vector3[] }
 
 interface Tile {
   mesh: THREE.Mesh;
@@ -77,18 +82,18 @@ export class Field {
   private material: THREE.Material;
 
   constructor(
-    group: THREE.Group, plant: Plant, { from = 0, reach, gap, amount, tiles = 6 }: Spread, salt: number,
+    group: THREE.Group, plant: Plant, { from = 0, reach, gap, amount, layer, kinds, tiles = 6 }: Spread & Lands, salt: number,
     shapes: THREE.BufferGeometry[], makeMaterial: (slots: Slots, uniforms: Record<string, THREE.IUniform>) => THREE.Material,
     private range: (x: number, z: number, wide: number) => [number, number],
   ) {
     // The camera is at most half a tile from the middle, so the square always holds the whole reach.
     this.each = Math.max(2, Math.ceil(reach / (tiles / 2 - 0.5) / gap));
     this.across = tiles; this.wide = this.each * gap; this.from = from; this.reach = reach;
-    this.slots = Places.slots(plant, gap, this.each * tiles, salt, amount);
+    this.slots = Places.slots(plant, gap, this.each * tiles, salt, amount, layer, kinds);
     this.needs = new Float32Array(this.slots.side ** 2 * 4);
-    const [root, lie, kind] = this.slots.target.textures;
+    const [root, lie, kind, tint] = this.slots.target.textures;
     this.material = makeMaterial(this.slots, {
-      meadowRoot: { value: root }, meadowLie: { value: lie }, meadowKind: { value: kind },
+      meadowRoot: { value: root }, meadowLie: { value: lie }, meadowKind: { value: kind }, meadowTint: { value: tint },
       coverGap: { value: gap }, coverFrom: { value: from }, coverReach: { value: reach },
       coverTile: { value: this.each }, coverSide: { value: this.slots.side }, coverSalt: { value: salt },
     });
