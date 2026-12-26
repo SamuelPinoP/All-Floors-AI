@@ -8,6 +8,7 @@ import re
 from copy import deepcopy
 from typing import Any
 
+from app.llm import room as space
 from app.services.pieces import SIZES as PIECE_SIZES
 from app.services.scene_edits import ChatEditProposal
 
@@ -73,6 +74,8 @@ Allowed command objects:
 
 Rules:
 - Use object IDs exactly as supplied by the scene summary. Never invent an ID.
+- other_objects tells what else there is, without IDs: label, kind, count and where, as the lowest and highest x and z.
+  Only a kind selector reaches those.
 - For location requests such as objects by a river, use the river centerlines and
   object positions in the scene summary; select only objects that match the request.
 - Add only requested objects. For a building, use the requested style, floors or
@@ -247,10 +250,10 @@ def edit_messages(
         + json.dumps(scene_summary, ensure_ascii=False, separators=(",", ":")),
     ]
     if errors:
-        error_text = "\n".join(f"- {error}" for error in errors[:8])
+        error_text = "\n".join(f"- {error[:240]}" for error in errors[:5])
         user_parts.append(
             "The previous command proposal was rejected. Fix it using the same scene summary.\n"
-            f"Previous output (truncated):\n{(previous_output or '')[:2500]}\n"
+            f"Previous output (truncated):\n{(previous_output or '')[:1200]}\n"
             f"Validation feedback:\n{error_text}"
         )
     user_parts.append('Return only {"commands": [...]} now.')
@@ -275,13 +278,17 @@ def relevant_label_tokens(message: str) -> set[str]:
 
 
 def compact_scene_summary(
-    project: dict[str, Any], message: str, selected_object_id: str | None, maps: dict[str, Any] | None = None
+    project: dict[str, Any], message: str, selected_object_id: str | None, maps: dict[str, Any] | None = None,
+    context: int = 8192,
 ) -> dict[str, Any]:
-    """Summarize a project for command selection without sending its full preview."""
+    """Summarize a project for command selection, in what is left of the model's ``context`` after rules and answer."""
     preview = project.get("preview") or {}
     source_objects = list(preview.get("objects") or [])
-    tokens = relevant_label_tokens(message)
+    asked = space.meant(relevant_label_tokens(message))
     counts: dict[str, int] = {}
+    for obj in source_objects:
+        kind = str(obj.get("kind") or "unknown")
+        counts[kind] = counts.get(kind, 0) + 1
 
     def summary_row(obj: dict[str, Any]) -> dict[str, Any]:
         asset = obj.get("asset") or {}
@@ -304,28 +311,10 @@ def compact_scene_summary(
             row["prop_kind"] = obj["prop_kind"]
         return row
 
-    ranked: list[tuple[int, int, dict[str, Any]]] = []
-    for obj in source_objects:
-        kind = str(obj.get("kind") or "unknown")
-        counts[kind] = counts.get(kind, 0) + 1
-        asset = obj.get("asset") or {}
-        searchable = " ".join(
-            str(value)
-            for value in (
-                obj.get("label", ""),
-                kind,
-                obj.get("prop_kind", ""),
-                asset.get("archetype", ""),
-                (asset.get("params") or {}).get("style", ""),
-            )
-        ).casefold()
-        score = sum(1 for token in tokens if token in searchable)
-        selected = 1 if obj.get("id") == selected_object_id else 0
-        ranked.append((selected, score, summary_row(obj)))
-
-    ranked.sort(key=lambda item: (-item[0], -item[1]))
-    rows = [row for _selected, _score, row in ranked[:80]]
+    wet = bool(asked & space.WATER)
+    most = 20 if wet or len(source_objects) <= space.FEW else 8
     rivers: list[dict[str, Any]] = []
+    banks: list[tuple[float, float]] = []
     for river in preview.get("rivers") or []:
         centerline: list[list[float]] = []
         for point in river.get("points") or []:
@@ -335,9 +324,11 @@ def compact_scene_summary(
                 continue
             if math.isfinite(x) and math.isfinite(z):
                 centerline.append([round(x, 1), round(z, 1)])
-        if len(centerline) > 20:
-            stride = math.ceil((len(centerline) - 1) / 19)
-            centerline = centerline[::stride][:19] + [centerline[-1]]
+        if wet:
+            banks += [(x, z) for x, z in centerline]
+        if len(centerline) > most:
+            stride = math.ceil((len(centerline) - 1) / (most - 1))
+            centerline = centerline[::stride][:most - 1] + [centerline[-1]]
         rivers.append(
             {
                 "id": river.get("id"),
@@ -351,7 +342,12 @@ def compact_scene_summary(
     lighting = blueprint.get("lighting") or {}
     # Only a master has floors to bring in.
     floors = maps["floors"] if maps and maps["master"]["id"] == project.get("id") else []
-    return {
+    turns = [
+        (turn, list(dict.fromkeys(
+            change["object_id"] for change in (turn.get("changes") or []) if change.get("object_id"))))
+        for turn in (project.get("chat_messages") or [])[-4:]
+    ]
+    rest = {
         "project": str(project.get("name") or "Untitled Environment")[:60],
         **({"floors": [{"floor": floor["number"], "name": floor["name"][:60],
                         "in_the_master": floor["state"] in ("in", "changed", "kept"),
@@ -359,22 +355,26 @@ def compact_scene_summary(
         "recent_conversation": [
             {"message": str(turn.get("message") or "")[:300],
              "reply": str(turn.get("reply") or "")[:300],
-             "object_ids": [change["object_id"] for change in (turn.get("changes") or [])
-                            if change.get("object_id")]}
-            for turn in (project.get("chat_messages") or [])[-4:]
+             "object_ids": ids[:8],
+             **({"and_more_objects": len(ids) - 8} if len(ids) > 8 else {})}
+            for turn, ids in turns
         ],
         "object_counts": counts,
-        "objects": rows,
-        "asset_library": [
-            {"id": entry.get("id"), "label": entry.get("label")}
-            for entry in list((project.get("asset_library") or {}).values())[:80]
-        ],
-        "objects_truncated": len(source_objects) > len(rows),
+        "asset_library": _library(project, asked),
         "rivers": rivers,
-        "water_features": (preview.get("water_features") or [])[:64],
-        "spells": preview.get("spells") or [],
-        "atmosphere": preview.get("atmosphere"),
-        "atmosphere_presets": list((preview.get("atmosphere_presets") or {}).keys()),
+        "water_features": [
+            feature if wet or len(preview["water_features"]) <= 2
+            else {key: feature.get(key) for key in ("id", "label", "kind")}
+            for feature in (preview.get("water_features") or [])[:12 if wet else 32]
+        ],
+        "spells": [
+            spell if asked & {
+                "spell", "cast", "press", str(spell.get("element")), *relevant_label_tokens(str(spell.get("name")))}
+            else {key: spell.get(key) for key in ("id", "name", "element", "key")}
+            for spell in preview.get("spells") or []
+        ],
+        "atmosphere": _sky(preview.get("atmosphere"), bool(asked & space.SKY)),
+        "atmosphere_presets": list((preview.get("atmosphere_presets") or {}).keys())[:24],
         "terrain": {
             "preset": terrain.get("preset"),
             "size_m": terrain.get("size_m"),
@@ -386,3 +386,29 @@ def compact_scene_summary(
             "fog": lighting.get("fog"),
         },
     }
+    left = context - space.ANSWER - space.SECOND_TRY - space.AROUND - space.tokens(EDIT_SYSTEM_PROMPT)
+    left -= space.tokens(message) + space.tokens(space.as_json(rest))
+    pinned = [selected_object_id, *(one for _, ids in reversed(turns) for one in ids[:8])]
+    rows, others = space.choose(source_objects, relevant_label_tokens, asked, pinned, banks, summary_row, left)
+    return {**rest, "objects": rows, **({"other_objects": others} if others else {})}
+
+
+def _library(project: dict[str, Any], asked: set[str]) -> list[dict[str, Any]]:
+    """The models somebody saved: all of a few, and of many the ones that a request names."""
+    entries = list((project.get("asset_library") or {}).values())
+    if len(entries) > space.FEW:
+        entries.sort(key=lambda entry: -len(asked & relevant_label_tokens(str(entry.get("label") or ""))))
+    return [{"id": entry.get("id"), "label": str(entry.get("label") or "")[:60]} for entry in entries[:space.FEW]]
+
+
+def _sky(track: dict[str, Any] | None, whole: bool) -> dict[str, Any] | None:
+    """A sky somebody set up by hand. Its changes over time are only given to a request about the sky."""
+    if whole or not track or not track.get("keyframes"):
+        return track
+    still = {key: value for key, value in track.items() if key != "keyframes"}
+    return {**still, "keyframe_count": len(track["keyframes"])}
+
+
+def room_left(messages: list[dict[str, str]], context: int) -> int:
+    """About how many tokens an answer to these messages may still take."""
+    return context - space.AROUND - sum(space.tokens(message["content"]) for message in messages)

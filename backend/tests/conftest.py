@@ -52,7 +52,7 @@ def settings(tmp_path: Path) -> Settings:
         model_path=tmp_path / "model.gguf",
         mmproj_path=tmp_path / "mmproj.gguf",
         llama_port=18080,
-        llama_ctx=4096,
+        llama_ctx=8192,
         llm_timeout_s=30,
         auto_start_model=False,
         allow_heuristic_fallback=True,

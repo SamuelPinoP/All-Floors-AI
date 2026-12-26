@@ -72,6 +72,7 @@ The backend serves the built frontend from `frontend/dist` at `/`. In developmen
 | `app/maker/` | Objects from pictures and words, see [Making objects](#making-objects) |
 | `app/llm/prompts.py` | System prompt, JSON schema description, example blueprint |
 | `app/llm/edit_prompts.py` | Schema-constrained chat-edit prompt and compact scene summary |
+| `app/llm/room.py` | What of a world the model gets to see, so that its answer still fits in its memory |
 | `app/orchestrator/signals.py` | Prompt signals, seed derivation, count parsing |
 | `app/orchestrator/normalize.py` | Tolerant normalization of model output |
 | `app/orchestrator/heuristic.py` | Deterministic fallback blueprint |

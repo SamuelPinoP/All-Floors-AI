@@ -41,6 +41,10 @@ class ModelError(RuntimeError):
     """A local model runtime could not complete the request."""
 
 
+class ModelOutOfRoom(ModelError):
+    """A request, or the answer to it, is longer than what the model can hold at once."""
+
+
 class ModelUnavailable(ModelError):
     """No usable local model is installed or running."""
 
@@ -403,6 +407,8 @@ class LocalModelManager:
                     response = await client.post(
                         f"{self.settings.llama_url}/v1/chat/completions", json=payload
                     )
+                    if response.status_code == 400 and "exceed" in response.text and "context" in response.text:
+                        raise ModelOutOfRoom("The request is longer than the local model's memory.")
                     if response.status_code == 400:
                         if response_schema is not None:
                             # Never retry an edit request without its schema constraint.
