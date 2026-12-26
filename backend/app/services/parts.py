@@ -6,6 +6,7 @@ Parts are data, never code. The studio and the games made with it read them in
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -81,6 +82,16 @@ class Body(PartModel):
     shape: Literal["box", "ball", "barrel"] = "box"
 
 
+class Sound(PartModel):
+    """A sound that goes on and on where the object stands (#98)."""
+
+    name: Literal["fire", "fountain", "machine", "stream", "wind", "leaves", "crickets"] = "fire"
+    # Metres from its walls where it can still be heard.
+    reach: float = Field(default=20, ge=1, le=200, allow_inf_nan=False)
+    volume: float = Field(default=1, ge=0.05, le=2, allow_inf_nan=False)
+    on: bool = True
+
+
 class Foe(PartModel):
     """An enemy: it walks up to the player and strikes, and falls when its health is gone (#330)."""
 
@@ -94,8 +105,13 @@ class Foe(PartModel):
 
 
 Act = Literal[
-    "open", "close", "toggle", "light_on", "light_off", "light_toggle",
-    "take", "show", "hide", "say", "signal", "send_player", "win",
+    "open", "close", "toggle", "light_on", "light_off", "light_toggle", "sound_on", "sound_off", "sound_toggle",
+    "take", "show", "hide", "say", "play", "signal", "send_player", "win",
+]
+# What a rule can play, once.
+Noise = Literal[
+    "bell", "click", "coin", "win", "door_open", "door_close", "knock_wood", "knock_metal", "knock_stone", "splash",
+    "thunder",
 ]
 
 
@@ -107,12 +123,16 @@ class Action(PartModel):
     text: str | None = Field(default=None, min_length=1, max_length=240)
     # Where the player is sent. Without a place, back to the start.
     to: tuple[Metres, Metres, Metres] | None = None
+    # What it plays.
+    sound: Noise | None = None
     after: Seconds = 0
 
     @model_validator(mode="after")
     def _says_enough(self) -> Action:
         if self.act in ("say", "signal") and not (self.text or "").strip():
             raise ValueError(f"{self.act} needs a text.")
+        if self.act == "play" and not self.sound:
+            raise ValueError("play needs a sound.")
         return self
 
 
@@ -143,6 +163,7 @@ class Parts(PartModel):
     light: Light | None = None
     item: Item | None = None
     body: Body | None = None
+    sound: Sound | None = None
     foe: Foe | None = None
     rules: list[Rule] = Field(default_factory=list, max_length=MAX_RULES)
 
@@ -167,8 +188,8 @@ def read_parts(saved: dict[str, Any]) -> Parts:
     def known(model: type[PartModel], value: Any) -> Any:
         if not isinstance(value, dict):
             return value
-        inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "foe": Foe, "rules": Rule,
-                 "do": Action}
+        inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "sound": Sound,
+                 "foe": Foe, "rules": Rule, "do": Action}
         return {name: [known(inner[name], item) for item in part] if isinstance(part, list) and name in inner
                 else known(inner[name], part) if name in inner else part
                 for name, part in value.items() if name in model.model_fields}
@@ -177,8 +198,21 @@ def read_parts(saved: dict[str, Any]) -> Parts:
 
 Behaviour = Literal[
     "none", "door", "lift", "moving", "spins", "pick_up", "lamp", "speaks", "button", "finish", "danger",
-    "loose", "enemy",
+    "loose", "sounds", "enemy",
 ]
+# What people call the sounds that go on.
+_CALLED: tuple[tuple[str, str], ...] = (
+    (r"fire|flame|crackl|torch", "fire"), (r"machine|engine|motor|generator|hum\b", "machine"),
+    (r"stream|river|brook|creek", "stream"), (r"fountain|water|splash", "fountain"),
+    (r"wind", "wind"), (r"leaves|rustl", "leaves"), (r"cricket", "crickets"),
+)
+
+
+def called(text: str) -> str | None:
+    """The sound that some words are about."""
+    return next((name for words, name in _CALLED if re.search(words, text, re.I)), None)
+
+
 # What rolls. Everything else falls like a box.
 ROUND = {"ball": "ball", "barrel": "barrel"}
 # Kilograms in a cubic metre of its box. Crates are empty.
@@ -223,6 +257,8 @@ def behaviour(
         "button": {"rules": [{"when": "use", "within": 2, "do": [
             {"act": "light_toggle" if shines else "toggle", "object": target} if target
             else {"act": "say", "text": text or "Click!"}]}]},
+        "sounds": {"sound": {"name": called(text or "fire") or "fire",
+                             "reach": round(min(60, max(12, across * 5)), 1)}},
         "loose": {"body": {"weight": _weight(size, kind), "bounce": 0.7 if kind == "ball" else 0.05,
                            "shape": ROUND.get(kind or "", "box")}},
         "finish": {"rules": [{"when": "touch", "do": [{"act": "win", "text": text or "You made it!"}]}]},

@@ -706,8 +706,8 @@ export class SceneView {
   }
 
   /** How the editor works on this PC. */
-  setWays({ field, mouse, sound, moveStep, turnStep }: Settings) {
-    this.setVolume(sound / 100);
+  setWays({ field, mouse, sound, music, moveStep, turnStep }: Settings) {
+    this.setVolume(sound / 100, music / 100);
     this.steering.mouse = mouse;
     this.setLook(mouse, false);
     this.controls.rotateSpeed = mouse;
@@ -1178,6 +1178,7 @@ export class SceneView {
   /** What the rules of a world ask for while it's played. */
   private host: Host = {
     say: (text, from) => this.listener?.say?.(text, from?.label ?? null),
+    sound: (name, from) => this.sound.noise(name, from),
     items: (taken, total) => { this.sound.play("coin"); this.listener?.items?.(taken, total); },
     win: (text) => { this.cheer(); this.listener?.win?.(text); },
     trouble: (text) => this.listener?.trouble?.(text),
@@ -1618,7 +1619,7 @@ export class SceneView {
   }
 
   /** How loud a world is while it's played, from 0 to 1. */
-  setVolume(volume: number) { this.sound.setVolume(volume); }
+  setVolume(volume: number, music = volume) { this.sound.setVolume(volume, music); }
 
   /** The sound of having won. */
   cheer() { this.sound.play("win"); }
@@ -1638,6 +1639,9 @@ export class SceneView {
   talkTo(id: string | null) {
     this.partner = id;
     this.setPaused(id !== null);
+    // The world goes on around them, only softer.
+    this.sound.pause(false);
+    this.sound.hush(id !== null);
     this.crowd.talk(id);
   }
 
@@ -1695,7 +1699,7 @@ export class SceneView {
     this.beginStage(this.preview);
     const { grass, sand, rock, snow } = this.preview.terrain.masks ?? {};
     this.cover = { grass: decodeMask(grass), sand: decodeMask(sand), rock: decodeMask(rock), snow: decodeMask(snow) };
-    this.sound.start(this.preview);
+    this.sound.start(this.preview, () => this.stage?.sounding() ?? []);
     this.follow.setWalls(this.preview.objects.filter(({ id }) => !this.stage?.apart.has(id)));
     this.follow.setDoors(this.stage?.closed ?? []);
     this.paused = this.jumpAsked = false;

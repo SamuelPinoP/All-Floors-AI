@@ -75,6 +75,10 @@ export const api = {
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
+  /** Keeps a sound file on this PC and says what it is called there. */
+  keepSound: (file: Blob) => request<{ file: string }>("/api/sounds", {
+    method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
+  }),
   /** A GLB file with its own pictures. */
   importModel: (id: string, name: string, license: string, file: Blob) =>
     request<LibraryAsset>(`/api/projects/${id}/assets/model?${new URLSearchParams({ name, license })}`, {

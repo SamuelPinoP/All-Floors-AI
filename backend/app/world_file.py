@@ -31,7 +31,9 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
-from app.services.own_models import NAME, inspect, keep, models_in
+from app.services import own_models, own_sounds
+from app.services.own_models import inspect, models_in
+from app.services.own_sounds import Kept, Take, kept_in
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_MASTER_OBJECTS
@@ -56,7 +58,7 @@ SECTIONS = {
     ("water", "hidden"): "hidden_water_ids", ("light", "day"): "lighting", ("light", "sky"): "atmosphere",
     ("light", "wind"): "wind",
 }
-PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells")
+PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells", "music", "sound")
 LOOK = ("color", "accent", "emissive", "neon")
 PLANT = ("species", "foliage")
 # Set by the studio for each object, and of no use to another program.
@@ -182,6 +184,28 @@ class Light(Open):
     wind: WindSettings | None = None
 
 
+class Tune(Open):
+    """The music that plays. A piece that this studio doesn't know stays silent."""
+
+    piece: str = Field(pattern=r"^[a-z0-9_-]{1,40}$")
+    volume: float = Field(default=1, ge=0, le=2, allow_inf_nan=False)
+    take: Take | None = None
+
+
+class Heard(Open):
+    """How loud and how high a kind of sound, or a single one, is next to how it came."""
+
+    volume: float = Field(default=1, ge=0, le=2, allow_inf_nan=False)
+    pitch: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
+    takes: list[Take] = Field(default=[], max_length=16)
+
+
+class Recording(Kept):
+    """A sound file beside world.json, and what is known about it."""
+
+    file: str = Field(pattern=r"^sounds/" + own_sounds.NAME.pattern.removeprefix("^"))
+
+
 class World(Open):
     format: str
     version: int
@@ -190,6 +214,9 @@ class World(Open):
     land: Land
     water: Water = Water()
     light: Light = Light()
+    music: Tune | None = None
+    sound: dict[str, Heard] = Field(default={}, max_length=80)
+    sounds: list[Recording] = Field(default=[], max_length=500)
     roads: list[Line] = Field(default=[], max_length=1_000)
     objects: list[Thing] = Field(default=[], max_length=MAX_MASTER_OBJECTS)
     surfaces: dict[Id, Pictured] = Field(default={}, max_length=MAX_MASTER_OBJECTS)
@@ -292,8 +319,9 @@ def _heights(values: list[float]) -> tuple[bytes, int]:
 def write_world(
     project: dict[str, Any], picture: bytes | None = None, models: Path | None = None,
     beside: dict[str, bytes] | None = None, family: dict[str, Any] | None = None,
+    sounds: Path | None = None,
 ) -> bytes:
-    """One world. ``models`` is where the models that people brought are kept, ``beside`` are the world files
+    """One world. ``models`` and ``sounds`` are where those are kept that people brought, ``beside`` are the world files
     of its floors, and ``family`` says what they are."""
     preview = project.get("preview") or {}
     terrain = dict(preview.get("terrain") or {})
@@ -320,8 +348,9 @@ def write_world(
         if key in preview:
             world.setdefault(section, {})[name] = preview[key]
     world["objects"] = [_write_object(item, writer) for item in preview.get("objects") or []]
-    world |= {"surfaces": writer.surfaces, "shapes": writer.shapes, "sounds": []}
-    known = {*STUDIO_PREVIEW, *PLAIN, *SECTIONS.values(), "terrain", "terrain_material", "objects"}
+    world |= {"surfaces": writer.surfaces, "shapes": writer.shapes, "sounds": [
+        {"file": f"sounds/{name}"} | about for name, about in (preview.get("sound_files") or {}).items()]}
+    known = {*STUDIO_PREVIEW, *PLAIN, *SECTIONS.values(), "terrain", "terrain_material", "objects", "sound_files"}
     if more := {key: value for key, value in preview.items() if key not in known}:
         world["more"] = more
     studio = {"prompt": project.get("prompt", ""), "preview": _picked(preview, STUDIO_PREVIEW)}
@@ -339,6 +368,11 @@ def write_world(
                 archive.write(models / f"{name}.glb", f"models/{name}.glb", zipfile.ZIP_STORED)
         if picture:
             archive.writestr("picture.jpg", picture, zipfile.ZIP_STORED)
+        for name in sorted(kept_in(preview)) if sounds else ():
+            if (sounds / name).is_file():
+                # Most of them are packed already.
+                archive.write(sounds / name, f"sounds/{name}",
+                              zipfile.ZIP_DEFLATED if name.endswith(".wav") else zipfile.ZIP_STORED)
         for name, content in (beside or {}).items():
             archive.writestr(name, content, zipfile.ZIP_STORED)
         archive.writestr("studio.json", json.dumps(studio, separators=(",", ":"), ensure_ascii=False))
@@ -502,6 +536,9 @@ def _preview(world: dict[str, Any], archive: _Archive) -> dict[str, Any]:
     for (section, name), key in SECTIONS.items():
         if name in (world.get(section) or {}):
             preview[key] = world[section][name]
+    if files := {item["file"].removeprefix("sounds/"): {key: value for key, value in item.items() if key != "file"}
+                 for item in world.get("sounds") or []}:
+        preview["sound_files"] = files
     if "spells" in preview:
         preview["spells"] = known_spells(preview["spells"])
     preview["objects"] = [_read_object(item, surfaces, shapes) for item in world.get("objects") or []]
@@ -547,6 +584,23 @@ def read_world(raw: bytes) -> tuple[dict[str, Any], bytes | None]:
     return project, picture if picture and picture.startswith(b"\xff\xd8\xff") else None
 
 
+def take_sounds(raw: bytes, project: dict[str, Any], folder: Path) -> None:
+    """Keeps the sounds that a world file brought along, once each of them has been checked."""
+    if raw[:1] == b"{" or not (needed := kept_in(project["preview"])):
+        return
+    archive = _Archive(raw)
+    for name in needed:
+        if f"sounds/{name}" not in archive.sizes:
+            continue
+        sound = archive.read(f"sounds/{name}")
+        try:
+            same = own_sounds.keep(folder, sound) == name
+        except ValueError:
+            same = False
+        if not same:
+            raise WorldFileError("This world file is damaged: a sound isn't the one it says.")
+
+
 def read_beside(raw: bytes) -> tuple[Any, Callable[[str], bytes]]:
     """What a master's file says about its floors, and a reader for the files that hold them."""
     if raw[:1] == b"{":
@@ -563,14 +617,14 @@ def take_models(raw: bytes, project: dict[str, Any], folder: Path) -> None:
     archive = _Archive(raw)
     for name in needed:
         inside = f"models/{name}.glb"
-        if not NAME.match(name) or inside not in archive.sizes:
+        if not own_models.NAME.match(name) or inside not in archive.sizes:
             continue
         model = archive.read(inside)
         try:
             inspect(model)
         except ValueError as exc:
             raise WorldFileError(f"This world file is damaged: {exc}") from exc
-        if keep(folder, model) != name:
+        if own_models.keep(folder, model) != name:
             raise WorldFileError("This world file is damaged: a model isn't the one it says.")
 
 

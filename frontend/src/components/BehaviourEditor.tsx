@@ -2,10 +2,11 @@ import { useState } from "react";
 import type { Action, Parts, Rule } from "../engine/parts";
 import type { EditScene } from "../lib/edits";
 import type { SceneObject } from "../types";
-import { ACTS, behaviourOf, behavioursOf, fitting, needsDistance, needsObject, needsText, readyRule, stays, WHENS, type Behaviour } from "../lib/behaviours";
+import { listen } from "../sound/listen";
+import { ACTS, behaviourOf, behavioursOf, fitting, LASTING, NOISES, needsDistance, needsObject, needsText, readyRule, stays, WHENS, type Behaviour } from "../lib/behaviours";
 import { Button, IconButton } from "../ui/Button";
 import { ColorField, NumberField, Select, TextField, VectorField } from "../ui/Field";
-import { Plus, Trash } from "./Icons";
+import { Play, Plus, Trash } from "./Icons";
 import "./BehaviourEditor.css";
 
 const SELF = "";
@@ -36,7 +37,7 @@ function Words({ label, value, max = 240, disabled, onSave }: { label: string; v
 
 /** What an object does in Play: a ready-made behaviour, its numbers, and rules of one's own. */
 export function BehaviourEditor({ object, objects, busy, edit }: { object: SceneObject; objects: SceneObject[]; busy: boolean; edit: EditScene }) {
-  const parts: Parts = object.parts ?? {}, now = behaviourOf(object.parts), { motion, light, item, body, foe, rules = [] } = parts;
+  const parts: Parts = object.parts ?? {}, now = behaviourOf(object.parts), { motion, light, item, body, sound, foe, rules = [] } = parts;
   const [vector, setVector] = useState<string[] | null>(null);
   const [colour, setColour] = useState<string | null>(null);
   const others = objects.filter(({ id }) => id !== object.id);
@@ -45,6 +46,7 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
   const setLight = (change: Partial<NonNullable<Parts["light"]>>) => save({ ...parts, light: { ...light, ...change } });
   const setItem = (change: Partial<NonNullable<Parts["item"]>>) => save({ ...parts, item: { ...item, ...change } });
   const setBody = (change: Partial<NonNullable<Parts["body"]>>) => save({ ...parts, body: { ...body, ...change } });
+  const setSound = (change: Partial<NonNullable<Parts["sound"]>>) => save({ ...parts, sound: { ...sound, ...change } });
   const setFoe = (change: Partial<NonNullable<Parts["foe"]>>) => save({ ...parts, foe: { ...foe, ...change } });
   const setRules = (next: Rule[]) => save({ ...parts, rules: next.map(readyRule) });
 
@@ -109,6 +111,18 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
       </div>
     )}
 
+    {sound && <>
+      <div className="rule__row">
+        <Select label="Sounds like" value={sound.name ?? "fire"} disabled={busy} onChange={(name) => (name === "none" ? save({ ...parts, sound: undefined }) : setSound({ name }))}
+          options={[...LASTING, { value: "none", label: "No sound" }]} />
+        <IconButton label="Listen" onClick={() => listen(sound.name ?? "fire")}><Play size={14} /></IconButton>
+      </div>
+      <div className="rule__pair">
+        <Amount label="Volume" unit="%" value={(sound.volume ?? 1) * 100} min={5} max={200} disabled={busy} onSave={(volume) => setSound({ volume: volume / 100 })} />
+        <Amount label="Heard up to" unit="m" value={sound.reach ?? 20} min={1} max={200} disabled={busy} onSave={(reach) => setSound({ reach })} />
+      </div>
+    </>}
+
     {rules.map((rule, index) => (
       <RuleCard key={index} rule={rule} number={index + 1} object={object} others={others} busy={busy}
         onSave={(next) => setRules(next ? rules.map((old, i) => (i === index ? next : old)) : rules.filter((_, i) => i !== index))} />
@@ -119,6 +133,7 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
     {!stays(object) && !light && (
       <Button disabled={busy} onClick={() => setLight({ on: rules.every(({ do: acts }) => acts.every(({ act }) => act !== "light_on")) })}><Plus size={14} /> Add a light</Button>
     )}
+    {!sound && <Button disabled={busy} onClick={() => setSound({ name: "fire" })}><Plus size={14} /> Add a sound</Button>}
   </>;
 }
 
@@ -148,8 +163,14 @@ function RuleCard({ rule, number, object, others, busy, onSave }: {
               {rule.do.length > 1 && <IconButton label="Remove this step" disabled={busy} onClick={() => setAct(index, null)}><Trash size={14} /></IconButton>}
             </div>
             {needsObject(action.act) && (
-              <Select label="Which one" value={action.object ?? SELF} disabled={busy} onChange={(id) => setAct(index, { ...action, object: id || undefined })}
+              <Select label={action.act === "play" ? "Heard from" : "Which one"} value={action.object ?? SELF} disabled={busy} onChange={(id) => setAct(index, { ...action, object: id || undefined })}
                 options={[{ value: SELF, label: `${object.label} (this one)` }, ...targets.map(({ id, label }) => ({ value: id, label }))]} />
+            )}
+            {action.act === "play" && (
+              <div className="rule__row">
+                <Select label="Which sound" value={action.sound ?? "bell"} options={NOISES} disabled={busy} onChange={(sound) => setAct(index, { ...action, sound })} />
+                <IconButton label="Listen" onClick={() => listen(action.sound ?? "bell")}><Play size={14} /></IconButton>
+              </div>
             )}
             {needsText(action.act) && <Words label={action.act === "signal" ? "Signal" : "Words"} value={action.text ?? ""} max={action.act === "signal" ? 40 : 240} disabled={busy} onSave={(text) => setAct(index, { ...action, text })} />}
             <Amount label="After" unit="s" value={action.after ?? 0} max={600} disabled={busy} onSave={(after) => setAct(index, { ...action, after })} />
