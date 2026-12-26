@@ -42,6 +42,22 @@ describe("crowd", () => {
     expect(crowd.targets[0].parent!.position.x).toBe(1);
   });
 
+  it("shows somebody who isn't in the world, facing forward with their feet on the ground", async () => {
+    const pieces = await crowd.alone(somebody("design", { size: [0.55, 1.8, 0.4] })), box = new THREE.Box3(), eyes = new THREE.Box3();
+    for (const { geometry, material } of pieces) {
+      const around = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute("position") as THREE.BufferAttribute);
+      box.union(around);
+      if (material.name.startsWith("eyes")) eyes.union(around);
+    }
+    expect(crowd.has("design")).toBe(false);
+    expect(box.min.y).toBeCloseTo(0, 1);
+    expect(box.max.y).toBeGreaterThan(1.7);
+    expect(box.max.y).toBeLessThan(1.95);
+    // Objects face +z, and so does whoever looks at them from the front.
+    expect(eyes.max.z).toBeGreaterThan(0.03);
+    expect(eyes.min.y / box.max.y).toBeGreaterThan(0.88);
+  });
+
   it("dresses someone in full only while they are close", async () => {
     crowd.show([somebody("a")], () => 0);
     await crowd.ready();

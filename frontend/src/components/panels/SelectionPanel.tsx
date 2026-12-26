@@ -29,7 +29,7 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, onRegard, onSay, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack }: {
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -45,6 +45,10 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   onBringBack: (file: File, every: boolean) => Promise<boolean>;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
+  /** Goes to the face or in front of the whole body of somebody. */
+  onRegard: (part: "face" | "body") => void;
+  /** Says something about the selected object in the chat. */
+  onSay: (message: string) => void | Promise<void>;
   terrain: Preview["terrain"];
   onBrush: (brush: WorldBrush | null) => void;
 }) {
@@ -163,7 +167,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
         )}
         <NumberField label="Turn" unit="°" pull={0.5} value={turn} disabled={busy} onChange={(value) => type({ turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
-      {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
+      {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} onRegard={onRegard} onSay={onSay} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {!object.person && <>{!brought && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />

@@ -17,7 +17,9 @@ const NOTICE = 5;
 /** Further than this, nobody can see a shadow or a breath. */
 const FAR = 90;
 
-export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
+export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: faceOf(object), detail });
+/** What the dice of somebody's face are thrown by. */
+export const faceOf = ({ id, person }: Pick<SceneObject, "id" | "person">) => (person?.face ? String(person.face) : id);
 const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
 type Model = "near" | "far";
@@ -53,7 +55,7 @@ interface Member {
 
 /** How somebody looks, without what they do or could tell. */
 function looksOf({ person, size }: SceneObject): string {
-  return JSON.stringify([{ ...person, doing: null, route: null, route_ends: null, persona: null }, size[1]]);
+  return JSON.stringify([{ ...person, doing: null, route: null, route_ends: null, persona: null, described: null }, size[1]]);
 }
 
 /** The people who live in a world. */
@@ -373,6 +375,18 @@ export class Crowd {
   async ready(): Promise<void> {
     if (this.making) await new Promise<void>((resolve) => this.waiting.push(resolve));
     await this.tailor.pictures.ready();
+  }
+
+  /** Somebody who needn't be in the world, standing at ease at the origin, with their pictures read. */
+  async alone(object: SceneObject): Promise<Worn[]> {
+    const outfit = await this.tailor.dress(orderOf(object, "middle")), person = new Person(outfit);
+    for (let i = 0; i < 12 || person.blinks; i++) person.animate(0.1, { speed: 0, height: 0, doing: "stand" }, () => 0);
+    const pieces = person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material }));
+    person.dispose();
+    await this.tailor.pictures.ready();
+    // The surfaces painted for one person go with their first body, so it stays until this one is let go.
+    pieces[0]?.geometry.addEventListener("dispose", () => free(outfit));
+    return pieces;
   }
 
   /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */

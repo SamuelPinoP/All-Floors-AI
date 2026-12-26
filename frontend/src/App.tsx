@@ -41,6 +41,8 @@ import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
+import { DesignPicker } from "./components/DesignPicker";
+import { designsOf, personOf } from "./lib/designs";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
@@ -103,6 +105,9 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
+  // The message whose designs are being looked at.
+  const [picking, setPicking] = useState<string | null>(null);
+  const [designProblem, setDesignProblem] = useState("");
   const [modelBusy, setModelBusy] = useState(false);
   const [booting, setBooting] = useState(true);
   const [connected, setConnected] = useState(true);
@@ -165,6 +170,7 @@ export default function App() {
     [project, selected],
   );
   const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
+  const designs = designsOf(project, picking);
 
   const restoreEditHistory = useCallback(async (cursor: number) => {
     if (!project || busy) return;
@@ -535,6 +541,44 @@ export default function App() {
     }
   }
 
+  /** Goes to what was just made. Somebody alone stands in front of the camera, with everything that can be changed about them beside it. */
+  function showMade(next: Project, made: string[]) {
+    const [only] = made;
+    if (made.length === 1 && next.preview?.objects.find(({ id }) => id === only)?.kind === "person") {
+      setSelection(only);
+      viewportRef.current?.regard(only, "body");
+    } else if (made.length) viewportRef.current?.focus(made);
+  }
+
+  async function moreDesigns(turn: string, wish: { like?: string; answer?: string }) {
+    if (!project || busy) return;
+    setBusy(true);
+    setDesignProblem("");
+    try {
+      setProject((await api.moreDesigns(project.id, turn, wish)).project);
+    } catch (cause) {
+      setDesignProblem(cause instanceof Error ? cause.message : "More designs could not be made.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickDesign(turn: string, design: string) {
+    if (!project || busy) return;
+    setBusy(true);
+    setDesignProblem("");
+    try {
+      const { project: next } = await api.pickDesign(project.id, turn, design, viewportRef.current?.lookedAt());
+      const ids = next.chat_messages?.find(({ id }) => id === turn)?.changes.map(({ object_id }) => object_id).filter((id): id is string => Boolean(id)) ?? [];
+      flushSync(() => { setProject(next); setPicking(null); });
+      showMade(next, ids);
+    } catch (cause) {
+      setDesignProblem(cause instanceof Error ? cause.message : "This design could not be added.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /** Turns the view to a floor, once the world it is in now is drawn. */
   function lookAt({ x, z, size_m }: Pick<Place, "x" | "z" | "size_m">) {
     window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50);
@@ -557,13 +601,14 @@ export default function App() {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
-          const made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
+          const turn = event.project.chat_messages?.at(-1), made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
           const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
+          if (turn?.designs && !made.length) setPicking(turn.id);
           // Something new is worth seeing, wherever the person was looking.
-          if (joined) lookAt(joined);
-          else if (made.length) viewportRef.current?.focus(made);
+          else if (joined) lookAt(joined);
+          else showMade(event.project, made);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
@@ -1047,7 +1092,7 @@ export default function App() {
           {!preview && project && busy && <div className="stage__making"><GenerationProgress stages={stages} headline={headline} /></div>}
           {!playing && (
             <div className="stage__dock">
-              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} pending={pendingChat}
+              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} onDesigns={(turn) => setPicking(turn)} pending={pendingChat}
                 busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
                 onClearSelection={() => setSelection(null)} />
             </div>
@@ -1073,6 +1118,7 @@ export default function App() {
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
+              onRegard={(part) => viewportRef.current?.regard(selectedObject.id, part)} onSay={handleChat}
               onEdit={() => setEditing({ thing: selectedObject, placed: true })}
               onBringBack={(file, every) => bringBack(selectedObject.id, file, every)}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
@@ -1084,6 +1130,15 @@ export default function App() {
       {finder}
       {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
+      {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall busy={busy} problem={designProblem}
+        rounds={designs.designs.rounds.map(({ title, designs: each }) => ({ title, designs: each.map((design) => ({
+          id: design.id, name: design.name, differs: design.differs, state: "ready" as const,
+          preview: { kind: "model" as const, open: () => viewportRef.current?.meet(personOf(design)) ?? Promise.resolve(null) },
+        })) }))}
+        question={designs.designs.question} picked={designs.designs.picked} made="Put together by rules, not drawn by the local AI. Everything can be changed after you pick."
+        onPick={(id) => void pickDesign(designs.id, id)} onMoreLike={(like) => void moreDesigns(designs.id, { like })}
+        onOthers={() => void moreDesigns(designs.id, {})} onAnswer={(answer) => void moreDesigns(designs.id, { answer })}
+        onClose={() => { setPicking(null); setDesignProblem(""); }} />}
       {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
         onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)}
         onEdit={() => { setClosely(null); setEditing({ thing: closely.thing, placed: !closely.add }); }} />}

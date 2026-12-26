@@ -5,15 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 import re
 import time
-from dataclasses import replace
+import uuid
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.engines import people
 from app.engines.blockout import build_preview
 from app.llm.client import LocalModelManager, ModelError, ModelUnavailable
 from app.llm.edit_prompts import (
@@ -30,7 +33,7 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import floors_chat, people_chat, spell_chat
+from app.services import designs, floors_chat, people_chat, spell_chat
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
     CUT,
@@ -47,6 +50,8 @@ from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_b
 from app.services.placing import Asked, settle
 from app.services.replies import describe, links_in, nothing_changed
 from app.services.scene_edits import (
+    AddPerson,
+    DirectPerson,
     MAX_PERSISTED_OBJECT_EDITS,
     AddSoundFile,
     ApplyAtmospherePreset,
@@ -997,25 +1002,47 @@ class GenerationService:
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
 
-            # Simple directions for people are read exactly, whether or not there is a local AI.
-            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
-            if direction is not None:
-                applied = {"project": project, "changes": []}
+            async def offered(done: people_chat.Directed, engine: EngineInfo) -> dict[str, Any]:
+                """Several designs to pick from, in place of one person. Nothing is in the world yet."""
+                made = await asyncio.to_thread(self._designs, project, done.recipe)
+                rounds = [{"title": "First designs", "designs": made}]
+                reply = f"Here are {designs.COUNT} designs to pick from, for {done.about}"
+                result = self._chat_edit_result({"project": project, "changes": []}, engine, project, reply)
+                kept = {"kind": "person", "rounds": rounds, "question": designs.STYLE, "picked": []}
+                kept["recipe"] = asdict(done.recipe)
+                return await self._record_chat(project_id, message, result | {"designs": kept})
+
+            async def directed(direction: people_chat.Direction | str, reason: str) -> dict[str, Any]:
+                """Carries out what was asked of people, or only answers when it is an answer."""
+                applied: dict[str, Any] = {"project": project, "changes": []}
                 try:
-                    directed = await asyncio.to_thread(
+                    if isinstance(direction, str):
+                        raise SceneEditError(direction)
+                    done = await asyncio.to_thread(
                         people_chat.carry_out, direction, project, selected_object_id, looking_at
                     )
-                    applied = await self._apply_edits_unlocked(project_id, directed.batch, message)
-                    reply = directed.reply
+                    if done.recipe:
+                        return await offered(done, self._chat_fallback_engine(
+                            model_results, duration_ms=int((time.perf_counter() - started) * 1000), reason=reason
+                        ))
+                    applied = await self._apply_edits_unlocked(project_id, done.batch, message)
+                    reply = done.reply
                 except SceneEditError as exc:
                     reply = str(exc)
                 engine = self._chat_fallback_engine(
-                    [], duration_ms=int((time.perf_counter() - started) * 1000),
-                    reason="A simple direction for people, which needs no local AI.",
+                    model_results, duration_ms=int((time.perf_counter() - started) * 1000), reason=reason
                 )
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
+
+            if answered := await self._about_designs(project, message, looking_at):
+                return answered
+
+            # Simple directions for people are read exactly, whether or not there is a local AI.
+            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id)
+            if direction is not None:
+                return await directed(direction, "A simple direction for people, which needs no local AI.")
 
             # So are the ones about how loud something is, and which music plays.
             heard = sound_edit(message)
@@ -1065,6 +1092,14 @@ class GenerationService:
                                     "The proposal was empty. Return a command for a clear supported edit, "
                                     "or leave it empty if the request needs clarification."
                                 )
+                            alone = proposal.commands[0] if len(proposal.commands) == 1 else None
+                            if isinstance(alone, (AddPerson, DirectPerson)):
+                                done = await asyncio.to_thread(
+                                    people_chat.carry_out, alone, project, selected_object_id, looking_at
+                                )
+                                if done.recipe:
+                                    engine = self._chat_model_engine(model_status, model_results, notes)
+                                    return await offered(done, engine)
                             batch, reply, placed = await asyncio.to_thread(
                                 people_chat.expand, proposal.commands, project, selected_object_id, looking_at
                             )
@@ -1102,6 +1137,11 @@ class GenerationService:
                 )
 
             await progress("Trying it without the AI…")
+            # The words about people that can be read, with a reply that names the others.
+            without = model_error or "Read without the local AI."
+            direction = await asyncio.to_thread(people_chat.read, message, project, selected_object_id, False)
+            if direction is not None:
+                return await directed(direction, without)
             fallback_batch = deterministic_edit(message, project, selected_object_id)
             if fallback_batch is not None:
                 try:
@@ -1109,6 +1149,8 @@ class GenerationService:
                 except (ValidationError, SceneEditError) as exc:
                     model_error = f"The deterministic fallback could not safely apply that edit: {exc}"
                     applied = {"project": project, "changes": []}
+            elif answer := people_chat.not_a_person(message):
+                return await directed(answer, without)
             else:
                 applied = {"project": project, "changes": []}
 
@@ -1126,11 +1168,122 @@ class GenerationService:
                 )
             return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine, project))
 
+    @staticmethod
+    def _designs(
+        project: dict[str, Any], recipe: designs.Recipe, like: designs.Design | None = None
+    ) -> list[designs.Design]:
+        clothes = people.wardrobe(EnvironmentBlueprint.model_validate(project["blueprint"]))
+        rng = random.Random(uuid.uuid4().hex)
+        return designs.alike(recipe, like, clothes, rng) if like else designs.fresh(recipe, clothes, rng)
+
+    def _set_of(
+        self, project_id: str, turn_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], designs.Recipe]:
+        """A world, the message with the designs, the designs, and what they are made from."""
+        project = self.store.get(project_id)
+        if project is None:
+            raise ProjectNotFound("Project not found.")
+        turn = next((turn for turn in project.get("chat_messages") or [] if turn.get("id") == turn_id), None)
+        if not turn or not turn.get("designs"):
+            raise designs.NoDesign("These designs aren't in this world.")
+        try:
+            return project, turn, turn["designs"], designs.Recipe(**turn["designs"]["recipe"])
+        except (TypeError, KeyError) as exc:
+            raise designs.NoDesign("These designs can't be read.") from exc
+
+    @staticmethod
+    def _one_of(kept: dict[str, Any], design_id: str) -> dict[str, Any]:
+        for each in kept["rounds"]:
+            for design in each["designs"]:
+                if design["id"] == design_id:
+                    return design
+        raise designs.NoDesign("That design isn't one of these.")
+
+    async def more_designs(
+        self, project_id: str, turn_id: str, like: str | None = None, answer: str | None = None
+    ) -> dict[str, Any]:
+        """Another round: close to one design, from the answer to the question, or just others."""
+        async with self.lock:
+            project, _, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
+            change = {"designs": await asyncio.to_thread(self._another_round, project, kept, recipe, like, answer)}
+            return {"project": await asyncio.to_thread(self.store.change_chat, project_id, turn_id, change)}
+
+    def _another_round(
+        self,
+        project: dict[str, Any],
+        kept: dict[str, Any],
+        recipe: designs.Recipe,
+        like: str | None,
+        answer: str | None,
+    ) -> dict[str, Any]:
+        if len(kept["rounds"]) >= designs.MAX_ROUNDS:
+            raise designs.NoDesign("That's a lot of designs. Pick one, or describe somebody new.")
+        title, liked = "Others", self._one_of(kept, like) if like else None
+        if answer:
+            title = designs.answered(recipe, answer)
+        elif liked:
+            title = f"More like {liked['name'][0].lower()}{liked['name'][1:]}"
+        rounds = [*kept["rounds"], {"title": title, "designs": self._designs(project, recipe, liked)}]
+        question = designs.STYLE if recipe.drawn is None else designs.CHANGE
+        return kept | {"rounds": rounds, "question": question, "recipe": asdict(recipe)}
+
+    async def pick_design(
+        self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None = None
+    ) -> dict[str, Any]:
+        """Puts one design in the world, as one step to undo. The others stay with the message."""
+        async with self.lock:
+            result, picked = await self._pick_unlocked(project_id, turn_id, design_id, looking_at)
+            change = {key: result[key] for key in ("reply", "changes", "links", "edited_at")} | picked
+            return {**result, "project": await asyncio.to_thread(self.store.change_chat, project_id, turn_id, change)}
+
+    async def _pick_unlocked(
+        self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The edit that a pick comes to, and what to write into the message with the designs."""
+        project, turn, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
+        design = self._one_of(kept, design_id)
+        try:
+            command = await asyncio.to_thread(people_chat.designed, recipe, design, project, looking_at)
+            batch = SceneEditBatch.model_validate({"commands": [command]})
+        except (KeyError, TypeError, ValidationError) as exc:
+            raise designs.NoDesign("This design can't be read.") from exc
+        applied = await self._apply_edits_unlocked(project_id, batch, turn["message"])
+        engine = EngineInfo.model_validate(turn["engine"])
+        reply = recipe.reply or f"{design['name']} is in the world."
+        result = self._chat_edit_result(applied, engine, project, reply)
+        return result, {"designs": kept | {"picked": [*kept["picked"], design_id]}}
+
+    async def _about_designs(
+        self, project: dict[str, Any], message: str, looking_at: tuple[float, float] | None
+    ) -> dict[str, Any] | None:
+        """Answers "the second one" or "more realistic" right after designs were shown. None for any other message."""
+        last = (project.get("chat_messages") or [None])[-1]
+        wish = designs.read(message, last["designs"]) if last and last.get("designs") else None
+        if wish is None:
+            return None
+        project_id, turn_id = project["id"], last["id"]
+        why = "A choice between designs, which needs no local AI."
+        engine = self._chat_fallback_engine([], duration_ms=0, reason=why)
+        try:
+            if wish.pick:
+                result, picked = await self._pick_unlocked(project_id, turn_id, wish.pick, looking_at)
+                await asyncio.to_thread(self.store.change_chat, project_id, turn_id, picked)
+                return await self._record_chat(project_id, message, result)
+            _, _, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
+            more = await asyncio.to_thread(self._another_round, project, kept, recipe, wish.like, wish.answer)
+            said = f"Here are {designs.COUNT} more: {more['rounds'][-1]['title'].lower()}."
+        except (designs.NoDesign, SceneEditError) as exc:
+            more, said = None, str(exc)
+        result = self._chat_edit_result({"project": project, "changes": []}, engine, project, said)
+        return await self._record_chat(project_id, message, result | ({"designs": more} if more else {}))
+
     async def _record_chat(
         self, project_id: str, message: str, result: dict[str, Any]
     ) -> dict[str, Any]:
         turn = {key: result[key] for key in ("reply", "changes", "links", "edited_at", "engine")}
         turn["message"] = message
+        if "designs" in result:
+            turn["designs"] = result["designs"]
         saved = await asyncio.to_thread(self.store.append_chat, project_id, turn)
         if saved is None:
             raise ProjectNotFound("Project not found.")

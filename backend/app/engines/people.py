@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.engines import layout
+from app.engines.figure import Figure
 from app.engines.terrain import Heightfield
 from app.schemas import HEX_COLOR, EnvironmentBlueprint
 
@@ -21,7 +22,7 @@ Body = Literal["man", "woman"]
 Age = Literal["child", "adult", "elder"]
 Hairstyle = Literal["tousled", "short", "bun", "long", "ponytail", "curly", "bald"]
 Beard = Literal["none", "moustache", "full"]
-Hat = Literal["none", "cap", "straw", "beanie"]
+Hat = Literal["none", "cap", "straw", "beanie", "fedora"]
 Top = Literal["jacket", "coat", "shirt", "tee", "dress"]
 Shoes = Literal["boots", "shoes"]
 Carries = Literal["nothing", "pack", "scarf"]
@@ -73,7 +74,9 @@ class Person(BaseModel):
     )
     route_ends: Literal["back", "round", "stop"] = Field("back", description="What they do at the last stop.")
     persona: Persona | None = Field(None, description="What was written about them, for when they talk.")
+    described: str = Field("", max_length=600, description="The words they were made from.")
     face: int = Field(0, ge=0, le=999_999, description="Which face. 0 goes by the object's id.")
+    figure: Figure | None = Field(None, description="What is set exactly. The face number decides the rest.")
 
     @field_validator(*COLORS)
     @classmethod
@@ -231,6 +234,11 @@ def _pick(rng: random.Random, weights: dict[str, float]) -> str:
     return rng.choices(list(weights), weights=list(weights.values()))[0]
 
 
+def usual_height(body: Body) -> float:
+    """How tall a grown-up usually is, in metres."""
+    return 1.77 if body == "man" else 1.65
+
+
 def new_person(
     rng: random.Random, clothes: Wardrobe, age: Age | None = None, body: Body | None = None
 ) -> tuple[Person, float]:
@@ -280,7 +288,7 @@ def new_person(
     if age == "child":
         height = rng.uniform(1.08, 1.42)
     else:
-        height = rng.gauss(1.77 if man else 1.65, 0.055) - (0.05 if age == "elder" else 0.0)
+        height = rng.gauss(usual_height(body), 0.055) - (0.05 if age == "elder" else 0.0)
     return person, round(min(1.95, max(1.0, height)), 2)
 
 

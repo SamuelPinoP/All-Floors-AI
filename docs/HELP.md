@@ -50,6 +50,24 @@ People do what you tell them, with or without the local AI:
 - `Tom, sit on the bench.` and then `Give him a red coat.`
 - `Make everyone wave.`
 
+Describe somebody and you get four designs side by side, with other bodies, clothes, hair and faces, from realistic to more drawn. Drag one to turn it, or press **Face** to look closely. **Pick** puts it in the world, and one **Ctrl Z** takes it out again.
+
+- **More like this** makes four that differ from it in one thing each: clothes, hair, face or colors. **Others** makes four new ones.
+- The question under them, such as "More realistic" or "More drawn", shapes the next four.
+- Right after designs were shown you can answer in the chat too: `the second one`, `others`, `more like the lean one`, `more realistic`, `older ones`.
+- Designs you don't pick stay with your message: **Conversation > See the designs** opens them again.
+
+Then change whoever you picked until they are right:
+
+- `Make an old fisherman with a grey beard, a yellow raincoat and a big nose by the house.`
+- `Create a tall teenager with curly black hair, freckles, round glasses and a green T-shirt.`
+- `Make him older.` `Give him a scar on his cheek.` `His coat green.` for whoever is selected.
+- `Make a different one` shows four others from the same words, to take their place.
+
+You can name age, height, build, skin, every part of the face, hair and beard, clothes, shoes, hats, glasses, make-up, freckles, wrinkles and scars, and about 80 kinds of work. The reply says what can't be made yet, such as armour, a cloak or a sword, and robots and animals.
+
+To shape somebody by hand, select them. **Body**, **Face**, **Hair**, **Clothes** and **Skin** have a slider or a list for everything above, and **Life** is what they do and who they are. The world shows each change while you make it, and **Ctrl Z** takes it back. Nothing you set by hand changes when you ask for something else in words.
+
 A place is a thing in the world (the house, the bench, the big tree, Residence 03), the plaza, the lake, the river, the road, or `here` for what you selected. Walking starts when you press Play. To draw a route yourself, select somebody and pick **Doing > Walking a route**.
 
 ### From a photo or a sketch

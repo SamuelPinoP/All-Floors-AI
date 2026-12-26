@@ -17,7 +17,7 @@ describe("making people", () => {
     const { count } = (await files.body()).meta;
     for (const file of Object.keys(import.meta.glob("../../../public/people/*.bin"))) {
       const name = file.split("/").pop()!.replace(".bin", "");
-      if (name !== "body") expect((await files.piece(name)).meta.body, name).toBe(count);
+      if (name !== "body" && name !== "features") expect((await files.piece(name)).meta.body, name).toBe(count);
     }
   });
 

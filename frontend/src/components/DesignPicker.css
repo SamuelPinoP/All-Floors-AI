@@ -1,0 +1,120 @@
+.designs {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.designs__head,
+.designs__question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.designs__request {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--type-m);
+}
+
+.designs__rounds,
+.designs__answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.designs__rounds [aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.designs__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-2);
+}
+
+.design:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.design__stage {
+  position: relative;
+  display: grid;
+  height: 18rem;
+  overflow: hidden;
+  place-items: center;
+  border-radius: var(--radius-m);
+  background: radial-gradient(circle at 50% 38%, var(--surface-3), var(--surface-0));
+}
+
+.designs__list--tall .design__stage {
+  height: clamp(20rem, 52vh, 34rem);
+}
+
+.design__model {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+canvas.design__model {
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+canvas.design__model:active {
+  cursor: grabbing;
+}
+
+.design__sound {
+  width: calc(100% - var(--space-4));
+}
+
+.design__name {
+  margin: var(--space-2) 0 0;
+  color: var(--text-1);
+  font-size: var(--type-m);
+}
+
+.design__differs,
+.design__note,
+.designs__made,
+.designs__question p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-s);
+}
+
+.design__differs {
+  min-height: 2.8em;
+}
+
+.design__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.designs__question p {
+  color: var(--text-1);
+  font-size: var(--type-m);
+}

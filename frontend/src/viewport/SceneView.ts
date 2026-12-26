@@ -79,6 +79,7 @@ import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
+import { PersonStand } from "./stand";
 import type { Settings } from "../lib/settings";
 import { keyView, orbited } from "./keyView";
 import type { Facing } from "../lib/axisBall";
@@ -820,6 +821,16 @@ export class SceneView {
     this.steering.go(clearView(plain(box), direction.toArray(), far, others, this.ground, several));
   }
 
+  /** Stands in front of somebody, close to the face or far enough to see all of them. */
+  regard(id: string, part: "face" | "body") {
+    const object = this.preview?.objects.find((one) => one.id === id);
+    if (object?.kind !== "person") return;
+    const [x, , z] = object.position, height = object.size[1], y = Math.max(object.position[1], this.ground(x, z)), turn = object.rotation_y + 0.32;
+    const [aim, far] = part === "face" ? [y + height * 0.915, height * 0.62] : [y + height * 0.52, height * 1.75];
+    this.controls.minDistance = 0.3;
+    this.steering.go([[x + Math.sin(turn) * far, aim + far * 0.05, z + Math.cos(turn) * far], [x, aim, z]]);
+  }
+
   /** Looks at what is selected, or at the whole world, from one side. */
   viewFrom(side: Side) {
     if (!this.preview) return;
@@ -1256,6 +1267,13 @@ export class SceneView {
   /** A table to change a model on. Dispose of it afterwards. */
   workbench(canvas: HTMLElement, hooks: ConstructorParameters<typeof Workbench>[2]): Workbench {
     return new Workbench(this.renderer, canvas, hooks);
+  }
+
+  /** Somebody who isn't in the world, to look at before they are picked. */
+  async meet(object: SceneObject): Promise<PersonStand | null> {
+    const worn = await this.crowd.alone(object);
+    if (this.disposed) return null;
+    return new PersonStand(this.renderer, personModel(object, worn), object.size[1]);
   }
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {

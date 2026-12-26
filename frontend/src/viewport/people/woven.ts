@@ -7,7 +7,7 @@ import { toneOf, type Tone } from "./recipe";
  * Hats and scarves, made row by row like real ones: plaited straw sewn in rings, six panels of cotton with a peak, ribbed wool with a turned-up edge.
  * They are modelled on one body and then fitted. The cloth comes from `scripts/people/woven.mjs`.
  */
-type Hat = Exclude<Look["hat"], "none">;
+type Hat = Exclude<Look["hat"], "none" | "fedora">;
 type HatLook = Pick<Look, "hatColor" | "trim">;
 type ScarfLook = Pick<Look, "trim" | "jacket">;
 /** Rows of places around the head, each its own strip or sewn to the one before. */
