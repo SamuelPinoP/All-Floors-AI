@@ -141,6 +141,26 @@ describe("fire and lightning", () => {
   });
 });
 
+describe("a ghost ship", () => {
+  const SHIP: Spell = { id: "s2", name: "Ghost ship", key: "g", element: "ghost", way: "throw", aim: "enemy", count: 1, damage: 100, reach: 45, cooldown: 5, tall: 6 };
+
+  it("rises, sails at the enemy, and hits once with its bow", () => {
+    const { fight, run, happened, look } = begin([golem("g1", 0, -18, { speed: 0 })], [SHIP]);
+    run(0.1);
+    const cast = fight.cast("g", look)!, foe = fight.foes[0].foe, full = foe.health;
+    run(1.2);
+    expect(cast.bolts[0].state).toBe("forms");
+    run(3.5);
+    const lands = happened.filter(({ what }) => what === "lands");
+    expect(lands).toHaveLength(1);
+    expect(foe.health).toBe(full - 100);
+    // The middle of the ship stops short, because its bow is where the enemy was.
+    const [x, , z] = cast.bolts[0].at;
+    expect(Math.hypot(x, z + 18)).toBeLessThan(6 * 1.25);
+    expect(cast.ended).toBe(true);
+  });
+});
+
 describe("a spell that aims at an enemy", () => {
   it("lands every one of its twenty shards, then freezes the enemy", () => {
     const { fight, look, run, count, happened } = begin([golem("a", 0, -12)]);

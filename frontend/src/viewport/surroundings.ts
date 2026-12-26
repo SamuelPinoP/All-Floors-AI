@@ -8,6 +8,8 @@ export interface Surroundings {
   edge: Uint32Array;
   /** Ground height anywhere outside the terrain. */
   heightAt: (x: number, z: number) => number;
+  /** The same as its triangles are drawn, which far away are wide. What lies on the ground out there follows this. */
+  drawnAt: (x: number, z: number) => number;
 }
 
 /** How far the land and the sea reach past the terrain, in terrain sizes. */
@@ -168,12 +170,11 @@ export function surroundings(terrain: Terrain, sea: number | null, spacing: numb
   }
   const rings = distances.length - 1, count = edge.count;
   const positions = new Float32Array(count * (rings + 1) * 3), indices = new Uint32Array(count * rings * 6);
-  distances.forEach((distance, ring) => {
-    const round = ease(0, size * 2.5, distance);
+  const scaleAt = (ring: number, x: number, z: number) => ring ? mix(1 + distances[ring] / half, (half + distances[ring]) * 1.1 / Math.hypot(x, z), ease(0, size * 2.5, distances[ring])) : 1;
+  distances.forEach((_, ring) => {
     for (let i = 0; i < count; i++) {
       const point = edge.index[i], x = (point % n) * cell - half, z = Math.floor(point / n) * cell - half;
-      const square = 1 + distance / half, circle = (half + distance) * 1.1 / Math.hypot(x, z);
-      const scale = ring ? mix(square, circle, round) : 1, offset = (ring * count + i) * 3;
+      const scale = scaleAt(ring, x, z), offset = (ring * count + i) * 3;
       positions[offset] = x * scale;
       positions[offset + 2] = z * scale;
       positions[offset + 1] = ring ? heightAt(x * scale, z * scale) : edge.levels[0][i];
@@ -185,5 +186,19 @@ export function surroundings(terrain: Terrain, sea: number | null, spacing: numb
     indices.set([a, b, a + count, b, b + count, a + count], next);
     next += 6;
   }
-  return { positions, indices, edge: edge.index, heightAt };
+  const drawnAt = (x: number, z: number) => {
+    // Every point of the rim has a row of points straight out from it, one on each ring.
+    const out = Math.max(Math.abs(x), Math.abs(z)) / half, ex = x / out, ez = z / out, last = n - 1;
+    if (!(out > 1)) return heightAt(x, z);
+    const column = (ex + half) / cell, row = (ez + half) / cell;
+    const along = [column, last + row, 3 * last - column, 4 * last - row][Math.abs(ez) >= Math.abs(ex) ? (ez < 0 ? 0 : 2) : ex > 0 ? 1 : 3];
+    const i = Math.floor(along) % count, f = along - Math.floor(along);
+    let ring = 0;
+    while (ring < rings - 1 && scaleAt(ring + 1, ex, ez) < out) ring++;
+    const inner = scaleAt(ring, ex, ez), g = clamp((out - inner) / (scaleAt(ring + 1, ex, ez) - inner), 0, 1);
+    const up = (r: number, k: number) => positions[(r * count + k % count) * 3 + 1];
+    const a = up(ring, i), b = up(ring, i + 1), c = up(ring + 1, i), d = up(ring + 1, i + 1);
+    return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g);
+  };
+  return { positions, indices, edge: edge.index, heightAt, drawnAt };
 }

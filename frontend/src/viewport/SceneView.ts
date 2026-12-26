@@ -10,6 +10,7 @@ import { insideOf } from "./buildings/rooms";
 import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
+import { roadsBeyond } from "./streets/beyond";
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
@@ -20,12 +21,13 @@ import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, groundKinds, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
 import { Cast } from "./character/cast";
-import { Crowd } from "./people/crowd";
+import { Crowd, free } from "./people/crowd";
 import { Ground } from "./people/ground";
 import { Tailor } from "./people/tailor";
 import { Trail } from "./people/trail";
 import type { Person } from "./character/person";
-import { barkPictures, exportTrees, Forest, treeKind, TreeLooks } from "./forest";
+import { exportTrees, Forest, treeKind, TreeLooks } from "./forest";
+import { barkPictures } from "./treeBark";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
 import { PICTURE_SIDE } from "../lib/exportPictures";
@@ -322,6 +324,7 @@ export class SceneView {
   /** 0 when roads are dry, 1 in heavy rain. */
   private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
+  private outsideGround: ((x: number, z: number) => number) | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
@@ -368,7 +371,7 @@ export class SceneView {
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.invalidate());
-    this.forest = new Forest(this.quality, this.foliageWind, this.renderer);
+    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
@@ -1181,7 +1184,7 @@ export class SceneView {
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
-    const people = await this.crowd.still("middle");
+    const people = await this.crowd.outfits("middle");
     const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
@@ -1194,7 +1197,10 @@ export class SceneView {
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
-    })).finally(() => terrain.geometry.dispose());
+    })).finally(() => {
+      terrain.geometry.dispose();
+      for (const outfit of people.values()) free(outfit);
+    });
   }
 
   /** Surfaces that were made for a single object, by its id. */
@@ -1222,8 +1228,12 @@ export class SceneView {
     await this.buildings.props.ready;
     const { id } = object;
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
-    const body = object.kind === "person" && (await this.crowd.still("near", id)).get(id);
-    if (body) return toGlb(personModel(placed, body));
+    const body = object.kind === "person" && (await this.crowd.outfits("near", id)).get(id);
+    if (body) {
+      const { group, clips } = personModel(placed, body);
+      group.animations = clips;
+      return toGlb(group).finally(() => free(body));
+    }
     // Finished models have parts and names of their own, which are what somebody needs who wants to change them.
     const { props, old } = this.buildings, car = props.carOf(object, old), brought = props.broughtFor(object, old);
     if (car) return inWorldSize(openGlb(toWorkOn(dressed(await readModel(`cars/${car.name}.glb`), `SM_${car.name}`, plainName(object.label), car.paint).buffer).buffer), object.label, car.scale, new THREE.Vector3());
@@ -1294,9 +1304,9 @@ export class SceneView {
     const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
     if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
     // From above and beside it, so that its whole length can be seen.
-    const long = Math.min(shape.long, 120), middle = new THREE.Vector3(x + ahead.x * long * 0.42, 0, z + ahead.z * long * 0.42), away = long * 0.55 + 9;
+    const long = Math.min(shape.long, 220), middle = new THREE.Vector3(x + ahead.x * long * 0.46, 0, z + ahead.z * long * 0.46), away = long * Math.max(0.62, 0.9 / this.camera.aspect) + 9;
     middle.y = this.walkSurface(middle.x, middle.z) + shape.high * 0.4;
-    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.8 - ahead.x * away * 0.75, middle.y + away * 0.42 + 3, middle.z + ahead.x * away * 0.8 - ahead.z * away * 0.75);
+    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.9 - ahead.x * away * 0.35, middle.y + away * 0.4 + 3, middle.z + ahead.x * away * 0.9 - ahead.z * away * 0.35);
     from.y = Math.max(from.y, this.lowest(from.x, from.z));
     this.steering.go([from.toArray(), middle.toArray()]);
   }
@@ -1311,6 +1321,7 @@ export class SceneView {
       camera.position.copy(from);
       camera.lookAt(to);
       camera.updateMatrixWorld();
+      rig.around(camera);
       field.update(9, sky, this.scene.environment, whose);
       this.draw();
       canvas.getContext("2d")?.drawImage(picture, (picture.width - width) / 2, (picture.height - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
@@ -1318,6 +1329,7 @@ export class SceneView {
     camera.position.copy(at);
     camera.quaternion.copy(turn);
     camera.updateMatrixWorld();
+    rig.around(camera);
     field.update(9, sky, this.scene.environment);
     this.draw();
   }
@@ -2163,7 +2175,7 @@ export class SceneView {
     this.objectsById.clear();
     this.pickRanges.clear();
     this.terrainSurface = null;
-    this.outsideHeight = null;
+    this.outsideHeight = this.outsideGround = null;
     this.groundCover = null;
     this.rocks = null;
     this.lampGlow = null;
@@ -2254,6 +2266,7 @@ export class SceneView {
   private buildSurroundings(preview: Preview, terrain: GroundTiles, material: THREE.Material) {
     const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing);
     this.outsideHeight = land.heightAt;
+    this.outsideGround = land.drawnAt;
     const geometry = this.track(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.BufferAttribute(land.positions, 3));
     geometry.setIndex(new THREE.BufferAttribute(land.indices, 1));
@@ -2291,9 +2304,13 @@ export class SceneView {
     const lanes = this.lanes = lanesOf(roads, preview.terrain);
     this.roadHeights = new RoadHeights(lanes);
     this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, this.reflections.uniforms, !this.quality.detailedGround);
-    const mesh = new THREE.Mesh(this.track(roadGeometry(lanes)), this.roadMaterial);
-    mesh.receiveShadow = true;
-    this.roadGroup.add(mesh);
+    const beyond = this.outsideGround ? roadsBeyond(roads, preview.terrain.size_m, this.outsideGround) : [];
+    for (const drawn of [lanes, beyond]) {
+      if (!drawn.length) continue;
+      const mesh = new THREE.Mesh(this.track(roadGeometry(drawn)), this.roadMaterial);
+      mesh.receiveShadow = true;
+      this.roadGroup.add(mesh);
+    }
   }
 
   private mergeGeometry(
@@ -2663,6 +2680,7 @@ export class SceneView {
     if (share !== undefined) this.fly(share);
     this.draw();
     if (!this.walker) {
+      this.field?.render(this.renderer, this.camera);
       this.trail.render(this.renderer, this.camera);
       this.handles.render(this.renderer);
       this.brush.render(this.renderer, this.camera);

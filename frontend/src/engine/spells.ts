@@ -21,9 +21,11 @@ export interface Spell {
   cooldown: number;
   /** Only for a spell that fills a space instead of throwing something. */
   field?: FieldShape;
+  /** Only for a ghost: metres from the keel of its ship to the top of the mast. */
+  tall?: number;
 }
 
-export const ELEMENTS = ["ice", "fire", "lightning", "dark"] as const;
+export const ELEMENTS = ["ice", "fire", "lightning", "dark", "ghost"] as const;
 export type Element = (typeof ELEMENTS)[number];
 export type V3 = [number, number, number];
 
@@ -43,7 +45,10 @@ export const TIMING: Record<Element, Timing> = {
   fire: { first: 0.18, forming: 0.45, grows: 0.42, holds: 0.05, leaving: 0.7, speed: 24, ends: 0.12 },
   lightning: { first: 0.34, forming: 0.5, grows: 0.05, holds: 0, leaving: 0.5, speed: 400, ends: 0.1 },
   dark: { first: 0.2, forming: 0, grows: 0.2, holds: 0, leaving: 0.3, speed: 30, ends: 0.9 },
+  ghost: { first: 0.25, forming: 0, grows: 1.5, holds: 0.15, leaving: 0, speed: 13, ends: 1.4 },
 };
+/** How long a ghost ship is for its height. */
+export const SHIP_LONG = 1.25;
 /** Seconds one pulls back before it shoots off. */
 export const DRAW = 0.14;
 
@@ -111,6 +116,31 @@ const mix = (a: V3, b: V3, t: number): V3 => add(a, between(a, b), t);
 
 /** Who casts, from above: where their feet are and which way they face. */
 export interface Caster { x: number; y: number; z: number; ahead: { x: number; z: number } }
+
+/** A ghost ship rises beside the caster and sails over the ground, in a curve, until its bow is in whoever it was sent at. */
+export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster, goal: V3) {
+  const { ahead } = caster, right = { x: -ahead.z, z: ahead.x }, side = -(1.6 + tall * 0.34), front = Math.min(tall * 0.9, Math.hypot(goal[0] - caster.x, goal[2] - caster.z) * 0.35);
+  if (bolt.state === "landed" || time < bolt.born) return;
+  if (time < bolt.leaves) {
+    bolt.state = "forms";
+    bolt.at = [caster.x + right.x * side + ahead.x * front, caster.y, caster.z + right.z * side + ahead.z * front];
+    bolt.way = [ahead.x, 0, ahead.z];
+    return;
+  }
+  if (bolt.state !== "flies") {
+    bolt.state = "flies";
+    bolt.from = [...bolt.at];
+    bolt.lands = bolt.leaves + Math.min(2.8, Math.max(0.8, Math.hypot(goal[0] - bolt.at[0], goal[2] - bolt.at[2]) / TIMING.ghost.speed));
+  }
+  const start = bolt.from!, flat: V3 = [goal[0] - start[0], 0, goal[2] - start[2]], far = lengthOf(flat), straight = unit(flat), stop = add(goal, straight, -Math.min(far * 0.5, tall * SHIP_LONG * 0.42));
+  const share = Math.min(1, (time - bolt.leaves) / (bolt.lands - bolt.leaves)), t = share ** 1.45, s = 1 - t, turn = add(start, [ahead.x, 0, ahead.z], far * 0.45);
+  for (let i = 0; i < 3; i++) {
+    bolt.at[i] = s * s * start[i] + 2 * s * t * turn[i] + t * t * stop[i];
+    bolt.way[i] = i === 1 ? 0 : 2 * s * (turn[i] - start[i]) + 2 * t * (stop[i] - turn[i]);
+  }
+  bolt.way = unit(bolt.way);
+  if (share >= 1) bolt.state = "landed";
+}
 
 /** Moves one to where it is `time` seconds into its cast. `goal` is what it will hit. */
 export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way">, time: number, caster: Caster, goal: V3) {
