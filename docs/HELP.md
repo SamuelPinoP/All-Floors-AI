@@ -103,6 +103,8 @@ In Play, walk up to somebody and press **E**. They stop, turn to you and answer 
 
 Ask them to go somewhere, sit down, wave or wait, and they do it. That is a change to the world like any other, so **Ctrl Z** takes it back after Play.
 
+They speak out loud, each with a voice of their own from the ones that Windows has. The loudspeaker in the window turns that off, and **Character** lets you choose a voice and hear it first. Only voices that work on this PC are used, never the ones that send your words to a server.
+
 With the local AI they answer in their own words. Without it, simple rules answer from the same facts, and the window says which of the two it was. To write a character yourself, select a person and fill in **Character**: who they are, what they want and how they talk.
 
 ## Change a model
@@ -228,7 +230,7 @@ Everything you make. The studio's server and the model listen on `127.0.0.1` onl
 - The studio makes objects from a fixed catalogue. An unusual request gets the nearest type. For anything else, open **Add**, then **Bring in your own model**: it takes a GLB file with its pictures from Blender or any other 3D program, up to 120 MB, or a plain OBJ shape.
 - A world is one piece of land without caves or overhangs, not an endless one.
 - A picture guides a new world through words, not spot by spot, and no pictures can be used in the chat yet.
-- People answer in writing, without a voice, and only in the studio: in a game you export they don't answer.
+- People answer only in the studio, not in a game you export, and their voices are the ones that Windows has, which sound like a computer.
 - The local model can misread a request. Its answer is checked and asked for again once; if that fails, the built-in planner steps in and says so. In a [test of 50 chat edits](../portfolio/benchmarks/m4-chat.md) on 18 December 2026, all 50 did what was asked.
 - Windows only.
 
