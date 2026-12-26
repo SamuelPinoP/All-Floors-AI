@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { FieldShape } from "../../engine/fields";
-import { AROUND, skyDefines, type Around } from "./light";
+import { AROUND, SKY_LOOKUP, skyDefines, type Around } from "./light";
 
 /** A field of dark glass as it is drawn: how much of it is there, and how far its panes have fallen. */
 export interface Standing {
@@ -43,14 +43,13 @@ const VERTEX = `
  */
 const FRAGMENT = `
   ${AROUND}
-  uniform sampler2D envMap;
-  uniform float eyes, veil;
+    uniform float eyes, veil;
   flat varying vec3 vMiddle, vHalf;
   flat varying vec2 vAhead;
   flat varying vec4 vMore;
   varying vec3 vWorld;
   #include <common>
-  #include <cube_uv_reflection_fragment>
+  ${SKY_LOOKUP}
   vec3 toOwn(vec3 v) { return vec3(v.x * vAhead.y - v.z * vAhead.x, v.y, v.x * vAhead.x + v.z * vAhead.y); }
   vec3 toWorld(vec3 v) { return vec3(v.x * vAhead.y + v.z * vAhead.x, v.y, -v.x * vAhead.x + v.z * vAhead.y); }
   /** The outer side a place lies on, or none for the side that joins the next pane. */
@@ -158,7 +157,7 @@ export class DarkGlass extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.S
   /** Shows these fields and no others. `height` is the ground at a place, `eye` where they are seen from, and `delta` how long eyes have had to get used to it. */
   show(fields: readonly Standing[], height: (x: number, z: number) => number, eye: THREE.Vector3, delta: number, whose: "friend" | "enemy" = "friend") {
     const sky = skyDefines(this.around.sky.value), { defines } = this.material;
-    if (defines.CUBEUV_MAX_MIP !== sky.CUBEUV_MAX_MIP) { Object.assign(defines, sky); this.material.needsUpdate = true; }
+    if (defines.SKY_MAX_LOD !== sky.SKY_MAX_LOD) { Object.assign(defines, sky); this.material.needsUpdate = true; }
     let k = 0, inside = false;
     for (const { shape, x, z, ahead, reached, fallen } of fields) {
       const count = Math.min(MOST - k, Math.max(1, Math.round(shape.long / Math.max(PANE, shape.long / 90)))), each = shape.long / count, turn = Math.atan2(ahead.x, ahead.z);

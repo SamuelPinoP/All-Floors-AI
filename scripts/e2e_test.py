@@ -1701,6 +1701,9 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
         assert not page_errors, f"uncaught errors in the page: {page_errors}"
     except Exception as exc:  # report every failure the same way, with the evidence saved
         failure = f"{type(exc).__name__}: {exc}"
+        # A test that ran out of time often did so because the page broke first: say how.
+        if page_errors and "uncaught errors in the page" not in failure:
+            failure += f"\nUncaught errors in the page before that: {page_errors[:5]}"
         save_screenshot(page, out / f"failed-{name}.png")
     finally:
         context.tracing.stop(path=str(out / f"trace-{name}.zip") if failure else None)
