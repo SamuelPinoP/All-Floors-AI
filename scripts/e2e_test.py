@@ -768,7 +768,7 @@ def another_program(studio: Studio) -> str:
     studio.shot("take-it-further")
     choose.get_by_role("button", name="Get the files ready").click()
     window = page.get_by_role("dialog", name="Bells in Audacity")
-    folder = Path(window.locator(".further__place").inner_text(timeout=30_000))
+    folder = Path(window.locator(".further__place").inner_text(timeout=WAIT_MS))
     went = sorted(path.name for path in folder.glob("*.wav"))
     assert went == ["bell-1.wav", "bell-2.wav"], went
     expect(window.get_by_text("Nothing in the folder has changed yet.")).to_be_visible()
@@ -777,7 +777,7 @@ def another_program(studio: Studio) -> str:
         file.setparams((1, 3, 48000, 0, "NONE", ""))
         file.writeframes(b"".join(int(2_000_000 * math.exp(-i / 9000) * math.sin(i * 0.05)).to_bytes(3, "little", signed=True)
                                   for i in range(24000)))
-    expect(window.get_by_role("button", name="After")).to_be_visible(timeout=15_000)
+    expect(window.get_by_role("button", name="After")).to_be_visible(timeout=WAIT_MS)
     window.get_by_role("button", name="Before").click()
     window.get_by_role("button", name="After").click()
     studio.shot("came-back")
@@ -792,7 +792,7 @@ def another_program(studio: Studio) -> str:
     expect(versions.get_by_role("listitem").filter(has_text="Small bell")).to_contain_text("In use")
     studio.shot("versions")
     versions.get_by_role("button", name="Use The studio's own").click()
-    expect(versions.get_by_role("listitem").first).to_contain_text("In use", timeout=15_000)
+    expect(versions.get_by_role("listitem").first).to_contain_text("In use", timeout=WAIT_MS)
     assert (folder / "bell-1.wav").is_file() and not (folder / "bell-2.wav").exists(), "what was made there has to stay"
     return "a bell went to a folder in two files, one came back changed as a new version, and the first was chosen again"
 
