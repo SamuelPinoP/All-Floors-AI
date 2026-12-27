@@ -1067,11 +1067,14 @@ def exports(studio: Studio) -> str:
                 assert archive.read(f"Previews/{model}.png")[:4] == b"\x89PNG", f"{model} has no picture"
         assert {place["model"] for place in placed} == set(models), "a model has no place, or a place has no model"
         for model, inside in models.items():
-            assert f"{model}_LOD0" in inside and f"UCX_{model}_01" in inside, f"{model} holds {inside}"
+            # People walk through a bush, so it's the only thing with no shape to collide with.
+            solid = not model.startswith("SM_Bush")
+            assert f"{model}_LOD0" in inside and (f"UCX_{model}_01" in inside) == solid, f"{model} holds {inside}"
         return models
 
     models = pack(studio.button("Download Game-ready models").click)
     assert any(f"{model}_LOD2" in inside for model, inside in models.items()), "no model has lighter copies"
+    assert "SM_Bush" in models and "Bush 1" in names, "what grows between the buildings stayed behind"
 
     name, project = download(studio.button("Download Godot project").click)
     with zipfile.ZipFile(io.BytesIO(project)) as archive:
