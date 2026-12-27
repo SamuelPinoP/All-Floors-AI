@@ -20,6 +20,7 @@ from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBat
 from app.services.spells import (
     ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, USUAL, FieldShape, Spell, usual_damage, with_spell,
 )
+from app.services.spell_wishes import ALSO, DOES, NAMED, SETS, SETS_USUAL, TALK, WISHES
 
 TRY = "\"Create an ice spell that with Q lands 20 ice shards on the enemy\""
 
@@ -467,7 +468,8 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         said["damage"] = round(max(0.5, said.get("damage", old["damage"]) * strong), 1)
     if faster and "cooldown" not in said:
         said["cooldown"] = round(max(0.5, old["cooldown"] / 1.5), 1)
-    return Asked(spell=Spell.model_validate({**old, **said}), notes=tuple(notes))
+    left = _left_out(how, said.get("element", old["element"]))
+    return Asked(spell=Spell.model_validate({**old, **said}), notes=(*notes, *left))
 
 
 # Words that say something a spell already has a place for, or nothing at all.
@@ -494,6 +496,36 @@ def _unknown(text: str) -> str:
     return " ".join(list(dict.fromkeys(words))[:4])
 
 
+def _left_out(text: str, element: str) -> tuple[str, ...]:
+    """What a sentence asks of a spell that no part of it can hold, said so that nobody has to find out in Play."""
+    rest, missing = _CALLED.sub(" ", _QUOTED.sub(" ", text)), []
+    for wish in WISHES:
+        if element not in wish.does and wish.said.search(rest):
+            missing.append(wish)
+            rest = wish.said.sub(" ", rest)
+    notes = []
+    if missing:
+        whats = [wish.what for wish in missing]
+        said = whats[0] if len(whats) == 1 else ", ".join(whats[:-1]) + " or " + whats[-1]
+        # A field of dark glass is no answer to somebody who is making one.
+        nearest = "" if element in ("dark", "ghost") and NAMED[element] in missing[0].nearest else missing[0].nearest
+        notes.append(f"A spell can't {said} yet, so I left that out. {nearest}".rstrip())
+    others = [other for other in _ELEMENTS if other != element and any(
+        not ALSO.fullmatch(found[0]) for found in _WORDS[other].finditer(_WORDS[element].sub(" ", rest)))]
+    if others:
+        without = " or ".join(NAMED[other].removeprefix("a ") for other in others)
+        notes.append(f"A spell has one element so far, so this one is {NAMED[element]} and has no {without}. "
+                     "Make a second spell for that.")
+        for other in others:
+            rest = _WORDS[other].sub(" ", rest)
+    rest = re.sub(rf"\b(?:{DOES[element]})\b", " ", ALSO.sub(" ", _WORDS[element].sub(" ", rest)), flags=re.I)
+    if words := _unknown(TALK.sub(" ", rest)).split():
+        named = ", ".join(f"\"{word}\"" for word in words)
+        notes.append(f"I left out {named} too." if notes else
+                     f"I didn't know what to do with {named}. {SETS.get(element, SETS_USUAL)}")
+    return tuple(notes)
+
+
 def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     plain = _QUOTED.sub(" ", text)
     element = _element(plain)
@@ -513,6 +545,9 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         return None
     if element and element not in ELEMENTS:
         return Asked(answer=_cannot(element))
+    wish = next((wish for wish in WISHES if wish.said.search(plain)), None)
+    if not element and wish and not _CAST.search(plain):
+        return Asked(answer=f"A spell can't {wish.what} yet, so I changed nothing. {wish.nearest}")
     if not element and (unknown := _unknown(plain)):
         # Making ice of it would be an answer to another question.
         return Asked(answer=f"I can't make a spell of that yet ({unknown}), so I changed nothing. So far a spell can "
@@ -530,10 +565,12 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         at_one = re.search(r"\b(?:at|to|towards?|on)\s+(?:the|an|my)\s+(?:target(?:ed)?\s+)?enemy\b", plain, re.I)
         aim = "enemy" if at_one else "look"
         kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said}
-        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept), notes=tuple(notes))
+        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept),
+                     notes=(*notes, *_left_out(text, "dark")))
     if element == "ghost":
         said, notes = _ghost(text)
-        return Asked(spell=Spell.model_validate({"element": "ghost", **said}), notes=tuple(notes))
+        return Asked(spell=Spell.model_validate({"element": "ghost", **said}),
+                     notes=(*notes, *_left_out(text, "ghost")))
     said, notes = _within(said)
     if "damage" in said and said.pop("in_all"):
         said["damage"] = round(said["damage"] / said.get("count", usual.count), 2)
@@ -542,7 +579,8 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     said.pop("in_all", None)
     if not element:
         notes.append("You didn't say what it's made of, so it's ice.")
-    return Asked(spell=Spell.model_validate({"element": element or "ice", **said}), notes=tuple(notes))
+    element = element or "ice"
+    return Asked(spell=Spell.model_validate({"element": element, **said}), notes=(*notes, *_left_out(text, element)))
 
 
 def read(message: str, project: dict[str, Any]) -> Asked | None:

@@ -149,6 +149,8 @@ Say what a spell should do, and it's on that key the next time you press Play:
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
+What a spell can't do yet is named in the answer, with the nearest thing that works. Ask for ice shards that heal you, and you get the shards and a word about the healing.
+
 **Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
 
 A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
