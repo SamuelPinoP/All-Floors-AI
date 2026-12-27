@@ -6,8 +6,9 @@ import { firNeedles } from "./foliage/needles";
 import { palmLeaves } from "./foliage/palms";
 import { LEAF_COLOUR, leafPictures, photograph, type Foliage } from "./foliage/photograph";
 import { broadLeaves } from "./foliage/sprigs";
-import { drawPictures, pictureMaps, type SurfacePictures } from "./surfacePictures";
+import { pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { GROUND_NOISE } from "./terrainSurface";
+import { BARK_PEAK, barkTiles, NATURAL_BARK, type BarkTiles } from "./treeBark";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
 import { WIND_GLSL, type Wind } from "./wind";
 
@@ -55,10 +56,14 @@ function hash(text: string) {
   return (value ^ (value >>> 15)) >>> 0;
 }
 
+/** What the planner calls every tree's bark. It means that nobody chose a colour, so each kind has its own. */
+const PLAIN_BARK = "#4a3628";
+
 function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain"]): Tree {
   const object = terrain ? seated(planted, terrain) : planted;
   const mark = hash(object.id), vary = (shift: number, by: number) => 1 + (((mark >>> shift) & 255) / 255 - 0.5) * by;
-  const leaf = new THREE.Color(object.asset?.materials.trim ?? object.accent), bark = new THREE.Color(object.asset?.materials.body ?? "#4a3628");
+  const leaf = new THREE.Color(object.asset?.materials.trim ?? object.accent), body = object.asset?.materials.body ?? PLAIN_BARK;
+  const bark = new THREE.Color(body === PLAIN_BARK ? NATURAL_BARK[BARK_OF[kind]] : body).multiplyScalar(vary(14, 0.24));
   leaf.setRGB(leaf.r * vary(2, 0.34), leaf.g * vary(6, 0.16), leaf.b * vary(10, 0.30));
   return {
     id: object.id, kind, shape: mark % 60, at: new THREE.Vector3(...object.position),
@@ -187,7 +192,7 @@ export class Forest extends THREE.Object3D {
   private uniforms;
 
   /** Without a renderer, leaves have no picture. */
-  constructor(private quality: Quality, wind: Wind, private renderer: THREE.WebGLRenderer | null = null) {
+  constructor(private quality: Quality, wind: Wind, private anisotropy: number, private renderer: THREE.WebGLRenderer | null = null) {
     super();
     this.name = "forest";
     this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction };
@@ -256,32 +261,41 @@ export class Forest extends THREE.Object3D {
   private bark(kind: BarkKind): THREE.MeshStandardMaterial {
     const existing = this.barkMaterials.get(kind);
     if (existing) return existing;
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }), damp = kind === "pine" || kind === "broadleaf";
+    const tiles: BarkTiles | null = this.renderer ? barkTiles(this.renderer, kind, this.quality.surfaceSize, this.anisotropy) : null;
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = `${SWAY}\nvarying vec2 vBark;\n` + shader.vertexShader.replace("#include <begin_vertex>",
-        "vec3 transformed = swayed(position, instanceMatrix);\n vBark = uv;");
+      Object.assign(shader.uniforms, this.uniforms, { barkTone: { value: tiles?.tone }, barkRelief: { value: tiles?.relief } });
+      shader.vertexShader = `${SWAY}\nvarying vec2 vBark;\nvarying float vBarkUp;\nvarying vec3 vBarkOut;\n` + shader.vertexShader.replace("#include <begin_vertex>", `
+        vec3 transformed = swayed(position, instanceMatrix);
+        vBark = uv;
+        vBarkUp = position.y * length(instanceMatrix[1].xyz);
+        vBarkOut = mat3(instanceMatrix) * normal;`);
       shader.fragmentShader = `
         varying vec2 vBark;
-        ${barkGrain(kind)}
+        varying float vBarkUp;
+        varying vec3 vBarkOut;
+        uniform sampler2D barkTone, barkRelief;
         ` + shader.fragmentShader
-        .replace("#include <map_fragment>", `vec3 barkTone; vec2 barkPlace = vec2(abs(vBark.x - 0.5) * 2.0, vBark.y);
-          float barkHigh = barkAt(barkPlace, barkTone);
-          barkTone = mix(barkTone, vec3(1.1), smoothstep(0.02, 0.12, length(fwidth(vBark))));
-          diffuseColor.rgb *= barkTone;`)
+        .replace("#include <map_fragment>", `
+          vec4 barkSeen = texture2D(barkTone, vBark), barkShape = texture2D(barkRelief, vBark);
+          vec3 barkColour = diffuseColor.rgb * barkSeen.rgb * barkSeen.rgb * ${BARK_PEAK.toFixed(1)};
+          ${damp ? `// Moss likes the damp foot of a trunk and its northern side.
+          float barkMoss = smoothstep(0.55, 1.0, barkSeen.a * 0.45 + 0.55 * exp(-max(0.0, vBarkUp) * 1.1) + 0.30 * smoothstep(0.2, 1.0, -normalize(vBarkOut).z) * exp(-max(0.0, vBarkUp) * 0.35));
+          barkColour = mix(barkColour, mix(vec3(0.030, 0.050, 0.010), vec3(0.115, 0.155, 0.030), barkSeen.a), barkMoss * 0.75);` : ""}
+          diffuseColor.rgb = barkColour * mix(vec3(0.44, 0.38, 0.32), vec3(1.0), smoothstep(-0.05, 0.22, vBarkUp + (barkSeen.a - 0.5) * 0.12));`)
         .replace("#include <normal_fragment_maps>", `
-          float barkFar = length(fwidth(vBark));
-          if (barkFar < 0.06) {
-            vec3 barkX = dFdx(-vViewPosition), barkY = dFdy(-vViewPosition), barkA = cross(barkY, normal), barkB = cross(normal, barkX);
-            float barkTurn = dot(barkX, barkA);
-            vec3 barkTilt = sign(barkTurn) * (dFdx(barkHigh) * barkA + dFdy(barkHigh) * barkB) * 0.03;
-            vec3 rough = abs(barkTurn) * normal - barkTilt * (1.0 - smoothstep(0.01, 0.06, barkFar));
-            if (dot(rough, rough) > 0.0) normal = normalize(rough);
-          }`);
+          vec3 barkX = dFdx(-vViewPosition), barkY = dFdy(-vViewPosition), barkA = cross(barkY, normal), barkB = cross(normal, barkX);
+          vec2 barkU = dFdx(vBark), barkV = dFdy(vBark), barkTilt = barkShape.xy * 2.0 - 1.0;
+          vec3 barkAcross = barkA * barkU.x + barkB * barkV.x, barkAlong = barkA * barkU.y + barkB * barkV.y;
+          float barkSize = max(dot(barkAcross, barkAcross), dot(barkAlong, barkAlong));
+          if (barkSize > 0.0) normal = normalize((barkAcross * barkTilt.x + barkAlong * barkTilt.y) * inversesqrt(barkSize) + normal * sqrt(max(0.05, 1.0 - dot(barkTilt, barkTilt))));`)
+        .replace("#include <aomap_fragment>", `#include <aomap_fragment>
+          reflectedLight.indirectDiffuse *= barkShape.z;
+          reflectedLight.indirectSpecular *= barkShape.z * barkShape.z;`);
     };
-    material.customProgramCacheKey = () => `tree-bark-${kind}`;
+    material.customProgramCacheKey = () => `tree-bark-${damp}`;
     this.barkMaterials.set(kind, material);
-    this.disposables.push(material);
+    this.disposables.push(material, ...(tiles ? [tiles] : []));
     return material;
   }
 
@@ -460,37 +474,9 @@ export class Forest extends THREE.Object3D {
   }
 }
 
-/** How bright a kind's bark is on average, for programs that can't draw its grain. */
-const BARK_TONE = 1.35;
-
 /** How bright the brightest corner of a crown is, next to its leaves' own colour. */
 const LEAF_PEAK = 1.25;
 
-/** Metres of a limb that one picture of bark covers, how bright a kind's brightest bark is, and how far its bumps stand out. */
-const BARK_LONG = 2, BARK_PEAK: Record<BarkKind, number> = { pine: 1.4, broadleaf: 1.58, palm: 2.15, dead: 2.6 }, BARK_DEEP = 0.03;
-
-/** A kind's bark in pictures that fit round any limb and on top of each other. */
-export const barkPictures = (renderer: THREE.WebGLRenderer, kind: BarkKind, side: number) => drawPictures(renderer, side, `
-  ${barkGrain(kind)}
-  float bark(vec2 at, out vec3 tone) {
-    vec3 next; at.y = fract(at.y);
-    vec2 p = vec2(abs(fract(at.x) - 0.5) * 2.0, at.y * ${BARK_LONG.toFixed(1)});
-    // The end of the picture turns into what comes before its start.
-    float join = smoothstep(0.7, 1.0, at.y), ridge = barkAt(p, tone), before = barkAt(p - vec2(0.0, ${BARK_LONG.toFixed(1)}), next);
-    tone = mix(tone, next, join);
-    return mix(ridge, before, join);
-  }
-  vec3 toneAt(vec2 at) { vec3 tone; bark(at, tone); return tone; }
-  float high(vec2 at) { vec3 tone; return bark(at, tone); }
-  vec3 bumps(vec2 at) {
-    vec2 e = vec2(${(1 / side).toFixed(6)}, 0.0);
-    vec2 slope = vec2(high(at + e.xy) - high(at - e.xy), (high(at + e.yx) - high(at - e.yx)) / ${BARK_LONG.toFixed(1)}) / (2.0 * e.x) * ${BARK_DEEP};
-    return normalize(vec3(-slope, 1.0)) * 0.5 + 0.5;
-  }`, {
-  BaseColor: `pow(clamp(toneAt(at) / ${BARK_PEAK[kind].toFixed(2)}, 0.0, 1.0), vec3(1.0 / 2.2))`,
-  Normal: "bumps(at)",
-  ORM: "vec3(mix(0.55, 1.0, high(at)), 0.92, 0.0)",
-});
 
 /** What exported trees wear. Trees that share one share its pictures, and trees of nearly the same colour a whole surface. */
 export class TreeLooks {
@@ -510,7 +496,7 @@ export class TreeLooks {
   bark(kind: BarkKind, tint: THREE.Color) {
     return this.surface(`bark-${kind}`, tint, (shade) => {
       if (this.draw && !this.barks.has(kind)) this.barks.set(kind, pictureMaps(`bark_${kind}`, this.draw(kind)));
-      return new THREE.MeshStandardMaterial({ name: "Bark", color: shade.multiplyScalar(this.draw ? BARK_PEAK[kind] : BARK_TONE), roughness: 0.92, ...this.barks.get(kind) });
+      return new THREE.MeshStandardMaterial({ name: "Bark", color: this.draw ? shade.multiplyScalar(BARK_PEAK) : shade, roughness: 0.92, ...this.barks.get(kind) });
     });
   }
 
@@ -530,8 +516,7 @@ export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), det
     if (!kind) return [];
     const tree = treeOf(object, kind), shape = tree.shape % SHAPES, key = `${kind}-${shape}`;
     if (!shapes.has(key)) {
-      const made = treeShape(kind, shape, detail), { uv } = made.wood.attributes, lit = made.leaves?.getAttribute("color");
-      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / BARK_LONG);
+      const made = treeShape(kind, shape, detail), lit = made.leaves?.getAttribute("color");
       // A file's corners can't be brighter than white, so the leaves' own colour takes that part.
       if (lit) for (let i = 0; i < lit.count; i++) for (let k = 0; k < 3; k++) lit.setComponent(i, k, Math.min(1, lit.getComponent(i, k) / LEAF_PEAK));
       shapes.set(key, made);

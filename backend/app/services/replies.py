@@ -107,6 +107,11 @@ def _brought(change: dict[str, Any], names: dict[Any, dict[str, Any]]) -> str:
     return text
 
 
+# When a request, the world and the answer don't fit into what the local AI can hold at once.
+TOO_MUCH = ("That was more than the local AI can take in at once, so nothing changed. "
+            "Ask for one thing at a time, or select what you mean first.")
+
+
 def nothing_changed(engine: dict[str, Any]) -> str:
     """What to say, and what to try, when a message led to no change."""
     if engine.get("attempts"):
@@ -190,6 +195,8 @@ def describe(
             parts.append(music_said(change.get("piece")))
         elif kind in {"add_sound_file", "remove_sound_file"}:
             parts.append("added a sound file" if kind == "add_sound_file" else "removed a sound file")
+        elif kind in {"add_sound_version", "use_sound_version", "remove_sound_version"}:
+            parts.append("took a version away" if kind == "remove_sound_version" else "changed which version is heard")
         elif kind == "set_sound":
             parts.append(sound_said(change))
         elif kind == "set_wind":

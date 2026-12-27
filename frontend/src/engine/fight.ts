@@ -1,7 +1,7 @@
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import { fallen, stands, within, type Field } from "./fields";
 import { ARM, BLOW, type Foe } from "./foes";
-import { layOut, moveBolt, TIMING, unit, type Bolt, type Caster, type Spell, type V3 } from "./spells";
+import { layOut, moveBolt, moveShip, TIMING, unit, type Bolt, type Caster, type Spell, type V3 } from "./spells";
 
 export type Spot = readonly [x: number, z: number];
 
@@ -218,7 +218,8 @@ export class Fight {
     for (const bolt of bolts) {
       const before = bolt.state;
       if (before === "landed") continue;
-      moveBolt(bolt, spell, cast.time, caster, this.hits(cast, bolt));
+      if (spell.element === "ghost") moveShip(bolt, spell.tall ?? 6, cast.time, caster, cast.goal);
+      else moveBolt(bolt, spell, cast.time, caster, this.hits(cast, bolt));
       if (bolt.state === before) continue;
       if (before === "waits") this.happened.push({ what: "forms", cast, bolt });
       if (bolt.state === "flies" || (before === "forms" && bolt.state === "landed")) this.happened.push({ what: "leaves", cast, bolt });
@@ -241,7 +242,7 @@ export class Fight {
     this.happened.push({ what: "lands", cast, bolt });
     const { target, spell } = cast;
     if (!target || target.beaten) return;
-    this.hurt(target, spell.damage, bolt.way, spell.element === "fire" ? 2.6 : spell.element === "lightning" ? 1.8 : 1.1);
+    this.hurt(target, spell.damage, bolt.way, spell.element === "fire" ? 2.6 : spell.element === "lightning" ? 1.8 : spell.element === "ghost" ? 6 : 1.1);
     if (spell.element === "ice") {
       target.chill = Math.min(1, target.chill + 1 / FREEZES);
       target.burning = 0;
@@ -252,6 +253,8 @@ export class Fight {
       target.burnt = Math.max(target.burning ? target.burnt : 0, spell.damage * BURN);
       if (!target.burning) this.happened.push({ what: "burns", foe: target });
       target.burning = BURNS;
+    } else if (spell.element === "ghost") {
+      if (target.doing === "strike") target.begin("rest");
     } else {
       if (!target.stunned) this.happened.push({ what: "stuns", foe: target });
       target.stunned = STUNNED;

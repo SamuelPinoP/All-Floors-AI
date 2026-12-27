@@ -138,10 +138,10 @@ export const skinAge = (years: number) => (years < 38 ? "young" : years < 61 ? "
 type Choice<T> = { value: T; label: string };
 export const CUTS = [
   { value: "short", label: "Short and textured" }, { value: "buzz", label: "Short, combed forward" }, { value: "cropped", label: "Short with a quiff" }, { value: "side", label: "Combed back" }, { value: "pixie", label: "Pixie with a side fringe" },
-  { value: "swept", label: "Long, over the shoulders" }, { value: "long", label: "Long, down the back" }, { value: "bob", label: "Side-parted bob" }, { value: "wavy-bob", label: "Bob over one eye" }, { value: "blunt", label: "Blunt bob" },
+  { value: "long", label: "Long, down the back" }, { value: "bob", label: "Side-parted bob" }, { value: "wavy-bob", label: "Bob over one eye" }, { value: "blunt", label: "Blunt bob" },
   { value: "blunt-fringe", label: "Blunt bob with a fringe" }, { value: "inverted-bob", label: "Bob, longer in front" }, { value: "curled", label: "Bob curled under" }, { value: "curled-fringe", label: "Curled under with a fringe" },
   { value: "ponytail", label: "Ponytail" }, { value: "braid", label: "Braid" }, { value: "double-braid", label: "Two braids" }, { value: "french-braid", label: "French braid" }, { value: "bun", label: "Low bun" },
-  { value: "braided-bun", label: "Braided bun" }, { value: "afro", label: "Afro" }, { value: "dreads", label: "Thick, wild locks" },
+  { value: "braided-bun", label: "Braided bun" }, { value: "afro", label: "Afro" },
 ] as const satisfies readonly Choice<string>[];
 export type Cut = (typeof CUTS)[number]["value"];
 
@@ -177,7 +177,7 @@ export function tallAt(years: number, body: "man" | "woman", height: number): nu
 
 /** The simple hairstyle and top that go with an exact haircut and outfit, for whatever only knows the simple ones. */
 export const styleOf = (cut: Cut): "short" | "tousled" | "long" | "ponytail" | "bun" | "curly" =>
-  cut === "afro" || cut === "dreads" ? "curly" : cut.includes("bun") ? "bun" : cut.includes("braid") || cut === "ponytail" ? "ponytail" : cut === "swept" || cut === "long" ? "long" : cut === "cropped" ? "tousled" : "short";
+  cut === "afro" ? "curly" : cut.includes("bun") ? "bun" : cut.includes("braid") || cut === "ponytail" ? "ponytail" : cut === "long" ? "long" : cut === "cropped" ? "tousled" : "short";
 export const topOf = (outfit: OutfitName): "jacket" | "coat" | "shirt" | "tee" | "dress" =>
   /dress|robe|tunic/.test(outfit) ? "dress" : /suit|blazer|coat/.test(outfit) ? "coat" : /tee|shorts|overalls/.test(outfit) ? "tee" : outfit === "jacket" ? "jacket" : "shirt";
 /** Which colours of a look an outfit shows, and what they are called on it. */

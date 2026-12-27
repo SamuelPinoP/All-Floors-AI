@@ -84,7 +84,8 @@
   touch-action: none;
 }
 
-.bench__canvas[data-tool="sculpt"] {
+.bench__canvas[data-tool="sculpt"],
+.bench__canvas[data-tool="cut"] {
   cursor: crosshair;
 }
 

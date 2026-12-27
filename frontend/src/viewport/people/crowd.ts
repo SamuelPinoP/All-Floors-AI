@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { walksAbout } from "../../lib/people";
-import { Person, type Doing, type Motion, type Worn } from "../character/person";
+import { Person, type Doing, type Motion } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
 import type { Ground, Spot } from "./ground";
@@ -20,7 +20,7 @@ const FAR = 90;
 export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: faceOf(object), detail });
 /** What the dice of somebody's face are thrown by. */
 export const faceOf = ({ id, person }: Pick<SceneObject, "id" | "person">) => (person?.face ? String(person.face) : id);
-const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
+export const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
 type Model = "near" | "far";
 
@@ -377,30 +377,25 @@ export class Crowd {
     await this.tailor.pictures.ready();
   }
 
-  /** Somebody who needn't be in the world, standing at ease at the origin, with their pictures read. */
-  async alone(object: SceneObject): Promise<Worn[]> {
+  /** Somebody who needn't be in the world, standing at ease at the origin and facing +z, with their pictures read.
+   * Whoever asks frees what they wear, and with it the surfaces painted for them, by disposing of the model's geometry. */
+  async alone(object: SceneObject): Promise<THREE.Group> {
     const outfit = await this.tailor.dress(orderOf(object, "middle")), person = new Person(outfit);
+    person.wear(outfit.worn);
     for (let i = 0; i < 12 || person.blinks; i++) person.animate(0.1, { speed: 0, height: 0, doing: "stand" }, () => 0);
-    const pieces = person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material }));
-    person.dispose();
+    // People face -z, and whoever looks at an object looks at its front from +z.
+    person.group.rotation.y = Math.PI;
     await this.tailor.pictures.ready();
-    // The surfaces painted for one person go with their first body, so it stays until this one is let go.
-    pieces[0]?.geometry.addEventListener("dispose", () => free(outfit));
-    return pieces;
+    return new THREE.Group().add(person.group);
   }
 
-  /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */
-  async still(detail: Detail, only?: string): Promise<Map<string, Worn[]>> {
+  /** Bodies and clothes for a file, however far away people are. Whoever asks frees them. */
+  async outfits(detail: Detail, only?: string): Promise<Map<string, Outfit>> {
     await this.ready();
-    const found = new Map<string, Worn[]>();
-    await Promise.all([...this.members.values()].map(async ({ object, person }) => {
-      if (!person || (only && object.id !== only)) return;
-      const outfit = await this.tailor.dress(orderOf(object, detail));
-      found.set(object.id, person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material })));
-      free(outfit);
-    }));
+    const found = await Promise.all([...this.members.values()].filter(({ object, person }) => person && (!only || object.id === only))
+      .map(async ({ object }) => [object.id, await this.tailor.dress(orderOf(object, detail))] as const));
     await this.tailor.pictures.ready();
-    return found;
+    return new Map(found);
   }
 
   clear() {

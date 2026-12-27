@@ -3,7 +3,8 @@ import { api, type Meeting } from "../api";
 import type { Project, SceneObject } from "../types";
 import type { SceneView } from "../viewport/SceneView";
 import { Button, IconButton, Spinner } from "../ui/Button";
-import { X } from "./Icons";
+import { sayAloud, setVoicesOn, stopTalking, voicesOn } from "../lib/voices";
+import { Speaker, SpeakerOff, X } from "./Icons";
 import "./TalkPanel.css";
 
 const IDEAS = ["Who are you?", "What is there to see here?", "Who else lives here?", "Do you remember me?"];
@@ -20,6 +21,7 @@ export function TalkPanel({ person, projectId, view, onProject, onClose }: {
   const [source, setSource] = useState<"local AI" | "rules" | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [aloud, setAloud] = useState(voicesOn);
   const [problem, setProblem] = useState("");
   const field = useRef<HTMLInputElement>(null), leaving = useRef(0);
 
@@ -35,13 +37,15 @@ export function TalkPanel({ person, projectId, view, onProject, onClose }: {
     return () => { live = false; window.clearTimeout(leaving.current); view()?.talkTo(null); };
   }, [person.id, projectId, view]);
 
-  // Their mouth moves for about as long as the words take to say.
+  // Their mouth moves while they speak, or for about as long as it takes to read.
   useEffect(() => {
-    if (!said) return;
+    if (!said || !person.person) return;
+    const quiet = () => view()?.saySomething(false);
     view()?.saySomething(true);
-    const timer = window.setTimeout(() => view()?.saySomething(false), Math.min(12_000, 400 + (said.length / PACE) * 1000));
+    if (aloud && sayAloud(said, person.id, person.person, quiet)) return () => { stopTalking(); quiet(); };
+    const timer = window.setTimeout(quiet, Math.min(12_000, 400 + (said.length / PACE) * 1000));
     return () => window.clearTimeout(timer);
-  }, [said, view]);
+  }, [said, aloud, person, view]);
 
   async function ask(words: string) {
     const text = words.trim(), here = view()?.whereIs(person.id);
@@ -92,6 +96,9 @@ export function TalkPanel({ person, projectId, view, onProject, onClose }: {
       <header className="talk__head">
         <h2 className="talk__name">{person.label}</h2>
         {source && <span className="talk__source">{source === "local AI" ? "Answered by your local AI" : "Answered by simple rules, not AI"}</span>}
+        <IconButton label={aloud ? "Turn voices off" : "Turn voices on"} tip="left" onClick={() => { setVoicesOn(!aloud); setAloud(!aloud); }}>
+          {aloud ? <Speaker size={16} /> : <SpeakerOff size={16} />}
+        </IconButton>
         <IconButton label="Say goodbye" keys="Esc" tip="left" onClick={onClose}><X size={16} /></IconButton>
       </header>
       {asked && <p className="talk__you">{asked}</p>}

@@ -2,7 +2,7 @@ import type { Lasting, Noise } from "../engine/parts";
 import type { Preview, Take } from "../types";
 import { readSound } from "./files";
 import { ownFile } from "./ownFile";
-import { rounded, shaped, type Cut } from "./wave";
+import { rateOf, rounded, shaped, type Cut } from "./wave";
 import { fadeEnds } from "./worldSound";
 import { changed, LOUDEST, loudness, MIX, MUSIC_MIX, SOUNDS, type Kind, type SoundName } from "./mix";
 import { cutsOf, fileOf, LASTING, MUSIC, musicFile, NOISES, roundOf, SHOTS, type Loop, type Shot } from "./recordings";
@@ -32,6 +32,19 @@ function speak() {
   void context.resume();
   return context;
 }
+
+/** Plays one or more sounds of the editor by themselves, each `loud` times as loud as it is. */
+export function hearOne(key: string, sounds: Array<{ buffer: AudioBuffer; loud: number }>, volume: number) {
+  let at = 0;
+  return perform(key, sounds.map(({ buffer, loud }) => {
+    const part = { file: "", buffer, start: 0, length: Math.min(buffer.duration, PASSAGE), at, loud, pitch: 1, fades: buffer.duration > PASSAGE };
+    at += part.length + 0.25;
+    return part;
+  }), volume);
+}
+
+/** Reads a sound file with every sample that it has, for work that shouldn't lose any. */
+export const decodeFine = (bytes: ArrayBuffer) => new OfflineAudioContext(2, 1, rateOf(bytes) ?? 48_000).decodeAudioData(bytes);
 
 /** Reads a sound file. It fails when the browser can't play it. */
 export const decode = (bytes: ArrayBuffer) => speak().decodeAudioData(bytes);

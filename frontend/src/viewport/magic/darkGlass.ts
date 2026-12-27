@@ -116,6 +116,8 @@ const FRAGMENT = `
       } else {
         // Seen from inside, the world out there is dimmer, and the glass hardly shines.
         left *= mix(0.92, 0.42, dark) * (1.0 - 0.92 * bar);
+        // Out there even the sun on the sea is hidden from an enemy.
+        left *= exp(-veil * 7.0);
         add += glass * 0.12 * (1.0 - dark) * left + lit * skyLight * 0.05 * left;
       }
       // A new pane still glows.

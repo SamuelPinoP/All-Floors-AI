@@ -5,7 +5,7 @@ import { FieldGroup, Slider, Switch } from "../../ui/Field";
 /** Draws what an enemy and what an ally sees inside the field that is shown in the world. */
 export type DrawViews = (enemy: HTMLCanvasElement, ally: HTMLCanvasElement) => void;
 
-const WIDE = 264, HIGH = 148;
+const WIDE = 288, HIGH = 288;
 
 /** Size and darkness of a field spell. The dark glass stands in the world meanwhile, and two pictures show it through both sides' eyes. */
 export function FieldEditor({ shape, cooldown, onChange, onCommit, onCooldown, onField, drawViews, onBlinds }: {

@@ -18,14 +18,16 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.engines import people
 from app.engines.blockout import build_preview
-from app.llm.client import LocalModelManager, ModelError, ModelUnavailable
+from app.llm.client import LocalModelManager, ModelError, ModelOutOfRoom, ModelUnavailable
 from app.llm.edit_prompts import (
     EDIT_RESPONSE_SCHEMA,
     compact_scene_summary,
     edit_messages,
     normalize_chat_proposal,
+    room_left,
 )
 from app.llm.prompts import messages_for, repair_messages
+from app.llm.room import ANSWER
 from app.orchestrator import signals
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.orchestrator.normalize import normalize_blueprint
@@ -33,7 +35,7 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import designs, floors_chat, people_chat, spell_chat
+from app.services import designs, floors_chat, further_chat, people_chat, spell_chat
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
     CUT,
@@ -48,17 +50,19 @@ from app.services.floors import (
 )
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, settle
-from app.services.replies import describe, links_in, nothing_changed
+from app.services.replies import TOO_MUCH, describe, links_in, nothing_changed
 from app.services.scene_edits import (
     AddPerson,
     DirectPerson,
     MAX_PERSISTED_OBJECT_EDITS,
     AddSoundFile,
+    AddSoundVersion,
     ApplyAtmospherePreset,
     BringFloor,
     ChatEditProposal,
     DuplicateObject,
     RemoveSoundFile,
+    RemoveSoundVersion,
     RemoveSpell,
     RemoveWater,
     SceneEditBatch,
@@ -74,6 +78,7 @@ from app.services.scene_edits import (
     SetWind,
     TakeOutFloor,
     UpsertWater,
+    UseSoundVersion,
     apply_blueprint_settings,
     apply_object_commands,
     normalize_edit_units,
@@ -744,7 +749,8 @@ class GenerationService:
         changes = setting_changes + floor_changes + object_changes
         rebuild_history = setting_changes or floor_changes or any(
             isinstance(cmd, (SetTerrainMaterial, SetWind, SetMusic, SetSound, AddSoundFile,
-                             RemoveSoundFile, UpsertWater, RemoveWater, SetAtmosphere,
+                             RemoveSoundFile, AddSoundVersion, UseSoundVersion, RemoveSoundVersion,
+                             UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
                              SetSpell, RemoveSpell)) for cmd in object_commands
         )
@@ -970,6 +976,7 @@ class GenerationService:
             model_results: list[dict[str, Any]] = []
             model_status = None
             model_error: str | None = None
+            too_much = False
             await progress("Reading your words…")
 
             # What goes in and out of the master is read exactly too, on the master and on a floor.
@@ -1044,6 +1051,26 @@ class GenerationService:
             if direction is not None:
                 return await directed(direction, "A simple direction for people, which needs no local AI.")
 
+            # So are the ones about taking a sound further in another program, and about its versions.
+            wish = further_chat.read(message) if project.get("preview") else None
+            if wish is not None:
+                applied, reply = {"project": project, "changes": []}, further_chat.answer(wish, project["preview"])
+                if wish.version:
+                    try:
+                        batch = SceneEditBatch.model_validate(
+                            {"commands": [further_chat.version_wanted(wish, project["preview"])]})
+                        applied, reply = await self._apply_edits_unlocked(project_id, batch, message), None
+                    except ValueError as exc:
+                        reply = str(exc)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about sound, which needs no local AI.",
+                )
+                result = self._chat_edit_result(applied, engine, project, reply)
+                if not wish.version and (wish.of != "music" or project["preview"].get("music")):
+                    result["further"] = {"of": wish.of, "program": wish.program}
+                return await self._record_chat(project_id, message, result)
+
             # So are the ones about how loud something is, and which music plays.
             heard = sound_edit(message)
             if heard is not None:
@@ -1064,26 +1091,38 @@ class GenerationService:
                 try:
                     model_status = await self.manager.ensure_ready(progress if emit else None)
                     summary = compact_scene_summary(
-                        project, message, selected_object_id, await asyncio.to_thread(self.floors.maps, project_id))
+                        project, message, selected_object_id, await asyncio.to_thread(self.floors.maps, project_id),
+                        self.settings.llama_ctx)
                     previous_output: str | None = None
                     validation_errors: list[str] = []
                     for attempt in range(2):
                         await progress("Working out the change…" if not attempt else "Looking at it once more…")
+                        asking = edit_messages(
+                            message,
+                            summary,
+                            selected_object_id=selected_object_id,
+                            previous_output=previous_output,
+                            errors=validation_errors if attempt else None,
+                        )
+                        if room_left(asking, self.settings.llama_ctx) < ANSWER // 4:
+                            raise ModelOutOfRoom("The request and the world leave no room for an answer.")
                         model_result = await self.manager.complete(
-                            edit_messages(
-                                message,
-                                summary,
-                                selected_object_id=selected_object_id,
-                                previous_output=previous_output,
-                                errors=validation_errors if attempt else None,
-                            ),
+                            asking,
                             seed=signals.seed_from_prompt(message),
-                            max_tokens=1200,
+                            max_tokens=ANSWER,
                             temperature=0.1,
                             response_schema=EDIT_RESPONSE_SCHEMA,
                         )
                         model_results.append(model_result)
                         previous_output = str(model_result.get("text") or "")
+                        if model_result.get("finish_reason") == "length":
+                            # It ran into the end of its room, so what is there can't be read.
+                            if attempt:
+                                raise ModelOutOfRoom("The local model's answer was cut short twice.")
+                            previous_output, validation_errors = previous_output[:300], [
+                                "The answer was too long and was cut off. Use fewer commands: one kind selector, or "
+                                "one command with several object_ids."]
+                            continue
                         try:
                             normalized, notes = normalize_chat_proposal(message, _extract_json(previous_output))
                             proposal = ChatEditProposal.model_validate(normalized)
@@ -1127,10 +1166,13 @@ class GenerationService:
                                 )
                 except (ModelUnavailable, ModelError) as exc:
                     model_error = str(exc)
+                    too_much = isinstance(exc, ModelOutOfRoom)
             else:
                 model_error = "No local model is configured."
 
             if not self.settings.allow_heuristic_fallback:
+                if too_much:
+                    raise GenerationError(TOO_MUCH)
                 raise GenerationError(
                     "The local AI couldn't make that change, so nothing changed. Try saying it another way. "
                     + (model_error or "Start the local AI and try again.")
@@ -1166,7 +1208,8 @@ class GenerationService:
                     project_id,
                     model_error,
                 )
-            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine, project))
+            said = TOO_MUCH if too_much and not applied["changes"] else None
+            return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine, project, said))
 
     @staticmethod
     def _designs(
@@ -1284,6 +1327,9 @@ class GenerationService:
         turn["message"] = message
         if "designs" in result:
             turn["designs"] = result["designs"]
+        if "further" in result:
+            # The studio puts a button under the answer that opens the way there.
+            turn["further"] = result["further"]
         saved = await asyncio.to_thread(self.store.append_chat, project_id, turn)
         if saved is None:
             raise ProjectNotFound("Project not found.")

@@ -34,6 +34,7 @@ from app.services.materials import MaterialSettings
 from app.services import own_models, own_sounds
 from app.services.own_models import inspect, models_in
 from app.services.own_sounds import Kept, Take, kept_in
+from app.services.sound_versions import Version
 from app.services.parts import Parts as PlayParts
 from app.services.parts import read_parts
 from app.services.scene_edits import MAX_MASTER_OBJECTS
@@ -58,7 +59,7 @@ SECTIONS = {
     ("water", "hidden"): "hidden_water_ids", ("light", "day"): "lighting", ("light", "sky"): "atmosphere",
     ("light", "wind"): "wind",
 }
-PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells", "music", "sound")
+PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells", "music", "sound", "sound_versions")
 LOOK = ("color", "accent", "emissive", "neon")
 PLANT = ("species", "foliage")
 # Set by the studio for each object, and of no use to another program.
@@ -197,7 +198,7 @@ class Heard(Open):
 
     volume: float = Field(default=1, ge=0, le=2, allow_inf_nan=False)
     pitch: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
-    takes: list[Take] = Field(default=[], max_length=16)
+    takes: list[Take] = Field(default=[], max_length=64)
 
 
 class Recording(Kept):
@@ -217,6 +218,8 @@ class World(Open):
     music: Tune | None = None
     sound: dict[str, Heard] = Field(default={}, max_length=80)
     sounds: list[Recording] = Field(default=[], max_length=500)
+    # What came first and what came back better from another program, for each sound that has versions.
+    sound_versions: dict[str, list[Version]] = Field(default={}, max_length=80)
     roads: list[Line] = Field(default=[], max_length=1_000)
     objects: list[Thing] = Field(default=[], max_length=MAX_MASTER_OBJECTS)
     surfaces: dict[Id, Pictured] = Field(default={}, max_length=MAX_MASTER_OBJECTS)

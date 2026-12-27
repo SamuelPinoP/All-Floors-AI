@@ -58,6 +58,11 @@ class Settings:
         return self.log_path.parent.parent / "object-maker"
 
     @property
+    def further_dir(self) -> Path:
+        """Where things wait that went out to be improved in another program."""
+        return self.data_dir / "further"
+
+    @property
     def llama_url(self) -> str:
         return f"http://127.0.0.1:{self.llama_port}"
 

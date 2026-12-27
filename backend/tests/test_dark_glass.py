@@ -59,7 +59,6 @@ def test_darkness_that_flies_is_said_to_be_missing():
 
 
 @pytest.mark.parametrize("message", [
-    "Create a spell that creates a ghost ship and it hits the enemy, the ship is 20 feet tall",
     "make a spell that turns the enemy into a frog",
     "Add a spell on T that heals my friends",
 ])

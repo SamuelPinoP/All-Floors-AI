@@ -10,7 +10,7 @@ export const SOLID = 0.6;
 const STRANDS = /* glsl */ `
 uniform sampler2D hairFlow;
 vec3 hairAlong;
-float hairSure, hairGrain;
+float hairSure, hairGrain, hairTip;
 
 /** The strand's own direction in view space, from the way the picture lies on the surface. */
 void combHair( const in vec3 position, const in vec3 normal, const in vec2 at ) {
@@ -21,23 +21,33 @@ void combHair( const in vec3 position, const in vec3 normal, const in vec2 at ) 
   float area = a.x * b.y - a.y * b.x;
   vec3 along = ( dFdx( position ) * ( way.x * b.y - way.y * b.x ) + dFdy( position ) * ( way.y * a.x - way.x * a.y ) ) * sign( area );
   along -= normal * dot( along, normal );
-  hairAlong = along / max( 1e-9, length( along ) );
+  along /= max( 1e-9, length( along ) );
+  // From root to tip, so that locks whose pictures lie the other way up shine in the same places. What hangs down
+  // takes the way down itself, which has no steps between one triangle and the next.
+  vec3 down = - ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
+  down -= normal * dot( down, normal );
+  float steep = length( down );
+  down /= max( 1e-4, steep );
+  float same = dot( along, down );
+  hairTip = clamp( same * 4.0, -1.0, 1.0 );
+  vec3 strand = mix( along, down * sign( same ), smoothstep( 0.75, 0.95, abs( same ) ) * smoothstep( 0.2, 0.5, steep ) );
+  hairAlong = strand / max( 1e-4, length( strand ) );
 }
 
 float hairBand( const in vec3 along, const in vec3 between, const in float sharp ) {
   float line = dot( along, between );
-  return pow( max( 0.0, 1.0 - line * line ), sharp * 0.5 );
+  return pow( clamp( 1.0 - line * line, 1e-4, 1.0 ), sharp * 0.5 );
 }
 
 void RE_Direct_Hair( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   float facing = dot( geometryNormal, directLight.direction ), wrapped = saturate( ( facing + 0.3 ) / 1.3 );
   vec3 between = normalize( directLight.direction + geometryViewDir );
-  float shift = ( hairGrain - 0.5 ) * 0.22, lit = smoothstep( -0.15, 0.45, facing ) * hairSure;
-  float outer = hairBand( normalize( hairAlong + geometryNormal * ( shift - 0.07 ) ), between, 170.0 );
-  float inner = hairBand( normalize( hairAlong + geometryNormal * ( shift + 0.13 ) ), between, 26.0 );
+  float shift = ( hairGrain - 0.5 ) * 0.34, lit = smoothstep( -0.15, 0.45, facing ) * hairSure;
+  float outer = hairBand( normalize( hairAlong + geometryNormal * ( shift - 0.07 ) * hairTip + 1e-5 ), between, 170.0 );
+  float inner = hairBand( normalize( hairAlong + geometryNormal * ( shift + 0.13 ) * hairTip + 1e-5 ), between, 26.0 );
   float through = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 5.0 ) * 0.35;
   reflectedLight.directDiffuse += directLight.color * ( wrapped + through ) * BRDF_Lambert( material.diffuseColor );
-  reflectedLight.directSpecular += directLight.color * lit * RECIPROCAL_PI * ( vec3( 0.085 ) * outer * ( 0.4 + hairGrain ) + ( material.diffuseColor * 0.75 + 0.015 ) * inner );
+  reflectedLight.directSpecular += directLight.color * lit * RECIPROCAL_PI * ( vec3( 0.16 ) * outer * ( 0.15 + 1.6 * hairGrain * hairGrain ) + ( sqrt( material.diffuseColor ) * 0.42 + 0.01 ) * inner * ( 0.35 + hairGrain ) );
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Hair

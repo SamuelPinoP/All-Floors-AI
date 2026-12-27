@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { toWorkOn } from "../models/dress";
 import { openGlb } from "../models/glbFile";
 import { Clay } from "./clay";
-import { added, boxOf, copied, mirrored, openDraft, painted, pivotOf, posed, reshaped, split, stepBy, stepOn, stepsFrom, unpainted, without, type Draft } from "./draft";
+import { added, boxOf, copied, cut, mirrored, openDraft, painted, pivotOf, posed, reshaped, split, stepBy, stepOn, stepsFrom, topOf, unpainted, without, type Draft } from "./draft";
 import { readPartTalk } from "../../lib/partTalk";
 import { doPartTalk } from "./talk";
 import { writeDraft } from "./write";
@@ -60,6 +60,15 @@ describe("a model that is edited", () => {
     expect(without(draft, door.id)).toHaveLength(draft.length - 1);
     const more = added(draft, "ring"), ring = more.draft.find(({ id }) => id === more.id)!;
     expect(boxOf([ring]).min.y).toBeGreaterThan(boxOf(draft).max.y - 0.05);
+  });
+
+  it("cuts marked triangles out as a part of their own, and refuses all or none of them", async () => {
+    const { draft } = await car(), body = named(draft, "Body"), marks = topOf(body)!, next = cut(draft, body.id, marks, "Roof")!, roof = next.draft.find(({ id }) => id === next.id)!;
+    expect(roof.skins[0].geometry.index!.count / 3).toBe(marks[0].size);
+    // Its other surfaces have nothing marked, so they are the file's own, untouched.
+    expect(named(next.draft, "Body").skins.slice(1)).toEqual(body.skins.slice(1));
+    expect(cut(draft, body.id, body.skins.map(() => new Set<number>()))).toBeNull();
+    expect(cut(draft, body.id, body.skins.map(({ geometry }) => new Set(Array.from({ length: geometry.index!.count / 3 }, (_, i) => i))))).toBeNull();
   });
 
   it("is written with the model's own pictures and untouched shapes, byte for byte", async () => {
@@ -156,6 +165,19 @@ describe("a part that is asked for in words", () => {
     const lid = done((await ask("open the hood", before)).answer).draft;
     expect(boxOf([named(lid, "Bonnet")]).max.y).toBeGreaterThan(boxOf([named(before, "Bonnet")]).max.y + 0.5);
     expect(boxOf(done((await ask("close the hood", lid)).answer).draft).max.y).toBeCloseTo(boxOf(before).max.y, 3);
+  });
+
+  it.each(["sedan", "hatch", "suv", "van", "coupe"])("cuts the roof out of the body of a %s when it is meant", async (kind) => {
+    const { draft, source } = await openDraft(toWorkOn(await file(`cars/${kind}.glb`)).buffer), body = named(draft, "Body"), whole = boxOf([body]), faces = (part: Draft[number]) => part.skins.reduce((sum, { geometry }) => sum + geometry.index!.count / 3, 0);
+    const { answer } = await ask("make the roof of this car red", draft), next = done(answer).draft, roof = named(next, "Roof"), box = boxOf([roof]), size = box.getSize(new THREE.Vector3());
+    expect(roof.skins[0].surface.look?.color).toBe("#b3261e");
+    expect(named(next, "Body").skins[0].surface.look).toBeNull();
+    expect(faces(roof) + faces(named(next, "Body"))).toBe(faces(body));
+    // It is as wide as a roof, on top, and has none of the bonnet.
+    expect(box.max.y).toBeGreaterThan(whole.max.y - 0.12);
+    expect(size.x).toBeGreaterThan(0.8);
+    expect(size.z).toBeLessThan((whole.max.z - whole.min.z) * 0.75);
+    expect((await openDraft(writeDraft(source, next, "Car").buffer)).draft.map(({ name }) => name)).toContain("Roof");
   });
 
   it("knows surfaces, and says which parts there are", async () => {

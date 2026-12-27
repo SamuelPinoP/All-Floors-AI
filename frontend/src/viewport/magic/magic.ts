@@ -6,6 +6,7 @@ import type { SkyState } from "../skyModel";
 import { Dark } from "./dark";
 import { Earth, type Thud } from "./earth";
 import { Fire } from "./fire";
+import { Ghost } from "./ghost";
 import { Ice } from "./ice";
 import { around, takeLight, type Around } from "./light";
 import { Lightning } from "./lightning";
@@ -71,6 +72,7 @@ export class Magic {
   private fire: Fire;
   private lightning: Lightning;
   private dark: Dark;
+  private ghost: Ghost;
   private earth: Earth;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
@@ -89,11 +91,12 @@ export class Magic {
     this.fire = new Fire(this.stage);
     this.lightning = new Lightning(this.stage);
     this.dark = new Dark(this.stage);
+    this.ghost = new Ghost(this.stage);
     this.earth = new Earth(this.stage);
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -110,6 +113,7 @@ export class Magic {
         else if (kind === "fire") this.fire.happen(event);
         else if (kind === "lightning") this.lightning.happen(event, cast);
         this.dark.happen(event);
+        this.ghost.happen(event, cast);
         this.earth.happen(event);
       }
       for (const thud of thuds) this.earth.thud(thud);
@@ -121,6 +125,7 @@ export class Magic {
     this.fire.update(delta, fight.casts, foes, this.eye);
     this.lightning.update(delta, fight.casts, foes, this.calm);
     this.dark.update(delta, fight.fields, foes, this.eye);
+    this.ghost.update(delta, fight.casts);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
     stage.trails.update(delta, this.eye);
@@ -136,6 +141,7 @@ export class Magic {
     this.fire.dispose();
     this.lightning.dispose();
     this.dark.dispose();
+    this.ghost.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();

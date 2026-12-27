@@ -22,9 +22,9 @@ Feature = Literal[
     "earSize", "earsOut", "earPoint", "neckWidth", "neckLength", "doubleChin",
 ]  # fmt: skip
 Cut = Literal[
-    "short", "buzz", "cropped", "side", "pixie", "swept", "long", "bob", "wavy-bob", "blunt", "blunt-fringe",
+    "short", "buzz", "cropped", "side", "pixie", "long", "bob", "wavy-bob", "blunt", "blunt-fringe",
     "inverted-bob", "curled", "curled-fringe", "ponytail", "braid", "double-braid", "french-braid", "bun",
-    "braided-bun", "afro", "dreads",
+    "braided-bun", "afro",
 ]  # fmt: skip
 Outfit = Literal[
     "plain-shirt", "shirt", "jumper", "long-tee", "tee", "loose-tee", "fitted-tee", "shorts", "jacket", "overalls",

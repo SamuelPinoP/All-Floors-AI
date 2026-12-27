@@ -422,17 +422,17 @@ def _hairs(reader: _Reader) -> None:
         if {"curly", "frizzy"} & given:
             looks.change["hairstyle"], looks.figure["cut"], kind = "curly", ("afro", "afro"), "curly"
         elif {"long", "longer", "flowing", "loose"} & given:
-            looks.change["hairstyle"], looks.figure["cut"], kind = "long", ("swept", "swept"), "long"
+            looks.change["hairstyle"], looks.figure["cut"], kind = "long", ("long", "long"), "long"
         elif {"shoulder-length", "medium-length", "chin-length", "medium", "wavy"} & given:
             looks.change["hairstyle"], looks.figure["cut"] = (
                 "long",
-                ("swept", "wavy-bob" if "wavy" in given else "curled"),
+                ("curled", "wavy-bob" if "wavy" in given else "curled"),
             )
             kind = "wavy" if "wavy" in given else "chin-length"
         elif {"short", "shorter"} & given:
             looks.change["hairstyle"], looks.figure["cut"], kind = "short", ("short", "pixie"), "short"
         elif {"messy", "tousled", "wild", "unkempt"} & given:
-            looks.change["hairstyle"], looks.figure["cut"], kind = "tousled", ("dreads", "wavy-bob"), "messy"
+            looks.change["hairstyle"], looks.figure["cut"], kind = "tousled", ("cropped", "wavy-bob"), "messy"
         if color or kind:
             reader.say(
                 " ".join(word for word in (kind, name.replace("saltpepper", "salt and pepper")) if word) + " hair"
@@ -443,7 +443,7 @@ def _hairs(reader: _Reader) -> None:
         word = re.sub(r"-haired|head(?:ed)?$", "", match[1])
         if word in ("long", "short", "curly"):
             looks.change["hairstyle"] = word
-            looks.figure["cut"] = {"long": ("swept", "swept"), "short": ("short", "pixie"), "curly": ("afro", "afro")}[
+            looks.figure["cut"] = {"long": ("long", "long"), "short": ("short", "pixie"), "curly": ("afro", "afro")}[
                 word
             ]
         else:

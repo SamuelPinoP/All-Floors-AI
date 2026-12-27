@@ -43,12 +43,17 @@ describe("crowd", () => {
   });
 
   it("shows somebody who isn't in the world, facing forward with their feet on the ground", async () => {
-    const pieces = await crowd.alone(somebody("design", { size: [0.55, 1.8, 0.4] })), box = new THREE.Box3(), eyes = new THREE.Box3();
-    for (const { geometry, material } of pieces) {
-      const around = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute("position") as THREE.BufferAttribute);
+    const model = await crowd.alone(somebody("design", { size: [0.55, 1.8, 0.4] })), box = new THREE.Box3(), eyes = new THREE.Box3();
+    model.updateMatrixWorld(true);
+    model.traverse((part) => {
+      if (!(part instanceof THREE.SkinnedMesh)) return;
+      part.skeleton.update();
+      // Measured where the skeleton has put them, not where they were modelled.
+      const around = new THREE.Box3().setFromObject(part, true);
       box.union(around);
-      if (material.name.startsWith("eyes")) eyes.union(around);
-    }
+      if ((part.material as THREE.Material).name.startsWith("eyes")) eyes.union(around);
+    });
+    expect(box.isEmpty()).toBe(false);
     expect(crowd.has("design")).toBe(false);
     expect(box.min.y).toBeCloseTo(0, 1);
     expect(box.max.y).toBeGreaterThan(1.7);
@@ -85,15 +90,13 @@ describe("crowd", () => {
     expect(has((r, g, b) => g > 0.4 && r < 0.01 && b < 0.01)).toBe(false);
   });
 
-  it("stands someone still for an export, life-sized, with their feet on the ground and their pictures", async () => {
-    crowd.show([somebody("a", { size: [0.38, 1.2, 0.26], person: { ...LOOK, age: "child" } }), somebody("b")], () => 0);
-    const people = await crowd.still("middle", "a"), box = new THREE.Box3();
-    expect([...people.keys()]).toEqual(["a"]);
-    for (const { geometry } of people.get("a")!) box.union(new THREE.Box3().setFromBufferAttribute(geometry.attributes.position as THREE.BufferAttribute));
-    expect(box.min.y).toBeCloseTo(0, 1);
-    expect(box.max.y).toBeGreaterThan(1.15);
-    expect(box.max.y).toBeLessThan(1.3);
-    expect(people.get("a")!.every(({ geometry }) => !geometry.attributes.skinIndex)).toBe(true);
+  it("has bodies ready for an export with their pictures and skins, of one or of everybody", async () => {
+    crowd.show([somebody("a", { position: [500, 0, 0] }), somebody("b")], () => 0);
+    const one = await crowd.outfits("middle", "a");
+    expect([...one.keys()]).toEqual(["a"]);
+    expect(one.get("a")!.worn.every(({ geometry }) => geometry.attributes.skinIndex)).toBe(true);
+    expect(one.get("a")!.worn.some(({ material }) => (material as THREE.MeshStandardMaterial).map)).toBe(true);
+    expect((await crowd.outfits("middle")).size).toBe(2);
   });
 
   it("lets two who talk look at each other, one on a bench sit on it, and others greet the player", async () => {

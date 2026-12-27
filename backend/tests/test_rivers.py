@@ -69,6 +69,20 @@ def test_a_river_widens_downstream_and_suits_the_worlds_size() -> None:
     assert large["width_m"] > 2 * small["width_m"]
 
 
+def test_a_river_that_rises_on_land_begins_as_a_brook() -> None:
+    risen = 0
+    for preset in PRESETS:
+        for seed in range(1, 5):
+            field = _field(preset, seed)
+            for river in field.rivers:
+                x, _, z = river["points"][0]
+                if max(abs(x), abs(z)) > 340 or len(river["points"]) < 12:
+                    continue
+                risen += 1
+                assert river["widths_m"][0] < 0.35 * max(river["widths_m"]) + 2.6, f"{preset} seed {seed}"
+    assert risen > 20
+
+
 @pytest.mark.parametrize("preset", ["valley", "canyon"])
 def test_the_main_river_follows_the_floor(preset: str) -> None:
     for seed in (1, 2, 3):

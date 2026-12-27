@@ -31,6 +31,9 @@ export class PersonStand implements Stand {
   dispose() {
     this.booth.dispose();
     // What they wear is drawn with surfaces that the people of the world share.
-    this.model.traverse((part) => { if (part instanceof THREE.Mesh) part.geometry.dispose(); });
+    this.model.traverse((part) => {
+      if (part instanceof THREE.Mesh) part.geometry.dispose();
+      if (part instanceof THREE.SkinnedMesh) part.skeleton.dispose();
+    });
   }
 }

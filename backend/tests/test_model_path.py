@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from app.config import Settings
-from app.llm.client import LocalModelManager, ModelError, ModelStatus, ModelUnavailable
+from app.llm.client import LocalModelManager, ModelError, ModelOutOfRoom, ModelStatus, ModelUnavailable
 from app.orchestrator import signals
 from app.services.generation import GenerationError, GenerationService, _extract_json
 from app.store import Store
@@ -187,6 +187,16 @@ def test_prompts_ignore_proxy_variables_and_stay_on_this_pc(settings, llama_stub
 
     assert asyncio.run(manager._http_ready())[0] is True
     assert asyncio.run(manager.complete([{"role": "user", "content": "plan"}]))["text"] == '{"ok": true}'
+    assert len(llama_stub.calls) == 1
+
+
+def test_complete_says_when_a_request_is_longer_than_the_models_memory(settings, llama_stub):
+    llama_stub.replies.append((400, {"error": {
+        "code": 400, "type": "exceed_context_size_error",
+        "message": "the request exceeds the available context size, try increasing it"}}))
+    with pytest.raises(ModelOutOfRoom):
+        asyncio.run(_manager(settings, llama_stub).complete([{"role": "user", "content": "plan"}]))
+    # It isn't sent again without its format: that would be as long.
     assert len(llama_stub.calls) == 1
 
 

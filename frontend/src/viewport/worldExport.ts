@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import type { MaterialSettings, SceneObject } from "../types";
-import type { Worn } from "./character/person";
+import type { MaterialSettings, PersonLook, SceneObject } from "../types";
+import { animated, CLIPS, type ClipName } from "./character/clips";
 import { buildAssetGeometry, resolveAsset } from "./assets";
 import { chosen, standOn, type Clad, type Own, type Surface } from "./buildings/buildings";
 import { BuildingModels, PlainWalls } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
 import { exportTrees, treeKind, type TreeLooks } from "./forest";
+import type { Outfit } from "./people/tailor";
 import type { SurfacePictures } from "./surfacePictures";
 import { pbrMaterial, projectGeometry } from "./pbr";
 import type { SkyState } from "./skyModel";
@@ -29,8 +30,8 @@ export interface WorldParts {
   /** Rocks that nature left there and the small things of its streets, one mesh each. */
   rocks?: THREE.Mesh[];
   objects: SceneObject[];
-  /** Somebody's body in the pose they have now. */
-  people?: Map<string, Worn[]>;
+  /** The bodies and clothes of everybody. */
+  people?: Map<string, Outfit>;
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, Own>;
   /** Pictures of what walls and roofs are made of. */
@@ -218,15 +219,17 @@ export class ObjectModels {
   }
 }
 
-/** One person, standing still where they are. */
-export function personModel(object: SceneObject, worn: Worn[]): THREE.Group {
-  const group = new THREE.Group();
+/** One person with a skeleton, and what they can do as clips to play on it. */
+export function personModel(object: SceneObject, body: Outfit, names: readonly ClipName[] = Object.keys(CLIPS) as ClipName[], title?: (name: ClipName) => string): { group: THREE.Group; clips: THREE.AnimationClip[] } {
+  const { group, clips } = animated(body, body.worn, names, title);
   group.name = object.label;
-  for (const { geometry, material } of worn) group.add(named(material.name, geometry, material));
   group.position.set(...object.position);
   group.rotation.y = object.rotation_y;
-  return group;
+  group.traverse((part) => { if (part instanceof THREE.SkinnedMesh) part.name = (part.material as THREE.Material).name; });
+  return { group, clips };
 }
+
+const DOES: Record<NonNullable<PersonLook["doing"]>, ClipName[]> = { stand: ["Stand"], talk: ["Talk"], wave: ["Wave"], sit: ["Sit"], stroll: ["Stand", "Walk"], walk: ["Stand", "Walk"] };
 
 /** The whole world as plain meshes and surfaces that any 3D program reads. */
 export function worldScene(parts: WorldParts): THREE.Scene {
@@ -270,7 +273,11 @@ export function worldScene(parts: WorldParts): THREE.Scene {
   const trees = parts.objects.filter((object) => treeKind(object));
   for (const object of parts.objects) {
     const body = object.kind === "person" && parts.people?.get(object.id);
-    if (body) scene.add(personModel(object, body));
+    if (body) {
+      const { group, clips } = personModel(object, body, DOES[object.person?.doing ?? "stand"], (name) => `${object.label} ${name}`);
+      scene.add(group);
+      scene.animations.push(...clips);
+    }
   }
   for (const object of parts.objects) if (!treeKind(object) && object.kind !== "person") scene.add(models.model(object, parts.surfaces.get(object.id)));
   if (trees.length) scene.add(...exportTrees(trees, parts.bark));
@@ -293,7 +300,7 @@ export function worldScene(parts: WorldParts): THREE.Scene {
 /** A binary glTF file of anything three.js can hold. */
 export async function toGlb(root: THREE.Object3D): Promise<Blob> {
   const restore = turnBumps(root);
-  const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false }).finally(restore);
+  const data = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false, animations: root.animations }).finally(restore);
   return new Blob([closeGlb(withNamedPictures(openGlb(data as ArrayBuffer)))], { type: "model/gltf-binary" });
 }
 
