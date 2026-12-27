@@ -46,7 +46,7 @@ python3.13 -m venv .venv-art
 python art/catalog.py                                         # check and list them all
 ```
 
-CI runs `python art/catalog.py --check`, which needs only Python. It fails when a model breaks a rule or the list is old.
+CI runs `python art/catalog.py --check`, which needs only Python. It prints a table with each model's size, triangles, pictures and weight, and fails when the list is old or a model breaks a rule: units that aren't metres, a foot off the ground, a missing picture, a place on a picture used twice, a detail level that isn't lighter, no collision shape, or too many KB.
 
 ## Sounds
 
