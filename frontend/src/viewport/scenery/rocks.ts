@@ -157,6 +157,7 @@ export class Sculpted<Name extends string> extends THREE.Group {
     for (const [name, { model }] of this.batches) for (const [i, { matrix }] of (this.groups.get(name) ?? []).entries()) {
       const mesh = new THREE.Mesh(model.levels[0], model.material);
       mesh.name = `${name}_${i + 1}`;
+      mesh.userData.model = [this.folder, name];
       matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
       mesh.updateMatrixWorld(true);
       out.push(mesh);
