@@ -11,6 +11,8 @@ export interface PartAsk {
   grow?: [number, number, number];
   move?: "open" | "close";
   remove?: true;
+  /** Which of its sides it should turn around. */
+  hinge?: "middle" | "top" | "bottom" | "left" | "right" | "front" | "back";
   /** What was asked, for the answer: "red", "bigger", "opened". */
   done: string;
 }
@@ -69,6 +71,11 @@ export function readPartTalk(message: string): PartAsk | null {
   if (moved) {
     const part = named(moved[2]), move = moved[1] === "open" ? "open" as const : "close" as const;
     return part && { ...part, move, done: move === "open" ? "open" : "closed" };
+  }
+  const hung = /^(?:(?:let|make|have) (.+?) (?:turn|open|swing|rotate|pivot|hinge)|(?:hinge|pivot|hang|turn|rotate) (.+?)) (?:around|about|at|on|from|by|along) (?:its|the|his|her) (middle|cent(?:er|re)|top|bottom|left|right|front|back|rear)(?: edge| side| end)?$/.exec(text);
+  if (hung) {
+    const part = named(hung[1] ?? hung[2]), hinge = ({ center: "middle", centre: "middle", rear: "back" }[hung[3]] ?? hung[3]) as NonNullable<PartAsk["hinge"]>;
+    return part && { ...part, hinge, done: hinge };
   }
   const gone = /^(?:remove|delete|take off|take away|get rid of) (.+)$/.exec(text);
   if (gone) { const part = named(gone[1]); return part && { ...part, remove: true, done: "gone" }; }

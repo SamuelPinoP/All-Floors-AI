@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import * as THREE from "three";
 import type { SceneObject } from "../types";
 import { Clay, formed, NO_FORM, type Brush, type Form } from "../viewport/editor/clay";
-import { added, boxOf, copied, cut, lookOf, mirrored, openDraft, painted, posed, renamed, reshaped, SHAPES, split, stepBy, stepOn, stepsFrom, unpainted, without, type Draft, type Look, type Marks, type Part, type Steps, type Vec3 } from "../viewport/editor/draft";
+import { added, boxOf, copied, cut, lookOf, mirrored, openDraft, painted, posed, renamed, reshaped, SHAPES, split, spotOf, stepBy, stepOn, stepsFrom, turningAt, unpainted, without, type Draft, type Look, type Marks, type Part, type Spot, type Steps, type Vec3 } from "../viewport/editor/draft";
+import { FENCE } from "../viewport/editor/marks";
 import type { BenchView, Tool, Workbench } from "../viewport/editor/workbench";
 import { writeDraft } from "../viewport/editor/write";
 import type { Glb } from "../viewport/models/glbFile";
@@ -12,11 +13,11 @@ import { Button, IconButton, Spinner } from "../ui/Button";
 import { ColorField, FieldGroup, Select, Slider, Switch, TextField, VectorField } from "../ui/Field";
 import { ConfirmDialog, Dialog } from "../ui/Dialog";
 import { Notice, Tabs } from "../ui/Panel";
-import { Copy, Eye, EyeOff, Layers, Move, Redo, Resize, Sparkles, Trash, Turn, Undo } from "./Icons";
+import { Copy, Eye, EyeOff, Focus, Layers, Move, Redo, Resize, Sparkles, Trash, Turn, Undo } from "./Icons";
 import "./ModelEditor.css";
 
 const TOOLS = [
-  { tool: "move", label: "Move", keys: KEYS.move, icon: Move }, { tool: "turn", label: "Turn", keys: KEYS.turn, icon: Turn }, { tool: "resize", label: "Resize", keys: KEYS.resize, icon: Resize },
+  { tool: "move", label: "Move", keys: KEYS.move, icon: Move }, { tool: "turn", label: "Turn", keys: KEYS.turn, icon: Turn }, { tool: "resize", label: "Resize", keys: KEYS.resize, icon: Resize }, { tool: "point", label: "Turning point", keys: "O", icon: Focus },
   { tool: "sculpt", label: "Sculpt", keys: "T", icon: Sparkles }, { tool: "cut", label: "Cut out", keys: "C", icon: Layers },
 ] as const;
 const BRUSHES: ReadonlyArray<{ id: Brush; label: string }> = [{ id: "grab", label: "Grab" }, { id: "pull", label: "Pull" }, { id: "push", label: "Push" }, { id: "smooth", label: "Smooth" }, { id: "flatten", label: "Flatten" }];
@@ -26,6 +27,9 @@ const FORMS: ReadonlyArray<{ key: keyof Form; label: string; min: number; max: n
 ];
 const TURNS: Record<string, [number, number, number]> = { ArrowLeft: [-0.12, 0, 1], ArrowRight: [0.12, 0, 1], ArrowUp: [0, 0.1, 1], ArrowDown: [0, -0.1, 1], "+": [0, 0, 1.15], "=": [0, 0, 1.15], "-": [0, 0, 1 / 1.15] };
 const START: BenchView = { turn: 0.7, tilt: 0.32, near: 1, at: new THREE.Vector3() };
+const SPOTS: ReadonlyArray<{ spot: Spot; label: string }> = [
+  { spot: "middle", label: "Middle" }, { spot: "top", label: "Top" }, { spot: "bottom", label: "Bottom" }, { spot: "left", label: "Left" }, { spot: "right", label: "Right" }, { spot: "front", label: "Front" }, { spot: "back", label: "Back" },
+];
 const short = (value: number) => String(Number(value.toFixed(3)));
 
 /** How large a part is along its own sides, in metres, and how large its shape is before it is scaled. */
@@ -67,7 +71,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
   onClose: () => void;
 }) {
   const [steps, setSteps] = useState<Steps | null>(null), [trying, setTrying] = useState<Draft | null>(null), [picked, setPicked] = useState<{ id: string; skin: number } | null>(null);
-  const [tool, setTool] = useState<Tool>("move"), [brush, setBrush] = useState({ brush: "grab" as Brush, reach: 0.25, strength: 0.5 }), [form, setForm] = useState(NO_FORM), [marks, setMarks] = useState<Marks | null>(null), [erasing, setErasing] = useState(false);
+  const [tool, setTool] = useState<Tool>("move"), [brush, setBrush] = useState({ brush: "grab" as Brush, reach: 0.25, strength: 0.5 }), [form, setForm] = useState(NO_FORM), [marks, setMarks] = useState<Marks | null>(null), [erasing, setErasing] = useState(false), [fence, setFence] = useState(FENCE);
   const [everywhere, setEverywhere] = useState(false), [every, setEvery] = useState(false), [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState(""), [saving, setSaving] = useState(false), [opened, setOpened] = useState<Draft | null>(null), [saved, setSaved] = useState<Draft | null>(null), [leaving, setLeaving] = useState(false), [said, setSaid] = useState(""), [name, setName] = useState<string | null>(null);
   const stage = useRef<HTMLCanvasElement>(null), bench = useRef<Workbench | null>(null), source = useRef<Glb | null>(null), look = useRef(START), stale = useRef(true);
@@ -100,6 +104,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
     const table = view()?.workbench(canvas, {
       onPose: (id, pose) => step((now) => posed(now, id, pose)),
       onShape: (id, shapes) => step((now) => reshaped(now, id, shapes)),
+      onPoint: (id, point) => step((now) => turningAt(now, id, point)),
     });
     if (!table) return;
     bench.current = table;
@@ -139,7 +144,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
   };
   /** Marks what is under the brush, or takes its mark away. False when the brush isn't over the part. */
   function mark(x: number, y: number): boolean {
-    const found = bench.current?.under(x, y, brush.reach);
+    const found = bench.current?.under(x, y, brush.reach, fence);
     if (!found) return false;
     setMarks((was) => found.map((faces, k) => { const next = new Set(was?.[k]); for (const face of faces) if (erasing) next.delete(face); else next.add(face); return next; }));
     return true;
@@ -181,7 +186,9 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
     hold.current = null;
     if (!held || !table) return;
     if (held.way === "sculpt") table.lift(); else if (!held.moved && held.way === "turn") {
-      const hit = table.pick(...spot(event));
+      const hit = table.pick(...spot(event)), point = tool === "point" && hit && hit.id === part?.id ? table.spot(...spot(event)) : null;
+      // A click on the part itself puts its turning point there.
+      if (point) { step((now) => turningAt(now, hit!.id, point)); return; }
       // A brush that just misses its part shouldn't let go of it.
       if (hit || (tool !== "cut" && tool !== "sculpt")) { if (hit?.id !== picked?.id) setMarks(null); setPicked(hit); }
     }
@@ -260,7 +267,7 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
             <IconButton label="Undo" keys="Ctrl+Z" disabled={!steps?.at} onClick={() => go(-1)}><Undo size={16} /></IconButton>
             <IconButton label="Redo" keys="Ctrl+Y" disabled={!steps || steps.at === steps.all.length - 1} onClick={() => go(1)}><Redo size={16} /></IconButton>
           </div>}
-          {draft && <p className="bench__hint">{!part ? "Click a part to change it. Drag to turn, scroll to go closer, right-drag to slide." : tool === "sculpt" ? `Drag on ${part.name} to shape it` : tool === "cut" ? `Drag over what should come out of ${part.name}` : `Pull the handles, or type numbers for ${part.name}`}</p>}
+          {draft && <p className="bench__hint">{!part ? "Click a part to change it. Drag to turn, scroll to go closer, right-drag to slide." : tool === "sculpt" ? `Drag on ${part.name} to shape it` : tool === "cut" ? `Drag over what should come out of ${part.name}` : tool === "point" ? `Click on ${part.name} where it should turn, or pull the handles` : `Pull the handles, or type numbers for ${part.name}`}</p>}
         </div>
         <div className="bench__side">
           {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
@@ -278,8 +285,13 @@ export function ModelEditor({ thing, placed, copies, view, onPutBack, onKeep, on
               <Slider label="Size" min={0.02} max={1} step={0.01} value={brush.reach} onChange={(reach) => setBrush((was) => ({ ...was, reach }))} />
               {brush.brush !== "grab" && <Slider label="Strength" min={0.05} max={1} step={0.05} value={brush.strength} onChange={(strength) => setBrush((was) => ({ ...was, strength }))} />}
             </FieldGroup>}
+            {(tool === "point" || tool === "turn") && <FieldGroup title="Turns around" hint={tool === "point" ? "Drag the handles, click on the part, or choose one of its sides. The part itself stays where it is." : "The dot shows the point. Choose one of its sides here, or place it by hand with Turning point."}>
+              <div className="bench__shapes">{SPOTS.map(({ spot: one, label }) => <Button key={one} onClick={() => step((was) => turningAt(was, part.id, spotOf(part, one)))}>{label}</Button>)}</div>
+            </FieldGroup>}
             {tool === "cut" && <FieldGroup title="Cut out" hint="Mark an area, then make it a part of its own. It keeps its pictures, and can have a color of its own.">
               <Slider label="Size" min={0.02} max={1} step={0.01} value={brush.reach} onChange={(reach) => setBrush((was) => ({ ...was, reach }))} />
+              <Slider label="Stops at edges of" min={10} max={90} step={5} unit="°" value={fence.crease} onChange={(crease) => setFence((was) => ({ ...was, crease }))} />
+              <Switch label="Stop at another surface" checked={fence.border} onChange={(border) => setFence((was) => ({ ...was, border }))} />
               <Switch label="Take marks away" checked={erasing} onChange={setErasing} />
               <div className="bench__buttons">
                 <Button kind="main" disabled={!marks?.some(({ size }) => size)} onClick={cutOut}>Make it a part</Button>
