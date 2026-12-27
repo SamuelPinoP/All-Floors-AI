@@ -24,7 +24,11 @@ export interface PieceMeta {
   /** Has see-through edges. */
   cut: boolean;
   twoSided: boolean;
+  /** Which colour of a look each number in `slot` stands for, when it isn't the body's own list. */
+  slots?: string[];
 }
+/** The moves of the body for one part at a time. */
+export type FeatureMeta = Pick<BodyMeta, "count" | "shapes">;
 
 const TYPES = { Float32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array, Int8Array };
 
@@ -43,6 +47,7 @@ export class Library {
   constructor(private read: (file: string) => Promise<ArrayBuffer> = download) {}
 
   body(): Promise<Parts<BodyMeta>> { return this.open<BodyMeta>("body"); }
+  features(): Promise<Parts<FeatureMeta>> { return this.open<FeatureMeta>("features"); }
   piece(name: string): Promise<Parts<PieceMeta>> { return this.open<PieceMeta>(name); }
 
   private open<Meta>(name: string): Promise<Parts<Meta>> {

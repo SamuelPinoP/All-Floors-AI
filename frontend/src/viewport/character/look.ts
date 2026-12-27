@@ -5,7 +5,7 @@ export interface Look {
   build: number;
   hairstyle: "tousled" | "short" | "bun" | "long" | "ponytail" | "curly" | "bald";
   beard: "none" | "moustache" | "full";
-  hat: "none" | "cap" | "straw" | "beanie";
+  hat: "none" | "cap" | "straw" | "beanie" | "fedora";
   top: "jacket" | "coat" | "shirt" | "tee" | "dress";
   shoes: "boots" | "shoes";
   /** A backpack, or a scarf in the trim colour. */

@@ -25,9 +25,11 @@ function outline(thing: THREE.Object3D): THREE.Vector3[] {
   thing.updateMatrixWorld(true);
   thing.traverse((part) => {
     if (!(part instanceof THREE.Mesh)) return;
+    // Somebody with a skeleton is measured in the pose they stand in, not the one they were modelled in.
+    if (part instanceof THREE.SkinnedMesh) part.skeleton.update();
     const position = part.geometry.getAttribute("position"), step = Math.max(1, Math.floor(position.count / 3000));
     for (let i = 0; i < position.count; i += step) {
-      const corner = new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
+      const corner = part.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(part.matrixWorld);
       corner.y = Math.max(0, corner.y);
       corners.push(corner);
     }
