@@ -72,7 +72,8 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|upgrad\w*|combos?|xp|skill points?", "be charged, paid for or levelled up",
      "The wait between two casts is what holds it back, such as \"every 10 seconds\"."),
     (r"(?:in\s+)?(?:purple|pink|green|violet|golden|gold|rainbow|silver|turquoise|teal|crimson|multi[\s-]?colou?red"
-     r"|colou?r(?:s|ed|ful)?)", "take another color", "Its element gives it its look."),
+     r"|colou?r(?:s|ed|ful)?)", "take another color",
+     "Its element gives it its look. Only a ghost ship can take any color.", ("ghost",)),
     (r"walls?|bridges?|platforms?|domes?|cages?|pillars?|barriers?", "build something that stays",
      "A field of dark glass is the one thing that stands for a while.", ("dark",)),
     (r"beams?|lasers?|rays?|spirals?|circl(?:e|es|ing)(?:\s+(?:around|of)\s+\w+)?"
@@ -103,7 +104,8 @@ DOES = {
             r"|black\w*|dim|rise\w*|rais\w*|open\w*|fill\w*|creates?|completely|totally|fully|enter\w*",
     "ghost": r"ships?|boats?|galleons?|vessels?|sail\w*|ghost\w*|phantom|spectral|haunted|mist\w*|fog\w*|pale"
                 r"|ram\w*|run\w*|crash\w*"
-             r"|smash\w*|charg\w*|goes|through|pirate\w*|old|height|size|sea|sinks?|disappear\w*|vanish\w*|rise\w*",
+             r"|smash\w*|charg\w*|goes|through|glow\w*|colou?r\w*|red|crimson|orange|yellow|gold(?:en)?|green|turquoise|teal"
+             r"|blue|purple|violet|pink|white|silver|gr[ae]y|black|swift\w*|speedy|knots?|mph|kmh|kph|hour|pirate\w*|old|height|size|sea|sinks?|disappear\w*|vanish\w*|rise\w*",
 }
 TALK = re.compile(
     r"\b(?:kills?|killing|every(?:one|body)|who\w*|whatever|i\'(?:m|ve|ll|d)|costs?|builds?|strong\w*|weak\w*|fast\w*|slower|doing|done|moments?|instant\w*|letters?|move\w*"
@@ -132,6 +134,7 @@ TALK = re.compile(
 # What can be set about each kind, for the answer to words that nothing here knows.
 SETS = {
     "dark": "I can set its size, how dark it is, how long it stays, the key and the wait between two casts.",
-    "ghost": "I can set how tall it is, how hard it hits, how far it sails, the key and the wait between two casts.",
+    "ghost": "I can set how tall and fast it is, its color, how hard it hits, how far it sails, the key and the wait "
+             "between two casts.",
 }
 SETS_USUAL = "I can set how many there are, how hard they hit, how far they go, the key and the wait between two casts."

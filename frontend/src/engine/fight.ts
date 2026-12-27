@@ -218,7 +218,7 @@ export class Fight {
     for (const bolt of bolts) {
       const before = bolt.state;
       if (before === "landed") continue;
-      if (spell.element === "ghost") moveShip(bolt, spell.tall ?? 6, cast.time, caster, cast.goal);
+      if (spell.element === "ghost") moveShip(bolt, spell.tall ?? 6, cast.time, caster, cast.goal, spell.speed);
       else moveBolt(bolt, spell, cast.time, caster, this.hits(cast, bolt));
       if (bolt.state === before) continue;
       if (before === "waits") this.happened.push({ what: "forms", cast, bolt });

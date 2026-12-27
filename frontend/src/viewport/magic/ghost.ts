@@ -1,12 +1,22 @@
 import * as THREE from "three";
 import type { Cast, Happening } from "../../engine/fight";
-import { SHIP_LONG, TIMING } from "../../engine/spells";
+import { SHIP_COLOR, SHIP_LONG, TIMING, type Spell } from "../../engine/spells";
 import { AROUND, type Around } from "./light";
 import type { Stage } from "./magic";
 import { TILE } from "./motes";
 import { shipShape } from "./shipShape";
 
-const PALE = new THREE.Color(0.42, 1.5, 1.28), MIST = new THREE.Color(0.95, 1.25, 1.22), LAMP = new THREE.Color(0.9, 4.2, 3.2);
+/** What a ship of a colour looks like: its glow, the mist around it, its lamps, and its wood and sails by daylight. */
+export interface Tones { pale: THREE.Color; mist: THREE.Color; lamp: THREE.Color; wood: THREE.Color; cloth: THREE.Color }
+export function tonesOf(color: string = SHIP_COLOR): Tones {
+  const own = new THREE.Color(color), white = new THREE.Color(1, 1, 1);
+  // A dark colour glows less, and black leaves a dark ship in pale mist.
+  own.multiplyScalar(1 / Math.max(0.3, own.r, own.g, own.b));
+  const toWhite = (share: number, bright: number) => white.clone().lerp(own, share).multiplyScalar(bright);
+  return { pale: own.clone().multiplyScalar(1.5), mist: toWhite(0.33, 1.25), lamp: own.clone().multiplyScalar(4.2), wood: toWhite(0.74, 0.28), cloth: toWhite(0.36, 0.74) };
+}
+const tones = new Map<string, Tones>();
+const tonesFor = ({ color = SHIP_COLOR }: Pick<Spell, "color">) => tones.get(color) ?? tones.set(color, tonesOf(color)).get(color)!;
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 const smooth = (low: number, high: number, value: number) => { const t = Math.min(1, Math.max(0, (value - low) / (high - low))); return t * t * (3 - 2 * t); };
 
@@ -31,7 +41,7 @@ const VERTEX = `
 const FRAGMENT = `
   ${AROUND}
   uniform float there;
-  uniform vec3 pale;
+  uniform vec3 pale, wood, cloth;
   varying vec3 vOwn, vWorld, vNormal2;
   varying vec4 vFlat;
   void main() {
@@ -60,7 +70,7 @@ const FRAGMENT = `
       grain = 0.80 + 0.34 * noise(vec3(vFlat.x * 4.0, vFlat.y * 26.0, vFlat.w)) - 0.18 * smoothstep(0.93, 1.0, abs(fract(vFlat.x * 6.0) * 2.0 - 1.0));
     }
     float day = dot(skyLight, vec3(0.3333)) , sun = max(0.0, dot(n, sunWay)) * 0.8 + 0.2 * sail;
-    vec3 body = mix(vec3(0.13, 0.27, 0.28), vec3(0.55, 0.74, 0.71), sail) * grain * planks;
+    vec3 body = mix(wood, cloth, sail) * grain * planks;
     vec3 colour = body * (skyLight * 0.9 + sunLight * sun * 0.16) + pale * (0.05 + 0.55 * rim2) * (0.35 + day * 0.9) * mix(1.0, 0.75, sail) * planks;
     // Its own light comes from below decks and climbs up the masts.
     float glow = exp(-max(0.0, vOwn.y - 0.18) * 5.0) * (0.6 + 0.4 * noise(vec3(vOwn.xz * 9.0, time * 1.6)));
@@ -84,10 +94,10 @@ class Ship extends THREE.Group {
   gone = 0;
   speed = 0;
 
-  constructor(shape: THREE.BufferGeometry, around: Around, pictured: boolean) {
+  constructor(shape: THREE.BufferGeometry, around: Around, pictured: boolean, { pale, wood, cloth }: Tones) {
     super();
     const made = (light: boolean) => new THREE.ShaderMaterial({
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around, ...this.look, pale: { value: PALE } }, defines: pictured ? { PICTURE: "" } : {}, side: THREE.DoubleSide,
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around, ...this.look, pale: { value: pale }, wood: { value: wood }, cloth: { value: cloth } }, defines: pictured ? { PICTURE: "" } : {}, side: THREE.DoubleSide,
       transparent: true, colorWrite: light, depthWrite: !light, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     this.materials = [made(false), made(true)];
@@ -108,30 +118,30 @@ export class Ghost {
 
   happen(event: Happening, cast: Cast | null) {
     if (!cast || cast.spell.element !== "ghost") return;
-    const { motes, share, shake, height } = this.stage, tall = cast.spell.tall ?? 6;
+    const { motes, share, shake, height } = this.stage, tall = cast.spell.tall ?? 6, { mist, lamp } = tonesFor(cast.spell);
     if (event.what === "lands") {
       const [x, , z] = event.bolt.at, [ax, , az] = event.bolt.way, bow = tall * SHIP_LONG * 0.42, hit = new THREE.Vector3(x + ax * bow, height(x + ax * bow, z + az * bow), z + az * bow);
       shake(0.95, hit);
-      for (let i = 0; i < 90 * (0.3 + 0.7 * share); i++) motes.put({ at: hit.clone().add(new THREE.Vector3(roll(-1, 1), roll(0.1, 2.4), roll(-1, 1))), speed: new THREE.Vector3(ax * roll(1, 9) + roll(-4, 4), roll(0.5, 6), az * roll(1, 9) + roll(-4, 4)), size: roll(0.02, 0.06), life: roll(0.5, 1.5), colour: LAMP.clone().multiplyScalar(roll(0.3, 1)), shines: 1, tile: TILE.glow, drag: 1.4, lift: 0.6, streak: 0.03, floor: hit.y });
-      for (let i = 0; i < 26 * (0.4 + 0.6 * share); i++) { const turn = roll(0, 6.28); motes.put({ at: hit.clone().add(new THREE.Vector3(Math.cos(turn) * 0.8, roll(0.1, 1.2), Math.sin(turn) * 0.8)), speed: new THREE.Vector3(Math.cos(turn) * roll(2, 6), roll(0.2, 1.4), Math.sin(turn) * roll(2, 6)), size: roll(0.7, 1.2), grows: roll(1, 2), life: roll(0.9, 1.9), colour: MIST, thick: 0.38, shines: 0.12, drag: 2.2, turns: roll(-0.8, 0.8), fadeIn: 0.1 }); }
+      for (let i = 0; i < 90 * (0.3 + 0.7 * share); i++) motes.put({ at: hit.clone().add(new THREE.Vector3(roll(-1, 1), roll(0.1, 2.4), roll(-1, 1))), speed: new THREE.Vector3(ax * roll(1, 9) + roll(-4, 4), roll(0.5, 6), az * roll(1, 9) + roll(-4, 4)), size: roll(0.02, 0.06), life: roll(0.5, 1.5), colour: lamp.clone().multiplyScalar(roll(0.3, 1)), shines: 1, tile: TILE.glow, drag: 1.4, lift: 0.6, streak: 0.03, floor: hit.y });
+      for (let i = 0; i < 26 * (0.4 + 0.6 * share); i++) { const turn = roll(0, 6.28); motes.put({ at: hit.clone().add(new THREE.Vector3(Math.cos(turn) * 0.8, roll(0.1, 1.2), Math.sin(turn) * 0.8)), speed: new THREE.Vector3(Math.cos(turn) * roll(2, 6), roll(0.2, 1.4), Math.sin(turn) * roll(2, 6)), size: roll(0.7, 1.2), grows: roll(1, 2), life: roll(0.9, 1.9), colour: mist, thick: 0.38, shines: 0.12, drag: 2.2, turns: roll(-0.8, 0.8), fadeIn: 0.1 }); }
     }
   }
 
   update(delta: number, casts: readonly Cast[]) {
     const { motes, height, lights, share, around } = this.stage, { first, grows } = TIMING.ghost, time = around.time.value;
     for (const cast of casts) if (cast.spell.element === "ghost" && !this.ships.has(cast) && cast.bolts[0].state !== "landed") {
-      const ship = new Ship(this.shape ??= shipShape(), around, this.stage.pictured);
+      const ship = new Ship(this.shape ??= shipShape(), around, this.stage.pictured, tonesFor(cast.spell));
       ship.scale.setScalar(cast.spell.tall ?? 6);
       this.stage.group.add(ship);
       this.ships.set(cast, ship);
     }
     for (const [cast, ship] of this.ships) {
-      const bolt = cast.bolts[0], tall = cast.spell.tall ?? 6, long = tall * SHIP_LONG;
+      const bolt = cast.bolts[0], tall = cast.spell.tall ?? 6, long = tall * SHIP_LONG, { pale, mist } = tonesFor(cast.spell);
       if (!casts.includes(cast) && ship.gone === 0 && bolt.state !== "landed") { ship.dispose(); this.ships.delete(cast); continue; }
       if (bolt.state === "landed") {
         // It runs on through whoever it hit, and comes apart.
         ship.gone += delta / 1.5;
-        ship.speed = 13 * Math.exp(-ship.gone * 1.3);
+        ship.speed = (cast.spell.speed ?? TIMING.ghost.speed) * Math.exp(-ship.gone * 1.3);
         ship.position.x += bolt.way[0] * ship.speed * delta; ship.position.z += bolt.way[2] * ship.speed * delta;
         if (ship.gone >= 1) { ship.dispose(); this.ships.delete(cast); continue; }
       } else ship.position.set(bolt.at[0], ship.position.y, bolt.at[2]);
@@ -145,15 +155,15 @@ export class Ghost {
       ship.look.blown.value = 1 + 0.8 * rises;
       ship.rotation.set(0.030 * Math.sin(time * 1.1) - 0.07 * (1 - rises), Math.atan2(ax, az), 0.045 * Math.sin(time * 0.9 + 1), "YXZ");
       const there = ship.look.there.value;
-      lights.set(0, new THREE.Vector3(x, ship.position.y + tall * 0.28, z), PALE, 0.75 * there);
+      lights.set(0, new THREE.Vector3(x, ship.position.y + tall * 0.28, z), pale, 0.75 * there);
       if (delta <= 0) continue;
       // Mist rolls along its sides and stays behind it.
       const wide = long * 0.12;
       for (let i = 0; i < (rises < 1 ? 60 : 42) * delta * (0.4 + 0.6 * share) * (1 - ship.gone); i++) {
         const along = roll(-0.45, 0.42) * long, side = Math.random() < 0.5 ? -1 : 1, across = side * wide * roll(0.6, 1.5), px = x + ax * along - az * across, pz = z + az * along + ax * across, low = height(px, pz);
-        motes.put({ at: new THREE.Vector3(px, low + roll(0.1, 0.5), pz), speed: new THREE.Vector3(-az * side * roll(0.3, 1.6) + ax * roll(-0.5, 2), roll(0.05, 0.5), ax * side * roll(0.3, 1.6) + az * roll(-0.5, 2)), size: roll(0.6, 1.1) * tall / 6, grows: roll(0.8, 1.5), life: roll(1.1, 2.4), colour: MIST, thick: 0.30, shines: 0.12, drag: 1.3, turns: roll(-0.5, 0.5), fadeIn: 0.25 });
+        motes.put({ at: new THREE.Vector3(px, low + roll(0.1, 0.5), pz), speed: new THREE.Vector3(-az * side * roll(0.3, 1.6) + ax * roll(-0.5, 2), roll(0.05, 0.5), ax * side * roll(0.3, 1.6) + az * roll(-0.5, 2)), size: roll(0.6, 1.1) * tall / 6, grows: roll(0.8, 1.5), life: roll(1.1, 2.4), colour: mist, thick: 0.30, shines: 0.12, drag: 1.3, turns: roll(-0.5, 0.5), fadeIn: 0.25 });
       }
-      for (let i = 0; i < 26 * delta * (0.3 + 0.7 * share) * there; i++) motes.put({ at: new THREE.Vector3(x + ax * roll(-0.45, 0.45) * long + roll(-1, 1) * wide, ship.position.y + tall * roll(0.15, 0.8), z + az * roll(-0.45, 0.45) * long + roll(-1, 1) * wide), speed: new THREE.Vector3(roll(-0.4, 0.4), roll(0.3, 1.2), roll(-0.4, 0.4)), size: roll(0.012, 0.03), life: roll(0.8, 1.9), colour: PALE.clone().multiplyScalar(roll(1, 2.4)), shines: 1, tile: TILE.glow, drag: 0.8 });
+      for (let i = 0; i < 26 * delta * (0.3 + 0.7 * share) * there; i++) motes.put({ at: new THREE.Vector3(x + ax * roll(-0.45, 0.45) * long + roll(-1, 1) * wide, ship.position.y + tall * roll(0.15, 0.8), z + az * roll(-0.45, 0.45) * long + roll(-1, 1) * wide), speed: new THREE.Vector3(roll(-0.4, 0.4), roll(0.3, 1.2), roll(-0.4, 0.4)), size: roll(0.012, 0.03), life: roll(0.8, 1.9), colour: pale.clone().multiplyScalar(roll(1, 2.4)), shines: 1, tile: TILE.glow, drag: 0.8 });
     }
   }
 

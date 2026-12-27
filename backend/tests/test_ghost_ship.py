@@ -43,3 +43,24 @@ def test_a_ghost_ship_in_the_world_is_no_spell():
 def test_a_ghost_that_is_no_ship_is_refused():
     asked = read("create a spell that sends a ghost at the enemy", EMPTY)
     assert asked and asked.spell is None and "changed nothing" in asked.answer
+
+
+def test_a_ship_is_as_fast_and_glows_as_somebody_says():
+    made = complete(read("Create a red ghost ship on G that hits the enemy at 20 meters per second", EMPTY).spell, [])
+    assert (made["speed"], made["color"], made["reach"]) == (20, "#ff4a3d", 45)
+    assert "It glows red. It sails at 20 meters a second." in told(made, new=True)
+    world = {"preview": {"spells": [made]}}
+    slower = complete(read("make the ghost ship slower", world).spell, [made])
+    assert (slower["speed"], slower["color"]) == (12.5, "#ff4a3d")
+    blue = complete(read("make the ship #0044ff", world).spell, [made])
+    assert (blue["speed"], blue["color"]) == (20, "#0044ff") and "It glows in #0044ff." in told(blue, new=False)
+    capped = read("make the ghost ship sail at 300 mph", world)
+    assert capped.spell.speed == 60 and "60 meters a second" in capped.notes[0]
+
+
+def test_a_ship_that_nobody_said_more_about_stays_pale():
+    made = complete(Spell(element="ghost"), [])
+    assert (made["speed"], made["color"]) == (13, "#91ffed")
+    assert "glows" not in told(made, new=True)
+    # A world file from before had neither.
+    assert known_spells([{name: made[name] for name in made if name not in ("speed", "color")}]) == [made]

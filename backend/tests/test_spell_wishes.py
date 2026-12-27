@@ -28,7 +28,7 @@ ICE = {"id": "s1", "name": "Ice shards", "key": "q", "element": "ice", "way": "t
     ("Create an ice spell in a spiral around me", "ice", "take that shape", "fall from the sky"),
     ("Create a fire spell that chases the enemy and sings a song", "fire", '"sings", "song"', "how hard they hit"),
     ("Create a spell with a ghost ship that shoots cannonballs at the enemy", "ghost", '"cannonballs"',
-     "how tall it is"),
+     "how tall and fast it is"),
 ])
 def test_what_a_spell_cannot_do_is_named_with_the_nearest_thing(message, element, says, nearest) -> None:
     asked = read(message, EMPTY)
