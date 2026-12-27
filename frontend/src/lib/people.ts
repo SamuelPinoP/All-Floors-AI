@@ -17,7 +17,7 @@ export const TOPS: readonly Choice<PersonLook["top"]>[] = [
   { value: "dress", label: "Dress" },
 ];
 export const HATS: readonly Choice<PersonLook["hat"]>[] = [
-  { value: "none", label: "None" }, { value: "cap", label: "Cap" }, { value: "straw", label: "Straw hat" }, { value: "beanie", label: "Beanie" },
+  { value: "none", label: "None" }, { value: "cap", label: "Cap" }, { value: "straw", label: "Straw hat" }, { value: "beanie", label: "Beanie" }, { value: "fedora", label: "Felt hat" },
 ];
 export const BEARDS: readonly Choice<PersonLook["beard"]>[] = [
   { value: "none", label: "None" }, { value: "moustache", label: "Moustache" }, { value: "full", label: "Full beard" },
@@ -51,6 +51,8 @@ export function surprise(person: PersonLook, random = Math.random): PersonLook {
   const tops = man ? TOPS.filter(({ value }) => value !== "dress") : TOPS;
   return {
     ...person, ...one(SKINS), jacket,
+    // What was picked exactly gives way, and the shape of the body and the face stays.
+    figure: person.figure ? { ...person.figure, outfit: null, cut: null, footwear: null } : person.figure,
     hairstyle: one(HAIR[person.body].slice(0, grown && man ? 6 : 5)).value, hair: person.age === "elder" ? "#b8b2aa" : one(HAIRS),
     beard: man && grown && random() < 0.4 ? one(BEARDS).value : "none", hat: random() < 0.35 ? one(HATS).value : "none", hatColor: one(CLOTH),
     top: one(tops).value, shirt: random() < 0.6 ? jacket : "#ece4d4", trousers: one(TROUSERS), shoes: one(SHOES).value,

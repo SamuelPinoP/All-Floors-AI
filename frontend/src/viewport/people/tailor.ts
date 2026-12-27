@@ -27,7 +27,7 @@ export class Tailor {
   async dress(order: Order): Promise<Outfit> {
     const { portions, ...rig } = await new Promise<Built>((done, failed) => this.take({ order, done, failed }));
     if (this.closed) return new Promise(() => {});
-    return { ...rig, worn: portions.map((portion) => ({ geometry: portionGeometry(portion), material: this.pictures.material(portion) })) };
+    return { ...rig, worn: portions.map((portion) => { const geometry = portionGeometry(portion); return { geometry, material: this.pictures.surface(portion, geometry) }; }) };
   }
 
   private take(job: Job) {

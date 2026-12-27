@@ -1,3 +1,4 @@
+import type { Stand } from "../lib/designs";
 import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
@@ -31,6 +32,8 @@ import "./Viewport.css";
 export interface ViewportHandle {
   /** Goes to a thing, or to where all of several are in sight. */
   focus: (ids: string | string[]) => void;
+  /** Stands in front of somebody: close to the face, or far enough to see all of them. */
+  regard: (id: string, part: "face" | "body") => void;
   startPlay: () => boolean;
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
@@ -41,6 +44,8 @@ export interface ViewportHandle {
   portrait: (object: SceneObject) => string | null;
   /** Puts something on a stand to turn it around. Null when the 3D view is gone. */
   inspect: (object: SceneObject) => Promise<Turntable | null>;
+  /** Somebody who isn't in the world, on a stand. Null when the 3D view is gone. */
+  meet: (object: SceneObject) => Promise<Stand | null>;
   /** The files a game engine wants of something that needn't be in the world. */
   packThing: (object: SceneObject) => Promise<Blob>;
   /** The model of something that needn't be in the world, as a GLB file with its parts and names. */
@@ -291,6 +296,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
 
   useImperativeHandle(ref, () => ({
     focus: (ids: string | string[]) => viewRef.current?.focus(ids),
+    regard: (id: string, part: "face" | "body") => viewRef.current?.regard(id, part),
     startPlay: () => {
       if (preview && shown !== preview) viewRef.current?.load(preview);
       const started = viewRef.current?.startPlay() ?? false;
@@ -306,6 +312,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     playStart: () => viewRef.current?.playStart() ?? null,
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
+    meet: async (object) => (await viewRef.current?.meet(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     workbench: (...args) => viewRef.current?.workbench(...args) ?? null,
