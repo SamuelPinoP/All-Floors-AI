@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Handover, type SentFile } from "../api";
 import type { EditScene } from "../lib/edits";
 import { readSound } from "../sound/files";
 import { asVersion, goingOut, returned, type Kept, type Of } from "../sound/further";
 import { decodeFine, hearOne, hushListening } from "../sound/listen";
 import { fineWavOf, loudnessOf, shaped, type Samples } from "../sound/wave";
-import { labelOf, studiosFor, type Choice, type Kind } from "../studios/studios";
+import { studiosFor, type Kind } from "../studios/studios";
 import type { Preview } from "../types";
-import { Button, ButtonLink, IconButton } from "../ui/Button";
+import { Button, ButtonLink } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { TextField } from "../ui/Field";
 import { Notice } from "../ui/Panel";
-import { Check, Copy, Folder, Play } from "./Icons";
+import { useLook, words } from "../lib/useLook";
+import { FolderPlace, Programs } from "./Handover";
+import { Play } from "./Icons";
 import "./TakeFurther.css";
 
-const day = (date: string) => new Date(`${date}T12:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 const channelsOf = (sound: Samples) => Array.from({ length: sound.numberOfChannels }, (_, i) => sound.getChannelData(i));
-const words = (error: unknown, otherwise: string) => (error instanceof Error && error.message ? error.message : otherwise);
 /** How loud both are when they are compared, so that the louder one doesn't seem better for that alone. */
 const EVEN = 0.12;
 
@@ -30,25 +30,6 @@ async function madeOf(of: Of, preview: Preview, only?: string) {
   }));
 }
 
-function Program({ choice: { studio, use }, here, picked, onPick }: { choice: Choice; here: boolean; picked: boolean; onPick: () => void }) {
-  return <label className="further__program" data-picked={picked || undefined}>
-    <input type="radio" name="program" className="further__pick" checked={picked} onChange={onPick} />
-    <span className="further__about">
-      <span className="further__head">
-        <span className="further__name">{studio.name}</span>
-        {use.label && <span className={`further__label further__label--${use.label}`}>{labelOf(use)}</span>}
-        <span className="further__price">{here ? "On this PC" : studio.price}</span>
-      </span>
-      <span className="further__best">{use.best}</span>
-      {picked && <span className="further__why">{use.why} For {studio.systems}. Looked up on {day(studio.checked)}.</span>}
-      {picked && <span className="further__links">
-        {use.source && <a href={use.source} target="_blank" rel="noreferrer">Where this comes from</a>}
-        <a href={studio.page} target="_blank" rel="noreferrer">{studio.name}'s own page</a>
-      </span>}
-    </span>
-  </label>;
-}
-
 /** Takes a sound to a program that can do more with it, and brings it back as a new version. */
 export function TakeFurther({ of, label, preview, projectId, program: named, sent, volume, edit, onClose }: {
   of: Of; label: string; preview: Preview; projectId: string; volume: number; edit: EditScene;
@@ -60,7 +41,7 @@ export function TakeFurther({ of, label, preview, projectId, program: named, sen
 }) {
   const kind: Kind = of === "music" ? "music" : "sound", choices = useMemo(() => studiosFor(kind), [kind]);
   const [picked, pick] = useState((choices.find(({ studio }) => studio.id === named) ?? choices[0]).studio.id), [out, setOut] = useState(sent);
-  const [busy, setBusy] = useState(false), [trouble, setTrouble] = useState(""), [copied, setCopied] = useState(false), [shut, setShut] = useState(false);
+  const [busy, setBusy] = useState(false), [trouble, setTrouble] = useState(""), [opened, setOpened] = useState(true);
   const [here, setHere] = useState<string[]>([]);
   useEffect(() => { api.programsHere().then(({ installed }) => setHere(installed), () => undefined); }, []);
   const program = out?.program ?? choices.find(({ studio }) => studio.id === picked)!.studio.name;
@@ -69,22 +50,7 @@ export function TakeFurther({ of, label, preview, projectId, program: named, sen
   const { back, strangers } = useMemo(() => (out ? returned(out) : { back: [], strangers: [] }), [out]);
   useEffect(() => hushListening, []);
 
-  const look = useCallback(async () => {
-    if (!place) return;
-    try {
-      const now = await api.lookFurther(place);
-      setOut((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
-    } catch (error) {
-      setTrouble(words(error, "The folder can't be read."));
-    }
-  }, [place]);
-  // Whoever comes back from the other program sees at once what changed.
-  useEffect(() => {
-    if (!place) return;
-    const timer = setInterval(() => { if (!document.hidden) void look(); }, 4000);
-    window.addEventListener("focus", look);
-    return () => { clearInterval(timer); window.removeEventListener("focus", look); };
-  }, [place, look]);
+  useLook(place, setOut, setTrouble);
 
   async function send() {
     setBusy(true);
@@ -94,27 +60,19 @@ export function TakeFurther({ of, label, preview, projectId, program: named, sen
       const files = await madeOf(of, preview);
       made = await api.sendFurther({ project: projectId, of, label, program, files: files.map(({ name: file, heard, loud }): SentFile => ({ name: file, loud, ...(heard ? { heard } : {}) })) });
       for (const { name: file, channels, rate } of files) await api.putFurther(made.id, file, new Blob([fineWavOf(channels, rate) as BlobPart]));
+      setOpened((await api.showFurther(made.id).catch(() => ({ shown: false }))).shown);
       setOut(await api.lookFurther(made.id));
-      await open(made.id);
     } catch (error) {
       if (made) void api.endFurther(made.id).catch(() => undefined);
       setTrouble(words(error, "The files couldn't be made. Try again."));
     }
     setBusy(false);
   }
-  async function open(id: string) {
-    const { shown } = await api.showFurther(id).catch(() => ({ shown: false }));
-    setShut(!shown);
-  }
   async function start(id: string) {
     setTrouble("");
     const { started } = await api.startFurther(out!.id, id).catch(() => ({ started: false }));
     if (!started) setTrouble(`${program} didn't start. Open it yourself, and the files from the folder.`);
   }
-  async function copy() {
-    await navigator.clipboard.writeText(out!.folder).then(() => setCopied(true), () => setTrouble("The place couldn't be copied. Select it and press Ctrl C."));
-  }
-
   const bring = async (file: string) => {
     const raw = await api.fetchFurther(place!, file);
     try {
@@ -172,9 +130,7 @@ export function TakeFurther({ of, label, preview, projectId, program: named, sen
     </>}>
       <div className="further">
         <p>Another program can do more with this sound than the studio. It comes back as a new version, and the one you have stays.</p>
-        <div className="further__programs" role="radiogroup" aria-label="Program">
-          {choices.map((choice) => <Program key={choice.studio.id} choice={choice} here={here.includes(choice.studio.id)} picked={choice.studio.id === picked} onPick={() => pick(choice.studio.id)} />)}
-        </div>
+        <Programs choices={choices} here={here} picked={picked} onPick={pick} />
         {paid && free && <p className="further__note">{free} costs nothing and opens the same files.</p>}
         <p className="further__note">The files stay in a folder on this PC. Nobody pays to be in this list.</p>
         {trouble && <Notice tone="bad" role="alert">{trouble}</Notice>}
@@ -191,12 +147,7 @@ export function TakeFurther({ of, label, preview, projectId, program: named, sen
         <li>When it sounds right, export it as WAV or FLAC into the same folder, under the same name.</li>
         <li>Come back here. You hear both before you choose, also next week.</li>
       </ol>
-      <div className="further__folder">
-        <code className="further__place">{out.folder}</code>
-        <IconButton label={copied ? "Copied" : "Copy the place"} onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
-        <Button onClick={() => void open(out.id)}><Folder size={14} />Open the folder</Button>
-      </div>
-      {shut && !back.length && <p className="further__note" role="status">The folder didn't open by itself. Copy its place, then paste it into your file window.</p>}
+      <FolderPlace out={out} opened={opened} quiet={back.length > 0} />
       {ready && <Button className="further__get" kind={back.length ? "plain" : "main"} onClick={() => void start(used.id)}>Open in {program}</Button>}
       {out.others.length > 0 && <Notice tone="warn">{out.others.join(", ")} can't be heard here. If it's a project of {program || "the program"}, export it as WAV or FLAC as well.</Notice>}
       {strangers.length > 0 && <Notice tone="warn">Which sound is {strangers.join(", ")}? Save it under the name of the one it belongs to, such as {out.files[0].name}.</Notice>}
