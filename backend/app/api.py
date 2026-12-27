@@ -684,8 +684,11 @@ async def bring_back_model(
     exact: Annotated[bool, Query()] = False,
     message: Annotated[str | None, Query(min_length=1, max_length=1200)] = None,
     reply: Annotated[str | None, Query(min_length=1, max_length=400)] = None,
+    version: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    program: Annotated[str, Query(max_length=60)] = "",
 ) -> dict[str, Any]:
     """A changed version of an object's model, in its place. With `every`, all copies of a brought model change.
+    `version` names it, and then the model that stood there stays among the object's versions.
     `exact` is for a file that the studio saved itself, at the object's real size. A chat message that asked for
     the change comes with its answer, and both are kept with the rest of the chat."""
     raw = await _model_file(request)
@@ -700,7 +703,8 @@ async def bring_back_model(
         entry, place = await asyncio.to_thread(own_models.changed, _settings(request).models_dir, raw, thing, exact)
         await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
         batch = SceneEditBatch.model_validate({"commands": [
-            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place}]})
+            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place,
+             "version": {"name": version, "program": program} if version else None}]})
         said = (message, reply) if message and reply else None
         return await request.app.state.generation.apply_edits(project_id, batch, said)
     except ValueError as exc:

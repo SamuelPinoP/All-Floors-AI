@@ -1,7 +1,7 @@
 import list from "./studios.json";
 
 /** Kinds of things that can go to another program so far. */
-export type Kind = "sound" | "music";
+export type Kind = "sound" | "music" | "model";
 export type Label = "recommended" | "popular";
 
 /** What a program is good for, and why it's in the list. A label always has a reason that anybody can look up. */
@@ -19,11 +19,11 @@ export interface Studio {
 
 export const STUDIOS = list as Studio[];
 /** The jobs that a program can be the best at. */
-export const JOBS: Record<string, string> = { clean: "cleaning up", shape: "shaping", mix: "mixing" };
+export const JOBS: Record<string, string> = { clean: "cleaning up", shape: "shaping", mix: "mixing", reshape: "reshaping" };
 export const labelOf = ({ label, job }: Use) => (label === "recommended" ? `Recommended for ${JOBS[job]}` : label === "popular" ? "Popular" : "");
 /** What the studio writes for each kind, and what it can read when it comes back. */
-export const WRITES: Record<Kind, string> = { sound: "WAV", music: "WAV" };
-export const READS: Record<Kind, readonly string[]> = { sound: ["WAV", "FLAC", "MP3", "OGG", "M4A"], music: ["WAV", "FLAC", "MP3", "OGG", "M4A"] };
+export const WRITES: Record<Kind, string> = { sound: "WAV", music: "WAV", model: "GLB" };
+export const READS: Record<Kind, readonly string[]> = { sound: ["WAV", "FLAC", "MP3", "OGG", "M4A"], music: ["WAV", "FLAC", "MP3", "OGG", "M4A"], model: ["GLB"] };
 
 export interface Choice { studio: Studio; use: Use }
 /** The programs for a kind of thing. What costs nothing comes first among equals, because it can be tried at once. */
