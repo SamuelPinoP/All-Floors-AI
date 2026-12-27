@@ -2324,7 +2324,7 @@ export class SceneView {
   private buildPaths(preview: Preview) {
     const paths = this.quality.detailedGround ? (preview.paths ?? []).filter((path) => path.kind === "path" && path.points.length > 1) : [];
     this.stones = paths.map((path, i) => {
-      const mesh = new THREE.Mesh(this.track(pathStones(path, (x, z) => this.ground(x, z), 7 + i)), this.stoneMaterial ??= pathStoneMaterial());
+      const mesh = new THREE.Mesh(this.track(pathStones(path, (x, z) => this.ground(x, z), 7 + i)), this.stoneMaterial ??= pathStoneMaterial(this.wetness));
       mesh.name = `Path ${i + 1}`;
       mesh.receiveShadow = mesh.castShadow = true;
       this.terrainGroup.add(mesh);

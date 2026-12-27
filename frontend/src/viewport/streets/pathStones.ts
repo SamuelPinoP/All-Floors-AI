@@ -96,21 +96,26 @@ export function pathStones(path: Pick<Path, "points" | "width_m">, height: (x: n
   return geometry;
 }
 
-/** Weathered grey stone: grain, stains, small pits, and moss that creeps in from the joints. */
-export function pathStoneMaterial(): THREE.MeshStandardMaterial {
+/** Weathered grey stone: grain, stains, small pits, and moss that creeps in from the joints. `wet` is how much rain lies on it, from 0 to 1. */
+export function pathStoneMaterial(wet: THREE.IUniform<number> = { value: 0 }): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ color: "#8d877c", roughness: 0.9, vertexColors: true });
   material.name = "Path stone";
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.stoneWet = wet;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vStoneAt;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvStoneAt = position;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vStoneAt;\n${GROUND_NOISE}
+      .replace("#include <common>", `#include <common>\nvarying vec3 vStoneAt;\nuniform float stoneWet;\n${GROUND_NOISE}
         float stoneGrain(vec2 at) { return groundNoise(at * 9.0) * 0.45 + groundNoise(at * 31.0 + 5.0) * 0.30 + groundNoise(at * 97.0 + 9.0) * 0.25; }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         float grain = stoneGrain(vStoneAt.xz), stain = groundNoise(vStoneAt.xz * 2.3 + 40.0);
         diffuseColor.rgb *= mix(0.70, 1.22, grain) * mix(vec3(0.90, 0.92, 0.96), vec3(1.08, 1.02, 0.92), stain);
         // The rim is darker than the top, so moss starts there.
         float moss = smoothstep(0.52, 0.72, groundNoise(vStoneAt.xz * 1.1 + 12.0) * 0.6 + groundNoise(vStoneAt.xz * 6.0) * 0.4 + (1.0 - vColor.g) * 0.35);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.120, 0.022) * mix(0.7, 1.5, grain), moss * 0.85);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.120, 0.022) * mix(0.7, 1.5, grain), moss * 0.85);
+        // Rain lies in the pits first, and reaches the high grain last.
+        float film = smoothstep(0.0, 0.35, stoneWet * 1.35 - grain * 0.6);
+        diffuseColor.rgb *= mix(1.0, 0.52, film);`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, mix(0.28, 0.6, moss), film);")
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         vec3 stoneX = dFdx(-vViewPosition), stoneY = dFdy(-vViewPosition), stoneR1 = cross(stoneY, normal), stoneR2 = cross(normal, stoneX);
         float stoneHigh = stoneGrain(vStoneAt.xz) * 0.010, stoneDet = dot(stoneX, stoneR1);
