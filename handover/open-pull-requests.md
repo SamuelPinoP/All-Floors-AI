@@ -21,24 +21,39 @@ After #472: `handover/smart-exports`, then `handover/smart-exports-models`. The 
 
 Two traps from today: a push to a branch in checks starts them all again (15 to 35 minutes), and a merge ahead of another pull request in the same files costs that one a new round.
 
-## State on Dec 25, 11:20 PM Eastern (04:20 UTC, Dec 26), from Samuel's side
+## State on Dec 26, 10 PM Eastern (03:00 UTC, Dec 27), from Samuel's side
 
 GitHub wins over this list. One task merges, the one that works through the tickets.
 
-**In `main`, each published by itself:** #487 (0.5.3), #482 (0.5.4), #492 from `trunks` and `cut-parts` (0.5.5), #493 from `foothills` (0.5.6), #494 from `ghost-ship` (0.5.7), #496 in place of `download-retry` (closes #352), #497 (part of #462: the local AI has room to answer in a large world), #499 (browser tests wait 90 seconds for whatever appears). `main` failed once after #497, with nothing broken: a 10-second wait on a slow machine. #499 mends that.
+**In `main`, each published by itself:**
+
+| Version | What | From |
+|---|---|---|
+| 0.5.3 | #487: fallen leaves, young trees, ferns | its own branch |
+| 0.5.4 | #482: strands of hair, Windows' own voices | its own branch |
+| 0.5.5 | #492: trunks and bark, cutting a part out of a model | `trunks`, `cut-parts` |
+| 0.5.6 | #493: foothills, brooks, roads past the edge | `foothills` |
+| 0.5.7 | #494: the ghost ship | `ghost-ship` |
+| 0.5.8 | #496 (download retry), #497 (room for the local AI, part of #462), #499 (longer waits in the browser tests) | |
+| 0.5.9 | #498: a sound to another program and back | `smart-exports` |
+| 0.5.10 | #500: a model to Blender and back, as a version of the same thing | `smart-exports-models` |
+| 0.5.11 | #460: people from a description, four designs to pick from, with a note that today's people are simple stand-ins | its own branch |
+| 0.5.12, being published | #501: cacti, bushes and driftwood in exported worlds (closes #301) | `export-plants` |
+| 0.5.13, once `main` passes | #503: the clearing on the home screen, worn stones on footpaths | `clearing`, `stone-path` |
 
 **Open:**
 
-| What | From | State |
-|---|---|---|
-| #498: take a sound to another program and back (#445, #446, #447, #456) | `handover/smart-exports` | passed its checks, joined with `main` again, checks running |
-| #460: people from descriptions | its own branch | needs joining and rebuilding of its people files |
-| #491: React 19 and three.js 0.188 | `handover/checks` | on hold, see #495: three.js 0.188 draws worlds wrong |
+| What | State |
+|---|---|
+| #504: say which part of a spell can't be done yet (#436), a ghost ship's speed and color (part of #433), one line for #502 | checks running |
+| #491: React 19 and three.js 0.188, in place of #212 and #214 | on hold, see #495: three.js 0.188 draws worlds wrong |
 
 **Closed because the work was in `main`:** #345, #393, #350.
 
-**What is left** of #267, #421, #433, #462 and #485 is written on each ticket.
+**What is left** is written on each ticket: #267, #421, #433, #449, #462, #479, #480, #485.
 
-**Next:** `smart-exports-models`, `export-plants`, `stone-path`, `clearing`, then #436 and the rests above.
+**Nobody has tried yet:** any of this on a real graphics card, the versions since 0.5.1 on a Windows PC, Blender or the sound programs for real, and the real local AI with the shorter description of large worlds (#497).
+
+**Next:** the rests above. The branches `smart-exports`, `smart-exports-models`, `export-plants`, `stone-path`, `clearing`, `trunks`, `cut-parts`, `foothills` and `ghost-ship` hold nothing more that `main` lacks. Rafael decides about deleting them.
 
 Joining `main` into a branch no longer starts the six-hour object maker trial (#496).
