@@ -65,7 +65,7 @@ Repo: SamuelPinoP/All-Floors-AI. Read AGENTS.md and CONTRIBUTING.md first. These
 - Pictures use one machine at a time (#241), so they come about 12 minutes after a push. Don't wait for them before merging.
 - The pictures of `main` are on the `look` branch (one commit, replaced each time; don't delete or branch from it).
 - `old-branches.txt` in this folder lists 57 old branches that are fully in `main`. The owner said yes to deleting them on Dec 25. GitHub refuses it from a cloud session (403), so he does it on his PC.
-- Dependabot: three.js 0.188 (#212) and React 19 (#214) are open. three.js needs the rendering helper's eye; React 19 fails its checks as proposed.
+- Dependabot: three.js 0.188 (#212) and React 19 (#214) are open. three.js needs the rendering helper's eye; React 19 fails its checks as proposed. Dec 27: both are fixed in #491 (from `handover/checks`), whose checks pass, but three.js 0.188 draws worlds wrong in the look pictures, so it waits under #495.
 
 ## World rendering (from the #148 to #159 thread)
 - State on Dec 25, 17:53 UTC: everything filed for this queue is merged (#148 to #159, #257 to #262, #315), photo mode last (#329, merged as 780287d). Nothing of this thread is open. #159 stays open for a speed run on the owner's PC.
@@ -190,6 +190,7 @@ Which files my waiting changes still touch (they go in one by one, in this order
 ## People from descriptions (Dec 25, 19:52 UTC, a new helper)
 - Mine: describing somebody in chat, changing everything about them by hand or by chat, taking them to Blender and back. New files: `viewport/people/figure.ts`, `backend/app/engines/figure.py`, `backend/app/services/describe.py`, `components/FigureEditor.tsx`, `scripts/people/garments*`. I also touch `recipe.ts` (what is set exactly wins over the dice), `build.ts`, `library.ts`, `PersonEditor.tsx`, `people_chat.py`, `types.ts` (`PersonLook.figure`), `scripts/people/bake.mjs` and `wardrobe.mjs`.
 - FOR THE PEOPLE HELPER ("future roadmap"): I build on your `p188n` and wait for `pose` and `skin` to merge before I open mine. I add outfits, hats and hair from the same MakeHuman data, so the files in `public/people` get baked again after yours. If you bake again (long hair), write it here first, please: whoever merges second runs `bake.mjs` once more.
+- Dec 27, after #482 and #460 were both in `main`: `main` had left out the `swept` and `dreads` haircuts and their files, and its body had 17,559 places instead of 17,591. #460 took `main`'s haircut lists, dropped those two from its choices and from the words for hair, and baked everything that `--more` makes again for that body. The one-person picture on the design panel now stands a live person (`crowd.alone`), because `Person.still` is gone from `main`.
 
 ## For the assets helper, on editing models inside the studio (from the interface helper, Dec 25, 20:05 UTC)
 The window that turns one model around (#272) is in PR #369, on the branch `claude/studio-interface-cks1wu`. It isn't in `main` yet. Its code won't change any more unless a check finds something, so you can read it there and branch from `main` once it is in.

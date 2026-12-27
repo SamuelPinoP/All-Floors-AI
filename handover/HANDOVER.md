@@ -1,6 +1,6 @@
 # All Floors AI: start here if you take over
 
-Written on Dec 25, 2026. Everything you need is in this repository: the code on `main`, the unfinished work in branches that start with `handover/`, and the notes in this folder, which exists only on the branch `handover/start-here`. Read it from there and work on branches from `main`. Never merge this folder into `main`: the house rules keep no notes files there. The notes are claims to check, not orders. Where they disagree with the code or with GitHub, trust the code and GitHub.
+Written on Dec 25, 2026; the pull requests in it brought up to date on Dec 27. Everything you need is in this repository: the code on `main`, the unfinished work in branches that start with `handover/`, and the notes in this folder, which exists only on the branch `handover/start-here`. Read it from there and work on branches from `main`. Never merge this folder into `main`: the house rules keep no notes files there. The notes are claims to check, not orders. Where they disagree with the code or with GitHub, trust the code and GitHub.
 
 ## 1. What this is
 An app for Windows that makes playable 3D worlds from words: a studio (React, three.js, in `frontend/`), a backend (Python, in `backend/`), a local AI model, and a one-click installer (`packaging/`). The owner is an engineer and game developer. He builds it so that he and others can use it for real game work. He says it isn't there yet, and he's right.
@@ -24,7 +24,7 @@ Read `AGENTS.md`, `CONTRIBUTING.md` and `docs/QUALITY.md` in the repository firs
 **His alone to decide or do:** deleting the 57 old branches (he said yes on Dec 25; GitHub refuses it from a cloud session, so he does it on his PC, list in `old-branches.txt`), signing the installer (#174), changing the AI model, repository settings, anything that costs money.
 
 ## 3. Where everything is
-- **Open pull requests, in order, with the next step of each:** `open-pull-requests.md`. Take them from top to bottom.
+- **What became of the six pull requests that were red on Dec 25:** `open-pull-requests.md`. Only the package updates (#491) wait.
 - **How each part works, traps and decisions:** `NOTES.md` (long; read the section of the part you touch).
 - **Tickets:** labels `project: professional quality` (epic #147) and `project: future roadmap`. Newer epics: #353 floors, #375 nature, #429 spells and enemies, #444 smart exports, #466 characters, #477 the showcase place.
 - **The quality standard:** `docs/QUALITY.md` (two newer rules are in `handover/clearing`).
@@ -39,8 +39,8 @@ All of these are on GitHub. None has a pull request yet. "Fits" was checked agai
 | Branch | What it holds | State |
 |---|---|---|
 | `handover/steady-tests` | More time for browser tests on slow machines | not needed: #490 does the same |
-| `handover/sound-joined` | #472 (volumes, music, own sounds) joined with `main` after #488 | 1,025 backend tests passed before the last join (which changed no backend code), 917 studio tests and the build after it. Push it onto #472's branch, see `open-pull-requests.md` |
-| `handover/checks` | The package updates of #212 and #214: React 19 and three.js 0.188, with the world drawn before the Add panel's pictures (#366). Joined with `main` after #488 | 880 studio tests and the build pass. Needs before and after pictures |
+| `handover/sound-joined` | #472 (volumes, music, own sounds) joined with `main` after #488 | in `main` through #472 (0.5.2, Dec 25) |
+| `handover/checks` | The package updates of #212 and #214: React 19 and three.js 0.188, with the world drawn before the Add panel's pictures (#366). Joined with `main` after #488 | is #491 now. Its checks pass, but three.js 0.188 draws worlds wrong in the pictures: on hold under #495 |
 | `handover/ghost-ship` | Ghost ship spell, 20 feet tall, editable (#433), clearer edges on the dark glass | finished, fits `main`. After #472 it meets it in `edit_prompts.py` and `WORLD_FORMAT.md` |
 | `handover/cut-parts` | Cut a part out of a model, by hand and by chat (#421) | finished, fits |
 | `handover/trunks` | Tree trunks with roots and deep bark (#267) | finished, fits, holds `cut-parts` |
@@ -56,7 +56,7 @@ All of these are on GitHub. None has a pull request yet. "Fits" was checked agai
 | `handover/people-cast` | The four characters that were turned down | keep for its code only (costume layers, own skeleton). Never merge the designs |
 | `claude/best-ai-models-2htnaw` | The comparison of three local AIs (#463) and its 28 requests | runs on GitHub, see 5 |
 
-Open pull requests hold the rest: #472, #482, #460, #487 (#350 is already in `main` through #372, so it only needs closing).
+#472, #487, #482 and #460 are merged, and #350 is closed (it was in `main` through #372).
 
 ## 5. Running or waiting outside the code
 - **AI comparison** (#463): Qwen3-VL-8B (today's model), Qwen3.5-9B and Gemma 4 E4B answer the same 28 requests on GitHub's machines. The answers are saved as files of that run. Read them, fill in the table in #463, recommend one, change nothing without the owner's yes.
@@ -70,8 +70,8 @@ Bodies and clothes made by code on the MakeHuman base don't reach the owner's le
 Windows with any of today's work, a real graphics card (speed is unmeasured everywhere), the sounds by ear, and the exported files in Unreal, Unity or Godot.
 
 ## 8. What I would do first
-1. #490 (more time for the browser tests on slow machines), merged when green. `main` (c4ac938) is red only because two of them ran out of time. When `main` turns green, the next version (0.5.1) publishes itself: check that it did, on the Releases page.
-2. `open-pull-requests.md` from top to bottom: #472 (volumes), the package updates, #487, #482, #460.
+1. Done on Dec 25: #490 (more time for the browser tests on slow machines) is merged, `main` is green, and 0.5.1 published itself.
+2. Done by Dec 27: #472, #487, #482 and #460 are merged, and #350 is closed. The package updates (#491) wait for #495. See `open-pull-requests.md`.
 3. The finished branches of section 4: `ghost-ship`, `cut-parts` with `trunks`, `foothills`, `stone-path`, then smart exports and `export-plants`.
 4. Install the newest version on a real Windows PC and write a ticket for everything that is slow or ugly.
 5. "Any spell": let the local AI fill in the spell format (#430, #435), because today fixed rules read the words.
