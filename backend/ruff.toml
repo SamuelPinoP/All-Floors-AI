@@ -16,3 +16,5 @@ ignore = ["ASYNC109"]
 # The prompt contract and its examples are sent to the model exactly as
 # written, one example per line. Wrapping them risks changing that text.
 "app/llm/prompts.py" = ["E501"]
+# Tables of words, one meaning on each line. Wrapped, they can't be read as tables any more.
+"app/services/describe.py" = ["E501"]

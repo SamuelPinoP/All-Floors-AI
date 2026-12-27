@@ -1,6 +1,7 @@
 import type { Parts } from "./engine/parts";
 import type { Spell } from "./engine/spells";
 import type { Look } from "./viewport/character/look";
+import type { Figure } from "./viewport/people/figure";
 
 export type Theme =
   | "cyberpunk"
@@ -106,6 +107,10 @@ export interface PersonLook extends Look {
   route_ends?: "back" | "round" | "stop";
   /** Which face, out of a million. People saved before faces had numbers go by their id. */
   face?: number;
+  /** What is set exactly about their body, face and clothes. The face number decides the rest. */
+  figure?: Figure | null;
+  /** The words they were made from. */
+  described?: string;
   /** What was written about them, for when they talk. */
   persona?: { about: string; wants: string; manner: string; voice?: string } | null;
 }
@@ -478,6 +483,13 @@ export interface ChatTurn {
   edited_at?: string | null;
   engine?: EngineInfo;
   error?: boolean;
+  /** What the message was answered with, to pick from. Every round stays. */
+  designs?: {
+    kind: "person";
+    rounds: Array<{ title: string; designs: Array<{ id: string; name: string; differs: string; person: PersonLook; height: number }> }>;
+    question: { text: string; answers: Array<{ id: string; label: string }> };
+    picked: string[];
+  };
   /** The sound that this answer offers to take to another program, and the program that was named. */
   further?: { of: string; program: string | null };
 }
