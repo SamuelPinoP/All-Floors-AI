@@ -59,6 +59,8 @@ export interface SentFile { name: string; heard?: string; loud: number }
 /** A folder on this PC with something that went to another program, and what lies in it now. */
 export interface Handover {
   id: string; of: string; label: string; program: string; made: string; folder: string;
+  /** The object that a model belongs to. */
+  thing?: string;
   files: SentFile[];
   found: Array<{ name: string; state: "same" | "changed" | "new"; bytes: number }>;
   /** Files that can't be heard, such as a project of the other program. */
@@ -84,7 +86,7 @@ export const api = {
     }),
   /** Keeps a sound file on this PC and says what it is called there. */
   /** Makes a folder on this PC for something that goes to another program. */
-  sendFurther: (what: { project: string; of: string; label: string; program: string; files: SentFile[] }) =>
+  sendFurther: (what: { project: string; of: string; thing?: string; label: string; program: string; files: SentFile[] }) =>
     request<Handover>("/api/further", { method: "POST", body: JSON.stringify(what) }),
   putFurther: async (place: string, name: string, file: Blob) => {
     const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`, { method: "PUT", body: file });
@@ -128,7 +130,7 @@ export const api = {
     request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
   leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
   /** A changed version of an object's model, in its place. `every` changes all copies of a model that somebody brought. `exact`: the file was saved by the studio, at its real size. `said` is the chat message that asked for it, and its answer. */
-  bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string }) =>
+  bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string } | { version: string; program: string }) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/objects/${encodeURIComponent(object)}/model?${new URLSearchParams({ every: String(every), exact: String(exact), ...said })}`, {
       method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
     }),

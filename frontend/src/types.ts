@@ -80,6 +80,9 @@ export interface SceneObject {
   detail?: string;
   asset?: AssetRecipe;
   library_asset_id?: string;
+  /** What stood here first and what came back better from another program. `version` stands here now. */
+  versions?: ModelVersion[];
+  version?: string;
   group_id?: string;
   group_name?: string;
   material?: MaterialSettings;
@@ -286,6 +289,7 @@ export interface Take {
   heard?: string;
 }
 /** A sound or the music as it was at one time, or as it came back better from another program. */
+export interface ModelVersion { id: string; name: string; program?: string; made?: string; made_from?: string }
 export interface SoundVersion {
   id: string; name: string; program?: string; made?: string; made_from?: string;
   takes: Take[]; volume: number; pitch: number;

@@ -9,7 +9,7 @@ import { sharePictures } from "./sharedPictures";
 export interface PackModel {
   name: string;
   levels: THREE.Mesh[][];
-  /** Simple shapes to collide with. Without them it's one shape around the whole model. */
+  /** Simple shapes to collide with. Without them it's one shape around the whole model, and an empty list is for what people walk through. */
   solids?: THREE.BufferGeometry[];
 }
 /** Where a copy of a model stands: metres, y up, turned around y in radians. */
