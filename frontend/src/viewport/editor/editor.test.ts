@@ -4,7 +4,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { toWorkOn } from "../models/dress";
 import { openGlb } from "../models/glbFile";
 import { Clay } from "./clay";
-import { added, boxOf, copied, cut, mirrored, openDraft, painted, pivotOf, posed, reshaped, split, stepBy, stepOn, stepsFrom, topOf, unpainted, without, type Draft } from "./draft";
+import { added, boxOf, copied, cut, mirrored, openDraft, painted, pivotOf, posed, reshaped, split, spotOf, stepBy, stepOn, stepsFrom, topOf, turningAt, unpainted, without, type Draft } from "./draft";
+import { underBrush } from "./marks";
 import { readPartTalk } from "../../lib/partTalk";
 import { doPartTalk } from "./talk";
 import { writeDraft } from "./write";
@@ -69,6 +70,40 @@ describe("a model that is edited", () => {
     expect(named(next.draft, "Body").skins.slice(1)).toEqual(body.skins.slice(1));
     expect(cut(draft, body.id, body.skins.map(() => new Set<number>()))).toBeNull();
     expect(cut(draft, body.id, body.skins.map(({ geometry }) => new Set(Array.from({ length: geometry.index!.count / 3 }, (_, i) => i))))).toBeNull();
+  });
+
+  it("turns around the point that somebody chose, also after it was saved, and doesn't move when that is chosen", async () => {
+    const { draft, source } = await car(), body = named(draft, "Body"), made = cut(draft, body.id, topOf(body)!, "Roof")!, roof = made.draft.find(({ id }) => id === made.id)!, back = spotOf(roof, "back"), box = boxOf([roof]);
+    const next = turningAt(made.draft, roof.id, back), hung = named(next, "Roof");
+    expect(pivotOf(hung).distanceTo(back)).toBeLessThan(1e-6);
+    expect(back.z).toBeCloseTo(box.min.z, 4);
+    expect(boxOf([hung]).min.distanceTo(box.min)).toBeLessThan(1e-4);
+    // Its back edge stays where it is while the front lifts.
+    const lifted = named(posed(next, hung.id, { turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5).toArray() as [number, number, number, number] }), "Roof");
+    expect(boxOf([lifted]).max.y).toBeGreaterThan(box.max.y + 0.3);
+    expect(spotOf(lifted, "back").distanceTo(back)).toBeLessThan(1e-4);
+    const again = named((await openDraft(writeDraft(source, next, "Car").buffer)).draft, "Roof"), far = named(turningAt(next, hung.id, new THREE.Vector3(0, 9, 0)), "Roof");
+    expect(again.pinned).toBe(true);
+    expect(pivotOf(again).distanceTo(back)).toBeLessThan(1e-4);
+    // Even a point far from the part counts, once it was chosen.
+    expect(pivotOf(far).toArray()).toEqual([0, 9, 0]);
+    expect(boxOf([far]).max.distanceTo(box.max)).toBeLessThan(1e-4);
+  });
+
+  it("stops a mark at the edges and borders that somebody wants it to stop at", () => {
+    // A roof of three planes, each a little steeper, next to a flat pane of glass.
+    const strip = (points: [number, number][]) => {
+      const corners = points.flatMap(([x, y]) => [x, y, 0, x, y, 1]), index = points.slice(1).flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]);
+      return { geometry: new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(corners, 3)).setIndex(index) };
+    };
+    const roof = strip([[0, 0], [1, 0], [2, -0.36], [2.7, -1.06]]), glass = strip([[-1, 0], [0, 0]]), middle = new THREE.Vector3(0.5, 0, 0.5);
+    const sizes = (crease: number, border: boolean, wide = 9) => underBrush([roof, glass], { skin: 0, face: 0 }, middle, wide, { crease, border }).map(({ size }) => size);
+    expect(sizes(15, true)).toEqual([2, 0]);
+    expect(sizes(22, true)).toEqual([4, 0]);
+    expect(sizes(70, true)).toEqual([6, 0]);
+    expect(sizes(70, false)).toEqual([6, 2]);
+    // The brush is as wide as before, and what it doesn't reach has no mark.
+    expect(sizes(70, false, 0.6)).toEqual([2, 0]);
   });
 
   it("is written with the model's own pictures and untouched shapes, byte for byte", async () => {
@@ -165,6 +200,19 @@ describe("a part that is asked for in words", () => {
     const lid = done((await ask("open the hood", before)).answer).draft;
     expect(boxOf([named(lid, "Bonnet")]).max.y).toBeGreaterThan(boxOf([named(before, "Bonnet")]).max.y + 0.5);
     expect(boxOf(done((await ask("close the hood", lid)).answer).draft).max.y).toBeCloseTo(boxOf(before).max.y, 3);
+  });
+
+  it("lets a part turn around one of its sides, and opens it from there", async () => {
+    const { answer, before } = await ask("hinge the hood at its front edge"), { draft, reply } = done(answer), hood = named(draft, "Bonnet"), front = spotOf(named(before, "Bonnet"), "front");
+    expect(reply).toContain("The bonnet of Red car turns around its front now.");
+    expect(pivotOf(hood).distanceTo(front)).toBeLessThan(1e-5);
+    const wide = named(done((await ask("open the hood", draft)).answer).draft, "Bonnet");
+    // It lifts at the back now, and stays where it is at the front.
+    expect(boxOf([wide]).max.y).toBeGreaterThan(boxOf([hood]).max.y + 0.5);
+    expect(spotOf(wide, "front").distanceTo(front)).toBeLessThan(1e-4);
+    expect(readPartTalk("let the lid open from the left side")).toMatchObject({ part: "lid", hinge: "left" });
+    expect(readPartTalk("rotate the door around its rear edge")).toMatchObject({ part: "door", hinge: "back" });
+    expect(readPartTalk("turn it around its middle")).toBeNull();
   });
 
   it.each(["sedan", "hatch", "suv", "van", "coupe"])("cuts the roof out of the body of a %s when it is meant", async (kind) => {

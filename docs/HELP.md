@@ -132,13 +132,14 @@ Every model can be changed right here: what the studio made, what you brought an
 - **Move**, **Turn** and **Resize** it with the handles (**W**, **E**, **R**), or type its position, size and turn. A car door turns at its hinge.
 - **Look** gives it another color, roughness, metal, glow, or makes it see-through. With **On every part with this surface**, everything of the same material changes.
 - **Sculpt** (**T**) shapes it with a brush: grab, pull, push, smooth or flatten. **Shape** makes the whole part thicker, narrower at one end, twisted, bent or smoother.
-- **Cut out** (**C**) marks an area with a brush and makes it a part of its own, so a stripe, a panel or a roof can have its own color.
+- **Cut out** (**C**) marks an area with a brush and makes it a part of its own, so a stripe, a panel or a roof can have its own color. The mark stops at edges and where another surface begins: **Stops at edges of** says how sharp an edge has to be, and **Stop at another surface** can be turned off.
+- **Turning point** (**O**) chooses where a part turns and grows from, like the hinge of a lid: click on the part, pull the handles, or choose one of its sides. The part stays where it is, and the point is saved with it. In the chat, "hinge the hood at its front edge" does the same.
 - **Duplicate**, **Mirror** and **Delete** it, **Take apart** a part whose pieces don't touch, or **Add a shape**: a box, ball, cylinder, cone, ring or plate.
 - **Ctrl Z** and **Ctrl Y** go back and forth, and the eye hides a part while you work behind it.
 
 Or say it. With a car selected, type `Make the roof of this car red`, `Make the doors black`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
 
-**Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it, and a changed tree stands still in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
+**Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it. A changed tree still moves in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
 
 ## Make things do something
 
