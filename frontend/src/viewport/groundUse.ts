@@ -57,19 +57,19 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
     });
   }
   /** Bare soil beside a strip and nothing growing on it. `half` is half its width, `soil` how far the soil reaches. */
-  const strip = (points: [number, number, number][], half: number, soil: number) => {
+  const strip = (points: [number, number, number][], half: number, soil: number, verge = 0.8) => {
     for (let i = 1; i < points.length; i++) {
       const [ax, , az] = points[i - 1], [bx, , bz] = points[i];
       const dx = bx - ax, dz = bz - az, length = dx * dx + dz * dz || 1;
       paint((ax + bx) / 2, (az + bz) / 2, Math.sqrt(length) / 2 + half + soil + 0.5, (wx, wz) => {
         const t = Math.min(1, Math.max(0, ((wx - ax) * dx + (wz - az) * dz) / length));
         const distance = Math.hypot(wx - ax - dx * t, wz - az - dz * t);
-        return [0, fade(distance, half + 0.2, half + soil), fade(distance, half, half + 0.8)];
+        return [0, fade(distance, half + 0.2, half + soil), fade(distance, half, half + verge)];
       });
     }
   };
   for (const road of preview.roads) strip(road.points, road.width_m / 2 + 1.8, 3.5);
-  for (const path of preview.paths ?? []) strip(path.points, path.width_m / 2 - 0.2, 0.7);
+  for (const path of preview.paths ?? []) strip(path.points, path.width_m / 2 - 0.2, 0.55, 0.45);
   // Rivers write how far their edge is, so the ground itself can draw the bank and the bed.
   for (const river of preview.rivers ?? []) river.points.forEach((to, i) => {
     if (!i) return;

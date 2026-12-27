@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
+from app.clearing import build_clearing
 from app.config import Settings
 from app.engines.game_export import GameOptions, PlayerMissing, export_game, makes_windows_apps
 from app.engines.play_export import export_godot
@@ -515,6 +516,19 @@ async def open_world_file(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/samples/clearing", status_code=201)
+async def open_clearing(request: Request) -> dict[str, Any]:
+    """A copy of the clearing that ships with the studio, to walk through and to change."""
+    store = request.app.state.store
+
+    def make() -> dict[str, Any]:
+        world = build_clearing()
+        project = store.create(name=world["name"], prompt=world["prompt"])
+        return store.save_generation(project["id"], **world)
+
+    return await asyncio.to_thread(make)
+
+
 @router.post("/projects/{project_id}/export/godot")
 async def export_godot_project(project_id: str, request: Request) -> Response:
     """A Godot 4 project around the world the studio sends, so that both hold the same shapes and surfaces."""
@@ -684,8 +698,11 @@ async def bring_back_model(
     exact: Annotated[bool, Query()] = False,
     message: Annotated[str | None, Query(min_length=1, max_length=1200)] = None,
     reply: Annotated[str | None, Query(min_length=1, max_length=400)] = None,
+    version: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    program: Annotated[str, Query(max_length=60)] = "",
 ) -> dict[str, Any]:
     """A changed version of an object's model, in its place. With `every`, all copies of a brought model change.
+    `version` names it, and then the model that stood there stays among the object's versions.
     `exact` is for a file that the studio saved itself, at the object's real size. A chat message that asked for
     the change comes with its answer, and both are kept with the rest of the chat."""
     raw = await _model_file(request)
@@ -700,7 +717,8 @@ async def bring_back_model(
         entry, place = await asyncio.to_thread(own_models.changed, _settings(request).models_dir, raw, thing, exact)
         await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
         batch = SceneEditBatch.model_validate({"commands": [
-            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place}]})
+            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place,
+             "version": {"name": version, "program": program} if version else None}]})
         said = (message, reply) if message and reply else None
         return await request.app.state.generation.apply_edits(project_id, batch, said)
     except ValueError as exc:

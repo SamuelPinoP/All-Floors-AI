@@ -24,7 +24,7 @@ from app.services.materials import MaterialSettings
 from app.services.music import Music, Piece, fitting
 from app.services.own_sounds import FileName, Kept, Take
 from app.services.sound_mix import KINDS, Heard, Sound, with_sound
-from app.services import sound_versions
+from app.services import model_versions, sound_versions
 from app.services.sound_versions import NewVersion
 from app.services.parts import Behaviour, Parts, behaviour, called
 from app.services.pieces import USUAL
@@ -253,6 +253,20 @@ class ReplaceModel(EditModel):
     """How large the old version is by itself, when an object may show it larger or smaller."""
     offset: Vec3 = (0, 0, 0)
     """From where the old version stands to where the new one does, before they are made larger or smaller."""
+    version: model_versions.NewModelVersion | None = None
+    """Keeps the model that is there, and makes this one a version beside it."""
+
+
+class UseModelVersion(EditModel):
+    type: Literal["use_model_version"]
+    object_ids: list[str] = Field(min_length=1, max_length=MAX_SCENE_OBJECTS)
+    version: str = Field(min_length=1, max_length=40)
+
+
+class RemoveModelVersion(EditModel):
+    type: Literal["remove_model_version"]
+    object_ids: list[str] = Field(min_length=1, max_length=MAX_SCENE_OBJECTS)
+    version: str = Field(min_length=1, max_length=40)
 
 
 class DuplicateObject(EditModel):
@@ -504,7 +518,8 @@ class TakeOutFloor(EditModel):
 
 
 _Edit = (
-    AddObject | AddAssetInstance | ReplaceModel | DuplicateObject | GroupObjects | UpdateObject | MoveObject
+    AddObject | AddAssetInstance | ReplaceModel | UseModelVersion | RemoveModelVersion
+    | DuplicateObject | GroupObjects | UpdateObject | MoveObject
     | DeleteObjects | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind | SetMusic
     | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
@@ -1289,7 +1304,7 @@ def apply_object_commands(
             entry = (library or {}).get(command.asset_id)
             if entry is None:
                 raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
-            ids = list(dict.fromkeys(command.object_ids))
+            ids, which = list(dict.fromkeys(command.object_ids)), model_versions.new_id()
             for object_id in ids:
                 obj = objects[_object_index(objects, object_id)]
                 if obj["kind"] == "person":
@@ -1303,11 +1318,33 @@ def apply_object_commands(
                 new["size"] = [round(value * by, 4) for value, by in zip(entry["size"], scale, strict=True)]
                 _validate_bounds(blueprint, tuple(new["position"]), tuple(new["size"]))
                 kept = {name: obj[name] for name in ("label", "group_id", "group_name", "parts") if obj.get(name)}
+                before = copy.deepcopy(obj)
                 obj.clear()
                 obj.update(new, **kept)
+                if command.version:
+                    try:
+                        model_versions.add_version(before, obj, command.version, which)
+                    except ValueError as exc:
+                        raise SceneEditError(str(exc)) from exc
                 replay += [{"type": "delete_objects", "object_ids": [object_id]},
                            {"type": "add_object", "object": copy.deepcopy(obj)}]
             changes.append({"type": command.type, "object_ids": ids, "label": entry["label"]})
+        elif isinstance(command, (UseModelVersion, RemoveModelVersion)):
+            ids = list(dict.fromkeys(command.object_ids))
+            uses = isinstance(command, UseModelVersion)
+            change = model_versions.use_version if uses else model_versions.remove_version
+            for object_id in ids:
+                obj = objects[_object_index(objects, object_id)]
+                try:
+                    now = change(obj, command.version)
+                except ValueError as exc:
+                    raise SceneEditError(str(exc)) from exc
+                _validate_bounds(blueprint, tuple(now["position"]), tuple(now["size"]))
+                obj.clear()
+                obj.update(now)
+                replay += [{"type": "delete_objects", "object_ids": [object_id]},
+                           {"type": "add_object", "object": copy.deepcopy(obj)}]
+            changes.append({"type": command.type, "object_ids": ids, "label": obj["label"]})
         elif isinstance(command, GroupObjects):
             ids = list(dict.fromkeys(command.object_ids))
             selected = [objects[_object_index(objects, object_id)] for object_id in ids]

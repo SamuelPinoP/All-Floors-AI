@@ -9,6 +9,7 @@ import { PlainWalls } from "./buildings/models";
 import { insideOf } from "./buildings/rooms";
 import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
+import { pathStoneMaterial, pathStones } from "./streets/pathStones";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { roadsBeyond } from "./streets/beyond";
 import { buildAssetGeometry } from "./assets";
@@ -63,6 +64,8 @@ import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wild } from "./wild/wild";
+import { woodPictures } from "./wild/wildModels";
+import type { BarkKind } from "./treeShapes";
 import { Rocks } from "./scenery/rocks";
 import { PackMaker, solidsOf, worldPack } from "./worldPack";
 import { Workbench } from "./editor/workbench";
@@ -321,6 +324,9 @@ export class SceneView {
   private roadHeights: RoadHeights | null = null;
   private lanes: Lane[] = [];
   private roadMaterial: THREE.Material | null = null;
+  private stoneMaterial: THREE.Material | null = null;
+  /** The stones of each footpath. */
+  private stones: THREE.Mesh[] = [];
   /** 0 when roads are dry, 1 in heavy rain. */
   private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
@@ -657,6 +663,7 @@ export class SceneView {
     this.applyAtmosphere();
     this.buildTerrain(preview);
     this.buildRoads(preview.roads, preview);
+    this.buildPaths(preview);
     this.waters.fill(preview, this.outsideHeight);
     this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
@@ -1184,7 +1191,7 @@ export class SceneView {
   /** The world on screen as a binary glTF file, made from the same shapes and surfaces. */
   async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
-    const people = await this.crowd.outfits("middle");
+    const [people] = await Promise.all([this.crowd.outfits("middle"), this.rocks?.ready, this.wild.ready, this.buildings.props.ready]), looks = this.treeLooks(walls);
     const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
@@ -1193,8 +1200,8 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, rocks: [...(this.rocks?.copies() ?? []), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
-      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: this.treeLooks(walls), sky: this.rig.state,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
+      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
     })).finally(() => {
@@ -1213,6 +1220,7 @@ export class SceneView {
     return surfaces;
   }
 
+  private woodLooks(side: number) { return (kind: BarkKind) => woodPictures(this.renderer, kind, side); }
   private treeLooks(side: number) { return new TreeLooks((kind) => barkPictures(this.renderer, kind, side), this.renderer); }
 
   /** One object as a binary glTF file, standing at the origin. */
@@ -1244,7 +1252,7 @@ export class SceneView {
   /** The models of this world, or of one object in it, as a ZIP for game engines: levels of detail, collision shapes and where each copy stands. */
   async exportPack(title: string, only?: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
-    await Promise.all([this.rocks?.ready, this.buildings.props.ready]);
+    await Promise.all([this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
     if (!this.preview) throw new Error("Open a world before you export it.");
     const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
     return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
@@ -1269,10 +1277,10 @@ export class SceneView {
   }
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
-    const { buildings } = this;
+    const { buildings } = this, bark = this.treeLooks(side);
     return worldPack(title, {
-      objects, buildings, side, bark: this.treeLooks(side), surfaces: this.ownSurfaces(),
-      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : this.rocks?.copies() ?? [],
+      objects, buildings, side, bark, surfaces: this.ownSurfaces(),
+      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)),
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
@@ -2117,6 +2125,7 @@ export class SceneView {
     this.weather.dispose();
     this.bounce?.dispose();
     this.roadMaterial?.dispose();
+    this.stoneMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
@@ -2182,6 +2191,7 @@ export class SceneView {
     this.haloPoints = null;
     this.aroundMesh = null;
     this.dressing = [];
+    this.stones = [];
     this.materialCache.clear();
     for (const item of this.objectDisposables) item.dispose();
     this.objectDisposables = [];
@@ -2311,6 +2321,18 @@ export class SceneView {
       mesh.receiveShadow = true;
       this.roadGroup.add(mesh);
     }
+  }
+
+  /** Worn stones on every footpath. Where detail is switched off, a path is only trodden soil. */
+  private buildPaths(preview: Preview) {
+    const paths = this.quality.detailedGround ? (preview.paths ?? []).filter((path) => path.kind === "path" && path.points.length > 1) : [];
+    this.stones = paths.map((path, i) => {
+      const mesh = new THREE.Mesh(this.track(pathStones(path, (x, z) => this.ground(x, z), 7 + i)), this.stoneMaterial ??= pathStoneMaterial(this.wetness));
+      mesh.name = `Path ${i + 1}`;
+      mesh.receiveShadow = mesh.castShadow = true;
+      this.terrainGroup.add(mesh);
+      return mesh;
+    });
   }
 
   private mergeGeometry(
