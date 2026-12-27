@@ -23,7 +23,12 @@ export interface Spell {
   field?: FieldShape;
   /** Only for a ghost: metres from the keel of its ship to the top of the mast. */
   tall?: number;
+  /** How fast it sails, in metres per second, and the colour it glows in. */
+  speed?: number;
+  color?: string;
 }
+/** What a ghost ship glows in when nobody chose a colour. */
+export const SHIP_COLOR = "#91ffed";
 
 export const ELEMENTS = ["ice", "fire", "lightning", "dark", "ghost"] as const;
 export type Element = (typeof ELEMENTS)[number];
@@ -118,7 +123,7 @@ const mix = (a: V3, b: V3, t: number): V3 => add(a, between(a, b), t);
 export interface Caster { x: number; y: number; z: number; ahead: { x: number; z: number } }
 
 /** A ghost ship rises beside the caster and sails over the ground, in a curve, until its bow is in whoever it was sent at. */
-export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster, goal: V3) {
+export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster, goal: V3, speed: number = TIMING.ghost.speed) {
   const { ahead } = caster, right = { x: -ahead.z, z: ahead.x }, side = -(1.6 + tall * 0.34), front = Math.min(tall * 0.9, Math.hypot(goal[0] - caster.x, goal[2] - caster.z) * 0.35);
   if (bolt.state === "landed" || time < bolt.born) return;
   if (time < bolt.leaves) {
@@ -130,7 +135,9 @@ export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster,
   if (bolt.state !== "flies") {
     bolt.state = "flies";
     bolt.from = [...bolt.at];
-    bolt.lands = bolt.leaves + Math.min(2.8, Math.max(0.8, Math.hypot(goal[0] - bolt.at[0], goal[2] - bolt.at[2]) / TIMING.ghost.speed));
+    // Near or far, there is time to see it sail. A ship that is twice as fast takes half of it.
+    const usual = TIMING.ghost.speed;
+    bolt.lands = bolt.leaves + Math.min(2.8, Math.max(0.8, Math.hypot(goal[0] - bolt.at[0], goal[2] - bolt.at[2]) / usual)) * usual / speed;
   }
   const start = bolt.from!, flat: V3 = [goal[0] - start[0], 0, goal[2] - start[2]], far = lengthOf(flat), straight = unit(flat), stop = add(goal, straight, -Math.min(far * 0.5, tall * SHIP_LONG * 0.42));
   const share = Math.min(1, (time - bolt.leaves) / (bolt.lands - bolt.leaves)), t = share ** 1.45, s = 1 - t, turn = add(start, [ahead.x, 0, ahead.z], far * 0.45);

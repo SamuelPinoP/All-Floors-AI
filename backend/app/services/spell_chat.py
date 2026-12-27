@@ -18,8 +18,9 @@ from app.services.placing import Place, find_spot
 from app.services.pieces import PIECES
 from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
 from app.services.spells import (
-    ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, USUAL, FieldShape, Spell, usual_damage, with_spell,
+    ELEMENTS, FREE, MOST_AT_ONCE, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, FieldShape, Spell, usual_damage, with_spell,
 )
+from app.services.spell_wishes import ALSO, DOES, NAMED, SETS, SETS_USUAL, TALK, WISHES
 
 TRY = "\"Create an ice spell that with Q lands 20 ice shards on the enemy\""
 
@@ -329,10 +330,38 @@ _TALL = [re.compile(pattern, re.I) for pattern in (
     rf"\b(?:tall|high|height|size)\b[^\d,.;]{{0,16}}(?P<n>\d{{1,3}}(?:\.\d+)?)\s*{_UNIT}")]
 
 
-def _ghost(text: str) -> tuple[dict[str, Any], list[str]]:
-    """What a sentence says about a ghost ship. How tall it is isn't how far it goes."""
+# What a ghost ship can glow in, by the words people use.
+GLOWS = {
+    "red": "#ff4a3d", "crimson": "#e0213a", "orange": "#ff9a3d", "yellow": "#ffe066", "gold": "#ffd25a",
+    "golden": "#ffd25a", "green": "#5dff8a", "turquoise": "#91ffed", "teal": "#4fd8c8", "blue": "#5aa8ff",
+    "purple": "#b56bff", "violet": "#b56bff", "pink": "#ff7ad1", "white": "#f4f8ff", "silver": "#dfe8f2",
+    "gray": "#a9b4bd", "grey": "#a9b4bd", "black": "#14181d",
+}  # fmt: skip
+_GLOW = re.compile(rf"(?P<hex>#[0-9a-f]{{6}})\b|\b(?P<name>{'|'.join(GLOWS)})\b", re.I)
+_PACE = re.compile(
+    r"\b(?P<n>\d{1,3}(?:\.\d+)?)\s*(?P<unit>m(?:et(?:er|re)s?)?\s*(?:/|per|a|each)\s*s(?:ec(?:ond)?)?"
+    r"|km\s*/?\s*h|kph|kilomet\w+ (?:per|an) hour|mph|miles (?:per|an) hour|knots?)\b", re.I)
+_HASTE = re.compile(r"\b(?:(?P<up>fast(?:er)?|quick(?:er|ly)?|swift\w*|speedy|speeds? up)|slow(?:er|ly)?)\b", re.I)
+
+
+def _ghost(text: str, old: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """What a sentence says about a ghost ship. How tall it is isn't how far it goes, and neither is how fast."""
     said: dict[str, Any] = {}
     notes: list[str] = []
+    if found := _PACE.search(text):
+        unit = found["unit"].casefold()
+        by = 1 / 3.6 if unit[0] == "k" and unit[1] != "n" else 0.4470 if unit.startswith(("mph", "mile")) else (
+            0.5144 if unit[0] == "k" else 1)
+        speed = float(found["n"]) * by
+        said["speed"] = round(min(60.0, max(3.0, speed)), 1)
+        if said["speed"] != round(speed, 1):
+            notes.append(f"I made it sail at {said['speed']:g} meters a second, which is as far as that goes.")
+        text = text[:found.start()] + " " + text[found.end():]
+    elif found := _HASTE.search(text):
+        speed = (old or {}).get("speed", SHIP_SPEED) * (1.6 if found["up"] else 1 / 1.6)
+        said["speed"] = round(min(60.0, max(3.0, speed)), 1)
+    if found := _GLOW.search(_CALLED.sub(" ", text)):
+        said["color"] = (found["hex"] or GLOWS[found["name"].casefold()]).lower()
     if found := next((one for pattern in _TALL if (one := pattern.search(text))), None):
         unit = found["unit"].casefold()
         metres = float(found["n"]) * (0.3048 if unit in ("ft", "feet", "foot") else 0.9144 if unit[0] == "y" else 1)
@@ -398,7 +427,7 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         return _change_dark(text, dark[-1], spells)
     ghosts = [spell for spell in spells if spell["element"] == "ghost"]
     if ghosts and (ship := _SHIP_ONE.match(text)):
-        said, notes = _ghost(ship["how"])
+        said, notes = _ghost(ship["how"], ghosts[-1])
         if (strong := _stronger(ship["how"])) and "damage" not in said:
             said["damage"] = round(ghosts[-1]["damage"] * strong, 1)
         size = re.search(r"\b(?:(?P<up>bigger|larger|taller)|smaller)\b", ship["how"], re.I)
@@ -467,7 +496,8 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         said["damage"] = round(max(0.5, said.get("damage", old["damage"]) * strong), 1)
     if faster and "cooldown" not in said:
         said["cooldown"] = round(max(0.5, old["cooldown"] / 1.5), 1)
-    return Asked(spell=Spell.model_validate({**old, **said}), notes=tuple(notes))
+    left = _left_out(how, said.get("element", old["element"]))
+    return Asked(spell=Spell.model_validate({**old, **said}), notes=(*notes, *left))
 
 
 # Words that say something a spell already has a place for, or nothing at all.
@@ -494,6 +524,36 @@ def _unknown(text: str) -> str:
     return " ".join(list(dict.fromkeys(words))[:4])
 
 
+def _left_out(text: str, element: str) -> tuple[str, ...]:
+    """What a sentence asks of a spell that no part of it can hold, said so that nobody has to find out in Play."""
+    rest, missing = _CALLED.sub(" ", _QUOTED.sub(" ", text)), []
+    for wish in WISHES:
+        if element not in wish.does and wish.said.search(rest):
+            missing.append(wish)
+            rest = wish.said.sub(" ", rest)
+    notes = []
+    if missing:
+        whats = [wish.what for wish in missing]
+        said = whats[0] if len(whats) == 1 else ", ".join(whats[:-1]) + " or " + whats[-1]
+        # A field of dark glass is no answer to somebody who is making one.
+        nearest = "" if element in ("dark", "ghost") and NAMED[element] in missing[0].nearest else missing[0].nearest
+        notes.append(f"A spell can't {said} yet, so I left that out. {nearest}".rstrip())
+    others = [other for other in _ELEMENTS if other != element and any(
+        not ALSO.fullmatch(found[0]) for found in _WORDS[other].finditer(_WORDS[element].sub(" ", rest)))]
+    if others:
+        without = " or ".join(NAMED[other].removeprefix("a ") for other in others)
+        notes.append(f"A spell has one element so far, so this one is {NAMED[element]} and has no {without}. "
+                     "Make a second spell for that.")
+        for other in others:
+            rest = _WORDS[other].sub(" ", rest)
+    rest = re.sub(rf"\b(?:{DOES[element]})\b", " ", ALSO.sub(" ", _WORDS[element].sub(" ", rest)), flags=re.I)
+    if words := _unknown(TALK.sub(" ", rest)).split():
+        named = ", ".join(f"\"{word}\"" for word in words)
+        notes.append(f"I left out {named} too." if notes else
+                     f"I didn't know what to do with {named}. {SETS.get(element, SETS_USUAL)}")
+    return tuple(notes)
+
+
 def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     plain = _QUOTED.sub(" ", text)
     element = _element(plain)
@@ -513,6 +573,9 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         return None
     if element and element not in ELEMENTS:
         return Asked(answer=_cannot(element))
+    wish = next((wish for wish in WISHES if wish.said.search(plain)), None)
+    if not element and wish and not _CAST.search(plain):
+        return Asked(answer=f"A spell can't {wish.what} yet, so I changed nothing. {wish.nearest}")
     if not element and (unknown := _unknown(plain)):
         # Making ice of it would be an answer to another question.
         return Asked(answer=f"I can't make a spell of that yet ({unknown}), so I changed nothing. So far a spell can "
@@ -530,10 +593,12 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         at_one = re.search(r"\b(?:at|to|towards?|on)\s+(?:the|an|my)\s+(?:target(?:ed)?\s+)?enemy\b", plain, re.I)
         aim = "enemy" if at_one else "look"
         kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said}
-        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept), notes=tuple(notes))
+        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept),
+                     notes=(*notes, *_left_out(text, "dark")))
     if element == "ghost":
         said, notes = _ghost(text)
-        return Asked(spell=Spell.model_validate({"element": "ghost", **said}), notes=tuple(notes))
+        return Asked(spell=Spell.model_validate({"element": "ghost", **said}),
+                     notes=(*notes, *_left_out(text, "ghost")))
     said, notes = _within(said)
     if "damage" in said and said.pop("in_all"):
         said["damage"] = round(said["damage"] / said.get("count", usual.count), 2)
@@ -542,7 +607,8 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     said.pop("in_all", None)
     if not element:
         notes.append("You didn't say what it's made of, so it's ice.")
-    return Asked(spell=Spell.model_validate({"element": element or "ice", **said}), notes=tuple(notes))
+    element = element or "ice"
+    return Asked(spell=Spell.model_validate({"element": element, **said}), notes=(*notes, *_left_out(text, element)))
 
 
 def read(message: str, project: dict[str, Any]) -> Asked | None:
@@ -600,7 +666,12 @@ def told(
         where = "the spot you look at" if spell["aim"] == "look" else "the enemy you aim at"
         said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: a ghost ship {spell['tall']:g} "
                 f"meters tall rises out of the mist beside you, sails at {where} and runs through it. It takes "
-                f"{spell['damage']:g} of its health. Change its size in Spells, the wand on the left."]
+                f"{spell['damage']:g} of its health."]
+        if (color := spell.get("color", SHIP_COLOR)) != SHIP_COLOR:
+            said.append(f"It glows {next((name for name, glow in GLOWS.items() if glow == color), f'in {color}')}.")
+        if (speed := spell.get("speed", SHIP_SPEED)) != SHIP_SPEED:
+            said.append(f"It sails at {speed:g} meters a second.")
+        said.append("Change its size, speed and color in Spells, the wand on the left.")
         if instead:
             said.append(f"It takes the place of {instead} on that key.")
         if golem:

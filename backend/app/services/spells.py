@@ -37,9 +37,12 @@ USUAL: dict[str, Usual] = {
     "lightning": Usual(3, "fall", "Lightning", "lightning bolt", "lightning bolts"),
     # Not thrown at anybody: it fills a space, which `FieldShape` describes.
     "dark": Usual(1, "throw", "Dark glass", "field of dark glass", "fields of dark glass"),
-    # A pale ship that sails at an enemy and runs through it (#433). `Spell.tall` says how large it is.
+    # A pale ship that sails at an enemy and runs through it (#433). `Spell` says how tall and fast it is, and its
+    # color.
     "ghost": Usual(1, "throw", "Ghost ship", "ghost ship", "ghost ships"),
 }
+# How fast a ghost ship sails, in metres a second, and what it glows in, when nobody says otherwise.
+SHIP_SPEED, SHIP_COLOR = 13.0, "#91ffed"
 # Keys that already do something in Play.
 TAKEN = {"w": "walks forward", "a": "walks to the left", "s": "walks back", "d": "walks to the right",
          "e": "uses what is near you", "v": "changes the view"}
@@ -82,6 +85,9 @@ class Spell(PartModel):
     field: FieldShape | None = None
     # Only for a ghost ship: metres from its keel to the top of its mast.
     tall: float | None = Field(default=None, ge=1, le=30, allow_inf_nan=False)
+    # Its speed in metres a second, and what it glows in.
+    speed: float | None = Field(default=None, ge=3, le=60, allow_inf_nan=False)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
     @field_validator("key")
     @classmethod
@@ -124,6 +130,8 @@ def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
             "element": "ghost", "way": "throw", "aim": ask.aim, "count": 1,
             "damage": ask.damage if ask.damage is not None else 100.0, "reach": ask.reach, "cooldown": ask.cooldown,
             "tall": ask.tall or (old or {}).get("tall") or 6.0,
+            "speed": ask.speed or (old or {}).get("speed") or SHIP_SPEED,
+            "color": (ask.color or (old or {}).get("color") or SHIP_COLOR).lower(),
         }
     return {
         "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name,

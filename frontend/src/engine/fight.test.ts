@@ -144,6 +144,18 @@ describe("fire and lightning", () => {
 describe("a ghost ship", () => {
   const SHIP: Spell = { id: "s2", name: "Ghost ship", key: "g", element: "ghost", way: "throw", aim: "enemy", count: 1, damage: 100, reach: 45, cooldown: 5, tall: 6 };
 
+  it("gets there in half the time when it sails twice as fast", () => {
+    const sails = (speed?: number) => {
+      const { fight, run, look } = begin([golem("g1", 0, -18, { speed: 0 })], [{ ...SHIP, speed }]);
+      run(0.1);
+      const [ship] = fight.cast("g", look)!.bolts;
+      run(6);
+      return ship.lands - ship.leaves;
+    };
+    expect(sails(26)).toBeCloseTo(sails() / 2, 5);
+    expect(sails(13)).toBeCloseTo(sails(), 5);
+  });
+
   it("rises, sails at the enemy, and hits once with its bow", () => {
     const { fight, run, happened, look } = begin([golem("g1", 0, -18, { speed: 0 })], [SHIP]);
     run(0.1);

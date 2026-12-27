@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { ELEMENTS, type Element, type Spell } from "../../engine/spells";
+import { ELEMENTS, SHIP_COLOR, TIMING, type Element, type Spell } from "../../engine/spells";
 import type { FieldShape } from "../../engine/fields";
 import type { EditScene } from "../../lib/edits";
 import { castsFor, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
 import { useDraft } from "../../lib/useDraft";
 import type { Preview } from "../../types";
 import { Button } from "../../ui/Button";
-import { FieldGroup, Select, Slider, TextField } from "../../ui/Field";
+import { ColorField, FieldGroup, Select, Slider, TextField } from "../../ui/Field";
 import { Play, Trash } from "../Icons";
 import { SpellPicture } from "../SpellPicture";
 import { FieldEditor, type DrawViews } from "./FieldEditor";
@@ -75,7 +75,11 @@ export function SpellsPanel({ preview, busy, edit, onPlay, onField, drawViews }:
       </FieldGroup>
       {spell.field ? <FieldEditor shape={spell.field} cooldown={spell.cooldown} onChange={(field) => change({ field })} onCommit={commit} onCooldown={(cooldown) => change({ cooldown })} onField={onField} drawViews={drawViews} onBlinds={(blinds) => spell.field && choose({ field: { ...spell.field, blinds } })} />
       : <FieldGroup title="Power" hint={power(spell, foe?.parts?.foe?.health ?? null)}>
-        {spell.element === "ghost" ? <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={spell.tall ?? 6} onChange={(tall) => change({ tall })} onCommit={commit} />
+        {spell.element === "ghost" ? <>
+          <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={spell.tall ?? 6} onChange={(tall) => change({ tall })} onCommit={commit} />
+          <Slider label="Speed" unit="m/s" min={3} max={60} step={0.5} value={spell.speed ?? TIMING.ghost.speed} onChange={(speed) => change({ speed })} onCommit={commit} />
+          <ColorField label="Glows in" value={spell.color ?? SHIP_COLOR} onChange={(color) => change({ color })} onCommit={commit} />
+        </>
           : <Slider label="How many" min={1} max={60} step={1} value={spell.count} onChange={(count) => change({ count })} onCommit={commit} />}
         <Slider label={spell.element === "ghost" ? "Health it takes" : "Health each one takes"} min={0.5} max={300} step={0.5} value={Math.min(300, spell.damage)} onChange={(damage) => change({ damage })} onCommit={commit} />
         <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />
