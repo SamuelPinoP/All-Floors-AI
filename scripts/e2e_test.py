@@ -431,6 +431,16 @@ def home_screen(studio: Studio) -> str:
     page.go_back()
     page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=WAIT_MS)
 
+    # The place that ships with the studio opens as a world of one's own.
+    page.locator(".world-card", has_text="The clearing").first.get_by_role("button").first.click()
+    page.wait_for_url(re.compile(r"#/world/"), timeout=WAIT_MS)
+    studio.wait_until_drawn()
+    place = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
+    assert {"Old tree", "Cottage", "Bench"} <= {item["label"] for item in place["preview"]["objects"]}, "another world opened"
+    studio.shot("the-clearing")
+    page.go_back()
+    page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=WAIT_MS)
+
     page.keyboard.press("?")
     settings = page.get_by_role("dialog", name="Settings")
     settings.get_by_text("Paste at the pointer").wait_for(timeout=WAIT_MS)
@@ -442,7 +452,7 @@ def home_screen(studio: Studio) -> str:
     page.reload()
     studio.button("Settings").click()
     expect(page.get_by_label("Field of view value")).to_have_value("70")
-    return "a picture of the world, a copy, a new name, a delete undone, Back, and settings that stay"
+    return "a picture of the world, a copy, a new name, a delete undone, Back, the clearing, and settings that stay"
 
 
 def play_the_world(studio: Studio) -> str:
@@ -1825,7 +1835,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 45, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
            "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70}

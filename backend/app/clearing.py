@@ -13,7 +13,7 @@ from app.engines.blockout import build_preview
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint
-from app.services.scene_edits import AddObject, apply_object_commands
+from app.services.scene_edits import AddObject, apply_object_commands, new_object
 
 PROMPT = (
     "Create a small clearing in the early morning, with an old tree, a stone path through a meadow "
@@ -37,6 +37,8 @@ BLUEPRINT: dict[str, Any] = {
     "assumptions": ["Laid out by hand and shipped with the studio, not AI-generated."],
 }
 
+# White plaster on a foot of stone, ivy, and tiles of baked clay.
+COTTAGE = 18
 # x, z, how wide and how high.
 WOOD = [
     (14, -13, 7, 9), (7.5, -16.5, 8, 10.5), (-1, -19, 7.5, 9.5), (-13, -17, 8, 11), (20, -4, 7, 8.5), (18, 8, 6.5, 8),
@@ -89,7 +91,13 @@ def build_clearing() -> dict[str, Any]:
     blueprint = EnvironmentBlueprint.model_validate(BLUEPRINT)
     preview = build_preview(blueprint)
     preview["paths"] = [_path(preview["terrain"])]
-    preview, _, _ = apply_object_commands(blueprint, preview, _things(preview["terrain"]))
+    things = _things(preview["terrain"])
+    preview, _, _ = apply_object_commands(blueprint, preview, things)
+    # A thing's id decides its shape, so with ids of their own everybody opens the very same place.
+    for i, (thing, command) in enumerate(zip(preview["objects"], things, strict=True), 1):
+        thing.update(new_object(blueprint, command, [], object_id=f"clearing_{i:02d}"))
+        if thing["label"] == "Cottage":
+            thing["asset"]["params"]["seed"] = COTTAGE
     engine = EngineInfo(
         kind="heuristic",
         ai=False,

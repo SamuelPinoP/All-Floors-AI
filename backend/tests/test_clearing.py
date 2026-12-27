@@ -16,6 +16,12 @@ def test_the_clearing_is_a_small_place_made_by_hand():
     assert [path["kind"] for path in world["preview"]["paths"]] == ["path"]
 
 
+def test_everybody_opens_the_very_same_place():
+    first, second = (build_clearing()["preview"]["objects"] for _ in range(2))
+    assert first == second
+    assert len({item["id"] for item in first}) == len(first)
+
+
 def test_the_path_lies_on_the_ground_and_leads_to_the_cottage():
     preview = build_clearing()["preview"]
     path = preview["paths"][0]["points"]
