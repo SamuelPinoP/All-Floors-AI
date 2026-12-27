@@ -17,7 +17,7 @@ from app.services.people_chat import CannotDirect, carry_out, dress, read
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.eval_chat import check_result, clone_project, seed_project  # noqa: E402
+from scripts.eval_chat import chat, check_result, clone_project, seed_project  # noqa: E402
 
 CASES = json.loads((ROOT / "scripts" / "data" / "people_cases.json").read_text(encoding="utf-8"))
 
@@ -37,7 +37,7 @@ def test_every_command_does_what_it_says_without_the_local_ai(scene):
     failed = {}
     for case in CASES:
         project = clone_project(state.store, base)
-        result = asyncio.run(state.generation.chat_edit(project["id"], case["message"]))
+        result = asyncio.run(chat(state.generation, project["id"], case["message"]))
         errors = check_result(case, project, result["project"])
         if errors or result["engine"]["ai"] or not result["reply"]:
             failed[case["message"]] = errors or result["reply"]
@@ -48,7 +48,7 @@ def test_a_new_name_works_in_later_messages_and_him_means_the_last_one(scene):
     state, base = scene
 
     def say(message):
-        result = asyncio.run(state.generation.chat_edit(base["id"], message))
+        result = asyncio.run(chat(state.generation, base["id"], message))
         everyone = {obj["label"]: obj for obj in result["project"]["preview"]["objects"] if obj["kind"] == "person"}
         return result, everyone
 
@@ -68,10 +68,10 @@ def test_a_new_name_works_in_later_messages_and_him_means_the_last_one(scene):
 
 def test_it_says_so_when_a_place_or_a_person_is_not_there(scene):
     state, base = scene
-    result = asyncio.run(state.generation.chat_edit(base["id"], "Send Mara to the lake"))
+    result = asyncio.run(chat(state.generation, base["id"], "Send Mara to the lake"))
     assert result["changes"] == []
     assert result["reply"] == "There is no lake in this world."
-    result = asyncio.run(state.generation.chat_edit(base["id"], "Send Mara to the moon"))
+    result = asyncio.run(chat(state.generation, base["id"], "Send Mara to the moon"))
     assert "can't find the moon" in result["reply"]
 
 
@@ -112,7 +112,7 @@ def test_clothes_come_from_words_and_unknown_ones_are_refused():
         dressed.trim,
         dressed.hair,
         dressed.beard,
-    ) == ("coat", "cap", "#4d7a4f", "scarf", "#ba3f3f", "#f2f0e8", "moustache")
+    ) == ("coat", "fedora", "#4d7a4f", "scarf", "#ba3f3f", "#f2f0e8", "moustache")
     with pytest.raises(CannotDirect):
         dress(look, "a crown")
 

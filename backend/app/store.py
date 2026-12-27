@@ -324,6 +324,19 @@ class Store:
                         (json.dumps(messages), _now(), project_id))
         return self.get(project_id)
 
+    def change_chat(self, project_id: str, turn_id: str, change: dict[str, Any]) -> dict[str, Any] | None:
+        """Writes something into one message of a project's chat."""
+        with self._connect() as con:
+            row = con.execute("SELECT chat_messages FROM projects WHERE id=?", (project_id,)).fetchone()
+            messages = (_loads(row["chat_messages"]) or []) if row else []
+            turn = next((each for each in messages if each.get("id") == turn_id), None)
+            if turn is None:
+                return None
+            turn.update(change)
+            con.execute("UPDATE projects SET chat_messages=?, updated_at=? WHERE id=?",
+                        (json.dumps(messages), _now(), project_id))
+        return self.get(project_id)
+
     def talks(self, project_id: str, person_id: str, last: int = 60) -> list[dict[str, Any]]:
         """What somebody in a world remembers of you, oldest first."""
         with self._connect() as con:
