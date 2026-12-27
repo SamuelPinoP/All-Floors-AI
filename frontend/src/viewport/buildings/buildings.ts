@@ -3,6 +3,7 @@ import type { MaterialSettings, Preview, SceneObject } from "../../types";
 import type { PickRange } from "../mover";
 import { projectGeometry, projectRoof } from "../pbr";
 import type { Quality } from "../quality";
+import type { Wind } from "../wind";
 import type { SkyState } from "../skyModel";
 import { raiseApartments, raiseVilla } from "./blocks";
 import { raiseHouse } from "./house";
@@ -156,9 +157,9 @@ export class Buildings extends THREE.Group {
   readonly props: Props;
 
   /** `changed` runs when models for street things arrive, and is told when one couldn't. */
-  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, changed: (missing: boolean) => void = () => {}) {
+  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, changed: (missing: boolean) => void = () => {}, wind: Wind | null = null) {
     super();
-    this.props = new Props(quality, changed);
+    this.props = new Props(quality, changed, wind);
   }
 
   /** The pictures walls and roads are painted with, drawn when first asked for. */
