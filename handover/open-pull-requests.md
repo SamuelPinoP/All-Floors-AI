@@ -54,6 +54,6 @@ GitHub wins over this list. One task merges, the one that works through the tick
 
 **Nobody has tried yet:** any of this on a real graphics card, the versions since 0.5.1 on a Windows PC, Blender or the sound programs for real, and the real local AI with the shorter description of large worlds (#497).
 
-**Next:** the rests above. The branches `smart-exports`, `smart-exports-models`, `export-plants`, `stone-path`, `clearing`, `trunks`, `cut-parts`, `foothills` and `ghost-ship` hold nothing more that `main` lacks. Rafael decides about deleting them.
+**Next:** the rests above. The branches `smart-exports`, `smart-exports-models`, `export-plants`, `stone-path`, `clearing`, `trunks`, `cut-parts`, `foothills` and `ghost-ship` hold nothing that `main` lacks. `export-plants`, `stone-path` and `clearing` were taken over commit by commit and changed on the way, so git doesn't show them as merged. Rafael decides about deleting them.
 
 Joining `main` into a branch no longer starts the six-hour object maker trial (#496).
