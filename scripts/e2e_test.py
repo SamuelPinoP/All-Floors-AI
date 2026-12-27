@@ -1356,6 +1356,66 @@ def own_models(studio: Studio) -> str:
     return "a GLB file stood in the world with its pictures, and an object from a picture went the same way"
 
 
+def model_goes_out(studio: Studio) -> str:
+    """A model goes to a folder on this PC, is changed there as Blender would, and comes back as a version of the thing."""
+    page = studio.page
+    studio.open_world()
+    rocks = ROOT / "frontend" / "public" / "models" / "rocks"
+    url = f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[-1]}"
+    entry = httpx.post(f"{url}/assets/model", params={"name": "Boulder", "license": "CC0"},
+                       content=(rocks / "granite_boulder_a.glb").read_bytes(), timeout=60)
+    placed = httpx.post(f"{url}/edits", timeout=60, json={"commands": [
+        {"type": "add_asset_instance", "asset_id": entry.json()["id"], "position": [0, 0, 0]}]}).json()
+    thing = next(item for item in placed["project"]["preview"]["objects"] if item["label"] == "Boulder")
+
+    def now() -> dict:
+        objects = httpx.get(url, timeout=10).json()["preview"]["objects"]
+        return next(item for item in objects if item["id"] == thing["id"])
+
+    page.reload()
+    studio.wait_until_drawn()
+    studio.button("Objects").click()
+    page.get_by_role("treeitem", name="Boulder", exact=True).click()
+    further = studio.button("Take it further")
+    further.scroll_into_view_if_needed()
+    further.click()
+    choose = page.get_by_role("dialog", name="Take Boulder further")
+    expect(choose.get_by_role("radio", name="Blender")).to_be_checked()
+    studio.shot("take-a-model-further")
+    choose.get_by_role("button", name="Get the file ready").click()
+    window = page.get_by_role("dialog", name="Boulder in Blender")
+    folder = Path(window.locator(".further__place").inner_text(timeout=WAIT_MS))
+    out = folder / "boulder.glb"
+    assert out.read_bytes()[:4] == b"glTF", sorted(path.name for path in folder.iterdir())
+    expect(window.get_by_text("Nothing in the folder has changed yet.")).to_be_visible()
+
+    # What another program would do: export another shape under the same name.
+    out.write_bytes((rocks / "granite_spire_a.glb").read_bytes())
+    keep = window.get_by_role("button", name="Keep as a new version")
+    expect(keep).to_be_visible(timeout=WAIT_MS)
+    studio.shot("model-came-back")
+    window.get_by_role("textbox", name="Name of the new version").fill("Tall one")
+    keep.click()
+    window.wait_for(state="detached")
+    versions = page.get_by_role("list", name="Versions")
+    expect(versions.get_by_role("listitem")).to_have_count(2)
+    expect(versions.get_by_role("listitem").filter(has_text="Tall one")).to_contain_text("In use")
+    versions.scroll_into_view_if_needed()
+    studio.shot("model-versions")
+    changed = now()
+    assert changed["label"] == "Boulder" and changed["asset"] != thing["asset"], "the world still shows the first model"
+    # The new file's zero stands where the old one's did, so the middle of another shape may lie a few centimetres beside it.
+    moved = math.dist(changed["position"][::2], thing["position"][::2])
+    assert moved < 0.15, f"it moved {moved:.2f} m"
+
+    versions.get_by_role("button", name=re.compile("^Use ")).click()
+    expect(versions.get_by_role("listitem").first).to_contain_text("In use")
+    assert now()["asset"] == thing["asset"], "the first model didn't come back"
+    studio.button("Undo").first.click()
+    expect(versions.get_by_role("listitem").filter(has_text="Tall one")).to_contain_text("In use")
+    return "a boulder went out as a GLB, another shape came back as its second version, and the first one is a press away"
+
+
 def model_editor(studio: Studio) -> str:
     """Change a model part by part in the studio, put it back in the world, and keep it as a model of one's own."""
     page = studio.page
@@ -1868,6 +1928,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "local-ai": ("Local AI offer", local_ai),
     "own-models": ("Your own models", own_models),
     "model-editor": ("Editing a model", model_editor),
+    "model-further": ("A model goes to another program and comes back", model_goes_out),
 }
 
 
@@ -1904,7 +1965,8 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 SECONDS = {"scene": 180, "further": 95, "home": 45, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
            "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
-           "own-models": 160, "model-editor": 70}
+           "own-models": 160, "model-editor": 70,
+           "model-further": 130}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:
