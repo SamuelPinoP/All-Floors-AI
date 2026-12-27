@@ -40,6 +40,8 @@ class Persona(BaseModel):
     about: str = Field("", max_length=500)
     wants: str = Field("", max_length=240)
     manner: str = Field("", max_length=160)
+    # The name of a voice on the owner's PC. Empty, or a voice that isn't there, gives them one that suits.
+    voice: str = Field("", max_length=160)
 
 
 class Person(BaseModel):

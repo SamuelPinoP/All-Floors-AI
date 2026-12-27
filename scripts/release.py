@@ -6,10 +6,17 @@ match it. The release notes live in portfolio/release_notes/v<version>.md.
 
     python scripts/release.py version
     python scripts/release.py check [--tag v0.5.0]
+    python scripts/release.py next --commit SHA
+    python scripts/release.py prepare --version 0.5.1 --commit SHA
     python scripts/release.py publish --tag v0.5.0 --commit SHA --installer FILE
 
-`check` runs on every packaging build. `publish` runs only in the tag job of
-.github/workflows/portable-windows.yml, on the installer that job's build
+Every change to the app that passes CI on main becomes the next version by
+itself: `next` says which one, or nothing when there is nothing new to publish,
+and `prepare` writes that version and its notes into the checkout, never into
+the repository.
+
+`check` runs on every packaging build. `publish` runs only in the last job of
+.github/workflows/portable-windows.yml, on the installer that run's build
 tested. The release stays a draft until every file is attached, so nobody ever
 finds a release without its installer.
 """
@@ -32,7 +39,26 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = "All-Floors-AI-Setup.exe"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?")
 CI_WORKFLOW = "ci.yml"
+# What the installed app is made of. A change to anything else needs no new version.
+APP = ("backend/app", "backend/requirements.txt", "backend/requirements.lock.txt", "frontend", "packaging/windows",
+       "scripts/build_portable.py", "scripts/build_installer.py", "start.ps1", "start.bat")
 Command = Callable[[list[str]], str]
+NOTES = """## All Floors AI {version}
+
+**To install or update:** download **All-Floors-AI-Setup.exe** below and open it. Your worlds stay. An installed studio \
+offers the update by itself.
+
+### New since {before}
+
+{new}
+
+### Good to know
+
+- Windows 11, 64-bit. GitHub built this version by itself, installed it and opened it on Windows. Nobody tried it by \
+hand on a PC with a graphics card yet.
+- The installer isn't signed. Windows may say it protected your PC: choose **More info**, then **Run anyway**.
+- An older version has its installer on its own release page.
+"""
 
 
 def app_version(root: Path = ROOT) -> str:
@@ -68,6 +94,70 @@ def check(tag: str | None = None, root: Path = ROOT) -> str:
     if not notes.is_file() or not notes.read_text(encoding="utf-8").strip():
         raise FileNotFoundError(f"Write the release notes in {notes.relative_to(root).as_posix()}.")
     return version
+
+
+def numbers(version: str) -> tuple[int, int, int]:
+    match = VERSION.fullmatch(version)
+    if not match:
+        raise ValueError(f"{version!r} is not a version.")
+    return int(match[1]), int(match[2]), int(match[3])
+
+
+def newest_release(command: Command) -> str:
+    return command(["gh", "api", "repos/{owner}/{repo}/releases/latest", "--jq", ".tag_name"])
+
+
+def app_changed(before: str, after: str, command: Command) -> bool:
+    """Whether the app itself differs. Tests of the studio are not in the app."""
+    files = command(["git", "diff", "--name-only", "--no-renames", before, after, "--", *APP]).splitlines()
+    return any(".test." not in file for file in files)
+
+
+def next_version(commit: str, command: Command, root: Path = ROOT) -> str | None:
+    """The version to publish this commit of main as, or None when there is nothing to publish."""
+    if command(["gh", "api", "repos/{owner}/{repo}/commits/main", "--jq", ".sha"]) != commit:
+        return None  # main moved on: its newest commit gets the release
+    latest = newest_release(command)
+    if not app_changed(latest, commit, command):
+        return None
+    written = app_version(root)
+    if "-" in written:
+        raise ValueError(f"{written} is a preview. Tag it by hand.")
+    if numbers(written) > numbers(latest.removeprefix("v")):
+        return written  # somebody chose the version and wrote its notes
+    tags = [tag for tag in command(["git", "tag", "--list", "v*"]).splitlines() if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+    major, minor, patch = max(numbers(tag.removeprefix("v")) for tag in [latest, *tags])
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def whats_new(latest: str, commit: str, command: Command) -> list[str]:
+    """The titles of the pull requests that changed the app since the last release, newest first."""
+    lines = []
+    for merge in command(["git", "rev-list", "--first-parent", f"{latest}..{commit}"]).splitlines():
+        if not app_changed(f"{merge}^1", merge, command):
+            continue
+        subject, _, body = command(["git", "show", "--no-patch", "--format=%s%n%b", merge]).partition("\n")
+        number = re.match(r"Merge pull request #(\d+)", subject)
+        title = body.strip().splitlines()[0] if number and body.strip() else subject
+        # Without the @, so a title never notifies anybody.
+        lines.append(f"- {title.replace('@', '')}{f' (#{number[1]})' if number else ''}")
+    return lines
+
+
+def prepare(version: str, commit: str, command: Command, root: Path = ROOT) -> None:
+    """Write a version and its notes into this checkout, for the build and for the release."""
+    if app_version(root) == version:
+        return
+    latest = newest_release(command)
+    source = root / "backend" / "app" / "__init__.py"
+    text, changed = re.subn(r'^__version__ = ".*"$', f'__version__ = "{version}"', source.read_text(encoding="utf-8"),
+                            flags=re.MULTILINE)
+    if changed != 1:
+        raise ValueError(f"{source.name} does not set __version__ on a line of its own.")
+    source.write_text(text, encoding="utf-8", newline="\n")
+    new = "\n".join(whats_new(latest, commit, command)) or "- Small fixes."
+    notes_path(version, root).write_text(NOTES.format(version=version, before=latest.removeprefix("v"), new=new),
+                                         encoding="utf-8", newline="\n")
 
 
 def run_command(args: list[str]) -> str:
@@ -110,7 +200,8 @@ def publish(tag: str, commit: str, installer: Path, directory: Path, command: Co
     preview = "-" in version
     # `gh release create` keeps the release a draft until both files are attached.
     # It fails when the tag already has a release: a published file is never replaced.
-    command(["gh", "release", "create", tag, str(installer), str(checksum), "--verify-tag",
+    # A version that GitHub made by itself has no tag yet: the release puts it on the tested commit.
+    command(["gh", "release", "create", tag, str(installer), str(checksum), "--target", commit,
              "--title", f"All Floors AI {version}", "--notes-file", str(body),
              "--prerelease" if preview else "--latest"])
 
@@ -121,7 +212,12 @@ def main() -> int:
     commands.add_parser("version", help="Print the version.")
     checking = commands.add_parser("check", help="Check the version, its tag and its notes.")
     checking.add_argument("--tag")
-    publishing = commands.add_parser("publish", help="Publish the release (tag job only).")
+    following = commands.add_parser("next", help="Say which version this commit of main becomes, if any.")
+    following.add_argument("--commit", required=True)
+    preparing = commands.add_parser("prepare", help="Write a version and its notes into this checkout.")
+    preparing.add_argument("--version", required=True)
+    preparing.add_argument("--commit", required=True)
+    publishing = commands.add_parser("publish", help="Publish the release (last job only).")
     publishing.add_argument("--tag", required=True)
     publishing.add_argument("--commit", required=True)
     publishing.add_argument("--installer", type=Path, required=True)
@@ -131,6 +227,11 @@ def main() -> int:
             print(app_version())
         elif args.action == "check":
             print(f"Version {check(args.tag)} is ready: its notes exist{' and the tag matches' if args.tag else ''}.")
+        elif args.action == "next":
+            print(next_version(args.commit, run_command) or "")
+        elif args.action == "prepare":
+            prepare(args.version, args.commit, run_command)
+            print(f"Prepared {app_version()}.")
         else:
             with tempfile.TemporaryDirectory(prefix="all-floors-release-") as temporary:
                 publish(args.tag, args.commit, args.installer, Path(temporary))

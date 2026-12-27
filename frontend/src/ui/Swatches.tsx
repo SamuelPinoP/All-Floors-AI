@@ -1,11 +1,10 @@
-import type { CSSProperties } from "react";
 import { pressable } from "./Button";
 import "./Swatches.css";
 
 export interface Swatch {
   id: string;
   label: string;
-  /** A picture address, or any CSS background. */
+  /** The address of a picture. */
   picture: string;
 }
 
@@ -21,7 +20,7 @@ export function Swatches({ label, items, picked, disabled, wide, onPick }: {
       {items.map((item) => (
         <button type="button" key={item.id} className="swatches__item" aria-pressed={picked === undefined ? undefined : picked === item.id}
           {...pressable(disabled, () => onPick(item.id))}>
-          <span className="swatches__picture" style={{ background: item.picture.startsWith("data:") ? `center / cover url("${item.picture}")` : item.picture } as CSSProperties} />
+          <span className="swatches__picture" style={{ backgroundImage: `url("${item.picture}")` }} />
           {item.label}
         </button>
       ))}

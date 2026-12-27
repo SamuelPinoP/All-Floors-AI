@@ -143,9 +143,12 @@ export class LightRig {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** The sky stands around whoever looks. Call it before a picture from somewhere else is drawn. */
+  around(camera: THREE.Camera) { this.dome.position.copy(camera.position); }
+
   /** Call once per frame. `near` is the radius in metres that gets the sharpest shadows. */
   update(delta: number, camera: THREE.Camera, focus: THREE.Vector3, near: number, moving: boolean, wind: THREE.Vector2) {
-    this.dome.position.copy(camera.position);
+    this.around(camera);
     this.uniforms.cloudTime.value += delta;
     this.uniforms.cloudWind.value.copy(wind);
     if (!this.state) return;

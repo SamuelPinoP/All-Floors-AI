@@ -15,10 +15,20 @@ export function pictureOf(canvas: HTMLCanvasElement, width = 640): Promise<Blob 
   return new Promise((resolve) => small.toBlob(resolve, "image/jpeg", 0.82));
 }
 
+/**
+ * Copies a render target's pixels at once. A reading that was started without waiting, as the meadow does, keeps
+ * its own buffer in place until it is done, and this one would fail and stay empty. It takes the buffer back itself.
+ */
+export function readNow(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, pixels: Uint8Array | Float32Array, texture = 0) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, pixels, undefined, texture);
+}
+
 /** What a render target holds, as a canvas. */
 export function canvasOf(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): HTMLCanvasElement {
   const { width, height } = target, pixels = new Uint8Array(width * height * 4);
-  renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+  readNow(renderer, target, pixels);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

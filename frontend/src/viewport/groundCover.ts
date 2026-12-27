@@ -1,11 +1,15 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
-import { CLOVER, clover, FERN, fern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
+import { CLOVER, clover, FERN, fern, leafyFern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
 import { Field, type Lands, type Spread } from "./meadow/field";
+import { BLOOM, BLOOM_COLOUR, BLOOMS } from "./meadow/flowers";
 import { Places, type Plant } from "./meadow/places";
 import type { Quality } from "./quality";
 import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
+import { treeKind } from "./forest";
+import type { TreeKind } from "./treeShapes";
+import { CONE, FLOOR, LEAF, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
 import type { Wind } from "./wind";
 
 interface Planting {
@@ -94,22 +98,22 @@ export class GroundCover {
       Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
       surface.uniforms.groundTints, { value: this.heights }, this.map);
     this.shared = {
-      coverEye: this.eye, coverFeet: this.feet, coverSun: sun,
+      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: { value: quality.coverDensity >= 1 ? Math.max(...growing.map((plants) => plants?.grass ?? 0)) * 1.12 : 0 },
       windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction,
     };
     // One set of fields for all the kinds of land here, each with its own share of every plant.
     const most = (what: Amount) => Math.max(...growing.map((plants) => plants?.[what] ?? 0));
     const plants = { grass: most("grass"), ferns: most("ferns"), stones: most("stones"), reeds: most("reeds"), mushrooms: most("mushrooms"), shells: most("shells"),
       flowers: growing.map((one) => one?.flowers ?? []).sort((a, b) => b.length - a.length)[0] };
-    const shares = (what: Amount | "flowers") => Array.from({ length: KINDS }, (_, kind) => {
+    const shares = (what: Amount | "flowers" | "all") => Array.from({ length: KINDS }, (_, kind) => {
       const one = growing[kind], tall = one?.grass ?? 0;
-      const share = !one ? 0 : what === "flowers" ? Math.sign(one.flowers.length) : what === "grass" ? Math.sign(tall) : one[what] / Math.max(0.001, plants[what]);
+      const share = !one ? 0 : what === "all" ? 1 : what === "flowers" ? Math.sign(one.flowers.length) : what === "grass" ? Math.sign(tall) : one[what] / Math.max(0.001, plants[what]);
       return new THREE.Vector3(share, one?.dry ?? 0, tall / Math.max(0.001, plants.grass));
     });
     const petals = plants.flowers.map((colour) => new THREE.Color(colour)).map(({ r, g, b }) => new THREE.Vector3(r, g, b));
 
     const { coverDensity: density, coverReach: stretch } = quality, fine = density >= 0.5;
-    const add = (plant: Plant, what: Amount | "flowers", { reach, gap, from = 0, ...rest }: Spread, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform> = {}, both = true) =>
+    const add = (plant: Plant, what: Amount | "flowers" | "all", { reach, gap, from = 0, ...rest }: Spread, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform> = {}, both = true) =>
       this.add(plant, { ...rest, reach: reach * stretch, gap: gap / Math.sqrt(density), from: from * stretch, layer: what === "stones" ? 2 : 0, kinds: shares(what) }, shapes, code, extra, both);
     if (plants.grass) {
       const tall = plants.grass * 1.12, thick = Math.min(2.4, 1 / Math.sqrt(density));
@@ -122,9 +126,31 @@ export class GroundCover {
       add("stalk", "grass", { reach: 36, gap: 0.40, amount: 0.62 }, [stalk(20, 4), stalk(9, 2)], STALK, { coverTall: { value: tall } });
       if (fine && plants.flowers.length) add("clover", "flowers", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER);
     }
-    if (plants.flowers.length) add("flower", "flowers", { reach: 46, gap: 0.55, amount: 0.85 }, [flower()], FLOWER, { coverPetals: { value: petals } });
-    if (plants.ferns) add("fern", "ferns", { reach: 42, gap: 1.15, amount: plants.ferns }, [fern(7)], FERN, { coverFronds: { value: 7 } });
+    if (plants.flowers.length) {
+      // Modelled flowers around your feet, and simpler ones at the very same places further away.
+      const spread = { gap: 0.46, amount: 0.85, salt: 505.3 }, near = 9;
+      add("flower", "flowers", { ...spread, reach: 46, from: fine ? near * 0.8 : 0 }, [flower()], FLOWER, { coverPetals: { value: petals } });
+      if (fine) for (const kind of ["daisy", "dandelion", "poppy", "bellflower", "lavender"] as const) {
+        add(kind, "flowers", { ...spread, reach: near }, [BLOOMS[kind]()], BLOOM, { coverPetal: { value: petals[BLOOM_COLOUR[kind]] } });
+      }
+    }
+    if (plants.ferns) add("fern", "ferns", { reach: 42, gap: 1.15, amount: plants.ferns }, fine ? [leafyFern(7, 17), fern(7)] : [fern(7)], FERN, { coverFronds: { value: 7 } });
     if (plants.reeds) add("reed", "reeds", { reach: 95, gap: 0.62, amount: plants.reeds * 1.5 }, [tuft(6, fine ? 6 : 3), tuft(6, 3)], REED);
+    // Fallen leaves under broad trees, needles and cones under firs, and twigs under both, on any land where plants grow.
+    const trees = fine ? preview.objects.map(treeKind) : [], share = (kind: TreeKind) => trees.filter((own) => own === kind).length / Math.max(1, trees.filter(Boolean).length);
+    const own = share("broadleaf"), firs = share("pine");
+    if (own + firs > 0) {
+      if (own) {
+        add("leaf", "all", { reach: 7, gap: 0.075, amount: own * 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF);
+        add("seedling", "all", { reach: 26, gap: 0.55, amount: own * 0.9 }, [FLOOR.seedling(true), FLOOR.seedling(false)], SEEDLING);
+        add("leaf", "all", { reach: 20, gap: 0.12, amount: own * 1.8, from: 5.5 }, [FLOOR.leaf(false)], LEAF);
+      }
+      if (firs) {
+        add("needles", "all", { reach: 9, gap: 0.10, amount: firs * 1.4 }, [FLOOR.needles()], NEEDLES);
+        add("cone", "all", { reach: 14, gap: 0.62, amount: firs * 0.5 }, [FLOOR.cone()], CONE, {}, false);
+      }
+      add("twig", "all", { reach: 15, gap: 0.52, amount: 0.55 }, [FLOOR.twig()], TWIG, {}, false);
+    }
     if (plants.mushrooms && fine) add("mushroom", "mushrooms", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM);
     if (plants.shells && fine) add("shell", "shells", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL);
     if (plants.stones) {
@@ -135,23 +161,23 @@ export class GroundCover {
   }
 
   private add(plant: Plant, spread: Spread & Lands, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform>, both: boolean) {
-    this.fields.push(new Field(this.group, plant, spread, 17.3 * (this.fields.length + 1), shapes, (_, own) => {
+    this.fields.push(new Field(this.group, plant, spread, spread.salt ?? 17.3 * (this.fields.length + 1), shapes, (_, own) => {
       const material = new THREE.MeshStandardMaterial({ roughness: both ? 0.78 : 0.93, metalness: 0, side: both ? THREE.DoubleSide : THREE.FrontSide });
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, this.shared, own, extra);
-        shader.vertexShader = PLANT + code + shader.vertexShader
-          .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);")
+        shader.vertexShader = `#define COVER_STANDS ${plant === "grass" ? "1.0" : "coverKind.w"}\n` + PLANT + code + shader.vertexShader
+          .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);\n vSunlit = coverLight(coverPoint);")
           // Plants know their place in the world, and a tile stands somewhere in it.
           .replace("#include <begin_vertex>", "vec3 transformed = coverPoint - modelMatrix[3].xyz;");
         // Blades are too thin to mirror water: wet grass is only darker.
-        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}varying vec3 vCover;\nvarying vec4 vBlade;\n` + shader.fragmentShader
+        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}#define SUN_LEFT vSunlit\nvarying float vSunlit;\nvarying vec3 vCover;\nvarying vec4 vBlade;\n` + shader.fragmentShader
           // Close by, a blade has a fold along its middle and fine veins beside it.
           .replace("#include <map_fragment>", "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, 0.44, vBlade.z * vBlade.w);")
           // Thin leaves catch the light from both sides.
           .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;");
       };
-      material.customProgramCacheKey = () => `meadow-${plant}`;
+      material.customProgramCacheKey = () => `meadow-${code === BLOOM ? "bloom" : plant}`;
       return material;
     }, (x, z, wide) => this.range(x, z, wide)));
   }

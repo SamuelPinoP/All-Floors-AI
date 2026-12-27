@@ -1,14 +1,15 @@
 name: Object maker trial
 
 # Makes real objects with the real models on a machine without a graphics card,
-# which takes hours. It runs when its script changes or when someone starts it,
-# never on an ordinary pull request. GitHub's runners are free for a public
+# which takes hours. It runs when a change to its script reaches main or when
+# someone starts it, never on a branch: joining main into one would start it again
+# and hold two machines for six hours. GitHub's runners are free for a public
 # repository.
 on:
   push:
+    branches: [main]
     paths:
       - "scripts/make_one_object.py"
-      - ".github/workflows/object-maker-trial.yml"
   workflow_dispatch:
 
 concurrency:
@@ -33,6 +34,12 @@ jobs:
             ask: --words "a weathered stone statue of a sitting dragon with folded wings" --quick
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"

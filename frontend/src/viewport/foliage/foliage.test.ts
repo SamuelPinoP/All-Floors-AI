@@ -50,9 +50,12 @@ describe("leaves", () => {
   });
 
   it("are sprigs on a tree close by and whole boughs further away", () => {
-    for (const kind of ["broadleaf", "pine", "bush"] as const) for (const detail of [0, 1, 2] as TreeDetail[]) {
+    for (const kind of ["broadleaf", "pine", "bush", "palm"] as const) for (const detail of [0, 1, 2] as TreeDetail[]) {
       const uv = treeShape(kind, 1, detail).leaves!.getAttribute("uv");
-      for (let i = 0; i < uv.count; i++) expect(uv.getY(i) > 0.5).toBe(detail > 0);
+      // The stems of palm fronds take their picture from the bough at any distance.
+      const above = Array.from({ length: uv.count }, (_, i) => uv.getY(i) > 0.5), high = above.filter(Boolean).length / uv.count;
+      if (kind === "palm" && !detail) expect(high).toBeLessThan(0.6);
+      else expect(high).toBe(detail ? 1 : 0);
     }
   });
 

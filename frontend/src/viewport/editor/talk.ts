@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { PartAsk } from "../../lib/partTalk";
-import { boxOf, painted, posed, without, type Draft, type Part, type Vec3 } from "./draft";
+import { boxOf, cut, painted, posed, without, topOf, type Draft, type Part, type Vec3 } from "./draft";
 
 /** How far a door or a lid opens, in radians. */
 const WIDE = 1.05;
@@ -40,8 +40,13 @@ function opened(draft: Draft, part: Part, open: boolean): Draft {
 const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]);
 
 /** Does what was asked of a part. Without that part it says which ones there are. */
-export function doPartTalk(draft: Draft, ask: PartAsk, label: string): { draft: Draft; reply: string } | { missing: string } {
-  const parts = which(draft, ask);
+export function doPartTalk(whole: Draft, ask: PartAsk, label: string): { draft: Draft; reply: string } | { missing: string } {
+  let draft = whole, parts = which(whole, ask);
+  if (!parts.length && ask.part === "roof") {
+    // Its roof is one piece with its body until somebody means it.
+    const body = whole.find((one) => wordsOf(one) === "body") ?? whole[0], top = topOf(body), made = top && cut(whole, body.id, top, "Roof");
+    if (made) { draft = made.draft; parts = draft.filter(({ id }) => id === made.id); }
+  }
   let next = draft;
   if (parts.length) {
     if (ask.remove && parts.length === draft.length) return { missing: `That is all there is of ${label}. Delete it instead.` };

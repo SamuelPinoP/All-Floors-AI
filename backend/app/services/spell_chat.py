@@ -17,7 +17,9 @@ from app.services.foliage import ground
 from app.services.placing import Place, find_spot
 from app.services.pieces import PIECES
 from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
-from app.services.spells import ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, USUAL, Spell, usual_damage, with_spell
+from app.services.spells import (
+    ELEMENTS, FREE, MOST_AT_ONCE, TAKEN, USUAL, FieldShape, Spell, usual_damage, with_spell,
+)
 
 TRY = "\"Create an ice spell that with Q lands 20 ice shards on the enemy\""
 
@@ -27,7 +29,9 @@ _ELEMENTS = {
     "lightning": r"lightning|lightening|thunder|electric\w*|electro|shock|storm|sparks?",
     "stone": r"stone|rock|earth|boulders?",
     "water": r"water", "wind": r"wind|air|tornado", "poison": r"poison\w*|toxic|acid",
-    "light": r"light|holy|sun", "dark": r"dark|shadow|necro\w*", "arcane": r"arcane",
+    "light": r"light|holy|sun", "arcane": r"arcane",
+    "dark": r"dark\w*|shadow\w*|obsidian|blackness|pitch[\s-]?black|black glass|necro\w*",
+    "ghost": r"ghosts?|ghostly|phantoms?|spectral|spect(?:er|re)|haunted",
 }
 _WORDS = {element: re.compile(rf"\b(?:{words})\b", re.I) for element, words in _ELEMENTS.items()}
 _ANY_ELEMENT = "|".join(_ELEMENTS.values())
@@ -242,8 +246,105 @@ def _wrong_key(text: str, said: dict[str, Any], spells: list[dict[str, Any]]) ->
 
 
 def _cannot(element: str) -> str:
-    return (f"I can make ice, fire and lightning spells so far, so I didn't make this {element} spell."
+    return (f"I can make ice, fire, lightning and dark glass spells so far, so I didn't make this {element} spell."
             + (" Stone is planned." if element == "stone" else ""))
+
+
+# A space, not a thing that flies: "a field of dark glass", "darkness in a straight line".
+_SPACE = re.compile(
+    r"\b(?:fields?|zones?|areas?|spaces?|barriers?|corridors?|tunnels?|walls?|line|veils?|glass)\b", re.I)
+_SIGHT = re.compile(
+    r"\b(?:blind\w*|(?:can\s?not|can'?t|cannot|don'?t|not able to|unable to)\s+see|darkened eyes|normal sight"
+    r"|enem(?:y|ies)|all(?:y|ies)|straight line|light (?:does|doesn|can|gets?)\b.*\bin)\b", re.I)
+_DARK_ONE = re.compile(
+    rf"^{_ASKS}(?:change|make|set|put|give|let|have|turn|increase|decrease|raise|lower)\s+(?:the|my|that|this|our)\s+"
+    r"(?:(?:obsidian|shadow)\b|dark\w*\s+(?:glass|fields?|zone|walls?|spell|intensity)\b|darkness\b)", re.I)
+# The ship is the one ghost there is. "Make the ghost ship 40 feet tall" is about it.
+_SHIP = re.compile(r"\b(?:ships?|boats?|galleons?|vessels?|sailing)\b", re.I)
+_RAMS = re.compile(r"\b(?:hits?|strikes?|rams?|attacks?|crash\w*|smash\w*|sails?|runs?|goes|flies|charges?)\b", re.I)
+_SHIP_ONE = re.compile(
+    rf"^{_ASKS}(?:change|make|set|put|give|let|have|turn|increase|raise|lower)\s+(?:the|my|that|this|our)\s+"
+    r"(?:(?:ghost\w*|phantom|spectral|haunted)\s+)?(?:ship|boat|galleon|vessel)\b(?P<how>.*)$", re.I)
+# "Letters" is what a phone makes of "meters".
+_UNIT = r"(?P<unit>m|met+(?:re|er)s?|letters?|mts?|ft|feet|foot|yards?)\b"
+_LONG = [re.compile(pattern, re.I) for pattern in (
+    rf"(?P<n>\d{{1,4}}(?:\.\d+)?)\s*{_UNIT}\s*(?:long|length|in (?:a |one )?(?:straight )?line|ahead|forward|deep)",
+    rf"(?:length|long|covers?|reach(?:es)?|line)\s+(?:is\s+|of\s+|to\s+)?(?P<n>\d{{1,4}}(?:\.\d+)?)\s*{_UNIT}"
+    r"(?!\s*(?:wide|tall|high))",
+    rf"(?P<n>\d{{1,4}}(?:\.\d+)?)\s*{_UNIT}(?!\s*(?:wide|tall|high|across))")]
+_THEN_SIZE = (r"\s+(?:is\s+|of\s+|to\s+)?(?P<m>\d{1,4}(?:\.\d+)?)\s*(?:" + _UNIT.replace("<unit>", "<also>") + ")?")
+_WIDE = re.compile(
+    rf"(?P<n>\d{{1,4}}(?:\.\d+)?)\s*{_UNIT}\s*(?:wide|across|in width|broad)|(?:width|wide){_THEN_SIZE}", re.I)
+_HIGH = re.compile(
+    rf"(?P<n>\d{{1,4}}(?:\.\d+)?)\s*{_UNIT}\s*(?:tall|high|in height)|(?:height|high|tall){_THEN_SIZE}", re.I)
+_DARKNESS = re.compile(
+    r"\b(?:dark(?:ness)?(?:\s+intensity)?|intensity)\s+(?:is\s+|of\s+|to\s+|at\s+|=\s*)*(?P<n>\d{1,3}(?:\.\d+)?)"
+    r"\s*(?P<of>%|percent)?|(?P<m>\d{1,3})\s*(?:%|percent)\s+dark", re.I)
+_STAYS = re.compile(rf"\b(?:for|lasts?|stays?(?:\s+for)?|during|remains?(?:\s+for)?)\s+{_SECONDS}", re.I)
+
+
+def _long(number: str, unit: str | None) -> float:
+    unit = (unit or "m").casefold()
+    return round(float(number) * (0.3048 if unit[0] == "f" else 0.9144 if unit[0] == "y" else 1), 1)
+
+
+def _shape(text: str, old: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """What a sentence says about a field of dark glass, inside what one can be, and what to say about it."""
+    said: dict[str, Any] = {}
+    for part, pattern in (("wide", _WIDE), ("high", _HIGH)):
+        if found := pattern.search(text):
+            said[part] = _long(found["n"] or found["m"], found["unit"] or found["also"])
+            text = text[:found.start()] + " " + text[found.end():]
+    if found := next((found for pattern in _LONG if (found := pattern.search(text))), None):
+        said["long"] = _long(found["n"], found["unit"])
+    was = (old or {}).get("darkness", 0.7)
+    if found := _DARKNESS.search(text):
+        value = float(found["n"] or found["m"])
+        said["darkness"] = value / 100 if found["m"] or found["of"] or value > 1 else value
+    elif re.search(r"\b(?:pitch|completely|totally|fully|very|extremely|really)[\s-]+(?:black|dark)\b", text, re.I):
+        said["darkness"] = 0.95
+    elif re.search(r"\b(?:darkish|slightly dark|a (?:bit|little) dark(?!er)|dim)\b", text, re.I):
+        said["darkness"] = 0.55
+    elif old and (found := re.search(
+            r"\b(?P<less>less dark|lighter|brighter|clearer)\b|\b(?:darker|more dark\w*)\b", text, re.I)):
+        said["darkness"] = was - 0.15 if found["less"] else was + 0.15
+    if found := _STAYS.search(text):
+        seconds = found["n"].casefold()
+        said["stays"] = float(seconds) if seconds[0].isdigit() else float(_NUMBERS[seconds])
+    notes: list[str] = []
+    limits = (("long", 3, 300), ("wide", 2, 60), ("high", 2, 40), ("darkness", 0, 1), ("stays", 1, 120))
+    for part, least, most in limits:
+        if part in said and not least <= said[part] <= most:
+            said[part] = float(min(most, max(least, said[part])))
+            if part != "darkness":
+                unit = "seconds" if part == "stays" else "meters"
+                notes.append(f"I made it {said[part]:g} {unit}, which is as far as that goes.")
+        elif part in said:
+            said[part] = round(said[part], 2)
+    return said, notes
+
+
+_TALL = [re.compile(pattern, re.I) for pattern in (
+    rf"(?P<n>\d{{1,3}}(?:\.\d+)?)\s*-?\s*{_UNIT}[\s-]*(?:tall|high|in height|big|large)",
+    rf"\b(?:tall|high|height|size)\b[^\d,.;]{{0,16}}(?P<n>\d{{1,3}}(?:\.\d+)?)\s*{_UNIT}")]
+
+
+def _ghost(text: str) -> tuple[dict[str, Any], list[str]]:
+    """What a sentence says about a ghost ship. How tall it is isn't how far it goes."""
+    said: dict[str, Any] = {}
+    notes: list[str] = []
+    if found := next((one for pattern in _TALL if (one := pattern.search(text))), None):
+        unit = found["unit"].casefold()
+        metres = float(found["n"]) * (0.3048 if unit in ("ft", "feet", "foot") else 0.9144 if unit[0] == "y" else 1)
+        said["tall"] = round(min(30.0, max(1.0, metres)), 2)
+        if said["tall"] != round(metres, 2):
+            notes.append(f"I made it {said['tall']:g} meters tall, which is as far as that goes.")
+        text = text[:found.start()] + " " + text[found.end():]
+    rest, more = _within(_details(text))
+    # There is one ship, and all of its damage comes at once.
+    rest.pop("in_all", None)
+    return {**{part: rest[part] for part in ("key", "name", "damage", "reach", "cooldown", "aim") if part in rest},
+            **said}, [*notes, *more]
 
 
 def spells_of(project: dict[str, Any]) -> list[dict[str, Any]]:
@@ -281,7 +382,31 @@ def _stronger(how: str) -> float | None:
     return 1 / times if weaker else None
 
 
+def _change_dark(how: str, old: dict[str, Any], spells: list[dict[str, Any]]) -> Asked | None:
+    """A field of dark glass with other sizes, another darkness, key or name."""
+    said, (shape, notes) = _details(how), _shape(how, old["field"])
+    kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said}
+    if not shape and not kept:
+        return None
+    if wrong := _wrong_key(how, said, [spell for spell in spells if spell is not old]):
+        return Asked(answer=wrong)
+    return Asked(spell=Spell.model_validate({**old, **kept, "field": {**old["field"], **shape}}), notes=tuple(notes))
+
+
 def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
+    if _DARK_ONE.match(text) and (dark := [spell for spell in spells if spell["element"] == "dark"]):
+        return _change_dark(text, dark[-1], spells)
+    ghosts = [spell for spell in spells if spell["element"] == "ghost"]
+    if ghosts and (ship := _SHIP_ONE.match(text)):
+        said, notes = _ghost(ship["how"])
+        if (strong := _stronger(ship["how"])) and "damage" not in said:
+            said["damage"] = round(ghosts[-1]["damage"] * strong, 1)
+        size = re.search(r"\b(?:(?P<up>bigger|larger|taller)|smaller)\b", ship["how"], re.I)
+        if size and "tall" not in said:
+            said["tall"] = round(min(30.0, max(1.0, ghosts[-1]["tall"] * (1.5 if size["up"] else 1 / 1.5))), 2)
+        if wrong := _wrong_key(ship["how"], said, [spell for spell in spells if spell is not ghosts[-1]]):
+            return Asked(answer=wrong)
+        return Asked(spell=Spell.model_validate({**ghosts[-1], **said}), notes=tuple(notes)) if said else None
     found = _CHANGE.match(text)
     if not found:
         return None
@@ -304,6 +429,9 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
     renamed = re.match(r"\s*(?:(?:to|as)\s+)?[\"“'‘]?(?P<name>[^\"”]{1,40}?)[\"”'’]?[.!]?$", how)
     if renamed and re.match(rf"^{_ASKS}(?:rename|call)\b", text, re.I):
         said, element = {"name": renamed["name"].strip()}, None
+    was_dark = [spell for spell in chosen if spell["element"] == "dark"]
+    if len(was_dark) == 1 and element in (None, "dark"):
+        return _change_dark(how, was_dark[0], spells)
     if not said and strong is None and not faster and not element:
         return None
     if plain and not re.search(_THINGS, how, re.I) and not (
@@ -342,19 +470,70 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
     return Asked(spell=Spell.model_validate({**old, **said}), notes=tuple(notes))
 
 
+# Words that say something a spell already has a place for, or nothing at all.
+_KNOWN = re.compile(
+    rf"\b(?:{_MAKES}|{_THINGS}|{_NUMBER}|{_LAUNCH}"
+    r"|spells?|attacks?|abilit\w+|powers?|skills?|hex\w*|enem\w+|targets?|targett?ed|foes?|golems?|monsters?|opponents?"
+    r"|creat\w*|mak\w*|turn\w*|becom\w*|appear\w*|summon\w*|cast\w*|can|could|would|will|please|hey|now|also|want|need|like|give|help|let|you|your|the|this|that|these|those|which"
+    r"|who|what|when|where|whenever|wherever|while|then|than|there|they|them|their|its|it's|his|her|him|she|and|but|for"
+    r"|from|with|without|into|onto|over|under|out|off|all|any|each|every|some|one|only|just|very|really|much|more|most"
+    r"|has|have|does|did|are|was|should|must|may|might|not|don't|by|at|to|of|on|in|is|be|an|as|or|if|so|my|me|us|we|do"
+    r"|key|button|letter|number|press\w*|hit\w*|push\w*|tap\w*|hold\w*|bind|bound|use|uses|using|player|caster|character"
+    r"|hands?|sky|above|clouds?|ground|floor|spot|place|look\w*|aim\w*|point\w*|front|ahead|straight|everything|everybody"
+    r"|damage|damages|health|hp|life|points?|seconds?|secs?|cool\s?down|recharge|wait|times?|once|twice|total|altogether"
+    r"|metres?|meters?|feet|foot|yards?|reach\w*|range|far|away|near|long|wide|tall|high"
+    r"|powerful|strong|deadly|mighty|devastating|massive|big|small|large|huge|tiny|giant|little|weak|fast|quick|slow|cool"
+    r"|nice|good|great|awesome|amazing|beautiful|epic|simple|basic|best|new|another|different|second|first|next|kind|type"
+    r"|called|named|name|top|quality|high-quality|aaa|game|play|world|fly|flying|falling|magic|magical)\b", re.I)
+
+
+def _unknown(text: str) -> str:
+    """What a sentence wants of a spell that none of its parts can hold, such as a ghost ship."""
+    left = _KNOWN.sub(" ", _CALLED.sub(" ", re.sub(r"\d+(?:\.\d+)?\s*%?", " ", text)))
+    words = [word for word in re.findall(r"[A-Za-z][\w'-]{2,}", left) if not word.casefold().endswith("'s")]
+    return " ".join(list(dict.fromkeys(words))[:4])
+
+
 def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     plain = _QUOTED.sub(" ", text)
     element = _element(plain)
     is_spell = bool(_CREATE.search(plain))
     # "When I press Q, 20 ice shards hit the enemy" is one too, though it never says spell.
     thrown = bool(element and _CAST.search(plain) and (_key(plain) or _ENEMY.search(plain)))
-    if not is_spell and not thrown:
+    # "A ghost ship hits the enemy" never says spell either. A ghost ship on the beach is a thing in the world.
+    thrown = thrown or bool(element == "ghost" and _SHIP.search(plain) and _RAMS.search(plain) and (
+        _key(plain) or _ENEMY.search(plain)))
+    space = _SPACE.search(plain) and _WORDS["dark"].search(plain)
+    if space and (is_spell or _SIGHT.search(plain)):
+        element = "dark"
+    elif element == "dark" and (is_spell or thrown):
+        return Asked(answer="Darkness can fill a space so far, but it can't fly at anybody yet. Say \"a field of dark "
+                            "glass that covers 50 meters, where enemies can't see\".")
+    elif not is_spell and not thrown:
         return None
     if element and element not in ELEMENTS:
         return Asked(answer=_cannot(element))
+    if not element and (unknown := _unknown(plain)):
+        # Making ice of it would be an answer to another question.
+        return Asked(answer=f"I can't make a spell of that yet ({unknown}), so I changed nothing. So far a spell can "
+                            "throw ice, fire or lightning, send a ghost ship, or raise a field of dark glass. Name "
+                            "one of those, or say it another way.")
+    if element == "ghost" and not _SHIP.search(plain):
+        return Asked(answer="The only ghost a spell can send so far is a ship, so I changed nothing. Say \"a spell "
+                            "that sends a ghost ship 6 meters tall at the enemy\".")
     said, usual = _details(text), USUAL[element or "ice"]
     if wrong := _wrong_key(plain, said, spells):
         return Asked(answer=wrong)
+    if element == "dark":
+        shape, notes = _shape(plain)
+        # It runs where the player looks, unless the sentence sends it to an enemy.
+        at_one = re.search(r"\b(?:at|to|towards?|on)\s+(?:the|an|my)\s+(?:target(?:ed)?\s+)?enemy\b", plain, re.I)
+        aim = "enemy" if at_one else "look"
+        kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said}
+        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept), notes=tuple(notes))
+    if element == "ghost":
+        said, notes = _ghost(text)
+        return Asked(spell=Spell.model_validate({"element": "ghost", **said}), notes=tuple(notes))
     said, notes = _within(said)
     if "damage" in said and said.pop("in_all"):
         said["damage"] = round(said["damage"] / said.get("count", usual.count), 2)
@@ -404,6 +583,29 @@ def told(
     spell: dict[str, Any], *, new: bool, instead: str | None = None, golem: bool = False, notes: tuple[str, ...] = ()
 ) -> str:
     """What a spell does now, in plain words."""
+    if shape := spell.get("field"):
+        where = "towards the enemy you aim at" if spell["aim"] == "enemy" else "where you look"
+        sees = "Enemies inside can't see. You and your allies can." if shape["blinds"] else "Everybody inside can see."
+        said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: dark glass rises {where}, "
+                f"{shape['long']:g} meters long, {shape['wide']:g} wide and {shape['high']:g} high, "
+                f"and stays {shape['stays']:g} seconds.", sees,
+                f"Its darkness is {round(shape['darkness'] * 100)}%. Change that and its size in Spells, "
+                "the wand on the left."]
+        if instead:
+            said.append(f"It takes the place of {instead} on that key.")
+        if golem:
+            said.append("There was no enemy in this world, so I put a stone golem near where Play begins.")
+        return " ".join([*said, *notes])
+    if spell["element"] == "ghost":
+        where = "the spot you look at" if spell["aim"] == "look" else "the enemy you aim at"
+        said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: a ghost ship {spell['tall']:g} "
+                f"meters tall rises out of the mist beside you, sails at {where} and runs through it. It takes "
+                f"{spell['damage']:g} of its health. Change its size in Spells, the wand on the left."]
+        if instead:
+            said.append(f"It takes the place of {instead} on that key.")
+        if golem:
+            said.append("There was no enemy in this world, so I put a stone golem near where Play begins.")
+        return " ".join([*said, *notes])
     count, one, element, falls = spell["count"], spell["count"] == 1, spell["element"], spell["way"] == "fall"
     things = f"{count} {USUAL[element].one if one else USUAL[element].many}"
     if element == "lightning":
@@ -485,7 +687,8 @@ def enemy_for(
     looking_at: tuple[float, float] | None,
 ) -> list[Any]:
     """A golem, when these commands make a spell that aims at an enemy and there is none to aim at."""
-    aims = any(isinstance(command, SetSpell) and command.spell.aim == "enemy" for command in commands)
+    aims = any(isinstance(command, SetSpell) and (command.spell.aim == "enemy" or command.spell.field)
+               for command in commands)
     comes = any(getattr(command, "kind", None) == "golem" or getattr(command, "asset_id", None) == GOLEM
                 for command in commands)
     return [_golem(project, start, looking_at)] if aims and not comes and not has_enemy(project) else []

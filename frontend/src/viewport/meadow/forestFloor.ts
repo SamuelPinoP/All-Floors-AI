@@ -1,0 +1,175 @@
+import * as THREE from "three";
+
+/*
+ * What lies under trees: fallen leaves that curl as they dry, needles, twigs and cones.
+ * places.ts says where; the shaders here give every one its own size, turn, curl and colour.
+ */
+
+/** A net of corners in `position`: across from -1 to 1, along from 0 to 1, and which piece. */
+function net(across: number, along: number, pieces = 1, round = false): THREE.BufferGeometry {
+  const position: number[] = [], index: number[] = [];
+  for (let piece = 0; piece < pieces; piece++) {
+    const first = position.length / 3;
+    for (let row = 0; row <= along; row++) for (let k = 0; k <= across; k++) position.push(round ? k / across : k / across * 2 - 1, row / along, piece);
+    for (let row = 0; row < along; row++) for (let k = 0; k < across; k++) {
+      const a = first + row * (across + 1) + k, b = a + across + 1;
+      index.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+export const FLOOR = {
+  leaf: (fine: boolean) => net(2, fine ? 5 : 2),
+  needles: () => net(1, 1, 9),
+  twig: () => net(4, 5, 2, true),
+  cone: () => net(12, 14, 1, true),
+  seedling: (fine: boolean) => net(2, fine ? 4 : 2, fine ? 10 : 7),
+};
+
+/** Turns a corner that is given over flat ground so that it lies on this ground. */
+const LIE = /* glsl */ `
+  vec3 floorLie(vec3 flat3) {
+    vec3 side = normalize(cross(coverUp, vec3(0.0, 0.0, 1.0))), ahead = cross(side, coverUp);
+    return side * flat3.x + coverUp * flat3.y + ahead * flat3.z;
+  }
+  vec3 floorTurn(vec3 at, float turn) { return vec3(at.x * cos(turn) - at.z * sin(turn), at.y, at.x * sin(turn) + at.z * cos(turn)); }
+`;
+
+export const LEAF = /* glsl */ `
+  ${LIE}
+  // An oval leaf with a stalk: its halves fold up, and its tip and edges curl more the drier it is.
+  vec3 floorLeaf(float across, float along, float curl, float fold, float slim) {
+    float wide = pow(max(0.0, sin(3.1416 * pow(along, 0.80))), 0.75) * slim + 0.012, x = across * wide;
+    float lift = abs(x) * fold + x * x * curl * 2.2 + pow(max(0.0, along - 0.35), 2.0) * curl * 1.6 + sin(along * 9.0 + across * 2.0) * abs(across) * 0.030 * curl;
+    return vec3(x * (1.0 - curl * 0.35), lift, along - 0.5);
+  }
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 4.7 + coverSalt), roll = coverRandom(coverId * 9.1 + 2.0 + coverSalt);
+    float size = mix(0.045, 0.105, dice.x) * grow, curl = mix(0.05, 0.75, dice.y * dice.y), fold = mix(0.05, 0.45, roll.x), slim = mix(0.24, 0.36, roll.y);
+    // Some lie on their back.
+    float over = roll.z < 0.35 ? -1.0 : 1.0, turn = dice.z * 6.2831;
+    vec3 at = floorLeaf(position.x, position.y, curl, fold, slim), aside = floorLeaf(position.x + 0.25, position.y, curl, fold, slim) - floorLeaf(position.x - 0.25, position.y, curl, fold, slim);
+    vec3 along = floorLeaf(position.x, position.y + 0.06, curl, fold, slim) - floorLeaf(position.x, position.y - 0.06, curl, fold, slim), way = normalize(cross(along, aside + vec3(0.0001, 0.0, 0.0)));
+    // Lying on other leaves tips it to one side.
+    float tip = (roll.w - 0.5) * 0.9;
+    at.y = (over > 0.0 ? at.y : curl * 0.5 - at.y) + at.x * tip + 0.06 + dice.w * 0.16; way = normalize(way + vec3(-tip, 0.0, 0.0));
+    point = coverRoot + floorLie(floorTurn(at, turn)) * size;
+    facing = floorLie(floorTurn(way, turn));
+    vec3 tone = dice.w < 0.34 ? vec3(0.50, 0.33, 0.19) : dice.w < 0.62 ? vec3(0.62, 0.43, 0.23) : dice.w < 0.80 ? vec3(0.42, 0.25, 0.16) : dice.w < 0.95 ? vec3(0.70, 0.53, 0.25) : vec3(0.55, 0.28, 0.17);
+    tone *= mix(0.78, 1.12, roll.x) * (0.90 + coverLocal * 0.2) * mix(0.82, 1.0, smoothstep(0.0, 0.4, position.y));
+    vCover = tone * tone;
+    vBlade = vec4(position.x, position.y, 1.0 - smoothstep(3.0, 7.0, coverAway), 0.35);
+  }
+`;
+
+export const NEEDLES = /* glsl */ `
+  ${LIE}
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 3.3 + position.z * 7.7 + coverSalt), roll = coverRandom(coverId * 8.3 + position.z * 1.9 + coverSalt);
+    float turn = dice.x * 6.2831, reach = mix(0.05, 0.10, dice.y), t = position.y - 0.5, away = 1.0 + smoothstep(2.0, 9.0, coverAway) * 1.6;
+    // Two needles hang together at one end.
+    vec3 at = vec3(position.x * 0.0011 * away * (1.2 - position.y) + (mod(position.z, 2.0) * 2.0 - 1.0) * position.y * 0.004, 0.006 + dice.z * 0.012 + t * (roll.z - 0.5) * 0.02, t * reach);
+    at = floorTurn(at, turn) + vec3(roll.x - 0.5, 0.0, roll.y - 0.5) * 0.17;
+    point = coverRoot + floorLie(at) * grow;
+    facing = normalize(coverUp + floorLie(floorTurn(vec3(position.x * 0.6, 0.0, 0.0), turn)));
+    vec3 tone = mix(vec3(0.44, 0.27, 0.15), vec3(0.66, 0.44, 0.24), dice.w) * (roll.w > 0.92 ? vec3(0.72, 1.12, 0.72) : vec3(1.0));
+    vCover = tone * tone;
+  }
+`;
+
+export const TWIG = /* glsl */ `
+  ${LIE}
+  // A thin branch that bends a few times, with one side branch.
+  vec3 twigLine(float t, vec4 dice, float branch) {
+    vec3 main = vec3(sin(t * 5.0 + dice.x * 6.0) * 0.045 + (dice.y - 0.5) * 0.30 * t * t, 0.03 + sin(t * 4.0 + dice.z * 6.0) * 0.018, t - 0.5);
+    if (branch < 0.5) return main;
+    float start = 0.35 + dice.w * 0.3;
+    vec3 foot = vec3(sin(start * 5.0 + dice.x * 6.0) * 0.045 + (dice.y - 0.5) * 0.30 * start * start, 0.03 + sin(start * 4.0 + dice.z * 6.0) * 0.018, start - 0.5);
+    return foot + vec3((dice.x > 0.5 ? 0.26 : -0.26) * t, 0.05 * t, 0.24 * t);
+  }
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 5.9 + coverSalt), roll = coverRandom(coverId * 2.3 + 6.0 + coverSalt);
+    float reach = mix(0.14, 0.55, roll.x * roll.x), t = position.y, thick = mix(0.0035, 0.009, roll.y) * (1.0 - t * 0.65) * (position.z > 0.5 ? 0.6 : 1.0), turn = roll.z * 6.2831, round = position.x * 6.2831;
+    vec3 line = twigLine(t, dice, position.z) * reach, way = normalize(twigLine(t + 0.05, dice, position.z) - twigLine(t - 0.05, dice, position.z)), side = normalize(cross(way, vec3(0.0, 1.0, 0.0)));
+    vec3 out3 = side * cos(round) + cross(side, way) * sin(round);
+    point = coverRoot + floorLie(floorTurn(line + out3 * thick, turn)) * grow;
+    facing = floorLie(floorTurn(out3, turn));
+    vec3 tone = mix(vec3(0.36, 0.28, 0.22), vec3(0.55, 0.48, 0.40), roll.w) * (0.92 + 0.16 * fract(t * 5.0 + position.x * 3.0));
+    vCover = tone * tone;
+  }
+`;
+
+export const CONE = /* glsl */ `
+  ${LIE}
+  // Scales in rows that are shifted by half a scale, each with a lit lip and a dark gap below it.
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 6.7 + coverSalt);
+    float t = position.y, row = t * 14.0, scale = abs(fract(position.x * 6.0 + mod(floor(row + 0.5), 2.0) * 0.5) - 0.5) * 2.0;
+    float size = mix(0.035, 0.065, dice.x) * grow, round = position.x * 6.2831 + t * 0.9, body = sin(3.1416 * pow(t, 0.72)) * mix(0.36, 0.52, dice.y), open = mod(floor(row + 0.5), 2.0);
+    float wide = body * (0.80 + open * 0.26 + scale * 0.16), turn = dice.z * 6.2831, lean = (dice.w - 0.5) * 0.7;
+    // It lies on its side.
+    vec3 out3 = vec3(cos(round), sin(round), 0.0), at = vec3(out3.xy * wide, t - 0.5) + vec3(0.0, 0.40, 0.0);
+    at.y += at.z * lean * 0.4;
+    point = coverRoot + floorLie(floorTurn(at, turn)) * size;
+    facing = floorLie(floorTurn(normalize(out3 + vec3(0.0, 0.0, open * 0.8 - 0.4)), turn));
+    vec3 tone = mix(vec3(0.34, 0.22, 0.14), vec3(0.60, 0.44, 0.29), open * (0.45 + scale * 0.55)) * mix(0.85, 1.1, dice.x);
+    vCover = tone * tone;
+  }
+`;
+
+export const SEEDLING = /* glsl */ `
+  ${LIE}
+  // A young tree: piece 0 is its stem, and the others are leaves in pairs that get smaller towards the top.
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = vec3(0.0, 1.0, 0.0); vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 3.7 + coverSalt), roll = coverRandom(coverId * 7.9 + position.z * 3.1 + coverSalt);
+    float high = mix(0.16, 0.62, dice.x * dice.x) * grow, turn = dice.y * 6.2831, t = position.y;
+    vec2 bend = coverSway(high) * 0.8;
+    float pressed; bend += coverPush(coverRoot.xz, high, pressed);
+    if (position.z < 0.5) {
+      vec2 off = vec2(sin(t * 4.0 + dice.z * 6.0), cos(t * 3.0 + dice.w * 6.0)) * 0.03 * high;
+      vec2 side = normalize(vec2(coverEye.z - coverRoot.z, coverRoot.x - coverEye.x) + 0.001);
+      point = coverRoot + vec3(off.x + side.x * position.x * 0.0035 * (1.3 - t), high * t, off.y + side.y * position.x * 0.0035 * (1.3 - t));
+      point.xz += bend * t * t;
+      facing = normalize(vec3(side.y, 0.3, -side.x) + vec3(side.x, 0.0, side.y) * position.x);
+      vec3 bark = mix(vec3(0.42, 0.30, 0.20), vec3(0.42, 0.52, 0.24), t);
+      vCover = bark * bark;
+      return;
+    }
+    float leaf = position.z - 1.0, pair = floor(leaf / 2.0), level = min(1.0, 0.34 + pair * 0.17 + roll.x * 0.05), round = turn + mod(leaf, 2.0) * 3.1416 + pair * 1.75 + (roll.y - 0.5) * 0.5;
+    float size = mix(0.085, 0.13, roll.z) * mix(1.05, 0.62, level) * mix(0.6, 1.15, high / 0.62), droop = mix(0.15, 0.85, roll.w) * (1.15 - level * 0.7);
+    vec3 out3 = vec3(cos(round), 0.0, sin(round)), side = vec3(-out3.z, 0.0, out3.x);
+    float wide = pow(max(0.0, sin(3.1416 * pow(t, 0.75))), 0.8) * 0.34, along = 0.18 + t;
+    vec3 way = normalize(out3 + vec3(0.0, 0.45 - droop * t * 1.5, 0.0)), up = normalize(cross(side, way)); if (up.y < 0.0) up = -up;
+    point = coverRoot + vec3(0.0, high * level, 0.0) + (out3 * along + vec3(0.0, along * 0.42 - along * along * droop * 0.75, 0.0) + side * position.x * wide + up * abs(position.x) * wide * 0.35) * size;
+    point.xz += bend * level * level;
+    point.y += sin(windTime * 6.0 + roll.x * 40.0) * windStrength * 0.02 * size * t;
+    facing = normalize(up + side * position.x * -0.35 + vec3(0.0, 0.25, 0.0));
+    vec3 tone = mix(vec3(0.36, 0.55, 0.20), vec3(0.52, 0.68, 0.27), roll.z * 0.6 + level * 0.4) * coverTint * mix(0.86, 1.05, t);
+    vCover = tone * tone;
+    vBlade = vec4(position.x, t, 1.0 - smoothstep(4.0, 10.0, coverAway), 0.6);
+  }
+`;

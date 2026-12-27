@@ -13,7 +13,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from app.engines.noise import clamp, noise_grid, smoothstep
+from app.engines.noise import clamp, noise_grid, smoothstep, value_noise
 from app.engines.terrain import Heightfield
 
 Point = tuple[float, float]
@@ -28,6 +28,8 @@ WANDER_M = (6.0, 52.0)
 STRETCH = 2.7
 LONGEST_M = 150.0
 NEAREST_M = 26.0
+# The land rises towards a high floor from this far away, and by this much at most. A small floor has less of both.
+FOOT_M, HIGHEST_FOOT_M = 330.0, 78.0
 # Half the strip around the line where one land's ground turns into the other's.
 FADE_M = 11.0
 # A sea that becomes a lake: how high the ground behind its beach lies over the water, and how steep its bed goes down.
@@ -122,6 +124,12 @@ class Seam:
         upper = self.side[at] + (self.side[at + 1] - self.side[at]) * fx
         lower = self.side[at + self.count] + (self.side[at + self.count + 1] - self.side[at + self.count]) * fx
         return upper + (lower - upper) * fz
+
+    def near(self, x: float, z: float) -> float:
+        """The same, also further from the floor than the covered square reaches."""
+        side = self.at(x, z)
+        far = smoothstep(85.0, 135.0, -side)
+        return side if far <= 0 else side * (1.0 - far) + (self.rounded(x, z, self.place.size_m * 0.23) - 30.0) * far
 
     def gaps(self, x: float, z: float) -> Point:
         """Metres to the nearer edge from east to west, and from north to south. The master's own edge doesn't count."""
@@ -238,7 +246,7 @@ def blend(
         if abs(side) < cell * 1.6:
             own = behind(at, there, x, z)
             # A great difference is mostly the floor's to make up, or a plain would get a wall of hills around it.
-            share = 0.5 - 0.16 * smoothstep(25.0, 110.0, abs(height - own))
+            share = 0.5 - 0.1 * smoothstep(25.0, 110.0, abs(height - own))
             share += (1.0 - share) * pull[at] if pull[at] > 0 else share * pull[at]
             meet = own + (height - own) * share
             line[at] = meet - height, meet - own
@@ -270,6 +278,71 @@ def blend(
                 if math.hypot(x - cx, z - cz) < reach + 2 * cell:
                     height = max(height, level + 0.9)
         master.heights[there] = round(height, 2)
+
+
+def foot_m(place: Place) -> float:
+    """How far from a floor its foothills reach."""
+    return min(FOOT_M, place.size_m * 0.5)
+
+
+def foothills(
+    master: Heightfield, before: list[float], floor: Heightfield, seam: Seam, lift: float, held: Iterable[Held],
+) -> float:
+    """Let the land rise towards a floor that stands high over it, in hills and hollows, as at a mountain's foot.
+
+    ``before`` is the master's ground without the floor. The hills leave water and what is ``held`` alone.
+    Returns how high they are at the most, or 0 when the floor needs none.
+    """
+    place, cell, half, n = seam.place, seam.cell, master.size_m / 2, master.resolution
+    inner, foot = place.size_m * 0.12, foot_m(place)
+    around = sorted(before[there] for at, there, _, _ in seam.cells() if abs(seam.side[at]) < cell)
+    high = sorted(floor.heights[::7])
+    if not around:
+        return 0.0
+    # More the higher the floor stands over the land, and nothing in a plain.
+    over = high[int(len(high) * 0.95)] + lift - around[len(around) // 2]
+    swell = clamp((over - 45.0) * 0.5, 0.0, min(HIGHEST_FOOT_M, place.size_m * 0.13))
+    if swell < 2.0:
+        return 0.0
+    x0, z0, x1, z1 = place.rect
+    apart = foot + 60.0
+    kept = [home for home in held if x0 - apart < home[0] < x1 + apart and z0 - apart < home[1] < z1 + apart]
+    waters = [(inside, body) for source, inside in ((master, False), (floor, True)) for body in source.water_bodies]
+
+    def index(value: float, up: bool) -> int:
+        return int(clamp(math.ceil((value + half) / cell) if up else math.floor((value + half) / cell), 0, n - 1))
+
+    for iz in range(index(z0 - foot, True), index(z1 + foot, False) + 1):
+        for ix in range(index(x0 - foot, True), index(x1 + foot, False) + 1):
+            x, z = ix * cell - half, iz * cell - half
+            side = seam.near(x, z)
+            if not -foot < side < inner:
+                continue
+            at = iz * n + ix
+            near = (1.0 + side / foot) ** 2 if side < 0 else 1.0
+            # Spurs run out from the floor's middle, with hollows between them, and lesser hills lie on both.
+            way, out = math.atan2(z - place.z, x - place.x) * place.size_m / 150, math.hypot(x - place.x, z - place.z)
+            spur = 1.0 - abs(value_noise(way, out / 420, 79 + place.turn)) * 1.5
+            lumps = 0.22 + 0.62 * spur + 0.24 * value_noise(x / 88, z / 88, 77) + 0.1 * value_noise(x / 37, z / 37, 78)
+            short = before[at] + swell * near * max(0.0, lumps) - master.heights[at]
+            if short < -12.0:
+                continue
+            free = 1.0 - smoothstep(0.0, inner, side)
+            for hx, hz, radius, _ in kept:
+                free *= smoothstep(radius, radius + 45.0, math.hypot(x - hx, z - hz))
+            if free <= 0.0:
+                continue
+            free *= smoothstep(8.0, 95.0, master.nearest_river(x, z)[0])
+            own = place.into(x, z)
+            if side > -40.0:
+                free *= smoothstep(4.0, 60.0, floor.nearest_river(*own)[0])
+            for inside, body in waters:
+                px, pz = own if inside else (x, z)
+                middle = body["center"]
+                free *= smoothstep(10.0, 100.0, math.hypot(px - middle[0], pz - middle[1]) - body["radius_m"])
+            # Grows out of the slopes that are there already, without a crease.
+            master.heights[at] = round(master.heights[at] + free * (short + math.sqrt(short * short + 36.0)) / 2, 2)
+    return swell
 
 
 def _spread(count: int, known: dict[int, tuple[float, float]]) -> tuple[list[float], list[float]]:

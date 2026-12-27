@@ -32,6 +32,51 @@ function begin(foes: SceneObject[], spells: Spell[] = [ICE], place = open) {
   return { game, fight, player, look, run, happened, count, said };
 }
 
+describe("a field of dark glass", () => {
+  const DARK: Spell = { ...ICE, id: "s4", key: "c", element: "dark", aim: "look", count: 1, damage: 0, field: { long: 40, wide: 8, high: 5, darkness: 0.7, stays: 6, blinds: true } };
+
+  it("rises where the player looks, and falls after its time", () => {
+    const { fight, look, run, count } = begin([], [DARK]);
+    run(0.1);
+    expect(fight.cast("c", look)?.bolts).toEqual([]);
+    run(2);
+    expect(fight.fields).toHaveLength(1);
+    expect(count("opens")).toBe(1);
+    expect(fight.casts).toHaveLength(0);
+    run(8);
+    expect(count("closes")).toBe(1);
+    expect(fight.fields).toHaveLength(0);
+  });
+
+  it("takes the sight of an enemy inside, who finds the player again when it's over", () => {
+    const { fight, player, look, run, count } = begin([golem("a", 0, -12, { notice: 30 })], [DARK]), { foe } = fight.foes[0];
+    run(0.5);
+    expect(foe.awake).toBe(true);
+    fight.cast("c", look);
+    run(3);
+    expect(count("blinds")).toBe(1);
+    expect(foe.awake).toBe(false);
+    // It gropes about instead of walking up to the player.
+    const away = Math.hypot(foe.x - player.x, foe.z - player.z);
+    run(3);
+    expect(Math.hypot(foe.x - player.x, foe.z - player.z)).toBeGreaterThan(away - 2);
+    expect(count("swings")).toBe(0);
+    run(4);
+    expect(count("sees")).toBe(1);
+    expect(foe.awake).toBe(true);
+  });
+
+  it("leaves the eyes of an enemy beside it alone, and of everybody when it doesn't blind", () => {
+    const beside = begin([golem("a", 9, -12, { notice: 0.5 })], [DARK]), clear = begin([golem("a", 0, -12, { notice: 0.5 })], [{ ...DARK, field: { ...DARK.field!, blinds: false } }]);
+    for (const { fight, look, run, count } of [beside, clear]) {
+      run(0.1);
+      fight.cast("c", look);
+      run(3);
+      expect(count("blinds")).toBe(0);
+    }
+  });
+});
+
 describe("fire and lightning", () => {
   const FIRE: Spell = { ...ICE, id: "s2", key: "r", element: "fire", count: 5, damage: 24 }, BOLT: Spell = { ...ICE, id: "s3", key: "f", element: "lightning", way: "fall", count: 3, damage: 40 };
 
@@ -93,6 +138,26 @@ describe("fire and lightning", () => {
     expect(Math.hypot(foe.x - x, foe.z - z)).toBeLessThan(0.05);
     run(STUNNED);
     expect(foe.stunned).toBe(0);
+  });
+});
+
+describe("a ghost ship", () => {
+  const SHIP: Spell = { id: "s2", name: "Ghost ship", key: "g", element: "ghost", way: "throw", aim: "enemy", count: 1, damage: 100, reach: 45, cooldown: 5, tall: 6 };
+
+  it("rises, sails at the enemy, and hits once with its bow", () => {
+    const { fight, run, happened, look } = begin([golem("g1", 0, -18, { speed: 0 })], [SHIP]);
+    run(0.1);
+    const cast = fight.cast("g", look)!, foe = fight.foes[0].foe, full = foe.health;
+    run(1.2);
+    expect(cast.bolts[0].state).toBe("forms");
+    run(3.5);
+    const lands = happened.filter(({ what }) => what === "lands");
+    expect(lands).toHaveLength(1);
+    expect(foe.health).toBe(full - 100);
+    // The middle of the ship stops short, because its bow is where the enemy was.
+    const [x, , z] = cast.bolts[0].at;
+    expect(Math.hypot(x, z + 18)).toBeLessThan(6 * 1.25);
+    expect(cast.ended).toBe(true);
   });
 });
 

@@ -161,7 +161,7 @@ export function MakeObject({ project, onMade, onAdd }: {
   };
 
   return (
-    <FieldGroup folded={!working} title="Make something new with AI">
+    <FieldGroup folded opened={working} title="Make something new with AI">
       <div className="make">
         {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
         {body()}

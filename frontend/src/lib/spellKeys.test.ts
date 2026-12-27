@@ -23,6 +23,7 @@ describe("a spell in words", () => {
   it("counts what it throws", () => {
     expect(inWords(ice)).toBe("20 ice shards from your hands");
     expect(inWords({ element: "lightning", count: 1, way: "fall" })).toBe("1 lightning bolt from the sky");
+    expect(inWords({ element: "dark", count: 1, way: "throw", field: { long: 200, wide: 8, high: 5, darkness: 0.7, stays: 12, blinds: true } })).toBe("Dark glass, 200 m long");
   });
 
   it("counts the casts a golem takes", () => {

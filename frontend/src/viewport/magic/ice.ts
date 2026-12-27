@@ -10,6 +10,8 @@ import { TILE } from "./motes";
 const COLD = new THREE.Color(0.42, 0.80, 1.0), MIST = new THREE.Color(0.80, 0.90, 1.0), UP = new THREE.Vector3(0, 1, 0);
 /** The breath of new ice lets the light through, so it stands out brighter than what is behind it. */
 const BREATH = MIST.clone().multiplyScalar(1.45);
+/** The mist of a whole freeze would cover everything in white, so it is bluer and darker than a breath. */
+const COLD_AIR = new THREE.Color(0.50, 0.68, 0.86);
 const CUTS = 4;
 
 /** Something frozen that stands or sticks for a while. */
@@ -97,7 +99,7 @@ export class Ice {
     if (!shown) return;
     const { piece, cut, wide, long } = shown, last = bolt.index % 3 === 2;
     this.flash.at.copy(at).addScaledVector(back, 0.35);
-    this.flash.power = Math.min(2.2, this.flash.power + 0.9);
+    this.flash.power = Math.min(0.8, this.flash.power + 0.35);
     this.stage.shake(0.10, at);
     // Most of them stick; every third one breaks on the spot.
     if (!last) {
@@ -133,7 +135,7 @@ export class Ice {
     }
     marks?.leave({ at: new THREE.Vector3(x, ground, z), reach: 2.2 + 2.3 * big, high: 1.1, spreads: 0.7, stays: 4.5, goes: 3.5 });
     this.flash.at.copy(middle);
-    this.flash.power = 3.6;
+    this.flash.power = 1.1;
     this.stage.shake(0.55 * big, middle);
     this.burst(middle, UP, 60 * big, 0.30, 6.5);
     motes.put({ at: middle.clone(), size: 3.2, life: 0.18, colour: new THREE.Color(1.6, 2.9, 4.2), shines: 1, tile: TILE.glint, fadeIn: 0.05, grows: 9 });
@@ -142,9 +144,9 @@ export class Ice {
     for (let i = 0; i < many; i++) {
       // A wave of cold runs over the ground, and stays there as mist.
       const turn = i / many * Math.PI * 2 + roll(-0.1, 0.1), fast = roll(4.5, 8), at = new THREE.Vector3(x + Math.cos(turn) * wide * 0.6, ground + roll(0.1, 0.35), z + Math.sin(turn) * wide * 0.6);
-      motes.put({ at, speed: new THREE.Vector3(Math.cos(turn) * fast, roll(-0.1, 0.35), Math.sin(turn) * fast), size: roll(0.5, 0.8), grows: roll(1.6, 2.6), life: roll(1.6, 3.6), colour: MIST, thick: 0.40, drag: 2.7, turns: roll(-0.7, 0.7), fadeIn: 0.05 });
+      motes.put({ at, speed: new THREE.Vector3(Math.cos(turn) * fast, roll(-0.1, 0.35), Math.sin(turn) * fast), size: roll(0.5, 0.8), grows: roll(1.6, 2.6), life: roll(1.6, 3.6), colour: COLD_AIR, thick: 0.30, drag: 2.7, turns: roll(-0.7, 0.7), fadeIn: 0.05 });
     }
-    for (let i = 0; i < many * 0.6; i++) motes.put({ at: middle.clone().add(around(tall * 0.4)), speed: around(2.6).add(new THREE.Vector3(0, 1.2, 0)), size: roll(0.5, 0.9), grows: roll(1.6, 2.6), life: roll(0.7, 1.7), colour: MIST, thick: 0.26, drag: 2.8, turns: roll(-1, 1), fadeIn: 0.05 });
+    for (let i = 0; i < many * 0.6; i++) motes.put({ at: middle.clone().add(around(tall * 0.4)), speed: around(2.6).add(new THREE.Vector3(0, 1.2, 0)), size: roll(0.5, 0.9), grows: roll(1.6, 2.6), life: roll(0.7, 1.7), colour: COLD_AIR, thick: 0.20, drag: 2.8, turns: roll(-1, 1), fadeIn: 0.05 });
     for (let i = 0; i < many * 1.5; i++) motes.put({ at: middle.clone().add(around(1.2)), speed: around(4).add(new THREE.Vector3(0, 2.2, 0)), size: roll(0.03, 0.08), life: roll(1.6, 4.2), colour: new THREE.Color(0.9, 1.15, 1.4), thick: 0.9, shines: 0.7, tile: TILE.flake, drag: 1.7, lift: -0.75, turns: roll(-3, 3), floor: ground });
   }
 

@@ -99,7 +99,8 @@ const FRAGMENT = `
     if (thick < 0.004) discard;
     float light = dot(under, vec3(0.30, 0.50, 0.20));
     // How bright white ice would be in the light that falls here.
-    vec3 bright = min(vec3(0.78, 0.90, 1.0) * light * 5.6 + skyLight * 0.20, sunLight * 0.36 * vec3(0.9, 0.97, 1.05) + skyLight * 1.1);
+    // On sand and snow, which are bright already, it stays below them and shows by its blue.
+    vec3 bright = min(vec3(0.62, 0.82, 1.0) * light * 4.2 + skyLight * 0.18, sunLight * 0.20 * vec3(0.70, 0.90, 1.12) + skyLight * vec3(0.75, 0.88, 1.0));
     vec3 eye = normalize(cameraPosition - at);
     vec3 cell = floor(at * 95.0);
     float glint = step(0.985, hash(cell)) * pow(max(0.0, dot(normalize(vec3(hash(cell + 3.0), 1.4, hash(cell + 5.0)) - vec3(0.5, 0.0, 0.5)), normalize(sunWay + eye))), 60.0) * smoothstep(14.0, 4.0, length(cameraPosition - at));

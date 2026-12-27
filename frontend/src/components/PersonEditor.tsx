@@ -5,6 +5,7 @@ import type { WorldBrush } from "./Viewport";
 import { groundHeight } from "../viewport/playWorld";
 import { BEARDS, CARRIES, DOINGS, ENDS, HAIR, HATS, LONGEST_ROUTE, SHOES, SKINS, surprise, TOPS } from "../lib/people";
 import { useDraft } from "../lib/useDraft";
+import { sayAloud, stopTalking, watchVoices } from "../lib/voices";
 import { Button, IconButton } from "../ui/Button";
 import { ColorField, FieldGroup, Select, TextField } from "../ui/Field";
 import { Trash } from "./Icons";
@@ -29,6 +30,10 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
     draft.change({ ...look, ...change });
     void draft.commit();
   };
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => watchVoices(setVoices), []);
+  useEffect(() => stopTalking, [object.id]);
+  const tell = (change: Partial<NonNullable<PersonLook["persona"]>>) => ({ ...look, persona: { about: "", wants: "", manner: "", ...look.persona, ...change } });
   const [drawing, setDrawing] = useState(false), route = look.route ?? [];
   useEffect(() => {
     if (!drawing) return;
@@ -73,9 +78,16 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
       <p className="editor__note">Walk up to them in Play and press E to talk. What you leave empty, they make up from where they live.</p>
       {TELLS.map(({ part, label, hint, longest }) => (
         <TextField key={part} label={label} placeholder={hint} maxLength={longest} disabled={busy} value={look.persona?.[part] ?? ""}
-          onChange={(text) => draft.change({ ...look, persona: { about: "", wants: "", manner: "", ...look.persona, [part]: text } })}
+          onChange={(text) => draft.change(tell({ [part]: text }))}
           onBlur={() => void draft.commit()} onKeyDown={(event) => { if (event.key === "Enter") void draft.commit(); }} />
       ))}
+      {voices.length ? <>
+        <Select label="Voice" value={look.persona?.voice ?? ""} disabled={busy} onChange={(voice) => {
+          wear(tell({ voice }));
+          sayAloud(`Hello! I'm ${object.label}.`, object.id, tell({ voice }), () => {});
+        }} options={[{ value: "", label: "One that suits them" }, ...voices.map(({ name }) => ({ value: name, label: name.replace(/^Microsoft /, "") }))]} />
+        <Button onClick={() => sayAloud(`Hello! I'm ${object.label}.`, object.id, look, () => {})}>Hear them</Button>
+      </> : <p className="editor__note">This PC has no voices that work without the internet, so they answer in writing.</p>}
     </FieldGroup>
     <FieldGroup title="Looks">
       <div className="skins" role="group" aria-label="Skin">

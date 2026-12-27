@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { readNow } from "../picture";
 
 /**
  * Leaf pictures that are photographs of modelled leaves.
@@ -148,6 +149,7 @@ export function photograph(renderer: THREE.WebGLRenderer, foliage: Foliage, side
   scene.add(sheet);
   for (const sprig of foliage.sprigs) keep(sprig);
   const place = (geometry: THREE.BufferGeometry, cell: number, depths: [number, number], at: THREE.Matrix4[]) => {
+    if (!at.length) return;
     const material = keep(new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: VERTEX, fragmentShader: FRAGMENT,
       uniforms: { ribbed: { value: foliage.ribbed }, cell: { value: new THREE.Vector2(cell % 2, Math.floor(cell / 2)) }, depths: { value: new THREE.Vector2(...depths) } },
@@ -189,7 +191,7 @@ export function photograph(renderer: THREE.WebGLRenderer, foliage: Foliage, side
 export function leafPictures(renderer: THREE.WebGLRenderer, name: string, foliage: Foliage, side: number, peak: number): { map: THREE.Texture; normalMap: THREE.Texture } {
   const target = photograph(renderer, foliage, side, 1), pixels = new Uint8Array(side * side * 4), shades = Uint8Array.from({ length: 256 }, (_, value) => 255 * Math.min(1, (value / 255) ** 2 * LIGHT / peak) ** (1 / 2.2));
   const [map, normalMap] = ["BaseColor", "Normal"].map((what, k) => {
-    renderer.readRenderTargetPixels(target, 0, 0, side, side, pixels, undefined, k);
+    readNow(renderer, target, pixels, k);
     const data = pixels.slice();
     for (let i = 0; i < data.length; i += 4) {
       if (!k) for (let c = 0; c < 3; c++) data[i + c] = shades[data[i + c]];
