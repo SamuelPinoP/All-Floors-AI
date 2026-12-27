@@ -21,7 +21,7 @@ Traps from these:
 - When `scripts/people/bake.mjs` or the body changes on `main`, every file that `--more` makes has to be baked again, or its pieces no longer fit the body (`build.test.ts`, "has pieces that were all made for this body", says so). The bake gives the same bytes every time and takes about two and a half minutes.
 - The object maker's trial goes red after it has made the object, because Windows can't print a character of its log: ticket #502.
 
-## State on Dec 26, 10 PM Eastern (03:00 UTC, Dec 27), from Samuel's side
+## State on Dec 26, 11 PM Eastern (04:00 UTC, Dec 27), from Samuel's side
 
 _Since then, by Dec 27 at 02:42 UTC: #498 is in `main` (0.5.9), #500 (0.5.10) and #460 (0.5.11). #491 still waits under #495._
 
@@ -40,14 +40,16 @@ GitHub wins over this list. One task merges, the one that works through the tick
 | 0.5.9 | #498: a sound to another program and back | `smart-exports` |
 | 0.5.10 | #500: a model to Blender and back, as a version of the same thing | `smart-exports-models` |
 | 0.5.11 | #460: people from a description, four designs to pick from, with a note that today's people are simple stand-ins | its own branch |
-| 0.5.12, being published | #501: cacti, bushes and driftwood in exported worlds (closes #301) | `export-plants` |
-| 0.5.13, once `main` passes | #503: the clearing on the home screen, worn stones on footpaths | `clearing`, `stone-path` |
+| 0.5.12 | #501: cacti, bushes and driftwood in exported worlds (closes #301) | `export-plants` |
+| 0.5.13 | #503: the clearing on the home screen, worn stones on footpaths | `clearing`, `stone-path` |
+| 0.5.14 | #504: a spell's answer says which part can't be done yet and what comes nearest (closes #436), a ghost ship's speed and color (part of #433) | |
+| 0.5.15, once `main` passes | #505: a tree that was changed sways with its neighbours (closes #424) | |
 
 **Open:**
 
 | What | State |
 |---|---|
-| #504: say which part of a spell can't be done yet (#436), a ghost ship's speed and color (part of #433), one line for #502 | checks running |
+| #506: the check on every 3D model also finds places on a picture used twice and pictures of the wrong size (closes #271). Nothing changes for users | checks running |
 | #491: React 19 and three.js 0.188, in place of #212 and #214 | on hold, see #495: three.js 0.188 draws worlds wrong |
 
 **Closed because the work was in `main`:** #345, #393, #350.
