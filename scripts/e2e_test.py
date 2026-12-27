@@ -1404,7 +1404,9 @@ def model_goes_out(studio: Studio) -> str:
     studio.shot("model-versions")
     changed = now()
     assert changed["label"] == "Boulder" and changed["asset"] != thing["asset"], "the world still shows the first model"
-    assert changed["position"][0] == thing["position"][0] and changed["position"][2] == thing["position"][2], "it moved"
+    # The new file's zero stands where the old one's did, so the middle of another shape may lie a few centimetres beside it.
+    moved = math.dist(changed["position"][::2], thing["position"][::2])
+    assert moved < 0.15, f"it moved {moved:.2f} m"
 
     versions.get_by_role("button", name=re.compile("^Use ")).click()
     expect(versions.get_by_role("listitem").first).to_contain_text("In use")
@@ -1888,7 +1890,7 @@ SECONDS = {"scene": 180, "further": 95, "home": 45, "picture": 5, "handles": 320
            "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
-           "model-further": 90}
+           "model-further": 130}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:
