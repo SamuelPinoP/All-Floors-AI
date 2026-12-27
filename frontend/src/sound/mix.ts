@@ -60,5 +60,7 @@ export const loudness = (volume: number) => volume ** 2;
 /** What somebody changed about a sound: how much louder and higher it is than it came. */
 export function changed(sound: Preview["sound"], heard: Shot | Loop): { loud: number; pitch: number; takes: Take[] } {
   const name = nameOf(heard), own = name && sound?.[name], kind = name && sound?.[SOUNDS[name].kind];
-  return { loud: loudness((own?.volume ?? 1) * (kind?.volume ?? 1)), pitch: (own?.pitch ?? 1) * (kind?.pitch ?? 1), takes: own?.takes ?? [] };
+  // A take that says which recording it stands in for is heard for that one alone.
+  const takes = (own?.takes ?? []).filter((take) => !take.heard || take.heard === heard);
+  return { loud: loudness((own?.volume ?? 1) * (kind?.volume ?? 1)), pitch: (own?.pitch ?? 1) * (kind?.pitch ?? 1), takes };
 }

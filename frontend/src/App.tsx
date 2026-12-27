@@ -5,7 +5,7 @@ import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage, saying } from "./lib/stages";
-import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
+import type { ChatTurn, Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -93,6 +93,8 @@ export default function App() {
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
   const [finding, setFinding] = useState(false);
+  // The sound that an answer in the chat offered to take to another program, until its window closes.
+  const [asked, setAsked] = useState<ChatTurn["further"] | null>(null);
   const [greeting, setGreeting] = useState(() => !firstStepsSeen(localStorage));
   const welcomed = useCallback(() => { rememberFirstSteps(localStorage); setGreeting(false); }, []);
   const [offered, setOffered] = useState<{ project: string; things: Addable[] } | null>(null);
@@ -238,6 +240,7 @@ export default function App() {
 
   const openWorld = useCallback(async (id: string) => {
     setSelection(null);
+    setAsked(null);
     setPrompt("");
     setNotice("");
     setKept({ state: "saved" });
@@ -999,7 +1002,8 @@ export default function App() {
             : panels.tool === "library" ? <LibraryPanel key={`${project.id}-${libraryAt}`} project={project} busy={busy}
               onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
-            : panels.tool === "sound" ? <SoundPanel key={project.id} preview={preview} busy={busy} edit={edit} volumes={settings} />
+            : panels.tool === "sound" ? <SoundPanel key={project.id} projectId={project.id} preview={preview} busy={busy} edit={edit} volumes={settings}
+              asked={asked} onAnswered={() => setAsked(null)} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
             : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
@@ -1049,6 +1053,7 @@ export default function App() {
             <div className="stage__dock">
               <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} pending={pendingChat}
                 busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
+                onFurther={(further) => { setAsked(further); show({ tool: "sound" }); }}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}

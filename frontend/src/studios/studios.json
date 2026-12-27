@@ -1,0 +1,32 @@
+[
+  {
+    "id": "rx", "name": "iZotope RX 12", "price": "$99 to $1,399", "free": false, "systems": "Windows and macOS", "online": false,
+    "page": "https://www.native-instruments.com/en/products/izotope/rx-12-standard/", "reads": ["WAV", "FLAC", "MP3", "OGG", "M4A"], "gives": ["WAV", "FLAC", "MP3", "OGG"], "checked": "2026-12-25",
+    "for": [
+      { "kind": "sound", "job": "clean", "best": "Takes out noise, hum, clicks and echo", "label": "recommended", "why": "Its makers got a Scientific and Engineering Award from the Academy of Motion Picture Arts and Sciences for it in 2021.", "source": "https://oscars.org/sci-tech/ceremonies/2021" }
+    ]
+  },
+  {
+    "id": "reaper", "name": "REAPER", "price": "60 days free, then $60", "free": false, "systems": "Windows, macOS and Linux", "online": false,
+    "page": "https://www.reaper.fm/about.php", "reads": ["WAV", "FLAC", "MP3", "OGG"], "gives": ["WAV", "FLAC", "MP3", "OGG"], "checked": "2026-12-25",
+    "for": [
+      { "kind": "sound", "job": "shape", "best": "Layers, cuts and shapes many sounds at once", "label": "recommended", "why": "Game studios ask for it more than for any other audio editor: in 40% of 142 game sound jobs in 2026.", "source": "https://www.gamesoundcon.com/post/game-audio-jobs-and-skills-2026-what-employers-are-looking-for" },
+      { "kind": "music", "job": "mix", "best": "Adds instruments and mixes the piece again", "label": "recommended", "why": "Game studios ask for it more than for any other music program: in 40% of 142 game sound jobs in 2026.", "source": "https://www.gamesoundcon.com/post/game-audio-jobs-and-skills-2026-what-employers-are-looking-for" }
+    ]
+  },
+  {
+    "id": "audacity", "name": "Audacity", "price": "Free", "free": true, "systems": "Windows, macOS and Linux", "online": false,
+    "page": "https://www.audacityteam.org/", "reads": ["WAV", "FLAC", "MP3", "M4A"], "gives": ["WAV", "FLAC", "MP3", "M4A"], "checked": "2026-12-25",
+    "for": [
+      { "kind": "sound", "job": "shape", "best": "Cuts, cleans and adds effects, easy to begin with", "label": "popular", "why": "Downloaded over 200 million times, its makers say.", "source": "https://www.audacityteam.org/faq/" },
+      { "kind": "music", "job": "mix", "best": "Cuts and evens out a finished piece", "label": "popular", "why": "Downloaded over 200 million times, its makers say.", "source": "https://www.audacityteam.org/faq/" }
+    ]
+  },
+  {
+    "id": "live", "name": "Ableton Live 12", "price": "Paid", "free": false, "systems": "Windows and macOS", "online": false,
+    "page": "https://www.ableton.com/en/live/compare-editions/", "reads": ["WAV", "FLAC", "OGG", "MP3"], "gives": ["WAV", "FLAC", "MP3"], "checked": "2026-12-25",
+    "for": [
+      { "kind": "music", "job": "mix", "best": "Builds new parts around the piece", "label": "popular", "why": "Half of the gear lists of 1,099 musicians name it, in a study from November 2026.", "source": "https://djmag.com/news/ableton-live-ranked-most-popular-daw-among-dance-music-artists-study-finds" }
+    ]
+  }
+]

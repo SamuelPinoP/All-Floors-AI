@@ -26,14 +26,16 @@ interface Props {
   onSelect?: (ids: string[]) => void;
   /** Undo or redo up to a place in the edit history. */
   onRestore?: (cursor: number) => void;
+  /** Opens the way to another program for the sound that an answer speaks of. */
+  onFurther?: (further: NonNullable<ChatTurn["further"]>) => void;
   onClearSelection?: () => void;
 }
 
 const CHANGES = ["Add three streetlights.", "Set lighting to dusk.", "Add a farmer who walks around.", "Add a modern building 10 feet tall with white walls."];
 
-function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
+function Turn({ turn, objects, history, busy, onSelect, onRestore, onFurther }: {
   turn: ChatTurn; objects: Set<string>; history?: EditHistory; busy: boolean;
-  onSelect?: (ids: string[]) => void; onRestore?: (cursor: number) => void;
+  onSelect?: (ids: string[]) => void; onRestore?: (cursor: number) => void; onFurther?: Props["onFurther"];
 }) {
   const step = answerStep(turn, history), by = answeredBy(turn), word = step?.undone ? "Redo" : "Undo";
   return (
@@ -48,6 +50,7 @@ function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
         {by && <span className="prompt__by" title={by.long}>{by.short}</span>}
         {step && step.cursor !== null && <Button kind="quiet" disabled={busy} aria-label={`${word}: ${turn.message}`}
           onClick={() => onRestore?.(step.cursor!)}>{word}</Button>}
+        {turn.further && <Button disabled={busy} aria-label={`Take it further: ${turn.message}`} onClick={() => onFurther?.(turn.further!)}>Take it further</Button>}
       </div>
     </div>
   );
@@ -55,7 +58,7 @@ function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
 
 /** The one place to type: it makes worlds and changes them, and shows what came of it. */
 export function PromptBar({
-  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onClearSelection,
+  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onFurther, onClearSelection,
 }: Props) {
   const [talk, setTalk] = useState<"closed" | "latest" | "all">("closed");
   const [ideas, setIdeas] = useState(false);
@@ -115,7 +118,7 @@ export function PromptBar({
       {(shown.length > 0 || pending) && (
         <div ref={log} className="prompt__talk" role="log" aria-label="Conversation">
           {shown.map((turn) => <Turn key={turn.id} turn={turn} objects={objects} history={project?.edit_history} busy={busy}
-            onSelect={onSelect} onRestore={onRestore} />)}
+            onSelect={onSelect} onRestore={onRestore} onFurther={onFurther} />)}
           {pending && (
             <div className="prompt__turn">
               <p className="prompt__you">{pending.message}</p>

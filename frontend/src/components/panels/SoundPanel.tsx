@@ -1,21 +1,24 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api } from "../../api";
+import { api, type Handover } from "../../api";
 import type { EditCommand, EditScene } from "../../lib/edits";
 import { fileName, saveFile } from "../../lib/saveFile";
 import { MUSIC } from "../../lib/music";
 import type { Settings } from "../../lib/settings";
 import { readSound } from "../../sound/files";
+import { withVersion, type Of } from "../../sound/further";
 import { decode, hear, hushListening, taste } from "../../sound/listen";
 import { KIND_LABELS, KINDS, SOUNDS, type Kind, type SoundName } from "../../sound/mix";
 import { ownFile } from "../../sound/ownFile";
 import { LOOPS } from "../../sound/recordings";
 import { musicPiece, piecesOf, soundFile } from "../../sound/saveSounds";
 import { MUSIC_SEAM, SEAM } from "../../sound/worldSound";
-import type { Preview, SoundFile, Take } from "../../types";
+import type { ChatTurn, Preview, SoundFile, SoundVersion, Take } from "../../types";
 import { Button, IconButton } from "../../ui/Button";
 import { FieldGroup, FileButton, Select, Slider } from "../../ui/Field";
 import { Pencil, Play, Trash } from "../Icons";
 import { SoundEditor } from "../SoundEditor";
+import { SoundVersions } from "../SoundVersions";
+import { TakeFurther } from "../TakeFurther";
 import "../Editor.css";
 
 /** A slider that saves when you let go, and then plays what it changed. */
@@ -41,8 +44,10 @@ const SEVERAL = 16;
 interface Open { of: SoundName | "music"; sound: AudioBuffer; about: SoundFile; take: Take; file: File | null; at: number }
 
 /** How loud everything is in Play and in games, one sound at a time if need be, and which music plays. */
-export function SoundPanel({ preview, busy, edit, volumes }: {
-  preview: Preview; busy: boolean; edit: EditScene; volumes: Pick<Settings, "sound" | "music">;
+export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onAnswered }: {
+  projectId: string; preview: Preview; busy: boolean; edit: EditScene; volumes: Pick<Settings, "sound" | "music">;
+  /** What the chat was asked to take to another program. */
+  asked?: ChatTurn["further"] | null; onAnswered?: () => void;
 }) {
   const [one, choose] = useState<SoundName>("step-grass");
   const [open, setOpen] = useState<Open | null>(null), [trouble, setTrouble] = useState("");
@@ -50,6 +55,16 @@ export function SoundPanel({ preview, busy, edit, volumes }: {
   // With the sound of Play turned off, Listen would seem broken.
   const loud = (volumes.sound || 70) / 100, tune = (volumes.music || 70) / 100;
   useEffect(() => hushListening, []);
+  // What is on its way to another program and back, and what somebody just edited and may want to take there.
+  const [away, setAway] = useState<Handover[] | null>(null), [chosen, take] = useState<Of | null>(null), [edited, setEdited] = useState<Of | null>(null);
+  useEffect(() => {
+    if (chosen) return;
+    let here = true;
+    api.sentFurther(projectId).then(({ sent }) => { if (here) setAway(sent); }, () => { if (here) setAway((was) => was ?? []); });
+    return () => { here = false; };
+  }, [projectId, chosen, asked]);
+  // The window has to know what is out already, so it waits for that.
+  const further = chosen ?? (away && asked ? asked.of as Of : null);
 
   const kinds = KINDS.filter((kind) => kind !== "fights" || fights), names = (Object.keys(SOUNDS) as SoundName[]).filter((name) => kinds.includes(SOUNDS[name].kind));
   const own = sound[one], touched = own && ((own.volume ?? 1) !== 1 || (own.pitch ?? 1) !== 1 || Boolean(own.takes?.length));
@@ -85,7 +100,10 @@ export function SoundPanel({ preview, busy, edit, volumes }: {
   async function save({ of, file, at, take }: Open, part: Omit<Take, "file">, about: SoundFile) {
     try {
       const kept = file ? (await api.keepSound(file)).file : take.file;
-      if (await edit({ type: "add_sound_file", file: kept, about: { source: "Your own file", ...about } }, put(of, { file: kept, ...part }, at))) setOpen(null);
+      if (await edit({ type: "add_sound_file", file: kept, about: { source: "Your own file", ...about } }, put(of, { file: kept, ...part, ...(take.heard ? { heard: take.heard } : {}) }, at))) {
+        setOpen(null);
+        setEdited(of);
+      }
     } catch (error) {
       setOpen(null);
       setTrouble(error instanceof Error ? error.message : "The recording couldn't be kept.");
@@ -110,6 +128,16 @@ export function SoundPanel({ preview, busy, edit, volumes }: {
     else hear({ piece, volume: volume ?? music?.volume }, tune, true);
   };
 
+  const onward = (of: Of) => {
+    const out = away?.some((sent) => sent.of === of);
+    return <Button onClick={() => take(of)}>{out ? "Bring it back" : "Take it further"}</Button>;
+  };
+  const offer = (of: Of) => edited === of && !away?.some((sent) => sent.of === of) && <p className="editor__note">Want more from it? Other programs can clean it, mix it or add effects. Press <b>Take it further</b> to see which ones, and it comes back as a new version.</p>;
+  const listenTo = (of: Of, version: SoundVersion) => {
+    const world = withVersion(of, preview, version);
+    if (of === "music") hear(world.music!, tune, true); else void taste(of, world, loud, true);
+  };
+
   return <div className="editor editor--panel">
     <FieldGroup title="How loud" hint="In Play and in the games you make from this world.">
       {kinds.map((kind) => <Level key={kind} label={KIND_LABELS[kind]} value={percent(sound[kind]?.volume)} busy={busy} save={(value) => change(kind, { volume: value / 100 })}>
@@ -125,7 +153,10 @@ export function SoundPanel({ preview, busy, edit, volumes }: {
         {music?.take && <Button disabled={busy} onClick={() => void reopen("music", music.take!, 0)}><Pencil size={14} />Edit</Button>}
         {music && <Button onClick={() => void download("music")}>Save as a file</Button>}
         <FileButton label="Bring in music" accept={READS} onFile={(file) => void bring("music", file)} />
+        {music && onward("music")}
       </div>
+      {offer("music")}
+      <SoundVersions of="music" preview={preview} busy={busy} edit={edit} onListen={(version) => listenTo("music", version)} />
     </FieldGroup>
     <FieldGroup title="One sound" hint="Its volume counts on top of the one above.">
       <div className="editor__row">
@@ -145,11 +176,16 @@ export function SoundPanel({ preview, busy, edit, volumes }: {
       <div className="editor__actions">
         {takes.length < SEVERAL && <FileButton label={!takes.length ? "Use a recording" : goesOn ? "Use another" : "Add one to take turns"} accept={READS} onFile={(file) => void bring(one, file)} />}
         <Button onClick={() => void download(one)}>Save as a file</Button>
+        {onward(one)}
       </div>
+      {offer(one)}
+      <SoundVersions of={one} preview={preview} busy={busy} edit={edit} onListen={(version) => listenTo(one, version)} />
       {touched && <Button disabled={busy} onClick={() => void back()}>Back to how it came</Button>}
     </FieldGroup>
     {trouble && <p className="editor__note" role="alert">{trouble}</p>}
     {open && <SoundEditor what={labelOf(open.of)} sound={open.sound} take={open.take} about={open.about} isNew={open.file !== null} volume={open.of === "music" ? tune : loud}
       round={open.of === "music" ? MUSIC_SEAM : goesOn ? SEAM : undefined} onSave={(part, about) => save(open, part, about)} onClose={() => setOpen(null)} />}
+    {further && <TakeFurther of={further} label={further === "music" ? "The music" : SOUNDS[further].label} preview={preview} projectId={projectId} volume={further === "music" ? tune : loud}
+      program={chosen ? null : asked?.program} sent={away?.find((sent) => sent.of === further) ?? null} edit={edit} onClose={() => { take(null); onAnswered?.(); }} />}
   </div>;
 }

@@ -280,7 +280,18 @@ export interface AssetSummary {
 }
 
 /** The part of a sound file that is heard, in seconds, and how it begins and ends. */
-export interface Take { file: string; start?: number; end: number; fade_in?: number; fade_out?: number }
+export interface Take {
+  file: string; start?: number; end: number; fade_in?: number; fade_out?: number;
+  /** The recording it stands in for, when a sound has several, such as a door that opens and one that closes. */
+  heard?: string;
+}
+/** A sound or the music as it was at one time, or as it came back better from another program. */
+export interface SoundVersion {
+  id: string; name: string; program?: string; made?: string; made_from?: string;
+  takes: Take[]; volume: number; pitch: number;
+  /** A piece of the studio's own music. */
+  piece?: string;
+}
 export interface SoundFile { name: string; seconds: number; license?: string; source?: string; made_by?: "person" | "ai" }
 
 export interface Preview {
@@ -293,6 +304,8 @@ export interface Preview {
   sound?: Record<string, { volume?: number; pitch?: number; takes?: Take[] } | undefined>;
   /** The sound files that this world can use, by the name they are kept under. */
   sound_files?: Record<string, SoundFile>;
+  /** What a sound or the music was before, and what it is now, for those with more than one version. */
+  sound_versions?: Record<string, SoundVersion[]>;
   water_features?: WaterFeature[];
   hidden_water_ids?: string[];
   terrain_material?: MaterialSettings | null;
@@ -461,6 +474,8 @@ export interface ChatTurn {
   edited_at?: string | null;
   engine?: EngineInfo;
   error?: boolean;
+  /** The sound that this answer offers to take to another program, and the program that was named. */
+  further?: { of: string; program: string | null };
 }
 
 export interface EditHistory {
