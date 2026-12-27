@@ -370,7 +370,7 @@ export class SceneView {
     this.buildings = new Buildings(this.renderer, this.quality, (missing) => {
       if (missing && this.preview) { this.clearObjects(); this.buildObjects(this.preview.objects, this.preview); }
       this.rig.invalidate();
-    });
+    }, this.foliageWind);
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);

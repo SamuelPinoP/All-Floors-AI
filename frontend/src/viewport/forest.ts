@@ -4,7 +4,7 @@ import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
 import { firNeedles } from "./foliage/needles";
 import { palmLeaves } from "./foliage/palms";
-import { LEAF_COLOUR, leafPictures, photograph, type Foliage } from "./foliage/photograph";
+import { CLEAR, LEAF_COLOUR, leafPictures, photograph, type Foliage } from "./foliage/photograph";
 import { broadLeaves } from "./foliage/sprigs";
 import { pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { GROUND_NOISE } from "./terrainSurface";
@@ -505,10 +505,17 @@ export class TreeLooks {
   leaf(kind: LeafKind, tint: THREE.Color) {
     return this.surface(`leaf-${kind}`, tint, (shade) => {
       if (!this.leaves.has(kind)) this.leaves.set(kind, this.renderer ? leafPictures(this.renderer, kind, FOLIAGE[kind](), 1024, LEAF_PEAK) : {});
-      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade.multiplyScalar(LEAF_PEAK), ...this.leaves.get(kind), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.75 });
+      return new THREE.MeshStandardMaterial({ name: "Leaves", color: shade.multiplyScalar(LEAF_PEAK), ...this.leaves.get(kind), alphaTest: LEAF_CUT, side: THREE.DoubleSide, vertexColors: true, roughness: 0.75 });
     });
   }
 }
+
+/**
+ * Where a leaf ends in a file's picture. What is clear there keeps a little of its cover (`leafPictures`), so
+ * the studio's own 0.42 lies higher. With less, smaller copies of the picture fill the gaps between leaves
+ * and a tree further away is one solid mass.
+ */
+const LEAF_CUT = CLEAR + 0.42 * (1 - CLEAR);
 
 /** Trees for a model file: one node each, all copies of the studio's own shapes, so a forest stays a small file. */
 export function exportTrees(objects: SceneObject[], looks = new TreeLooks(), detail: TreeDetail = 1): THREE.Object3D[] {

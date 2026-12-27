@@ -6,7 +6,9 @@ import type { Point } from "../buildings/shape";
 import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
+import { isTree, swaying } from "../ownTrees";
 import type { Quality } from "../quality";
+import type { Wind } from "../wind";
 import { carPaint } from "./carPaint";
 import type { Clutter } from "./clutter";
 
@@ -121,8 +123,8 @@ export class Props extends THREE.Group {
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private gone = false;
 
-  /** `changed` runs when models arrive. It is told when one couldn't, so that its things are drawn another way. */
-  constructor(private quality: Quality, private changed: (missing: boolean) => void) {
+  /** `changed` runs when models arrive. It is told when one couldn't, so that its things are drawn another way. Trees that were changed move in `wind`. */
+  constructor(private quality: Quality, private changed: (missing: boolean) => void, private wind: Wind | null = null) {
     super();
     this.name = "Street things";
   }
@@ -179,7 +181,13 @@ export class Props extends THREE.Group {
     try {
       const car = isCar(name), own = isOwn(name), model = await (own ? openModel("own", name.slice(4)) : openModel(car ? "cars" : "props", name));
       if (this.gone) return;
-      const all = [model, ...model.also ?? []].map((part) => new Copies(part, car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material), car ? CAR_REACH : REACH, this.plain ? 1 : 0));
+      const grows = own && this.wind !== null && isTree(model);
+      const all = [model, ...model.also ?? []].map((part) => {
+        const tree = grows ? swaying(part, this.wind!) : null;
+        const made = new Copies(part, tree?.material ?? (car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
+        if (tree) for (const mesh of made.meshes) mesh.customDepthMaterial = tree.shadow;
+        return made;
+      });
       // Light passes through glass, and what is behind it is drawn first.
       for (const { material, meshes } of all) if (material.transparent) for (const mesh of meshes) mesh.castShadow = false;
       this.open.set(name, all);
@@ -293,6 +301,7 @@ export class Props extends THREE.Group {
     this.removeFromParent();
     for (const all of this.open.values()) for (const copies of all) {
       copies.material.dispose();
+      copies.meshes[0]?.customDepthMaterial?.dispose();
       copies.dispose();
     }
     this.open.clear();
