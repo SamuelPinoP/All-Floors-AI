@@ -187,6 +187,9 @@ export function photograph(renderer: THREE.WebGLRenderer, foliage: Foliage, side
   return target;
 }
 
+/** How much cover a file's picture keeps where there is no leaf. */
+export const CLEAR = 48 / 255;
+
 /** The same pictures for a model file: colours as bright as `peak` allows, and bumps, both with leaves cut out. */
 export function leafPictures(renderer: THREE.WebGLRenderer, name: string, foliage: Foliage, side: number, peak: number): { map: THREE.Texture; normalMap: THREE.Texture } {
   const target = photograph(renderer, foliage, side, 1), pixels = new Uint8Array(side * side * 4), shades = Uint8Array.from({ length: 256 }, (_, value) => 255 * Math.min(1, (value / 255) ** 2 * LIGHT / peak) ** (1 / 2.2));
@@ -196,7 +199,7 @@ export function leafPictures(renderer: THREE.WebGLRenderer, name: string, foliag
     for (let i = 0; i < data.length; i += 4) {
       if (!k) for (let c = 0; c < 3; c++) data[i + c] = shades[data[i + c]];
       // A picture file forgets the colour of what is fully clear, which would draw dark edges round the leaves.
-      data[i + 3] = Math.max(k ? 255 : 48, data[i + 3]);
+      data[i + 3] = Math.max(k ? 255 : CLEAR * 255, data[i + 3]);
     }
     const texture = new THREE.DataTexture(data, side, side, THREE.RGBAFormat);
     texture.name = `T_leaves_${name}_${what}`;
