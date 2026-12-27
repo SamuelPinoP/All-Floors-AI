@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
+from app.clearing import build_clearing
 from app.config import Settings
 from app.engines.game_export import GameOptions, PlayerMissing, export_game, makes_windows_apps
 from app.engines.play_export import export_godot
@@ -514,6 +515,19 @@ async def open_world_file(request: Request) -> dict[str, Any]:
             floor_files.open_file, request.app.state.store, bytes(raw), kept.models_dir, kept.sounds_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/samples/clearing", status_code=201)
+async def open_clearing(request: Request) -> dict[str, Any]:
+    """A copy of the clearing that ships with the studio, to walk through and to change."""
+    store = request.app.state.store
+
+    def make() -> dict[str, Any]:
+        world = build_clearing()
+        project = store.create(name=world["name"], prompt=world["prompt"])
+        return store.save_generation(project["id"], **world)
+
+    return await asyncio.to_thread(make)
 
 
 @router.post("/projects/{project_id}/export/godot")

@@ -9,6 +9,7 @@ import { PlainWalls } from "./buildings/models";
 import { insideOf } from "./buildings/rooms";
 import { buildingSites } from "./buildings/sites";
 import { LampLight } from "./streets/lampLight";
+import { pathStoneMaterial, pathStones } from "./streets/pathStones";
 import { createRoadMaterial, lanesOf, RoadHeights, roadGeometry, type Lane } from "./streets/roads";
 import { roadsBeyond } from "./streets/beyond";
 import { buildAssetGeometry } from "./assets";
@@ -324,6 +325,9 @@ export class SceneView {
   private roadHeights: RoadHeights | null = null;
   private lanes: Lane[] = [];
   private roadMaterial: THREE.Material | null = null;
+  private stoneMaterial: THREE.Material | null = null;
+  /** The stones of each footpath. */
+  private stones: THREE.Mesh[] = [];
   /** 0 when roads are dry, 1 in heavy rain. */
   private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
@@ -660,6 +664,7 @@ export class SceneView {
     this.applyAtmosphere();
     this.buildTerrain(preview);
     this.buildRoads(preview.roads, preview);
+    this.buildPaths(preview);
     this.waters.fill(preview, this.outsideHeight);
     this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
@@ -1206,7 +1211,7 @@ export class SceneView {
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: this.dressing, scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
@@ -2140,6 +2145,7 @@ export class SceneView {
     this.weather.dispose();
     this.bounce?.dispose();
     this.roadMaterial?.dispose();
+    this.stoneMaterial?.dispose();
     this.finish?.dispose();
     this.rig.dispose();
     this.groundTextures?.dispose();
@@ -2205,6 +2211,7 @@ export class SceneView {
     this.haloPoints = null;
     this.aroundMesh = null;
     this.dressing = [];
+    this.stones = [];
     this.materialCache.clear();
     for (const item of this.objectDisposables) item.dispose();
     this.objectDisposables = [];
@@ -2334,6 +2341,18 @@ export class SceneView {
       mesh.receiveShadow = true;
       this.roadGroup.add(mesh);
     }
+  }
+
+  /** Worn stones on every footpath. Where detail is switched off, a path is only trodden soil. */
+  private buildPaths(preview: Preview) {
+    const paths = this.quality.detailedGround ? (preview.paths ?? []).filter((path) => path.kind === "path" && path.points.length > 1) : [];
+    this.stones = paths.map((path, i) => {
+      const mesh = new THREE.Mesh(this.track(pathStones(path, (x, z) => this.ground(x, z), 7 + i)), this.stoneMaterial ??= pathStoneMaterial(this.wetness));
+      mesh.name = `Path ${i + 1}`;
+      mesh.receiveShadow = mesh.castShadow = true;
+      this.terrainGroup.add(mesh);
+      return mesh;
+    });
   }
 
   private mergeGeometry(
