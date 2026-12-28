@@ -35,6 +35,12 @@ describe("where wild things lie", () => {
     expect(of(world().things, "log")).toHaveLength(0);
   });
 
+  it("leaves no broken branches under palms, which have none to lose", () => {
+    const palms = wood.map((object) => ({ ...object, species: "palm" })) as SceneObject[];
+    expect(of(world({ objects: wood }).things, "branch").length).toBeGreaterThan(3);
+    expect(of(world({ objects: palms }).things, "branch")).toHaveLength(0);
+  });
+
   it("leaves roads, buildings and river beds free", () => {
     const house = { id: "h", kind: "building", position: [0, 5, 0], size: [40, 8, 30], rotation_y: 0.4 } as unknown as SceneObject;
     const roads = [{ id: "r", width_m: 8, points: [[-100, 5, 50], [100, 5, 50]] }] as unknown as Preview["roads"];
