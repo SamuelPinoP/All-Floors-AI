@@ -1,6 +1,6 @@
 # Open pull requests: what became of each
 
-First written Dec 25, 2026, 23:50 UTC, after #488 was merged. Brought up to date Dec 28, 20:10 UTC. Check the state on GitHub first: it wins over this page.
+First written Dec 25, 2026, 23:50 UTC, after #488 was merged. Brought up to date Dec 28, 20:26 UTC. Check the state on GitHub first: it wins over this page.
 
 `main` passes all its checks, and every merge that passes publishes the next version by itself. 0.5.11, with #460 in it, came out on Dec 27 at 02:42 UTC.
 
@@ -21,7 +21,7 @@ Traps from these:
 - When `scripts/people/bake.mjs` or the body changes on `main`, every file that `--more` makes has to be baked again, or its pieces no longer fit the body (`build.test.ts`, "has pieces that were all made for this body", says so). The bake gives the same bytes every time and takes about two and a half minutes.
 - The object maker's trial goes red after it has made the object, because Windows can't print a character of its log: ticket #502.
 
-## State on Dec 28, 3:10 PM Eastern (20:10 UTC), from Samuel's side
+## State on Dec 28, 3:26 PM Eastern (20:26 UTC), from Samuel's side
 
 GitHub wins over this list. One task merges, the one that works through the tickets.
 
@@ -48,13 +48,13 @@ GitHub wins over this list. One task merges, the one that works through the tick
 | 0.5.18 | #509: bark that stands out at a trunk's edge, and palms as measured ones are (closes #267) | |
 | 0.5.19 | #510: lighter copies for far away of models that people change or bring, and a world that is built before the Add panel's pictures (closes #423, #366) | |
 | 0.5.20 | #511: how a spell looks and sounds, by hand and in the chat, a practice ground, spells kept for other worlds, and the knob at a dark glass field's end (closes #440, #432) | |
-| 0.5.21, on its way | #512: a spell of up to four parts, and effects that say whom they touch: heal, shield, push and more (closes #430) | |
+| 0.5.21 | #512: a spell of up to four parts, and effects that say whom they touch: heal, shield, push and more (closes #430) | |
+| 0.5.22, on its way | #513: people who fight at your side, and the ghost ship's last points (closes #437, #433) | |
 
 **Open:**
 
 | What | State |
 |---|---|
-| #513: people who fight at your side, and the ghost ship's last points (closes #437, #433) | its checks are running |
 | #491: React 19 and three.js 0.188, in place of #212 and #214 | on hold, see #495: three.js 0.188 draws worlds wrong |
 
 **Closed because the work was in `main`:** #345, #393, #350.
