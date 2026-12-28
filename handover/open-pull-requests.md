@@ -1,6 +1,6 @@
 # Open pull requests: what became of each
 
-First written Dec 25, 2026, 23:50 UTC, after #488 was merged. Brought up to date Dec 28, 20:26 UTC. Check the state on GitHub first: it wins over this page.
+First written Dec 25, 2026, 23:50 UTC, after #488 was merged. Brought up to date Dec 28, 23:00 UTC. Check the state on GitHub first: it wins over this page.
 
 `main` passes all its checks, and every merge that passes publishes the next version by itself. 0.5.11, with #460 in it, came out on Dec 27 at 02:42 UTC.
 
@@ -21,7 +21,17 @@ Traps from these:
 - When `scripts/people/bake.mjs` or the body changes on `main`, every file that `--more` makes has to be baked again, or its pieces no longer fit the body (`build.test.ts`, "has pieces that were all made for this body", says so). The bake gives the same bytes every time and takes about two and a half minutes.
 - The object maker's trial goes red after it has made the object, because Windows can't print a character of its log: ticket #502.
 
-## State on Dec 28, 3:26 PM Eastern (20:26 UTC), from Samuel's side
+## What comes first from Dec 29: what a player saw on a real PC
+
+The app was played on a Windows PC on Dec 28. The version and the graphics card aren't known yet. These tickets go ahead of the spells and enemies (#434, #435, #441 to #443, #483):
+
+1. **What stops people from playing:** #523 (asking for another or a scary house does nothing), #519 (an invisible wall), #408 (stairs, now high priority), #530 (a gap between the floors), #527 (slow opening and lag), #515 (textures and leaves keep changing).
+2. **Sounds:** #521 (running), #520 (wind), #522 (other sounds only when somebody asks).
+3. **The rest:** #529 (remove "Create quest"), #528 (say what is loading), #526 (doors go through the player), #525 (the camera is too fast), #524 (jumping over a tree), #516 (hands in a run), #517 (grass), #518 (fire and effects), #466 (characters), #477 (looks in general).
+
+#174 (Windows warns about the installer) waits for the owner's choice. Nothing that costs money starts without a yes.
+
+## State on Dec 28, 6:00 PM Eastern (23:00 UTC), from Samuel's side
 
 GitHub wins over this list. One task merges, the one that works through the tickets.
 
@@ -49,7 +59,7 @@ GitHub wins over this list. One task merges, the one that works through the tick
 | 0.5.19 | #510: lighter copies for far away of models that people change or bring, and a world that is built before the Add panel's pictures (closes #423, #366) | |
 | 0.5.20 | #511: how a spell looks and sounds, by hand and in the chat, a practice ground, spells kept for other worlds, and the knob at a dark glass field's end (closes #440, #432) | |
 | 0.5.21 | #512: a spell of up to four parts, and effects that say whom they touch: heal, shield, push and more (closes #430) | |
-| 0.5.22, on its way | #513: people who fight at your side, and the ghost ship's last points (closes #437, #433) | |
+| 0.5.22 | #513: people who fight at your side, and the ghost ship's last points (closes #437, #433) | |
 
 **Open:**
 
