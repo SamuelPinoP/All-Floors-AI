@@ -4,7 +4,7 @@ import { Button, IconButton } from "../../ui/Button";
 import { FieldGroup, Select, Slider, Switch } from "../../ui/Field";
 import { Trash } from "../Icons";
 
-const WHOM: Record<Effect["whom"], string> = { enemies: "Enemies", you: "You", everyone: "Everyone", allies: "Allies, once there are some" };
+const WHOM: Record<Effect["whom"], string> = { enemies: "Enemies", you: "You", everyone: "Everyone", allies: "Your allies" };
 const KINDS = Object.keys(EFFECTS) as Effect["what"][];
 
 /** What one part of a spell does and to whom. Until somebody takes it over, its kind decides. */

@@ -143,7 +143,7 @@ def effects_told(part: dict[str, Any]) -> str:
     if not said:
         return ""
     listed = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
-    waits = " Nobody in a world is your ally yet, so that part waits." if any(
+    waits = " Allies are people you have at your side: say \"make Mara my ally\", or set it under Life." if any(
         effect["whom"] == "allies" for effect in does) else ""
     if part.get("field"):
         return f"Every second it {listed}, for whoever stands inside.{waits}"

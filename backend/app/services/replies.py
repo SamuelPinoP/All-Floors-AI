@@ -157,7 +157,15 @@ def describe(
     for change in changes:
         if change.get("type") == "set_parts" and any(item in new for item in change["object_ids"]):
             name = linked([new[item] for item in change["object_ids"] if item in new])
-            parts.append(_does(change.get("behaviour"), name))
+            ally = (change.get("parts") or {}).get("ally")
+            fought = any((old.get(item, {}).get("parts") or {}).get("ally") for item in change["object_ids"])
+            if ally and not change.get("behaviour"):
+                stays = "guard their place" if ally.get("stays") == "guard" else "follow you"
+                parts.append(f"put {name} at your side, to {stays} and fight")
+            elif fought and not change.get("behaviour"):
+                parts.append(f"took {name} out of the fight")
+            else:
+                parts.append(_does(change.get("behaviour"), name))
     removed = [old[item] for change in changes if change.get("type") in {"delete_objects", "erase_foliage"}
                for item in change.get("object_ids") or [] if item in old]
     if removed:

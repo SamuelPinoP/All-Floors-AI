@@ -8,6 +8,7 @@ import "./FightHud.css";
 const EMBER = "linear-gradient(90deg, #d8452b, #ff9a4d)", FROST = "linear-gradient(90deg, #4aa6dd, #c9f2ff)", LIFE = "linear-gradient(90deg, #b8322f, #f06a5d)";
 /** What a shield still holds back lies over the health as a bright line. */
 const SHIELD = "linear-gradient(90deg, #8fd3ff, #e9fbff)";
+const SIDE = "linear-gradient(90deg, #3f9f6b, #9be3b4)";
 const HURT = "inset 0 0 22vmin 5vmin rgba(150, 12, 8, 0.85)";
 
 /** The outline of a slot, and the way round that the dark of a wait goes. */
@@ -38,13 +39,14 @@ export const fightKeys = (preview: Preview): [string, string][] => [
 
 /** Health, spells and the enemy that is aimed at. It follows every frame by itself, without React. */
 export function FightHud({ view, preview, touch = false }: { view: () => SceneView | null; preview: Preview; touch?: boolean }) {
-  const root = useRef<HTMLDivElement>(null), spells = preview.spells ?? [], fights = enemies(preview) > 0;
+  const root = useRef<HTMLDivElement>(null), spells = preview.spells ?? [], fights = enemies(preview) > 0, friends = preview.objects.filter(({ parts }) => parts?.ally);
 
   useEffect(() => {
     const find = <T extends globalThis.Element>(name: string, from: ParentNode | null = root.current) => from?.querySelector<T & { style: CSSStyleDeclaration }>(`[data-${name}]`) ?? null;
     const enemy = find("enemy"), name = find("name"), health = find("health"), trail = find("trail"), sum = find("sum"), mark = find("mark"), ring = find("ring");
     const mine = find("mine"), after = find("after"), hurt = find("hurt"), life = find("life"), shield = find("shield");
     const slots = [...(root.current?.querySelectorAll<HTMLElement>("[data-slot]") ?? [])].map((slot) => ({ slot, wait: find("wait", slot), left: find("left", slot), id: slot.dataset.slot!, was: true }));
+    const sides = [...(root.current?.querySelectorAll<HTMLElement>("[data-ally]") ?? [])].map((row) => ({ row, left: find("left", row), id: row.dataset.ally! }));
     /** Where the pale bars are, which follow the real ones slowly, and the harm that one cast did. */
     let shown = 1, mineShown = 1, before: { foe: unknown; health: number } | null = null, harm = 0, quiet = 9, flash = 0, last = performance.now(), frame = 0, health0 = 100, calm = Infinity, locked = 0;
     const draw = (time: number) => {
@@ -94,14 +96,20 @@ export function FightHud({ view, preview, touch = false }: { view: () => SceneVi
       if (mine) mine.style.transform = `scaleX(${share})`;
       if (shield) shield.style.transform = `scaleX(${Math.min(1, player.shield / player.full)})`;
       if (after) after.style.transform = `scaleX(${Math.max(share, mineShown)})`;
+      for (const { row, left, id } of sides) {
+        const ally = now.allies.find(({ home }) => home.id === id);
+        if (!ally) continue;
+        if (left) left.style.transform = `scaleX(${ally.health / ally.full})`;
+        row.style.opacity = ally.beaten ? "0.5" : "1";
+      }
       if (life) life.style.opacity = share < 1 || now.foes.some(({ foe: other }) => other.awake && !other.beaten) ? "1" : "0.55";
       if (hurt) hurt.style.opacity = String(Math.min(1, flash + Math.max(0, 0.35 - share) * 1.6));
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [view, spells.length, fights]);
+  }, [view, spells.length, fights, friends.length]);
 
-  if (!fights && !spells.length) return null;
+  if (!fights && !spells.length && !friends.length) return null;
   return (
     <div className="fight" ref={root}>
       {fights && <>
@@ -118,6 +126,9 @@ export function FightHud({ view, preview, touch = false }: { view: () => SceneVi
           <span className="fight__sum" data-sum />
         </div>
       </>}
+      {friends.length > 0 && <ul className="fight__side" aria-label="At your side">
+        {friends.slice(0, 6).map(({ id, label }) => <li key={id} data-ally={id}><span className="fight__friend">{label}</span><span className="fight__bar"><span className="fight__fill" data-left style={{ background: SIDE }} /></span></li>)}
+      </ul>}
       <div className={`fight__low${touch ? " fight__low--touch" : ""}`}>
         {spells.length > 0 && <ul className="fight__slots" aria-label="Spells">
           {spells.map((spell) => <Slot key={spell.id} spell={spell} touch={touch} onCast={(key) => view()?.castSpell(key)} />)}

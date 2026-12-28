@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
+import { HIT, type Ally } from "../../engine/allies";
 import { walksAbout } from "../../lib/people";
 import { Person, type Doing, type Motion } from "../character/person";
 import type { Pose } from "../poses";
@@ -72,6 +73,8 @@ export class Crowd {
   /** Where people can walk, while Play lasts. Worked out only once somebody walks. */
   private world: (() => Ground) | null = null;
   private paths: Ground | null = null;
+  /** Those who fight at the player's side while a world is played. The fight says where they are and what they do. */
+  private allies: ReadonlyMap<string, Ally> = new Map();
   /** Whoever the player talks to, and whether they are saying something. */
   private talking: { id: string; speaks: boolean } | null = null;
   /** Set when somebody comes, goes or moves, so that talks and seats are looked up again. */
@@ -226,6 +229,11 @@ export class Crowd {
     }
   }
 
+  /** Hands over whoever fights at the player's side, or with null nobody. */
+  side(allies: readonly Ally[] | null) {
+    this.allies = new Map((allies ?? []).map((ally) => [ally.home.id, ally]));
+  }
+
   /** Gives somebody the walk that goes with what they do, or with where they have to be. */
   private setOff(member: Member) {
     const { object, place, errand } = member, person = object.person!, home: Spot = [object.position[0], object.position[2]], now: Spot = [place.position.x, place.position.z];
@@ -277,7 +285,12 @@ export class Crowd {
 
   /** What somebody does right now: who they look at, and whose turn it is to speak. */
   private motion(member: Member, player: THREE.Vector3 | null): Motion {
-    const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93;
+    const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93, ally = this.allies.get(object.id);
+    if (ally && (ally.pace > 0.05 || ally.doing !== "rest")) {
+      // A blow is one hand that draws back and shoots forward. Whoever is down sits on the ground until they have their breath back.
+      const cast = ally.doing !== "strike" ? undefined : ally.since < HIT.lands ? ally.since / HIT.lands : 1 + (ally.since - HIT.lands) / (HIT.over - HIT.lands);
+      return { speed: ally.pace, height: 0, doing: ally.beaten ? "sit" : "stand", seat: 0.03, cast };
+    }
     const does = member.errand ? "walk" : object.person?.doing ?? "stand", listens = this.talking?.id === object.id;
     if (listens && player) {
       const { x, z } = place.position, turn = Math.atan2(player.x - x, player.z - z) - place.rotation.y;
@@ -312,7 +325,13 @@ export class Crowd {
     const bodies: Body[] = [...this.members.values()].map(({ stroll, place }) => stroll ?? { x: place.position.x, z: place.position.z, vx: 0, vz: 0 });
     for (const { x, z } of others) bodies.push({ x, z, vx: 0, vz: 0 });
     for (const member of this.members.values()) {
-      const { stroll, object, place, target } = member;
+      const { stroll, object, place, target } = member, ally = this.allies.get(object.id);
+      if (ally && !(this.talking?.id === object.id && ally.doing === "rest")) {
+        place.position.set(ally.x, this.surface(ally.x, ally.z), ally.z);
+        place.rotation.y = ally.turn;
+        target.updateMatrixWorld();
+        continue;
+      }
       if (this.talking?.id === object.id && others.length) {
         // Whoever sits stays seated, and the others turn to the player.
         const turn = Math.atan2(others[0].x - place.position.x, others[0].z - place.position.z) - place.rotation.y;

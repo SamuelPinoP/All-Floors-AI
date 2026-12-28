@@ -1019,6 +1019,8 @@ def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Pa
         raise SceneEditError(f"{label} can speak and set other things off, but it can't move, shine or be picked up.")
     if parts.foe and obj.get("prop_kind") != "golem":
         raise SceneEditError(f"{label} can't be an enemy yet. Add a stone golem: it walks up to the player and fights.")
+    if parts.ally and obj.get("kind") != "person":
+        raise SceneEditError(f"{label} can't fight at your side. Only people can.")
     present = {other.get("id") for other in objects}
     for rule in parts.rules:
         for action in rule.do:

@@ -60,7 +60,7 @@ def test_darkness_that_flies_is_said_to_be_missing():
 
 @pytest.mark.parametrize("message", [
     "make a spell that turns the enemy into a frog",
-    "Add a spell on T that heals my friends",
+    "Add a spell on T that makes my friends invisible",
 ])
 def test_what_a_spell_cannot_be_yet_never_becomes_ice(message):
     asked = read(message, EMPTY)
