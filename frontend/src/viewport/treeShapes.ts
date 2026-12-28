@@ -171,8 +171,8 @@ function pine(random: () => number, detail: TreeDetail): TreeShape {
   const trunkAt = (t: number) => new THREE.Vector3(Math.cos(turn) * lean * t * t, H * t, Math.sin(turn) * lean * t * t);
   const steps = [7, 4, 2][detail];
   const thick = (t: number) => lerp(0.23, 0.02, t ** 0.8), swaying = (y: number) => Math.max(0, y / H) ** 2;
-  if (detail === 0) trunk(wood, (t) => trunkAt(t * 0.98 - 0.01), thick, rootsOf(random, 5, 0.23), [16, 18], swaying, 2, random);
-  else limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps * 0.97)), (t) => thick(t) + 0.09 * Math.exp(-t * 26), [8, 5, 3][detail], swaying, 2);
+  if (detail === 0) trunk(wood, (t) => trunkAt(t * 0.98 - 0.01), thick, rootsOf(random, 5, 0.23), [16, 18], swaying, 3, random);
+  else limb(wood, Array.from({ length: steps + 1 }, (_, i) => trunkAt(i / steps * 0.97)), (t) => thick(t) + 0.09 * Math.exp(-t * 26), [8, 5, 3][detail], swaying, 3);
   const whorls = [20, 27, 21][detail], normalAt = (at: THREE.Vector3) => new THREE.Vector3(at.x, 0, at.z).normalize().multiplyScalar(0.75).add(new THREE.Vector3(0, 0.62, 0)).normalize();
   for (let i = 0; i < whorls; i++) {
     const t = bareTo + (0.965 - bareTo) * (i / (whorls - 1)) ** 0.92, count = Math.round(lerp([7, 6, 4][detail], [4, 4, 3][detail], t));
@@ -247,8 +247,8 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
   const stem = curveOf(new THREE.Vector3(0, -0.15, 0), top, 0, () => (random() - 0.5) * 0.3), thick = (t: number) => lerp(0.27, 0.19, t);
   // The limbs start inside its last stretch, and its own end lies inside them.
   const joint = 1 - 0.09 / fork;
-  if (detail === 0) trunk(wood, (t) => stem.getPoint(t), (t) => thick(t) + 0.001 - 0.04 * Math.max(0, t - joint) / (1 - joint), rootsOf(random, 6, 0.27), [26, 16], swayAt, 2, random, joint);
-  else limb(wood, stem.getPoints([5, 3, 2][detail]), (t) => thick(t) + 0.16 * Math.exp(-t * 9), [9, 6, 4][detail], swayAt, 2);
+  if (detail === 0) trunk(wood, (t) => stem.getPoint(t), (t) => thick(t) + 0.001 - 0.04 * Math.max(0, t - joint) / (1 - joint), rootsOf(random, 6, 0.27), [26, 16], swayAt, 4, random, joint);
+  else limb(wood, stem.getPoints([5, 3, 2][detail]), (t) => thick(t) + 0.16 * Math.exp(-t * 9), [9, 6, 4][detail], swayAt, 4);
   // The crown is a handful of leafy masses, the way real crowns break up.
   const masses: Mass[] = Array.from({ length: 10 }, (_, i) => {
     const angle = i * 2.4 + random() * 0.8, level = i < 2 ? 0.66 : lerp(-0.60, 0.55, (i - 2) / 7 + (random() - 0.5) * 0.12);

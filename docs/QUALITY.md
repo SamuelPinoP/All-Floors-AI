@@ -41,7 +41,7 @@ The game named is the level to compare with, and the picture is ours today.
 
 | Kind | Must also pass | Compare with | Ours |
 |---|---|---|---|
-| **Tree** | Roots flare into the soil, bark has depth you can see from the side, branches fork at least twice, single leaves are visible at 1 m, sky shows through the crown | Kingdom Come: Deliverance II | [firs](../portfolio/progress/380-firs.jpg), [leafy tree](../portfolio/progress/377-tree.jpg): crowns close, trunks not yet |
+| **Tree** | Roots flare into the soil, bark has depth you can see from the side, branches fork at least twice, single leaves are visible at 1 m, sky shows through the crown | Kingdom Come: Deliverance II | [firs](../portfolio/progress/380-firs.jpg), [leafy tree](../portfolio/progress/377-tree.jpg), [trunks at 1 m](../portfolio/progress/267-bark.jpg): crowns close, bark stands out at the edge |
 | **Grass, flowers, small plants** | At least four kinds in clumps, dark at the root and lit at the tip, a gust crosses it as a wave, the ground never shows as one flat colour | Ghost of Tsushima | [meadow](../portfolio/progress/383-flowers.jpg), [low sun](../portfolio/progress/459-shade.jpg): close |
 | **Ground** | Its small stones, leaves and twigs are real shapes near your feet, two materials meet in a ragged edge and not a blur, nothing repeats within 20 m | Unreal Engine's Electric Dreams sample | [banks and paths](../portfolio/progress/377-field.jpg): not yet |
 | **Rock** | Big planes, medium cracks and small grain all at once, layers run the same way through neighbours, moss and dirt gather where water would | Unreal Engine's Electric Dreams sample | [rocks](../portfolio/progress/264-close.jpg): not yet |
@@ -73,7 +73,7 @@ The frame budget is in [ARCHITECTURE.md](ARCHITECTURE.md#speed): 60 pictures a s
 
 The studio draws with WebGL 2, inside a browser engine. Three things that Unreal does are out of its reach:
 
-- **Geometry without limits.** Unreal's Nanite draws only the triangles that a picture's dots can show, from models with millions of them. We need lighter copies for the distance, so very dense rock and bark become bump pictures.
+- **Geometry without limits.** Unreal's Nanite draws only the triangles that a picture's dots can show, from models with millions of them. We need lighter copies for the distance, so very dense rock becomes a bump picture, and bark stands out only on the trunk you're next to.
 - **Light that bounces everywhere, live.** Unreal's Lumen follows light around corners while the world changes. We estimate it from what is on screen and from a few stored views, so a closed room lights up less truly.
 - **Work the graphics card gives itself.** Without compute shaders the processor still decides which plants and trees to draw.
 
