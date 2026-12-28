@@ -285,7 +285,7 @@ function itemOf(thing: WildThing): Item {
     tint.set("#5d7a45").lerp(new THREE.Color("#7d8f5a"), tone);
     wide = body === "barrel" ? size : size * 0.4;
   } else wide = size * 0.4;
-  if (kind === "log" || kind === "stump") tint.set(TINTS[BARK[thing.tree]]).multiplyScalar(0.8 + tone * 0.4);
+  if (kind === "log" || kind === "stump" || kind === "branch") tint.set(TINTS[BARK[thing.tree]]).multiplyScalar(0.8 + tone * 0.4);
   if (kind === "driftwood") tint.set("#8d8172").lerp(new THREE.Color("#a59a8b"), tone);
   return { sculpted, body, skin, shape: thing.shape, at, matrix: new THREE.Matrix4().compose(at, place, scale), tint, wide };
 }

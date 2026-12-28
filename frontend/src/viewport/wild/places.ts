@@ -144,7 +144,8 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
         place(kind, x, z, length, e, a, turn, tree);
       } else if (kind === "branch") {
         const near = treesNear(x, z);
-        if (chance > 0.5 * ease(0, 4, near.length) * (0.35 + grouped) || slope > 0.7 || y < sea + 1.2 || bank < 1 || !free(x, z, 0.8) || near[0]?.away < 0.7) continue;
+        // A palm has no branches to lose.
+        if (near[0]?.kind === "palm" || chance > 0.5 * ease(0, 4, near.length) * (0.35 + grouped) || slope > 0.7 || y < sea + 1.2 || bank < 1 || !free(x, z, 0.8) || near[0]?.away < 0.7) continue;
         place(kind, x, z, 1.1 + c * 1.5, d, e, b * 6.28, near[0].kind);
       } else if (kind === "driftwood") {
         const rise = y - sea;
