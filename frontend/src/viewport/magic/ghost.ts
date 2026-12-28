@@ -94,10 +94,10 @@ class Ship extends THREE.Group {
   gone = 0;
   speed = 0;
 
-  constructor(shape: THREE.BufferGeometry, around: Around, pictured: boolean, { pale, wood, cloth }: Tones) {
+  constructor(shape: THREE.BufferGeometry, around: Around, pictured: boolean, { pale, wood, cloth }: Tones, bright: number) {
     super();
     const made = (light: boolean) => new THREE.ShaderMaterial({
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around, ...this.look, pale: { value: pale }, wood: { value: wood }, cloth: { value: cloth } }, defines: pictured ? { PICTURE: "" } : {}, side: THREE.DoubleSide,
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around, ...this.look, pale: { value: pale.clone().multiplyScalar(bright) }, wood: { value: wood }, cloth: { value: cloth } }, defines: pictured ? { PICTURE: "" } : {}, side: THREE.DoubleSide,
       transparent: true, colorWrite: light, depthWrite: !light, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     this.materials = [made(false), made(true)];
@@ -130,13 +130,14 @@ export class Ghost {
   update(delta: number, casts: readonly Cast[]) {
     const { motes, height, lights, share, around } = this.stage, { first, grows } = TIMING.ghost, time = around.time.value;
     for (const cast of casts) if (cast.spell.element === "ghost" && !this.ships.has(cast) && cast.bolts[0].state !== "landed") {
-      const ship = new Ship(this.shape ??= shipShape(), around, this.stage.pictured, tonesFor(cast.spell));
+      const ship = new Ship(this.shape ??= shipShape(), around, this.stage.pictured, tonesFor(cast.spell), cast.spell.look?.bright ?? 1);
       ship.scale.setScalar(cast.spell.tall ?? 6);
       this.stage.group.add(ship);
       this.ships.set(cast, ship);
     }
     for (const [cast, ship] of this.ships) {
       const bolt = cast.bolts[0], tall = cast.spell.tall ?? 6, long = tall * SHIP_LONG, { pale, mist } = tonesFor(cast.spell);
+      this.stage.wear(cast.spell);
       if (!casts.includes(cast) && ship.gone === 0 && bolt.state !== "landed") { ship.dispose(); this.ships.delete(cast); continue; }
       if (bolt.state === "landed") {
         // It runs on through whoever it hit, and comes apart.

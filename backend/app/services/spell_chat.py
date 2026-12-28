@@ -17,8 +17,10 @@ from app.services.foliage import ground
 from app.services.placing import Place, find_spot
 from app.services.pieces import PIECES
 from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
+from app.services.spell_looks import ASPECT, GLOWS, HAS, color_of, look_told, read_aspect, read_look
 from app.services.spells import (
-    ELEMENTS, FREE, MOST_AT_ONCE, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, FieldShape, Spell, usual_damage, with_spell,
+    ELEMENTS, FREE, MAX_SPELLS, MOST_AT_ONCE, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, FieldShape, Spell, copied_name,
+    usual_damage, with_spell,
 )
 from app.services.spell_wishes import ALSO, DOES, NAMED, SETS, SETS_USUAL, TALK, WISHES
 
@@ -120,9 +122,13 @@ _REMOVE = re.compile(
 _ONE = rf"(?:the|my|that|this|our)\s+(?:(?!an?\b)[\w'-]+\s+){{0,3}}?(?:{_SPELL}|{_THINGS})\b"
 _CHANGE = re.compile(
     rf"^{_ASKS}(?:change|make|set|put|move|give|let|have|turn|increase|decrease|raise|lower|double|halve|rename|call|bind"
-    rf"|switch|update|assign)\s+(?:the\s+(?:key|name|button|damage|number)\s+(?:of|for)\s+)?"
+    rf"|switch|update|assign|reduce|boost)\s+(?:the\s+(?:key|name|button|damage|number|colou?rs?|looks?"
+    rf"|{ASPECT})\s+(?:of|for|on)\s+)?"
     rf"(?P<what>{_ONE}|it\b|them\b|(?:key\s+)?[B-HJ-Zb-hj-z0-9]\b(?=\s+to\b))(?P<how>.*)$"
     rf"|^{_ASKS}(?P<whole>{_ONE})\s+(?P<then>(?:should|must|needs? to|has to|now|lands?|throws?)\b.*)$", re.I)
+_COPY = re.compile(
+    rf"^{_ASKS}(?:copy|duplicate|clone|make a (?:copy|duplicate) of|make another copy of|another)\s+"
+    rf"(?P<what>{_ONE}|it\b)(?P<how>.*)$", re.I)
 _WHICH = re.compile(
     rf"^{_ASKS}(?:which|what|list|show(?: me)?)\s+(?:are\s+)?(?:all\s+)?(?:my\s+|the\s+)?spells?\b"
     r"(?:.*\b(?:have|there|got|world)\b.*|)[?.!]*$", re.I)
@@ -330,14 +336,6 @@ _TALL = [re.compile(pattern, re.I) for pattern in (
     rf"\b(?:tall|high|height|size)\b[^\d,.;]{{0,16}}(?P<n>\d{{1,3}}(?:\.\d+)?)\s*{_UNIT}")]
 
 
-# What a ghost ship can glow in, by the words people use.
-GLOWS = {
-    "red": "#ff4a3d", "crimson": "#e0213a", "orange": "#ff9a3d", "yellow": "#ffe066", "gold": "#ffd25a",
-    "golden": "#ffd25a", "green": "#5dff8a", "turquoise": "#91ffed", "teal": "#4fd8c8", "blue": "#5aa8ff",
-    "purple": "#b56bff", "violet": "#b56bff", "pink": "#ff7ad1", "white": "#f4f8ff", "silver": "#dfe8f2",
-    "gray": "#a9b4bd", "grey": "#a9b4bd", "black": "#14181d",
-}  # fmt: skip
-_GLOW = re.compile(rf"(?P<hex>#[0-9a-f]{{6}})\b|\b(?P<name>{'|'.join(GLOWS)})\b", re.I)
 _PACE = re.compile(
     r"\b(?P<n>\d{1,3}(?:\.\d+)?)\s*(?P<unit>m(?:et(?:er|re)s?)?\s*(?:/|per|a|each)\s*s(?:ec(?:ond)?)?"
     r"|km\s*/?\s*h|kph|kilomet\w+ (?:per|an) hour|mph|miles (?:per|an) hour|knots?)\b", re.I)
@@ -360,8 +358,8 @@ def _ghost(text: str, old: dict[str, Any] | None = None) -> tuple[dict[str, Any]
     elif found := _HASTE.search(text):
         speed = (old or {}).get("speed", SHIP_SPEED) * (1.6 if found["up"] else 1 / 1.6)
         said["speed"] = round(min(60.0, max(3.0, speed)), 1)
-    if found := _GLOW.search(_CALLED.sub(" ", text)):
-        said["color"] = (found["hex"] or GLOWS[found["name"].casefold()]).lower()
+    if color := color_of(_CALLED.sub(" ", text))[0]:
+        said["color"] = color
     if found := next((one for pattern in _TALL if (one := pattern.search(text))), None):
         unit = found["unit"].casefold()
         metres = float(found["n"]) * (0.3048 if unit in ("ft", "feet", "foot") else 0.9144 if unit[0] == "y" else 1)
@@ -374,6 +372,22 @@ def _ghost(text: str, old: dict[str, Any] | None = None) -> tuple[dict[str, Any]
     rest.pop("in_all", None)
     return {**{part: rest[part] for part in ("key", "name", "damage", "reach", "cooldown", "aim") if part in rest},
             **said}, [*notes, *more]
+
+
+def _look(
+    text: str, element: str, old: dict[str, Any] | None = None, *, change: bool = False
+) -> tuple[dict[str, Any] | None, str, list[str]]:
+    """`read_look`, but what stands in quotes and what a spell is called say nothing about how it looks."""
+    kept: list[str] = []
+
+    def hide(found: re.Match[str]) -> str:
+        kept.append(found[0])
+        return f"\0{len(kept) - 1}\0"
+
+    look, rest, notes = read_look(_QUOTED.sub(hide, _CALLED.sub(hide, text)), element, old, change=change)
+    while "\0" in rest:
+        rest = re.sub(r"\0(\d+)\0", lambda found: kept[int(found[1])], rest)
+    return look, re.sub(r"\s+", " ", rest), notes
 
 
 def spells_of(project: dict[str, Any]) -> list[dict[str, Any]]:
@@ -413,8 +427,9 @@ def _stronger(how: str) -> float | None:
 
 def _change_dark(how: str, old: dict[str, Any], spells: list[dict[str, Any]]) -> Asked | None:
     """A field of dark glass with other sizes, another darkness, key or name."""
+    look, how, _ = _look(how, "dark", old.get("look"), change=True)
     said, (shape, notes) = _details(how), _shape(how, old["field"])
-    kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said}
+    kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said} | ({"look": look} if look else {})
     if not shape and not kept:
         return None
     if wrong := _wrong_key(how, said, [spell for spell in spells if spell is not old]):
@@ -427,7 +442,9 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         return _change_dark(text, dark[-1], spells)
     ghosts = [spell for spell in spells if spell["element"] == "ghost"]
     if ghosts and (ship := _SHIP_ONE.match(text)):
-        said, notes = _ghost(ship["how"], ghosts[-1])
+        look, how, _ = _look(ship["how"], "ghost", ghosts[-1].get("look"), change=True)
+        said, notes = _ghost(how, ghosts[-1])
+        said |= {"look": look} if look else {}
         if (strong := _stronger(ship["how"])) and "damage" not in said:
             said["damage"] = round(ghosts[-1]["damage"] * strong, 1)
         size = re.search(r"\b(?:(?P<up>bigger|larger|taller)|smaller)\b", ship["how"], re.I)
@@ -445,6 +462,20 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         what, how = what + about[0], how[about.end():]
     chosen = _meant(what, spells, project)
     plain = what.casefold() in ("it", "them")
+    # Whatever is said of its look is read first, so "dark green" isn't darkness and "heavy" isn't a name.
+    kind = chosen[0]["element"] if len(chosen) == 1 else "ice"
+    whole_how, look, looks, old_look = how, None, [], chosen[0].get("look") if chosen else None
+    if kind != "dark" and not re.match(rf"^{_ASKS}(?:rename|call)\b", text, re.I):
+        # "The brightness of the ice spell" and "the ice spell's brightness" name one of its values.
+        said_first = re.match(rf"^{_ASKS}(?P<verb>\w+)\s+the\s+(?P<part>{ASPECT})\s+(?:of|for|on)\s", text, re.I)
+        then = re.match(rf"\s*['’]s\s+(?P<part>{ASPECT})\b", how, re.I)
+        named = said_first or then
+        verb = said_first["verb"] if said_first else re.sub(rf"^{_ASKS}", "", text, flags=re.I).split()[0]
+        how = how[then.end():] if then and not said_first else how
+        if named and (found_look := read_aspect(verb, named["part"], how, kind, old_look)):
+            look, how = found_look
+        else:
+            look, how, looks = _look(f"{how} {named['part']}" if named else how, kind, old_look, change=True)
     said = _details(how)
     numbers = [int(one["n"]) for one in _BARE.finditer(how)]
     if "count" not in said and len(numbers) == 1 and not {"damage", "cooldown", "reach", "key"} & set(said) \
@@ -454,6 +485,9 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         said["count"] = min(MOST_AT_ONCE, round(chosen[0]["count"] * 1.5))
     strong = _stronger(how)
     faster = re.search(r"\b(?:more often|faster|quicker|sooner)\b", how, re.I)
+    if faster and "speed" in HAS[kind] and not re.search(r"\b(?:often|sooner|cast\w*|recharg\w*|cool\w*)\b", how, re.I):
+        # "Faster" may be meant either way, so it's both: it flies faster, and can be cast again sooner.
+        look, *_ = read_look("flies faster", kind, look or old_look)
     element = _element(how)
     renamed = re.match(r"\s*(?:(?:to|as)\s+)?[\"“'‘]?(?P<name>[^\"”]{1,40}?)[\"”'’]?[.!]?$", how)
     if renamed and re.match(rf"^{_ASKS}(?:rename|call)\b", text, re.I):
@@ -461,10 +495,11 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
     was_dark = [spell for spell in chosen if spell["element"] == "dark"]
     if len(was_dark) == 1 and element in (None, "dark"):
         return _change_dark(how, was_dark[0], spells)
-    if not said and strong is None and not faster and not element:
+    if not said and strong is None and not faster and not element and not look and not looks:
         return None
-    if plain and not re.search(_THINGS, how, re.I) and not (
-            _recent(spells, project) and (said.keys() - {"way"} or strong or "sky" in how)):
+    if plain and not re.search(_THINGS, whole_how, re.I) and not (
+            _recent(spells, project) and (
+                said.keys() - {"way"} or strong or faster or look or looks or "sky" in how)):
         return None  # "Make it rain" and "make it bigger" are about the world.
     if not chosen:
         if plain:
@@ -496,8 +531,15 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         said["damage"] = round(max(0.5, said.get("damage", old["damage"]) * strong), 1)
     if faster and "cooldown" not in said:
         said["cooldown"] = round(max(0.5, old["cooldown"] / 1.5), 1)
+    if look and element and element != old["element"]:
+        # It was read next to how the old kind looked.
+        look, *_ = _look(whole_how, element, None, change=True)
+    if look or element and element != old["element"]:
+        said["look"] = look
+    if looks and not said:
+        return Asked(answer=" ".join(looks))
     left = _left_out(how, said.get("element", old["element"]))
-    return Asked(spell=Spell.model_validate({**old, **said}), notes=(*notes, *left))
+    return Asked(spell=Spell.model_validate({**old, **said}), notes=(*notes, *looks, *left))
 
 
 # Words that say something a spell already has a place for, or nothing at all.
@@ -555,6 +597,8 @@ def _left_out(text: str, element: str) -> tuple[str, ...]:
 
 
 def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
+    # What is said of its look goes first, so a dark green fire isn't darkness.
+    whole, (_, text, _) = text, _look(text, "ice")
     plain = _QUOTED.sub(" ", text)
     element = _element(plain)
     is_spell = bool(_CREATE.search(plain))
@@ -584,6 +628,8 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     if element == "ghost" and not _SHIP.search(plain):
         return Asked(answer="The only ghost a spell can send so far is a ship, so I changed nothing. Say \"a spell "
                             "that sends a ghost ship 6 meters tall at the enemy\".")
+    look, text, looks = _look(whole, element or "ice")
+    plain, looked = _QUOTED.sub(" ", text), {"look": look} if look else {}
     said, usual = _details(text), USUAL[element or "ice"]
     if wrong := _wrong_key(plain, said, spells):
         return Asked(answer=wrong)
@@ -593,11 +639,11 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         at_one = re.search(r"\b(?:at|to|towards?|on)\s+(?:the|an|my)\s+(?:target(?:ed)?\s+)?enemy\b", plain, re.I)
         aim = "enemy" if at_one else "look"
         kept = {part: said[part] for part in ("key", "name", "cooldown") if part in said}
-        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept),
+        return Asked(spell=Spell(element="dark", aim=aim, field=FieldShape(**shape), **kept, **looked),
                      notes=(*notes, *_left_out(text, "dark")))
     if element == "ghost":
         said, notes = _ghost(text)
-        return Asked(spell=Spell.model_validate({"element": "ghost", **said}),
+        return Asked(spell=Spell.model_validate({"element": "ghost", **said, **looked}),
                      notes=(*notes, *_left_out(text, "ghost")))
     said, notes = _within(said)
     if "damage" in said and said.pop("in_all"):
@@ -608,7 +654,20 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     if not element:
         notes.append("You didn't say what it's made of, so it's ice.")
     element = element or "ice"
-    return Asked(spell=Spell.model_validate({"element": element, **said}), notes=(*notes, *_left_out(text, element)))
+    return Asked(spell=Spell.model_validate({"element": element, **said, **looked}),
+                 notes=(*notes, *looks, *_left_out(text, element)))
+
+
+def _copy(old: dict[str, Any], how: str, spells: list[dict[str, Any]]) -> Asked:
+    """The same spell once more, on another key."""
+    said = _details(how)
+    if wrong := _wrong_key(how, said, spells):
+        return Asked(answer=wrong)
+    if len(spells) >= MAX_SPELLS:
+        return Asked(answer=f"A world can hold {MAX_SPELLS} spells. Remove one first.")
+    name = said.get("name") or copied_name(old["name"], spells)
+    new = {part: value for part, value in old.items() if part != "id"} | {"key": said.get("key"), "name": name}
+    return Asked(spell=Spell.model_validate(new))
 
 
 def read(message: str, project: dict[str, Any]) -> Asked | None:
@@ -630,6 +689,12 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
         if not chosen:
             return Asked(answer="There's no such spell in this world.")
         return Asked(remove=tuple(spell["id"] for spell in chosen))
+    if spells and (found := _COPY.match(text)):
+        chosen = _meant(found["what"], spells, project)
+        if len(chosen) > 1:
+            return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
+        if chosen:
+            return _copy(chosen[0], found["how"], spells)
     try:
         about = spells or re.search(rf"\b(?:the|my|this|that)\b.*\b{_SPELL}\b", text, re.I)
         return (_change(text, spells, project) if about else None) or _create(text, spells)
@@ -657,6 +722,8 @@ def told(
                 f"and stays {shape['stays']:g} seconds.", sees,
                 f"Its darkness is {round(shape['darkness'] * 100)}%. Change that and its size in Spells, "
                 "the wand on the left."]
+        if looks := look_told(spell.get("look")):
+            said.append(looks)
         if instead:
             said.append(f"It takes the place of {instead} on that key.")
         if golem:
@@ -671,7 +738,7 @@ def told(
             said.append(f"It glows {next((name for name, glow in GLOWS.items() if glow == color), f'in {color}')}.")
         if (speed := spell.get("speed", SHIP_SPEED)) != SHIP_SPEED:
             said.append(f"It sails at {speed:g} meters a second.")
-        said.append("Change its size, speed and color in Spells, the wand on the left.")
+        said.append(look_told(spell.get("look")) or "Change its size, speed and color in Spells, the wand on the left.")
         if instead:
             said.append(f"It takes the place of {instead} on that key.")
         if golem:
@@ -693,6 +760,8 @@ def told(
             f"{'it' if one else 'each'} takes {damage} of its health."]
     if spell["aim"] == "enemy" and element != "ice":
         said.append("It keeps burning for a while." if element == "fire" else "It can't move for a moment after.")
+    if looks := look_told(spell.get("look")):
+        said.append(looks)
     if instead:
         said.append(f"It takes the place of {instead} on that key.")
     if golem:

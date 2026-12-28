@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { TIMING, type Bolt } from "../../engine/spells";
+import { TIMING, type Bolt, type Spell } from "../../engine/spells";
 import { freezes, type Cast, type Happening } from "../../engine/fight";
 import type { Foe } from "../../engine/foes";
 import { chipSides, shardSides } from "./crystal";
@@ -35,6 +35,8 @@ export class Ice {
   /** How brightly the last landings light up what is around them, and where. */
   private flash = { power: 0, at: new THREE.Vector3() };
   private near = { power: 0, at: new THREE.Vector3() };
+  /** The spell that was cast last. Its light is the one that is seen. */
+  private last: Spell | null = null;
 
   constructor(private stage: Stage) {
     const { around: light, pictured, share } = stage, most = Math.round(40 + 60 * share);
@@ -46,6 +48,7 @@ export class Ice {
   get busy() { return this.flying.size + this.held.length + this.loose.length > 0; }
 
   happen(event: Happening) {
+    if (event.what === "cast") this.last = event.cast.spell;
     if (event.what === "forms") this.form(event.cast, event.bolt);
     else if (event.what === "leaves") this.leave(event.bolt);
     else if (event.what === "lands") this.land(event.cast, event.bolt);
@@ -55,11 +58,11 @@ export class Ice {
   }
 
   private piece(at: THREE.Vector3): Piece {
-    return { at: at.clone(), turn: new THREE.Quaternion(), wide: 0, long: 0, seed: Math.random(), there: 1, glow: 0, frost: 0 };
+    return { at: at.clone(), turn: new THREE.Quaternion(), wide: 0, long: 0, seed: Math.random(), there: 1, glow: 0, frost: 0, dye: this.stage.dye };
   }
 
-  private form(_cast: Cast, bolt: Bolt) {
-    const { motes } = this.stage, at = new THREE.Vector3(...bolt.at), big = 0.86 + bolt.seed * 0.34;
+  private form(cast: Cast, bolt: Bolt) {
+    const { motes } = this.stage, at = new THREE.Vector3(...bolt.at), big = (0.86 + bolt.seed * 0.34) * (cast.spell.look?.size ?? 1);
     this.flying.set(bolt, { piece: this.piece(at), cut: bolt.index % CUTS, wide: big * 0.92, long: big, roll: bolt.seed * 6.28, run: 0, drips: 0 });
     // Cold air is drawn together where the ice will be.
     for (let i = 0; i < 5; i++) {
@@ -113,7 +116,7 @@ export class Ice {
       }
       this.held.push(item);
     }
-    this.burst(at, back, last ? 16 : 8, last ? 0.26 : 0.15, last ? 5.5 : 4.4);
+    this.burst(at, back, last ? 16 : 8, (last ? 0.26 : 0.15) * (cast.spell.look?.size ?? 1) ** 0.7, last ? 5.5 : 4.4);
     motes.put({ at: at.clone().addScaledVector(back, 0.1), size: 1.5, life: 0.13, colour: new THREE.Color(1.5, 2.6, 3.6), shines: 1, tile: TILE.glint, fadeIn: 0.05, grows: 3 });
     motes.put({ at: at.clone().addScaledVector(back, 0.1), size: 0.9, life: 0.10, colour: new THREE.Color(1.3, 2.4, 3.2), shines: 1, tile: TILE.glow, fadeIn: 0.05, grows: 5 });
     for (let i = 0; i < 4; i++) motes.put({ at: at.clone().add(around(0.15)), speed: back.clone().multiplyScalar(roll(0.6, 2.4)).add(around(1.3)), size: roll(0.2, 0.35), grows: roll(1.1, 2.0), life: roll(0.5, 1.1), colour: MIST, thick: 0.24, drag: 3.4, turns: roll(-1.2, 1.2) });
@@ -125,10 +128,11 @@ export class Ice {
     const { motes, marks, share, height } = this.stage, [x, , z] = cast.goal, ground = height(x, z), foe = cast.target, wide = foe ? foe.wide * 0.42 : 1.1, tall = foe ? foe.tall : 1.2, big = Math.min(1, 0.35 + cast.spell.count / 24);
     const middle = new THREE.Vector3(x, ground + tall * 0.45, z), stays = foe && freezes(foe) && foe.health ? Infinity : 1.7;
     for (const item of this.held) if (item.cast === cast && !item.spike) item.until = item.age + roll(0, 0.10);
-    const spikes = Math.round((9 + 13 * big) * (0.6 + 0.4 * share)), first = roll(0, 6.28);
+    // Larger shards leave larger spikes, but not as much larger.
+    const tower = (cast.spell.look?.size ?? 1) ** 0.6, spikes = Math.round((9 + 13 * big) * (0.6 + 0.4 * share)), first = roll(0, 6.28);
     for (let i = 0; i < spikes; i++) {
       const ring = i % 3, turn = first + i / spikes * Math.PI * 2 * 3 + roll(-0.2, 0.2), far = wide * (0.62 + ring * 0.30) + roll(-0.08, 0.12), sx = x + Math.cos(turn) * far, sz = z + Math.sin(turn) * far;
-      const piece = this.piece(new THREE.Vector3(sx, height(sx, sz), sz)), lean = 0.22 + ring * 0.24 + roll(-0.1, 0.12), long = (ring === 0 ? roll(1.7, 2.7) : ring === 1 ? roll(1.2, 2.0) : roll(0.6, 1.2)) * (0.6 + 0.4 * big);
+      const piece = this.piece(new THREE.Vector3(sx, height(sx, sz), sz)), lean = 0.22 + ring * 0.24 + roll(-0.1, 0.12), long = (ring === 0 ? roll(1.7, 2.7) : ring === 1 ? roll(1.2, 2.0) : roll(0.6, 1.2)) * (0.6 + 0.4 * big) * tower;
       piece.turn.setFromUnitVectors(UP, new THREE.Vector3(Math.cos(turn) * lean, 1, Math.sin(turn) * lean).normalize()).multiply(spun.setFromAxisAngle(UP, roll(0, 6.28)));
       piece.glow = 1.6; piece.frost = roll(0.1, 0.45);
       this.held.push({ piece, cut: i % CUTS, cast, until: stays + roll(0, 0.35), age: -ring * 0.045 - roll(0, 0.04), grows: 0.17, wide: long * roll(0.8, 1.25), long, on: null, spike: true });
@@ -151,6 +155,7 @@ export class Ice {
   }
 
   private shatter(item: Held) {
+    this.stage.wear(item.cast.spell);
     const { piece, long } = item, middle = piece.at.clone().addScaledVector(UP.clone().applyQuaternion(piece.turn), item.spike ? long * 0.3 : 0);
     this.burst(middle, UP, item.spike ? 9 : 8, 0.30 * Math.min(1.3, long), item.spike ? 2.6 : 4.2);
     for (let i = 0; i < 2; i++) this.stage.motes.put({ at: middle.clone().add(around(0.2)), speed: around(0.9), size: 0.35, grows: 1.3, life: roll(0.6, 1.3), colour: MIST, thick: 0.30, drag: 2.6, turns: roll(-1, 1) });
@@ -163,6 +168,7 @@ export class Ice {
     for (const cast of casts) for (const bolt of cast.bolts) {
       const item = this.flying.get(bolt);
       if (!item) continue;
+      this.stage.wear(cast.spell);
       const { piece } = item, flying = bolt.state === "flies", grown = (cast.time - bolt.born) / TIMING.ice.grows;
       item.roll += delta * (flying ? 9 : 0.5);
       up.set(...bolt.way);
@@ -179,7 +185,7 @@ export class Ice {
       if (flying) {
         trails.follow(bolt, tail, 0.10, COLD);
         item.run += delta;
-        if (item.run > 0.028) { item.run = 0; motes.put({ at: tail.clone().add(around(0.05)), speed: up.clone().multiplyScalar(roll(1, 4)).add(around(0.4)), size: 0.13, grows: 0.75, life: roll(0.3, 0.6), colour: MIST, thick: 0.20, drag: 4, turns: roll(-1, 1) }); }
+        if (item.run * (cast.spell.look?.trail ?? 1) > 0.028) { item.run = 0; motes.put({ at: tail.clone().add(around(0.05)), speed: up.clone().multiplyScalar(roll(1, 4)).add(around(0.4)), size: 0.13, grows: 0.75, life: roll(0.3, 0.6), colour: MIST, thick: 0.20, drag: 4, turns: roll(-1, 1) }); }
       } else if ((item.drips += delta) > 0.11) {
         // Cold air sinks from the ice.
         item.drips = roll(0, 0.05);
@@ -201,7 +207,7 @@ export class Ice {
         piece.turn.setFromRotationMatrix(on.bone.matrixWorld).multiply(on.turn);
       }
       shown[item.cut].push(piece);
-      if (item.spike && Math.random() < delta * 0.9) motes.put({ at: piece.at.clone().add(around(0.25)), speed: new THREE.Vector3(roll(-0.12, 0.12), 0.05, roll(-0.12, 0.12)), size: 0.35, grows: 0.35, life: roll(1.4, 2.6), colour: MIST, thick: 0.16, drag: 0.5, turns: roll(-0.4, 0.4), fadeIn: 0.35 });
+      if (item.spike && Math.random() < delta * 0.9 && this.stage.wear(item.cast.spell)) motes.put({ at: piece.at.clone().add(around(0.25)), speed: new THREE.Vector3(roll(-0.12, 0.12), 0.05, roll(-0.12, 0.12)), size: 0.35, grows: 0.35, life: roll(1.4, 2.6), colour: MIST, thick: 0.16, drag: 0.5, turns: roll(-0.4, 0.4), fadeIn: 0.35 });
     }
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const chip = this.loose[i], { piece, speed } = chip;
@@ -226,6 +232,7 @@ export class Ice {
     this.near.power += ((count ? 0.35 + 0.65 * Math.min(1, this.forming / 12) : 0) - this.near.power) * (1 - Math.exp(-delta * 9));
     this.flash.power *= Math.exp(-delta * 6.5);
     const spikes = this.held.some(({ spike }) => spike) ? 0.10 : 0;
+    this.stage.wear(this.last);
     lights.set(0, this.near.at, COLD, this.near.power * 0.6);
     lights.set(1, this.flash.at, COLD, this.flash.power + spikes);
   }

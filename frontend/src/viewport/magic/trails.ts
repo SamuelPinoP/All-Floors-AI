@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import { dyed, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
 /** Points that are kept of each way, and seconds until one has faded. */
 const POINTS = 18, LASTS = 0.34;
 
-interface Way { points: { at: THREE.Vector3; age: number }[]; wide: number; colour: THREE.Color; seed: number; over: boolean }
+interface Way { points: { at: THREE.Vector3; age: number }[]; wide: number; lasts: number; colour: THREE.Color; seed: number; over: boolean }
 
 const VERTEX = `
   attribute vec4 look;
@@ -51,6 +52,9 @@ const along = new THREE.Vector3(), side = new THREE.Vector3(), corner = new THRE
 /** What something fast leaves in the air: a ribbon that always faces the viewer. */
 export class Trails extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   private ways = new Map<object, Way>();
+  /** What the spell that flies now is dyed in, and how much it leaves in the air. */
+  dye: Dye = PLAIN;
+  share = 1;
 
   constructor(private most: number, around: Around, pictured: boolean) {
     const geometry = new THREE.BufferGeometry(), corners = most * POINTS * 2, index: number[] = [];
@@ -69,8 +73,8 @@ export class Trails extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMateria
   follow(who: object, at: THREE.Vector3, wide: number, colour: THREE.Color) {
     let way = this.ways.get(who);
     if (!way) {
-      if (this.ways.size >= this.most) return;
-      this.ways.set(who, way = { points: [], wide, colour, seed: Math.random(), over: false });
+      if (this.ways.size >= this.most || this.share <= 0) return;
+      this.ways.set(who, way = { points: [], wide: wide * (0.4 + 0.6 * this.share), lasts: LASTS * this.share, colour: dyed(colour, this.dye), seed: Math.random(), over: false });
     }
     const last = way.points[0];
     // Close steps make one point, so a slow start doesn't use them all up.
@@ -86,7 +90,7 @@ export class Trails extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMateria
     let n = 0;
     for (const [who, way] of this.ways) {
       for (const point of way.points) point.age += delta;
-      while (way.points.length && way.points[way.points.length - 1].age > LASTS) way.points.pop();
+      while (way.points.length && way.points[way.points.length - 1].age > way.lasts) way.points.pop();
       if (way.over && way.points.length < 2) { this.ways.delete(who); continue; }
       const { points } = way;
       for (let i = 0; i < POINTS; i++) {
@@ -94,7 +98,7 @@ export class Trails extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMateria
         if (!point) { for (let k = 0; k < 2; k++) position.setXYZ(n * POINTS * 2 + i * 2 + k, 0, -1000, 0); continue; }
         along.copy(a.at).sub(b.at);
         side.copy(eye).sub(point.at).cross(along).normalize();
-        const old = Math.min(1, point.age / LASTS), wide = way.wide * (0.35 + old * 1.3);
+        const old = Math.min(1, point.age / way.lasts), wide = way.wide * (0.35 + old * 1.3);
         for (let k = 0; k < 2; k++) {
           const at = n * POINTS * 2 + i * 2 + k, sign = k ? 1 : -1;
           corner.copy(point.at).addScaledVector(side, sign * wide);

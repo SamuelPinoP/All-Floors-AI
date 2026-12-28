@@ -1,0 +1,262 @@
+import * as THREE from "three";
+import { Fight, type Happening, type Look } from "../../engine/fight";
+import { GameWorld, type PlayerState } from "../../engine/gameWorld";
+import type { Spell } from "../../engine/spells";
+import type { SceneObject } from "../../types";
+import { Foes } from "../foes/foes";
+import { Finish } from "../postprocess";
+import type { Quality } from "../quality";
+import { skyColour, skyState } from "../skyModel";
+import type { Thud } from "./earth";
+import { Magic } from "./magic";
+
+/** Seconds of rest between two casts, and until the next one when something was changed meanwhile. */
+const RESTS = 1.5, SOON = 0.2;
+const TALL = 3.6;
+/** An evening that is bright enough to see everything by, and dark and blue enough for any colour to shine. The sun stands behind the one who looks. */
+const EVENING = skyState({
+  hour: 18, azimuth: -52, elevation: 9, sun_intensity: 2.4, sky_intensity: 0.42, exposure: 1, fog: 0.1, rain: 0, snow: 0, cloud: 0.2,
+  sky_top: "#22304d", horizon: "#66778f", fog_color: "#56647a", sun_color: "#ffdcbc", wind: { direction: 30, speed: 0.2, time: 0 } as never,
+}, 240);
+
+/** The golem of the practice ground. Nothing brings it down, and it never strikes back. */
+const golem = (far: number): SceneObject => ({
+  id: "practice-golem", label: "Stone golem", kind: "prop", prop_kind: "golem", category: "For games", position: [0, 0, -far], size: [3.42, TALL, 1.59], rotation_y: 0,
+  color: "#8d9196", accent: "#ff8a3c", emissive: 0, parts: { foe: { health: 1e9, speed: 0, strength: 0, notice: 0 } },
+});
+
+/** How far away the golem stands: a ship needs room to come up in. */
+export const farFor = ({ element, tall = 6 }: Pick<Spell, "element" | "tall">) => (element === "ghost" ? 8 + tall * 1.5 : 9);
+
+/** Casts one spell again and again, without drawing anything. A change shows at once, also in what flies already. */
+export class Round {
+  readonly game: GameWorld;
+  readonly fight: Fight;
+  readonly far: number;
+  private mine: Spell;
+  private rest = SOON;
+  private player: PlayerState = { x: 0, y: 0, z: 0, on: null };
+  private look: Look;
+
+  constructor(private spell: Spell) {
+    const quiet = () => {};
+    this.far = farFor(spell);
+    this.game = new GameWorld([golem(this.far)], { say: quiet, items: quiet, win: quiet, sendPlayer: quiet, trouble: quiet });
+    this.mine = this.copy();
+    this.fight = new Fight(this.game, [this.mine], { height: () => 0, open: () => true, way: () => null }, quiet);
+    // Eyes on its middle, so that a spell for a spot on the ground lands at its feet.
+    const down = 1.6 / this.far, length = Math.hypot(1, down);
+    this.look = { from: [0, 1.6, 0], way: [0, -down / length, -1 / length] };
+  }
+
+  /** Always in reach and always ready, whatever it says. */
+  private copy = (): Spell => ({ ...this.spell, id: "practice", key: "q", reach: 150, cooldown: 0 });
+
+  /** Whether a changed spell can go on here. Another kind, or a much larger ship, needs a new place. */
+  fits(spell: Spell) { return spell.element === this.spell.element && Math.abs(farFor(spell) - this.far) < 3; }
+
+  show(spell: Spell) {
+    const changed = spell !== this.spell;
+    this.spell = spell;
+    for (const { spell: thrown } of this.fight.casts) { thrown.look = spell.look; thrown.color = spell.color; }
+    if (changed) this.rest = Math.min(this.rest, SOON);
+  }
+
+  /** Begins again now, or as soon as the last one is over. */
+  again() { this.rest = 0; }
+
+  step(delta: number) {
+    const { fight, game, player } = this;
+    game.update(delta, player);
+    fight.update(delta, player, this.look);
+    if (fight.casts.length) return;
+    if ((this.rest -= delta) > 0) return;
+    const [{ foe }] = fight.foes, [x, , z] = foe.home.position;
+    // Every cast finds the golem as the first one did, so two looks can be compared.
+    foe.health = foe.full;
+    foe.chill = foe.frozen = foe.burning = foe.burnt = foe.charred = foe.stunned = foe.push.x = foe.push.z = 0;
+    foe.x = x; foe.z = z;
+    Object.assign(this.mine, { look: undefined, color: undefined }, this.copy());
+    fight.waits.clear();
+    this.rest = RESTS;
+    fight.cast("q", this.look);
+  }
+}
+
+/** Old flagstones that lie in the grass of a yard, and fade into the evening further out. */
+function yard(): THREE.Mesh {
+  const material = new THREE.MeshStandardMaterial({ color: 0x8d857c, roughness: 0.92 });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = "varying vec3 vYard;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vYard = (modelMatrix * vec4(position, 1.0)).xyz;");
+    shader.fragmentShader = `varying vec3 vYard;
+      float yardHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      float yardNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(yardHash(i), yardHash(i + vec2(1, 0)), f.x), mix(yardHash(i + vec2(0, 1)), yardHash(i + 1.0), f.x), f.y); }
+      /** How far a point is from the edge of its stone, and which stone that is. */
+      vec3 yardStone(vec2 p) {
+        vec2 i = floor(p), f = fract(p), at = vec2(0.0), to = vec2(0.0);
+        float least = 9.0, edge = 9.0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), r = g + 0.5 + 0.40 * (vec2(yardHash(i + g), yardHash(i + g + 57.0)) - 0.5) * 2.0 - f; if (dot(r, r) < least) { least = dot(r, r); at = g; to = r; } }
+        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 g = at + vec2(x, y), r = g + 0.5 + 0.40 * (vec2(yardHash(i + g), yardHash(i + g + 57.0)) - 0.5) * 2.0 - f; if (dot(r - to, r - to) > 1e-4) edge = min(edge, dot(0.5 * (r + to), normalize(r - to))); }
+        return vec3(edge, i + at);
+      }
+      float yardUp(vec2 p) {
+        vec3 stone = yardStone(p / 1.35 + 0.05 * yardNoise(p * 2.1));
+        float ragged = stone.x + 0.05 * (yardNoise(p * 7.0) - 0.5);
+        return smoothstep(0.02, 0.10, ragged) * (0.035 + 0.012 * yardHash(stone.yz)) + 0.006 * yardNoise(p * 9.0) + 0.003 * yardNoise(p * 31.0);
+      }\n` + shader.fragmentShader
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        vec3 yardAt = yardStone(vYard.xz / 1.35 + 0.05 * yardNoise(vYard.xz * 2.1));
+        float yardOn = smoothstep(0.02, 0.10, yardAt.x + 0.05 * (yardNoise(vYard.xz * 7.0) - 0.5)), yardWorn = yardNoise(vYard.xz * 0.9) * 0.5 + yardNoise(vYard.xz * 5.3) * 0.3 + yardNoise(vYard.xz * 23.0) * 0.2;
+        vec3 yardMoss = vec3(0.075, 0.085, 0.045) * (0.7 + 0.6 * yardNoise(vYard.xz * 19.0));
+        diffuseColor.rgb = mix(yardMoss, diffuseColor.rgb * (0.62 + 0.36 * yardHash(yardAt.yz + 9.0)) * (0.72 + 0.5 * yardWorn), yardOn * (1.0 - 0.55 * smoothstep(0.58, 0.8, yardWorn)));`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        {
+          float yardAway = length(vViewPosition), yardStep = 0.012 + yardAway * 0.0015, here = yardUp(vYard.xz);
+          vec3 yardWay = normalize(vec3(here - yardUp(vYard.xz + vec2(yardStep, 0.0)), yardStep, here - yardUp(vYard.xz + vec2(0.0, yardStep))));
+          normal = normalize(mix(normal, (viewMatrix * vec4(yardWay, 0.0)).xyz, 0.75 * exp(-yardAway * 0.03)));
+        }`);
+  };
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(150, 64).rotateX(-Math.PI / 2), material);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** The evening sky as a ball around everything. */
+function sky(): THREE.Mesh {
+  const ball = new THREE.SphereGeometry(180, 48, 32), at = ball.getAttribute("position"), colours = new Float32Array(at.count * 3);
+  for (let i = 0; i < at.count; i++) {
+    const ray = new THREE.Vector3().fromBufferAttribute(at, i).normalize();
+    colours.set(skyColour(EVENING, [ray.x, ray.y, ray.z]).map((part) => part * EVENING.skyIntensity), i * 3);
+  }
+  ball.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  return new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+}
+
+const LEFT_BACK = new THREE.Vector3(), AIR = new THREE.Vector2(0.4, 0.2);
+
+/** A practice ground of its own, where a spell is cast at a golem again and again. It draws itself until it is thrown away. */
+export class Practice {
+  readonly canvas = document.createElement("canvas");
+  /** Hears what happens, or null for silence. */
+  hear: ((happened: readonly Happening[], thuds: readonly Thud[], ear: { x: number; z: number; yaw: number }) => void) | null = null;
+  /** While it waits, everything stands still. */
+  paused = false;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 400);
+  private finish: Finish | null;
+  private sun = new THREE.DirectionalLight(new THREE.Color(...EVENING.light), EVENING.lightIntensity);
+  private round: Round | null = null;
+  private foes: Foes | null = null;
+  private magic: Magic | null = null;
+  private stands = new THREE.Vector3();
+  private aims = new THREE.Vector3();
+  private frame = 0;
+  private last = 0;
+  private seen = true;
+  private sizes: ResizeObserver | null = null;
+  private views: IntersectionObserver | null = null;
+
+  constructor(private quality: Quality, private trouble: (text: string) => void) {
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality.antialias && !quality.contactSamples });
+    const { renderer, scene, sun, camera } = this;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = EVENING.exposure;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatio, 1.5));
+    const ball = sky(), maker = new THREE.PMREMGenerator(renderer), above = new THREE.Scene();
+    above.add(ball);
+    scene.environment = maker.fromScene(above, 0.02, 0.1, 400).texture;
+    maker.dispose();
+    // The ground ends in the colour of the sky behind it, so nobody sees where it does.
+    scene.fog = new THREE.FogExp2(new THREE.Color(...skyColour(EVENING, [-0.45, 0.01, -0.89])).multiplyScalar(EVENING.skyIntensity), 0.02);
+    sun.position.set(...EVENING.lightDirection).multiplyScalar(40);
+    sun.castShadow = true;
+    sun.shadow.mapSize.setScalar(1024);
+    Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 90 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.04;
+    scene.add(ball, yard(), sun, sun.target);
+    this.finish = quality.contactSamples ? new Finish(renderer, scene, camera, quality.contactSamples, null) : null;
+    if (typeof ResizeObserver === "function") (this.sizes = new ResizeObserver(() => this.fit())).observe(this.canvas);
+    if (typeof IntersectionObserver === "function") (this.views = new IntersectionObserver((all) => { this.seen = all[all.length - 1].isIntersecting; })).observe(this.canvas);
+    this.frame = requestAnimationFrame(this.run);
+  }
+
+  /** The spell as it is now, also while a slider moves. */
+  show(spell: Spell) {
+    if (!this.round?.fits(spell)) this.begin(spell);
+    this.round!.show(spell);
+  }
+
+  again() { this.round?.again(); }
+
+  private begin(spell: Spell) {
+    this.clear();
+    const ground = () => 0, round = this.round = new Round(spell), { far } = round, high = spell.element === "ghost" ? spell.tall ?? 6 : TALL;
+    this.foes = new Foes(round.fight, this.quality.level === "low", ground, this.trouble);
+    this.magic = new Magic(this.quality, this.camera, this.foes, ground);
+    this.scene.add(this.foes);
+    if (this.magic.pass) this.finish?.show(this.magic.pass); else this.scene.add(this.magic.scene);
+    // From behind the one who casts, a little to the right, so that a trail is seen from its side.
+    this.stands.set(far * 0.62, 1.2 + high * 0.42, far * 0.42);
+    this.aims.set(-far * 0.03, high * 0.46, -far * 0.62);
+    this.sun.target.position.set(0, 0, -far * 0.6);
+    this.sun.position.set(...EVENING.lightDirection).multiplyScalar(40).add(this.sun.target.position);
+  }
+
+  private fit() {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    if (!width || !height) return;
+    this.renderer.setSize(width, height, false);
+    this.finish?.setSize(width, height, this.renderer.getPixelRatio());
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private run = (now: number) => {
+    this.frame = requestAnimationFrame(this.run);
+    const delta = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    if (this.seen && !document.hidden) this.draw(this.paused ? 0 : delta);
+  };
+
+  /** One picture, `delta` seconds after the last one. */
+  draw(delta: number) {
+    const { round, foes, magic, camera, scene } = this;
+    if (!round || !foes || !magic) return;
+    if (delta > 0) round.step(delta);
+    camera.position.copy(this.stands).add(LEFT_BACK.copy(magic.jolt));
+    camera.lookAt(this.aims);
+    camera.updateMatrixWorld();
+    const thuds = foes.update(delta, camera.position);
+    magic.update(delta, round.fight, thuds, camera, EVENING, scene.environment, AIR);
+    if (delta > 0) this.hear?.(round.fight.happened, thuds, { x: camera.position.x, z: camera.position.z, yaw: Math.atan2(camera.position.x - this.aims.x, camera.position.z - this.aims.z) });
+    if (this.finish) this.finish.render(EVENING.night); else this.renderer.render(scene, camera);
+  }
+
+  /** The golem is here, or couldn't come. */
+  get ready() { return this.foes?.ready ?? Promise.resolve(); }
+
+  private clear() {
+    this.finish?.show(null);
+    this.magic?.dispose();
+    this.foes?.dispose();
+    this.magic = this.foes = this.round = null;
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.sizes?.disconnect();
+    this.views?.disconnect();
+    this.clear();
+    this.finish?.dispose();
+    this.scene.environment?.dispose();
+    this.scene.traverse((part) => { if (part instanceof THREE.Mesh) { part.geometry.dispose(); (part.material as THREE.Material).dispose(); } });
+    this.renderer.dispose();
+    // A page may only have a few of these, so it's given back now instead of whenever memory runs low.
+    this.renderer.forceContextLoss();
+    this.canvas.remove();
+  }
+}

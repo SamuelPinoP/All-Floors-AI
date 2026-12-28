@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { FieldShape } from "../../engine/fields";
+import type { FieldPulled, FieldShape } from "../../engine/fields";
 import { FieldGroup, Slider, Switch } from "../../ui/Field";
 
 /** Draws what an enemy and what an ally sees inside the field that is shown in the world. */
@@ -10,10 +10,13 @@ const WIDE = 288, HIGH = 288;
 /** Size and darkness of a field spell. The dark glass stands in the world meanwhile, and two pictures show it through both sides' eyes. */
 export function FieldEditor({ shape, cooldown, onChange, onCommit, onCooldown, onField, drawViews, onBlinds }: {
   shape: FieldShape; cooldown: number; onChange: (shape: FieldShape) => void; onCommit: () => void; onCooldown: (seconds: number) => void;
-  onField: (shape: FieldShape | null) => void; drawViews: DrawViews; onBlinds: (blinds: boolean) => void;
+  onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews; onBlinds: (blinds: boolean) => void;
 }) {
   const enemy = useRef<HTMLCanvasElement>(null), ally = useRef<HTMLCanvasElement>(null), change = (part: Partial<FieldShape>) => onChange({ ...shape, ...part });
-  useEffect(() => { onField(shape); }, [shape, onField]);
+  // Whoever pulls its end in the world changes the length as it stands then.
+  const pull = useRef<FieldPulled>(() => {});
+  useEffect(() => { pull.current = (long, done) => { change({ long }); if (done) onCommit(); }; });
+  useEffect(() => { onField(shape, (long, done) => pull.current(long, done)); }, [shape, onField]);
   useEffect(() => () => onField(null), [onField]);
   useEffect(() => {
     // Three pictures of the world take a moment, so a moving slider doesn't ask for them each time.
@@ -30,7 +33,7 @@ export function FieldEditor({ shape, cooldown, onChange, onCommit, onCooldown, o
       <Slider label="Darkness intensity" unit="%" min={0} max={100} step={1} value={Math.round(shape.darkness * 100)} onChange={(value) => change({ darkness: value / 100 })} onCommit={onCommit} />
       <Switch label="Enemies inside can't see" checked={shape.blinds} onChange={onBlinds} />
     </FieldGroup>
-    <FieldGroup title="Size" hint="The dark glass in the world shows it.">
+    <FieldGroup title="Size" hint="The dark glass in the world shows it. Pull the knob at its far end to make it longer.">
       <Slider label="Length" unit="m" min={3} max={300} step={1} value={shape.long} onChange={(long) => change({ long })} onCommit={onCommit} />
       <Slider label="Width" unit="m" min={2} max={60} step={0.5} value={shape.wide} onChange={(wide) => change({ wide })} onCommit={onCommit} />
       <Slider label="Height" unit="m" min={2} max={40} step={0.5} value={shape.high} onChange={(high) => change({ high })} onCommit={onCommit} />

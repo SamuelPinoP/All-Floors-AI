@@ -35,6 +35,7 @@ from app.services.picture_prompt import Grid
 from app.services.characters import answer, greeting, persona_of
 from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
+from app.services.spells import MOST_KEPT, Spell, to_keep
 from app.services.starters import starters
 from app.services import handover, own_sounds, programs
 from app.world_file import MAX_FILE_BYTES, WorldFileError
@@ -628,6 +629,26 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.get("/spells")
+async def kept_spells(request: Request) -> dict[str, Any]:
+    """The spells that were kept for any world."""
+    return {"spells": await asyncio.to_thread(request.app.state.store.kept_spells)}
+
+
+@router.post("/spells", status_code=201)
+async def keep_spell(body: Spell, request: Request) -> dict[str, Any]:
+    kept = await asyncio.to_thread(request.app.state.store.keep_spell, to_keep(body), MOST_KEPT)
+    if kept is None:
+        raise HTTPException(status_code=409, detail=f"You have {MOST_KEPT} spells of your own. Remove one first.")
+    return kept
+
+
+@router.delete("/spells/{kept}", status_code=204)
+async def drop_spell(kept: str, request: Request) -> None:
+    if not await asyncio.to_thread(request.app.state.store.drop_spell, kept):
+        raise HTTPException(status_code=404, detail="This spell is gone already.")
 
 
 @router.post("/sounds", status_code=201)

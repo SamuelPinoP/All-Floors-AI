@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { DYED, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
 /** Frost that melts, soot with embers in it, or the forks that lightning burns into the ground. */
@@ -17,20 +18,26 @@ export interface Mark {
   goes: number;
   seed: number;
   trace: number;
+  /** What its spell is dyed in. */
+  dye: Dye;
 }
 
 const VERTEX = `
   attribute vec4 place, look;
   attribute vec2 kind;
+  attribute vec3 dye;
+  flat varying vec3 vDye;
   flat varying vec4 vPlace, vLook;
   flat varying vec2 vKind;
   void main() {
-    vPlace = place; vLook = look; vKind = kind;
+    vPlace = place; vLook = look; vKind = kind; vDye = dye;
     gl_Position = projectionMatrix * viewMatrix * vec4(position * vec3(place.w * 2.06, look.w * 2.0, place.w * 2.06) + place.xyz, 1.0);
   }`;
 const FRAGMENT = `
   ${AROUND}
+  ${DYED}
   uniform mat4 cameraWorld;
+  flat varying vec3 vDye;
   flat varying vec4 vPlace, vLook;
   flat varying vec2 vKind;
   vec3 worldAt(vec2 uv) { vec4 p = unproject * vec4(vec3(uv, texture2D(depth, uv).x) * 2.0 - 1.0, 1.0); return (cameraWorld * vec4(p.xyz / p.w, 1.0)).xyz; }
@@ -81,6 +88,7 @@ const FRAGMENT = `
       cover *= smoothstep(1.0, 0.5, abs(up)) * (1.0 - going);
       float ember = cracks * clamp(hot * 1.5 - far * (vKind.x < 1.5 ? 0.9 : 0.4) + (rough - 0.5) * 0.5, 0.0, 1.0) * (0.75 + 0.25 * noise(vec3(q * 3.0, time * 2.6)));
       vec3 light = burning(ember * 0.72) * 1.2 + (vKind.x > 1.5 ? vec3(0.9, 1.5, 3.6) * pow(ember, 1.5) * smoothstep(0.55, 1.0, hot) * 2.2 : vec3(0.0));
+      light = dyed(light, vDye);
       vec3 soot = under * mix(0.16, 0.42, rough);
       float thick = clamp(cover * (0.72 + 0.28 * rough), 0.0, 0.93);
       if (thick < 0.004) discard;
@@ -105,7 +113,8 @@ const FRAGMENT = `
     vec3 cell = floor(at * 95.0);
     float glint = step(0.985, hash(cell)) * pow(max(0.0, dot(normalize(vec3(hash(cell + 3.0), 1.4, hash(cell + 5.0)) - vec3(0.5, 0.0, 0.5)), normalize(sunWay + eye))), 60.0) * smoothstep(14.0, 4.0, length(cameraPosition - at));
     float rim = smoothstep(front - 0.13, front - 0.02, far) * cover * (1.0 - smoothstep(0.75, 1.0, grown)) ;
-    vec3 colour = mix(bright * (0.72 + 0.42 * clamp(veins, 0.0, 1.0)), vec3(0.30, 0.62, 0.95) * light * 3.0 + skyLight * 0.15, 0.22) + sunLight * glint * 1.6 + vec3(0.18, 0.60, 1.0) * rim * 1.1;
+    vec3 stain = vec3(vDye.x, min(1.6, vDye.y), 1.0);
+    vec3 colour = dyed(mix(bright * (0.72 + 0.42 * clamp(veins, 0.0, 1.0)), vec3(0.30, 0.62, 0.95) * light * 3.0 + skyLight * 0.15, 0.22), stain) + sunLight * glint * 1.6 + dyed(vec3(0.18, 0.60, 1.0), vDye) * rim * 1.1;
     for (int i = 0; i < 2; i++) { vec3 to = glowAt[i] - at; colour += glowLight[i] * 0.22 / (dot(to, to) + 0.35); }
     gl_FragColor = vec4(colour, min(0.94, thick * 1.05));
   }`;
@@ -115,9 +124,12 @@ const MOST = 40;
 /** Frost and burns on the ground. They are laid over the finished picture, so they lie on stones, grass and feet alike. */
 export class Marks extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> {
   private all: Mark[] = [];
+  /** What everything that comes now is dyed in. */
+  dye: Dye = PLAIN;
   private place = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
   private look = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
   private kind = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 2), 2).setUsage(THREE.DynamicDrawUsage);
+  private dyes = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3).setUsage(THREE.DynamicDrawUsage);
 
   constructor(around: Around) {
     const box = new THREE.BoxGeometry(1, 1, 1), geometry = new THREE.InstancedBufferGeometry();
@@ -131,26 +143,28 @@ export class Marks extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
     geometry.setAttribute("place", this.place);
     geometry.setAttribute("look", this.look);
     geometry.setAttribute("kind", this.kind);
+    geometry.setAttribute("dye", this.dyes);
     geometry.instanceCount = 0;
     this.frustumCulled = false;
     this.renderOrder = -5;
     this.onBeforeRender = (_renderer, _scene, camera) => { this.material.uniforms.cameraWorld.value.copy(camera.matrixWorld); };
   }
 
-  leave(mark: Omit<Mark, "age" | "seed" | "trace"> & { trace?: number }) {
+  leave(mark: Omit<Mark, "age" | "seed" | "trace" | "dye"> & { trace?: number }) {
     if (this.all.length >= MOST) this.all.shift();
-    this.all.push({ trace: TRACE.frost, ...mark, age: 0, seed: Math.random() });
+    this.all.push({ trace: TRACE.frost, dye: this.dye, ...mark, age: 0, seed: Math.random() });
   }
 
   update(delta: number) {
     this.all = this.all.filter((mark) => (mark.age += delta) < mark.spreads + mark.stays + mark.goes);
-    this.all.forEach(({ at, reach, high, age, spreads, stays, goes, seed, trace }, i) => {
+    this.all.forEach(({ at, reach, high, age, spreads, stays, goes, seed, trace, dye }, i) => {
       const grown = 1 - (1 - Math.min(1, age / spreads)) ** 2.6, going = Math.max(0, (age - spreads - stays) / goes);
       this.place.setXYZW(i, at.x, at.y, at.z, reach);
       this.look.setXYZW(i, grown, going, seed, high);
+      this.dyes.setXYZ(i, dye.turn, dye.full, dye.bright);
       this.kind.setXY(i, trace, Math.exp(-Math.max(0, age - 0.25) * (trace === TRACE.forks ? 1.5 : 0.55)));
     });
-    this.place.needsUpdate = this.look.needsUpdate = this.kind.needsUpdate = true;
+    this.place.needsUpdate = this.look.needsUpdate = this.kind.needsUpdate = this.dyes.needsUpdate = true;
     this.geometry.instanceCount = this.all.length;
     this.visible = this.all.length > 0;
   }

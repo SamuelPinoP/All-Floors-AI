@@ -1,18 +1,21 @@
 import * as THREE from "three";
+import { DYED, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
 /** One ball of fire: where it is, how far it reaches, where its flames trail to, and how strongly it burns. */
-export interface Ball { at: THREE.Vector3; reach: number; back: THREE.Vector3; seed: number; power: number }
+export interface Ball { at: THREE.Vector3; reach: number; back: THREE.Vector3; seed: number; power: number; dye?: Dye }
 
 const VERTEX = `
   attribute vec4 place, back;
   attribute float power;
+  attribute vec3 dye;
+  flat varying vec3 vDye;
   flat varying vec4 vPlace, vBack;
   flat varying float vPower;
   varying vec3 vAt;
   varying float vAway;
   void main() {
-    vPlace = place; vBack = back; vPower = power;
+    vPlace = place; vBack = back; vPower = power; vDye = dye;
     // A square that faces the eye, wide enough for the ball and for what trails behind it.
     vec3 middle = place.xyz + back.xyz * 0.5;
     float wide = place.w * 1.75 + length(back.xyz) * 0.5;
@@ -24,7 +27,9 @@ const VERTEX = `
   }`;
 const FRAGMENT = `
   ${AROUND}
+  ${DYED}
   flat varying vec4 vPlace, vBack;
+  flat varying vec3 vDye;
   flat varying float vPower;
   varying vec3 vAt;
   varying float vAway;
@@ -59,7 +64,7 @@ const FRAGMENT = `
       t += stride;
       if (clear_ < 0.03) break;
     }
-    shine *= vPower;
+    shine = dyed(shine, vDye) * vPower;
     float hides = (1.0 - clear_) * min(1.0, vPower);
     if (hides < 0.003) discard;
     #ifdef PICTURE
@@ -78,6 +83,7 @@ export class Flames extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shad
   private place: THREE.InstancedBufferAttribute;
   private back: THREE.InstancedBufferAttribute;
   private power: THREE.InstancedBufferAttribute;
+  private dyes: THREE.InstancedBufferAttribute;
 
   constructor(private most: number, around: Around, pictured: boolean, steps: number) {
     const geometry = new THREE.InstancedBufferGeometry(), make = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage);
@@ -87,7 +93,8 @@ export class Flames extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shad
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around }, defines: { STEPS: steps, ...(pictured ? { PICTURE: "" } : {}) },
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
-    this.place = make(4); this.back = make(4); this.power = make(1);
+    this.place = make(4); this.back = make(4); this.power = make(1); this.dyes = make(3);
+    geometry.setAttribute("dye", this.dyes);
     geometry.setAttribute("place", this.place);
     geometry.setAttribute("back", this.back);
     geometry.setAttribute("power", this.power);
@@ -98,12 +105,13 @@ export class Flames extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shad
 
   show(balls: Ball[], eye: THREE.Vector3) {
     const all = balls.filter(({ power }) => power > 0.01).sort((a, b) => b.at.distanceToSquared(eye) - a.at.distanceToSquared(eye)).slice(-this.most);
-    all.forEach(({ at, reach, back, seed, power }, i) => {
+    all.forEach(({ at, reach, back, seed, power, dye = PLAIN }, i) => {
       this.place.setXYZW(i, at.x, at.y, at.z, reach);
       this.back.setXYZW(i, back.x, back.y, back.z, seed);
       this.power.setX(i, power);
+      this.dyes.setXYZ(i, dye.turn, dye.full, dye.bright);
     });
-    this.place.needsUpdate = this.back.needsUpdate = this.power.needsUpdate = true;
+    this.place.needsUpdate = this.back.needsUpdate = this.power.needsUpdate = this.dyes.needsUpdate = true;
     this.geometry.instanceCount = all.length;
     this.visible = all.length > 0;
   }

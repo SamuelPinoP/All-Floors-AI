@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { DYED, dyed, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
 /** What a mote looks like: one of the drawings in the picture below. */
@@ -33,13 +34,16 @@ export interface Mote {
   fadeIn: number;
   /** The ground it doesn't fall through, or null. */
   floor: number | null;
+  /** What its light is dyed in. */
+  dye: Dye;
 }
 
 const VERTEX = `
   attribute vec4 place, colour, kind;
-  attribute vec3 way;
+  attribute vec3 way, dye;
   attribute float warm;
   varying float vWarm;
+  flat varying vec3 vDye;
   varying vec2 vUv, vBody;
   varying vec4 vColour;
   varying vec4 vKind;
@@ -65,13 +69,16 @@ const VERTEX = `
     vColour = colour;
     vKind = kind;
     vWarm = warm;
+    vDye = dye;
     vAway = -middle.z;
     gl_Position = projectionMatrix * middle;
   }`;
 
 const FRAGMENT = `
   ${AROUND}
+  ${DYED}
   uniform sampler2D drawings;
+  flat varying vec3 vDye;
   varying vec2 vUv, vBody;
   varying vec4 vColour, vKind;
   varying float vAway, vWarm;
@@ -92,7 +99,7 @@ const FRAGMENT = `
         // The side that is torn open shows more of what burns inside.
         float torn = 0.72 + 0.28 * dot(normalize(bulge.xy + 0.001), vec2(0.6, 0.8));
         float heat = vWarm * torn * (0.24 + 0.76 * pow(smoothstep(soft, soft + 0.80, body), 1.25));
-        colour = colour * (1.0 - 0.7 * min(1.0, vWarm)) + burning(heat);
+        colour = colour * (1.0 - 0.7 * min(1.0, vWarm)) + dyed(burning(heat), vDye);
         thick = min(1.0, thick * (1.0 + 0.6 * vWarm * thick));
       }
       reach = 0.45;
@@ -178,6 +185,9 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
   private kind: THREE.InstancedBufferAttribute;
   private way: THREE.InstancedBufferAttribute;
   private warm: THREE.InstancedBufferAttribute;
+  private dyes: THREE.InstancedBufferAttribute;
+  /** What everything that comes now is dyed in. */
+  dye: Dye = PLAIN;
 
   constructor(private most: number, private around: Around, pictured: boolean) {
     const geometry = new THREE.InstancedBufferGeometry(), make = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage);
@@ -187,8 +197,8 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...around, drawings: { value: draw() } }, defines: pictured ? { PICTURE: "" } : {},
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
-    this.place = make(4); this.colour = make(4); this.kind = make(4); this.way = make(3); this.warm = make(1);
-    for (const [name, attribute] of Object.entries({ place: this.place, colour: this.colour, kind: this.kind, way: this.way, warm: this.warm })) geometry.setAttribute(name, attribute);
+    this.place = make(4); this.colour = make(4); this.kind = make(4); this.way = make(3); this.warm = make(1); this.dyes = make(3);
+    for (const [name, attribute] of Object.entries({ place: this.place, colour: this.colour, kind: this.kind, way: this.way, warm: this.warm, dye: this.dyes })) geometry.setAttribute(name, attribute);
     geometry.instanceCount = 0;
     this.frustumCulled = false;
     this.renderOrder = 10;
@@ -198,8 +208,10 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
   put(mote: Partial<Mote> & Pick<Mote, "at" | "size" | "life">) {
     const full: Mote = {
       speed: new THREE.Vector3(), grows: 0, age: 0, colour: new THREE.Color(1, 1, 1), thick: 1, shines: 0, tile: Math.floor(Math.random() * 4), spin: Math.random() * 6.28, turns: 0,
-      drag: 0, lift: 0, streak: 0, heat: 0, fadeIn: 0.12, floor: null, ...mote,
+      drag: 0, lift: 0, streak: 0, heat: 0, fadeIn: 0.12, floor: null, dye: this.dye, ...mote,
     };
+    // Mist takes on a little of the colour, but it doesn't shine by itself.
+    if (this.dye !== PLAIN) full.colour = dyed(full.colour, full.shines ? this.dye : { ...this.dye, full: Math.min(1.2, this.dye.full), bright: 1 });
     if (this.all.length < this.most) { this.all.push(full); return; }
     let oldest = 0;
     for (let i = 1; i < this.all.length; i++) if (this.all[i].age / this.all[i].life > this.all[oldest].age / this.all[oldest].life) oldest = i;
@@ -222,7 +234,7 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
       mote.spin += mote.turns * delta;
     }
     all.sort((a, b) => b.at.distanceToSquared(eye) - a.at.distanceToSquared(eye));
-    const { place, colour, kind, way, warm, around: { glowAt, glowLight } } = this;
+    const { place, colour, kind, way, warm, dyes, around: { glowAt, glowLight } } = this;
     all.forEach((mote, i) => {
       const share = mote.age / mote.life, come = Math.min(1, share / Math.max(0.001, mote.fadeIn)), go = 1 - Math.max(0, (share - 0.45) / 0.55) ** 1.6;
       place.setXYZW(i, mote.at.x, mote.at.y, mote.at.z, mote.size);
@@ -237,8 +249,9 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
       warm.setX(i, mote.heat * Math.max(0, 1 - share * 1.35) ** 0.8);
       eyeWay.copy(mote.speed).multiplyScalar(mote.streak);
       way.setXYZ(i, eyeWay.x, eyeWay.y, eyeWay.z);
+      dyes.setXYZ(i, mote.dye.turn, mote.dye.full, mote.dye.bright);
     });
-    for (const attribute of [place, colour, kind, way, warm]) attribute.needsUpdate = true;
+    for (const attribute of [place, colour, kind, way, warm, dyes]) attribute.needsUpdate = true;
     this.geometry.instanceCount = all.length;
     this.visible = all.length > 0;
   }

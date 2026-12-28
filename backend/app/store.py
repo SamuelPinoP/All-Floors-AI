@@ -56,6 +56,11 @@ CREATE TABLE IF NOT EXISTS talks (
     source TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS talks_of ON talks (project_id, person_id);
+CREATE TABLE IF NOT EXISTS kept_spells (
+    id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    spell TEXT NOT NULL
+);
 """
 
 
@@ -352,6 +357,29 @@ class Store:
     def forget(self, project_id: str, person_id: str) -> int:
         with self._connect() as con:
             return con.execute("DELETE FROM talks WHERE project_id=? AND person_id=?", (project_id, person_id)).rowcount
+
+    def kept_spells(self) -> list[dict[str, Any]]:
+        """Spells that were kept for any world, the newest first."""
+        with self._connect() as con:
+            rows = con.execute("SELECT id, spell FROM kept_spells ORDER BY at DESC, rowid DESC").fetchall()
+        return [{"id": row["id"], "spell": spell} for row in rows if (spell := _loads(row["spell"]))]
+
+    def keep_spell(self, spell: dict[str, Any], most: int) -> dict[str, Any] | None:
+        """Keeps a spell for other worlds, or gives None when there are too many. The same one is kept once."""
+        written = json.dumps(spell, sort_keys=True)
+        with self._connect() as con:
+            same = con.execute("SELECT id FROM kept_spells WHERE spell=?", (written,)).fetchone()
+            if same:
+                return {"id": same["id"], "spell": spell}
+            if con.execute("SELECT COUNT(*) FROM kept_spells").fetchone()[0] >= most:
+                return None
+            kept = uuid.uuid4().hex[:12]
+            con.execute("INSERT INTO kept_spells (id, at, spell) VALUES (?, ?, ?)", (kept, _now(), written))
+        return {"id": kept, "spell": spell}
+
+    def drop_spell(self, kept: str) -> bool:
+        with self._connect() as con:
+            return con.execute("DELETE FROM kept_spells WHERE id=?", (kept,)).rowcount > 0
 
     def delete(self, project_id: str) -> bool:
         """Hide a project. restore() brings it back; the next start removes it for good."""

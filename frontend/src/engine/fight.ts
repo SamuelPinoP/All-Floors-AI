@@ -79,6 +79,8 @@ export class Fight {
   readonly fields: Field[] = [];
   /** What happened in the last step. */
   happened: Happening[] = [];
+  /** Casts since then. A key is pressed between two steps, and the next one tells of it. */
+  private begun: Happening[] = [];
   readonly player = { health: 100, full: 100, calm: Infinity };
   /** A blow throws the player this way, in metres per second. */
   readonly thrown = { x: 0, z: 0 };
@@ -98,7 +100,8 @@ export class Fight {
 
   /** One frame, after the world's own parts have moved. */
   update(delta: number, player: PlayerState, look: Look) {
-    this.happened = [];
+    this.happened = this.begun;
+    this.begun = [];
     this.at = player;
     const dt = Math.min(delta, 0.1);
     for (const [id, left] of this.waits) if (left > dt) this.waits.set(id, left - dt); else this.waits.delete(id);
@@ -184,7 +187,7 @@ export class Fight {
     this.waits.set(spell.id, spell.cooldown);
     // It begins a step ahead of the player and goes through whatever they aim at.
     if (spell.field) this.fields.push({ id, shape: spell.field, x: x + cast.ahead.x * 1.2, z: z + cast.ahead.z * 1.2, ahead: cast.ahead, age: 0 });
-    this.happened.push({ what: "cast", cast });
+    this.begun.push({ what: "cast", cast });
     return cast;
   }
 
@@ -245,6 +248,7 @@ export class Fight {
     this.hurt(target, spell.damage, bolt.way, spell.element === "fire" ? 2.6 : spell.element === "lightning" ? 1.8 : spell.element === "ghost" ? 6 : 1.1);
     if (spell.element === "ice") {
       target.chill = Math.min(1, target.chill + 1 / FREEZES);
+      target.iced = spell;
       target.burning = 0;
     } else if (spell.element === "fire") {
       if (target.frozen) target.frozen = 1e-6;
@@ -253,11 +257,13 @@ export class Fight {
       target.burnt = Math.max(target.burning ? target.burnt : 0, spell.damage * BURN);
       if (!target.burning) this.happened.push({ what: "burns", foe: target });
       target.burning = BURNS;
+      target.lit = spell;
     } else if (spell.element === "ghost") {
       if (target.doing === "strike") target.begin("rest");
     } else {
       if (!target.stunned) this.happened.push({ what: "stuns", foe: target });
       target.stunned = STUNNED;
+      target.struck = spell;
       if (target.doing === "strike") target.begin("rest");
     }
   }

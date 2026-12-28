@@ -2,7 +2,7 @@ import type { Stand } from "../lib/designs";
 import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { FieldShape } from "../engine/fields";
+import type { FieldPulled, FieldShape } from "../engine/fields";
 import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
@@ -68,8 +68,8 @@ export interface ViewportHandle {
   measure: () => Promise<SpeedResult | null>;
   /** Says what each part of the picture on screen costs, or null when that wasn't possible. */
   findCosts: () => Promise<Costs | null>;
-  /** Shows a field spell in the world while it is set up. Null takes it away. */
-  showField: (shape: FieldShape | null) => void;
+  /** Shows a field spell in the world while it is set up. Null takes it away. `pulled` hears how long it is when its far end is pulled there. */
+  showField: (shape: FieldShape | null, pulled?: FieldPulled) => void;
   /** Draws what an enemy and what a friend sees inside the field that is shown. */
   fieldViews: (enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => void;
   /** Takes a brush out over the ground, or puts it away with null. */
@@ -331,7 +331,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     tryObject: (object) => viewRef.current?.tryObject(object),
     measure: () => viewRef.current?.measure() ?? Promise.resolve(null),
     findCosts: () => viewRef.current?.findCosts() ?? Promise.resolve(null),
-    showField: (shape) => viewRef.current?.showField(shape),
+    showField: (shape, pulled) => viewRef.current?.showField(shape, pulled ?? null),
     fieldViews: (enemy, friend) => viewRef.current?.fieldViews(enemy, friend),
     setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },
   }));

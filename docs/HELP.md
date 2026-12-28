@@ -164,7 +164,8 @@ Say what a spell should do, and it's on that key the next time you press Play:
 - `A lightning spell on F that strikes the enemy three times`
 - `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
 - `A spell on G that sends a ghost ship 20 feet tall at the enemy`, then `Make the ghost ship 40 feet tall`, `Make the ghost ship red` or `Make the ship faster`
-- `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Remove the ice spell`
+- `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Copy the ice spell`, `Remove the ice spell`
+- `Make it green`, `Make it slower and heavier`, `Give it a longer trail`, `Make the fire spell quieter`, `Set the brightness of the ice spell to 150%`
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
@@ -172,7 +173,13 @@ What a spell can't do yet is named in the answer, with the nearest thing that wo
 
 **Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
 
-A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
+**Look and sound** in the same panel holds what a spell looks and sounds like: its color, how bright and large it is, how fast it flies, its trail, the light it throws on what is around it, how loud it is and how high it sounds. 100% is how it comes, and none of it changes how hard it hits. Its ice on the ground, the frost and embers on an enemy and its smallest sparks take the color too. Light can't be black, and a spell shines in one color at a time. **Back to how it comes** undoes all of it.
+
+While a spell is chosen, a small practice ground at the top of the panel casts it at a stone golem again and again, so every change shows at once, also in what flies already. The golem can't be beaten, and nothing of it is part of your world. Two buttons hold it still and turn its sound on.
+
+**Copy** makes the same spell once more on a free key. **Keep for other worlds** puts it under **Your spells**, at the end of the panel in every world. The spells there are on this PC only.
+
+A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. Pull the knob at its far end to make it longer or shorter. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
 
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
