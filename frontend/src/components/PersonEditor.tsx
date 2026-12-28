@@ -7,7 +7,7 @@ import { DOINGS, ENDS, LONGEST_ROUTE } from "../lib/people";
 import { useDraft } from "../lib/useDraft";
 import { sayAloud, stopTalking, watchVoices } from "../lib/voices";
 import { Button, IconButton } from "../ui/Button";
-import { FieldGroup, Select, TextField } from "../ui/Field";
+import { FieldGroup, Select, Slider, TextField } from "../ui/Field";
 import { Tabs } from "../ui/Panel";
 import { faceOf } from "../viewport/people/crowd";
 import { BodyTab, ClothesTab, FaceTab, HairTab, SkinTab, type Draft } from "./person/FigureTabs";
@@ -26,6 +26,21 @@ const TABS: readonly { id: Tab; label: string; near: "face" | "body" | null }[] 
   { id: "body", label: "Body", near: "body" }, { id: "face", label: "Face", near: "face" }, { id: "hair", label: "Hair", near: "face" },
   { id: "clothes", label: "Clothes", near: "body" }, { id: "skin", label: "Skin", near: "face" }, { id: "life", label: "Life", near: null },
 ];
+
+const SIDES = [{ value: "none", label: "Stays out of it" }, { value: "follow", label: "Follows you and fights" }, { value: "guard", label: "Guards this place" }] as const;
+
+/** Whether somebody fights at the player's side, and how well. */
+function SideEditor({ object, busy, edit }: { object: SceneObject; busy: boolean; edit: EditScene }) {
+  const { ally: saved, ...others } = object.parts ?? {};
+  const draft = useDraft(saved ?? null, () => {}, (ally) => edit({ type: "set_parts", object_ids: [object.id], parts: ally ? { ...others, ally } : Object.keys(others).length ? others : null })), ally = draft.value;
+  return <FieldGroup title="In a fight" hint={ally ? "They go for enemies near you or near their place, and enemies may go for them. Spells for allies help them." : undefined}>
+    <Select label="At your side" value={ally ? ally.stays ?? "follow" : "none"} options={SIDES} disabled={busy} onChange={(stays) => void draft.choose(stays === "none" ? null : { ...ally, stays })} />
+    {ally && <>
+      <Slider label="Health" min={10} max={1000} step={10} value={ally.health ?? 100} onChange={(health) => draft.change({ ...ally, health })} onCommit={() => void draft.commit()} />
+      <Slider label="Health a blow takes" min={0} max={200} step={1} value={ally.strength ?? 12} onChange={(strength) => draft.change({ ...ally, strength })} onCommit={() => void draft.commit()} />
+    </>}
+  </FieldGroup>;
+}
 
 /** Everything about somebody: say it in words, or shape it by hand. It shows while it changes and is saved when let go. */
 export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBrush, onRegard, onSay }: {
@@ -94,6 +109,7 @@ export function PersonEditor({ object, person, terrain, busy, edit, onTry, onBru
         <Select label="At the last stop" value={look.route_ends ?? "back"} options={ENDS} disabled={busy} onChange={(route_ends) => wear({ route_ends })} />
       </>}
     </FieldGroup>
+    <SideEditor key={object.id} object={object} busy={busy} edit={edit} />
     <FieldGroup title="Character">
       <p className="editor__note">Walk up to them in Play and press E to talk. What you leave empty, they make up from where they live.</p>
       {TELLS.map(({ part, label, hint, longest }) => (

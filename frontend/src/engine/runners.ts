@@ -1,4 +1,5 @@
 import type { SceneObject } from "../types";
+import { Ally } from "./allies";
 import { Foe } from "./foes";
 import { poseAt } from "./motion";
 import type { Parts, Rule } from "./parts";
@@ -188,5 +189,11 @@ const rules: Runner<"rules"> = (list, me, world) => {
   return running;
 };
 
+/** Somebody at the player's side. The fight moves them, as it does with an enemy. */
+const ally: Runner<"ally"> = (part, me) => {
+  const mine = me.ally = new Ally(part, me.home);
+  return { save: () => mine.save(), load: (saved) => mine.load(saved) };
+};
+
 /** Every kind of part, in the order they run each frame: rules before things are picked up, so a coin can still say something. A new kind is one more line here. */
-export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, sound, body, foe, rules, item };
+export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, sound, body, foe, ally, rules, item };

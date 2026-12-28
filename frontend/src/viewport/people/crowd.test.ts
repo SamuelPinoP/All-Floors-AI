@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonLook, Preview, SceneObject } from "../../types";
 import { EXPLORER } from "../character/look";
 import { surprise } from "../../lib/people";
+import { Ally } from "../../engine/allies";
 import { Crowd } from "./crowd";
 import { Ground } from "./ground";
 import { library } from "./people.testing";
@@ -40,6 +41,27 @@ describe("crowd", () => {
     crowd.show([somebody("b", { position: [1, 0, 0] })], () => 0);
     expect(bodies()).toHaveLength(1);
     expect(crowd.targets[0].parent!.position.x).toBe(1);
+  });
+
+  it("puts whoever fights at the player's side where the fight says, and back home afterwards", async () => {
+    const mara = somebody("mara", { parts: { ally: {} } }), ally = new Ally({}, mara), eye = new THREE.Vector3(0, 1.6, 0), at = () => crowd.targets[0].parent!;
+    crowd.show([mara], () => 0.5);
+    await crowd.ready();
+    crowd.play(() => new Ground(LAWN as unknown as Preview));
+    crowd.side([ally]);
+    Object.assign(ally, { x: -4, z: 1, turn: 2, pace: 1.9, doing: "walk" });
+    crowd.update(0.05, eye, eye);
+    expect([at().position.x, at().position.y, at().position.z, at().rotation.y]).toEqual([-4, 0.5, 1, 2]);
+    // A blow moves the arms, and whoever is down sits on the ground.
+    const hips = () => bodies()[0].skeleton.bones.find(({ name }) => /hips/i.test(name))!.position.y;
+    ally.pace = 0;
+    ally.begin("beaten");
+    const stood = hips();
+    for (let i = 0; i < 60; i++) crowd.update(0.05, eye, eye);
+    expect(hips()).toBeLessThan(stood * 0.5);
+    crowd.side(null);
+    crowd.play(null);
+    expect([at().position.x, at().position.z]).toEqual([2, 3]);
   });
 
   it("shows somebody who isn't in the world, facing forward with their feet on the ground", async () => {

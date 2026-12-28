@@ -9,7 +9,7 @@ from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
 from app.services.music import music_wanted
 from app.services.sound_mix import sound_wanted
-from app.services.play_words import does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
+from app.services.play_words import ally_wanted, does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
 
@@ -154,6 +154,14 @@ def _in_play(
                 "color": entry["recipe"]["materials"]["body"], "text": said, "position": NOWHERE}] * count})
         return SceneEditBatch.model_validate({"commands": [
             {"type": "add_asset_instance", "asset_id": f"piece_{name}", "position": NOWHERE}] * count})
+    if side := ally_wanted(text):
+        who = _target_object(side[0], objects, selected_object_id)
+        if who and who.get("kind") == "person":
+            parts = {name: part for name, part in (who.get("parts") or {}).items() if name != "ally"}
+            if side[1]:
+                parts["ally"] = {**((who.get("parts") or {}).get("ally") or {}), "stays": side[1]}
+            return SceneEditBatch.model_validate({"commands": [
+                {"type": "set_parts", "object_ids": [who["id"]], "parts": parts or None}]})
     does = does_wanted(text)
     if not does:
         return None

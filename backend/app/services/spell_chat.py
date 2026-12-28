@@ -711,9 +711,6 @@ def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         rest = f"{rest} {NAMED[named]}"
     elif not named:
         # Nothing says what it's made of. What is only for the player comes down as one bolt of light.
-        if all(effect.whom == "allies" for effect, _, _ in wanted):
-            return Asked(answer="Nobody in a world is your ally yet, so there is nobody to do that for, and I changed "
-                                "nothing. For yourself, say \"a spell that heals me 20\" or \"that shields me\".")
         mine = all(effect.whom in ("you", "allies") for effect, _, _ in wanted)
         kind = "lightning" if mine or any(effect.what == "stop" for effect, _, _ in wanted) else "ice"
         rest = f"{rest} {'1 green lightning bolt from the sky where I look' if mine else kind}"

@@ -55,7 +55,7 @@ function solids(object: SceneObject): NonNullable<Ground["lying"]> | null {
 }
 
 /** Whether there is anybody to fight, or anything to fight with. */
-const fights = ({ objects, spells }: Preview) => Boolean(spells?.length) || objects.some(({ parts }) => parts?.foe);
+const fights = ({ objects, spells }: Preview) => Boolean(spells?.length) || objects.some(({ parts }) => parts?.foe || parts?.ally);
 
 /** A world while it's played: the rules that run in it, and the objects they move. */
 export class PlayStage {

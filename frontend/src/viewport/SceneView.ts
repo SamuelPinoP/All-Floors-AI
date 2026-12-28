@@ -1789,6 +1789,7 @@ export class SceneView {
 
   private beginFight(fight: Fight) {
     const ground = (x: number, z: number) => this.walkSurface(x, z);
+    this.crowd.side(fight.allies);
     this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
     this.magic = new Magic(this.quality, this.camera, this.foes, ground);
     this.scene.add(this.foes);
@@ -1832,6 +1833,7 @@ export class SceneView {
     this.magic?.dispose();
     this.foes?.dispose();
     this.magic = this.foes = null;
+    this.crowd.side(null);
     this.follow.focus = 0;
     this.stage.dispose();
     this.stage = null;

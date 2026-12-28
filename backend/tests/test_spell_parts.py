@@ -147,3 +147,10 @@ def test_effects_come_and_go_in_the_chat_and_damage_stays_one_number() -> None:
         assert ice["count"] == 30
         if does and "9" in message:
             assert ice["damage"] == 9 and ice["does"][0]["much"] == 9
+
+
+def test_a_spell_for_allies_says_who_they_are() -> None:
+    asked = read("Create a spell on T that heals my allies 30", EMPTY)
+    made = complete(asked.spell, [])
+    assert _does(made) == [("heal", "allies", 30, 0)]
+    assert "make Mara my ally" in told(made, new=True)

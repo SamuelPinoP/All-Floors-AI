@@ -1,5 +1,6 @@
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import { fallen, stands, within, type Field } from "./fields";
+import { Ally, GETS_UP, HIT, MINDS, STRAYS } from "./allies";
 import { ARM, BLOW, type Foe } from "./foes";
 import { layOut, moveBolt, moveShip, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
 
@@ -39,6 +40,7 @@ export type Happening =
   | { what: "cast" | "end"; cast: Cast }
   | { what: "forms" | "leaves" | "lands"; cast: Cast; bolt: Bolt }
   | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "blinds" | "sees" | "falls"; foe: Foe }
+  | { what: "strikes" | "hits" | "sinks" | "rises"; ally: Ally }
   | { what: "opens" | "closes"; field: Field }
   | { what: "hurt" | "down" };
 
@@ -64,6 +66,8 @@ export const LIES = 7;
 const RECOVERS = 5, HEALS = 12;
 /** How close an enemy comes before it strikes, from its middle, next to its height. */
 const CLOSE = 0.72;
+/** Metres from the player within which a spell for allies finds them. */
+const HEARS = 25;
 const PLAYER_WIDE = 0.35;
 
 const turnTo = (from: number, to: number, most: number) => {
@@ -71,11 +75,17 @@ const turnTo = (from: number, to: number, most: number) => {
   return from + Math.max(-most, Math.min(most, way));
 };
 
+/** Whoever walks and strikes here. */
+type Body = Foe | Ally;
+/** Whom an enemy goes for: the player, or somebody at their side. */
+interface Prey { x: number; y: number; z: number; ally: Ally | null }
 interface Walk { route: Spot[]; next: number; wait: number }
 
 /** Enemies, spells and the player's health while a world is played. It draws nothing and makes no sound. */
 export class Fight {
   readonly foes: { live: Live; foe: Foe }[] = [];
+  /** The people at the player's side. Whoever draws them reads where they are and what they do. */
+  readonly allies: Ally[] = [];
   readonly casts: Cast[] = [];
   /** Spaces that spells fill for a while. */
   readonly fields: Field[] = [];
@@ -92,13 +102,18 @@ export class Fight {
   /** Seconds until each spell is ready again. */
   readonly waits = new Map<string, number>();
   private made = 0;
-  private walks = new Map<Foe, Walk>();
+  private walks = new Map<Body, Walk>();
+  /** Whom each enemy goes for, and each ally. */
+  private after = new Map<Body, Body | null>();
   private at: PlayerState = { x: 0, y: 0, z: 0, on: null };
   /** Chosen by hand, so looking around doesn't change it. */
   private kept = false;
 
   constructor(private game: GameWorld, readonly spells: readonly Spell[], private place: Place, private down: () => void) {
-    for (const live of game.live.values()) if (live.foe) this.foes.push({ live, foe: live.foe });
+    for (const live of game.live.values()) {
+      if (live.foe) this.foes.push({ live, foe: live.foe });
+      if (live.ally) this.allies.push(live.ally);
+    }
   }
 
   /** One frame, after the world's own parts have moved. */
@@ -110,6 +125,7 @@ export class Fight {
     for (const [id, left] of this.waits) if (left > dt) this.waits.set(id, left - dt); else this.waits.delete(id);
     this.darken(dt);
     for (const { live, foe } of this.foes) if (live.shown) this.live(foe, live, dt);
+    for (const ally of this.allies) this.help(ally, dt);
     this.aim(look);
     for (const cast of this.casts) this.fly(cast, dt);
     for (let i = this.casts.length - 1; i >= 0; i--) if (this.casts[i].ended && this.casts[i].time > this.casts[i].ends + 0.5) this.casts.splice(i, 1);
@@ -134,6 +150,7 @@ export class Fight {
       if (!field.does || !stands(field)) continue;
       for (const effect of field.does) {
         if (effect.whom === "enemies" || effect.whom === "everyone") for (const { live, foe } of this.foes) if (live.shown && !foe.beaten && within(field, foe.x, foe.z)) this.affect(foe, effect, dt, [field.ahead.x, 0, field.ahead.z], null);
+        if (effect.whom === "allies" || effect.whom === "everyone") for (const ally of this.allies) if (!ally.beaten && within(field, ally.x, ally.z)) this.affectAlly(ally, effect, dt, field.ahead.x, field.ahead.z);
         if ((effect.whom === "you" || effect.whom === "everyone") && within(field, this.at.x, this.at.z)) this.affectPlayer(effect, dt, field.ahead.x, field.ahead.z);
       }
     }
@@ -274,6 +291,9 @@ export class Fight {
     }
     // What is meant for the player reaches them wherever they are. What is for everyone has to come down near them.
     for (const effect of does ?? []) {
+      if (effect.whom === "allies" || effect.whom === "everyone") for (const ally of this.allies) {
+        if (!ally.beaten && (effect.whom === "allies" ? Math.hypot(this.at.x - ally.x, this.at.z - ally.z) < HEARS : Math.hypot(ally.x - x, ally.z - z) < 1.6)) this.affectAlly(ally, effect, 1, bolt.way[0], bolt.way[2]);
+      }
       if (effect.whom === "you" || effect.whom === "everyone" && Math.hypot(this.at.x - x, this.at.z - z) < 1.6) this.affectPlayer(effect, 1, bolt.way[0], bolt.way[2]);
     }
   }
@@ -318,6 +338,13 @@ export class Fight {
     else if (what === "push") { thrown.x += x * much * share; thrown.z += z * much * share; }
   }
 
+  private affectAlly(ally: Ally, { what, much, lasts }: Effect, share: number, x: number, z: number) {
+    if (what === "damage") this.woundAlly(ally, much * share);
+    else if (what === "heal") ally.health = Math.min(ally.full, ally.health + much * share);
+    else if (what === "shield") { ally.shield = Math.max(ally.shield, much); ally.shielded = Math.max(ally.shielded, lasts || 8); }
+    else if (what === "push") { ally.push.x += x * much * share; ally.push.z += z * much * share; }
+  }
+
   /** What each kind does by itself. */
   private usual(target: Foe, spell: Spell, bolt: Bolt) {
     this.hurt(target, spell.damage, bolt.way, this.force(spell));
@@ -334,6 +361,10 @@ export class Fight {
       target.burning = BURNS;
       target.lit = spell;
     } else if (spell.element === "ghost") {
+      // It carries whoever it hits along for a moment, further the faster it sails.
+      const pace = (spell.speed ?? TIMING.ghost.speed) * (target.frozen ? 0.4 : 1.1);
+      target.push.x += bolt.way[0] * pace;
+      target.push.z += bolt.way[2] * pace;
       if (target.doing === "strike") target.begin("rest");
     } else {
       if (!target.stunned) this.happened.push({ what: "stuns", foe: target });
@@ -391,10 +422,10 @@ export class Fight {
       return this.put(foe, live);
     }
     if (foe.blind && foe.doing !== "strike") return this.grope(foe, live, dt);
-    const slow = 1 - foe.chill * 0.65, { x, y, z } = this.at, dx = x - foe.x, dz = z - foe.z, away = Math.hypot(dx, dz), level = Math.abs(y - foe.y) < 6;
+    const prey = this.prey(foe), slow = 1 - foe.chill * 0.65, { x, y, z } = prey, dx = x - foe.x, dz = z - foe.z, away = Math.hypot(dx, dz), level = Math.abs(y - foe.y) < 6;
     if (!foe.awake && away < foe.notice && level) { foe.awake = true; this.happened.push({ what: "notices", foe }); foe.rests = 0.7; }
     if (foe.awake && away > foe.notice * 2.6) foe.awake = false;
-    if (foe.doing === "strike") return this.strike(foe, dt, slow, away, dx, dz);
+    if (foe.doing === "strike") return this.strike(foe, dt, slow, prey);
     const near = foe.tall * CLOSE + PLAYER_WIDE;
     if (foe.awake && away <= near && level) {
       this.stand(foe, dt);
@@ -411,9 +442,21 @@ export class Fight {
     this.put(foe, live);
   }
 
+  /** Whom an enemy goes for: whoever is nearest. It takes a clear difference to turn from one to another. */
+  private prey(foe: Foe): Prey {
+    const old = this.after.get(foe) ?? null, far = (who: { x: number; z: number }, same: boolean) => Math.hypot(who.x - foe.x, who.z - foe.z) * (same ? 0.7 : 1);
+    let best: Ally | null = null, least = far(this.at, !old);
+    for (const ally of this.allies) if (!ally.beaten && far(ally, old === ally) < least) { best = ally; least = far(ally, old === ally); }
+    // Nobody turns round in the middle of a blow.
+    if (foe.doing === "strike") best = old instanceof Ally && !old.beaten ? old : null;
+    this.after.set(foe, best);
+    const { x, y, z } = best ?? this.at;
+    return { x, y, z, ally: best };
+  }
+
   /** In the dark it turns this way and that with short steps. It finds only what it bumps into, and strikes there. */
   private grope(foe: Foe, live: Live, dt: number) {
-    const dx = this.at.x - foe.x, dz = this.at.z - foe.z, near = Math.hypot(dx, dz) < foe.wide * 0.5 + PLAYER_WIDE + 0.35 && Math.abs(this.at.y - foe.y) < 2;
+    const prey = this.prey(foe), dx = prey.x - foe.x, dz = prey.z - foe.z, near = Math.hypot(dx, dz) < foe.wide * 0.5 + PLAYER_WIDE + 0.35 && Math.abs(prey.y - foe.y) < 2;
     foe.awake = false;
     if (near) {
       this.stand(foe, dt);
@@ -428,7 +471,8 @@ export class Fight {
     this.put(foe, live);
   }
 
-  private strike(foe: Foe, dt: number, slow: number, away: number, dx: number, dz: number) {
+  private strike(foe: Foe, dt: number, slow: number, prey: Prey) {
+    const dx = prey.x - foe.x, dz = prey.z - foe.z, away = Math.hypot(dx, dz);
     this.stand(foe, dt);
     // Somebody cold is slow to strike too.
     foe.since -= dt * (1 - slow);
@@ -437,15 +481,20 @@ export class Fight {
     if (before < BLOW.lands && foe.since >= BLOW.lands) {
       this.happened.push({ what: "slams", foe });
       const facing = Math.cos(foe.turn - Math.atan2(dx, dz));
-      if (away < foe.tall * ARM + PLAYER_WIDE && facing > 0.25 && this.at.y - foe.y < 1.1) this.struck(foe, dx / (away || 1), dz / (away || 1));
+      if (away < foe.tall * ARM + PLAYER_WIDE && facing > 0.25 && prey.y - foe.y < 1.1) this.struck(foe, prey.ally, dx / (away || 1), dz / (away || 1));
     }
     if (foe.since < BLOW.over) return;
     foe.begin("rest");
     foe.rests = 0.8;
   }
 
-  /** The player is hit. */
-  private struck(foe: Foe, x: number, z: number) {
+  /** The player is hit, or somebody at their side. */
+  private struck(foe: Foe, ally: Ally | null, x: number, z: number) {
+    if (ally) {
+      ally.push.x += x * 7;
+      ally.push.z += z * 7;
+      return this.woundAlly(ally, foe.strength);
+    }
     const { thrown } = this;
     thrown.x += x * 9;
     thrown.z += z * 9;
@@ -470,13 +519,81 @@ export class Fight {
     this.down();
   }
 
-  private stand(foe: Foe, dt: number) {
+  private woundAlly(ally: Ally, amount: number) {
+    const held = Math.min(ally.shield, amount);
+    ally.shield -= held;
+    ally.calm = 0;
+    ally.health = Math.max(0, ally.health - amount + held);
+    if (ally.health || ally.beaten) return;
+    ally.begin("beaten");
+    ally.pace = 0;
+    this.happened.push({ what: "sinks", ally });
+  }
+
+  // ------------------------------------------------------------------ allies
+  /** One step of somebody at the player's side: they go for an enemy that is near, and otherwise come along or stay at their post. */
+  private help(ally: Ally, dt: number) {
+    const { home: { position: [hx, , hz] }, guards } = ally;
+    ally.since += dt;
+    ally.calm += dt;
+    ally.rests = Math.max(0, ally.rests - dt);
+    if ((ally.shielded -= dt) <= 0) ally.shield = ally.shielded = 0;
+    const slide = Math.exp(-dt * 7);
+    this.step(ally, ally.push.x * dt, ally.push.z * dt);
+    ally.push.x *= slide;
+    ally.push.z *= slide;
+    if (ally.beaten) {
+      if (ally.since < GETS_UP) return;
+      ally.health = ally.full / 2;
+      ally.begin("rest");
+      this.happened.push({ what: "rises", ally });
+    }
+    if (ally.calm > RECOVERS) ally.health = Math.min(ally.full, ally.health + HEALS * 0.5 * dt);
+    const foe = this.chase(ally, guards ? hx : this.at.x, guards ? hz : this.at.z);
+    if (ally.doing === "strike") {
+      if (foe && ally.since < HIT.lands) ally.turn = turnTo(ally.turn, Math.atan2(foe.x - ally.x, foe.z - ally.z), dt * 5);
+      if (ally.since - dt < HIT.lands && ally.since >= HIT.lands && foe && Math.hypot(foe.x - ally.x, foe.z - ally.z) < foe.wide * 0.5 + 1.3) {
+        this.happened.push({ what: "hits", ally });
+        this.hurt(foe, ally.strength, [Math.sin(ally.turn), 0, Math.cos(ally.turn)], 0.9);
+      }
+      if (ally.since >= HIT.over) { ally.begin("rest"); ally.rests = 0.45; }
+      return this.stand(ally, dt);
+    }
+    if (foe) {
+      const dx = foe.x - ally.x, dz = foe.z - ally.z;
+      if (Math.hypot(dx, dz) > foe.wide * 0.5 + 0.9) return this.walk(ally, dt, 1.4, [foe.x, foe.z]);
+      this.stand(ally, dt);
+      ally.turn = turnTo(ally.turn, Math.atan2(dx, dz), dt * 5);
+      if (!ally.rests && Math.cos(ally.turn - Math.atan2(dx, dz)) > 0.9) { ally.begin("strike"); this.happened.push({ what: "strikes", ally }); }
+      return;
+    }
+    const x = guards ? hx : this.at.x, z = guards ? hz : this.at.z, away = Math.hypot(x - ally.x, z - ally.z);
+    // They stop a little behind the player, and set off again only once the player is well ahead.
+    if (away > (guards ? 0.8 : ally.doing === "walk" ? STRAYS * 0.7 : STRAYS)) return this.walk(ally, dt, guards ? 1 : Math.min(2.6, Math.max(1, away / 4)), [x, z]);
+    this.stand(ally, dt);
+    if (guards) ally.turn = turnTo(ally.turn, ally.home.rotation_y, dt * 2);
+  }
+
+  /** The enemy somebody goes for: the nearest one to them that isn't too far from the player or from their post. */
+  private chase(ally: Ally, x: number, z: number): Foe | null {
+    const old = this.after.get(ally) ?? null;
+    let best: Foe | null = null, least = Infinity;
+    for (const { live, foe } of this.foes) {
+      if (!live.shown || foe.beaten || Math.hypot(foe.x - x, foe.z - z) > MINDS || Math.abs(foe.y - ally.y) > 6) continue;
+      const away = Math.hypot(foe.x - ally.x, foe.z - ally.z) * (foe === old ? 0.6 : 1);
+      if (away < least) { best = foe; least = away; }
+    }
+    this.after.set(ally, best);
+    return best;
+  }
+
+  private stand(foe: Body, dt: number) {
     foe.pace *= Math.exp(-dt * 7);
     if (foe.pace < 0.03) foe.pace = 0;
     if (foe.doing === "walk") foe.begin("rest");
   }
 
-  private walk(foe: Foe, dt: number, slow: number, [x, z]: Spot) {
+  private walk(foe: Body, dt: number, slow: number, [x, z]: Spot) {
     if (foe.doing !== "walk") foe.begin("walk");
     let walk = this.walks.get(foe);
     if (!walk) this.walks.set(foe, walk = { route: [], next: 0, wait: 0 });
@@ -495,8 +612,8 @@ export class Fight {
     foe.pace += (foe.speed * slow * ahead ** 2 - foe.pace) * (1 - Math.exp(-dt * 4));
     const step = Math.min(left, foe.pace * dt);
     this.step(foe, Math.sin(foe.turn) * step, Math.cos(foe.turn) * step);
-    const live = this.foes.find((item) => item.foe === foe)!.live;
-    this.put(foe, live);
+    const live = this.foes.find((item) => item.foe === foe)?.live;
+    if (live) this.put(foe as Foe, live);
   }
 
   /** Nothing stands on the straight line between two places. */
@@ -507,7 +624,7 @@ export class Fight {
   }
 
   /** Moves an enemy a little, but not into a wall, water or another enemy. */
-  private step(foe: Foe, x: number, z: number) {
+  private step(foe: Body, x: number, z: number) {
     if (!x && !z) return;
     const inside = !this.place.open(foe.x, foe.z);
     const free = (nx: number, nz: number) => (inside || this.place.open(nx, nz)) && this.foes.every(({ foe: other, live }) =>

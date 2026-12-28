@@ -110,6 +110,32 @@ def pieces_wanted(text: str) -> tuple[str, int, str | None] | None:
     return (name, count, found["text"]) if not found["text"] or name in ("sign", "button") else None
 
 
+_SIDE = (r"(?:(?:at|by|on)\s+(?:my|our|the\s+player's)\s+side|(?:beside|alongside|with|for|next\s+to)\s+"
+         r"(?:me|us|the\s+player))")
+# Who fights at the player's side: whether they come along, stay at a post, or stop doing that.
+_ALLIES: list[tuple[re.Pattern[str], str | None]] = [(re.compile(pattern, re.I), stays) for pattern, stays in (
+    (r"(?:please\s+)?(?:make\s+)?(?P<target>.+?)\s+(?:(?:should|must)\s+)?(?:(?:is\s+)?no\s+longer|(?:is\s+)?not)\s+"
+     r"(?:be\s+)?(?:my|our|an)\s+ally(?:\s+any\s?more)?", None),
+    (r"(?:please\s+)?stop\s+(?P<target>.+?)\s+(?:from\s+)?(?:fighting|following\s+me|guarding)(?:\s+.+)?", None),
+    (rf"{_MAKE}stop\s+(?:fighting|following\s+me|guarding)(?:\s+.+)?", None),
+    (rf"{_MAKE}(?:my\s+|our\s+|an\s+)?(?:ally|allies|bodyguards?)", "follow"),
+    (rf"{_MAKE}(?:come\s+(?:along\s+)?with\s+me|follow\s+me|fight\s+{_SIDE}|help\s+me\s+(?:to\s+)?fight"
+     r"|protect\s+me)(?:\s+(?:and|to)\s+.+)?", "follow"),
+    (rf"(?P<target>.+?)\s+(?:(?:is|are)\s+(?:now\s+)?(?:my|our)\s+(?:ally|allies)|(?:should|must|will|can)\s+"
+     rf"(?:be\s+my\s+ally|follow\s+me|fight\s+{_SIDE}|help\s+me\s+(?:to\s+)?fight))", "follow"),
+    (rf"{_MAKE}(?:guard|defend|keep\s+watch\s+(?:over|at))(?:\s+.+)?", "guard"),
+    (r"(?P<target>.+?)\s+(?:should|must|will|can)\s+(?:guard|defend)(?:\s+.+)?", "guard"),
+)]
+
+
+def ally_wanted(text: str) -> tuple[str, str | None] | None:
+    """Whom a sentence sets at the player's side, and whether they follow or guard. None there ends it."""
+    for pattern, stays in _ALLIES:
+        if found := pattern.fullmatch(text):
+            return found["target"], stays
+    return None
+
+
 def does_wanted(text: str) -> tuple[str, str, str | None, str | None] | None:
     """The behaviour a sentence asks for: whose, which, the words to say and what else it works on."""
     for pattern, name in _DOES:

@@ -171,9 +171,10 @@ export interface Caster { x: number; y: number; z: number; ahead: { x: number; z
 /** A ghost ship rises beside the caster and sails over the ground, in a curve, until its bow is in whoever it was sent at. */
 export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster, goal: V3, speed: number = TIMING.ghost.speed) {
   const { ahead } = caster, right = { x: -ahead.z, z: ahead.x }, side = -(1.6 + tall * 0.34), front = Math.min(tall * 0.9, Math.hypot(goal[0] - caster.x, goal[2] - caster.z) * 0.35);
-  if (bolt.state === "landed" || time < bolt.born) return;
+  if (bolt.state === "landed") return;
   if (time < bolt.leaves) {
-    bolt.state = "forms";
+    // It has its place from the first moment, because the mist is there before the ship.
+    if (time >= bolt.born) bolt.state = "forms";
     bolt.at = [caster.x + right.x * side + ahead.x * front, caster.y, caster.z + right.z * side + ahead.z * front];
     bolt.way = [ahead.x, 0, ahead.z];
     return;

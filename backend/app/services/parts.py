@@ -104,6 +104,17 @@ class Foe(PartModel):
     notice: float = Field(default=22, ge=0, le=200, allow_inf_nan=False)
 
 
+class Ally(PartModel):
+    """Somebody on the player's side: they fight enemies by themselves, and spells for allies reach them (#437)."""
+
+    # They come along with the player, or stay near where they stand.
+    stays: Literal["follow", "guard"] = "follow"
+    # How much they take before they go down for a while.
+    health: float = Field(default=100, ge=1, le=100_000, allow_inf_nan=False)
+    # What a blow of theirs takes from an enemy.
+    strength: float = Field(default=12, ge=0, le=1000, allow_inf_nan=False)
+
+
 Act = Literal[
     "open", "close", "toggle", "light_on", "light_off", "light_toggle", "sound_on", "sound_off", "sound_toggle",
     "take", "show", "hide", "say", "play", "signal", "send_player", "win",
@@ -165,6 +176,7 @@ class Parts(PartModel):
     body: Body | None = None
     sound: Sound | None = None
     foe: Foe | None = None
+    ally: Ally | None = None
     rules: list[Rule] = Field(default_factory=list, max_length=MAX_RULES)
 
     @model_validator(mode="after")
@@ -173,6 +185,8 @@ class Parts(PartModel):
             raise ValueError("an object either moves by itself or falls and is pushed, not both.")
         if self.foe and (self.motion or self.body or self.item):
             raise ValueError("an enemy walks by itself, so it can't also slide, fall or be picked up.")
+        if self.foe and self.ally:
+            raise ValueError("somebody is an enemy or an ally, not both.")
         return self
 
     def saved(self) -> dict | None:
@@ -189,7 +203,7 @@ def read_parts(saved: dict[str, Any]) -> Parts:
         if not isinstance(value, dict):
             return value
         inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "sound": Sound,
-                 "foe": Foe, "rules": Rule, "do": Action}
+                 "foe": Foe, "ally": Ally, "rules": Rule, "do": Action}
         return {name: [known(inner[name], item) for item in part] if isinstance(part, list) and name in inner
                 else known(inner[name], part) if name in inner else part
                 for name, part in value.items() if name in model.model_fields}
