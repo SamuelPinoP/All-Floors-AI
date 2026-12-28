@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from app.services.spell_chat import read, told
 from app.services.spells import MOST_PARTS, Effect, Spell, complete, known_spells, with_spell
 
 FIELD = {"long": 40.0, "wide": 8.0, "high": 5.0, "darkness": 0.7, "stays": 9.0, "blinds": True}
@@ -55,3 +56,48 @@ def test_an_effect_says_whom_it_touches_and_only_what_it_can_do_to_them() -> Non
 def test_one_press_sends_out_only_so_many_things() -> None:
     with pytest.raises(ValidationError):
         Spell.model_validate({"element": "ice", "more": [{"element": "fire"}] * MOST_PARTS})
+
+
+EMPTY = {"preview": {"objects": [], "spells": []}}
+
+
+@pytest.mark.parametrize(("message", "first", "more"), [
+    ("Create an ice and fire spell with Q", ("ice", 12), [("fire", 5, None)]),
+    ("Create a spell that throws 20 ice shards and 3 fireballs at the enemy with R", ("ice", 20), [("fire", 3, None)]),
+    ("Create an ice spell with Q, then 5 fireballs fall from the sky", ("ice", 12), [("fire", 5, 1.5)]),
+    ("An ice spell that lands 10 shards, and a ghost ship 8 meters tall hits the enemy two seconds later", ("ice", 10),
+     [("ghost", 1, 2.0)]),
+    ("create a spell on F that raises a field of dark glass 50 meters long and throws 12 ice shards", ("dark", 1),
+     [("ice", 12, None)]),
+    # A name, a color and how something looks are no second thing.
+    ('Create a fire spell called "Ice and Fire" on X', ("fire", 5), []),
+    ("Create a lightning storm spell and make it bright", ("lightning", 3), []),
+    ("Create an ice spell with a cold wind and frozen shards", ("ice", 12), []),
+])
+def test_a_sentence_can_ask_for_several_things_at_once(message, first, more) -> None:
+    made = complete(read(message, EMPTY).spell, [])
+    assert (made["element"], made["count"]) == first
+    assert [(part["element"], part["count"], part.get("after")) for part in made.get("more", [])] == more
+
+
+def test_each_thing_keeps_its_own_color_and_the_key_is_said_once() -> None:
+    made = complete(read("Create a fire spell with 4 green fireballs and purple lightning on Z", EMPTY).spell, [])
+    assert made["key"] == "z" and made["look"]["color"] == "#5dff8a"
+    assert made["more"][0]["look"]["color"] == "#b56bff"
+    reply = told(made, new=True)
+    assert "4 fireballs fly at the enemy" in reply and "With it, 3 lightning bolts strike the enemy" in reply
+
+
+def test_things_are_added_to_a_spell_and_taken_out_again_in_the_chat() -> None:
+    spells, ice = with_spell([], Spell(element="ice"))
+    project = {"preview": {"objects": [], "spells": spells}, "chat_messages": [{"changes": [{"spell_id": ice["id"]}]}]}
+    asked = read("make the ice spell also raise a field of dark glass 60 meters long", project)
+    spells, made = with_spell(spells, asked.spell)
+    assert made["count"] == 12 and made["more"][0]["field"]["long"] == 60
+    project["preview"]["spells"] = spells
+    spells, made = with_spell(spells, read("add 3 fireballs to it", project).spell)
+    assert [part["element"] for part in made["more"]] == ["dark", "fire"]
+    project["preview"]["spells"] = spells
+    assert "no lightning in it" in read("remove the lightning from the ice spell", project).answer
+    _, made = with_spell(spells, read("take the dark glass out of the ice spell", project).spell)
+    assert [part["element"] for part in made["more"]] == ["fire"]
