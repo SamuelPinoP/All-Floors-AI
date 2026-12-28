@@ -17,7 +17,7 @@ function strip(cut: Cut, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Ve
 /** Where the leaflets of a feather sit along its stem, how they stand off it and how long they are next to the frond. */
 export function leaflets(count: number): { at: number; open: number; long: number; side: number }[] {
   return Array.from({ length: count }, (_, i) => {
-    const at = 0.10 + 0.89 * Math.floor(i / 2) / (count / 2 - 1);
+    const at = 0.20 + 0.79 * Math.floor(i / 2) / (count / 2 - 1);
     return { at, open: THREE.MathUtils.lerp(1.25, 0.32, at ** 1.5), long: 0.235 * Math.sin(Math.PI * Math.min(1, 0.16 + at * 0.74)) ** 0.7, side: i % 2 ? 1 : -1 };
   });
 }
