@@ -34,6 +34,13 @@ export class FieldPreview {
   private line = new LineMaterial({ color: 0xe9b76b, linewidth: 2.5, depthTest: false, depthWrite: false, toneMapped: false, transparent: true });
   private edges = new LineSegments2(new LineSegmentsGeometry(), this.line);
   private framed: FieldShape | null = null;
+  /** Its far end can be pulled here (`fieldPull.ts`). */
+  readonly knob = new THREE.Vector3();
+  private ball = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xe9b76b, depthTest: false, depthWrite: false, toneMapped: false, transparent: true, opacity: 0.92 }));
+  /** The pointer is over it. */
+  lit = false;
+  /** Says how long it was pulled, and whether the pull is over. */
+  pulled: ((long: number, done: boolean) => void) | null = null;
   /** Drawn by `pass`, or as part of the world when there is no such pass. */
   readonly scene = new THREE.Scene();
   readonly pass: EffectsPass | null;
@@ -47,8 +54,10 @@ export class FieldPreview {
     this.glass = new DarkGlass(this.light, pictured);
     this.scene.add(this.glass);
     this.edges.frustumCulled = false;
-    this.frame.add(this.edges);
+    this.frame.add(this.edges, this.ball);
   }
+
+  get long() { return this.shape.long; }
 
   update(delta: number, sky: SkyState, picture: THREE.Texture | null, whose: "friend" | "enemy" = "friend") {
     this.light.time.value += Math.min(delta, 0.1);
@@ -67,7 +76,13 @@ export class FieldPreview {
       this.framed = this.shape;
       this.edges.geometry.dispose();
       this.edges.geometry = new LineSegmentsGeometry().setPositions(frameLines(this.shape, this.spot, this.height));
+      const { spot: { x, z, ahead }, shape: { long, high } } = this, px = x + ahead.x * long, pz = z + ahead.z * long;
+      this.knob.set(px, this.height(px, pz) + Math.min(high * 0.5, 1.6), pz);
     }
+    // As large on the screen from near and from far.
+    this.ball.visible = this.pulled !== null;
+    this.ball.position.copy(this.knob);
+    this.ball.scale.setScalar(this.knob.distanceTo(camera.position) * (this.lit ? 0.016 : 0.012));
     renderer.autoClear = false;
     renderer.render(this.frame, camera);
     renderer.autoClear = true;
@@ -76,6 +91,8 @@ export class FieldPreview {
   dispose() {
     this.edges.geometry.dispose();
     this.line.dispose();
+    this.ball.geometry.dispose();
+    this.ball.material.dispose();
     this.glass.dispose();
     this.pass?.dispose();
     this.scene.removeFromParent();

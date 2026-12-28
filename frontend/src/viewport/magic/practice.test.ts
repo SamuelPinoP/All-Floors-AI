@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { PLAIN_LOOK, type Element, type Spell } from "../../engine/spells";
+import { farFor, Round } from "./practice";
+
+const spell = (element: Element, more: Partial<Spell> = {}): Spell => ({ id: "a", name: "x", key: "r", element, way: "throw", aim: "enemy", count: 5, damage: 200, reach: 4, cooldown: 60, ...more });
+/** Lets a round run, and counts what happens. */
+function run(round: Round, seconds: number) {
+  const happened: Record<string, number> = {};
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    round.step(1 / 60);
+    for (const { what } of round.fight.happened) happened[what] = (happened[what] ?? 0) + 1;
+  }
+  return happened;
+}
+
+describe("the practice ground of a spell", () => {
+  it.each([["ice", {}], ["fire", { way: "fall" }], ["lightning", { way: "fall", count: 3 }], ["ghost", { count: 1, tall: 6 }], ["fire", { aim: "look" }]] as const)(
+    "casts %s again and again, whatever its reach, wait and strength are", (element, more) => {
+      const round = new Round(spell(element, more)), happened = run(round, 16), [{ foe }] = round.fight.foes;
+      expect(happened.cast).toBeGreaterThanOrEqual(2);
+      expect(happened.lands).toBeGreaterThanOrEqual(2);
+      expect(happened.falls).toBeUndefined();
+      expect(happened.swings).toBeUndefined();
+      expect(foe.beaten).toBe(false);
+    });
+
+  it("shows a new look at once, also in what flies already, and other numbers in the next cast", () => {
+    const round = new Round(spell("ice"));
+    run(round, 1);
+    const [cast] = round.fight.casts, look = { ...PLAIN_LOOK, color: "#00ff00" };
+    round.show(spell("ice", { look, count: 9 }));
+    expect(cast.spell.look).toBe(look);
+    expect(cast.bolts).toHaveLength(5);
+    run(round, 4);
+    expect(round.fight.casts[0].bolts).toHaveLength(9);
+    // And back to how it comes.
+    round.show(spell("ice"));
+    expect(round.fight.casts[0].spell.look).toBeUndefined();
+  });
+
+  it("gives every cast the same golem to hit", () => {
+    const round = new Round(spell("fire")), [{ foe }] = round.fight.foes;
+    run(round, 20);
+    while (round.fight.casts.length) round.step(1 / 60);
+    let steps = 0;
+    while (!round.fight.casts.length && steps++ < 600) round.step(1 / 60);
+    expect(foe.health).toBe(foe.full);
+    expect([foe.burning, foe.charred, foe.x, foe.z]).toEqual([0, 0, 0, -round.far]);
+  });
+
+  it("makes room for a tall ship, and says when a changed spell needs another place", () => {
+    expect(farFor(spell("ghost", { tall: 20 }))).toBeGreaterThan(farFor(spell("ice")) * 3);
+    const round = new Round(spell("ghost", { tall: 6 }));
+    expect(round.fits(spell("ghost", { tall: 7 }))).toBe(true);
+    expect(round.fits(spell("ghost", { tall: 20 }))).toBe(false);
+    expect(round.fits(spell("fire"))).toBe(false);
+  });
+});

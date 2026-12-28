@@ -11,6 +11,8 @@ export interface FieldShape {
   /** Whether enemies inside can't see. The player and people always can. */
   blinds: boolean;
 }
+/** The far end of a field was pulled in the world: how long it is now, and whether that was the end of the pull. */
+export type FieldPulled = (long: number, done: boolean) => void;
 
 /** One that stands in the world. */
 export interface Field {

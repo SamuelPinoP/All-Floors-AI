@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type KeptSpell } from "../../api";
 import { ELEMENTS, TIMING, type Element, type Spell } from "../../engine/spells";
-import type { FieldShape } from "../../engine/fields";
+import type { FieldPulled, FieldShape } from "../../engine/fields";
 import type { EditScene } from "../../lib/edits";
 import { castsFor, copiedName, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
 import { useDraft } from "../../lib/useDraft";
@@ -11,6 +11,7 @@ import { FieldGroup, Select, Slider, TextField } from "../../ui/Field";
 import { Copy, Play, Trash } from "../Icons";
 import { SpellPicture } from "../SpellPicture";
 import { FieldEditor, type DrawViews } from "./FieldEditor";
+import { SpellPractice } from "./SpellPractice";
 import { SpellLookEditor } from "./SpellLookEditor";
 import "../Editor.css";
 import "./SpellsPanel.css";
@@ -23,7 +24,7 @@ const USUAL = ["Ice shards", "Fireballs", "Lightning", "Dark glass", "Ghost ship
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */
-export function SpellsPanel({ preview, busy, edit, onPlay, onField, drawViews }: { preview: Preview; busy: boolean; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null) => void; drawViews: DrawViews }) {
+export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, drawViews }: { preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews }) {
   const [kept, setKept] = useState<KeptSpell[]>([]), [said, setSaid] = useState("");
   useEffect(() => {
     let here = true;
@@ -81,6 +82,7 @@ export function SpellsPanel({ preview, busy, edit, onPlay, onField, drawViews }:
     </ul>}
 
     {spell && <>
+      {!spell.field && <SpellPractice key={spell.id} spell={spell} preview={preview} volume={volume} />}
       <FieldGroup title="Key">
         <div className="spells__keys" role="group" aria-label="Key">
           {KEY_ROWS.map((row) => <div key={row} className="spells__row">

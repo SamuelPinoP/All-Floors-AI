@@ -32,6 +32,15 @@ function begin(foes: SceneObject[], spells: Spell[] = [ICE], place = open) {
   return { game, fight, player, look, run, happened, count, said };
 }
 
+it("tells of a cast in the step after the key was pressed, once", () => {
+  const { fight, look, run, count } = begin([golem("g", 0, -10)]);
+  run(0.1);
+  fight.cast("q", look);
+  expect(count("cast")).toBe(0);
+  run(0.5);
+  expect(count("cast")).toBe(1);
+});
+
 describe("a field of dark glass", () => {
   const DARK: Spell = { ...ICE, id: "s4", key: "c", element: "dark", aim: "look", count: 1, damage: 0, field: { long: 40, wide: 8, high: 5, darkness: 0.7, stays: 6, blinds: true } };
 

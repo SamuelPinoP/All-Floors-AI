@@ -170,6 +170,12 @@ export const Play = (p: IconProps) => (
   </Svg>
 );
 
+export const Pause = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8.5 5.5v13M15.5 5.5v13" />
+  </Svg>
+);
+
 export const Refresh = (p: IconProps) => (
   <Svg {...p}>
     <path d="M20 11a8 8 0 10-2.4 6.3M20 5v6h-6" />

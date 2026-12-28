@@ -56,6 +56,7 @@ import { PlayStage } from "./playStage";
 import type { Foe } from "../engine/foes";
 import { Foes } from "./foes/foes";
 import { FieldPreview } from "./magic/fieldPreview";
+import { FieldPull } from "./magic/fieldPull";
 import { Magic } from "./magic/magic";
 import type { FieldShape } from "../engine/fields";
 import { TIMING } from "../engine/spells";
@@ -234,6 +235,7 @@ export class SceneView {
   private selected: string[] = [];
   private selectionHelper: THREE.Box3Helper | null = null;
   private handles: Handles;
+  private fieldPull: FieldPull;
   private mover: Mover;
   private shadowsDue = 0;
   private arrival: Arrival;
@@ -421,6 +423,12 @@ export class SceneView {
     });
     this.brush = new Brush(container, (x, y) => this.groundAt(x, y, false), this.ground,
       (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held));
+    this.fieldPull = new FieldPull(this.renderer.domElement, this.camera, {
+      field: () => (this.field?.pulled && !this.walker ? this.field : null),
+      pull: (long, done) => this.field?.pulled?.(long, done),
+      hold: (on) => { this.controls.enabled = !on; },
+      note: (note) => this.callbacks.onNote(note),
+    });
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
@@ -1326,16 +1334,17 @@ export class SceneView {
     return portrait(this.renderer, thing).toDataURL("image/png");
   }
 
-  /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. */
-  showField(shape: FieldShape | null) {
+  /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. With `pulled` its far end can be pulled, which says how long it is then. */
+  showField(shape: FieldShape | null, pulled: ((long: number, done: boolean) => void) | null = null) {
     if (this.disposed) return;
     if (!shape || this.walker || !this.preview) {
       if (this.field) { if (this.field.pass) this.finish?.show(null); this.field.dispose(); this.field = null; }
       return;
     }
-    if (this.field) { this.field.shape = shape; return; }
+    if (this.field) { this.field.shape = shape; this.field.pulled = pulled; return; }
     const start = this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }, x = (start?.x ?? target.x) + ahead.x * 1.2, z = (start?.z ?? target.z) + ahead.z * 1.2;
     const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
+    field.pulled = pulled;
     if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
     // From above and beside it, so that its whole length can be seen.
     const long = Math.min(shape.long, 220), middle = new THREE.Vector3(x + ahead.x * long * 0.46, 0, z + ahead.z * long * 0.46), away = long * Math.max(0.62, 0.9 / this.camera.aspect) + 9;
@@ -2137,6 +2146,7 @@ export class SceneView {
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.handles.dispose();
+    this.fieldPull.dispose();
     this.brush.dispose();
     this.trail.dispose();
     this.clearScene();
