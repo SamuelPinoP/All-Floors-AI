@@ -260,7 +260,11 @@ describe("a ghost ship", () => {
     const { fight, run, happened, look } = begin([golem("g1", 0, -18, { speed: 0 })], [SHIP]);
     run(0.1);
     const cast = fight.cast("g", look)!, foe = fight.foes[0].foe, full = foe.health;
-    run(1.2);
+    run(0.05);
+    // Mist rises around it from the first moment, so it has its place beside the player by then.
+    expect(cast.bolts[0].state).toBe("waits");
+    expect(Math.hypot(cast.bolts[0].at[0], cast.bolts[0].at[1], cast.bolts[0].at[2])).toBeLessThan(9);
+    run(1.15);
     expect(cast.bolts[0].state).toBe("forms");
     run(3.5);
     const lands = happened.filter(({ what }) => what === "lands");
@@ -270,6 +274,9 @@ describe("a ghost ship", () => {
     const [x, , z] = cast.bolts[0].at;
     expect(Math.hypot(x, z + 18)).toBeLessThan(6 * 1.25);
     expect(cast.ended).toBe(true);
+    // Whoever is hit goes along with it for a moment.
+    expect(Math.hypot(foe.x, foe.z + 18)).toBeGreaterThan(1.2);
+    expect(Math.hypot(foe.x, foe.z + 18)).toBeLessThan(3);
   });
 });
 

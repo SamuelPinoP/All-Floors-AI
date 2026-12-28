@@ -334,6 +334,10 @@ export class Fight {
       target.burning = BURNS;
       target.lit = spell;
     } else if (spell.element === "ghost") {
+      // It carries whoever it hits along for a moment, further the faster it sails.
+      const pace = (spell.speed ?? TIMING.ghost.speed) * (target.frozen ? 0.4 : 1.1);
+      target.push.x += bolt.way[0] * pace;
+      target.push.z += bolt.way[2] * pace;
       if (target.doing === "strike") target.begin("rest");
     } else {
       if (!target.stunned) this.happened.push({ what: "stuns", foe: target });
