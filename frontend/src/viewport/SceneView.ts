@@ -1313,9 +1313,9 @@ export class SceneView {
 
   /** A picture of something that needn't be in the world, as it would stand there. */
   portrait(object: SceneObject): string | null {
-    if (this.disposed || this.walker) return null;
+    // Whoever asks comes back for it later. The world comes first: on a PC without a strong graphics card these take seconds each.
+    if (this.disposed || this.walker || this.isArriving()) return null;
     const { props, old } = this.buildings;
-    // Whoever asks comes back for it later.
     if (!props.has(object, old)) return null;
     this.pictured ??= {
       models: new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old)), trees: this.treeLooks(256),
