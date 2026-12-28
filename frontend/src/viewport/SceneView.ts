@@ -1268,6 +1268,7 @@ export class SceneView {
   async exportPack(title: string, only?: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
     await Promise.all([this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
+    await this.buildings.props.lighter;
     if (!this.preview) throw new Error("Open a world before you export it.");
     const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
     return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
@@ -1276,6 +1277,7 @@ export class SceneView {
   /** The same for one thing that needn't be in the world. */
   async packThing(object: SceneObject): Promise<Blob> {
     await this.buildings.props.ready;
+    await this.buildings.props.lighter;
     return this.pack(object.label, [object], true, PICTURE_SIDE);
   }
 
