@@ -6,6 +6,7 @@ import type { Point } from "../buildings/shape";
 import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
+import { lighten } from "../models/lighterCopies";
 import { isTree, swaying } from "../ownTrees";
 import type { Quality } from "../quality";
 import type { Wind } from "../wind";
@@ -111,6 +112,8 @@ function carMaterial(source: THREE.MeshStandardMaterial, fine: boolean): THREE.M
 export class Props extends THREE.Group {
   /** Settles once the models have arrived, or couldn't. */
   ready: Promise<void> = Promise.resolve();
+  /** Settles once models that came with one level have lighter ones too. Files for games wait for it; the world doesn't. */
+  lighter: Promise<unknown> = Promise.resolve();
   /** Whether models are still on their way. */
   waiting = 0;
   private open = new Map<PropModel, Copies[]>();
@@ -179,23 +182,36 @@ export class Props extends THREE.Group {
   private async fetch(name: PropModel) {
     this.asked.add(name);
     try {
-      const car = isCar(name), own = isOwn(name), model = await (own ? openModel("own", name.slice(4)) : openModel(car ? "cars" : "props", name));
+      const own = isOwn(name), model = await (own ? openModel("own", name.slice(4)) : openModel(isCar(name) ? "cars" : "props", name)), before = model.levels.length;
       if (this.gone) return;
-      const grows = own && this.wind !== null && isTree(model);
-      const all = [model, ...model.also ?? []].map((part) => {
-        const tree = grows ? swaying(part, this.wind!) : null;
-        const made = new Copies(part, tree?.material ?? (car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
-        if (tree) for (const mesh of made.meshes) mesh.customDepthMaterial = tree.shadow;
-        return made;
-      });
-      // Light passes through glass, and what is behind it is drawn first.
-      for (const { material, meshes } of all) if (material.transparent) for (const mesh of meshes) mesh.castShadow = false;
-      this.open.set(name, all);
-      this.add(...all.flatMap(({ meshes }) => meshes));
-      this.glow();
+      this.draw(name, model);
+      if (own) this.lighter = Promise.all([this.lighter, lighten(model).then(() => {
+        if (this.gone || model.levels.length === before) return;
+        for (const part of [model, ...model.also ?? []]) looks.delete(part);
+        this.draw(name, model);
+        this.fill(name);
+        this.changed(false);
+      })]);
     } catch {
       this.failed.add(name);
     }
+  }
+
+  /** Makes room for the copies of a model. When it was drawn before, its materials stay, so nothing has to be prepared again. */
+  private draw(name: PropModel, model: Model) {
+    const old = this.open.get(name), car = isCar(name), own = isOwn(name), grows = own && this.wind !== null && isTree(model);
+    old?.forEach((copies) => copies.dispose());
+    const all = [model, ...model.also ?? []].map((part, i) => {
+      const tree = old ? { material: old[i].material, shadow: old[i].meshes[0].customDepthMaterial } : grows ? swaying(part, this.wind!) : null;
+      const made = new Copies(part, tree?.material ?? (car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
+      if (tree) for (const mesh of made.meshes) mesh.customDepthMaterial = tree.shadow;
+      return made;
+    });
+    // Light passes through glass, and what is behind it is drawn first.
+    for (const { material, meshes } of all) if (material.transparent) for (const mesh of meshes) mesh.castShadow = false;
+    this.open.set(name, all);
+    this.add(...all.flatMap(({ meshes }) => meshes));
+    this.glow();
   }
 
   /** Shows a thing somewhere else before that is saved. Null puts it back. */

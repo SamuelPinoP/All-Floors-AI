@@ -19,6 +19,8 @@ vi.mock("../models/library", () => ({
       const part = (material: string) => ({ name, levels: [new THREE.PlaneGeometry(1, 1)], material: new THREE.MeshStandardMaterial({ name: material, side: THREE.DoubleSide, alphaTest: material === "Leaves" ? 0.5 : 0 }) });
       return { ...part(name === "tree-felled" ? "Cut wood" : "Bark"), also: name === "tree-felled" ? [part("Bark")] : [part("Leaves")] };
     }
+    // Made in another program, with no lighter copies.
+    if (name === "vase") return { name, levels: [new THREE.SphereGeometry(0.5, 40, 30)], material: new THREE.MeshStandardMaterial(), made: { size: new THREE.Vector3(1, 1, 1), foot: new THREE.Vector3() } };
     const levels = [3, 2, 1].map((n) => {
       const box = new THREE.BoxGeometry(1, 1, 1, n, n, n);
       box.setAttribute("_paint", new THREE.BufferAttribute(new Float32Array(box.getAttribute("position").count).fill(1), 1));
@@ -118,6 +120,23 @@ describe("street things from finished models", () => {
     await props.ready;
     expect((props.children[0] as THREE.InstancedMesh).instanceColor).toBeNull();
     expect(props.alone(statue, false)![0].scale.toArray()).toEqual([2, 5, 3]);
+  });
+  it("draws copies of a brought model lighter further away, and hands every level to files for games", async () => {
+    const asset = { archetype: "own_model", params: { model: "vase" }, materials: {} } as unknown as SceneObject["asset"], changed = vi.fn();
+    const props = new Props(quality("high"), changed), vases = [1, 12, 90].map((x) => thing("vase", x, [1, 1, 1], { asset, library_asset_id: "own_vase" }));
+    props.place(vases.map((object) => ({ object, name: "own/vase" as const, y: 0 })));
+    await props.ready;
+    const material = (props.children[0] as THREE.InstancedMesh).material;
+    await props.lighter;
+    props.update(new THREE.Vector3(0, 0, 0));
+    expect(shown(props)).toEqual([1, 1, 1]);
+    // The surface stays the one that was already prepared.
+    expect((props.children as THREE.InstancedMesh[]).every((mesh) => mesh.material === material)).toBe(true);
+    expect(changed).toHaveBeenLastCalledWith(false);
+    const [full, half, eighth] = [0, 1, 2].map((level) => props.alone(vases[0], false, level)![0].geometry.index!.count / 3);
+    expect(half).toBeLessThanOrEqual(full / 2);
+    expect(eighth).toBeLessThan(full / 6);
+    props.dispose();
   });
   it("moves a tree that was changed in the world's own wind, and its shadow with it", async () => {
     const wind = { time: { value: 3 }, strength: { value: 0.5 }, direction: { value: new THREE.Vector2(1, 0) } };

@@ -1268,6 +1268,7 @@ export class SceneView {
   async exportPack(title: string, only?: string, side: number = PICTURE_SIDE): Promise<Blob> {
     this.settle();
     await Promise.all([this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
+    await this.buildings.props.lighter;
     if (!this.preview) throw new Error("Open a world before you export it.");
     const { terrain } = this.preview, objects = this.preview.objects.map((object) => treeKind(object) ? seated(object, terrain) : object);
     return this.pack(title, only ? objects.filter(({ id }) => id === only) : objects, Boolean(only), side);
@@ -1276,6 +1277,7 @@ export class SceneView {
   /** The same for one thing that needn't be in the world. */
   async packThing(object: SceneObject): Promise<Blob> {
     await this.buildings.props.ready;
+    await this.buildings.props.lighter;
     return this.pack(object.label, [object], true, PICTURE_SIDE);
   }
 
@@ -1313,9 +1315,9 @@ export class SceneView {
 
   /** A picture of something that needn't be in the world, as it would stand there. */
   portrait(object: SceneObject): string | null {
-    if (this.disposed || this.walker) return null;
+    // Whoever asks comes back for it later. The world comes first: on a PC without a strong graphics card these take seconds each.
+    if (this.disposed || this.walker || this.isArriving()) return null;
     const { props, old } = this.buildings;
-    // Whoever asks comes back for it later.
     if (!props.has(object, old)) return null;
     this.pictured ??= {
       models: new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old)), trees: this.treeLooks(256),
