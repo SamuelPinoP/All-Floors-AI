@@ -29,17 +29,16 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|them) (?:against each other|into"
      r" (?:allies|friends))|(?:mind[\s-]?control|charm|hypnoti[sz]e|brainwash)\w*(?:\s+" + _THEM + ")?",
      "turn enemies against each other", _BLINDS),
-    (r"(?:heal(?!th)|cure|revive|regenerat|restor)\w*(?:\s+(?:me|my|you|us|the|player|allies|friends|people"
+    (r"(?:cure|revive|regenerat|restor)\w*(?:\s+(?:me|my|you|us|the|player|allies|friends|people"
      r"|health|life|hp|some))*"
      r"|(?:drain|leech|steal|absorb)\w*(?:\s+(?:their|its|his|the|enem\w+|health|life|hp))*|life\s?steal",
-     "heal anybody", "What it can set is how much health it takes from an enemy."),
-    (r"(?:shield|protect|armou?r|guard)\w*(?:\s+(?:me|you|us|the|player|allies|my|friends))*|invincib\w*"
-     r"|invulnerab\w*",
-     "protect anybody", _BLINDS),
+     "do that with health", "It can heal you: say \"that heals me 20\"."),
+    (r"(?:armou?r|guard)\w*(?:\s+(?:me|you|us|the|player|allies|my|friends))*|invincib\w*|invulnerab\w*",
+     "make anybody invincible", "It can shield you: say \"that shields me against 50\"."),
     (rf"(?:push|pull|knock|blow|fling|toss|drag|lift|suck)\w*\s+(?:{_THEM}\s*)?(?:back(?:wards)?|away|up"
      rf"|towards? \w+|in(?:to)?"
      rf" the \w+|down|over|closer|together)|knock\s?back|(?:push|pull|fling|drag|lift)\w*\s+{_THEM}",
-     "push or pull enemies", "Lightning holds an enemy still for a moment, and enough ice freezes one."),
+     "move enemies like that", "It can push them: say \"that pushes enemies away\"."),
     (r"(?:bounc|ricochet|chain)\w*(?:\s+(?:to|between|from|off|the|nearby|other|enem\w+|walls?|one|next|another))*"
      rf"|(?:jump|leap|spread|arc)\w*\s+(?:from\s+(?:one \w+|{_THEM})\s+to\s+"
      rf"(?:(?:the )?(?:next|others?)|another|{_THEM})(?:\s+(?:one|enemy|target))?|between\s+\w+|to (?:other"
@@ -61,11 +60,9 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|spiders?|snakes?|clones?|allies|helpers?|elementals?)|(?:wol(?:f|ves)|skeletons?|zombies?|minions?"
      r"|dragons?|demons?"
      r"|clones?)", "call creatures", "The one thing a spell can call so far is a ghost ship."),
-    (rf"slow(?:s|ing)?(?:\s+(?:down\s+)?{_THEM})?(?:\s+down)?", "slow anybody with that",
-     "Ice does: an enemy gets slower with every shard.", ("ice",)),
     (rf"(?:stun|paraly[sz]|immobili[sz]|petrif|root)\w*(?:\s+{_THEM})?|(?:hold|stop"
      rf"|trap)s?\s+{_THEM}(?:\s+(?:still|in place"
-     r"|from moving))?", "hold an enemy still with that", "Lightning does, for a moment, and enough ice freezes one.",
+     r"|from moving))?", "hold an enemy like that", "It can hold one still: say \"that stuns enemies for 3 seconds\".",
      ("ice", "lightning")),
     (r"mana|(?:cost|use|need|drain)s?\s+(?:mana|energy|stamina)|charg(?:e|es|ed|ing)(?:\s+up)?|level(?:s|ed"
      r"|ing)?\s*up"

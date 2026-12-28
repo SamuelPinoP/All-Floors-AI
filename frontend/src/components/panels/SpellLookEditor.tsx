@@ -1,4 +1,4 @@
-import { PLAIN_LOOK, SHIP_COLOR, type Element, type Spell, type SpellLook } from "../../engine/spells";
+import { PLAIN_LOOK, SHIP_COLOR, type Element, type SpellLook, type SpellPart } from "../../engine/spells";
 import { Button } from "../../ui/Button";
 import { ColorField, FieldGroup, Slider } from "../../ui/Field";
 import { ownColour } from "../../viewport/magic/dye";
@@ -21,7 +21,7 @@ const isPlain = (look: SpellLook) => (Object.keys(PLAIN_LOOK) as (keyof SpellLoo
 
 /** How a spell looks and sounds, each value as a share of what its kind has by itself. */
 export function SpellLookEditor({ spell, busy, onChange, onCommit, onChoose }: {
-  spell: Spell; busy: boolean; onChange: (part: Partial<Spell>) => void; onCommit: () => void; onChoose: (part: Partial<Spell>) => void;
+  spell: SpellPart; busy: boolean; onChange: (part: Partial<SpellPart>) => void; onCommit: () => void; onChoose: (part: Partial<SpellPart>) => void;
 }) {
   const look = { ...PLAIN_LOOK, ...spell.look }, ship = spell.element === "ghost", own = ship ? !spell.color || spell.color === SHIP_COLOR : !look.color;
   const set = (part: Partial<SpellLook>) => onChange({ look: { ...look, ...part } });

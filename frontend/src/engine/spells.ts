@@ -1,24 +1,23 @@
 import type { FieldShape } from "./fields";
 
-/** Spells are data, never code: what one is made of, how it travels, and what it aims at. `backend/app/services/spells.py` checks them. */
-export interface Spell {
-  id: string;
-  name: string;
-  /** The key that casts it: one letter or digit, in lower case. */
-  key: string;
+/** One thing that a part of a spell does, and to whom. `Effect` in `backend/app/services/spells.py` checks it. */
+export interface Effect {
+  what: "damage" | "slow" | "freeze" | "burn" | "stop" | "blind" | "push" | "heal" | "shield";
+  whom: "enemies" | "allies" | "you" | "everyone";
+  /** Health for damage, heal and shield, health a second for burn, metres a second for push, and a share for slow. A field does as much every second. */
+  much: number;
+  /** Seconds it goes on, or 0 for as long as usual. */
+  lasts: number;
+}
+/** One thing that a spell sends out: shards, balls, bolts, a field or a ship. */
+export interface SpellPart {
   element: Element;
   /** Thrown from around the caster, or falling from the sky. */
   way: "throw" | "fall";
-  /** The enemy that is aimed at, or the spot the player looks at. */
-  aim: "enemy" | "look";
   /** How many shards, balls or bolts. Every one of them lands. */
   count: number;
   /** What each of them takes from an enemy's health. */
   damage: number;
-  /** Metres it reaches. */
-  reach: number;
-  /** Seconds until it can be cast again. */
-  cooldown: number;
   /** Only for a spell that fills a space instead of throwing something. */
   field?: FieldShape;
   /** Only for a ghost: metres from the keel of its ship to the top of the mast. */
@@ -28,6 +27,35 @@ export interface Spell {
   color?: string;
   /** How it looks and sounds, where that isn't what its kind looks and sounds like by itself. */
   look?: SpellLook;
+  /** What it does and to whom, instead of what its kind does by itself. */
+  does?: Effect[];
+  /** Seconds after the press until it begins. */
+  after?: number;
+}
+/** Spells are data, never code: what one is made of, how it travels, and what it aims at. `backend/app/services/spells.py` checks them. */
+export interface Spell extends SpellPart {
+  id: string;
+  name: string;
+  /** The key that casts it: one letter or digit, in lower case. */
+  key: string;
+  /** The enemy that is aimed at, or the spot the player looks at. */
+  aim: "enemy" | "look";
+  /** Metres it reaches. */
+  reach: number;
+  /** Seconds until it can be cast again. */
+  cooldown: number;
+  /** What else comes with the same press. */
+  more?: SpellPart[];
+}
+const PARTS = new WeakMap<Spell, Spell[]>();
+/** Everything that one press sends out, each as a spell of its own. The first is the spell itself. */
+export function partsOf(spell: Spell): Spell[] {
+  if (!spell.more?.length) return [spell];
+  const known = PARTS.get(spell);
+  if (known) return known;
+  const { id, name, key, aim, reach, cooldown } = spell, all = [spell, ...spell.more.map((part, i): Spell => ({ ...part, id: `${id}+${i + 1}`, name, key, aim, reach, cooldown }))];
+  PARTS.set(spell, all);
+  return all;
 }
 /** Every number is a share of what the kind of spell has by itself, so 1 changes nothing. */
 export interface SpellLook {

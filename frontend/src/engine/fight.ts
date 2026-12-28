@@ -1,7 +1,7 @@
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import { fallen, stands, within, type Field } from "./fields";
 import { ARM, BLOW, type Foe } from "./foes";
-import { layOut, moveBolt, moveShip, TIMING, unit, type Bolt, type Caster, type Spell, type V3 } from "./spells";
+import { layOut, moveBolt, moveShip, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
 
 export type Spot = readonly [x: number, z: number];
 
@@ -18,8 +18,10 @@ export interface Look { from: V3; way: V3 }
 /** One spell on its way, from the raised hand to the last shard. */
 export interface Cast {
   id: number;
+  /** What it sends out. A spell with several parts begins one of these for each. */
   spell: Spell;
-  /** Seconds since it began. */
+  part: number;
+  /** Seconds since it began, below 0 for a part that comes later. */
   time: number;
   bolts: Bolt[];
   target: Foe | null;
@@ -51,7 +53,7 @@ const FREEZES = 16;
 export const freezes = (foe: Foe) => foe.chill > 0.9;
 /** Seconds fire goes on after the last hit, and what it takes each second, next to what one hit took. */
 export const BURNS = 4;
-const BURN = 0.08;
+export const BURN = 0.08;
 /** Seconds an enemy stands still after lightning. */
 export const STUNNED = 1.6;
 /** Seconds after darkness until an enemy sees again. */
@@ -81,7 +83,8 @@ export class Fight {
   happened: Happening[] = [];
   /** Casts since then. A key is pressed between two steps, and the next one tells of it. */
   private begun: Happening[] = [];
-  readonly player = { health: 100, full: 100, calm: Infinity };
+  /** `shield` is what the next blows take first, for so many seconds. */
+  readonly player = { health: 100, full: 100, calm: Infinity, shield: 0, shielded: 0 };
   /** A blow throws the player this way, in metres per second. */
   readonly thrown = { x: 0, z: 0 };
   /** The enemy that is aimed at. */
@@ -114,6 +117,7 @@ export class Fight {
     this.thrown.x *= fade;
     this.thrown.z *= fade;
     this.player.calm += dt;
+    if ((this.player.shielded -= dt) <= 0) this.player.shield = this.player.shielded = 0;
     if (this.player.calm > RECOVERS) this.player.health = Math.min(this.player.full, this.player.health + HEALS * dt);
   }
 
@@ -126,10 +130,17 @@ export class Fight {
       if (stood && !stands(field)) this.happened.push({ what: "closes", field });
       if (fallen(field) >= 1) this.fields.splice(i, 1);
     }
+    for (const field of this.fields) {
+      if (!field.does || !stands(field)) continue;
+      for (const effect of field.does) {
+        if (effect.whom === "enemies" || effect.whom === "everyone") for (const { live, foe } of this.foes) if (live.shown && !foe.beaten && within(field, foe.x, foe.z)) this.affect(foe, effect, dt, [field.ahead.x, 0, field.ahead.z], null);
+        if ((effect.whom === "you" || effect.whom === "everyone") && within(field, this.at.x, this.at.z)) this.affectPlayer(effect, dt, field.ahead.x, field.ahead.z);
+      }
+    }
     for (const { live, foe } of this.foes) {
       if (!live.shown || foe.beaten) continue;
       const before = foe.blind;
-      foe.blind = this.fields.some((field) => field.shape.blinds && within(field, foe.x, foe.z)) ? SEES_AFTER : Math.max(0, before - dt);
+      foe.blind = this.fields.some((field) => (field.does ? field.does.some(({ what, whom }) => what === "blind" && whom !== "you" && whom !== "allies") : field.shape.blinds) && within(field, foe.x, foe.z)) ? SEES_AFTER : Math.max(0, before - dt);
       if (foe.blind && !before) this.happened.push({ what: "blinds", foe });
       if (before && !foe.blind) this.happened.push({ what: "sees", foe });
     }
@@ -178,17 +189,25 @@ export class Fight {
   /** Cast the spell on a key. Says whether it began. */
   cast(key: string, look: Look): Cast | null {
     const spell = this.spells.find((item) => item.key === key.toLowerCase());
-    if (!spell || this.waits.has(spell.id) || this.casts.some((cast) => cast.time < TIMING[cast.spell.element].first + 0.5)) return null;
+    if (!spell || this.waits.has(spell.id) || this.casts.some((cast) => !cast.part && cast.time < TIMING[cast.spell.element].first + 0.5)) return null;
     const { x, z } = this.at, near = this.target && Math.hypot(this.target.x - x, this.target.z - z) <= spell.reach ? this.target : null;
     const target = spell.aim === "enemy" ? near : null, goal: V3 = target ? [target.x, target.y, target.z] : this.looked(look, spell.reach);
-    const [dx, , dz] = unit([goal[0] - x, 0, goal[2] - z]), id = ++this.made;
-    const cast: Cast = { id, spell, time: 0, bolts: spell.field ? [] : layOut(spell, id), target, goal, ahead: dx || dz ? { x: dx, z: dz } : { x: look.way[0], z: look.way[2] }, ends: Infinity, ended: false };
-    this.casts.push(cast);
+    const [dx, , dz] = unit([goal[0] - x, 0, goal[2] - z]), all = partsOf(spell).map((sent, part): Cast => {
+      const id = ++this.made;
+      return { id, spell: sent, part, time: -(sent.after ?? 0), bolts: sent.field ? [] : layOut(sent, id), target, goal: [...goal], ahead: dx || dz ? { x: dx, z: dz } : { x: look.way[0], z: look.way[2] }, ends: Infinity, ended: false };
+    });
+    this.casts.push(...all);
     this.waits.set(spell.id, spell.cooldown);
+    for (const cast of all) if (cast.time >= 0) this.begin(cast, this.begun);
+    return all[0];
+  }
+
+  /** A part of a spell begins, now or some time after the first. */
+  private begin(cast: Cast, tell: Happening[]) {
+    const { id, spell: { field: shape, does }, ahead } = cast, { x, z } = this.at;
     // It begins a step ahead of the player and goes through whatever they aim at.
-    if (spell.field) this.fields.push({ id, shape: spell.field, x: x + cast.ahead.x * 1.2, z: z + cast.ahead.z * 1.2, ahead: cast.ahead, age: 0 });
-    this.begun.push({ what: "cast", cast });
-    return cast;
+    if (shape) this.fields.push({ id, shape, does, x: x + ahead.x * 1.2, z: z + ahead.z * 1.2, ahead, age: 0 });
+    tell.push({ what: "cast", cast });
   }
 
   /** The place on the ground that the player looks at. */
@@ -214,8 +233,10 @@ export class Fight {
   }
 
   private fly(cast: Cast, dt: number) {
-    const { spell, bolts, target } = cast;
+    const { spell, bolts, target } = cast, early = cast.time < 0;
     cast.time += dt;
+    if (cast.time < 0) return;
+    if (early) this.begin(cast, this.happened);
     if (target) cast.goal = [target.x, target.y, target.z];
     const caster: Caster = { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
     for (const bolt of bolts) {
@@ -234,7 +255,7 @@ export class Fight {
     this.happened.push({ what: "end", cast });
     if (!target || target.beaten) return;
     if (!target.health) this.beat(target);
-    else if (spell.element === "ice" && freezes(target)) {
+    else if (spell.element === "ice" && !spell.does && freezes(target)) {
       target.frozen = FROZEN;
       if (target.doing === "strike") target.begin("rest");
       this.happened.push({ what: "freezes", foe: target });
@@ -243,9 +264,63 @@ export class Fight {
 
   private land(cast: Cast, bolt: Bolt) {
     this.happened.push({ what: "lands", cast, bolt });
-    const { target, spell } = cast;
-    if (!target || target.beaten) return;
-    this.hurt(target, spell.damage, bolt.way, spell.element === "fire" ? 2.6 : spell.element === "lightning" ? 1.8 : spell.element === "ghost" ? 6 : 1.1);
+    const { target, spell } = cast, [x, , z] = bolt.at, { does } = spell;
+    // Aimed at a spot, it touches whoever stands where it lands.
+    const touched = target ? [target] : this.foes.filter(({ live, foe }) => live.shown && Math.hypot(foe.x - x, foe.z - z) < foe.wide * 0.5 + 0.5).map(({ foe }) => foe);
+    for (const foe of touched) {
+      if (foe.beaten) continue;
+      if (!does) this.usual(foe, spell, bolt);
+      else for (const effect of does) if (effect.whom === "enemies" || effect.whom === "everyone") this.affect(foe, effect, 1, bolt.way, spell);
+    }
+    // What is meant for the player reaches them wherever they are. What is for everyone has to come down near them.
+    for (const effect of does ?? []) {
+      if (effect.whom === "you" || effect.whom === "everyone" && Math.hypot(this.at.x - x, this.at.z - z) < 1.6) this.affectPlayer(effect, 1, bolt.way[0], bolt.way[2]);
+    }
+  }
+
+  /** How hard a part shakes whoever it hits. */
+  private force = ({ element }: Spell) => (element === "fire" ? 2.6 : element === "lightning" ? 1.8 : element === "ghost" ? 6 : 1.1);
+
+  /** One of the things that an effect does. `share` is the part of a second that a field has had for it, or 1 for a hit. */
+  private affect(foe: Foe, { what, much, lasts }: Effect, share: number, way: V3, spell: Spell | null) {
+    const inside = spell === null;
+    if (what === "shield") return;
+    if (what === "damage") this.hurt(foe, much * share, way, spell ? this.force(spell) : 0);
+    else if (what === "heal") foe.health = Math.min(foe.full, foe.health + much * share);
+    else if (what === "push") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); }
+    else if (what === "slow") { foe.chill = Math.max(foe.chill, much); foe.iced = spell; }
+    else if (what === "blind") foe.blind = Math.max(foe.blind, lasts || (inside ? SEES_AFTER : 4));
+    else if (what === "burn") {
+      if (!foe.burning) this.happened.push({ what: "burns", foe });
+      foe.burnt = Math.max(foe.burning ? foe.burnt : 0, much);
+      foe.burning = lasts || BURNS;
+      foe.charred = Math.min(1, foe.charred + 0.22 * share);
+      foe.lit = spell;
+    } else {
+      if (what === "freeze") {
+        if (!foe.frozen) this.happened.push({ what: "freezes", foe });
+        foe.frozen = lasts || FROZEN;
+        foe.iced = spell;
+      } else {
+        if (!foe.stunned) this.happened.push({ what: "stuns", foe });
+        foe.stunned = lasts || STUNNED;
+        foe.struck = spell;
+      }
+      if (foe.doing === "strike") foe.begin("rest");
+    }
+  }
+
+  private affectPlayer({ what, much, lasts }: Effect, share: number, x: number, z: number) {
+    const { player, thrown } = this;
+    if (what === "damage") this.wound(much * share);
+    else if (what === "heal") player.health = Math.min(player.full, player.health + much * share);
+    else if (what === "shield") { player.shield = Math.max(player.shield, much); player.shielded = Math.max(player.shielded, lasts || 8); }
+    else if (what === "push") { thrown.x += x * much * share; thrown.z += z * much * share; }
+  }
+
+  /** What each kind does by itself. */
+  private usual(target: Foe, spell: Spell, bolt: Bolt) {
+    this.hurt(target, spell.damage, bolt.way, this.force(spell));
     if (spell.element === "ice") {
       target.chill = Math.min(1, target.chill + 1 / FREEZES);
       target.iced = spell;
@@ -371,12 +446,22 @@ export class Fight {
 
   /** The player is hit. */
   private struck(foe: Foe, x: number, z: number) {
-    const { player, thrown } = this;
-    player.health = Math.max(0, player.health - foe.strength);
-    player.calm = 0;
+    const { thrown } = this;
     thrown.x += x * 9;
     thrown.z += z * 9;
-    this.happened.push({ what: "hurt" });
+    this.wound(foe.strength);
+  }
+
+  /** Takes health from the player, what shields them first. */
+  private wound(amount: number) {
+    const { player, thrown } = this, held = Math.min(player.shield, amount);
+    player.shield -= held;
+    amount -= held;
+    // Fire that somebody stands in hurts all the time, but it isn't a blow each time.
+    if (player.calm > 0.4) this.happened.push({ what: "hurt" });
+    if (!amount) return;
+    player.health = Math.max(0, player.health - amount);
+    player.calm = 0;
     if (player.health) return;
     this.happened.push({ what: "down" });
     player.health = player.full;

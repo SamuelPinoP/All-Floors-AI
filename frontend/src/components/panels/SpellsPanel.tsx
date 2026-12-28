@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, type KeptSpell } from "../../api";
-import { ELEMENTS, TIMING, type Element, type Spell } from "../../engine/spells";
+import { ELEMENTS, partsOf, TIMING, type Element, type Spell, type SpellPart } from "../../engine/spells";
 import type { FieldPulled, FieldShape } from "../../engine/fields";
 import type { EditScene } from "../../lib/edits";
 import { castsFor, copiedName, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
+import { MOST_PARTS, withoutPart, withPart } from "../../lib/spellParts";
 import { useDraft } from "../../lib/useDraft";
 import type { Preview } from "../../types";
 import { Button, IconButton } from "../../ui/Button";
@@ -11,6 +12,7 @@ import { FieldGroup, Select, Slider, TextField } from "../../ui/Field";
 import { Copy, Play, Trash } from "../Icons";
 import { SpellPicture } from "../SpellPicture";
 import { FieldEditor, type DrawViews } from "./FieldEditor";
+import { SpellEffects } from "./SpellEffects";
 import { SpellPractice } from "./SpellPractice";
 import { SpellLookEditor } from "./SpellLookEditor";
 import "../Editor.css";
@@ -32,24 +34,35 @@ export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, draw
     api.keptSpells().then((all) => { if (here) setKept(all.spells); }).catch(() => {});
     return () => { here = false; };
   }, []);
-  const spells = preview.spells ?? [], [chosen, setChosen] = useState<string | null>(null);
+  const spells = preview.spells ?? [], [chosen, setChosen] = useState<string | null>(null), [at, setAt] = useState(0);
   const saved = spells.find(({ id }) => id === chosen) ?? null, foe = preview.objects.find(({ parts }) => parts?.foe);
   const draft = useDraft<Spell | null>(saved, () => {}, async (spell) => spell && edit({ type: "set_spell", spell })), spell = draft.value;
   const change = (part: Partial<Spell>) => { if (spell) draft.change({ ...spell, ...part }); };
   const choose = (part: Partial<Spell>) => { if (spell && !busy) void draft.choose({ ...spell, ...part }); };
   const commit = () => void draft.commit();
+  /** What one press sends out, and the one of them that is open for changes. */
+  const parts = spell ? partsOf(spell) : [], here = Math.min(at, Math.max(0, parts.length - 1)), part = parts[here], several = parts.length > 1;
+  const changePart = (values: Partial<SpellPart>) => { if (spell) draft.change(withPart(spell, here, values)); };
+  const choosePart = (values: Partial<SpellPart>) => { if (spell && !busy) void draft.choose(withPart(spell, here, values)); };
+  const open = (id: string | null) => { setChosen(id); setAt(0); setSaid(""); };
 
   /** Another kind keeps its key and where it goes. What made it an ice or a fire spell goes. */
   function turnInto(element: Element) {
     if (!spell || busy) return;
-    const { id, key, aim, reach, cooldown, name } = spell;
-    void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(USUAL.includes(name) ? {} : { name }) } });
+    const { id, key, aim, reach, cooldown, name, more = [] } = spell;
+    if (here > 0) void edit({ type: "set_spell", spell: { ...spell, more: more.map((each, i) => (i === here - 1 ? { element, after: each.after } : each)) } });
+    else void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(more.length ? { more } : {}), ...(USUAL.includes(name) ? {} : { name }) } });
+  }
+
+  /** One more thing that comes with the same press. */
+  async function addPart(element: Element) {
+    if (spell && await edit({ type: "set_spell", spell: { ...spell, more: [...(spell.more ?? []), { element }] } })) setAt(parts.length);
   }
 
   /** A new one, or one like another. The first key that is free becomes its own. */
   async function add(like: Omit<Partial<Spell>, "element"> & { element: Element }) {
     const id = newId();
-    if (await edit({ type: "set_spell", spell: { ...like, id, key: undefined } })) setChosen(id);
+    if (await edit({ type: "set_spell", spell: { ...like, id, key: undefined } })) open(id);
   }
 
   async function keep(mine: Spell) {
@@ -72,7 +85,7 @@ export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, draw
       {spells.map((item) => {
         const shown = item.id === spell?.id ? spell : item;
         return <li key={item.id}>
-          <button type="button" className="spells__card" aria-pressed={item.id === chosen} onClick={() => { setChosen(item.id === chosen ? null : item.id); setSaid(""); }}>
+          <button type="button" className="spells__card" aria-pressed={item.id === chosen} onClick={() => open(item.id === chosen ? null : item.id)}>
             <SpellPicture element={shown.element} look={shown.look} color={shown.color} className="spells__picture" />
             <span className="spells__words"><span className="spells__name">{shown.name}</span><span className="spells__what">{inWords(shown)}</span></span>
             <kbd className="spells__key">{shown.key.toUpperCase()}</kbd>
@@ -82,7 +95,7 @@ export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, draw
     </ul>}
 
     {spell && <>
-      {!spell.field && <SpellPractice key={spell.id} spell={spell} preview={preview} volume={volume} />}
+      {parts.some(({ field }) => !field) && <SpellPractice key={spell.id} spell={spell} preview={preview} volume={volume} />}
       <FieldGroup title="Key">
         <div className="spells__keys" role="group" aria-label="Key">
           {KEY_ROWS.map((row) => <div key={row} className="spells__row">
@@ -94,24 +107,41 @@ export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, draw
           </div>)}
         </div>
       </FieldGroup>
-      <FieldGroup title="What it does">
+      <FieldGroup title="When you cast it">
         <TextField label="Name" value={spell.name} maxLength={60} onChange={(name) => change({ name })} onBlur={() => { if (spell.name.trim()) commit(); else choose({ name: saved?.name ?? NAMES[spell.element] }); }} />
-        <Select label="Kind" value={spell.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => turnInto(element)} />
-        {!spell.field && spell.element !== "ghost" && <Select label="Comes" value={spell.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choose({ way })} />}
         <Select label={spell.field ? "Runs" : "Goes for"} value={spell.aim} options={spell.field ? [{ value: "look", label: "Where you look" }, { value: "enemy", label: "To the enemy you aim at" }] : [{ value: "enemy", label: "The enemy you aim at" }, { value: "look", label: "The spot you look at" }]} onChange={(aim) => choose({ aim })} />
-      </FieldGroup>
-      {spell.field ? <FieldEditor shape={spell.field} cooldown={spell.cooldown} onChange={(field) => change({ field })} onCommit={commit} onCooldown={(cooldown) => change({ cooldown })} onField={onField} drawViews={drawViews} onBlinds={(blinds) => spell.field && choose({ field: { ...spell.field, blinds } })} />
-      : <FieldGroup title="Power" hint={power(spell, foe?.parts?.foe?.health ?? null)}>
-        {spell.element === "ghost" ? <>
-          <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={spell.tall ?? 6} onChange={(tall) => change({ tall })} onCommit={commit} />
-          <Slider label="Speed" unit="m/s" min={3} max={60} step={0.5} value={spell.speed ?? TIMING.ghost.speed} onChange={(speed) => change({ speed })} onCommit={commit} />
-        </>
-          : <Slider label="How many" min={1} max={60} step={1} value={spell.count} onChange={(count) => change({ count })} onCommit={commit} />}
-        <Slider label={spell.element === "ghost" ? "Health it takes" : "Health each one takes"} min={0.5} max={300} step={0.5} value={Math.min(300, spell.damage)} onChange={(damage) => change({ damage })} onCommit={commit} />
-        <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />
+        {parts.some(({ field }) => !field) && <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />}
         <Slider label="Wait between casts" unit="s" min={0} max={60} step={0.5} value={Math.min(60, spell.cooldown)} onChange={(cooldown) => change({ cooldown })} onCommit={commit} />
+      </FieldGroup>
+      <FieldGroup title="What it sends out" hint={several ? "Choose one to change it below." : "One press can send out up to four things."}>
+        {several && <ul className="spells__parts" aria-label="What it sends out">
+          {parts.map((each, i) => <li key={each.id} className="spells__kept">
+            <button type="button" className="spells__card" aria-pressed={i === here} onClick={() => setAt(i)}>
+              <SpellPicture element={each.element} look={each.look} color={each.color} className="spells__small" />
+              <span className="spells__words"><span className="spells__name">{NAMES[each.element]}</span><span className="spells__what">{inWords(each)}{each.after ? `, ${Number(each.after.toFixed(1))} s later` : ""}</span></span>
+            </button>
+            <IconButton label={`Take ${NAMES[each.element].toLowerCase()} out of ${spell.name}`} disabled={busy} onClick={() => { setAt(0); void draft.choose(withoutPart(spell, i)); }}><Trash size={14} /></IconButton>
+          </li>)}
+        </ul>}
+        {parts.length < MOST_PARTS && <div className="spells__also" role="group" aria-label="Send out something else as well">
+          <span>With it</span>
+          {ELEMENTS.map((element) => <IconButton key={element} label={`Also ${NAMES[element].toLowerCase()}`} disabled={busy} onClick={() => void addPart(element)}><SpellPicture element={element} className="spells__small" /></IconButton>)}
+        </div>}
+        <Select label="Kind" value={part.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => turnInto(element)} />
+        {!part.field && part.element !== "ghost" && <Select label="Comes" value={part.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choosePart({ way })} />}
+        {several && <Slider label="Begins after" unit="s" min={0} max={10} step={0.1} value={part.after ?? 0} onChange={(after) => changePart({ after })} onCommit={commit} />}
+      </FieldGroup>
+      {part.field ? <FieldEditor key={here} shape={part.field} onChange={(field) => changePart({ field })} onCommit={commit} onField={onField} drawViews={drawViews} onBlinds={part.does?.length ? undefined : (blinds) => part.field && choosePart({ field: { ...part.field, blinds } })} />
+      : <FieldGroup title="Power" hint={part.does?.length ? undefined : power(part, foe?.parts?.foe?.health ?? null)}>
+        {part.element === "ghost" ? <>
+          <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={part.tall ?? 6} onChange={(tall) => changePart({ tall })} onCommit={commit} />
+          <Slider label="Speed" unit="m/s" min={3} max={60} step={0.5} value={part.speed ?? TIMING.ghost.speed} onChange={(speed) => changePart({ speed })} onCommit={commit} />
+        </>
+          : <Slider label="How many" min={1} max={60} step={1} value={part.count} onChange={(count) => changePart({ count })} onCommit={commit} />}
+        {!part.does?.length && <Slider label={part.element === "ghost" ? "Health it takes" : "Health each one takes"} min={0.5} max={300} step={0.5} value={Math.min(300, part.damage)} onChange={(damage) => changePart({ damage })} onCommit={commit} />}
       </FieldGroup>}
-      <SpellLookEditor spell={spell} busy={busy} onChange={change} onCommit={commit} onChoose={choose} />
+      <SpellEffects part={part} busy={busy} onChange={changePart} onCommit={commit} onChoose={choosePart} />
+      <SpellLookEditor spell={part} busy={busy} onChange={changePart} onCommit={commit} onChoose={choosePart} />
       <div className="editor__actions">
         <Button kind="main" disabled={busy} onClick={onPlay}><Play size={14} /> Try it in Play</Button>
         <Button disabled={busy || spells.length >= MOST} onClick={() => void add({ ...spell, name: copiedName(spell.name, spells) })}><Copy size={14} /> Copy</Button>

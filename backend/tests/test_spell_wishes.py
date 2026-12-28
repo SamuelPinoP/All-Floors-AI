@@ -14,15 +14,15 @@ ICE = {"id": "s1", "name": "Ice shards", "key": "q", "element": "ice", "way": "t
 @pytest.mark.parametrize(("message", "element", "says", "nearest"), [
     ("Create an ice spell that lands 20 shards on the enemy and makes the enemies fight each other", "ice",
      "turn enemies against each other", "can't see you"),
-    ("Create a fire spell with R that heals me when it hits", "fire", "heal anybody", "how much health it takes"),
+    ("Create a fire spell with R that drains their health", "fire", "with health", "that heals me 20"),
     ("Make a lightning spell that jumps from one enemy to the next", "lightning", "jump from one enemy",
      "as many as 60"),
-    ("Create an ice spell that knocks the enemy back", "ice", "push or pull", "enough ice freezes one"),
+    ("Create an ice spell that pulls the enemy closer", "ice", "move enemies like that", "pushes enemies away"),
     ("Create a fire spell that explodes on impact and hurts everyone nearby", "fire", "blow up", "hurts what it hits"),
     ("Create an ice spell on F that summons three wolves", "ice", "call creatures", "a ghost ship"),
     ("Create a dark spell with a field of purple glass", "dark", "take another color", "can shine in any color"),
-    ("Create a fire spell that slows the enemy", "fire", "slow anybody", "Ice does"),
-    ("Create an ice and fire spell with Q", "ice", "has no fire", "a second spell"),
+    ("Create an icy fire spell with Q", "ice", "has no fire", "ice and fire"),
+    ("Create an ice spell with Q made of stone", "ice", "has no stone", "can't be that yet"),
     ("Create an ice spell that teleports me behind the enemy", "ice", "what you can do yourself", "dark glass"),
     ("Create a fire spell that costs 20 mana", "fire", "paid for", "every 10 seconds"),
     ("Create an ice spell in a spiral around me", "ice", "take that shape", "fall from the sky"),
@@ -52,14 +52,14 @@ def test_nothing_is_said_when_nothing_is_missing(message) -> None:
 
 
 def test_several_missing_things_share_one_sentence() -> None:
-    notes = read("Create an ice spell that shields me and pushes enemies away", EMPTY).notes
-    assert notes == ("A spell can't protect anybody or push or pull enemies yet, so I left that out. A field of dark "
-                     "glass is the nearest: enemies inside it can't see you.",)
+    notes = read("Create an ice spell that makes me invincible and pulls enemies closer", EMPTY).notes
+    assert notes == ("A spell can't make anybody invincible or move enemies like that yet, so I left that out. It can "
+                     "shield you: say \"that shields me against 50\".",)
 
 
 def test_a_field_of_dark_glass_is_not_offered_to_somebody_who_makes_one() -> None:
-    notes = read("Create a dark field where enemies can't see that shields my allies", EMPTY).notes
-    assert notes == ("A spell can't protect anybody yet, so I left that out.",)
+    notes = read("Create a dark field where enemies can't see that calls creatures and wolves", EMPTY).notes
+    assert notes and "field of dark glass is the nearest" not in " ".join(notes)
 
 
 def test_a_spell_that_is_nothing_else_changes_nothing() -> None:
@@ -68,5 +68,5 @@ def test_a_spell_that_is_nothing_else_changes_nothing() -> None:
 
 
 def test_a_change_names_what_is_missing_too() -> None:
-    asked = read("Make the ice spell throw 30 shards and heal me", {"preview": {"spells": [ICE]}})
-    assert asked.spell.count == 30 and "heal anybody" in asked.notes[-1]
+    asked = read("Make the ice spell throw 30 shards and revive me", {"preview": {"spells": [ICE]}})
+    assert asked.spell.count == 30 and "with health" in asked.notes[-1]

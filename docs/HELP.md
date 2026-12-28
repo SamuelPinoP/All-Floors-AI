@@ -165,13 +165,17 @@ Say what a spell should do, and it's on that key the next time you press Play:
 - `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
 - `A spell on G that sends a ghost ship 20 feet tall at the enemy`, then `Make the ghost ship 40 feet tall`, `Make the ghost ship red` or `Make the ship faster`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Copy the ice spell`, `Remove the ice spell`
+- `Create an ice and fire spell with Q`, `An ice spell on Q, then 5 fireballs fall from the sky`, `Make the ice spell also raise a field of dark glass`, `Take the fire out of the ice spell`
+- `Create a fire spell that heals me 30 when it hits`, `Make it push enemies away`, `Create a lightning spell that stuns the enemy for 4 seconds`, `Remove the healing from the fire spell`
 - `Make it green`, `Make it slower and heavier`, `Give it a longer trail`, `Make the fire spell quieter`, `Set the brightness of the ice spell to 150%`
 
 You choose the key, how many shards, balls or bolts (60 at most), whether they fly from your hands or fall from the sky, whether they go for the enemy or for the spot you look at, what each one takes, how far they reach and how often you can cast. What you don't say gets a sensible value, and the answer says what the spell does. These sentences are read exactly, with or without the local AI. Ice slows an enemy down, and enough of it freezes it over. Fire keeps burning on it, and melts ice. Lightning stops it for a moment, even in the middle of a blow. Stone is planned.
 
-What a spell can't do yet is named in the answer, with the nearest thing that works. Ask for ice shards that heal you, and you get the shards and a word about the healing.
+What a spell can't do yet is named in the answer, with the nearest thing that works. Ask for ice shards that make you invincible, and you get the shards and a word about the rest.
 
-**Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through.
+One press can send out up to four things, at once or one after the other: ice shards, and a field of dark glass two seconds later. Each of them can take health, burn, slow, freeze, stop, blind, push, heal or shield, and you say whom: enemies, you or everyone. A field does it to whoever stands inside, again every second. A shield holds back the next harm for some seconds, and shows as a bright line over your health.
+
+**Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. Keys that already do something are struck through. **What it sends out** adds a second, third and fourth thing to the same press, and everything under it changes the one you chose there. **What it does, and to whom** takes the effects over from its kind, one by one.
 
 **Look and sound** in the same panel holds what a spell looks and sounds like: its color, how bright and large it is, how fast it flies, its trail, the light it throws on what is around it, how loud it is and how high it sounds. 100% is how it comes, and none of it changes how hard it hits. Its ice on the ground, the frost and embers on an enemy and its smallest sparks take the color too. Light can't be black, and a spell shines in one color at a time. **Back to how it comes** undoes all of it.
 

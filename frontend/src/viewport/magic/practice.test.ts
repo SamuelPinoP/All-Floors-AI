@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLAIN_LOOK, type Element, type Spell } from "../../engine/spells";
-import { farFor, Round } from "./practice";
+import { farFor, Round, shownHere } from "./practice";
 
 const spell = (element: Element, more: Partial<Spell> = {}): Spell => ({ id: "a", name: "x", key: "r", element, way: "throw", aim: "enemy", count: 5, damage: 200, reach: 4, cooldown: 60, ...more });
 /** Lets a round run, and counts what happens. */
@@ -54,5 +54,20 @@ describe("the practice ground of a spell", () => {
     expect(round.fits(spell("ghost", { tall: 7 }))).toBe(true);
     expect(round.fits(spell("ghost", { tall: 20 }))).toBe(false);
     expect(round.fits(spell("fire"))).toBe(false);
+  });
+
+  it("casts every part of a spell but its dark glass, and shows what changes about any of them", () => {
+    const FIELD = { long: 30, wide: 8, high: 5, darkness: 0.7, stays: 6, blinds: true };
+    const fire = { element: "fire", way: "throw", count: 3, damage: 9 } as const, dark = { element: "dark", way: "throw", count: 1, damage: 0, field: FIELD } as const;
+    const whole = shownHere({ ...spell("dark", { count: 1, field: FIELD }), more: [{ ...fire, after: 0.5 }, dark] });
+    expect([whole.element, whole.more]).toEqual(["fire", []]);
+    const two = shownHere({ ...spell("ice"), more: [fire, dark] }), round = new Round(two), happened = run(round, 8);
+    expect(happened.cast).toBeGreaterThanOrEqual(4);
+    // Another strength goes on here, one more part begins anew.
+    expect(round.fits({ ...two, more: [{ ...fire, damage: 20 }] })).toBe(true);
+    expect(round.fits({ ...two, more: [fire, fire] })).toBe(false);
+    while (!round.fight.casts.some(({ part }) => part === 1)) round.step(1 / 60);
+    round.show({ ...two, more: [{ ...fire, look: { ...PLAIN_LOOK, color: "#5dff8a" } }] });
+    expect(round.fight.casts.map(({ spell: { look } }) => look?.color)).toEqual([undefined, "#5dff8a"]);
   });
 });
