@@ -53,7 +53,7 @@ const FREEZES = 16;
 export const freezes = (foe: Foe) => foe.chill > 0.9;
 /** Seconds fire goes on after the last hit, and what it takes each second, next to what one hit took. */
 export const BURNS = 4;
-const BURN = 0.08;
+export const BURN = 0.08;
 /** Seconds an enemy stands still after lightning. */
 export const STUNNED = 1.6;
 /** Seconds after darkness until an enemy sees again. */
@@ -284,6 +284,7 @@ export class Fight {
   /** One of the things that an effect does. `share` is the part of a second that a field has had for it, or 1 for a hit. */
   private affect(foe: Foe, { what, much, lasts }: Effect, share: number, way: V3, spell: Spell | null) {
     const inside = spell === null;
+    if (what === "shield") return;
     if (what === "damage") this.hurt(foe, much * share, way, spell ? this.force(spell) : 0);
     else if (what === "heal") foe.health = Math.min(foe.full, foe.health + much * share);
     else if (what === "push") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); }

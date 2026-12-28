@@ -17,6 +17,8 @@ from app.services.parts import Name, PartModel
 MAX_SPELLS = 10
 # How many things one press may send out.
 MOST_PARTS = 4
+# And how many things each of them does.
+MOST_EFFECTS = 6
 MOST_AT_ONCE = 60
 
 Element = Literal["ice", "fire", "lightning", "dark", "ghost"]
@@ -132,7 +134,7 @@ class SpellPart(PartModel):
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     look: SpellLook | None = None
     # What it does and to whom, instead of what its kind does by itself.
-    does: list[Effect] | None = Field(default=None, max_length=6)
+    does: list[Effect] | None = Field(default=None, max_length=MOST_EFFECTS)
     # Seconds after the press until it begins.
     after: float = Field(default=0, ge=0, le=10, allow_inf_nan=False)
 
@@ -176,15 +178,15 @@ def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
     key = ask.key or next((key for key in FREE if key not in held), None)
     if key is None:
         raise ValueError("Every key that a spell can use is taken. Remove a spell first.")
-    more = [_part(part, None) for part in ask.more] if ask.more is not None else (old or {}).get("more")
+    more = [complete_part(part, None) for part in ask.more] if ask.more is not None else (old or {}).get("more")
     return {
         "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or USUAL[ask.element].name, "key": key,
-        "aim": ask.aim, "reach": ask.reach, "cooldown": ask.cooldown, **_part(ask, old),
+        "aim": ask.aim, "reach": ask.reach, "cooldown": ask.cooldown, **complete_part(ask, old),
         **({"more": more} if more else {}),
     }
 
 
-def _part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
+def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
     """One part with everything it needs. `old` is what it was before, if it was there."""
     usual, was = USUAL[ask.element], old if old and old["element"] == ask.element else {}
     made: dict[str, Any] = {"element": ask.element, "way": "throw", "count": 1, "damage": 0.0}

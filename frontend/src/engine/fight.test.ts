@@ -85,6 +85,9 @@ describe("a spell with several parts", () => {
     // Nobody fights at the player's side yet, so nobody is touched.
     const allies = cast([effect("heal", "allies", 5), effect("damage", "allies", 5)]);
     expect([allies.foe.health, allies.other.health, allies.fight.player.health]).toEqual([200, 300, 50]);
+    // A shield for everyone is nothing that an enemy could feel, least of all as a blow.
+    const shield = cast([effect("shield", "everyone", 40)]);
+    expect([shield.foe.health, shield.foe.stunned, shield.count("stuns")]).toEqual([200, 0, 0]);
   });
 
   it("does to whoever stands in a field what the field says, for as long as they stand in it", () => {

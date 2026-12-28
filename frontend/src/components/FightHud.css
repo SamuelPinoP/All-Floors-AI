@@ -152,3 +152,7 @@
   left: 50%;
   transform: translateX(-50%);
 }
+
+.fight__shield {
+  bottom: 55%;
+}

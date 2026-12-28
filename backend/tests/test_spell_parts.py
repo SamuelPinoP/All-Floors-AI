@@ -101,3 +101,49 @@ def test_things_are_added_to_a_spell_and_taken_out_again_in_the_chat() -> None:
     assert "no lightning in it" in read("remove the lightning from the ice spell", project).answer
     _, made = with_spell(spells, read("take the dark glass out of the ice spell", project).spell)
     assert [part["element"] for part in made["more"]] == ["fire"]
+
+
+def _does(made) -> list[tuple]:
+    return [(effect["what"], effect["whom"], effect["much"], effect["lasts"]) for effect in made.get("does", [])]
+
+
+@pytest.mark.parametrize(("message", "does"), [
+    # What the kind does by itself stays, and what is healed is the sum of all that land.
+    ("Create a fire spell with R that heals me 30 when it hits",
+     [("damage", "enemies", 24, 0), ("burn", "enemies", 1.92, 4), ("heal", "you", 6, 0)]),
+    ("Create a lightning spell that stuns the enemy for 4 seconds",
+     [("damage", "enemies", 40, 0), ("stop", "enemies", 0, 4)]),
+    ("Create an ice spell with 20 shards and a shield of 60 for 10 seconds",
+     [("damage", "enemies", 6, 0), ("slow", "enemies", 0.5, 0), ("shield", "you", 60, 10)]),
+    ("make a field of dark glass 40 meters long that heals me 5 every second and slows enemies by 60%",
+     [("blind", "enemies", 0, 0), ("heal", "you", 5, 0), ("slow", "enemies", 0.6, 0)]),
+    # Nothing but healing: no enemy is touched.
+    ("Create a spell that heals me 50", [("heal", "you", 50, 0)]),
+    # Ice does that anyway.
+    ("Create an ice spell that freezes the enemy", []),
+    ("Create a slow ghost ship spell that hits the enemy", []),
+])
+def test_a_sentence_says_what_a_spell_does_and_to_whom(message, does) -> None:
+    asked = read(message, EMPTY)
+    made = complete(asked.spell, [])
+    assert _does(made) == does
+    if "50" in message:
+        assert made["count"] == 1 and "heals you 50" in told(made, new=True) and "takes" not in told(made, new=True)
+
+
+def test_effects_come_and_go_in_the_chat_and_damage_stays_one_number() -> None:
+    spells, ice = with_spell([], Spell(element="ice"))
+    project = {"preview": {"objects": [], "spells": spells}, "chat_messages": [{"changes": [{"spell_id": ice["id"]}]}]}
+    for message, does in (
+        ("make the ice spell throw 30 shards and heal me 60", ["damage", "slow", "heal"]),
+        ("make it push enemies away", ["damage", "slow", "heal", "push"]),
+        ("make it take 9 damage", ["damage", "slow", "heal", "push"]),
+        ("remove the healing from the ice spell", ["damage", "slow", "push"]),
+        ("remove the pushing from it", []),
+    ):
+        spells, ice = with_spell(spells, read(message, project).spell)
+        project["preview"]["spells"] = spells
+        assert [what for what, *_ in _does(ice)] == does, message
+        assert ice["count"] == 30
+        if does and "9" in message:
+            assert ice["damage"] == 9 and ice["does"][0]["much"] == 9

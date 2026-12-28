@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Fight, type Happening, type Look } from "../../engine/fight";
 import { GameWorld, type PlayerState } from "../../engine/gameWorld";
-import type { Spell } from "../../engine/spells";
+import { partsOf, type Spell } from "../../engine/spells";
 import type { SceneObject } from "../../types";
 import { Foes } from "../foes/foes";
 import { Finish } from "../postprocess";
@@ -28,22 +28,32 @@ const golem = (far: number): SceneObject => ({
 /** How far away the golem stands: a ship needs room to come up in. */
 export const farFor = ({ element, tall = 6 }: Pick<Spell, "element" | "tall">) => (element === "ghost" ? 8 + tall * 1.5 : 9);
 
+/** What of a spell plays here: all but dark glass, which is longer than the ground and stands in the world while it's changed. */
+export function shownHere(spell: Spell): Spell {
+  const [first, ...others] = partsOf(spell).filter(({ field }) => !field);
+  return first && (others.length || first !== spell || spell.more) ? { ...first, more: others } : spell;
+}
+/** The room that its largest part needs. */
+const room = (spell: Spell) => Math.max(...partsOf(spell).map(farFor));
+const kinds = (spell: Spell) => partsOf(spell).map(({ element }) => element).join();
+
 /** Casts one spell again and again, without drawing anything. A change shows at once, also in what flies already. */
 export class Round {
   readonly game: GameWorld;
   readonly fight: Fight;
   readonly far: number;
-  private mine: Spell;
+  /** The spell as it is cast here. The fight reads it from this list. */
+  private mine: Spell[];
   private rest = SOON;
   private player: PlayerState = { x: 0, y: 0, z: 0, on: null };
   private look: Look;
 
   constructor(private spell: Spell) {
     const quiet = () => {};
-    this.far = farFor(spell);
+    this.far = room(spell);
     this.game = new GameWorld([golem(this.far)], { say: quiet, items: quiet, win: quiet, sendPlayer: quiet, trouble: quiet });
-    this.mine = this.copy();
-    this.fight = new Fight(this.game, [this.mine], { height: () => 0, open: () => true, way: () => null }, quiet);
+    this.mine = [this.copy()];
+    this.fight = new Fight(this.game, this.mine, { height: () => 0, open: () => true, way: () => null }, quiet);
     // Eyes on its middle, so that a spell for a spot on the ground lands at its feet.
     const down = 1.6 / this.far, length = Math.hypot(1, down);
     this.look = { from: [0, 1.6, 0], way: [0, -down / length, -1 / length] };
@@ -53,12 +63,13 @@ export class Round {
   private copy = (): Spell => ({ ...this.spell, id: "practice", key: "q", reach: 150, cooldown: 0 });
 
   /** Whether a changed spell can go on here. Another kind, or a much larger ship, needs a new place. */
-  fits(spell: Spell) { return spell.element === this.spell.element && Math.abs(farFor(spell) - this.far) < 3; }
+  fits(spell: Spell) { return kinds(spell) === kinds(this.spell) && Math.abs(room(spell) - this.far) < 3; }
 
   show(spell: Spell) {
     const changed = spell !== this.spell;
     this.spell = spell;
-    for (const { spell: thrown } of this.fight.casts) { thrown.look = spell.look; thrown.color = spell.color; }
+    const parts = partsOf(spell);
+    for (const { spell: thrown, part } of this.fight.casts) { thrown.look = parts[part]?.look; thrown.color = parts[part]?.color; }
     if (changed) this.rest = Math.min(this.rest, SOON);
   }
 
@@ -76,7 +87,7 @@ export class Round {
     foe.health = foe.full;
     foe.chill = foe.frozen = foe.burning = foe.burnt = foe.charred = foe.stunned = foe.push.x = foe.push.z = 0;
     foe.x = x; foe.z = z;
-    Object.assign(this.mine, { look: undefined, color: undefined }, this.copy());
+    this.mine[0] = this.copy();
     fight.waits.clear();
     this.rest = RESTS;
     fight.cast("q", this.look);
@@ -185,7 +196,8 @@ export class Practice {
   }
 
   /** The spell as it is now, also while a slider moves. */
-  show(spell: Spell) {
+  show(whole: Spell) {
+    const spell = shownHere(whole);
     if (!this.round?.fits(spell)) this.begin(spell);
     this.round!.show(spell);
   }
@@ -194,7 +206,7 @@ export class Practice {
 
   private begin(spell: Spell) {
     this.clear();
-    const ground = () => 0, round = this.round = new Round(spell), { far } = round, high = spell.element === "ghost" ? spell.tall ?? 6 : TALL;
+    const ground = () => 0, round = this.round = new Round(spell), { far } = round, high = Math.max(TALL, ...partsOf(spell).map(({ element, tall = 6 }) => (element === "ghost" ? tall : 0)));
     this.foes = new Foes(round.fight, this.quality.level === "low", ground, this.trouble);
     this.magic = new Magic(this.quality, this.camera, this.foes, ground);
     this.scene.add(this.foes);
