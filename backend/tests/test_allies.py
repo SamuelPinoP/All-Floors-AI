@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.services.chat_edit_fallback import deterministic_edit
 from app.services.parts import Parts, read_parts
-from app.services.replies import _does
+from app.services.replies import describe
 
 MARA = {"id": "mara", "label": "Mara", "kind": "person", "position": [0, 0, 0], "size": [0.6, 1.7, 0.4],
         "parts": {"rules": [{"when": "near", "do": [{"act": "say", "text": "Hello"}]}]}}
@@ -52,4 +52,13 @@ def test_nobody_is_an_enemy_and_an_ally() -> None:
         Parts.model_validate({"foe": {}, "ally": {}})
     # A newer studio may have written more.
     assert read_parts({"ally": {"stays": "guard", "rides": "a horse"}}).ally.stays == "guard"
-    assert _does(None, "Mara") == "changed what Mara does in Play"
+
+
+def test_the_answer_says_who_fights_beside_the_player_now() -> None:
+    change = [{"type": "set_parts", "object_ids": ["mara"], "behaviour": None}]
+    guards, follows = ({**MARA, "parts": {"ally": {"stays": stays}}} for stays in ("guard", "follow"))
+    assert describe(change, [MARA], [follows])[0] == "Put Mara at your side, to follow you and fight."
+    assert describe(change, [follows], [guards])[0] == "Put Mara at your side, to guard their place and fight."
+    assert describe(change, [guards], [MARA])[0] == "Took Mara out of the fight."
+    # Anything else about somebody who fights is told as it was.
+    assert describe(change, [guards], [guards])[0] == "Changed what Mara does in Play."

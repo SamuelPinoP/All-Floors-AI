@@ -36,7 +36,7 @@ export function behaviourOf(parts?: Parts): Behaviour {
   const { motion, light, item, body, sound, rules = [] } = parts, acts = rules.flatMap((rule) => rule.do.map(({ act }) => act)), whens = rules.map(({ when }) => when).join();
   const only = (when: string, ...wanted: Act[]) => whens === when && acts.join() === wanted.join();
   // A sound goes beside anything else: a door that hums is still a door.
-  if (sound && !motion && !light && !item && !body && !rules.length) return "sounds";
+  if (!motion && !light && !item && !body && !rules.length) return sound ? "sounds" : "none";
   if (body) return !light && !item && !rules.length ? "loose" : "own";
   if (item) return motion?.way !== "slide" && motion?.way !== "swing" && !light && !rules.length ? "pick_up" : "own";
   if (light) return !motion && only("near,leave", "light_on", "light_off") ? "lamp" : "own";

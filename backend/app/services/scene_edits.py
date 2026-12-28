@@ -1367,6 +1367,9 @@ def apply_object_commands(
                 parts = command.parts if isinstance(command, SetParts) else _behave(
                     command.behaviour, obj, objects, text=command.text, target=command.target)
                 saved = _fitting_parts(obj, objects, parts)
+                # Something to say, or nothing to do, doesn't take anybody from the player's side.
+                if isinstance(command, GiveBehaviour) and (ally := (obj.get("parts") or {}).get("ally")):
+                    saved = {**(saved or {}), "ally": ally}
                 _put_parts(obj, saved)
                 replay.append({"type": "set_parts", "object_ids": [object_id], "parts": copy.deepcopy(saved)})
             changes.append({"type": "set_parts", "object_ids": ids,

@@ -181,9 +181,9 @@
 
 .fight__friend {
   overflow: hidden;
-  color: #f4fbff;
+  color: var(--text-1);
   font-size: var(--type-xs);
   text-overflow: ellipsis;
-  text-shadow: 0 1px 3px #05080d;
+  text-shadow: var(--shadow-text);
   white-space: nowrap;
 }
