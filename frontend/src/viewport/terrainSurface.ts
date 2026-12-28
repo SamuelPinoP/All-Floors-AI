@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
 import { BANK_REACH, groundUse } from "./groundUse";
+import { RIVERSIDE } from "./surroundings";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import { rocksOf } from "./scenery/rockPlaces";
@@ -163,6 +164,8 @@ export const GROUND_RULES = /* glsl */ `
       groundPaved += share * float(kind.w > 5.5); groundSandy += share * float(kind.w > 2.5 && kind.w < 3.5);
     }
   }
+  // How near a river of the scenery is, from 0 to 16. Only the ground itself knows it.
+  float groundSide = 0.0;
   // Metres from a river's edge, below 0 in the river.
   float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
@@ -183,6 +186,7 @@ export const GROUND_RULES = /* glsl */ `
     wild.g = smoothstep(4.5, 1.0, at.y - groundWaterAt(at.xz));
     mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
     wear = mix(wear, vec4(0.0, 0.0, 0.0, 1.0), smoothstep(0.0, 0.012, beyond));
+    if (beyond > 0.0) wear.a = min(wear.a, 1.0 - groundSide / 16.0);
     // A river's bed is sand and its banks are bare soil, both with an uneven edge.
     float bank = groundBank(wear.a);
     mask.g = mix(smoothstep(0.7, -0.5, bank - groundShore + (local - 0.5) * 3.2), mask.g, smoothstep(5.0, 7.5, bank));
@@ -228,6 +232,9 @@ export const GROUND_SURFACES = /* glsl */ `
   ${RINGS_GLSL}
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
+  #ifdef GROUND_RIVERS
+  varying float vGroundRiver;
+  #endif
   const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
   float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
@@ -296,6 +303,9 @@ export const GROUND_SURFACES = /* glsl */ `
     float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
     groundVast = smoothstep(80.0, 380.0, distance);
     float weight[7], broad, local, beyond, woods;
+    #ifdef GROUND_RIVERS
+    groundSide = max(0.0, vGroundRiver - ${RIVERSIDE.toFixed(1)});
+    #endif
     groundWeights(at, up, weight, broad, local, beyond, woods);
 
     // Where two surfaces meet, the higher parts of each show through the other.
@@ -317,7 +327,8 @@ export const GROUND_SURFACES = /* glsl */ `
     sum /= total; bumps /= total; finishes /= total;
     sum *= 0.88 + broad * 0.24;
     float water = groundWaterAt(at.xz), wet = 1.0 - smoothstep(water + 0.05, water + 0.7 + local * 0.5, at.y);
-    if (beyond < 0.001) wet = max(wet, smoothstep(0.4, -1.4, groundBank(texture2D(groundWear, at.xz / groundSize + 0.5).a) + (local - 0.5) * 1.6));
+    float riverside = beyond < 0.001 ? texture2D(groundWear, at.xz / groundSize + 0.5).a : 1.0 - groundSide / 16.0;
+    wet = max(wet, smoothstep(0.4, -1.4, groundBank(riverside) + (local - 0.5) * 1.6));
     sum *= mix(1.0, 0.46, wet);
     // Water fills the dips of damp ground, and from afar its glints are too small to see.
     groundRough = mix(finishes.x, mix(0.36, 0.75, far), wet * 0.85);
@@ -425,10 +436,11 @@ export function createTerrainSurface(
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), wet = Boolean(street) && look.base === 6 && quality.detailedGround;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, wet ? { ...street!.mirror, groundFilm: street!.film } : {});
-    shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    shader.vertexShader = `${VERTEX}attribute float riverside;\nvarying float vGroundRiver;\n` + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vGroundRiver = riverside;
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = "#define OWN_WEATHER\n" + (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
+    shader.fragmentShader = "#define OWN_WEATHER\n#define GROUND_RIVERS\n" + (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
       .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
