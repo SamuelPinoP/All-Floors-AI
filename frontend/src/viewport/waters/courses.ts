@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { River, WaterBody } from "../../types";
 import { inBody } from "../water";
+import { depthOf } from "./beyond";
 
 /** A water mesh: `course` is metres across and along the flow, then the way it flows; `rush` is 0 where it is calm and 1 in rapids. */
 export function waterMesh(positions: number[], course: number[], rush: number[], index: number[]): THREE.BufferGeometry {
@@ -57,8 +58,8 @@ export function lakeMesh(body: WaterBody, ground: Ground, cell: number): THREE.B
   return waterMesh(positions, positions.flatMap((_, k) => k % 3 ? [] : [positions[k], positions[k + 2], 0, 1]), Array.from({ length: positions.length / 3 }, () => 0), index);
 }
 
-/** One unbroken river. It reaches past its banks, and the ground hides what lies under it. */
-export function riverMesh(river: Pick<River, "points" | "width_m" | "widths_m">, ground: Ground | null, spread = 1.3): THREE.BufferGeometry {
+/** One unbroken river. It reaches past its banks, and the ground hides what lies under it. One that is `led` on past the edge of the world says how deep it is. */
+export function riverMesh(river: Pick<River, "points" | "width_m" | "widths_m">, ground: Ground | null, spread = 1.3, led = false): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(river.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, "centripetal");
   const long = curve.getLength(), count = Math.max(river.points.length, Math.round(long / 3)), rows: { p: THREE.Vector3; way: THREE.Vector3; half: number; along: number }[] = [];
   let along = 0;
@@ -72,18 +73,22 @@ export function riverMesh(river: Pick<River, "points" | "width_m" | "widths_m">,
   }
   // Water never runs uphill, so a rise lifts everything above it.
   for (let i = rows.length - 2; i >= 0; i--) rows[i].p.y = Math.max(rows[i].p.y, rows[i + 1].p.y);
-  const positions: number[] = [], course: number[] = [], rush: number[] = [], index: number[] = [], across = [-1, -0.5, 0, 0.5, 1];
+  const deep: number[] = [], positions: number[] = [], course: number[] = [], rush: number[] = [], index: number[] = [], across = [-1, -0.5, 0, 0.5, 1];
   rows.forEach(({ p, way, half, along: at }, i) => {
     const before = rows[Math.max(0, i - 2)], after = rows[Math.min(rows.length - 1, i + 2)], fall = (before.p.y - after.p.y) / (after.along - before.along || 1);
     for (const s of across) {
       positions.push(p.x + way.z * half * s, p.y, p.z - way.x * half * s);
       course.push(half * s, at, way.x, way.z);
       rush.push(THREE.MathUtils.smoothstep(fall, 0.03, 0.42));
+      // 2 more than it is, because a mesh without this reads as 0 or 1.
+      deep.push(2 + depthOf(half * 2 / spread, Math.abs(s) * spread));
     }
     if (i) for (let k = 1; k < across.length; k++) {
       const a = (i - 1) * across.length + k - 1, b = i * across.length + k - 1;
       index.push(a, b, b + 1, a, b + 1, a + 1);
     }
   });
-  return waterMesh(positions, course, rush, index);
+  const mesh = waterMesh(positions, course, rush, index);
+  if (led) mesh.setAttribute("deep", new THREE.Float32BufferAttribute(deep, 1));
+  return mesh;
 }

@@ -205,7 +205,7 @@ export class Forest extends THREE.Object3D {
   private terrain: Preview["terrain"] | undefined;
 
   /** Replace all trees. `wild` ones are scenery that can't be picked. Returns the objects that are drawn here. */
-  plant(objects: SceneObject[], preview: Preview, outside: ((x: number, z: number) => number) | null, wild: Growing[] = []): Set<string> {
+  plant(objects: SceneObject[], preview: Preview, outside: ((x: number, z: number) => number) | null, wild: Growing[] = [], wet: (x: number, z: number) => boolean = () => false): Set<string> {
     const drawn = new Set<string>();
     this.trees = [];
     this.terrain = preview.terrain;
@@ -215,7 +215,7 @@ export class Forest extends THREE.Object3D {
       this.trees.push(treeOf(object, kind, preview.terrain));
       drawn.add(object.id);
     }
-    if (outside && drawn.size >= 12) this.trees.push(...this.beyond(preview, outside));
+    if (outside && drawn.size >= 12) this.trees.push(...this.beyond(preview, outside, wet));
     this.trees.push(...wild.map((plant) => ({ ...plant, id: null })));
     this.fill();
     return drawn;
@@ -235,7 +235,7 @@ export class Forest extends THREE.Object3D {
   }
 
   /** Woods on the hills around the terrain, of the kinds that grow in it. They are scenery and can't be picked. */
-  private beyond(preview: Preview, outside: (x: number, z: number) => number): Tree[] {
+  private beyond(preview: Preview, outside: (x: number, z: number) => number, wet: (x: number, z: number) => boolean): Tree[] {
     const size = preview.terrain.size_m, inside = ownTrees(this.trees), dry = ["canyon", "plateau"].includes(preview.terrain.preset);
     const sea = preview.water.visible && preview.water.kind.startsWith("sea") ? preview.water.level_m + 2.5 : -Infinity;
     const cold = !["island", "coastal", "lake", "flat", "canyon", "plateau"].includes(preview.terrain.preset);
@@ -253,7 +253,7 @@ export class Forest extends THREE.Object3D {
       const chance = Math.max(sparse, dry ? 0.04 : woods * THREE.MathUtils.smoothstep(beyond, 0.01, 0.12)) * (1 - THREE.MathUtils.smoothstep(beyond, 0.8, 1.2) * 0.7);
       if ((i * 0.6180339887) % 1 > chance) continue;
       const y = outside(x, z);
-      if (y < sea || y > treeline * (0.85 + broad * 0.3)) continue;
+      if (y < sea || y > treeline * (0.85 + broad * 0.3) || wet(x, z)) continue;
       const slope = Math.hypot(outside(x + 4, z) - y, outside(x, z + 4) - y) / 4;
       if (slope > 0.75) continue;
       const like = inside[(i * 7919) % inside.length], scale = 0.8 + ((i * 0.381966) % 1) * 0.5;

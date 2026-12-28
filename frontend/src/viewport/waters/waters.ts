@@ -5,6 +5,7 @@ import { groundHeight } from "../playWorld";
 import { SEA_REACH } from "../surroundings";
 import { createBed, type Bed } from "./bed";
 import { lakeMesh, riverMesh, still } from "./courses";
+import { ledOn, type Stream } from "./beyond";
 import { createFallMaterial, createMist, fallGeometry } from "./falls";
 import type { MirrorUniforms, Shiny } from "../reflections";
 import type { WeatherUniforms } from "../terrainSurface";
@@ -35,8 +36,8 @@ export class Waters extends THREE.Group {
   /** The ground under the water moved. */
   refresh() { this.bed?.refresh(); }
 
-  /** Draw a world's water. The old water goes last, so its shaders are still there for the new. */
-  fill(preview: Preview, outside: ((x: number, z: number) => number) | null) {
+  /** Draw a world's water, and what goes on of its rivers past its edge. The old water goes last, so its shaders are still there for the new. */
+  fill(preview: Preview, outside: ((x: number, z: number) => number) | null, streams: Stream[] = []) {
     const old = this.items;
     this.items = [];
     this.clear();
@@ -63,20 +64,25 @@ export class Waters extends THREE.Group {
         this.show(lakeMesh({ ...body, level_m: body.level_m + LIFT }, ground, cell), { ...NATURAL, colour, waves: 0.45, running: false });
       }
     }
+    const half = preview.terrain.size_m / 2, past = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) > half, within = (x: number, z: number) => (past(x, z) ? -Infinity : ground(x, z));
     const hidden = (id: string) => preview.hidden_water_ids?.includes(id) || preview.water_features?.some((feature) => feature.id === id);
     for (const river of preview.rivers) {
       if (hidden(river.id) || river.points.length < 2) continue;
-      this.show(riverMesh({ ...river, points: river.points.map(([x, y, z]) => [x, y + LIFT, z]) }, ground), { ...NATURAL, colour, waves: 0.8, running: true }).userData.waterId = river.id;
+      const { points, widths_m } = ledOn(river, streams), led = points.length > river.points.length;
+      this.show(riverMesh({ width_m: river.width_m, widths_m, points: points.map(([x, y, z]) => [x, y + LIFT, z]) }, led ? within : ground, 1.3, led), { ...NATURAL, colour, waves: 0.8, running: true }).userData.waterId = river.id;
     }
-    for (const feature of preview.water_features ?? []) this.addFeature(feature, ground);
+    for (const feature of preview.water_features ?? []) {
+      const { points, widths_m } = ledOn({ id: feature.id, points: feature.points, width_m: feature.width }, feature.kind === "river" ? streams : []);
+      if (points.length > feature.points.length) this.addFeature({ ...feature, points }, within, widths_m); else this.addFeature(feature, ground);
+    }
     for (const item of old) item.dispose();
   }
 
-  private addFeature(feature: WaterFeature, ground: (x: number, z: number) => number) {
+  private addFeature(feature: WaterFeature, ground: (x: number, z: number) => number, widths?: number[]) {
     if (feature.kind === "waterfall") return this.addFall(feature, ground);
     const look: WaterLook = { colour: feature.color, murk: 0.12 + feature.opacity ** 3 * 0.9, roughness: feature.roughness * 0.5, speed: feature.speed, foam: feature.foam * 2, waves: 0.5, running: feature.kind !== "surface" };
     let geometry: THREE.BufferGeometry;
-    if (feature.kind === "river") geometry = riverMesh({ points: feature.points, width_m: feature.width }, ground, 1);
+    if (feature.kind === "river") geometry = riverMesh({ points: feature.points, width_m: feature.width, widths_m: widths }, ground, 1, Boolean(widths));
     else {
       const { positions, indices } = waterGeometry(feature);
       geometry = new THREE.BufferGeometry();

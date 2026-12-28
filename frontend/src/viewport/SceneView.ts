@@ -21,6 +21,7 @@ import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
 import { createTerrainSurface, groundKinds, type TerrainSurface } from "./terrainSurface";
 import { surroundings } from "./surroundings";
+import type { Banks, Stream } from "./waters/beyond";
 import { Cast } from "./character/cast";
 import { Crowd, free } from "./people/crowd";
 import { Ground } from "./people/ground";
@@ -332,6 +333,9 @@ export class SceneView {
   private wetness = { value: 0 };
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private outsideGround: ((x: number, z: number) => number) | null = null;
+  /** The rivers that go on past the edge of the world, and the land beside them. */
+  private streams: Stream[] = [];
+  private outsideBanks: Banks | null = null;
   private dragPointer: { id: number; x: number; y: number } | null = null;
   private editorCamera: {
     position: THREE.Vector3; target: THREE.Vector3; near: number; far: number; fov: number; autoRotate: boolean;
@@ -633,7 +637,7 @@ export class SceneView {
       this.waters.refresh();
     }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
-    if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight);
+    if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight, this.streams);
     if (changed.has("objects")) {
       this.terrainSurface?.update(preview);
       this.clearObjects();
@@ -665,7 +669,7 @@ export class SceneView {
     this.buildTerrain(preview);
     this.buildRoads(preview.roads, preview);
     this.buildPaths(preview);
-    this.waters.fill(preview, this.outsideHeight);
+    this.waters.fill(preview, this.outsideHeight, this.streams);
     this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
     this.resetView();
@@ -2205,6 +2209,8 @@ export class SceneView {
     this.pickRanges.clear();
     this.terrainSurface = null;
     this.outsideHeight = this.outsideGround = null;
+    this.streams = [];
+    this.outsideBanks = null;
     this.groundCover = null;
     this.rocks = null;
     this.lampGlow = null;
@@ -2294,11 +2300,14 @@ export class SceneView {
 
   /** Hills, mountains or sea bed from the terrain's edge out into the haze. */
   private buildSurroundings(preview: Preview, terrain: GroundTiles, material: THREE.Material) {
-    const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing);
+    const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing, preview.rivers ?? []);
     this.outsideHeight = land.heightAt;
     this.outsideGround = land.drawnAt;
+    this.streams = land.streams;
+    this.outsideBanks = land.banks;
     const geometry = this.track(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.BufferAttribute(land.positions, 3));
+    if (land.streams.length) geometry.setAttribute("riverside", new THREE.BufferAttribute(land.riverside, 1));
     geometry.setIndex(new THREE.BufferAttribute(land.indices, 1));
     geometry.computeVertexNormals();
     // Both sides of the join get the same normals, so light runs across it without a line.
@@ -2308,11 +2317,15 @@ export class SceneView {
       rim.set(point, normal);
       outside.setXYZ(index, normal.x, normal.y, normal.z);
     });
+    for (const { vertex, a, b, t } of land.between) {
+      const normal = new THREE.Vector3().fromBufferAttribute(outside, a).lerp(other.fromBufferAttribute(outside, b), t).normalize();
+      outside.setXYZ(vertex, normal.x, normal.y, normal.z);
+    }
     terrain.setRim(rim);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
     this.terrainGroup.add(mesh);
-    const towers = farCity(preview, land.heightAt);
+    const towers = farCity(preview, land.heightAt).filter(({ x, z }) => (land.banks.nearest(x, z)?.off ?? Infinity) > 34);
     this.skyline = towers.length ? this.track(new Skyline(towers)) : null;
     this.rig.city = this.skyline ? [0.032, 0.010, 0.035] : null;
     if (this.skyline) this.terrainGroup.add(this.skyline.mesh);
@@ -2327,6 +2340,12 @@ export class SceneView {
     return water ? new THREE.Box3().setFromObject(water) : null;
   }
 
+  /** The ground past the edge of the world, and over a river the height of a bridge. */
+  private dryGround(x: number, z: number): number {
+    const ground = this.outsideGround!(x, z), near = this.outsideBanks?.nearest(x, z);
+    return near && near.off < 6 ? Math.max(ground, near.level + 2.4) : ground;
+  }
+
   private buildRoads(roads: Road[], preview: Preview) {
     this.roadHeights = null;
     this.lanes = [];
@@ -2334,7 +2353,7 @@ export class SceneView {
     const lanes = this.lanes = lanesOf(roads, preview.terrain);
     this.roadHeights = new RoadHeights(lanes);
     this.roadMaterial ??= createRoadMaterial(this.buildings.surfaces, this.wetness, this.reflections.uniforms, !this.quality.detailedGround);
-    const beyond = this.outsideGround ? roadsBeyond(roads, preview.terrain.size_m, this.outsideGround) : [];
+    const beyond = this.outsideGround ? roadsBeyond(roads, preview.terrain.size_m, (x, z) => this.dryGround(x, z)) : [];
     for (const drawn of [lanes, beyond]) {
       if (!drawn.length) continue;
       const mesh = new THREE.Mesh(this.track(roadGeometry(drawn)), this.roadMaterial);
@@ -2391,7 +2410,7 @@ export class SceneView {
     if (this.terrainSurface && !preview.terrain_material) this.wild.fill(preview, this.terrainSurface);
     else this.wild.empty();
     this.objectGroup.add(this.wild);
-    const trees = this.forest.plant(objects, preview, this.outsideHeight, this.wild.growing);
+    const trees = this.forest.plant(objects, preview, this.outsideHeight, this.wild.growing, (x, z) => (this.outsideBanks?.nearest(x, z)?.off ?? Infinity) < 2);
     if (trees.size || this.wild.growing.length) this.objectGroup.add(this.forest);
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);

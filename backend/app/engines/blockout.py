@@ -204,7 +204,7 @@ def _build_roads(
         for i, line in enumerate(layout.Routes(hf).roads(site.x, site.z, wanted)[:wanted]):
             roads.extend(_road_runs(line, hf, f"rd_{'r' if name == 'Radial' else 'o'}{i}", f"{name} {i + 1}",
                                     spec.width_m))
-        return roads
+        return _with_circles(roads, hf)
 
     # Streets cross at right angles. The main ones run on to the edge of the land.
     frame, pitch = grid.frame, grid.pitch
@@ -233,7 +233,58 @@ def _build_roads(
             label = f"{'Boulevard' if turned else 'Arterial'} {number + 1}" if artery else f"Street {len(roads) + 1}"
             width = spec.width_m * (1.1 if turned else 1.0) if artery else max(5.0, spec.width_m * 0.7)
             roads.extend(_road_runs(raw, hf, key, label, width, max_runs=4 if artery else 1))
-    return roads
+    return _with_circles(roads, hf)
+
+
+def _with_circles(roads: list[dict[str, Any]], hf: Heightfield) -> list[dict[str, Any]]:
+    """A road that ends inside the world, at the sea or below a hill, ends in a turning circle.
+
+    The circle is a small round road of its own. It lies on the road's last stretch, because what
+    stopped the road is right behind its end. Without room for one, the road ends as it did.
+    """
+    circles: list[dict[str, Any]] = []
+    for road in roads:
+        others = layout.Lanes([other for other in roads if other is not road] + circles)
+        for last in (True, False):
+            points = road["points"] if last else road["points"][::-1]
+            x, _, z = points[-1]
+            if max(abs(x), abs(z)) > hf.size_m / 2 - 20 or others.gap(x, z) < 8:
+                continue
+            found = _circle_at_end(points, road["width_m"], "trail" in road["label"].lower(), hf, others)
+            if found is None:
+                continue
+            kept, ring, width = found
+            road["points"] = kept if last else kept[::-1]
+            circles.append({"id": f"{road['id']}_{'end' if last else 'start'}",
+                            "label": f"{road['label']} turning circle", "width_m": width, "points": ring})
+    return [*roads, *circles]
+
+
+def _circle_at_end(
+    points: list[list[float]], road_width: float, country: bool, hf: Heightfield, others: layout.Lanes
+) -> tuple[list[list[float]], list[list[float]], float] | None:
+    """What is left of a road that ends in a turning circle, the circle and its width. None without room."""
+    width = round(clamp(road_width * 0.7, 3.0, 5.5), 1)
+    radius = width / 2 + (4.0 if country else 5.5)
+    # The shore and the foot of a hill are uneven, so the road may stop up to six steps earlier.
+    for end in range(len(points), max(4, len(points) - 6), -1):
+        x, _, z = points[end - 1]
+        kept = [point for point in points[:end] if math.hypot(point[0] - x, point[2] - z) > radius * 2 + 0.5]
+        if len(kept) < 3 or math.hypot(kept[-1][0] - kept[0][0], kept[-1][2] - kept[0][2]) < 30:
+            return None
+        way = math.atan2(z - kept[-1][2], x - kept[-1][0])
+        cx, cz = x - math.cos(way) * radius, z - math.sin(way) * radius
+        # It starts and ends where the road comes in, so nobody sees the seam.
+        turns = [way + turn * math.tau / 12 for turn in range(13)]
+        ring = [(cx - math.cos(turn) * radius, cz - math.sin(turn) * radius) for turn in turns]
+        around = [(cx + (px - cx) * share, cz + (pz - cz) * share) for px, pz in ring for share in (0.0, 1.0, 1.45)]
+        heights = [hf.height_at(*spot) for spot in around]
+        if (all(hf.is_land(*spot, 0.4) for spot in around) and max(heights) - min(heights) < radius * 0.8
+                and min(others.gap(*spot) for spot in ring) > width):
+            level = round(sum(heights) / len(heights) + layout.ROAD_LIFT_M, 2)
+            meet = [round(ring[0][0], 2), level, round(ring[0][1], 2)]
+            return [*kept, meet], [[round(px, 2), level, round(pz, 2)] for px, pz in ring], width
+    return None
 
 
 def _street_end(hf: Heightfield, frame: layout.Rect, line: float, start: float, turned: bool, way: int) -> float:
@@ -1113,7 +1164,8 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
             "erosion_ms": hf.erosion.get("duration_ms", 0),
             "river_count": len(rivers),
             "river_length_m": round(sum(r.get("length_m", 0) for r in rivers), 1),
-            "road_count": len(roads),
+            # A turning circle is the end of a road, and not one more of them.
+            "road_count": sum("turning circle" not in road["label"] for road in roads),
             "seed": bp.terrain.seed,
         },
         "assets": assets,
