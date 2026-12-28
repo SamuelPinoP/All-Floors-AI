@@ -3,7 +3,7 @@ import type { SceneObject } from "../types";
 import { BLOW } from "./foes";
 import { BURNS, Fight, FROZEN, LIES, STUNNED, type Happening, type Look, type Place } from "./fight";
 import { GameWorld } from "./gameWorld";
-import { layOut, TIMING, type Spell } from "./spells";
+import { layOut, TIMING, type Effect, type Spell } from "./spells";
 
 const golem = (id: string, x: number, z: number, foe = {}): SceneObject => ({
   id, label: "Stone golem", kind: "prop", prop_kind: "golem", category: "For games", position: [x, 0, z], size: [2.8, 2.95, 1.3], rotation_y: 0,
@@ -39,6 +39,94 @@ it("tells of a cast in the step after the key was pressed, once", () => {
   expect(count("cast")).toBe(0);
   run(0.5);
   expect(count("cast")).toBe(1);
+});
+
+describe("a spell with several parts", () => {
+  const FIELD = { long: 30, wide: 8, high: 5, darkness: 0.7, stays: 6, blinds: true };
+  const effect = (what: Effect["what"], whom: Effect["whom"], much = 10, lasts = 0): Effect => ({ what, whom, much, lasts });
+
+  it("sends all of them out with one press, each at its time", () => {
+    const { fight, look, run, count, happened } = begin([golem("g", 0, -12)], [{ ...ICE, more: [{ element: "dark", way: "throw", count: 1, damage: 0, field: FIELD }, { element: "fire", way: "fall", count: 3, damage: 9, after: 2 }] }]);
+    run(0.1);
+    expect(fight.cast("q", look)?.spell.element).toBe("ice");
+    expect(fight.casts).toHaveLength(3);
+    run(1);
+    expect(fight.fields).toHaveLength(1);
+    expect(count("cast")).toBe(2);
+    run(6);
+    expect(count("cast")).toBe(3);
+    const lands = happened.filter((event) => event.what === "lands");
+    expect(lands).toHaveLength(23);
+    expect(fight.foes[0].foe.full - fight.foes[0].foe.health).toBeGreaterThanOrEqual(20 * 6 + 3 * 9);
+    // The key is free again as with any spell, and one press is one wait.
+    expect(fight.waits.size).toBeLessThanOrEqual(1);
+  });
+
+  it("touches enemies, or the player, or everyone, and nobody else", () => {
+    const bolt = (does: Effect[]): Spell => ({ ...ICE, count: 4, does });
+    const cast = (does: Effect[], health = 50) => {
+      const all = begin([golem("g", 0, -6), golem("far", 14, -6)], [bolt(does)]);
+      all.run(0.1);
+      all.fight.player.health = health;
+      all.fight.player.calm = 0;
+      const [{ foe }, { foe: other }] = all.fight.foes;
+      foe.health = 200;
+      all.fight.cast("q", all.look);
+      all.run(3);
+      return { foe, other, ...all };
+    };
+    const foes = cast([effect("damage", "enemies", 5)]);
+    expect([foes.foe.health, foes.other.health, foes.fight.player.health]).toEqual([180, 300, 50]);
+    const you = cast([effect("heal", "you", 6)]);
+    expect([you.foe.health, you.other.health, you.fight.player.health]).toEqual([200, 300, 74]);
+    // An enemy six metres away is hit, and the player isn't near enough to be.
+    const everyone = cast([effect("damage", "everyone", 5)]);
+    expect([everyone.foe.health, everyone.fight.player.health]).toEqual([180, 50]);
+    // Nobody fights at the player's side yet, so nobody is touched.
+    const allies = cast([effect("heal", "allies", 5), effect("damage", "allies", 5)]);
+    expect([allies.foe.health, allies.other.health, allies.fight.player.health]).toEqual([200, 300, 50]);
+  });
+
+  it("does to whoever stands in a field what the field says, for as long as they stand in it", () => {
+    const spell: Spell = { ...ICE, element: "dark", aim: "look", count: 1, damage: 0, field: FIELD, does: [effect("damage", "enemies", 20), effect("heal", "you", 4)] };
+    const { fight, look, run } = begin([golem("in", 0, -9), golem("out", 12, -9)], [spell]);
+    run(0.1);
+    fight.player.health = 40;
+    fight.player.calm = 0;
+    fight.cast("q", look);
+    run(4);
+    const [{ foe }, { foe: other }] = fight.foes;
+    expect(foe.full - foe.health).toBeGreaterThan(40);
+    expect(foe.full - foe.health).toBeLessThan(80);
+    expect(foe.blind).toBe(0);
+    expect(other.health).toBe(other.full);
+    // The player stands a step behind its near end.
+    expect(fight.player.health).toBe(40);
+  });
+
+  it("holds an enemy, burns it and shields the player for as long as it says", () => {
+    const { fight, look, run } = begin([golem("g", 0, -9)], [{ ...ICE, count: 1, does: [effect("stop", "enemies", 0, 5), effect("burn", "enemies", 10, 3), effect("shield", "you", 30, 20)] }]);
+    run(0.1);
+    fight.cast("q", look);
+    run(3);
+    const [{ foe }] = fight.foes;
+    expect(foe.stunned).toBeGreaterThan(1.5);
+    expect(fight.player.shield).toBe(30);
+    run(5);
+    expect(foe.full - foe.health).toBeCloseTo(30, -1);
+    expect(foe.stunned).toBe(0);
+  });
+
+  it("hurts whoever stands where it lands, when it's aimed at a spot", () => {
+    const { fight, look, run } = begin([golem("g", 0, -9), golem("away", 9, -9)], [{ ...ICE, aim: "look", way: "fall" }]);
+    look.way = [0, -0.17, -0.985];
+    run(0.1);
+    fight.cast("q", look);
+    run(4);
+    const [{ foe }, { foe: other }] = fight.foes;
+    expect(foe.health).toBeLessThan(foe.full);
+    expect(other.health).toBe(other.full);
+  });
 });
 
 describe("a field of dark glass", () => {

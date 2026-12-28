@@ -2092,6 +2092,7 @@ export class SceneView {
   /** The spell the player's hands are busy with, and how far they are: under 1 they gather it, from 1 to 2 they throw. */
   private casting(): { ahead: { x: number; z: number }; share: number } | null {
     for (const { spell, time, ahead, bolts } of this.fight?.casts ?? []) {
+      if (time < 0) continue;
       const { first, forming, grows, holds, leaving } = TIMING[spell.element], throws = first + forming + grows + holds - 0.1, over = throws + (bolts.length > 1 ? leaving : 0.1) + 0.35;
       if (time < over) return { ahead, share: time < throws ? time / throws : 1 + (time - throws) / (over - throws) };
     }

@@ -1,3 +1,5 @@
+import type { Effect } from "./spells";
+
 /** Spells that fill a space for a while: dark glass that runs ahead of the player in a straight line. `backend/app/services/spells.py` checks them. */
 export interface FieldShape {
   /** Metres ahead, from side to side, and up. */
@@ -24,6 +26,8 @@ export interface Field {
   ahead: { x: number; z: number };
   /** Seconds since it was cast. */
   age: number;
+  /** What it does to whoever stands in it, instead of what dark glass does by itself. */
+  does?: Effect[];
 }
 
 /** Seconds from the cast until the first pane rises, and how long all of them take to fall. */
