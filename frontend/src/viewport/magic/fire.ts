@@ -23,8 +23,7 @@ export class Fire {
   private flying = new Map<Bolt, Flying>();
   /** Flames that a blast leaves in the air for a moment. */
   private blasts: { ball: Ball; age: number; life: number; size: number }[] = [];
-  /** The spell that set somebody alight, and the one that was cast last. */
-  private lit = new WeakMap<Foe, Spell>();
+  /** The spell that was cast last. */
   private last: Spell | null = null;
   private burns = new Map<Foe, { due: number; smoke: number; licks: Ball[]; age: number }>();
   private flash = { power: 0, at: new THREE.Vector3() };
@@ -40,7 +39,6 @@ export class Fire {
 
   happen(event: Happening) {
     if (event.what === "cast") this.last = event.cast.spell;
-    if (event.what === "lands" && event.cast.target) this.lit.set(event.cast.target, event.cast.spell);
     if (event.what === "forms") this.form(event.cast, event.bolt);
     else if (event.what === "leaves") this.leave(event.bolt);
     else if (event.what === "lands") this.land(event.cast, event.bolt);
@@ -111,7 +109,7 @@ export class Fire {
 
   /** Flames climb up an enemy for as long as it burns. */
   private burn(foe: Foe, delta: number, shown: Ball[]) {
-    this.stage.wear(this.lit.get(foe) ?? null);
+    this.stage.wear(foe.lit);
     let burn = this.burns.get(foe);
     if (!burn) this.burns.set(foe, burn = { due: 0, smoke: 0, age: 0, licks: LICKS.map((_, i) => ({ at: new THREE.Vector3(), reach: 0, back: new THREE.Vector3(), seed: i * 0.13 + Math.random(), power: 0 })) });
     const { share, motes } = this.stage, strong = Math.min(1, foe.burning / 1.2) * (0.45 + 0.55 * foe.charred);
@@ -149,7 +147,7 @@ export class Fire {
       ball.reach = Math.max(0.01, size * grown * (1 + 0.06 * Math.sin(cast.time * 23 + bolt.seed * 9)));
       ball.power = Math.min(1, grown * 1.4) * (flies ? 1.15 : 0.95 + 0.25 * Math.min(1, ready));
       // Still, its flames go up. Flying, they lie behind it.
-      const want = flies ? way.clone().multiplyScalar(-size * 4.2) : new THREE.Vector3(0, size * 1.9 * grown, 0);
+      const trail = cast.spell.look?.trail ?? 1, want = flies ? way.clone().multiplyScalar(-size * (1.4 + 2.8 * trail)) : new THREE.Vector3(0, size * 1.9 * grown, 0);
       ball.back.lerp(want, 1 - Math.exp(-delta * (flies ? 16 : 8)));
       shown.push(ball);
       bright += grown * size / 0.26;
@@ -157,7 +155,7 @@ export class Fire {
       item.run += delta;
       if (flies) {
         trails.follow(bolt, ball.at.clone().addScaledVector(way, -size), size * 0.55, GLOW);
-        if (item.run > 0.022) {
+        if (item.run * trail > 0.022) {
           item.run = 0;
           const tail = ball.at.clone().addScaledVector(way, -size * 1.4);
           this.flame(tail.add(around(size * 0.4)), way.clone().multiplyScalar(roll(1, 4)).add(around(0.5)), size * roll(0.8, 1.2), roll(0.28, 0.6), roll(0.7, 0.95), size * 2.4);
@@ -187,7 +185,7 @@ export class Fire {
     const want = count ? Math.min(1.5, bright * 0.42) : warm ? 0.95 * Math.min(1, warm.burning) : 0;
     this.near.power += (want - this.near.power) * (1 - Math.exp(-delta * 8));
     this.flash.power *= Math.exp(-delta * 6);
-    this.stage.wear(count || !warm ? this.last : this.lit.get(warm) ?? this.last);
+    this.stage.wear(count || !warm ? this.last : warm.lit);
     lights.set(0, this.near.at, GLOW, this.near.power * flutter);
     lights.set(1, this.flash.at, GLOW, this.flash.power);
   }

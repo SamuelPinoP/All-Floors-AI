@@ -222,7 +222,9 @@ def read_aspect(
     """The look after "set the brightness of it to 2" or "increase its size", and what is left of the sentence.
     None when that says nothing about how much."""
     part = _ASPECTS[aspect.casefold()]
-    if part not in HAS[element]:
+    # A higher sound isn't a louder one.
+    of_height = aspect.casefold().startswith("sound") and re.search(r"\b(?:higher|lower)\b", how, re.I)
+    if part not in HAS[element] or of_height:
         return None
     was = {**SpellLook().model_dump(), **(old or {})}
     up, down = _MORE.search(verb) or _MORE.search(how), _LESS.search(verb) or _LESS.search(how)
@@ -242,7 +244,8 @@ def read_aspect(
     if part == "pitch":
         times = 1.25
     base = was[part] or (0.6 if up else 0)
-    return {**was, part: _limit(part, base * times if up else base / times)}, (_LESS if down else _MORE).sub(" ", how, 1)
+    left = (_LESS if down else _MORE).sub(" ", how, count=1)
+    return {**was, part: _limit(part, base * times if up else base / times)}, left
 
 
 def _named(color: str) -> str:

@@ -14,7 +14,7 @@ const ROUND = 26 * 2 * Math.PI;
 function Slot({ spell, onCast, touch }: { spell: Spell; onCast: (key: string) => void; touch: boolean }) {
   const key = spell.key.toUpperCase();
   const picture = (
-    <SpellPicture element={spell.element} className="fight__picture">
+    <SpellPicture element={spell.element} look={spell.look} color={spell.color} className="fight__picture">
       <circle data-wait cx="36" cy="36" r="26" fill="none" stroke="#05080d" strokeOpacity="0.74" strokeWidth="52" strokeDasharray={ROUND} strokeDashoffset={ROUND} transform="rotate(-90 36 36)" />
     </SpellPicture>
   );

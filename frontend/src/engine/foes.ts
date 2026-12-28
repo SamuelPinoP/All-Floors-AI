@@ -1,3 +1,4 @@
+import type { Spell } from "./spells";
 import type { SceneObject } from "../types";
 import type { FoePart } from "./parts";
 
@@ -38,6 +39,10 @@ export class Foe {
   charred = 0;
   /** Seconds it can't move, because lightning went through it. */
   stunned = 0;
+  /** The spells that made it so, for the colour of their ice, their fire and their sparks. */
+  iced: Spell | null = null;
+  lit: Spell | null = null;
+  struck: Spell | null = null;
   /** Seconds until it can see again, after it stood in darkness. */
   blind = 0;
   /** The last hits push it around: a speed over the ground that dies away. */

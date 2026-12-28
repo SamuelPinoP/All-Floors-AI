@@ -211,7 +211,7 @@ export class Motes extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Shade
       drag: 0, lift: 0, streak: 0, heat: 0, fadeIn: 0.12, floor: null, dye: this.dye, ...mote,
     };
     // Mist takes on a little of the colour, but it doesn't shine by itself.
-    if (this.dye !== PLAIN) full.colour = dyed(full.colour, full.shines ? this.dye : { ...this.dye, bright: 1 });
+    if (this.dye !== PLAIN) full.colour = dyed(full.colour, full.shines ? this.dye : { ...this.dye, full: Math.min(1.2, this.dye.full), bright: 1 });
     if (this.all.length < this.most) { this.all.push(full); return; }
     let oldest = 0;
     for (let i = 1; i < this.all.length; i++) if (this.all[i].age / this.all[i].life > this.all[oldest].age / this.all[oldest].life) oldest = i;

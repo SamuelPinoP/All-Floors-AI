@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
-import type { Element } from "../engine/spells";
+import { PLAIN_LOOK, type Element, type Spell } from "../engine/spells";
+import { dyeOf } from "../viewport/magic/dye";
 
 /** What each element looks like on screen: its light, its body and its shade. */
 const TONES: Record<Element, { light: string; body: string; shade: string; night: string }> = {
@@ -42,10 +43,16 @@ function Drawing({ element }: { element: Element }) {
 }
 
 /** A square picture of what a spell throws. `children` lie over the picture, inside its rounded edge. */
-export function SpellPicture({ element, className, children }: { element: Element; className?: string; children?: ReactNode }) {
+/** Its light in the color that somebody gave it. */
+function dyedLike({ element, look, color }: Pick<Spell, "element" | "look" | "color">): string | undefined {
+  const { turn, full, bright } = dyeOf(element === "ghost" ? { element: "ghost", look: { ...PLAIN_LOOK, ...look, color: color ?? null } } : { element, look }, true);
+  return turn === 0 && full === 1 && bright === 1 ? undefined : `hue-rotate(${Math.round(turn * 180 / Math.PI)}deg) saturate(${full.toFixed(2)}) brightness(${Math.min(1.35, Math.max(0.6, bright ** 0.5)).toFixed(2)})`;
+}
+
+export function SpellPicture({ element, look, color, className, children }: Pick<Spell, "element" | "look" | "color"> & { className?: string; children?: ReactNode }) {
   const tone = TONES[element], id = `spell${useId().replace(/:/g, "")}`;
   return (
-    <svg viewBox="0 0 72 72" className={className} aria-hidden="true">
+    <svg viewBox="0 0 72 72" className={className} style={{ filter: dyedLike({ element, look, color }) }} aria-hidden="true">
       <defs>
         <radialGradient id={`${id}-back`} cx="0.5" cy="0.35" r="0.8"><stop offset="0" stopColor={tone.shade} /><stop offset="1" stopColor={tone.night} /></radialGradient>
         <linearGradient id={`${id}-rim`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={tone.light} stopOpacity="0.95" /><stop offset="1" stopColor={tone.body} stopOpacity="0.35" /></linearGradient>

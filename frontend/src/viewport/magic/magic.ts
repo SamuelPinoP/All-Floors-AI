@@ -98,7 +98,8 @@ export class Magic {
     scene.add(motes, trails, ...(marks ? [marks] : []));
     const wear = (spell: Pick<Spell, "element" | "look"> | null) => {
       const look = spell?.look ?? PLAIN_LOOK;
-      motes.dye = trails.dye = this.lights.dye = spell?.look ? dyeOf(spell) : PLAIN;
+      motes.dye = trails.dye = this.lights.dye = spell ? dyeOf(spell) : PLAIN;
+      if (marks) marks.dye = motes.dye;
       trails.share = look.trail;
       this.lights.share = look.light;
       return look;

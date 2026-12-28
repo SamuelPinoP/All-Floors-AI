@@ -188,8 +188,28 @@ def known_spells(saved: Any) -> list[dict[str, Any]]:
     kept: list[dict[str, Any]] = []
     for item in saved if isinstance(saved, list) else []:
         try:
-            spell = Spell.model_validate({name: item.get(name) for name in Spell.model_fields if name in item})
+            known = {name: item.get(name) for name in Spell.model_fields if name in item}
+            try:
+                spell = Spell.model_validate(known)
+            except ValidationError:
+                # A look that this studio can't draw is no reason to lose the spell.
+                spell = Spell.model_validate({**known, "look": None})
             kept, _ = with_spell(kept, spell)
         except (ValidationError, ValueError, AttributeError, TypeError):
             continue
     return kept
+
+
+def copied_name(name: str, spells: list[dict[str, Any]]) -> str:
+    """"Fireballs 2" for a copy of "Fireballs". The studio names its copies the same way (`lib/spellKeys.ts`)."""
+    bare, held = re.sub(r" \d+$", "", name)[:55], {spell["name"] for spell in spells}
+    return next(new for number in range(2, 999) if (new := f"{bare} {number}") not in held)
+
+
+# How many can be kept for other worlds.
+MOST_KEPT = 200
+
+
+def to_keep(ask: Spell) -> dict[str, Any]:
+    """A spell on its own, so that any world can have it. A world gives it an id when it comes in."""
+    return {name: value for name, value in complete(ask.model_copy(update={"id": None}), []).items() if name != "id"}

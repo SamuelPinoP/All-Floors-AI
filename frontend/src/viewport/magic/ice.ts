@@ -185,7 +185,7 @@ export class Ice {
       if (flying) {
         trails.follow(bolt, tail, 0.10, COLD);
         item.run += delta;
-        if (item.run > 0.028) { item.run = 0; motes.put({ at: tail.clone().add(around(0.05)), speed: up.clone().multiplyScalar(roll(1, 4)).add(around(0.4)), size: 0.13, grows: 0.75, life: roll(0.3, 0.6), colour: MIST, thick: 0.20, drag: 4, turns: roll(-1, 1) }); }
+        if (item.run * (cast.spell.look?.trail ?? 1) > 0.028) { item.run = 0; motes.put({ at: tail.clone().add(around(0.05)), speed: up.clone().multiplyScalar(roll(1, 4)).add(around(0.4)), size: 0.13, grows: 0.75, life: roll(0.3, 0.6), colour: MIST, thick: 0.20, drag: 4, turns: roll(-1, 1) }); }
       } else if ((item.drips += delta) > 0.11) {
         // Cold air sinks from the ice.
         item.drips = roll(0, 0.05);

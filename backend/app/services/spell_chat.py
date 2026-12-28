@@ -19,7 +19,8 @@ from app.services.pieces import PIECES
 from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
 from app.services.spell_looks import ASPECT, GLOWS, HAS, color_of, look_told, read_aspect, read_look
 from app.services.spells import (
-    ELEMENTS, FREE, MOST_AT_ONCE, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, FieldShape, Spell, usual_damage, with_spell,
+    ELEMENTS, FREE, MAX_SPELLS, MOST_AT_ONCE, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, FieldShape, Spell, copied_name,
+    usual_damage, with_spell,
 )
 from app.services.spell_wishes import ALSO, DOES, NAMED, SETS, SETS_USUAL, TALK, WISHES
 
@@ -125,6 +126,9 @@ _CHANGE = re.compile(
     rf"|{ASPECT})\s+(?:of|for|on)\s+)?"
     rf"(?P<what>{_ONE}|it\b|them\b|(?:key\s+)?[B-HJ-Zb-hj-z0-9]\b(?=\s+to\b))(?P<how>.*)$"
     rf"|^{_ASKS}(?P<whole>{_ONE})\s+(?P<then>(?:should|must|needs? to|has to|now|lands?|throws?)\b.*)$", re.I)
+_COPY = re.compile(
+    rf"^{_ASKS}(?:copy|duplicate|clone|make a (?:copy|duplicate) of|make another copy of|another)\s+"
+    rf"(?P<what>{_ONE}|it\b)(?P<how>.*)$", re.I)
 _WHICH = re.compile(
     rf"^{_ASKS}(?:which|what|list|show(?: me)?)\s+(?:are\s+)?(?:all\s+)?(?:my\s+|the\s+)?spells?\b"
     r"(?:.*\b(?:have|there|got|world)\b.*|)[?.!]*$", re.I)
@@ -654,6 +658,18 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
                  notes=(*notes, *looks, *_left_out(text, element)))
 
 
+def _copy(old: dict[str, Any], how: str, spells: list[dict[str, Any]]) -> Asked:
+    """The same spell once more, on another key."""
+    said = _details(how)
+    if wrong := _wrong_key(how, said, spells):
+        return Asked(answer=wrong)
+    if len(spells) >= MAX_SPELLS:
+        return Asked(answer=f"A world can hold {MAX_SPELLS} spells. Remove one first.")
+    name = said.get("name") or copied_name(old["name"], spells)
+    new = {part: value for part, value in old.items() if part != "id"} | {"key": said.get("key"), "name": name}
+    return Asked(spell=Spell.model_validate(new))
+
+
 def read(message: str, project: dict[str, Any]) -> Asked | None:
     """What a sentence asks of spells, or None when it isn't about them."""
     text = re.sub(r"\s+", " ", message).strip()
@@ -673,6 +689,12 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
         if not chosen:
             return Asked(answer="There's no such spell in this world.")
         return Asked(remove=tuple(spell["id"] for spell in chosen))
+    if spells and (found := _COPY.match(text)):
+        chosen = _meant(found["what"], spells, project)
+        if len(chosen) > 1:
+            return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
+        if chosen:
+            return _copy(chosen[0], found["how"], spells)
     try:
         about = spells or re.search(rf"\b(?:the|my|this|that)\b.*\b{_SPELL}\b", text, re.I)
         return (_change(text, spells, project) if about else None) or _create(text, spells)

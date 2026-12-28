@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BLOW, type Foe } from "../../engine/foes";
+import { DYED, dyeOf, PLAIN } from "../magic/dye";
 import { bendLeg } from "../character/gait";
 import type { Thud } from "../magic/earth";
 import type { Model } from "../models/library";
@@ -14,14 +15,16 @@ const bend = (x: number, y = 0, z = 0) => around(Y, y).multiply(around(X, x)).mu
 interface Fallen { speed: THREE.Vector3; axis: THREE.Vector3; turns: number; rest: number; still: boolean }
 
 /** Stone that can freeze over: frost creeps across it, and what glows inside goes out. Fire leaves soot on it, with embers in the cracks. */
-function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; frost: { value: number }; heat: { value: number }; soot: { value: number }; time: { value: number } } {
-  const material = source.clone(), frost = { value: 0 }, heat = { value: 1 }, soot = { value: 0 }, time = { value: 0 };
+function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; ice: { value: THREE.Vector3 }; fire: { value: THREE.Vector3 }; frost: { value: number }; heat: { value: number }; soot: { value: number }; time: { value: number } } {
+  const material = source.clone(), ice = { value: new THREE.Vector3(0, 1, 1) }, fire = { value: new THREE.Vector3(0, 1, 1) }, frost = { value: 0 }, heat = { value: 1 }, soot = { value: 0 }, time = { value: 0 };
   material.emissiveIntensity = 1;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { foeFrost: frost, foeHeat: heat, foeSoot: soot, foeTime: time });
+    Object.assign(shader.uniforms, { foeIce: ice, foeFire: fire, foeFrost: frost, foeHeat: heat, foeSoot: soot, foeTime: time });
     shader.vertexShader = "varying vec3 vStone;\nvarying vec3 vStoneUp;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vStone = position;")
       .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\n  vStoneUp = objectNormal;");
     shader.fragmentShader = `uniform float foeFrost, foeHeat, foeSoot, foeTime;
+      uniform vec3 foeIce, foeFire;
+      ${DYED}
       varying vec3 vStone, vStoneUp;
       float stoneHash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float stoneNoise(vec3 p) {
@@ -38,17 +41,17 @@ function stone(source: THREE.MeshStandardMaterial): { material: THREE.MeshStanda
         float iceBroad = stoneNoise(iceAt * 3.1) * 0.6 + stoneNoise(iceAt * 8.3) * 0.4, iceFine = stoneNoise(iceAt * 27.0) * 0.6 + stoneNoise(iceAt * 61.0) * 0.4;
         float iceLine = 1.0 - smoothstep(0.0, 0.05, abs(stoneNoise(iceAt * 7.0 + 40.0) * 0.7 + stoneNoise(iceAt * 17.0) * 0.3 - 0.5));
         stoneIced = foeFrost < 0.01 ? 0.0 : smoothstep(1.02 - foeFrost * 1.25, 1.22 - foeFrost * 1.05, iceBroad + 0.10 * iceFine + 0.12 * vStoneUp.y + 0.10 * iceLine);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.045, 0.145, 0.235), vec3(0.42, 0.62, 0.76), 0.22 * iceFine + 0.60 * iceLine * iceLine + 0.26 * smoothstep(0.45, 0.98, vStoneUp.y)), stoneIced * 0.90);
+        diffuseColor.rgb = mix(diffuseColor.rgb, dyed(mix(vec3(0.045, 0.145, 0.235), vec3(0.42, 0.62, 0.76), 0.22 * iceFine + 0.60 * iceLine * iceLine + 0.26 * smoothstep(0.45, 0.98, vStoneUp.y)), vec3(foeIce.xy, 1.0)), stoneIced * 0.90);
         float stoneBurnt = foeSoot * smoothstep(0.25, 0.75, iceBroad + 0.35 * foeSoot);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.16, 0.13, 0.12) + 0.14 * iceFine, stoneBurnt * (1.0 - stoneIced));`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.20 + 0.40 * iceFine, stoneIced);")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         totalEmissiveRadiance *= foeHeat * (1.0 - 0.88 * stoneIced) * (1.0 - 0.55 * foeFrost);
-        totalEmissiveRadiance += vec3(0.05, 0.22, 0.38) * stoneIced * iceLine * 0.7;
-        totalEmissiveRadiance += vec3(2.6, 0.62, 0.08) * pow(iceLine, 6.0) * stoneBurnt * (0.35 + 0.65 * stoneNoise(iceAt * 5.0 + vec3(0.0, foeTime * 1.6, 0.0))) * smoothstep(0.45, 0.72, stoneNoise(iceAt * 2.3 + 7.0));`);
+        totalEmissiveRadiance += dyed(vec3(0.05, 0.22, 0.38), foeIce) * stoneIced * iceLine * 0.7;
+        totalEmissiveRadiance += dyed(vec3(2.6, 0.62, 0.08), foeFire) * pow(iceLine, 6.0) * stoneBurnt * (0.35 + 0.65 * stoneNoise(iceAt * 5.0 + vec3(0.0, foeTime * 1.6, 0.0))) * smoothstep(0.45, 0.72, stoneNoise(iceAt * 2.3 + 7.0));`);
   };
   material.customProgramCacheKey = () => "foe-stone";
-  return { material, frost, heat, soot, time };
+  return { material, ice, fire, frost, heat, soot, time };
 }
 
 /** One golem on the screen. Nothing of it was animated by hand: every pose is worked out from what the fight says. */
@@ -121,6 +124,7 @@ export class Golem {
     look.frost.value += (cold - look.frost.value) * (1 - Math.exp(-delta * (cold > look.frost.value ? 7 : 1.6)));
     look.soot.value += (foe.charred - look.soot.value) * (1 - Math.exp(-delta * 6));
     look.time.value += delta;
+    for (const [part, spell] of [[look.ice, foe.iced], [look.fire, foe.lit]] as const) { const { turn, full, bright } = spell ? dyeOf(spell) : PLAIN; part.value.set(turn, full, bright); }
     if (foe.beaten) return this.lie(delta, ground);
     this.lit += ((foe.blind ? 0.04 : 1) - this.lit) * (1 - Math.exp(-delta * 5));
     look.heat.value = 2.4 + 1.3 * Math.sin(this.time * 1.7) * 0.4 + (foe.doing === "strike" ? 2.5 * ease(0, BLOW.lands, foe.since) * (1 - ease(BLOW.lands, BLOW.over, foe.since)) : 0);

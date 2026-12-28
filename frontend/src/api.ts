@@ -1,4 +1,5 @@
 import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo, Together } from "./types";
+import type { Spell } from "./engine/spells";
 import type { LocalAi } from "./lib/localAi";
 import type { Maker, MakerJob } from "./lib/maker";
 import type { PictureLook } from "./lib/pictures";
@@ -67,6 +68,9 @@ export interface Handover {
   others: string[];
 }
 
+/** A spell that any world can have. */
+export interface KeptSpell { id: string; spell: Omit<Spell, "id"> }
+
 /** Somebody in the world, and what was said before. */
 export interface Meeting { greeting: string; turns: Array<{ you: string; they: string }> }
 
@@ -113,6 +117,10 @@ export const api = {
     const answer = await reach(`/api/further/${place}`, { method: "DELETE" });
     if (!answer.ok) throw new Error(await errorMessage(answer));
   },
+  /** Spells that were kept for any world. */
+  keptSpells: () => request<{ spells: KeptSpell[] }>("/api/spells"),
+  keepSpell: (spell: Spell) => request<KeptSpell>("/api/spells", { method: "POST", body: JSON.stringify(spell) }),
+  dropSpell: async (id: string) => { const gone = await reach(`/api/spells/${id}`, { method: "DELETE" }); if (!gone.ok) throw new Error(await errorMessage(gone)); },
   keepSound: (file: Blob) => request<{ file: string }>("/api/sounds", {
     method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
   }),

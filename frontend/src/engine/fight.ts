@@ -245,6 +245,7 @@ export class Fight {
     this.hurt(target, spell.damage, bolt.way, spell.element === "fire" ? 2.6 : spell.element === "lightning" ? 1.8 : spell.element === "ghost" ? 6 : 1.1);
     if (spell.element === "ice") {
       target.chill = Math.min(1, target.chill + 1 / FREEZES);
+      target.iced = spell;
       target.burning = 0;
     } else if (spell.element === "fire") {
       if (target.frozen) target.frozen = 1e-6;
@@ -253,11 +254,13 @@ export class Fight {
       target.burnt = Math.max(target.burning ? target.burnt : 0, spell.damage * BURN);
       if (!target.burning) this.happened.push({ what: "burns", foe: target });
       target.burning = BURNS;
+      target.lit = spell;
     } else if (spell.element === "ghost") {
       if (target.doing === "strike") target.begin("rest");
     } else {
       if (!target.stunned) this.happened.push({ what: "stuns", foe: target });
       target.stunned = STUNNED;
+      target.struck = spell;
       if (target.doing === "strike") target.begin("rest");
     }
   }

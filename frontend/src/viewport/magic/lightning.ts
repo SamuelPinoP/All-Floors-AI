@@ -17,8 +17,6 @@ export class Lightning {
   private arcs: Arcs;
   private crackles = new Map<Foe, number>();
   private flashes: { at: THREE.Vector3; age: number; power: number; spell: Spell }[] = [];
-  /** The spell whose sparks still run over somebody. */
-  private hit = new WeakMap<Foe, Spell>();
   private gather = { at: new THREE.Vector3(), power: 0, due: 0 };
 
   constructor(private stage: Stage) {
@@ -47,7 +45,6 @@ export class Lightning {
     // From the clouds it hits the top of a head, or the ground.
     if (falls && foe) at.set(foe.x + (at.x - foe.x) * 0.5, foe.y + foe.tall * roll(0.82, 0.98), foe.z + (at.z - foe.z) * 0.5);
     const from = falls ? at.clone().add(new THREE.Vector3(roll(-9, 9), roll(30, 38), roll(-9, 9))) : new THREE.Vector3(...(bolt.from ?? bolt.at)), big = Math.min(1, 0.45 + 1.6 / Math.sqrt(cast.bolts.length)) * (cast.spell.look?.size ?? 1);
-    if (foe) this.hit.set(foe, cast.spell);
     this.strike(fork(from, at, (falls ? 0.055 : 0.030) * (0.6 + 0.4 * big), Math.round((falls ? 7 : 3) * (0.4 + 0.6 * share)), falls ? 6 : 5));
     const ground = foe ? new THREE.Vector3(foe.x, height(foe.x, foe.z), foe.z) : at.clone();
     if (foe) {
@@ -90,7 +87,7 @@ export class Lightning {
     // Sparks keep running over whoever was hit.
     for (const foe of foes) {
       if (foe.stunned <= 0 || foe.beaten) { this.crackles.delete(foe); continue; }
-      stage.wear(this.hit.get(foe) ?? null);
+      stage.wear(foe.struck);
       let due = (this.crackles.get(foe) ?? 0) + delta * (8 + 14 * share) * Math.min(1, foe.stunned);
       for (; due > 1; due--) {
         const on = () => { const turn = roll(0, 6.28), up = roll(0.08, 1), far = foe.wide * (0.20 + 0.18 * Math.sin(Math.min(1, up * 1.15) * Math.PI)); return new THREE.Vector3(foe.x + Math.sin(turn) * far, foe.y + foe.tall * up, foe.z + Math.cos(turn) * far); };
@@ -114,7 +111,7 @@ export class Lightning {
     stage.wear(brightest);
     stage.around.flare.value.copy(dyed(BLUE, stage.dye)).multiplyScalar(lights.share * flare * 0.055 * Math.max(0.4, lights.bright));
     const stunned = foes.find((foe) => foe.stunned > 0 && !foe.beaten);
-    stage.wear((stunned ? this.hit.get(stunned) : next?.spell ?? brightest) ?? null);
+    stage.wear(stunned ? stunned.struck : next?.spell ?? brightest);
     if (stunned) lights.set(0, new THREE.Vector3(stunned.x, stunned.y + stunned.tall * 0.6, stunned.z), BLUE, Math.min(1, stunned.stunned) * roll(0.15, 0.7));
     else if (gather.power > 0.02) lights.set(0, gather.at, BLUE, gather.power * roll(0.25, 0.6));
   }

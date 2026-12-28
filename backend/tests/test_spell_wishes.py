@@ -20,7 +20,7 @@ ICE = {"id": "s1", "name": "Ice shards", "key": "q", "element": "ice", "way": "t
     ("Create an ice spell that knocks the enemy back", "ice", "push or pull", "enough ice freezes one"),
     ("Create a fire spell that explodes on impact and hurts everyone nearby", "fire", "blow up", "hurts what it hits"),
     ("Create an ice spell on F that summons three wolves", "ice", "call creatures", "a ghost ship"),
-    ("Make a purple lightning spell with 8 bolts", "lightning", "take another color", "Its element"),
+    ("Create a dark spell with a field of purple glass", "dark", "take another color", "can shine in any color"),
     ("Create a fire spell that slows the enemy", "fire", "slow anybody", "Ice does"),
     ("Create an ice and fire spell with Q", "ice", "has no fire", "a second spell"),
     ("Create an ice spell that teleports me behind the enemy", "ice", "what you can do yourself", "dark glass"),

@@ -13,6 +13,14 @@ export function takenBy(key: string, spells: readonly Spell[], mine: string | nu
   return BUSY[key] ?? spells.find((spell) => spell.key === key && spell.id !== mine)?.name ?? null;
 }
 
+/** "Fireballs 2" for a copy of "Fireballs". `copied_name` in `backend/app/services/spells.py` does the same. */
+export function copiedName(name: string, spells: readonly Spell[]): string {
+  const bare = name.replace(/ \d+$/, "").slice(0, 55);
+  let number = 2;
+  while (spells.some((spell) => spell.name === `${bare} ${number}`)) number++;
+  return `${bare} ${number}`;
+}
+
 const THINGS: Record<Spell["element"], [one: string, many: string]> = {
   ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"], dark: ["field of dark glass", "fields of dark glass"], ghost: ["ghost ship", "ghost ships"],
 };

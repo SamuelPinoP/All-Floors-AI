@@ -53,8 +53,8 @@ Allowed command objects:
 - set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning, dark or ghost,
   a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), aim
   (enemy or look), optional name, damage of each one, reach in metres and cooldown in seconds. A ship also has tall in
-  metres, speed in metres a second and color as hex. Include the id of a
-  spell from the scene to change that one.
+  metres, speed in metres a second and color as hex. look has color (hex) and shares of the usual (1) for bright, size,
+  speed, trail, light, loud and pitch. Include the id of a spell from the scene to change that one.
 - remove_spell: type and spell_id from the scene.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,

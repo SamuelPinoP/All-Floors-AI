@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SHIP_COLOR, type Element, type Spell } from "../../engine/spells";
+import { SHIP_COLOR, type Element, type Spell, type SpellLook } from "../../engine/spells";
 
 /**
  * How the light of a spell becomes another colour: how far round the colour wheel, how colourful, and how
@@ -23,12 +23,22 @@ function wheel(colour: THREE.Color): [turn: number, full: number] {
   return [Math.atan2(y, x), Math.hypot(x, y) / Math.max(1e-6, colour.r + colour.g + colour.b)];
 }
 
-export function dyeOf({ element, look }: Pick<Spell, "element" | "look">): Dye {
+/** What a spell is dyed in. A ship takes its colour whole (`ghost.ts`), so its light needs none, but its picture does. */
+export function dyeOf(spell: Pick<Spell, "element" | "look">, picture = false): Dye {
+  if (!spell.look) return PLAIN;
+  // It's asked for in every frame, and a look is never changed, only replaced.
+  const known = picture ? undefined : DYES.get(spell.look), dye = known ?? work(spell, picture);
+  if (!known && !picture) DYES.set(spell.look, dye);
+  return dye;
+}
+const DYES = new WeakMap<SpellLook, Dye>();
+
+function work({ element, look }: Pick<Spell, "element" | "look">, picture: boolean): Dye {
   const bright = look?.bright ?? 1;
-  // A ship takes its colour whole (`ghost.ts`).
-  if (!look?.color || element === "ghost") return { ...PLAIN, bright };
-  const [from, was] = wheel(OWN[element]), [to, full] = wheel(new THREE.Color(look.color));
-  return { turn: to - from, full: Math.min(2.5, full / was), bright };
+  if (!look?.color || element === "ghost" && !picture) return { ...PLAIN, bright };
+  const own = OWN[element], colour = new THREE.Color(look.color), [from, was] = wheel(own), [to, full] = wheel(colour);
+  // A dark colour is less light of it.
+  return { turn: to - from, full: Math.min(2.5, full / was), bright: bright * (0.2 + 0.8 * Math.max(colour.r, colour.g, colour.b)) };
 }
 
 /** A colour of light in a dye. The shaders do the same with `DYED`. */
