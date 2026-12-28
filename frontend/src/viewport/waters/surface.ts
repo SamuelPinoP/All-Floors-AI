@@ -49,11 +49,13 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
       attribute vec4 course;
       attribute float rush;
+      attribute float deep;
+      varying float vDeep;
       varying vec4 vCourse;
       varying vec3 vWaterAt;
       varying vec3 vWaterUp;
       varying float vRush;`).replace("#include <begin_vertex>", `#include <begin_vertex>
-      vCourse = course; vRush = rush; vWaterUp = normal;
+      vCourse = course; vRush = rush; vDeep = deep; vWaterUp = normal;
       vWaterAt = (modelMatrix * vec4(position, 1.0)).xyz;`);
     shader.fragmentShader = "#define OWN_WEATHER\n" + shader.fragmentShader.replace("#include <common>", `#include <common>
       ${BED_GLSL}
@@ -67,6 +69,7 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
       varying vec3 vWaterAt;
       varying vec3 vWaterUp;
       varying float vRush;
+      varying float vDeep;
       float waterDepth, waterFoam, waterAway;
       vec2 waterSlope;
       vec3 waterNormal;
@@ -81,6 +84,10 @@ export function createWaterMaterial(look: WaterLook, shared: WaterUniforms, fine
         float t = waterTime * waterStyle.y;
         waterAway = distance(cameraPosition, vWaterAt);
         waterDepth = max(vWaterAt.y - bedAt(vWaterAt.xz), 0.0);
+        #ifdef RUNNING
+        // Past the edge of the world the map of the ground is too coarse for a bed, so the river brings its own depth.
+        if (vDeep > 1.5 && any(greaterThan(abs(vWaterAt.xz), vec2(bedSize.x * 0.5)))) waterDepth = vDeep - 2.0;
+        #endif
         vec3 up = normalize(vWaterUp);
         up *= sign(up.y + 0.0001);
         vec3 side = normalize(vec3(vCourse.w, 0.0, -vCourse.z)), on = normalize(cross(side, up));

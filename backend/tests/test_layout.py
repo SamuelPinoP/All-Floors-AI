@@ -190,3 +190,25 @@ def test_nothing_stands_in_front_of_a_door(prompt: str, seed: int) -> None:
             for away in (0.4, 0.9, 1.4):
                 x, z = home.at(0, home.d / 2 + away)
                 assert thing.distance(x, z) > 0.5, f"{obj['label']} stands in front of a door"
+
+
+def test_a_road_that_ends_inside_the_world_ends_in_a_turning_circle() -> None:
+    prompt = "Create a 600m modern coastal city at sunset with 12 residential buildings, a river, roads and vehicles."
+    seen = 0
+    for seed in (137, 274, 411):
+        preview = _world(prompt, seed)
+        circles = [road for road in preview["roads"] if "turning circle" in road["label"]]
+        seen += len(circles)
+        # A circle is the end of a road, and not one more of them.
+        assert preview["stats"]["road_count"] == len(preview["roads"]) - len(circles)
+        for circle in circles:
+            points, name = circle["points"], circle["label"].removesuffix(" turning circle")
+            road = next(road for road in preview["roads"] if road["label"] == name)
+            assert points[0] == points[-1]
+            assert points[0] in (road["points"][0], road["points"][-1]), "the road leads into its circle"
+            assert max(point[1] for point in points) - min(point[1] for point in points) < 3
+            sea = preview["water"]["level_m"] if preview["water"]["visible"] else -math.inf
+            assert min(point[1] for point in points) > sea
+            for house in (o for o in preview["objects"] if o["kind"] == "building"):
+                assert min(math.dist(point[::2], house["position"][::2]) for point in points) > circle["width_m"] / 2
+    assert seen >= 3
