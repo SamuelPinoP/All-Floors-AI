@@ -23,7 +23,7 @@ Traps from these:
 
 ## What comes first from Dec 29: what a player saw on a real PC
 
-The app was played on a Windows PC on Dec 28. It was 0.5.22, as the player describes it. The graphics card isn't known yet. These tickets go ahead of the spells and enemies (#434, #435, #441 to #443, #483):
+The app was played on a Windows PC on Dec 28. It was 0.5.22, as the player describes it. The PC is the one the app is made for: an RTX 4070 Laptop GPU with 8 GB, an i7-14700HX and 32 GB of RAM. The studio's window doesn't ask Windows for the fast card (see #527). These tickets go ahead of the spells and enemies (#434, #435, #441 to #443, #483):
 
 1. **What stops people from playing and making things:** #523 (asking for another or a scary house does nothing), #534 (Add: ask the chat, with Library and Created), #535 (too many confusing questions), #519 (an invisible wall), #408 (stairs, now high priority), #530 (a gap between the floors), #531 (a drawn river lies on the grass as a flat sheet), #527 (slow opening and lag), #532 (Add, sky and the first spell stutter), #515 (textures and leaves keep changing).
 2. **Sounds:** #521 (running), #533 (water, by itself but softer), #520 (wind), #522 (other sounds only when somebody asks).
