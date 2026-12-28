@@ -65,6 +65,26 @@ class FieldShape(PartModel):
     blinds: bool = True
 
 
+class SpellLook(PartModel):
+    """How a spell looks and sounds (#440). Every number is a share of what its kind has by itself, so 1 changes
+    nothing. The studio draws and plays it in `frontend/src/viewport/magic` and `frontend/src/sound/fightSound.ts`."""
+
+    # What its light is colored in. None is the color of its kind.
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    bright: float = Field(default=1, ge=0.2, le=3, allow_inf_nan=False)
+    # How large each shard, ball or bolt is, and how fast it flies. Neither changes how hard it hits.
+    size: float = Field(default=1, ge=0.3, le=3, allow_inf_nan=False)
+    speed: float = Field(default=1, ge=0.3, le=3, allow_inf_nan=False)
+    # What it leaves behind in the air, and the light it throws on what is around it.
+    trail: float = Field(default=1, ge=0, le=2.5, allow_inf_nan=False)
+    light: float = Field(default=1, ge=0, le=3, allow_inf_nan=False)
+    loud: float = Field(default=1, ge=0, le=2, allow_inf_nan=False)
+    pitch: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
+
+
+PLAIN = SpellLook().model_dump()
+
+
 class Spell(PartModel):
     """A spell as somebody asks for it. What is left out gets a sensible value in `complete`."""
 
@@ -88,6 +108,7 @@ class Spell(PartModel):
     # Its speed in metres a second, and what it glows in.
     speed: float | None = Field(default=None, ge=3, le=60, allow_inf_nan=False)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    look: SpellLook | None = None
 
     @field_validator("key")
     @classmethod
@@ -109,6 +130,16 @@ def usual_damage(count: int) -> float:
 
 def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
     """A spell with everything it needs, next to the ones a world has already."""
+    made = _complete(ask, spells)
+    old = next((spell for spell in spells if spell["id"] == ask.id), None) if ask.id else None
+    # A look stays with a spell until it becomes one of another kind.
+    look = ask.look.model_dump() if ask.look else old.get("look") if old and old["element"] == ask.element else None
+    if look and look["color"]:
+        look = {**look, "color": look["color"].lower()}
+    return {**made, "look": look} if look and look != PLAIN else made
+
+
+def _complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
     old = next((spell for spell in spells if spell["id"] == ask.id), None) if ask.id else None
     others = [spell for spell in spells if spell is not old]
     held = {spell["key"] for spell in others}

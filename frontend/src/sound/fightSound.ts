@@ -18,13 +18,16 @@ export class FightSound {
   /** What happened in one frame, heard from where the player is. */
   hear(happened: readonly Happening[], thuds: readonly Thud[], ear: Pick<Ear, "x" | "z" | "yaw">) {
     const count = new Map<Shot, number>();
+    /** How loud and how high the spell is that is heard now. */
+    let voice = { loud: 1, pitch: 1 };
     const at = (name: Shot, x: number, z: number, loud: number, pitch = 1) => {
-      const before = count.get(name) ?? 0, away = Math.hypot(x - ear.x, z - ear.z), heard = loud / (1 + (away / (CARRIES[name] ?? 18)) ** 2);
+      const before = count.get(name) ?? 0, away = Math.hypot(x - ear.x, z - ear.z), heard = loud * voice.loud / (1 + (away / (CARRIES[name] ?? 18)) ** 2);
       if (before >= AT_ONCE || heard < 0.02) return;
       count.set(name, before + 1);
-      this.sound.play(name, heard, sideOf(x, z, ear), pitch);
+      this.sound.play(name, heard, sideOf(x, z, ear), pitch * voice.pitch);
     };
     for (const event of happened) {
+      voice = "cast" in event && event.cast.spell.look || { loud: 1, pitch: 1 };
       if ("bolt" in event) {
         const { bolt, cast: { bolts, spell } } = event, [x, , z] = bolt.at;
         // Many small ones share the room that a single large one would take, and each has a voice of its own.
@@ -44,8 +47,8 @@ export class FightSound {
       } else if ("cast" in event) {
         const { cast: { bolts, goal, spell: { element } } } = event, much = Math.min(1.1, 0.5 + bolts.length / 34);
         if (element === "ghost") continue;
-        if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6, 0, 0.55); }
-        else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55, 0, 1.2); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
+        if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6 * voice.loud, 0, 0.55 * voice.pitch); }
+        else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55 * voice.loud, 0, 1.2 * voice.pitch); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
       } else if ("foe" in event) {
@@ -63,6 +66,7 @@ export class FightSound {
         for (const far of [2, shape.long * 0.4]) at(event.what === "opens" ? "ice-form" : "ice-burst", x + ahead.x * far, z + ahead.z * far, 0.9, event.what === "opens" ? 0.5 : 0.62);
       } else if (event.what === "hurt") this.sound.play("hurt", 0.9);
     }
+    voice = { loud: 1, pitch: 1 };
     for (const { at: spot, hard } of thuds) at("golem-step", spot.x, spot.z, Math.min(1, 0.3 + hard * 1.2));
   }
 }

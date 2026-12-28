@@ -3,7 +3,9 @@ import type { Fight } from "../../engine/fight";
 import type { Foe } from "../../engine/foes";
 import type { Quality } from "../quality";
 import type { SkyState } from "../skyModel";
+import { PLAIN_LOOK, type Spell, type SpellLook } from "../../engine/spells";
 import { Dark } from "./dark";
+import { dyed, dyeOf, PLAIN, type Dye } from "./dye";
 import { Earth, type Thud } from "./earth";
 import { Fire } from "./fire";
 import { Ghost } from "./ghost";
@@ -22,6 +24,9 @@ export interface Bodies { boneAt(foe: Foe, at: THREE.Vector3): THREE.Object3D | 
 export class SpellLights {
   /** Eyes open wide at night, so the same light seems much brighter then. */
   bright = 1;
+  /** What the spell that asks for light now is dyed in, and how much light it throws. */
+  dye: Dye = PLAIN;
+  share = 1;
   private power = [0, 0];
 
   constructor(private around: Around) {}
@@ -31,10 +36,11 @@ export class SpellLights {
 
   /** `power` 1 is about as bright as a street lamp close by. */
   set(index: number, at: THREE.Vector3, colour: THREE.Color, power: number) {
+    power *= this.share;
     if (power <= this.power[index]) return;
     this.power[index] = power;
     this.around.glowAt.value[index].copy(at);
-    this.around.glowLight.value[index].copy(colour).multiplyScalar(power * 1.5 * this.bright);
+    this.around.glowLight.value[index].copy(dyed(colour, this.dye)).multiplyScalar(power * 1.5 * this.bright);
   }
 }
 
@@ -52,6 +58,10 @@ export interface Stage {
   lights: SpellLights;
   bodies: Bodies;
   height(x: number, z: number): number;
+  /** Everything that is drawn from now on belongs to this spell, and looks the way it does. Null is the way each kind looks by itself. */
+  wear(spell: Pick<Spell, "element" | "look"> | null): SpellLook;
+  /** What its light is dyed in. */
+  readonly dye: Dye;
   /** Shakes the view, more the closer it is. */
   shake(amount: number, at: THREE.Vector3): void;
 }
@@ -86,7 +96,14 @@ export class Magic {
     this.calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const motes = new Motes(Math.round(300 + 1100 * share), light, pictured), trails = new Trails(48, light, pictured), marks = pictured ? new Marks(light) : null;
     scene.add(motes, trails, ...(marks ? [marks] : []));
-    this.stage = { group: scene, around: light, pictured, share, motes, trails, marks, lights: this.lights, bodies, height, shake: (amount, at) => { this.shaken = Math.min(1, this.shaken + amount / (1 + (at.distanceTo(this.eye) / 9) ** 2)); } };
+    const wear = (spell: Pick<Spell, "element" | "look"> | null) => {
+      const look = spell?.look ?? PLAIN_LOOK;
+      motes.dye = trails.dye = this.lights.dye = spell?.look ? dyeOf(spell) : PLAIN;
+      trails.share = look.trail;
+      this.lights.share = look.light;
+      return look;
+    };
+    this.stage = { group: scene, around: light, pictured, share, motes, trails, marks, lights: this.lights, bodies, height, wear, get dye() { return motes.dye; }, shake: (amount, at) => { this.shaken = Math.min(1, this.shaken + amount / (1 + (at.distanceTo(this.eye) / 9) ** 2)); } };
     this.ice = new Ice(this.stage);
     this.fire = new Fire(this.stage);
     this.lightning = new Lightning(this.stage);
@@ -109,6 +126,7 @@ export class Magic {
     if (delta > 0) {
       for (const event of fight.happened) {
         const cast = "cast" in event ? event.cast : null, kind = cast?.spell.element;
+        stage.wear(cast?.spell ?? null);
         if (!kind || kind === "ice") this.ice.happen(event);
         else if (kind === "fire") this.fire.happen(event);
         else if (kind === "lightning") this.lightning.happen(event, cast);
@@ -116,6 +134,7 @@ export class Magic {
         this.ghost.happen(event, cast);
         this.earth.happen(event);
       }
+      stage.wear(null);
       for (const thud of thuds) this.earth.thud(thud);
     }
     const foes = fight.foes.map(({ foe }) => foe);
@@ -124,8 +143,10 @@ export class Magic {
     this.ice.update(delta, fight.casts);
     this.fire.update(delta, fight.casts, foes, this.eye);
     this.lightning.update(delta, fight.casts, foes, this.calm);
+    stage.wear(null);
     this.dark.update(delta, fight.fields, foes, this.eye);
     this.ghost.update(delta, fight.casts);
+    stage.wear(null);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
     stage.trails.update(delta, this.eye);

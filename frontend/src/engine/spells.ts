@@ -26,7 +26,25 @@ export interface Spell {
   /** How fast it sails, in metres per second, and the colour it glows in. */
   speed?: number;
   color?: string;
+  /** How it looks and sounds, where that isn't what its kind looks and sounds like by itself. */
+  look?: SpellLook;
 }
+/** Every number is a share of what the kind of spell has by itself, so 1 changes nothing. */
+export interface SpellLook {
+  /** What its light is coloured in, or null for its kind's own. */
+  color: string | null;
+  bright: number;
+  /** How large each shard, ball or bolt is, and how fast it flies. */
+  size: number;
+  speed: number;
+  /** What it leaves behind in the air, and the light it throws on what is around it. */
+  trail: number;
+  light: number;
+  /** How loud it is, and how high it sounds. */
+  loud: number;
+  pitch: number;
+}
+export const PLAIN_LOOK: Readonly<SpellLook> = { color: null, bright: 1, size: 1, speed: 1, trail: 1, light: 1, loud: 1, pitch: 1 };
 /** What a ghost ship glows in when nobody chose a colour. */
 export const SHIP_COLOR = "#91ffed";
 
@@ -150,7 +168,7 @@ export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster,
 }
 
 /** Moves one to where it is `time` seconds into its cast. `goal` is what it will hit. */
-export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way">, time: number, caster: Caster, goal: V3) {
+export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way" | "look">, time: number, caster: Caster, goal: V3) {
   const { grows, speed } = TIMING[spell.element], { ahead } = caster, right = { x: -ahead.z, z: ahead.x };
   if (bolt.state === "landed" || time < bolt.born) return;
   if (time < bolt.leaves) {
@@ -169,8 +187,8 @@ export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way">, time
   if (bolt.state !== "flies") {
     bolt.state = "flies";
     bolt.from = [...bolt.at];
-    // Near or far, there is time to see it go.
-    bolt.lands = bolt.leaves + Math.min(0.72, Math.max(spell.element === "lightning" ? 0.02 : 0.24, lengthOf(between(bolt.at, goal)) / speed));
+    // Near or far, there is time to see it go. One that is twice as fast takes half of it.
+    bolt.lands = bolt.leaves + Math.min(0.72, Math.max(spell.element === "lightning" ? 0.02 : 0.24, lengthOf(between(bolt.at, goal)) / speed)) / (spell.look?.speed ?? 1);
   }
   const share = Math.min(1, (time - bolt.leaves) / (bolt.lands - bolt.leaves)), t = share ** 1.55, start = bolt.from!, line = between(start, goal), long = lengthOf(line), way = unit(line);
   const side = unit([-way[2], 0, way[0]]), over: V3 = [side[0] * bolt.bend[0], bolt.bend[1], side[2] * bolt.bend[0]];

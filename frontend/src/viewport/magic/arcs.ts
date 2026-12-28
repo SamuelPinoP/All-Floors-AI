@@ -1,17 +1,20 @@
 import * as THREE from "three";
+import { DYED, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
 /** One line of lightning: its points, how wide it is, and when in the life of its strike it ends. */
 export interface Arc { points: THREE.Vector3[]; wide: number; /** How bright, where 1 is the main stroke. */ power: number; /** 0 flashes again and again, 1 crackles once. */ quick: number; /** How far along the strike it starts, from 0 to 1. */ from: number; to: number }
 
 const VERTEX = `
-  attribute vec3 along;
+  attribute vec3 along, dye;
+  varying vec3 vDye;
   attribute vec4 look, when;
   uniform float time;
   varying vec4 vLook;
   varying float vAway, vBright, vWarmth;
   void main() {
     vLook = look;
+    vDye = dye;
     float age = time - when.x, quick = when.z, bright;
     // It feels its way down first, then the stroke runs up the same way several times.
     if (quick > 0.5) bright = age < 0.0 ? 0.0 : (0.55 + 0.45 * sin(age * 190.0 + look.w * 40.0)) * exp(-age * 15.0);
@@ -31,13 +34,15 @@ const VERTEX = `
   }`;
 const FRAGMENT = `
   ${AROUND}
+  ${DYED}
+  varying vec3 vDye;
   varying vec4 vLook;
   varying float vAway, vBright, vWarmth;
   void main() {
     if (vBright < 0.004) discard;
     float beside = abs(vLook.x), body = exp(-beside * beside * 170.0), halo = pow(1.0 - beside, 2.6);
     vec3 colour = mix(vec3(9.0, 10.5, 15.0), vec3(5.0, 3.6, 7.5), vWarmth) * body + vec3(0.42, 0.52, 1.75) * halo * 0.62;
-    colour *= vBright;
+    colour = dyed(colour, vDye) * vBright;
     #ifdef PICTURE
       colour *= smoothstep(-0.25, 0.05, farAt(gl_FragCoord.xy / screen) - vAway);
       gl_FragColor = vec4(colour, 0.0);
@@ -60,7 +65,7 @@ export class Arcs extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
 
   constructor(private most: number, private around: Around, pictured: boolean) {
     const geometry = new THREE.BufferGeometry(), index = new Uint32Array(most * 6);
-    for (const [name, size] of [["position", 3], ["along", 3], ["look", 4], ["when", 4]] as const) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(most * 4 * size), size).setUsage(THREE.DynamicDrawUsage));
+    for (const [name, size] of [["position", 3], ["along", 3], ["dye", 3], ["look", 4], ["when", 4]] as const) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(most * 4 * size), size).setUsage(THREE.DynamicDrawUsage));
     for (let i = 0; i < most; i++) index.set([0, 1, 2, 1, 3, 2].map((k) => i * 4 + k), i * 6);
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     super(geometry, new THREE.ShaderMaterial({
@@ -73,8 +78,8 @@ export class Arcs extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   }
 
   /** Lines that strike together, `later` seconds from now. */
-  strike(arcs: readonly Arc[], later = 0) {
-    const { position, along, look, when } = this.geometry.attributes, start = this.around.time.value + later, run = new THREE.Vector3();
+  strike(arcs: readonly Arc[], later = 0, colour: Dye = PLAIN) {
+    const { position, along, dye, look, when } = this.geometry.attributes, start = this.around.time.value + later, run = new THREE.Vector3();
     for (const { points, wide, power, quick, from, to } of arcs) {
       const seed = Math.random(), last = points.length - 1;
       const way = points.map((_, i) => run.copy(points[Math.min(last, i + 1)]).sub(points[Math.max(0, i - 1)]).normalize().clone());
@@ -85,13 +90,14 @@ export class Arcs extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
           const at = slot * 4 + k, end = i + (k >> 1), share = end / last;
           position.setXYZ(at, points[end].x, points[end].y, points[end].z);
           along.setXYZ(at, way[end].x, way[end].y, way[end].z);
+          dye.setXYZ(at, colour.turn, colour.full, colour.bright);
           // Branches get thinner towards their ends.
           look.setXYZW(at, k & 1 ? 1 : -1, from + (to - from) * share, wide * (1 - 0.75 * share * (power < 1 ? 1 : 0)), seed);
           when.setXYZW(at, start, power * (power < 1 ? 1 - 0.7 * share : 1), quick, 0);
         }
       }
     }
-    for (const attribute of [position, along, look, when]) attribute.needsUpdate = true;
+    for (const attribute of [position, along, dye, look, when]) attribute.needsUpdate = true;
     this.until = Math.max(this.until, start + LASTS);
   }
 

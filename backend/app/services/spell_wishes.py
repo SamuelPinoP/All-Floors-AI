@@ -72,8 +72,8 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|upgrad\w*|combos?|xp|skill points?", "be charged, paid for or levelled up",
      "The wait between two casts is what holds it back, such as \"every 10 seconds\"."),
     (r"(?:in\s+)?(?:purple|pink|green|violet|golden|gold|rainbow|silver|turquoise|teal|crimson|multi[\s-]?colou?red"
-     r"|colou?r(?:s|ed|ful)?)", "take another color",
-     "Its element gives it its look. Only a ghost ship can take any color.", ("ghost",)),
+     r"|colou?r(?:s|ed|ful)?)", "take another color with dark glass",
+     "Ice, fire, lightning and a ghost ship can shine in any color.", ("ice", "fire", "lightning", "ghost")),
     (r"walls?|bridges?|platforms?|domes?|cages?|pillars?|barriers?", "build something that stays",
      "A field of dark glass is the one thing that stands for a while.", ("dark",)),
     (r"beams?|lasers?|rays?|spirals?|circl(?:e|es|ing)(?:\s+(?:around|of)\s+\w+)?"
@@ -134,7 +134,8 @@ TALK = re.compile(
 # What can be set about each kind, for the answer to words that nothing here knows.
 SETS = {
     "dark": "I can set its size, how dark it is, how long it stays, the key and the wait between two casts.",
-    "ghost": "I can set how tall and fast it is, its color, how hard it hits, how far it sails, the key and the wait "
-             "between two casts.",
+    "ghost": "I can set how tall and fast it is, its color, how bright and loud it is, how hard it hits, how far it "
+             "sails, the key and the wait between two casts.",
 }
-SETS_USUAL = "I can set how many there are, how hard they hit, how far they go, the key and the wait between two casts."
+SETS_USUAL = ("I can set how many there are, how hard they hit, how far they go, the key, the wait between two casts, "
+              "and their color, brightness, size, speed, trail, light and sound.")
