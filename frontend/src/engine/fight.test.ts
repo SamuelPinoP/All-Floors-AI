@@ -241,6 +241,79 @@ describe("fire and lightning", () => {
   });
 });
 
+describe("people at the player's side", () => {
+  const friend = (id: string, x: number, z: number, ally = {}): SceneObject => ({
+    id, label: "Mara", kind: "person", category: "People", position: [x, 0, z], size: [0.6, 1.75, 0.4], rotation_y: 0, color: "#fff", accent: "#fff", emissive: 0, parts: { ally },
+  }) as SceneObject;
+  const effect = (what: Effect["what"], whom: Effect["whom"], much = 10, lasts = 0): Effect => ({ what, whom, much, lasts });
+
+  it("comes along with the player, or stays at a post", () => {
+    const { fight, player, run } = begin([friend("a", 2, 2), friend("b", -3, 0, { stays: "guard" })]);
+    run(1);
+    expect(fight.allies[0].doing).toBe("rest");
+    player.z = -20;
+    run(12);
+    const [a, b] = fight.allies;
+    expect(Math.hypot(a.x, a.z + 20)).toBeLessThan(4);
+    expect([b.x, b.z]).toEqual([-3, 0]);
+  });
+
+  it("strikes an enemy that is near by itself, and is left alone by the player's spells", () => {
+    const { fight, look, run, count } = begin([golem("g", 0, -8, { strength: 0 }), friend("a", 1.4, -6, { strength: 10 })]);
+    run(8);
+    const [{ foe }] = fight.foes, [ally] = fight.allies;
+    expect(count("hits")).toBeGreaterThanOrEqual(3);
+    expect(foe.health).toBe(300 - 10 * count("hits"));
+    expect(fight.cast("q", look)).not.toBeNull();
+    run(3);
+    expect(count("lands")).toBe(20);
+    expect(ally.health).toBe(ally.full);
+  });
+
+  it("goes for nobody far from the player", () => {
+    const { fight, run, count } = begin([golem("g", 0, -30), friend("a", 1, 0)]);
+    run(4);
+    expect(count("strikes")).toBe(0);
+    expect(Math.hypot(fight.allies[0].x, fight.allies[0].z)).toBeLessThan(4);
+  });
+
+  it("is struck in the player's place when they stand nearer, goes down, and gets up again", () => {
+    const { fight, player, run, count } = begin([golem("g", 0, -4, { notice: 12, speed: 0, strength: 60 }), friend("a", 0, -2, { stays: "guard", strength: 0 })]);
+    player.z = 9;
+    run(8);
+    expect(count("sinks")).toBe(1);
+    expect(fight.player.health).toBe(100);
+    const [ally] = fight.allies;
+    expect(ally.beaten).toBe(true);
+    fight.foes[0].foe.begin("beaten");
+    run(13);
+    expect(count("rises")).toBe(1);
+    expect(ally.health).toBeGreaterThanOrEqual(50);
+  });
+
+  it("is healed and shielded by a spell for allies, and an enemy isn't", () => {
+    const { fight, look, run } = begin([golem("g", 0, -9), friend("a", 3, 6, { stays: "guard" })], [{ ...ICE, count: 4, does: [effect("heal", "allies", 5), effect("shield", "allies", 30, 20), effect("damage", "enemies", 1)] }]);
+    run(0.1);
+    const [ally] = fight.allies, [{ foe }] = fight.foes;
+    ally.health = 40;
+    ally.calm = 0;
+    fight.cast("q", look);
+    run(3);
+    expect([ally.health, ally.shield, foe.health, fight.player.shield]).toEqual([60, 30, 296, 0]);
+  });
+
+  it("goes on where it was when a saved game opens", () => {
+    const first = begin([friend("a", 2, 2)]);
+    first.player.z = -20;
+    first.run(12);
+    first.fight.allies[0].health = 70;
+    const again = begin([friend("a", 2, 2)]);
+    again.game.load(first.game.save());
+    const [was] = first.fight.allies, [now] = again.fight.allies;
+    expect([now.health, now.x, now.z]).toEqual([70, Number(was.x.toFixed(3)), Number(was.z.toFixed(3))]);
+  });
+});
+
 describe("a ghost ship", () => {
   const SHIP: Spell = { id: "s2", name: "Ghost ship", key: "g", element: "ghost", way: "throw", aim: "enemy", count: 1, damage: 100, reach: 45, cooldown: 5, tall: 6 };
 

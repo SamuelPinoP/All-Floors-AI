@@ -9,6 +9,7 @@ export interface Parts {
   body?: BodyPart;
   sound?: SoundPart;
   foe?: FoePart;
+  ally?: AllyPart;
   rules?: Rule[];
 }
 
@@ -71,6 +72,16 @@ export interface FoePart {
   strength?: number;
   /** Metres from which it notices the player. */
   notice?: number;
+}
+
+/** Somebody on the player's side. */
+export interface AllyPart {
+  /** They come along, or stay near where they stand. */
+  stays?: "follow" | "guard";
+  /** How much they take before they go down for a while. */
+  health?: number;
+  /** What a blow of theirs takes from an enemy. */
+  strength?: number;
 }
 
 export type Act = "open" | "close" | "toggle" | "light_on" | "light_off" | "light_toggle" | "sound_on" | "sound_off" | "sound_toggle"

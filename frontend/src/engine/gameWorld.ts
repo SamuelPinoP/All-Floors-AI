@@ -1,4 +1,5 @@
 import type { SceneObject } from "../types";
+import type { Ally } from "./allies";
 import type { Foe } from "./foes";
 import { RUNNERS } from "./runners";
 import type { Action, Lasting, Noise, Parts } from "./parts";
@@ -64,6 +65,8 @@ export class Live {
   fallen: Pose | null = null;
   /** How it is doing, for an enemy. */
   foe: Foe | null = null;
+  /** The same for somebody at the player's side. */
+  ally: Ally | null = null;
   /** Goes up when it moves, appears or goes. */
   changes = 0;
   /** How much it set off in this frame. */
@@ -138,7 +141,7 @@ export class GameWorld {
   constructor(objects: SceneObject[], private host: Host) {
     this.everything = objects;
     const moving = changing(objects);
-    for (const object of objects) if (moving.has(object.id) || object.parts?.rules?.length || object.parts?.sound) this.live.set(object.id, new Live(object));
+    for (const object of objects) if (moving.has(object.id) || object.parts?.rules?.length || object.parts?.sound || object.parts?.ally) this.live.set(object.id, new Live(object));
     for (const me of this.live.values()) {
       for (const name of Object.keys(RUNNERS) as (keyof Parts)[]) {
         const part = me.home.parts?.[name];
