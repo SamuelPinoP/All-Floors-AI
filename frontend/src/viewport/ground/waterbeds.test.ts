@@ -105,11 +105,19 @@ describe("a river that somebody draws", () => {
   it("reaches a lake at the lake's height", () => {
     const preview = world((x) => 10 - x * 0.05, [water("river", [[-70, 0, 0], [40, 0, 0]]), water("surface", [[40, 0, 0], [40, 0, 24]], { id: "lake", width: 48 })]);
     const lake = drawn(preview).find((one) => one.lake)!.lake!, stream = drawn(preview).find((one) => !one.lake)!.streams[0];
-    expect(stream.points[stream.points.length - 1][1]).toBeCloseTo(lake.level, 2);
+    expect(lake.level - stream.points[stream.points.length - 1][1]).toBeCloseTo(0.06, 2);
     // It ends a step past the shore, so there is never water on water.
     expect(stream.points[stream.points.length - 1][0]).toBeLessThan(22);
     expect(stream.ends).toEqual([true, false]);
     for (let x = 12; x < 30; x += 0.5) expect(groundHeight(preview.terrain, x, 0)).toBeLessThan(waterLevelAt(preview, x, 0) ?? -9);
+  });
+
+  it("ends at the shore of a lake that is wider than the circle it was saved with", () => {
+    const lake = { kind: "lake", center: [60, 0], radius_m: 20, level_m: 4 }, basin: Height = (x, z) => Math.hypot(x - 60, z) < 30 ? 2 : 9 - Math.max(0, x) * 0.05;
+    const [{ streams: [stream] }] = drawn(world(basin, [water("river", [[-60, 0, 0], [60, 0, 0]])], { water: { visible: true, kind: "lake", level_m: 4, bodies: [lake] } as unknown as Preview["water"] })), last = stream.points[stream.points.length - 1];
+    expect(last[0]).toBeGreaterThan(28);
+    expect(last[0]).toBeLessThan(38);
+    expect(last[1]).toBeCloseTo(3.94, 2);
   });
 
   it("is waded through, and stops who can't stand in it", () => {
@@ -177,6 +185,6 @@ describe("a waterfall that somebody draws", () => {
   it("goes on where a river comes to the edge", () => {
     const preview = world(cliff, [water("river", [[-80, 0, 10], [-40, 0, -4], [-1, 0, 0]], { id: "r", width: 6 }), water("waterfall", [[-1, 0, 0], [12, 0, 0]], { width: 6 })]);
     const river = drawn(preview).find(({ feature }) => feature.id === "r")!.streams[0], { fall } = drawn(preview).find((one) => one.fall)!;
-    expect(river.points[river.points.length - 1][1]).toBeCloseTo(fall![0][1], 1);
+    expect(river.points[river.points.length - 1][1]).toBeCloseTo(fall![0][1] - 0.06, 1);
   });
 });

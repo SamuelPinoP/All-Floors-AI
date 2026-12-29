@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Preview, River, WaterFeature } from "../../types";
-import { riverLevelAt, standingAt } from "../waters/standing";
+import { inBody, riverLevelAt, standingAt } from "../waters/standing";
 import { gridHeight, shapeOf, type GroundShape } from "./shape";
 
 type Point = [number, number, number];
@@ -225,7 +225,9 @@ function digFall(feature: WaterFeature, heights: Float32Array, side: number, cel
   return { feature, fall, streams };
 }
 
-const strip = ({ id, label, width }: WaterFeature, rows: Row[]): Stream => ({ id: id ?? "new-water", label, width_m: width, points: rows.map(({ x, y, z }): Point => [x, y, z]), widths_m: rows.map(({ half }) => half * 2) });
+const strip = ({ id, label, width }: WaterFeature, rows: Row[]): Stream => ({ id: id ?? "new-water", label, width_m: width,
+  // Where it has run into other water it lies just under that.
+  points: rows.map(({ x, y, z, wet }): Point => [x, wet ? y - 0.06 : y, z]), widths_m: rows.map(({ half }) => half * 2) });
 
 /** The parts of a river outside of other water, each with a step into it, so that no water lies on water. */
 function dryParts(rows: Row[], size: number): [rows: Row[], ends: [boolean, boolean]][] {
@@ -259,9 +261,16 @@ export function layWaters(shape: GroundShape, preview: Preview) {
   const { side, size, heights } = shape, cell = size / (side - 1), under = shape.bare ?? shape.natural ?? heights, dry = shape.dry ??= under.slice(), dug = dry.slice(), cells: Cells = new Map();
   const land: Land = (x, z) => gridHeight(dug, side, size, x, z), place = (value: number) => Math.round((clamp(value / size, -0.5, 0.5) + 0.5) * (side - 1));
   // Water that is there already: the world's own, and what was drawn before.
+  const lakes = preview.water.visible ? (preview.water.bodies ?? []).filter(({ kind }) => kind === "lake") : [];
+  /** A lake of the world fills its whole basin, which is wider than the circle that it's saved with (lakeMesh). */
+  const filled = (x: number, z: number) => Math.max(-Infinity, ...lakes.filter((lake) => {
+    if (!inBody(lake, x, z, 1.6)) return false;
+    for (let t = 0; t <= 1; t += 0.1) if (land(x + (lake.center[0] - x) * t, z + (lake.center[1] - z) * t) > lake.level_m) return false;
+    return true;
+  }).map(({ level_m }) => level_m));
   const water = (x: number, z: number) => {
     const known = cells.get(place(z) * side + place(x));
-    return Math.max(standingAt(preview, x, z) ?? -Infinity, riverLevelAt(preview, x, z) ?? -Infinity, known && known[1] <= 0 ? known[0] : -Infinity);
+    return Math.max(standingAt(preview, x, z) ?? -Infinity, filled(x, z), riverLevelAt(preview, x, z) ?? -Infinity, known && known[1] <= 0 ? known[0] : -Infinity);
   };
   const wet = (index: number) => water((index % side) * cell - size / 2, Math.floor(index / side) * cell - size / 2);
   const waters: DrawnWater[] = [], order = { surface: 0, waterfall: 1, river: 2 };

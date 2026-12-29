@@ -758,7 +758,9 @@ def water_features(studio: Studio) -> str:
     assert command["feature"]["kind"] == "river" and len(command["feature"]["points"]) == 3, command
     wide = studio.saves_slider("Width (m)", "ArrowRight", "River width")
     assert wide["feature"]["width"] > command["feature"]["width"]
-    return "a river was drawn in the world with three clicks and widened with a slider"
+    deep = studio.saves_slider("Depth (m)", "ArrowRight", "River depth")
+    assert deep["feature"]["depth"] > wide["feature"]["depth"]
+    return "a river was drawn in the world with three clicks, widened and deepened with sliders"
 
 
 def atmosphere(studio: Studio) -> str:

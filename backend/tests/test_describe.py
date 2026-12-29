@@ -129,7 +129,9 @@ def test_somebody_is_made_from_a_description_and_changed_in_words(say):
 
     _, older = say("Make him older and give him a bigger nose", made["id"])
     assert older["id"] == made["id"] and older["person"]["figure"]["years"] > 72
-    assert older["person"]["face"] == look["face"] and older["person"]["figure"]["shape"]["noseLength"] > 0
+    # Bigger than the one this face has by itself, which the dice may have made small.
+    own = now(people.Person.model_validate(look), str(look["face"]))["noseLength"]
+    assert older["person"]["face"] == look["face"] and older["person"]["figure"]["shape"]["noseLength"] > own + 0.2
 
     _, shaved = say("remove the beard", made["id"])
     assert shaved["person"]["beard"] == "none"

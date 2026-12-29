@@ -98,7 +98,7 @@ export class Waters extends THREE.Group {
   private lay(mesh: THREE.Mesh, { id }: WaterFeature, over: number) {
     mesh.userData.waterId = id;
     mesh.position.y = over * 0.015;
-    mesh.renderOrder = -over;
+    mesh.renderOrder = over ? -over : 1;
   }
 
   private addFall(feature: WaterFeature, ground: Ground) {
