@@ -1,6 +1,9 @@
 """Walls: what a sentence asks for, the designs that come of it, and changing one that stands there."""
 
 import json
+import re
+from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -132,3 +135,22 @@ def test_only_a_wall_takes_these_choices(client, world):
     made = next(obj for obj in project["preview"]["objects"] if obj["label"] == "Bench")
     refused = edited(client, world, {"type": "update_object", "object_id": made["id"], "wall": {"top": "cap"}})
     assert refused.status_code >= 400
+
+
+def test_the_studio_knows_the_same_words_and_colours():
+    drawn = (Path(__file__).parents[2] / "frontend/src/viewport/pieces/walls.ts").read_text(encoding="utf-8")
+    kinds = dict(re.findall(r'(\w+): \{ label: "[^"]+", color: "(#[0-9a-f]{6})"', drawn))
+    tops = dict(re.findall(r'(\w+): \{ label: "[^"]+", color: "#[0-9a-f]{6}", top: "(\w+)"', drawn))
+    assert kinds == {name: color for name, (_, color, _, _) in walls.KINDS.items()}
+    assert tops == {name: top for name, (_, _, _, top) in walls.KINDS.items()}
+    for name, words in (("TOPS", walls.WallTop), ("OPENINGS", walls.WallOpening)):
+        listed = re.search(rf"export const {name}[^=]+= \{{([^}}]+)\}}", drawn)[1]
+        assert set(re.findall(r"(\w+): \"", listed)) == set(get_args(words)), name
+
+
+def test_every_wall_in_add_can_be_added(client):
+    offered = client.get("/api/starters").json()["starters"]
+    ready = [entry for entry in offered if entry.get("group") == "Walls"]
+    assert len(ready) == 9
+    assert {entry["recipe"]["params"]["material"] for entry in ready} == set(walls.KINDS)
+    assert {entry["recipe"]["params"]["opening"] for entry in ready} == {"none", "door", "window", "gate"}

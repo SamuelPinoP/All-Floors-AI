@@ -51,6 +51,14 @@ Ask for a house and it stands there at once, with or without the local AI:
 
 **Conversation > See the designs** shows it beside three others that differ in shape, walls and roof. **Pick** puts another one in its place, and one **Ctrl Z** brings the first one back. **More like this** and **Others** make four more. Select a house to change it by hand: under **Building**, **Mood** makes it friendly or scary, and **In the front room** sets what waits there: a treasure chest, a glowing crystal, a telescope, a gramophone or an old book. Press **E** beside it in Play.
 
+Walls work the same way, as long, high and thick as you like:
+
+- `Add a stone wall 10 m long and 3 m high with a gate.`
+- `Build a castle wall.`
+- `Make the wall taller`, `Make the wall 60 cm thick` or `Put a door in the wall.`
+
+**Add > Walls** has nine to start from. Select a wall and its panel sets length, height and thickness, what it is made of, its top, and a door, window or gate in it, wherever you want it. Press **R** to pull one side in the world. **Draw it further** builds on from its end, corner by corner, over hills too. Doors and gates open in Play, and a castle's wall can be walked on.
+
 People do what you tell them, with or without the local AI:
 
 - `Add a guard named Tom by the door who walks to the plaza and back.`

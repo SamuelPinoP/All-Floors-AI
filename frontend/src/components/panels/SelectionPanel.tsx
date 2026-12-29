@@ -14,6 +14,8 @@ import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
+import { WallEditor } from "../WallEditor";
+import { isWall } from "../../viewport/pieces/walls";
 import { PersonEditor } from "../PersonEditor";
 import type { WorldBrush } from "../Viewport";
 import "./SelectionPanel.css";
@@ -172,6 +174,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       </FieldGroup>
       {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} onRegard={onRegard} onSay={onSay} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
+      {isWall(object) && <WallEditor object={object} busy={busy} edit={edit} onTry={onTry} onBrush={onBrush} ground={ground} />}
       {!object.person && <>{!brought && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
       </FieldGroup>}

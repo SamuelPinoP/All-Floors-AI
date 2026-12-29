@@ -53,7 +53,7 @@ export function planWall([w, h, d]: SceneObject["size"], params: Record<string, 
     // Too low for a lintel: the wall stops on both sides of it.
     gap = low === 0 && body < Math.min(high, 1.9) + 0.12;
     const v1 = gap ? body : Math.min(high, body - 0.16), v0 = low ? Math.min(low, v1 * 0.55) : 0;
-    if (across > 0.35 && v1 - v0 > 0.3) {
+    if (across >= (low ? 0.4 : 0.6) && v1 - v0 > 0.3) {
       const u0 = edge + (w - edge * 2 - across) * look.at;
       hole = { u0, v0, u1: u0 + across, v1 };
     } else gap = false;
@@ -92,7 +92,7 @@ const SURFACE: Record<WallKind, Paint["wall"]> = { stone: "stone", brick: "brick
 export function raiseWall(shape: Shape, { w, h, d, body: colour, seed, fine, params }: Piece) {
   const plan = planWall([w, h, d], params), { material, body, foot, hole, gap } = plan, z = d / 2;
   const tone = (wallOf: Paint["wall"], share: number, other?: string, mix = 0.5): Paint => ({ wall: wallOf, colour: (other ? colour.clone().lerp(new THREE.Color(other), mix) : colour.clone()).multiplyScalar(share) });
-  const look = tone(SURFACE[material], material === "wood" ? 0.94 : 1), cap = material === "wood" ? tone("planks", 0.7) : tone("slabs", 1, "#b5afa2", material === "stone" ? 0.35 : 0.75), beam = paint("planks", "#5b4632"), core = material === "wood" ? z * 0.62 : z;
+  const look = tone(SURFACE[material], material === "wood" ? 0.94 : 1), cap = material === "wood" ? tone("planks", 0.7) : tone("slabs", 1, "#b5afa2", material === "stone" ? 0.35 : 0.75), beam = paint("planks", "#5b4632"), core = material === "wood" ? Math.max(z * 0.62, z - 0.07) : z;
   /** The wall from `x0` to `x1`, with a hole that is counted from `x0`. */
   const piece = (x0: number, x1: number, cut: Hole | null) => {
     const long = x1 - x0, [front, right, back, left] = sidesOf(shape, (x0 + x1) / 2, 0, 0, long, core * 2);
@@ -135,10 +135,10 @@ function topOf(shape: Shape, { top, material, body, h, d, walk }: WallPlan, x0: 
   } else if (top === "battlements") {
     const count = Math.max(1, Math.round(long / 1.5)), step = long / count, tall = h - body, rows: [number, number][] = walk ? [[z - PARAPET, z], [-z, -z + PARAPET]] : [[-z, z]], lid = Math.min(0.07, tall * 0.15);
     for (const [near, far] of rows) {
-      if (walk) shape.box(x0, body, near, x1, body + tall * 0.42, far, look);
+      if (walk) shape.box(x0, body, near, x1, body + tall * 0.42, far, look, { bottom: true });
       for (let i = 0; i < count; i++) {
         const a = x0 + step * i + step * 0.2, b = a + step * 0.6, from = walk ? body + tall * 0.42 : body;
-        shape.box(a, from, near, b, h - lid, far, look);
+        shape.box(a, from, near, b, h - lid, far, look, { bottom: true });
         shape.soft(a - 0.03, h - lid, near - 0.03, b + 0.03, h, far + 0.03, cap, round, 0);
       }
     }
@@ -152,7 +152,7 @@ function dress(shape: Shape, { material, w, d, body, foot, hole, gap, top }: Wal
   /** Along the wall and over its ends, a little out of it, but not across the opening. */
   const band = (y0: number, y1: number, out: number, paintOf: Paint) => {
     const spans = hole && (gap || hole.v0 < y1) ? [[-w / 2 - out, -w / 2 + hole.u0], [-w / 2 + hole.u1, w / 2 + out]] : [[-w / 2 - out, w / 2 + out]];
-    for (const [a, b] of spans) shape.box(a, y0, -z - out, b, y1, z + out, paintOf);
+    for (const [a, b] of spans) shape.box(a, y0, -z - out, b, y1, z + out, paintOf, { bottom: true });
   };
   if (material === "stone" || material === "plaster") {
     const stone = material === "stone" ? tone("stone", 0.9) : paint("stone", "#a39a8a");
@@ -169,13 +169,13 @@ function dress(shape: Shape, { material, w, d, body, foot, hole, gap, top }: Wal
     const pier = tone("brick", 0.97), half = 0.19, count = Math.max(1, Math.round((w - half * 2) / 3.2)), high = top === "battlements" ? body : body - 0.02;
     for (let i = 0; i <= count; i++) {
       const x = -w / 2 + half + (w - half * 2) * i / count, out = 0.055;
-      if (free(x, half)) shape.box(x - half - (i ? 0 : 0.012), -foot, -z - out, x + half + (i === count ? 0.012 : 0), high, z + out, pier);
+      if (free(x, half)) shape.box(x - half - (i ? 0 : 0.012), -foot, -z - out, x + half + (i === count ? 0.012 : 0), high, z + out, pier, { bottom: true });
     }
   } else if (material === "wood") {
     const post = tone("planks", 0.72), half = Math.min(0.075, w * 0.1), count = Math.max(1, Math.round(w / 2));
     for (let i = 0; i <= count; i++) {
       const x = -w / 2 + half + (w - half * 2) * i / count;
-      if (free(x, half)) shape.box(x - half, -foot, -z, x + half, body, z, post);
+      if (free(x, half)) shape.box(x - half, -foot, -z, x + half, body, z, post, { bottom: true });
     }
     for (const y of [body * 0.16, body * 0.8]) band(y, y + Math.min(0.12, body * 0.08), -0.004, post);
   } else if (material === "concrete") {
@@ -206,7 +206,7 @@ function frame(shape: Shape, { opening, hole, w, d, body, material }: WallPlan, 
     return;
   }
   const deep = Math.min(z, 0.14), back = -z + Math.min(0.12, z);
-  for (const [x0, x1] of [[a, a + JAMB], [b - JAMB, b]]) shape.box(x0, 0, back - deep * 0.55, x1, v1, back + deep * 0.55, wood);
+  for (const [x0, x1] of [[a, a + JAMB], [b - JAMB, b]]) shape.box(x0, 0, back - deep * 0.55, x1, v1, back + deep * 0.55, wood, { bottom: true });
   shape.box(a + JAMB, v1 - JAMB, back - deep * 0.55, b - JAMB, v1, back + deep * 0.55, wood, { bottom: true });
-  shape.box(a, -0.2, -z - 0.02, b, SILL - 0.006, z + 0.02, stone);
+  shape.box(a, -0.2, -z - 0.02, b, SILL - 0.006, z + 0.02, stone, { bottom: true });
 }

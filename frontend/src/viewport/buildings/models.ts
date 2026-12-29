@@ -3,8 +3,6 @@ import type { SceneObject } from "../../types";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
 import { dress, raise, type Own } from "./buildings";
 import { hungIn, raiseLeaf, type Leaf } from "./doors";
-import { planOf } from "./plan";
-import { insideOf } from "./rooms";
 import { wheelsOf } from "../streets/furniture";
 import { Shape, type LeafLook } from "./shape";
 import { createWallTextures, WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
