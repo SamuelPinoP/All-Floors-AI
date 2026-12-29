@@ -577,7 +577,7 @@ def walls_of_any_size(studio: Studio) -> str:
     panel.get_by_role("button", name="Draw it further").click()
     box = page.locator(".viewport canvas").first.bounding_box()
     assert box is not None
-    for across, down in ((0.3, 0.72), (0.52, 0.8)):
+    for across, down in ((0.35, 0.55), (0.5, 0.62), (0.62, 0.58)):
         page.mouse.click(box["x"] + box["width"] * across, box["y"] + box["height"] * down)
         page.wait_for_timeout(300)
     with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
