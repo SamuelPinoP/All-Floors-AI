@@ -15,7 +15,7 @@ import { roadsBeyond } from "./streets/beyond";
 import { buildAssetGeometry } from "./assets";
 import { changedParts } from "./environment";
 import { pavingTexture } from "./textures";
-import { chooseQuality, quality, type Quality, type QualityLevel } from "./quality";
+import { chooseQuality, quality, rendererName, type Quality, type QualityLevel } from "./quality";
 import { CostProbe, heaviest, withTips, type Costs, type DrawCost, type Part, type Weight } from "./costs";
 import { flight, SpeedTest, type SpeedResult } from "./speedTest";
 import { createGroundTextures, type GroundTextures } from "./groundTextures";
@@ -116,6 +116,8 @@ export interface ViewportStats {
   triangles: number;
   calls: number;
   objects: number;
+  /** The graphics card that draws the world, in the browser's own words. */
+  card: string;
   /** The level the world is drawn at. */
   level: QualityLevel;
   /** The world has stood still long enough for its speed to mean something. */
@@ -202,6 +204,8 @@ export class SceneView {
   private container: HTMLElement;
   private callbacks: Callbacks;
   private renderer: THREE.WebGLRenderer;
+  /** The graphics card that draws, as the browser names it. */
+  private card: string;
   private quality: Quality;
   private groundTextures: GroundTextures | null = null;
   private terrainSurface: TerrainSurface | null = null;
@@ -358,6 +362,7 @@ export class SceneView {
 
     this.quality = still ? quality("ultra") : chooseQuality();
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: "high-performance" });
+    this.card = rendererName(this.renderer.getContext());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2773,6 +2778,7 @@ export class SceneView {
         triangles: this.renderer.info.render.triangles,
         calls: this.renderer.info.render.calls,
         objects: this.preview?.stats.object_count ?? 0,
+        card: this.card,
         level: this.quality.level,
         settled: this.preview !== null && !document.hidden && now - this.changedAt > 4000 && !this.test && !this.probe && !this.photo,
       });
