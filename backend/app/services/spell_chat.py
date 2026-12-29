@@ -417,7 +417,10 @@ def _meant(words: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
     bare = words.casefold()
     named = [spell for spell in spells if spell["name"].casefold() in bare]
     if named:
-        return named
+        # "Frost nova" isn't about "Frost".
+        return [spell for spell in named if not any(
+            spell["name"].casefold() in other["name"].casefold() for other in named
+            if len(other["name"]) > len(spell["name"]))]
     if key := _key(words):
         return [spell for spell in spells if spell["key"] == key]
     if re.search(r"\b(?:all|every|both)\b", bare):
@@ -471,7 +474,7 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
     about = re.match(r"\s+(?:on|with|that is on)\s+(?:the\s+)?(?:key\s+)?[A-Za-z0-9]\b(?!\s*$)", how)
     if about:  # "The spell on Q": that key says which one, and isn't the new one.
         what, how = what + about[0], how[about.end():]
-    chosen = _meant(what, spells, project)
+    chosen, took = _newest(_meant(what, spells, project))
     plain = what.casefold() in ("it", "them")
     # Whatever is said of its look is read first, so "dark green" isn't darkness and "heavy" isn't a name.
     kind = chosen[0]["element"] if len(chosen) == 1 else "ice"
@@ -516,8 +519,6 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         if plain:
             return None
         return Asked(answer=f"There's no such spell in this world yet. Say what it should do, like {TRY}.")
-    if len(chosen) > 1:
-        return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
     old = chosen[0]
     others = [spell for spell in spells if spell is not old]
     if wrong := _wrong_key(how, said, others):
@@ -555,7 +556,7 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
         said["does"] = [{**effect, "much": said["damage"]} if effect["what"] == "damage" and effect["whom"] != "you"
                         else effect for effect in old["does"]]
     left = _left_out(how, said.get("element", old["element"]))
-    return Asked(spell=Spell.model_validate({**old, **said}), notes=(*notes, *looks, *left))
+    return Asked(spell=Spell.model_validate({**old, **said}), notes=(*took, *notes, *looks, *left))
 
 
 # Words that say something a spell already has a place for, or nothing at all.
@@ -872,16 +873,14 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
         if not re.search(rf"\b{_SPELL}\b", found["what"], re.I) and not any(
                 spell["name"].casefold() in found["what"].casefold() for spell in spells):
             return None  # "Remove the rocks" is about rocks.
-        chosen = _meant(found["what"], spells, project)
-        if len(chosen) > 1 and not re.search(r"\b(?:all|every|both)\b|spells\b", found["what"], re.I):
-            return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
+        chosen, took = _meant(found["what"], spells, project), ()
+        if not re.search(r"\b(?:all|every|both)\b|spells\b", found["what"], re.I):
+            chosen, took = _newest(chosen)
         if not chosen:
             return Asked(answer="There's no such spell in this world.")
-        return Asked(remove=tuple(spell["id"] for spell in chosen))
+        return Asked(remove=tuple(spell["id"] for spell in chosen), notes=took)
     if spells and (found := _COPY.match(text)):
-        chosen = _meant(found["what"], spells, project)
-        if len(chosen) > 1:
-            return Asked(answer="Which spell do you mean? " + _names(chosen) + ".")
+        chosen, _ = _newest(_meant(found["what"], spells, project))
         if chosen:
             return _copy(chosen[0], found["how"], spells)
     try:
@@ -892,6 +891,14 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
 
 
 # --- Saying what was done --------------------------------------------------------------------------------
+
+
+def _newest(chosen: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
+    """The one spell to go on with, and what to say when the words fitted several: nobody is asked, Undo is enough."""
+    if len(chosen) < 2:
+        return chosen, ()
+    others = " or ".join(f"\"{spell['name']}\"" for spell in chosen[:-1][:3])
+    return chosen[-1:], (f"That is the newest that fits. Undo takes it back, and saying {others} means that one.",)
 
 
 def _names(spells: list[dict[str, Any]]) -> str:
@@ -1030,7 +1037,7 @@ def carry_out(
     if asked.remove:
         gone = [spell for spell in spells if spell["id"] in asked.remove]
         return SceneEditBatch(commands=[RemoveSpell(type="remove_spell", spell_id=spell["id"]) for spell in gone]), \
-            f"Removed {_names(gone)}."
+            " ".join([f"Removed {_names(gone)}.", *asked.notes])
     if asked.spell is None:
         return None, asked.answer
     commands: list[Any] = []

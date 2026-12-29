@@ -99,7 +99,7 @@ HAIR: dict[people.Body, tuple[str, ...]] = {
 _WORN = ("jacket", "trim", "shirt", "trousers", "boots")
 
 STYLE = {
-    "text": "Which style should the next ones have?",
+    "text": "Four more",
     "answers": [
         {"id": "real", "label": "More realistic"},
         {"id": "between", "label": "In between"},
@@ -114,7 +114,7 @@ _CHANGES = {
     "slimmer": ("Slimmer", "slimmer"),
 }
 CHANGE = {
-    "text": "What should change next?",
+    "text": "Four more",
     "answers": [{"id": name, "label": label} for name, (label, _) in _CHANGES.items()],
 }
 

@@ -1391,7 +1391,7 @@ def local_ai(studio: Studio) -> str:
     page.route("**/api/system", with_graphics_card)
     studio.open_world()
     card = page.get_by_role("complementary", name="Local AI")
-    expect(card.get_by_role("heading")).to_contain_text("Want worlds that follow your words")
+    expect(card.get_by_role("heading")).to_contain_text("the local AI")
     place = card.bounding_box()
     assert place["x"] < 100 and place["width"] < 400, f"the offer covers the world: {place}"
     studio.shot("local-ai-offer")
@@ -1446,7 +1446,7 @@ def own_models(studio: Studio) -> str:
     page.get_by_label("GLB file with its pictures, or an OBJ shape").set_input_files(
         ROOT / "frontend" / "public" / "models" / "rocks" / "granite_boulder_a.glb")
     expect(page.get_by_label("Name", exact=True)).to_have_value("granite boulder a")
-    page.get_by_label("License or usage rights").fill("CC0")
+    page.get_by_label("Where it is from, or its license").fill("CC0")
     with page.expect_response(lambda response: "/assets/model?" in response.url) as kept:
         studio.button("Add model").click()
     assert kept.value.ok, f"the model was refused: {kept.value.text()}"
