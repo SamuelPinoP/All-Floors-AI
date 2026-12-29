@@ -79,6 +79,12 @@ export function PromptBar({
   const changing = project !== null;
   const ready = !busy && value.trim().length >= (changing ? 1 : 8);
   const shown = talk === "all" ? turns : talk === "latest" ? turns.slice(-1) : [];
+  // What was asked elsewhere, such as in Add, is answered here too.
+  const working = changing && pending !== null, [wasWorking, setWasWorking] = useState(false);
+  if (working !== wasWorking) {
+    setWasWorking(working);
+    if (working && talk === "closed") setTalk("latest");
+  }
 
   useEffect(() => {
     log.current?.scrollTo?.({ top: log.current.scrollHeight });
@@ -98,7 +104,6 @@ export function PromptBar({
 
   function submit() {
     if (!ready) return;
-    if (changing) setTalk((current) => (current === "all" ? "all" : "latest"));
     setIdeas(false);
     onSubmit();
   }
