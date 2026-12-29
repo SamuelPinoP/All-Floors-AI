@@ -167,7 +167,8 @@ internal sealed class StudioWindow : Form
             string profile = Path.Combine(folder, ".runtime", "webview2");
             // The very first start shows the finished sample world. Later ones open the home screen.
             opensWorld = result != null || !Directory.Exists(profile);
-            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
+            // A laptop often has two graphics cards, and Windows gives a page the slow one. Speed says which one draws.
+            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions("--force_high_performance_gpu");
             options.IsCustomCrashReportingEnabled = true;
             Task prepared = PrepareView(profile, options);
             string address = "http://127.0.0.1:" + port, first = "/";

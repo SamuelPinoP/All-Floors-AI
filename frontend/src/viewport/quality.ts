@@ -83,6 +83,23 @@ export function saveChoice(choice: QualityChoice) {
   write(SETTLED_KEY, null);
 }
 
+/** What the browser says about the graphics card that draws. */
+export function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
+/** The card's name alone: "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)" is "Intel UHD Graphics". */
+export function cardName(renderer: string): string {
+  const angle = /^ANGLE \([^,]+, (.+), [^,]+\)$/.exec(renderer)?.[1] ?? renderer;
+  return angle.replace(/ \(0x[0-9a-f]+\)| Direct3D.*$|\(R\)|\(TM\)/gi, "").trim();
+}
+
+/** Whether a slower card draws the world while the PC has this NVIDIA card too. Laptops often have both. */
+export function wrongCard(renderer: string, nvidia: string | null | undefined): boolean {
+  return Boolean(renderer) && /nvidia|geforce|rtx/i.test(nvidia ?? "") && !/nvidia|geforce|rtx/i.test(renderer);
+}
+
 /** Pick a level from the graphics card's name, as the browser reports it. */
 export function levelForRenderer(renderer: string): QualityLevel {
   if (/swiftshader|llvmpipe|softpipe|basic render|software/i.test(renderer)) return "low";
@@ -104,8 +121,7 @@ export function chooseQuality(): Quality {
   // Asked on a canvas of its own, because edges are smoothed or not from the first frame on.
   const gl = document.createElement("canvas").getContext("webgl2");
   if (!gl) return quality("low");
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  const name = rendererName(gl);
   gl.getExtension("WEBGL_lose_context")?.loseContext();
   return quality(levelForRenderer(name));
 }

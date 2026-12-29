@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Preview, SystemInfo } from "../../types";
 import type { ViewportStats } from "../../viewport/SceneView";
-import { QUALITY_NAMES, type QualityChoice } from "../../viewport/quality";
+import { cardName, QUALITY_NAMES, wrongCard, type QualityChoice } from "../../viewport/quality";
 import type { Costs } from "../../viewport/costs";
 import { verdict, type SpeedResult } from "../../viewport/speedTest";
 import { duration, gb, number } from "../../lib/format";
@@ -26,7 +26,7 @@ export function Speed({ stats, preview, system, connected, quality, onQuality, o
 }) {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<SpeedResult | null>(null);
-  const hardware = system?.hardware, said = result && verdict(result);
+  const hardware = system?.hardware, said = result && verdict(result), card = cardName(stats.card);
 
   async function test() {
     setTesting(true);
@@ -43,6 +43,10 @@ export function Speed({ stats, preview, system, connected, quality, onQuality, o
         [number(stats.calls), "draw calls"],
         [preview ? duration(preview.total_ms) : "—", "to build the world"],
       ]} />
+      {wrongCard(stats.card, hardware?.name) && <Notice tone="warn">
+        {card} draws this world, and your faster {hardware?.name} rests. In Windows, open Settings, System, Display, Graphics, add Microsoft Edge WebView2,
+        choose High performance, and start the app again.
+      </Notice>}
       <QualityField quality={quality} level={stats.level} disabled={testing} onQuality={onQuality} />
       <Section title="Speed test">
         {!said && <p className="details__hint">Flies once through this world, always the same way, and measures every frame.</p>}
@@ -54,12 +58,13 @@ export function Speed({ stats, preview, system, connected, quality, onQuality, o
         <div className="details__actions">
           <Button onClick={test} disabled={testing || !preview}>{testing ? "Flying through the world…" : result ? "Test again" : "Test this world"}</Button>
           {result && !testing && <CopyButton label="Copy the result"
-            text={[hardware?.name, ...inWords(result).map(([name, value]) => `${name}: ${value}`)].filter(Boolean).join("\n")} />}
+            text={[card || hardware?.name, ...inWords(result).map(([name, value]) => `${name}: ${value}`)].filter(Boolean).join("\n")} />}
         </div>
       </Section>
       <WhatIsSlow ready={preview !== null && !testing} onFind={onFindCosts} onSelect={onSelect} />
       <Section title="This PC">
         <Facts rows={[
+          ["Draws the world", card || null],
           ["Graphics", hardware?.name ?? null],
           ["Graphics memory", hardware?.vram_total_mb ? `${gb(hardware.vram_used_mb)} of ${gb(hardware.vram_total_mb)}` : null],
           ["Memory", hardware?.ram_total_mb ? `${gb(hardware.ram_used_mb)} of ${gb(hardware.ram_total_mb)}` : null],

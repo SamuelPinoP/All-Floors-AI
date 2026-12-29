@@ -69,7 +69,7 @@ const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ 
 const MOST_SELECTED = 50;
 const NOTHING: ReadonlySet<string> = new Set();
 
-const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, level: "high", settled: false };
+const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, card: "", level: "high", settled: false };
 
 const fromWords = (project: Project, words: string) => (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => generateStream(project.id, words, onEvent, signal);
 
