@@ -11,7 +11,9 @@ type Terrain = Preview["terrain"];
 type Point = { x: number; z: number };
 
 export function groundHeight(terrain: Terrain, x: number, z: number): number {
-  const shape = shapeOf(terrain);
+  const shape = shapeOf(terrain), half = terrain.size_m / 2;
+  // The land goes on past the edge of the world (surroundings.ts).
+  if (shape?.beyond && (Math.abs(x) > half || Math.abs(z) > half)) return shape.beyond.height(x, z);
   return shape ? gridHeight(shape.heights, shape.side, terrain.size_m, x, z) : gridHeight(terrain.heights, terrain.resolution, terrain.size_m, x, z);
 }
 
@@ -117,7 +119,8 @@ export type Blocked = (point: Point) => boolean;
 
 /** Whether somebody can be at a spot. Feet at a height walk over what is lower. */
 export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number): boolean {
-  const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
+  // Somebody on their feet walks on where the land does. Nobody starts out there.
+  const reach = feet === undefined ? undefined : shapeOf(preview.terrain)?.beyond?.reach, limit = Math.max(0, preview.terrain.size_m / 2 + (reach ?? -1));
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z), land = landAt(preview, point.x, point.z);
   // Somebody on their feet wades in as far as they can stand. A place to start from is dry.
