@@ -9,7 +9,7 @@ import { standOn } from "./buildings/buildings";
 import { doorObjects, doorOf } from "./buildings/doors";
 import { findObjects } from "./buildings/finds";
 import { isAjar, OpenDoors } from "./buildings/openDoors";
-import { insideOf } from "./buildings/rooms";
+import { hollowOf } from "./buildings/rooms";
 import { shapeOf } from "./ground/shape";
 import { groundHeight } from "./playWorld";
 import type { Walker } from "./walker";
@@ -46,9 +46,9 @@ function lying(preview: Preview, height: (x: number, z: number) => number): NonN
   ];
 }
 
-/** The boxes of a building that can be walked into, where they stand in the world. */
+/** The boxes of a building that can be walked into, or of a wall with an opening, where they stand in the world. */
 function solids(object: SceneObject): NonNullable<Ground["lying"]> | null {
-  const inside = insideOf(object), { position: [x, y, z], rotation_y: turn } = object, cos = Math.cos(turn), sin = Math.sin(turn);
+  const inside = hollowOf(object), { position: [x, y, z], rotation_y: turn } = object, cos = Math.cos(turn), sin = Math.sin(turn);
   return inside && [...inside.blocks, ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) => {
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
     return { foot: [x + cos * mx + sin * mz, y + y0, z - sin * mx + cos * mz], size: [x1 - x0, y1 - y0, z1 - z0], turn };
@@ -117,7 +117,7 @@ export class PlayStage {
     }
   }
 
-  static needed = (preview: Preview) => preview.objects.some((object) => { const { parts } = object; return parts && (parts.motion || parts.light || parts.item || parts.body || parts.sound || parts.rules?.length) || insideOf(object); }) || fights(preview);
+  static needed = (preview: Preview) => preview.objects.some((object) => { const { parts } = object; return parts && (parts.motion || parts.light || parts.item || parts.body || parts.sound || parts.rules?.length) || hollowOf(object); }) || fights(preview);
 
   /** The world with everything where it is now, to walk through. */
   get world(): Preview {

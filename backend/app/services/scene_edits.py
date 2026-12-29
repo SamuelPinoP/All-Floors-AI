@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
-from app.engines import people
+from app.engines import people, walls
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services.asset_library import instance
@@ -66,12 +66,12 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall",
 ]
 
 
@@ -97,6 +97,16 @@ def _color(value: str) -> str:
     return cleaned.lower()
 
 
+class WallLook(EditModel):
+    """What a wall is made of, how it ends at the top, and what goes through it."""
+
+    material: walls.WallKind | None = None
+    top: walls.WallTop | None = None
+    opening: walls.WallOpening | None = None
+    # Where the opening is: 0 at the left end, 1 at the right.
+    at: float | None = Field(default=None, ge=0, le=1)
+
+
 class ObjectArea(EditModel):
     minimum: Vec3
     maximum: Vec3
@@ -118,6 +128,7 @@ class AddObject(EditModel):
     door: bool | None = None
     mood: Mood | None = None
     surprise: Surprise | None = None
+    wall: WallLook | None = None
     # Which of its many versions the studio builds. Without one, any.
     seed: int | None = Field(default=None, ge=0, le=999_999)
     color: str = PLAIN_COLOR
@@ -152,6 +163,8 @@ class AddObject(EditModel):
         )
         if self.kind != "building" and any(value is not None for value in building_fields):
             raise ValueError("building parameters are only valid when kind is building.")
+        if self.wall is not None and self.kind != "wall":
+            raise ValueError("wall is only valid when kind is wall.")
         if self.person is not None and self.kind != "person":
             raise ValueError("person is only valid when kind is person.")
         if self.role is not None and self.kind != "person":
@@ -183,6 +196,7 @@ class UpdateObject(EditModel):
     seed: int | None = Field(default=None, ge=0, le=999_999)
     mood: Mood | None = None
     surprise: Surprise | None = None
+    wall: WallLook | None = None
     rotation_y: Angle | None = None
     color: str | None = None
     material: MaterialSettings | None = None
@@ -218,7 +232,7 @@ class UpdateObject(EditModel):
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
                 self.door, self.seed, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
-                self.person, self.mood, self.surprise,
+                self.person, self.mood, self.surprise, self.wall,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -847,6 +861,8 @@ def new_object(
     }
     if object_kind == "prop":
         obj["prop_kind"] = kind
+        if kind == "wall":
+            obj["_wall"] = walls.look(command.wall.model_dump() if command.wall else None)
     elif kind == "tree":
         obj["species"] = command.species or (
             blueprint.vegetation.species if blueprint.vegetation.species != "mixed" else "pine"
@@ -864,7 +880,8 @@ def new_object(
             "seed": command.seed,
         }
     decorate_assets(blueprint, [obj])
-    _set_object_color(obj, command.color)
+    plain = kind == "wall" and command.color == PLAIN_COLOR
+    _set_object_color(obj, walls.KINDS[obj["asset"]["params"]["material"]][1] if plain else command.color)
     return obj
 
 
@@ -910,6 +927,9 @@ def _apply_update(
     custom_change = any(key in changes for key in custom_keys)
     if custom_change and obj.get("kind") != "building":
         raise SceneEditError("Building parameters can only be applied to a building.")
+    is_wall = (obj.get("asset") or {}).get("archetype") == "wall"
+    if "wall" in changes and not is_wall:
+        raise SceneEditError("Only a wall can be made of something else or get an opening.")
     if "foliage" in changes and obj.get("kind") != "tree":
         raise SceneEditError("Foliage parameters can only be applied to vegetation.")
     previous_size = tuple(obj["size"])
@@ -982,6 +1002,13 @@ def _apply_update(
             obj["foliage"] = copy.deepcopy(changes["foliage"])
         if size_change or "foliage" in changes:
             obj["asset"] = foliage_asset(obj["foliage"], obj["size"], color)
+    elif is_wall and (size_change or "wall" in changes):
+        params = obj["asset"]["params"]
+        obj["_wall"] = walls.merged(params, changes.get("wall"))
+        if "color" not in changes and obj["_wall"]["material"] != params.get("material"):
+            color = walls.KINDS[obj["_wall"]["material"]][1]
+        decorate_assets(blueprint, [obj])
+        _set_object_color(obj, color)
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):

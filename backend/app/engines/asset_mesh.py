@@ -1198,6 +1198,35 @@ def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: 
         _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
 
 
+def _build_wall(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float) -> None:
+    """A plain version of what frontend/src/viewport/pieces/walls.ts draws, for the cards in the library."""
+    body, dark = c["body"], shade_color(c["body"], 0.82)
+    opening, top = str(params.get("opening", "none")), str(params.get("top", "flat"))
+    wide, low, high = {"door": (1.1, 0.0, 2.15), "window": (1.1, 1.0, 2.1), "gate": (3.0, 0.0, 3.2)}.get(
+        opening, (0.0, 0.0, 0.0))
+    wide, high = min(wide, w * 0.7), min(high, h * 0.88)
+    low = min(low, high * 0.5)
+    middle = (float(params.get("at", 0.5)) - 0.5) * max(0.0, w - wide - 0.5)
+    left, right = middle - wide / 2 + w / 2, w / 2 - middle - wide / 2
+    if wide:
+        _box(solid, -w / 2 + left / 2, 0, 0, left, h, d, body, "body")
+        _box(solid, w / 2 - right / 2, 0, 0, right, h, d, body, "body")
+        _box(solid, middle, high, 0, wide, h - high, d, body, "body")
+        if low:
+            _box(solid, middle, 0, 0, wide, low, d, body, "body")
+    else:
+        _box(solid, 0, 0, 0, w, h, d, body, "body")
+    # A little wider at its foot, whatever it is made of.
+    for x, long in ((-w / 2 + left / 2, left), (w / 2 - right / 2, right)) if wide else ((0.0, w),):
+        _box(solid, x, 0, 0, long, 0.12, d + 0.04, dark, "body")
+    if top in ("cap", "tiles"):
+        _box(solid, 0, h * 0.97, 0, w + 0.08, h * 0.03, d + 0.1, dark if top == "cap" else "#a65b42", "trim")
+    elif top == "battlements":
+        for index in range(max(1, round(w / 1.6))):
+            step = w / max(1, round(w / 1.6))
+            _box(solid, -w / 2 + (index + 0.5) * step, h, 0, step * 0.55, 0.6, d, dark, "trim")
+
+
 GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem")
 
 
@@ -1411,6 +1440,8 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_dumpster(solid, params, colors, w, h, d)
     elif archetype == "antenna":
         _build_antenna(solid, glow, params, colors, w, h, d)
+    elif archetype == "wall":
+        _build_wall(solid, params, colors, w, h, d)
     elif archetype == "fence":
         _build_fence(solid, params, colors, w, h, d)
     elif archetype in GAME_PIECES:

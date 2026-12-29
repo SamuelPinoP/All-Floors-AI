@@ -1,7 +1,7 @@
 import type { Preview, SceneObject } from "../types";
 import { walksAbout } from "../lib/people";
 import { BUILDING_DOOR } from "./buildings/doors";
-import { insideOf, openUp, type Block } from "./buildings/rooms";
+import { hollowOf, insideOf, openUp, type Block } from "./buildings/rooms";
 import { gridHeight, shapeOf } from "./ground/shape";
 import { hitsRock } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
@@ -44,7 +44,7 @@ export function hitsObject(point: Point, object: SceneObject, radius = 0.38, fee
   // Whoever walks about is somewhere else by now. The crowd knows where.
   if (walksAbout(object)) return false;
   // Somebody who walks can go in: only its walls and furniture stop them.
-  const inside = feet === undefined ? null : insideOf(object);
+  const inside = feet === undefined ? null : hollowOf(object);
   if (inside) {
     const at = within(point, object), foot = feet! - object.position[1], slim = Math.min(radius, SLIM);
     if (Math.abs(at.x) > object.size[0] / 2 + 2 || Math.abs(at.z) > object.size[2] / 2 + 2) return false;
@@ -76,7 +76,7 @@ export interface Floor {
 export function floorAt(preview: Preview, x: number, z: number, feet: number): Floor {
   let floor: Floor = { height: landAt(preview, x, z), object: null };
   for (const object of preview.objects) {
-    const top = topOf(object), inside = insideOf(object);
+    const top = topOf(object), inside = hollowOf(object);
     if (inside) {
       const at = within({ x, z }, object), foot = feet - object.position[1];
       if (Math.abs(at.x) > object.size[0] / 2 + 2 || Math.abs(at.z) > object.size[2] / 2 + 2) continue;
@@ -93,7 +93,7 @@ export function floorAt(preview: Preview, x: number, z: number, feet: number): F
 export function lidOver(preview: Preview, x: number, z: number, feet: number): number {
   let lid = Infinity;
   for (const object of preview.objects) {
-    const inside = insideOf(object);
+    const inside = hollowOf(object);
     if (!inside) continue;
     const at = within({ x, z }, object), foot = feet - object.position[1];
     if (Math.abs(at.x) > object.size[0] / 2 || Math.abs(at.z) > object.size[2] / 2) continue;

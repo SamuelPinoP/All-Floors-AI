@@ -27,7 +27,8 @@ export function wall(side: Side, u0: number, v0: number, u1: number, v1: number,
     }
     side.quad(from, low, u1, high, look);
   }
-  for (const { u0: a, v0: low, u1: b, v1: high } of holes) {
+  // With nothing behind it, as at the back of a wall whose front is cut right through, a hole has no sides of its own.
+  if (deep > 0) for (const { u0: a, v0: low, u1: b, v1: high } of holes) {
     const { at } = { at: side.at.bind(side) }, shape = side.shape;
     shape.face([at(a, low, 0), at(a, low, -deep), at(a, high, -deep), at(a, high, 0)], jamb, [[a, low], [a + deep, low], [a + deep, high], [a, high]]);
     shape.face([at(b, low, -deep), at(b, low, 0), at(b, high, 0), at(b, high, -deep)], jamb, [[b - deep, low], [b, low], [b, high], [b - deep, high]]);
