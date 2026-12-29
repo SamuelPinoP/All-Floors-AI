@@ -42,7 +42,7 @@ import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
 import { DesignPicker } from "./components/DesignPicker";
-import { designsOf, personOf } from "./lib/designs";
+import { designsOf, shownOf } from "./lib/designs";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
@@ -1139,10 +1139,10 @@ export default function App() {
       {finder}
       {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
-      {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall busy={busy} problem={designProblem}
+      {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall={designs.designs.kind === "person"} swap={Boolean(designs.designs.placed && sceneHas(project!, designs.designs.placed))} busy={busy} problem={designProblem}
         rounds={designs.designs.rounds.map(({ title, designs: each }) => ({ title, designs: each.map((design) => ({
           id: design.id, name: design.name, differs: design.differs, state: "ready" as const,
-          preview: { kind: "model" as const, open: () => viewportRef.current?.meet(personOf(design)) ?? Promise.resolve(null) },
+          preview: { kind: "model" as const, open: () => viewportRef.current?.meet(shownOf(design)) ?? Promise.resolve(null) },
         })) }))}
         question={designs.designs.question} picked={designs.designs.picked} made="Put together by rules, not drawn by the local AI. Everything can be changed after you pick."
         onPick={(id) => void pickDesign(designs.id, id)} onMoreLike={(like) => void moreDesigns(designs.id, { like })}

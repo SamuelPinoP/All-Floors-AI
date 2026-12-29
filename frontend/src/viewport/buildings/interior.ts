@@ -57,9 +57,11 @@ export function lightOf({ rooms, floor, ceiling }: Inside): Shade {
       const leaves = -(dx * way[0] + dz * way[2]) / r, meets = ((nx * dx + ny * dy + nz * dz) / r + 0.12) / 1.12;
       if (leaves > 0 && meets > 0) sky += area * leaves * meets / (Math.PI * square + area) * 1.9;
     }
-    for (const at of room.lamps) {
+    for (const [i, at] of [...room.lamps, ...room.glows].entries()) {
       const dx = at[0] - x, dy = at[1] - y, dz = at[2] - z, square = dx * dx + dy * dy + dz * dz, r = Math.sqrt(square) || 1, meets = ((nx * dx + ny * dy + nz * dz) / r + 0.25) / 1.25;
-      if (meets > 0) lamp += meets * 2 / (square * 0.6 + 1);
+      if (meets <= 0) continue;
+      // A flame is seen by day too.
+      if (i < room.lamps.length) lamp += meets * 2 / (square * 0.6 + 1); else { lamp += meets * 1.3 / (square * 0.8 + 0.5); sky += meets * 0.5 / (square * 0.8 + 0.5); }
     }
     // Corners are darker: how near the walls, the floor and the ceiling are that this doesn't lie in.
     let open = 1;
@@ -117,6 +119,10 @@ const WALLS_IN = ["#f0e8da", "#e6e4da", "#dfe4e2", "#efe0cf", "#dde2d6"], ACCENT
 function lookOf(use: Use, plan: Plan, taste: Taste, roll: Dice): Look {
   const walls = paint("plain", roll.pick(WALLS_IN)), boards = paint("parquet", roll.pick(BOARDS)), trim = WHITE;
   const base: Look = { floor: boards, walls, accent: roll.chance(0.6) ? paint("plain", roll.pick(ACCENTS)) : walls, ceiling: CEILING, trim, beams: null };
+  if (plan.spooky) {
+    const walls = paint("plain", roll.pick(["#827c6c", "#756d76", "#857563", "#6f7b74"]));
+    return { floor: paint("planks", roll.pick(["#6d5a48", "#776552"])), walls, accent: paint("planks", "#6b5b4b"), ceiling: paint("plain", "#8d8678"), trim: paint("wood", "#4a3c30"), beams: taste.dark };
+  }
   if (use === "kitchen") return { ...base, floor: roll.chance(0.6) ? paint("tile", roll.pick(["#d9d3c4", "#b9c2bd", "#c9a98a"])) : boards };
   if (use === "hallway") return { ...base, floor: paint("tile", roll.pick(["#cfc9bb", "#a7aeb0", "#d8cdb8"])), accent: paint("plain", roll.pick(ACCENTS)) };
   if (use === "shop") return { ...base, floor: roll.pick([boards, paint("tile", "#d2ccc0"), paint("planks", "#a98258")]), walls: roll.chance(0.3) ? paint("brick", roll.pick(["#a86a52", "#d9d2c6"])) : walls };
@@ -257,15 +263,38 @@ function lamps(shape: Shape, { ceiling }: Inside, room: Room, taste: Taste, fine
   }
 }
 
+/** Cobwebs where the walls meet the ceiling: threads that sag from corner to corner. */
+function webs(shape: Shape, { x0, z0, x1, z1 }: Room, ceiling: number, roll: Dice) {
+  const look = paint("plain", "#c4c1b8"), thick = 0.004;
+  for (const [x, z, ux, uz] of [[x0, z0, 1, 1], [x1, z0, -1, 1], [x1, z1, -1, -1], [x0, z1, 1, -1]] as const) {
+    if (!roll.chance(0.75)) continue;
+    const reach = roll.range(0.45, 0.95), rays = 6;
+    const at = (ray: number, out: number): Point => {
+      const angle = ray / (rays - 1) * Math.PI / 2;
+      return [x + ux * (0.01 + Math.cos(angle) * reach * out), ceiling - 0.02 - reach * 0.55 * out * (0.35 + Math.sin(angle * 2)), z + uz * (0.01 + Math.sin(angle) * reach * out)];
+    };
+    const thread = (a: Point, b: Point) => {
+      const top = (p: Point): Point => [p[0], p[1] + thick, p[2]];
+      shape.face([a, b, top(b), top(a)], look);
+      shape.face([b, a, top(a), top(b)], look);
+    };
+    for (let ray = 0; ray < rays; ray++) {
+      thread(at(ray, 0), at(ray, 1));
+      if (ray) for (const out of [0.3, 0.5, 0.7, 0.86, 1]) thread(at(ray - 1, out), at(ray, out));
+    }
+  }
+}
+
 /** Draws the rooms behind a building's doors: their walls, floors and ceilings, and what stands in them. */
 export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: number, parts: { rooms: boolean; furniture: boolean }) {
-  const roll = dice(plan.seed * 37 + 21), taste = tasteOf(plan.seed, plan.look !== "house"), shade = lightOf(inside), { floor } = inside;
+  const roll = dice(plan.seed * 37 + 21), taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), shade = lightOf(inside), { floor } = inside;
   for (const room of inside.rooms) {
     const look = lookOf(room.use, plan, taste, roll), lamp = dice(plan.seed * 43 + Math.round(room.x0 * 11 + room.z0 * 17));
     shape.shade = shade;
     if (parts.rooms) shape.into("inside", () => shell(shape, inside, room, look, plan, fine, shade));
     if (parts.furniture) shape.into("stuff", () => {
       lamps(shape, inside, room, taste, fine, lamp);
+      if (plan.spooky && fine > 0) webs(shape, room, inside.ceiling, lamp);
       if (fine > 0) shadeUnder(shape, room, floor, look.floor, shade);
       for (const piece of room.pieces) {
         const low = floor + (piece.y === undefined ? 0 : piece.y - piece.h / 2);

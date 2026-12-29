@@ -1,10 +1,39 @@
 import * as THREE from "three";
 import type { Stand } from "../lib/designs";
 import { Booth } from "./portrait";
+import { fitDistance, LENS as TABLE_LENS } from "./turntable";
 
 const LENS = 22;
+/** How far from above a house is seen, in radians. */
+const TILT = 0.24;
 /** Where a face is on somebody, and how much of them shows around it, as shares of their height. */
 const FACE = 0.915, BUST = 0.27;
+
+/** A house or another thing on a stand, seen a little from above. All of it stays in view while it turns. */
+export class ThingStand implements Stand {
+  private booth: Booth;
+  private camera = new THREE.PerspectiveCamera(TABLE_LENS, 1, 0.1, 5000);
+
+  constructor(renderer: THREE.WebGLRenderer, model: THREE.Object3D) {
+    this.booth = new Booth(renderer, model);
+  }
+
+  draw({ turn, near }: { turn: number; near: number }, wide: number, tall: number): HTMLCanvasElement {
+    const { box, corners, table } = this.booth, { camera } = this, middle = box.getCenter(new THREE.Vector3());
+    const around = corners.reduce((most, { x, z }) => Math.max(most, Math.hypot(x - middle.x, z - middle.z)), 0.01);
+    const away = fitDistance(around, box.max.y - box.min.y, TILT, wide / tall) * THREE.MathUtils.lerp(1, 0.6, near);
+    table.rotation.y = turn;
+    table.position.set(-middle.x, 0, -middle.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+    camera.aspect = wide / tall;
+    camera.updateProjectionMatrix();
+    camera.position.set(0, middle.y + Math.sin(TILT) * away, Math.cos(TILT) * away);
+    camera.lookAt(0, middle.y, 0);
+    return this.booth.take(camera, wide, tall);
+  }
+
+  /** The model stays whole: pictures of the same thing are drawn from it. */
+  dispose() { this.booth.dispose(); }
+}
 
 /** Somebody on a stand, from head to foot or close to the face. */
 export class PersonStand implements Stand {

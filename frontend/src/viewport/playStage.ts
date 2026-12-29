@@ -7,6 +7,7 @@ import { loadRapier } from "../engine/rapier";
 import { LiveObjects, type Drawn } from "./liveObjects";
 import { standOn } from "./buildings/buildings";
 import { doorObjects, doorOf } from "./buildings/doors";
+import { findObjects } from "./buildings/finds";
 import { isAjar, OpenDoors } from "./buildings/openDoors";
 import { insideOf } from "./buildings/rooms";
 import { shapeOf } from "./ground/shape";
@@ -33,8 +34,8 @@ function onStreets(preview: Preview, streets: Streets): Preview {
   return { ...preview, objects };
 }
 
-/** Every door of every building is one more object that a game can open. */
-const withDoors = (preview: Preview): Preview => ({ ...preview, objects: [...preview.objects, ...preview.objects.flatMap(doorObjects)] });
+/** Every door of every building is one more object that a game can open, and so is what waits inside it. */
+const withDoors = (preview: Preview): Preview => ({ ...preview, objects: [...preview.objects, ...preview.objects.flatMap(doorObjects), ...preview.objects.flatMap(findObjects)] });
 
 /** The boulders and the small things around streets, as boxes a little narrower than they are, because they are round. */
 function lying(preview: Preview, height: (x: number, z: number) => number): NonNullable<Ground["lying"]> {

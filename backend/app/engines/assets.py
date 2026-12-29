@@ -256,6 +256,9 @@ def _parametric_building_recipe(
         "roof": roof,
         "door": door,
         "seed": seed,
+        # Only what isn't usual is written down.
+        **({"mood": "spooky"} if request.get("mood") == "spooky" else {}),
+        **({"surprise": str(request["surprise"])} if request.get("surprise") not in (None, "none") else {}),
     }
     detail = (
         f"{style.title()} · {floors} floors · {wall_material} walls · "

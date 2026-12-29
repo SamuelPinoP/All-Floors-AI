@@ -43,6 +43,14 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
 
+Ask for a house and it stands there at once, with or without the local AI:
+
+- `Bring another house with something interesting inside.`
+- `Create a creepy, scary mansion so I can explore it.`
+- `Add a small red wooden cabin.` or `Make a bigger house.`
+
+**Conversation > See the designs** shows it beside three others that differ in shape, walls and roof. **Pick** puts another one in its place, and one **Ctrl Z** brings the first one back. **More like this** and **Others** make four more. Select a house to change it by hand: under **Building**, **Mood** makes it friendly or scary, and **In the front room** sets what waits there: a treasure chest, a glowing crystal, a telescope, a gramophone or an old book. Press **E** beside it in Play.
+
 People do what you tell them, with or without the local AI:
 
 - `Add a guard named Tom by the door who walks to the plaza and back.`

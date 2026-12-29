@@ -192,7 +192,12 @@ export function hipRoof(shape: Shape, { x, z, w, d, eave, rise, over }: Pitch, t
     const a = corner[i], b = corner[(i + 1) % 4], down = (p: Point): Point => [p[0], p[1] - thick, p[2]];
     shape.face([down(a), down(b), b, a], trim);
   }
-  shape.face([corner[3], corner[2], corner[1], corner[0]].map(([px, , pz]) => [px, low - thick, pz]) as [Point, Point, Point, Point], trim);
+  // Closed from below as far as the walls. Further in it would hang under the ceiling of the rooms.
+  const inner: Array<[number, number]> = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => [x + sx * (w / 2 - 0.12), z + sz * (d / 2 - 0.12)]);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, [a, b] = [corner[i], corner[j]], y = low - thick;
+    shape.face([[b[0], y, b[2]], [a[0], y, a[2]], [inner[i][0], y, inner[i][1]], [inner[j][0], y, inner[j][1]]], trim);
+  }
   return low;
 }
 
