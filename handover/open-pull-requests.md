@@ -26,7 +26,7 @@ Traps from these:
 The app was played on a Windows PC on Dec 28. It was 0.5.22, as the player describes it. The PC is the one the app is made for: an RTX 4070 Laptop GPU with 8 GB, an i7-14700HX and 32 GB of RAM. The studio's window doesn't ask Windows for the fast card (see #527). These tickets go ahead of the spells and enemies (#434, #435, #441 to #443, #483):
 
 1. **What stops people from playing and making things.** Done up to 0.5.28: the fast graphics card (#527), houses (#523), solid walls and rivers (#536, #531, #537), Add (#534), no wall at the edge (#519), fewer questions (#535); what is left of each stands on its ticket. Next, in this order:
-   1. #549 (playing lags on the PC the app is made for), with the two tiny ones #551 (the right button can't turn all the way round) and #547 (a white flash when the window comes back)
+   1. #555 (black and white screens, likely the local AI filling the card's memory) and #549 (playing lags on the PC the app is made for), with the two tiny ones #551 (the right button can't turn all the way round) and #547 (a white flash when the window comes back)
    2. #550 (an ocean with a bridge that goes to a horror mansion gets nothing)
    3. #546 (the app says that a new version is out and updates itself) and #548 (one bar at the top instead of two)
    4. #552 (a dark line that moves with the camera), #553 (a view of the whole world from outside), #554 (the grass's color by hand)
