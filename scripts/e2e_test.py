@@ -570,7 +570,7 @@ def walls_of_any_size(studio: Studio) -> str:
     with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
         panel.get_by_label("Opening", exact=True).select_option("door")
     assert Studio.command(saved.value, "The door")["wall"]["opening"] == "door"
-    command = studio.saves_slider("Height", "ArrowRight", "The height")
+    command = studio.saves_slider("Height (m)", "ArrowRight", "The height")
     assert command["size"][1] > 3 and command["size"][0] == 6 and command["wall"]["opening"] == "door", command
     page.wait_for_timeout(800)
     studio.shot("wall-with-a-door")
