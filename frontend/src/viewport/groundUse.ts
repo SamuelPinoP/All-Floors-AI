@@ -1,4 +1,5 @@
 import type { Preview } from "../types";
+import { shapeOf } from "./ground/shape";
 import type { Rock } from "./scenery/rockPlaces";
 
 /**
@@ -9,7 +10,7 @@ import type { Rock } from "./scenery/rockPlaces";
 /** Metres on both sides of a river's edge that the ground use map tells apart. */
 export const BANK_REACH = 8;
 
-export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths">>, size = 512, rocks: Rock[] = []): Uint8Array {
+export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths" | "water_features">>, size = 512, rocks: Rock[] = []): Uint8Array {
   const metres = preview.terrain.size_m, cell = metres / (size - 1);
   const data = new Uint8Array(size * size * 4);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
@@ -71,16 +72,27 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
   for (const road of preview.roads) strip(road.points, road.width_m / 2 + 1.8, 3.5);
   for (const path of preview.paths ?? []) strip(path.points, path.width_m / 2 - 0.2, 0.55, 0.45);
   // Rivers write how far their edge is, so the ground itself can draw the bank and the bed.
+  const drawn = preview.water_features?.length ? shapeOf(preview.terrain) : undefined;
+  const edge = (index: number, off: number) => {
+    data[index + 2] = Math.max(data[index + 2], Math.round(fade(off, 0, 0.6) * 255));
+    data[index + 3] = Math.min(data[index + 3], Math.round(Math.min(1, Math.max(0, 0.5 + off / BANK_REACH / 2)) * 255));
+  };
   for (const river of preview.rivers ?? []) river.points.forEach((to, i) => {
     if (!i) return;
     const from = river.points[i - 1], halves = [i - 1, i].map((k) => (river.widths_m?.[k] ?? river.width_m) / 2);
     const dx = to[0] - from[0], dz = to[2] - from[2], length = dx * dx + dz * dz || 1;
     around((from[0] + to[0]) / 2, (from[2] + to[2]) / 2, Math.sqrt(length) / 2 + Math.max(...halves) + BANK_REACH, (wx, wz, index) => {
       const t = Math.min(1, Math.max(0, ((wx - from[0]) * dx + (wz - from[2]) * dz) / length));
-      const off = Math.hypot(wx - from[0] - dx * t, wz - from[2] - dz * t) - halves[0] - (halves[1] - halves[0]) * t;
-      data[index + 2] = Math.max(data[index + 2], Math.round(fade(off, 0, 0.6) * 255));
-      data[index + 3] = Math.min(data[index + 3], Math.round(Math.min(1, Math.max(0, 0.5 + off / BANK_REACH / 2)) * 255));
+      edge(index, Math.hypot(wx - from[0] - dx * t, wz - from[2] - dz * t) - halves[0] - (halves[1] - halves[0]) * t);
     });
   });
+  // So does all water that people drew.
+  if (drawn?.drawn) {
+    const { side, drawn: { cells } } = drawn, step = (side - 1) / (size - 1);
+    for (let iz = 0; iz < size; iz++) for (let ix = 0; ix < size; ix++) {
+      const known = cells.get(Math.round(iz * step) * side + Math.round(ix * step));
+      if (known) edge((iz * size + ix) * 4, known[1]);
+    }
+  }
   return data;
 }

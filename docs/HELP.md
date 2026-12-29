@@ -59,6 +59,14 @@ Walls work the same way, as long, high and thick as you like:
 
 **Add > Walls** has nine to start from. Select a wall and its panel sets length, height and thickness, what it is made of, its top, and a door, window or gate in it, wherever you want it. Press **R** to pull one side in the world. **Draw it further** builds on from its end, corner by corner, over hills too. Doors and gates open in Play, and a castle's wall can be walked on.
 
+Water works that way too, and digs its own bed:
+
+- `Add a river 20 m wide and 3 m deep.`
+- `Add a small stream`, `Add a lake`, `Dig a pond` or `Add a waterfall.` (a waterfall needs a steep hillside near where you look)
+- `Make the river wider`, `Make the lake 2 m deeper`, `Make the river clearer` or `Remove the pond.`
+
+To draw it yourself, open **Water**, pick a river, a waterfall or a lake, and click where it goes. A river finds its way down by itself: it gets banks, and is shallow at the edge and as deep in the middle as you set it. You can wade in up to your waist, which slows you down. Take the water away and the ground is as it was.
+
 People do what you tell them, with or without the local AI:
 
 - `Add a guard named Tom by the door who walks to the plaza and back.`

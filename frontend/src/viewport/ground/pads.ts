@@ -4,6 +4,7 @@ import { KERB, lanesOf, WALK } from "../streets/roads";
 import { stretchesOf } from "../streets/furniture";
 import { waterLevelAt } from "../water";
 import { layRoads } from "./roadbeds";
+import { flowing, layWaters } from "./waterbeds";
 import { again, gridHeight, seated, shapeGround, shapeOf, type GroundShape } from "./shape";
 
 /** The level ground that one building stands on. */
@@ -78,8 +79,7 @@ function streets({ roads, terrain }: Preview, shape: GroundShape): Stretch[] {
   return ways;
 }
 
-const flowing = ({ rivers, hidden_water_ids: hidden }: Preview): Stretch[] => (rivers ?? []).filter(({ id }) => !hidden?.includes(id))
-  .flatMap(({ points, width_m, widths_m }) => stretches(points, (i) => (widths_m?.[i] ?? width_m) / 2));
+const riversOf = (preview: Preview): Stretch[] => flowing(preview).flatMap(({ points, width_m, widths_m }) => stretches(points, (i) => (widths_m?.[i] ?? width_m) / 2));
 
 /** The land as it was made, without the level ground under buildings. */
 const landOf = (shape: GroundShape) => (x: number, z: number) => gridHeight(shape.natural ?? shape.heights, shape.side, shape.size, x, z);
@@ -114,7 +114,7 @@ export function floorOf(object: SceneObject, land: (x: number, z: number) => num
 
 /** The level ground of every building that stands on the land. */
 export function padsOf(preview: Preview, shape: GroundShape): Pad[] {
-  const land = landOf(shape), ways = streets(preview, shape), rivers = flowing(preview);
+  const land = landOf(shape), ways = streets(preview, shape), rivers = riversOf(preview);
   return preview.objects.flatMap((object) => {
     if (object.kind !== "building") return [];
     const level = floorOf(object, land, preview, ways, rivers), [w, , d] = object.size;
@@ -131,13 +131,13 @@ export function padsOf(preview: Preview, shape: GroundShape): Pad[] {
  * out into the land as it was. Roads and rivers keep their own shape.
  */
 export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
-  const key = JSON.stringify([pads, pads.length ? [preview.roads, preview.rivers, preview.hidden_water_ids] : 0]);
+  const key = JSON.stringify([pads, pads.length ? [preview.roads, preview.rivers, preview.hidden_water_ids, shape.drawn?.of] : 0]);
   if ((shape.laid ?? "") === key || (!pads.length && !shape.natural)) return;
   shape.laid = key;
   const { side, size, heights } = shape, natural = shape.natural ??= heights.slice(), cell = size / (side - 1), half = size / 2;
   // For each point: the most any pad asks for, and the mean of their levels, the nearest counting most.
   const asked = new Map<number, [share: number, level: number, weight: number]>(), exact = cell;
-  const roads = streets(preview, shape), rivers = flowing(preview);
+  const roads = streets(preview, shape), rivers = riversOf(preview);
   for (const { x, z, cos, sin, w, d, room, level } of pads) {
     const far = Math.max(room, FORECOURT) + 14, reach = Math.hypot(w, d) + far, foot = level - UNDER;
     const near = (all: Stretch[]) => all.filter((one) => nearestEdge([one], x, z, reach + 5).away < reach + 5);
@@ -178,6 +178,7 @@ export function layPads(shape: GroundShape, preview: Preview, pads: Pad[]) {
  */
 export function onSolidGround(preview: Preview): Preview {
   const shape = shapeGround(preview);
+  layWaters(shape, preview);
   layRoads(shape, preview);
   const pads = padsOf(preview, shape);
   layPads(shape, preview, pads);

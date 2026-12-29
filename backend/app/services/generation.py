@@ -35,7 +35,7 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import designs, floors_chat, further_chat, houses, people_chat, spell_chat, wall_chat
+from app.services import designs, floors_chat, further_chat, houses, people_chat, spell_chat, wall_chat, water_chat
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
     CUT,
@@ -1096,17 +1096,23 @@ class GenerationService:
                 if recipe is not None:
                     return await self._build(project, message, kind, recipe, asked, started)
 
-            # And so is a wall that should be taller, thicker or have a door.
-            if changed := wall_chat.change(message, project.get("preview") or {}, selected_object_id):
+            # And so is a wall that should be taller, thicker or have a door, and a river, a lake or a waterfall.
+            seen = project.get("preview") or {}
+            if changed := (
+                wall_chat.change(message, seen, selected_object_id)
+                or await asyncio.to_thread(water_chat.make, message, seen, looking_at)
+                or water_chat.change(message, seen)
+            ):
                 applied, (edit, reply) = {"project": project, "changes": []}, changed
                 try:
-                    applied = await self._apply_edits_unlocked(
-                        project_id, SceneEditBatch.model_validate({"commands": [edit]}), message)
-                except SceneEditError as exc:
-                    reply = str(exc)
+                    if edit:
+                        applied = await self._apply_edits_unlocked(
+                            project_id, SceneEditBatch.model_validate({"commands": [edit]}), message)
+                except (SceneEditError, ValidationError) as exc:
+                    reply = str(exc) if isinstance(exc, SceneEditError) else "Water with these measures can't be made."
                 engine = self._chat_fallback_engine(
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
-                    reason="A sentence about a wall, which needs no local AI.")
+                    reason="A sentence about a wall or water, which needs no local AI.")
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply))
 

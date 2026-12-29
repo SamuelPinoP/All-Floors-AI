@@ -62,18 +62,20 @@ function AxisField({ axis, name, value, disabled, pull, min, onChange, onCommit 
 }
 
 /** X, Y and Z side by side. */
-export function VectorField({ label, values, onChange, onCommit, disabled, pull, min }: {
+export function VectorField({ label, values, onChange, onCommit, disabled, pull, min, axes = "XYZ" }: {
   label: string; values: Array<number | string>; onChange: (index: number, value: string) => void;
   onCommit?: () => void; disabled?: boolean;
   /** How much each pixel changes when someone pulls a letter sideways. */
   pull?: number; min?: number;
+  /** The letter of each value. */
+  axes?: string;
 }) {
   return (
     <div className="field" role="group" aria-label={label}>
       <span>{label}</span>
       <div className="field__vector">
         {values.map((value, index) => (
-          <AxisField key={index} axis={"XYZ"[index]} name={`${label} ${"XYZ"[index]}`} value={value} disabled={disabled} pull={pull} min={min}
+          <AxisField key={index} axis={axes[index]} name={`${label} ${axes[index]}`} value={value} disabled={disabled} pull={pull} min={min}
             onChange={(next) => onChange(index, next)} onCommit={onCommit} />
         ))}
       </div>

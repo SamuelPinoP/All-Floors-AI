@@ -39,7 +39,7 @@ import { dressed, toWorkOn } from "./models/dress";
 import { readModel } from "./models/files";
 import { openGlb } from "./models/glbFile";
 import { propFile } from "./streets/props";
-import { hasSeaSurface, waterLevelAt } from "./water";
+import { hasSeaSurface, wadingAt, waterLevelAt } from "./water";
 import { Reflections } from "./reflections";
 import { farCity, Skyline } from "./skyline";
 import { Waters } from "./waters/waters";
@@ -76,7 +76,7 @@ import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
-import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
+import { advance, JOG, SPRINT, standing, wading, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
@@ -652,8 +652,10 @@ export class SceneView {
     }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
     if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight, this.streams);
+    // What people do to the ground, water that they draw included, is painted on it.
+    if (changed.has("objects") || changed.has("water")) this.terrainSurface?.update(preview);
+    if (changed.has("water") && !changed.has("objects")) this.rocks?.place(preview);
     if (changed.has("objects")) {
-      this.terrainSurface?.update(preview);
       this.clearObjects();
       this.buildObjects(preview.objects, preview);
       this.rocks?.place(preview);
@@ -2058,7 +2060,9 @@ export class SceneView {
     // Without a mouse, the left and right arrows turn.
     this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
     // A stick that is only half pushed walks slowly.
-    const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) / Math.max(1, Math.hypot(forward, right));
+    // Water holds the legs back, the deeper the more. Nobody runs through it up to the waist.
+    const deep = this.walk.on || this.walk.jump.height > 0.3 ? 0 : wadingAt(this.preview, this.walk.x, this.walk.z, groundHeight(this.preview.terrain, this.walk.x, this.walk.z));
+    const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) * wading(deep) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
