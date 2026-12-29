@@ -62,7 +62,10 @@ GitHub wins over this list. One task merges, the one that works through the tick
 | 0.5.22 | #513: people who fight at your side, and the ghost ship's last points (closes #437, #433) | |
 | 0.5.23 | #540: the app's window asks Windows for the fast graphics card (part of #527). Nobody has tried it on a PC with two cards yet: Details, Speed, "Draws the world" names the card that draws | `fast-card` |
 | 0.5.24 | #541: another house, or a scary mansion with a surprise in it, from the chat, in four designs to pick from (part of #523) | `houses` |
-| next | #542: solid walls of any height, length and thickness, by hand and in the chat (part of #536 and #537). Picture: `pictures/2026-12-29-walls.jpg` | `walls` |
+| 0.5.25 | #542: solid walls of any height, length and thickness, by hand and in the chat (part of #536 and #537). Picture: `pictures/2026-12-29-walls.jpg` | `walls` |
+| 0.5.26 | #543: rivers, lakes and waterfalls that people draw get a bed, banks and depth, and can be waded in; the chat makes and changes them (part of #531 and #537). Picture: `pictures/2026-12-29-rivers.jpg` | `rivers` |
+| next | #544: Add asks "What do you want to add?" and has Library and Created (#534); people walk on past the edge of the world (part of #519) | `created` |
+| after it | #545: no more questions about a style, which spell or a license (part of #535) | `questions` |
 
 **Open:**
 
