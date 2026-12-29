@@ -126,6 +126,10 @@ class RenameProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+class NewName(BaseModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r"\S")
+
+
 class NewFloorRequest(BaseModel):
     """A map under a bigger world: described in words, cut from the land there, or a world that is there already."""
 
@@ -615,6 +619,26 @@ async def list_assets(project_id: str, request: Request) -> dict[str, Any]:
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return {"assets": [_asset_summary(entry) for entry in project["asset_library"].values()]}
+
+
+@router.get("/created")
+async def list_created(request: Request) -> dict[str, Any]:
+    """What somebody made or brought in, in any world. The newest is first."""
+    made = await asyncio.to_thread(request.app.state.store.created)
+    return {"created": [_asset_summary(entry) | {key: entry[key] for key in ("person", "prop_kind") if entry.get(key)}
+                        for entry in made.values()]}
+
+
+@router.patch("/created/{made}", status_code=204)
+async def name_created(made: str, body: NewName, request: Request) -> None:
+    if not await asyncio.to_thread(request.app.state.store.name_created, made, body.name.strip()):
+        raise HTTPException(status_code=404, detail="This isn't in your list any more.")
+
+
+@router.delete("/created/{made}", status_code=204)
+async def drop_created(made: str, request: Request) -> None:
+    if not await asyncio.to_thread(request.app.state.store.drop_created, made):
+        raise HTTPException(status_code=404, detail="This isn't in your list any more.")
 
 
 @router.post("/projects/{project_id}/assets/import")

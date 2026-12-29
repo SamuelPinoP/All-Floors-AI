@@ -15,6 +15,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_valida
 from app.engines import people, walls
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
+from app.services import created
 from app.services.asset_library import instance
 from app.services.atmosphere import (
     BUILTIN_PRESETS, STORM_WIND, WEATHER_SKIES, AtmosphereSettings, AtmosphereTrack,
@@ -1329,7 +1330,8 @@ def apply_object_commands(
                 entry = (library or {}).get(command.asset_id)
                 if entry is None:
                     raise SceneEditError("That isn't in this world's library. Open Add to see what is.")
-                obj = instance(entry, list(command.position), command.rotation_y, object_id)
+                make = created.instance if entry["source"] == created.SOURCE else instance
+                obj = make(entry, list(command.position), command.rotation_y, object_id)
                 if entry.get("prop_kind") == "button":
                     _put_parts(obj, _fitting_parts(obj, objects, _behave("button", obj, objects)))
             else:
