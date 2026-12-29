@@ -1,6 +1,6 @@
 # Open pull requests: what became of each
 
-First written Dec 25, 2026, 23:50 UTC, after #488 was merged. Brought up to date Dec 28, 23:00 UTC. Check the state on GitHub first: it wins over this page.
+First written Dec 25, 2026, 23:50 UTC, after #488 was merged. Brought up to date Dec 29, 20:00 UTC. Check the state on GitHub first: it wins over this page.
 
 `main` passes all its checks, and every merge that passes publishes the next version by itself. 0.5.11, with #460 in it, came out on Dec 27 at 02:42 UTC.
 
@@ -60,6 +60,9 @@ GitHub wins over this list. One task merges, the one that works through the tick
 | 0.5.20 | #511: how a spell looks and sounds, by hand and in the chat, a practice ground, spells kept for other worlds, and the knob at a dark glass field's end (closes #440, #432) | |
 | 0.5.21 | #512: a spell of up to four parts, and effects that say whom they touch: heal, shield, push and more (closes #430) | |
 | 0.5.22 | #513: people who fight at your side, and the ghost ship's last points (closes #437, #433) | |
+| 0.5.23 | #540: the app's window asks Windows for the fast graphics card (part of #527). Nobody has tried it on a PC with two cards yet: Details, Speed, "Draws the world" names the card that draws | `fast-card` |
+| 0.5.24 | #541: another house, or a scary mansion with a surprise in it, from the chat, in four designs to pick from (part of #523) | `houses` |
+| next | #542: solid walls of any height, length and thickness, by hand and in the chat (part of #536 and #537). Picture: `pictures/2026-12-29-walls.jpg` | `walls` |
 
 **Open:**
 
