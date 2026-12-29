@@ -594,6 +594,30 @@ def walls_of_any_size(studio: Studio) -> str:
     return "a wall of the size that was said, with a door and more height by hand, and two more drawn from its end"
 
 
+def made_for_every_world(studio: Studio) -> str:
+    """Something asked for in Add is made by the chat, and waits under Created in another world too (#534)."""
+    page = studio.page
+    studio.open_world("A flat 200 m meadow with no people")
+    studio.button("Add").click()
+    ask = page.get_by_label("What do you want to add?")
+    ask.fill("stone wall 5 m long and 1 m high")
+    ask.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("5 m long, 1 m high", timeout=GENERATION_TIMEOUT_MS)
+    world = studio.open_world("Another flat 200 m meadow with no people")
+    page.reload()  # Only the end of the address changed, so the first world's panel would still be open.
+    studio.wait_until_drawn()
+    if studio.button("Add").get_attribute("aria-pressed") != "true":
+        studio.button("Add").click()
+    studio.tab("Created").click()
+    card = page.get_by_role("button", name="Add Stone wall", exact=True).first
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as added:
+        card.click()
+    [wall] = [item for item in added.value.json()["project"]["preview"]["objects"] if item.get("prop_kind") == "wall"]
+    assert wall["size"][:2] == [5, 1], f"another wall came to {world['name']}: {wall['size']}"
+    studio.shot("add-created")
+    return "a wall asked for in Add stood in one world, and came from Created into another one"
+
+
 def chat_and_undo(studio: Studio) -> str:
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
@@ -1589,6 +1613,7 @@ def model_editor(studio: Studio) -> str:
     assert asked.value.ok, f"the part was not changed: {asked.value.text()}"
     expect(page.locator(".prompt__answer")).to_have_text("I made the ball of Boulder dark green.", timeout=WAIT_MS)
     studio.button("Add").click()
+    page.get_by_role("tab", name="Created", exact=True).click()
     expect(studio.button("Add Red boulder")).to_be_visible(timeout=WAIT_MS)
     return "a boulder got another colour, a dent and a ball on top, took its place again and is in the library too"
 
@@ -2013,6 +2038,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "chat": ("Chat edit, undo and redo", chat_and_undo),
     "houses": ("Houses from the chat", houses_from_chat),
     "walls": ("Walls of any size", walls_of_any_size),
+    "created": ("Made for every world", made_for_every_world),
     "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),
     "plants": ("Plants painted on the ground", plants),
@@ -2065,7 +2091,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
-           "accessibility": 40, "chat": 175, "houses": 120, "walls": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "accessibility": 40, "chat": 175, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
            "model-further": 130}

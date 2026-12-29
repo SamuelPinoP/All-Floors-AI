@@ -35,7 +35,17 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import designs, floors_chat, further_chat, houses, people_chat, spell_chat, wall_chat, water_chat
+from app.services import (
+    created,
+    designs,
+    floors_chat,
+    further_chat,
+    houses,
+    people_chat,
+    spell_chat,
+    wall_chat,
+    water_chat,
+)
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
     CUT,
@@ -52,6 +62,7 @@ from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_b
 from app.services.placing import Asked, settle
 from app.services.replies import TOO_MUCH, describe, links_in, nothing_changed
 from app.services.scene_edits import (
+    AddAssetInstance,
     AddObject,
     AddPerson,
     DirectPerson,
@@ -64,6 +75,7 @@ from app.services.scene_edits import (
     DuplicateObject,
     RemoveSoundFile,
     RemoveSoundVersion,
+    ReplaceModel,
     RemoveSpell,
     RemoveWater,
     SceneEditBatch,
@@ -728,6 +740,11 @@ class GenerationService:
         object_commands = [command for command in batch.commands
                            if not isinstance(command, (SetTerrain, BringFloor, TakeOutFloor))]
         library = {**starters(), **(project.get("asset_library") or {})}
+        wanted = {command.asset_id for command in object_commands
+                  if isinstance(command, (AddAssetInstance, ReplaceModel))}
+        if wanted - library.keys():
+            # Something that was made in another world.
+            library = {**await asyncio.to_thread(self.store.created), **library}
         if asked:
             object_commands = await asyncio.to_thread(settle, preview, library, object_commands, asked)
         preview, new_edits, object_changes = await asyncio.to_thread(
@@ -784,6 +801,8 @@ class GenerationService:
             scene_edits=scene_edits + new_edits,
             edit_history={"entries": entries, "cursor": cursor + 1},
         )
+        if made := created.after_edit(project_id, object_changes, preview["objects"]):
+            await asyncio.to_thread(self.store.note_created, made)
         return {"project": saved, "changes": changes}
 
     async def together(self, wish: TogetherRequest, emit: EventEmitter | None = None) -> dict[str, Any]:

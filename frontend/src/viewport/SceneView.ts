@@ -338,6 +338,8 @@ export class SceneView {
   private stones: THREE.Mesh[] = [];
   /** 0 when roads are dry, 1 in heavy rain. */
   private wetness = { value: 0 };
+  /** Whether the player stands where the land around the world ends. */
+  private ended = false;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private outsideGround: ((x: number, z: number) => number) | null = null;
   /** The rivers that go on past the edge of the world, and the land beside them. */
@@ -2074,6 +2076,10 @@ export class SceneView {
     }
     this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true));
     this.jumpAsked = false;
+    // Far out in the hills around it the world does end, and says so.
+    const end = this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1, ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
+    if (ended && !this.ended) this.listener?.say?.("The world ends here.", null);
+    this.ended = ended;
     const casts = this.casting();
     if (casts) {
       const turn = Math.atan2(-casts.ahead.x, -casts.ahead.z) - this.walker.rotation.y;
@@ -2333,6 +2339,7 @@ export class SceneView {
     const land = surroundings(preview.terrain, hasSeaSurface(preview.water) ? preview.water.level_m : null, this.quality.horizonSpacing, preview.rivers ?? []);
     this.outsideHeight = land.heightAt;
     this.outsideGround = land.drawnAt;
+    terrain.shape.beyond = { height: land.drawnAt, reach: Math.min(900, preview.terrain.size_m) };
     this.streams = land.streams;
     this.outsideBanks = land.banks;
     const geometry = this.track(new THREE.BufferGeometry());

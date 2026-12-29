@@ -99,3 +99,22 @@
   color: var(--text-3);
   font-size: var(--type-s);
 }
+
+.library__ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.library__more {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  z-index: 1;
+}
+
+@media (hover: hover) {
+  .library__item:not(:hover) .library__more:not(:focus-within) {
+    opacity: 0;
+  }
+}

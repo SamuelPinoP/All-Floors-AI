@@ -57,6 +57,8 @@ Walls work the same way, as long, high and thick as you like:
 - `Build a castle wall.`
 - `Make the wall taller`, `Make the wall 60 cm thick` or `Put a door in the wall.`
 
+**Add** begins with a line for what you want, such as `a small brick house` or `stone wall 5 m long`: the chat makes it, and shows other designs to pick from where it has some. Whatever you make or bring in, in any world, is kept under **Created**, the newest first, to use in all your worlds. The three dots on a card rename it or take it off that list; your worlds keep it. **Library** has what comes with the app. A search looks through both.
+
 **Add > Walls** has nine to start from. Select a wall and its panel sets length, height and thickness, what it is made of, its top, and a door, window or gate in it, wherever you want it. Press **R** to pull one side in the world. **Draw it further** builds on from its end, corner by corner, over hills too. Doors and gates open in Play, and a castle's wall can be walked on.
 
 Water works that way too, and digs its own bed:
@@ -163,7 +165,7 @@ Every model can be changed right here: what the studio made, what you brought an
 
 Or say it. With a car selected, type `Make the roof of this car red`, `Make the doors black`, `Open the bonnet`, `Make the wheels bigger` or `Take off the front left door`. The words are the names of its parts in the list. When there is no such part, the answer says which ones there are.
 
-**Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add**, to place as often as you like. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it. A changed tree still moves in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
+**Save** puts the changed model where the old one stands, with its name and what it does in Play. **Save as a new model** keeps it in **Add > Created**, to place as often as you like in any world. A changed house, car or tree is a model of your own from then on: the panel no longer offers floors, windows or paint for it. A changed tree still moves in the wind. **Ctrl Z** in the world brings the old one back. People move with a skeleton, so they have an editor of their own.
 
 ## Make things do something
 

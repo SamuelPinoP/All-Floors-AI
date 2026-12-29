@@ -117,6 +117,10 @@ export const api = {
     const answer = await reach(`/api/further/${place}`, { method: "DELETE" });
     if (!answer.ok) throw new Error(await errorMessage(answer));
   },
+  /** What somebody made or brought in, in any world, the newest first. */
+  created: () => request<{ created: LibraryAsset[] }>("/api/created"),
+  nameCreated: async (id: string, name: string) => { const answer = await reach(`/api/created/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }); if (!answer.ok) throw new Error(await errorMessage(answer)); },
+  dropCreated: async (id: string) => { const gone = await reach(`/api/created/${id}`, { method: "DELETE" }); if (!gone.ok) throw new Error(await errorMessage(gone)); },
   /** Spells that were kept for any world. */
   keptSpells: () => request<{ spells: KeptSpell[] }>("/api/spells"),
   keepSpell: (spell: Spell) => request<KeptSpell>("/api/spells", { method: "POST", body: JSON.stringify(spell) }),

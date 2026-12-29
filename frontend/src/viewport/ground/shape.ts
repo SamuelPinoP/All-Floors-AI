@@ -22,6 +22,8 @@ export interface GroundShape {
   /** The land before roads were laid into it (roadbeds.ts), and the way each of them runs. */
   bare?: Float32Array;
   roads?: { of: string; lanes: Lane[] };
+  /** How high the land around the world is drawn, once it is, and how many metres past the edge people may walk on it. */
+  beyond?: { height: (x: number, z: number) => number; reach: number };
   /** Points that moved since whoever draws this ground last looked. */
   moved: number[];
 }

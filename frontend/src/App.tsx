@@ -13,7 +13,7 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
-import { addables, addCommand, type Addable, copiesOf } from "./lib/starters";
+import { addables, addCommand, type Addable, copiesOf, createdThings, wish } from "./lib/starters";
 import { readPartTalk, type PartAsk } from "./lib/partTalk";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
@@ -816,8 +816,8 @@ export default function App() {
   useEffect(() => {
     if (!finding || !worldId) return;
     let live = true;
-    void Promise.all([api.starters(), api.assets(worldId)]).then(([{ starters }, { assets }]) => {
-      if (live) setOffered({ project: worldId, things: addables(starters, assets, []) });
+    void Promise.all([api.starters(), api.assets(worldId), api.created()]).then(([{ starters }, { assets }, { created }]) => {
+      if (live) setOffered({ project: worldId, things: [...createdThings(created), ...addables(starters, assets, [])] });
     }).catch(() => undefined);
     return () => { live = false; };
   }, [finding, worldId]);
@@ -1049,7 +1049,7 @@ export default function App() {
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={`${project.id}-${libraryAt}`} project={project} busy={busy}
-              onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
+              onAdd={addThing} onAsk={(words) => void handleChat(wish(words))} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
             : panels.tool === "sound" ? <SoundPanel key={project.id} projectId={project.id} preview={preview} busy={busy} edit={edit} volumes={settings}
               asked={asked} onAnswered={() => setAsked(null)} />
