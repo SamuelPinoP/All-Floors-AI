@@ -604,8 +604,11 @@ def made_for_every_world(studio: Studio) -> str:
     ask.press("Enter")
     expect(page.locator(".prompt__answer")).to_contain_text("5 m long, 1 m high", timeout=GENERATION_TIMEOUT_MS)
     world = studio.open_world("Another flat 200 m meadow with no people")
-    studio.button("Add").click()
-    page.get_by_role("tab", name="Created", exact=True).click()
+    page.reload()  # Only the end of the address changed, so the first world's panel would still be open.
+    studio.wait_until_drawn()
+    if studio.button("Add").get_attribute("aria-pressed") != "true":
+        studio.button("Add").click()
+    studio.tab("Created").click()
     card = page.get_by_role("button", name="Add Stone wall", exact=True).first
     with page.expect_response(lambda response: response.url.endswith("/edits")) as added:
         card.click()
