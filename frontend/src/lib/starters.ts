@@ -15,7 +15,7 @@ export interface Addable {
 export const PERSON = "person";
 const YOURS = "Your models", HERE = "In this world";
 /** People come after the trees. */
-const GROUPS = ["Homes", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
+const GROUPS = ["Homes", "Walls", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
 
 /** How many things in a world show the same brought model as this one, itself included. */
 export function copiesOf(thing: SceneObject, objects: SceneObject[]): number {

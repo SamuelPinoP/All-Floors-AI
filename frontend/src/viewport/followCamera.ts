@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SceneObject } from "../types";
-import { insideOf, type Block } from "./buildings/rooms";
+import { hollowOf, insideOf, type Block } from "./buildings/rooms";
 
 interface Wall { x: number; y: number; z: number; cos: number; sin: number; half: THREE.Vector3 }
 
@@ -32,7 +32,7 @@ export class FollowCamera {
   /** Trees don't count: you can look through leaves, and trunks are thin. */
   setWalls(objects: SceneObject[]) {
     this.walls = objects.filter((object) => object.kind !== "tree" && object.size[1] > 1.2 && Math.max(object.size[0], object.size[2]) > 1).flatMap((object) => {
-      const { size: [w, h, d] } = object, inside = insideOf(object);
+      const { size: [w, h, d] } = object, inside = hollowOf(object);
       // A building that can be walked into is its walls, what is over them, and tall furniture.
       return inside ? inside.blocks.filter(({ y0, y1 }) => y1 - y0 > 1.2 || y0 > 1.5).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
     });

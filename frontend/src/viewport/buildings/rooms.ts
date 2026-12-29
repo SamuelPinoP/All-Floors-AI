@@ -1,4 +1,5 @@
 import type { SceneObject } from "../../types";
+import { isWall, planWall, wallBlocks } from "../pieces/walls";
 import { flatsFrame, hallFrame, houseFrame, lobbyFrame, villaFrame, type Doorway, type Frame } from "./frames";
 import { dice, planOf, type Dice, type Plan } from "./plan";
 import { SURPRISES } from "./surprises";
@@ -518,6 +519,18 @@ export function groundFloor(plan: Plan, shut = false): { frame: Frame; inside: I
   }
   return ground;
 }
+
+/** The solid parts of something that isn't solid all through: a building with rooms, or a wall with an opening. Null for everything else. */
+export function hollowOf(object: SceneObject): Pick<Inside, "blocks" | "floors"> | null {
+  if (!isWall(object)) return insideOf(object);
+  let hollow = walls.get(object);
+  if (hollow === undefined) {
+    const blocks = wallBlocks(planWall(object.size, object.asset!.params));
+    walls.set(object, hollow = blocks && { blocks, floors: [] });
+  }
+  return hollow;
+}
+const walls = new WeakMap<SceneObject, Pick<Inside, "blocks" | "floors"> | null>();
 
 /** The same building with less in the way: only the blocks that `keep` picks. */
 export function openUp(object: SceneObject, keep: (block: Block) => boolean): SceneObject {

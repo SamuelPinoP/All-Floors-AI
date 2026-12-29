@@ -35,7 +35,7 @@ from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
-from app.services import designs, floors_chat, further_chat, houses, people_chat, spell_chat
+from app.services import designs, floors_chat, further_chat, houses, people_chat, spell_chat, wall_chat
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
     CUT,
@@ -91,6 +91,8 @@ from app.store import Store
 from app.world_file import OPENED
 
 log = logging.getLogger("prompt2world.generation")
+# What the chat builds at once from its words, with other designs to swap it for.
+BUILT = {"house": houses, "wall": wall_chat}
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -1088,10 +1090,25 @@ class GenerationService:
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
 
-            # So is a house to add. It stands at once, and other designs wait beside the answer.
-            house = await asyncio.to_thread(houses.read, message, project.get("preview") or {}, selected_object_id)
-            if house is not None:
-                return await self._build_house(project, message, house, asked, started)
+            # So is a house or a wall to add. It stands at once, and other designs wait beside the answer.
+            for kind, maker in BUILT.items():
+                recipe = await asyncio.to_thread(maker.read, message, project.get("preview") or {}, selected_object_id)
+                if recipe is not None:
+                    return await self._build(project, message, kind, recipe, asked, started)
+
+            # And so is a wall that should be taller, thicker or have a door.
+            if changed := wall_chat.change(message, project.get("preview") or {}, selected_object_id):
+                applied, (edit, reply) = {"project": project, "changes": []}, changed
+                try:
+                    applied = await self._apply_edits_unlocked(
+                        project_id, SceneEditBatch.model_validate({"commands": [edit]}), message)
+                except SceneEditError as exc:
+                    reply = str(exc)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about a wall, which needs no local AI.")
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply))
 
             if self.settings.model_configured:
                 try:
@@ -1217,39 +1234,40 @@ class GenerationService:
             said = TOO_MUCH if too_much and not applied["changes"] else None
             return await self._record_chat(project_id, message, self._chat_edit_result(applied, engine, project, said))
 
-    async def _build_house(
-        self, project: dict[str, Any], message: str, house: houses.Recipe, asked: Asked, started: float
+    async def _build(
+        self, project: dict[str, Any], message: str, kind: str, recipe: Any, asked: Asked, started: float
     ) -> dict[str, Any]:
         """Builds the first design for a message, and keeps the others to pick from."""
-        project_id, blueprint = project["id"], EnvironmentBlueprint.model_validate(project["blueprint"])
+        maker, project_id = BUILT[kind], project["id"]
+        blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
         applied: dict[str, Any] = {"project": project, "changes": []}
         kept = None
         try:
-            made = await asyncio.to_thread(houses.make, house, blueprint)
-            commands = [houses.command_of(made[i % len(made)]) for i in range(house.count)]
+            made = await asyncio.to_thread(maker.make, recipe, blueprint)
+            commands = [maker.command_of(made[i % len(made)]) for i in range(recipe.count)]
             applied = await self._apply_edits_unlocked(
                 project_id, SceneEditBatch.model_validate({"commands": commands}), message, asked)
-            reply = houses.answer(house, made)
-            if house.count == 1:
-                kept = {"kind": "house", "rounds": [{"title": "First designs", "designs": made}], "question": None,
+            reply = maker.answer(recipe, made)
+            if recipe.count == 1:
+                kept = {"kind": kind, "rounds": [{"title": "First designs", "designs": made}], "question": None,
                         "picked": [made[0]["id"]], "placed": applied["changes"][0]["object_id"],
-                        "recipe": asdict(house)}
+                        "recipe": asdict(recipe)}
         except (SceneEditError, ValidationError) as exc:
-            reply = str(exc) if isinstance(exc, SceneEditError) else "A house with these measures can't be built."
+            reply = str(exc) if isinstance(exc, SceneEditError) else f"A {kind} with these measures can't be built."
         engine = self._chat_fallback_engine(
             [], duration_ms=int((time.perf_counter() - started) * 1000),
-            reason="A house to add, which needs no local AI.")
+            reason=f"A {kind} to add, which needs no local AI.")
         result = self._chat_edit_result(applied, engine, project, reply)
         return await self._record_chat(project_id, message, result | ({"designs": kept} if kept else {}))
 
-    async def _swap_house(
+    async def _swap(
         self, project: dict[str, Any], turn: dict[str, Any], kept: dict[str, Any], design: dict[str, Any],
         looking_at: tuple[float, float] | None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Another design in the place of the house that a message built, as one step to undo."""
+        """Another design in the place of the house or wall that a message built, as one step to undo."""
         standing = next((obj for obj in project["preview"]["objects"] if obj["id"] == kept.get("placed")), None)
         try:
-            command = AddObject.model_validate(houses.command_of(design, standing))
+            command = AddObject.model_validate(BUILT[kept["kind"]].command_of(design, standing))
         except (KeyError, ValidationError) as exc:
             raise designs.NoDesign("This design can't be read.") from exc
         gone = [{"type": "delete_objects", "object_ids": [standing["id"]]}] if standing else []
@@ -1272,7 +1290,7 @@ class GenerationService:
 
     def _set_of(
         self, project_id: str, turn_id: str
-    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], designs.Recipe | houses.Recipe]:
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], designs.Recipe | houses.Recipe | wall_chat.Recipe]:
         """A world, the message with the designs, the designs, and what they are made from."""
         project = self.store.get(project_id)
         if project is None:
@@ -1281,7 +1299,7 @@ class GenerationService:
         if not turn or not turn.get("designs"):
             raise designs.NoDesign("These designs aren't in this world.")
         try:
-            made_from = houses.Recipe if turn["designs"]["kind"] == "house" else designs.Recipe
+            made_from = BUILT.get(turn["designs"]["kind"], designs).Recipe
             return project, turn, turn["designs"], made_from(**turn["designs"]["recipe"])
         except (TypeError, KeyError) as exc:
             raise designs.NoDesign("These designs can't be read.") from exc
@@ -1307,13 +1325,13 @@ class GenerationService:
         self,
         project: dict[str, Any],
         kept: dict[str, Any],
-        recipe: designs.Recipe | houses.Recipe,
+        recipe: designs.Recipe | houses.Recipe | wall_chat.Recipe,
         like: str | None,
         answer: str | None,
     ) -> dict[str, Any]:
-        if isinstance(recipe, houses.Recipe):
+        if maker := BUILT.get(kept["kind"]):
             blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
-            more = houses.another(recipe, kept, blueprint, self._one_of(kept, like) if like else None)
+            more = maker.another(recipe, kept, blueprint, self._one_of(kept, like) if like else None)
             return kept | {"rounds": [*kept["rounds"], more], "recipe": asdict(recipe)}
         if len(kept["rounds"]) >= designs.MAX_ROUNDS:
             raise designs.NoDesign("That's a lot of designs. Pick one, or describe somebody new.")
@@ -1341,8 +1359,8 @@ class GenerationService:
         """The edit that a pick comes to, and what to write into the message with the designs."""
         project, turn, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
         design = self._one_of(kept, design_id)
-        if isinstance(recipe, houses.Recipe):
-            return await self._swap_house(project, turn, kept, design, looking_at)
+        if kept["kind"] in BUILT:
+            return await self._swap(project, turn, kept, design, looking_at)
         try:
             command = await asyncio.to_thread(people_chat.designed, recipe, design, project, looking_at)
             batch = SceneEditBatch.model_validate({"commands": [command]})

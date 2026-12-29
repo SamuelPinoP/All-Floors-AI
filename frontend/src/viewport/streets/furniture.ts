@@ -6,6 +6,7 @@ import { DARK, STEEL, leaves } from "../buildings/parts";
 import { dice } from "../buildings/plan";
 import { paint, sidesOf, type Paint, type Point, type Shape } from "../buildings/shape";
 import { GAME_PIECES } from "../pieces/gamePieces";
+import { raiseWall } from "../pieces/walls";
 import { buildCar, wheelsApart } from "./cars";
 
 /** What a street thing is built from. */
@@ -319,7 +320,7 @@ function fence(shape: Shape, { w, h: whole, body, seed, fine, feet }: Piece) {
   }
 }
 
-const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetlight, bench, neon_sign: neonSign, billboard, vending_machine: vending, planter, crate, dumpster, fence, ...GAME_PIECES };
+const BUILD: Record<string, (shape: Shape, piece: Piece) => void> = { streetlight, bench, neon_sign: neonSign, billboard, vending_machine: vending, planter, crate, dumpster, fence, wall: raiseWall, ...GAME_PIECES };
 
 /** Cars and everything else that stands in a street and is drawn here, by its recipe's name. */
 export const isStreetThing = (object: SceneObject) => {

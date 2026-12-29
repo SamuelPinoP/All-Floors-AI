@@ -549,6 +549,51 @@ def houses_from_chat(studio: Studio) -> str:
     return "a scary house built from a sentence, another design in its place, and a chest put inside"
 
 
+def walls_of_any_size(studio: Studio) -> str:
+    """A wall from a sentence, given a door and another height by hand, and drawn further around a corner (#536)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def walls() -> list[dict]:
+        now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]["objects"]
+        return [item for item in now if item.get("prop_kind") == "wall"]
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Add a stone wall 6 m long and 3 m high")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("6 m long, 3 m high", timeout=GENERATION_TIMEOUT_MS)
+    [wall] = walls()
+    assert wall["size"][:2] == [6, 3], wall
+    page.locator(".prompt__link").first.click()
+    panel = page.get_by_role("complementary", name=wall["label"])
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        panel.get_by_label("Opening", exact=True).select_option("door")
+    assert Studio.command(saved.value, "The door")["wall"]["opening"] == "door"
+    command = studio.saves_slider("Height (m)", "ArrowRight", "The height")
+    assert command["size"][1] > 3 and command["size"][0] == 6 and command["wall"]["opening"] == "door", command
+    page.wait_for_timeout(800)
+    studio.shot("wall-with-a-door")
+    panel.get_by_role("button", name="Draw it further").click()
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    for across, down in ((0.35, 0.55), (0.5, 0.62), (0.62, 0.58)):
+        page.mouse.click(box["x"] + box["width"] * across, box["y"] + box["height"] * down)
+        page.wait_for_timeout(300)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        panel.get_by_role("button", name="Finish").click()
+    assert saved.value.ok, f"the walls were not saved (HTTP {saved.value.status}): {saved.value.text()}"
+    made = walls()
+    assert len(made) >= 3, f"no walls were drawn: {[item['size'] for item in made]}"
+    # Two that cross at a corner differ by a hair, or their tops would flicker.
+    others = [item["size"] for item in made if abs(item["size"][1] - made[0]["size"][1]) > 0.05
+              or abs(item["size"][2] - made[0]["size"][2]) > 0.05]
+    assert not others, f"the new walls are of another height or thickness: {others} beside {made[0]['size']}"
+    page.wait_for_timeout(800)
+    studio.shot("walls-drawn")
+    return "a wall of the size that was said, with a door and more height by hand, and two more drawn from its end"
+
+
 def chat_and_undo(studio: Studio) -> str:
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
@@ -1965,6 +2010,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
     "houses": ("Houses from the chat", houses_from_chat),
+    "walls": ("Walls of any size", walls_of_any_size),
     "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),
     "plants": ("Plants painted on the ground", plants),
@@ -2017,7 +2063,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
-           "accessibility": 40, "chat": 175, "houses": 120, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "accessibility": 40, "chat": 175, "houses": 120, "walls": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
            "model-further": 130}

@@ -12,7 +12,8 @@ import { isStreetThing, raiseStreetThing } from "../streets/furniture";
 import type { Clutter } from "../streets/clutter";
 import { Props } from "../streets/props";
 import { planOf, type Plan } from "./plan";
-import { doorId, leavesOf, raiseLeaf, raiseLeaves } from "./doors";
+import { isWall } from "../pieces/walls";
+import { doorId, hungIn, leavesOf, raiseLeaf, raiseLeaves } from "./doors";
 import { lightOf, raiseInside } from "./interior";
 import { wallPictures } from "./models";
 import { groundFloor, insideOf, roomAt } from "./rooms";
@@ -122,14 +123,16 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
     shape.shade = inside && lightOf(inside);
     RAISE[plan.look](shape, plan, fine);
     if (inside) {
-      raiseLeaves(shape, inside, plan.look, leaf);
+      raiseLeaves(shape, leavesOf(inside, plan.look), leaf);
       raiseInside(shape, inside, plan, fine, { rooms: true, furniture: !empty });
     }
     return;
   }
   const on = standOn(object, surface);
   shape.place([x, on?.y ?? y, z], rotation_y, on?.up);
+  shape.hung = [];
   raiseStreetThing(shape, object, fine, old, modelled);
+  if (isWall(object)) raiseLeaves(shape, hungIn(object), leaf);
 }
 
 /** Whether a world has iron lamps with warm light, or slim modern ones. */
@@ -200,7 +203,7 @@ export class Buildings extends THREE.Group {
       const before = shape.counts, lamps = shape.glows.length, leaves = leafRanges(shape, object.id);
       raise(shape, object, detail, old, surface, { modelled: Boolean(this.props.modelOf(object, old)), leaf: leaves.each, empty: true });
       this.await(object, detail);
-      if (object.kind === "building") this.doors.set(object.id, shape.hung);
+      if (shape.hung.length) this.doors.set(object.id, shape.hung);
       for (const glow of shape.glows.slice(lamps)) glow.id = object.id;
       const after = shape.counts;
       for (const [name, start] of Object.entries(before) as [Part, number][]) {
@@ -269,7 +272,7 @@ export class Buildings extends THREE.Group {
   /** One leaf of a door around the middle of its foot, as it hangs in the building with that id. */
   leaf(object: SceneObject, index: number): THREE.Mesh[] {
     this.materials ??= createBuildingMaterials(this.surfaces);
-    const inside = insideOf(object), leaf = inside && leavesOf(inside, planOf(object).look)[index], shape = new Shape();
+    const leaf = hungIn(object)[index], shape = new Shape();
     if (!leaf) return [];
     raiseLeaf(shape, leaf, this.doors.get(object.id)?.[leaf.door]);
     const parts = shape.build();
@@ -296,7 +299,7 @@ export class Buildings extends THREE.Group {
     const body = this.props.alone(object, this.old);
     const hung = leafRanges(shape, object.id);
     raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old, undefined, { modelled: Boolean(body), leaf: hung.each, empty });
-    if (object.kind === "building") this.doors.set(object.id, shape.hung);
+    if (shape.hung.length) this.doors.set(object.id, shape.hung);
     this.glows.push(...shape.glows.map((glow) => ({ ...glow, id: object.id, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
     const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material, Clad?][] = [];
     if (walls && (own.walls || own.roof)) {

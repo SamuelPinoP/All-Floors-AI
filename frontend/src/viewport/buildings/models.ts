@@ -2,9 +2,7 @@ import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
 import { dress, raise, type Own } from "./buildings";
-import { leavesOf, raiseLeaf, type Leaf } from "./doors";
-import { planOf } from "./plan";
-import { insideOf } from "./rooms";
+import { hungIn, raiseLeaf, type Leaf } from "./doors";
 import { wheelsOf } from "../streets/furniture";
 import { Shape, type LeafLook } from "./shape";
 import { createWallTextures, WALL_METAL, WALL_METRES, WALLS, type Wall } from "./wallSurfaces";
@@ -96,7 +94,7 @@ export class BuildingModels {
       build(wheel);
       return this.meshes(wheel, object).map((mesh) => { mesh.userData.apart = name; mesh.position.set(...hub); return mesh; });
     });
-    const inside = this.shut ? null : insideOf(object), doors = apart && inside ? leavesOf(inside, planOf(object).look).flatMap((leaf, i) => this.door(leaf, i, shape.hung[leaf.door], object)) : [];
+    const doors = apart && !this.shut ? hungIn(object).flatMap((leaf, i) => this.door(leaf, i, shape.hung[leaf.door], object)) : [];
     return [...(body ?? []), ...this.meshes(shape, object, own, doors.length > 0), ...turning, ...doors];
   }
 
