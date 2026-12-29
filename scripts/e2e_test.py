@@ -585,7 +585,10 @@ def walls_of_any_size(studio: Studio) -> str:
     assert saved.value.ok, f"the walls were not saved (HTTP {saved.value.status}): {saved.value.text()}"
     made = walls()
     assert len(made) >= 3, f"no walls were drawn: {[item['size'] for item in made]}"
-    assert all(item["size"][1:] == made[0]["size"][1:] for item in made), "the new walls are of another height"
+    # Two that cross at a corner differ by a hair, or their tops would flicker.
+    others = [item["size"] for item in made if abs(item["size"][1] - made[0]["size"][1]) > 0.05
+              or abs(item["size"][2] - made[0]["size"][2]) > 0.05]
+    assert not others, f"the new walls are of another height or thickness: {others} beside {made[0]['size']}"
     page.wait_for_timeout(800)
     studio.shot("walls-drawn")
     return "a wall of the size that was said, with a door and more height by hand, and two more drawn from its end"
