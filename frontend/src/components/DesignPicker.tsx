@@ -134,8 +134,7 @@ export function DesignPicker({ request, rounds, question, busy, problem, picked 
           ))}
         </ul>
         {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
-        {question && <div className="designs__question" role="group" aria-labelledby="designs-question">
-          <p id="designs-question">{question.text}</p>
+        {question && <div className="designs__question" role="group" aria-label={question.text}>
           <div className="designs__answers">
             {question.answers.map(({ id, label }) => <Button key={id} disabled={busy} onClick={() => onAnswer(id)}>{label}</Button>)}
           </div>

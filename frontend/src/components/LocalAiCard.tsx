@@ -93,11 +93,11 @@ export function LocalAiCard({ madeWorld, supported, hidden, home, onInstalled }:
   const resume = ai.state === "paused" || ai.state === "failed";
   return (
     <aside className={place} aria-label="Local AI">
-      <h2 className="local-ai__title">{working ? "Adding local AI" : "Want worlds that follow your words more closely?"}</h2>
+      <h2 className="local-ai__title">{working ? "Adding local AI" : "Better at your own words: the local AI"}</h2>
       <p>
         {working
           ? "Keep building. This goes on in the background."
-          : `Local AI reads your prompts on this PC, free and offline. It's a one-time download that needs ${ai.space_gb} GB of disk.`}
+          : `Everything works without it. It reads longer wishes on this PC, free and offline. It's a one-time download that needs ${ai.space_gb} GB of disk.`}
       </p>
       {!supported && !working && (
         <Notice tone="warn">It needs an NVIDIA graphics card with 8 GB of memory. This PC doesn't show one.</Notice>

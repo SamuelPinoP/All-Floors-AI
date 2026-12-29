@@ -81,8 +81,8 @@ export function LibraryPanel({ project, busy, onAsk, onAdd, onOpen, draw }: {
     setImporting(true);
     setError("");
     try {
-      if (textured) await api.importModel(project.id, name.trim(), license.trim(), file);
-      else await api.importAsset(project.id, name.trim(), license.trim(), await file.text());
+      if (textured) await api.importModel(project.id, name.trim(), license.trim() || "Not stated", file);
+      else await api.importAsset(project.id, name.trim(), license.trim() || "Not stated", await file.text());
       refresh();
       setTab("created");
       setFile(null); setName(""); setLicense(""); setQuery("");
@@ -155,8 +155,8 @@ export function LibraryPanel({ project, busy, onAsk, onAdd, onOpen, draw }: {
           if (chosen && !name.trim()) setName(chosen.name.replace(/\.(glb|obj)$/i, "").replace(/^SM_/, "").replace(/[_-]+/g, " ").trim().slice(0, 80));
         }} />
         <TextField label="Name" value={name} onChange={setName} />
-        <TextField label="License or usage rights" value={license} onChange={setLicense} />
-        <Button disabled={importing || !file || !name.trim() || !license.trim()} onClick={() => void importModel()}>Add model</Button>
+        <TextField label="Where it is from, or its license (you can leave this empty)" value={license} onChange={setLicense} />
+        <Button disabled={importing || !file || !name.trim()} onClick={() => void importModel()}>Add model</Button>
       </FieldGroup>
     </div>
   );

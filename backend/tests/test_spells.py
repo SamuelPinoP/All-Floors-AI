@@ -113,6 +113,19 @@ def test_a_spell_changes_with_a_sentence(message, wanted):
     assert {name: getattr(asked.spell, name) for name in {**left, **wanted}} == {**left, **wanted}
 
 
+def test_nobody_is_asked_which_spell_they_mean():
+    """The newest that fits is taken, and the answer says how to get another one (#535)."""
+    first, second = {**ICE, "name": "Frost"}, {**ICE, "id": "s2", "key": "f", "name": "Hail"}
+    third = {**ICE, "id": "s3", "key": "g", "name": "Frost nova"}
+    three = {"preview": {"spells": [first, second, third]}}
+    assert read("Make the Frost spell throw 5 shards", three).spell.id == "spell_1"
+    assert read("Make the Frost nova spell throw 5 shards", three).spell.id == "s3"
+    gone = read("Remove the Frost or the Hail spell", three)
+    assert gone.remove == ("s2",)
+    assert gone.notes == ('That is the newest that fits. Undo takes it back, and saying "Frost" means that one.',)
+    assert len(read("Remove all ice spells", three).remove) == 3
+
+
 @pytest.mark.parametrize(("message", "answer"), [
     ("Create an ice spell with W", "W walks forward in Play"),
     ("Create a poison spell with F", "I didn't make this poison spell."),
