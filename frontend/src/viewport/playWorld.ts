@@ -5,7 +5,7 @@ import { hollowOf, insideOf, openUp, type Block } from "./buildings/rooms";
 import { gridHeight, shapeOf } from "./ground/shape";
 import { hitsRock } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
-import { inRiver, waterLevelAt } from "./water";
+import { inRiver, WADE, waterLevelAt } from "./water";
 
 type Terrain = Preview["terrain"];
 type Point = { x: number; z: number };
@@ -120,7 +120,8 @@ export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?
   const limit = Math.max(0, preview.terrain.size_m / 2 - 1);
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z), land = landAt(preview, point.x, point.z);
-  if (water !== null && land < water + 0.15) return false;
+  // Somebody on their feet wades in as far as they can stand. A place to start from is dry.
+  if (water !== null && land < water + (feet === undefined ? 0.15 : -WADE)) return false;
   return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview)
     && !(hitsClutter(point, preview) && (feet === undefined || feet < land + LOW));
 }

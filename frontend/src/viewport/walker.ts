@@ -7,6 +7,9 @@ export const SPRINT = 7.5;
 /** Rise over run that can still be walked up: about 47 degrees. */
 export const STEEPEST = 1.08;
 
+/** How much of its speed a body keeps in water that is so many metres deep: all of it in a puddle, a little over a third up to the waist. */
+export const wading = (deep: number) => 1 - 0.62 * Math.min(1, Math.max(0, (deep - 0.08) / 0.95));
+
 export interface Walker {
   x: number;
   z: number;

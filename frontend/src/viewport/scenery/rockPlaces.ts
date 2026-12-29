@@ -1,5 +1,7 @@
 import type { Preview } from "../../types";
 import catalog from "../models/catalog.json";
+import { shapeOf } from "../ground/shape";
+import { flowing } from "../ground/waterbeds";
 import { landsOf, type Land } from "../lands";
 import { groundHeight } from "../playWorld";
 import { hasSeaSurface, inBody } from "../water";
@@ -191,8 +193,7 @@ function scatterOn(preview: Preview, land: Land, taken: Taken, own: boolean): Ro
     if (roll(0) < rough * 0.6) add(roll(1) < 0.4 ? STONES[Math.floor(roll(2) * 2)] : broken[Math.floor(roll(2) * broken.length)], x + (roll(5) - 0.5) * 6, z + (roll(6) - 0.5) * 6, 0.3 + 1.7 * roll(3) ** 2.4, roll(4) * 6.283, 0.22);
   });
   // Stones that a river rolled along its bed and left on its banks, once for the whole world.
-  if (own) for (const river of preview.rivers ?? []) {
-    if (preview.hidden_water_ids?.includes(river.id)) continue;
+  if (own) for (const river of flowing(preview)) {
     let index = 0;
     for (let i = 1; i < river.points.length; i++) {
       const [ax, , az] = river.points[i - 1], [bx, , bz] = river.points[i], long = Math.hypot(bx - ax, bz - az) || 1, side = [-(bz - az) / long, (bx - ax) / long];
@@ -216,7 +217,7 @@ const NEAR = 12;
 
 function find(preview: Preview): Found {
   if (preview.drawn) return find(preview.drawn);
-  const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme], known = kept.get(preview.terrain) ?? [];
+  const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme, preview.water_features?.length ? shapeOf(preview.terrain)?.drawn : undefined], known = kept.get(preview.terrain) ?? [];
   const old = known.find((found) => found.parts.every((part, i) => part === parts[i]));
   if (old) return old;
   const rocks = scatter(preview), near = new Map<string, Rock[]>();

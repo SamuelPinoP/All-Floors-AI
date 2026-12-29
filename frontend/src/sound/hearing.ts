@@ -3,6 +3,7 @@ import { planOf } from "../viewport/buildings/plan";
 import { insideOf } from "../viewport/buildings/rooms";
 import { groundHeight } from "../viewport/playWorld";
 import { inRiver, waterLevelAt } from "../viewport/water";
+import { standingAt } from "../viewport/waters/standing";
 import type { Ambient, Ground, Stuff } from "./recordings";
 
 /** Where the player hears from, and what the weather is like there. */
@@ -57,7 +58,7 @@ export class Hearing {
     this.plants = preview.objects.filter(({ kind }) => kind === "tree").map(({ position }) => ({ x: position[0], z: position[2] }));
     if (preview.water.visible) {
       for (let x = -half; x <= half; x += step) for (let z = -half; z <= half; z += step) {
-        const level = waterLevelAt(preview, x, z);
+        const level = standingAt(preview, x, z);
         if (level !== null && groundHeight(terrain, x, z) < level) this.waters.push({ x, z, loop: "shore", reach: 14 });
       }
     }

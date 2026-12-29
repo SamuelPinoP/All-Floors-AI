@@ -1,35 +1,23 @@
-import type { Preview, WaterBody } from "../types";
+import type { Preview } from "../types";
+import { shapeOf } from "./ground/shape";
+import { drawnLevel } from "./ground/waterbeds";
+import { riverLevelAt, standingAt } from "./waters/standing";
 
-export function hasSeaSurface(water: { visible: boolean; kind: string }): boolean {
-  return water.visible && (water.kind === "sea" || water.kind === "sea_and_lake");
-}
+export { hasSeaSurface, inBody } from "./waters/standing";
 
-/** Whether a lake reaches a place, by its shape alone. Its level says whether the ground there is under water. */
-export function inBody({ center, radius_m, area, apart }: WaterBody, x: number, z: number, more = 1): boolean {
-  return Math.hypot(x - center[0], z - center[1]) <= radius_m * more
-    && (!area || (x >= area[0] && z >= area[1] && x <= area[2] && z <= area[3]))
-    && !apart?.some(([west, north, east, south]) => x > west && x < east && z > north && z < south);
-}
+/** The deepest water that somebody wades through, in metres. Nobody swims yet. */
+export const WADE = 1.25;
 
 /** The water surface a walker at this spot would be under, or null where there is only ground. */
 export function waterLevelAt(preview: Preview, x: number, z: number): number | null {
-  if (!preview.water.visible) return null;
-  let level = hasSeaSurface(preview.water) ? preview.terrain.water_level_m : null;
-  for (const body of preview.water.bodies ?? []) {
-    if (inBody(body, x, z)) {
-      level = Math.max(level ?? -Infinity, body.level_m);
-    }
-  }
-  return level;
+  const standing = standingAt(preview, x, z), shape = preview.water_features?.length ? shapeOf(preview.terrain) : undefined, drawn = shape?.drawn ? drawnLevel(shape, x, z) : null;
+  return standing === null ? drawn : drawn === null ? standing : Math.max(standing, drawn);
 }
 
-/** Whether this spot is in a river. Rivers are shallow enough to wade, so they don't stop a walker. */
-export function inRiver(preview: Preview, x: number, z: number): boolean {
-  return (preview.rivers ?? []).some((river) => !preview.hidden_water_ids?.includes(river.id) &&
-    river.points.some((b, i) => {
-      if (i === 0) return false;
-      const a = river.points[i - 1], dx = b[0] - a[0], dz = b[2] - a[2];
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
-      return Math.hypot(x - a[0] - t * dx, z - a[2] - t * dz) < (river.widths_m?.[i] ?? river.width_m) / 2;
-    }));
+/** Whether this spot is in a river that the world was made with. They are shallow enough to wade, so they don't stop a walker. */
+export const inRiver = (preview: Preview, x: number, z: number): boolean => riverLevelAt(preview, x, z) !== null;
+
+/** How deep somebody whose feet are at a height stands in water, in metres: 0 on dry land. */
+export function wadingAt(preview: Preview, x: number, z: number, feet: number): number {
+  return Math.max(0, (waterLevelAt(preview, x, z) ?? -Infinity) - feet, (riverLevelAt(preview, x, z) ?? -Infinity) - feet);
 }
