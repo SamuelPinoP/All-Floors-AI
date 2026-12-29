@@ -113,19 +113,19 @@ describe("choosing and drawing walls", () => {
 
   it("closes its corners, and goes over a hill in steps", () => {
     const shape = wallShapeOf(stone([4, 2.5, 0.4])), flat = () => 3;
-    const walls = wallsAlong([[0, 0], [10, 0], [10, 8]], shape, flat, "Wall") as { position: number[]; size: number[]; rotation_y: number }[];
+    const walls = wallsAlong([[0, 0], [10, 0], [10, 8]], shape, flat, "Wall") as unknown as { position: number[]; size: number[]; rotation_y: number }[];
     expect(walls).toHaveLength(2);
     // Each goes on past the corner by half its thickness, so the outer corner is whole.
     expect(walls[0].size[0]).toBeCloseTo(10.2); expect(walls[1].size[0]).toBeCloseTo(8.2);
     expect(walls[1].position[0]).toBeCloseTo(10); expect(walls[1].position[2]).toBeCloseTo(3.9);
     const end = nearestEnd({ ...stone([walls[1].size[0], 2.5, 0.4]), position: walls[1].position as [number, number, number], rotation_y: walls[1].rotation_y }, [10, 20]);
     expect(end[0]).toBeCloseTo(10); expect(end[1]).toBeCloseTo(8);
-    const uphill = wallsAlong([[0, 0], [20, 0]], shape, (x) => x * 0.2, "Wall") as { position: number[] }[];
+    const uphill = wallsAlong([[0, 0], [20, 0]], shape, (x) => x * 0.2, "Wall") as unknown as { position: number[] }[];
     expect(uphill.length).toBeGreaterThan(6);
     uphill.forEach(({ position }, i) => { if (i) expect(position[1] - uphill[i - 1].position[1]).toBeLessThan(0.5); });
     expect(wallsAlong([[0, 0]], shape, flat, "Wall")).toEqual([]);
     // Around a courtyard all four corners are whole.
-    const court = wallsAlong([[0, 0], [10, 0], [10, 8], [0, 8], [0, 0]], shape, flat, "Wall") as { size: number[] }[];
+    const court = wallsAlong([[0, 0], [10, 0], [10, 8], [0, 8], [0, 0]], shape, flat, "Wall") as unknown as { size: number[] }[];
     expect(court.map(({ size }) => size[0])).toEqual([10.4, 8.4, 10.4, 8.4]);
   });
 });

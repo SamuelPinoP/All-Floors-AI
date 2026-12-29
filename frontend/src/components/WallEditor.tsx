@@ -3,7 +3,7 @@ import type { EditScene } from "../lib/edits";
 import { useDraft } from "../lib/useDraft";
 import { closes, madeOf, nearestEnd, openingFits, wallAs, wallEdit, wallsAlong, wallShapeOf, withOpening, type WallShape } from "../lib/walls";
 import type { SceneObject } from "../types";
-import type { WorldBrush } from "../viewport/SceneView";
+import type { WorldBrush } from "./Viewport";
 import { KINDS, OPENINGS, TOPS, type WallKind, type WallOpening, type WallTop } from "../viewport/pieces/walls";
 import { Button } from "../ui/Button";
 import { FieldGroup, Select, Slider } from "../ui/Field";
