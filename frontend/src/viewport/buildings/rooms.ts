@@ -1,6 +1,7 @@
 import type { SceneObject } from "../../types";
 import { flatsFrame, hallFrame, houseFrame, lobbyFrame, villaFrame, type Doorway, type Frame } from "./frames";
 import { dice, planOf, type Dice, type Plan } from "./plan";
+import { SURPRISES } from "./surprises";
 
 /** What a room is for. It decides its furniture. */
 export type Use = "living" | "kitchen" | "bedroom" | "study" | "hallway" | "shop" | "lobby" | "works";
@@ -37,6 +38,8 @@ export interface Room {
   pieces: Piece[];
   /** Where its lamps hang. */
   lamps: [number, number, number][];
+  /** Candles, a hearth's fire and what shines by itself. They light the walls around them. */
+  glows: [number, number, number][];
 }
 
 /** A door someone can open, in the middle of its hole and seen from outside. */
@@ -475,15 +478,22 @@ function build(plan: Plan): Inside | null {
   const plans: (Rect & { use: Use; name?: string })[] = plan.look === "house" || plan.look === "villa" ? homeRooms(frame, roll) : plan.look === "apartments" ? streetRooms(plan, frame as ReturnType<typeof flatsFrame>)
     : [{ ...inner, use: plan.look === "hall" ? "works" : "lobby" }];
   if (plans.some((rect) => rect.x1 - rect.x0 < ROOM[1] || rect.z1 - rect.z0 < ROOM[1])) return null;
-  const rooms: Room[] = plans.map((rect) => ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look]), pieces: [], lamps: [] }));
+  const rooms: Room[] = plans.map((rect) => ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look]), pieces: [], lamps: [], glows: [] }));
   // Every door has to lead into one of them.
   if (rooms.reduce((sum, room) => sum + room.openings.filter(({ sort }) => sort === "door").length, 0) !== frame.doors.length) return null;
   if (plan.look === "house" || plan.look === "villa") for (const room of rooms.slice(1)) join(rooms[0], room, floor, ceiling, roll);
   for (const room of rooms) {
     const set = new Layout(room, floor, ceiling - floor, dice(plan.seed * 91 + Math.round(room.x0 * 7 + room.z0 * 13)));
+    if (plan.surprise && room === rooms[0]) {
+      // It has the best place, and the furniture goes around it.
+      const { w, d, h } = SURPRISES[plan.surprise];
+      if (!set.against(plan.surprise, w, d, h, { walls: [2, 1, 3], like: "middle" })) set.stand(plan.surprise, (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2, 0, w, d, h);
+    }
+    if (plan.spooky) set.against("candles", 0.4, 0.4, 1.35, { like: "corner", walls: [2, 1, 3, 0] });
     FURNISH[room.use](set, { modern: plan.look === "villa", alone: rooms.length === 1 });
     set.clear();
-    room.lamps = lampsOf(room, ceiling, floor);
+    room.lamps = lampsOf(room, ceiling, floor).slice(0, plan.spooky ? 1 : undefined);
+    room.glows = room.pieces.filter(({ kind }) => kind === "candles" || kind === "crystal" || (plan.spooky && kind === "hearth")).map(({ x, z, h, kind }) => [x, floor + (kind === "hearth" ? 0.4 : h * 0.9), z]);
   }
   const x0 = frame.x - frame.w / 2, z1 = frame.z + frame.d / 2;
   return {

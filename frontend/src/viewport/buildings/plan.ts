@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { resolveAsset } from "../assets";
+import { surpriseOf, type Surprise } from "./surprises";
 import type { Wall } from "./wallSurfaces";
 
 export type Look = "house" | "villa" | "apartments" | "office" | "tower" | "hall";
@@ -25,6 +26,10 @@ export interface Plan {
   glow: THREE.Color;
   neon: boolean;
   seed: number;
+  /** An old house that nobody has cared for: dark walls, boarded windows, cobwebs. */
+  spooky: boolean;
+  /** What waits in the front room (surprises.ts), or null. */
+  surprise: Surprise | null;
 }
 
 /** The colour the backend gives walls nobody chose a colour for. */
@@ -57,6 +62,7 @@ export function planOf(object: SceneObject): Plan {
     glow: new THREE.Color(materials.glow || object.accent),
     neon: object.emissive > 0.6,
     seed: Math.trunc(number("seed", 1)) + 1,
+    spooky: word("mood") === "spooky", surprise: surpriseOf(word("surprise")),
   };
 }
 

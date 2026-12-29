@@ -28,7 +28,8 @@ export interface AssetView {
 }
 
 export const FIRST_VIEW: AssetView = { turn: -0.7, tilt: 0.38, near: 1, level: 0, look: "finished", solid: false };
-const LENS = 24;
+/** Degrees from top to bottom, which `fitDistance` reckons with. */
+export const LENS = 24;
 
 /** Stays above the ground, and close enough to read a surface without going inside. */
 export const inReach = (view: AssetView): AssetView => ({

@@ -86,7 +86,8 @@ import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait } from "./portrait";
-import { PersonStand } from "./stand";
+import type { Stand } from "../lib/designs";
+import { PersonStand, ThingStand } from "./stand";
 import type { Settings } from "../lib/settings";
 import { keyView, orbited } from "./keyView";
 import type { Facing } from "../lib/axisBall";
@@ -1306,8 +1307,9 @@ export class SceneView {
     return new Workbench(this.renderer, canvas, hooks);
   }
 
-  /** Somebody who isn't in the world, to look at before they are picked. */
-  async meet(object: SceneObject): Promise<PersonStand | null> {
+  /** Somebody or something that isn't in the world, to look at before it is picked. */
+  async meet(object: SceneObject): Promise<Stand | null> {
+    if (object.kind !== "person") return this.disposed ? null : new ThingStand(this.renderer, this.modelAlone({ ...object, position: [0, 0, 0], rotation_y: 0 }));
     const model = await this.crowd.alone(object);
     if (!this.disposed) return new PersonStand(this.renderer, model, object.size[1]);
     // What they wear goes, and the surfaces painted for them with it.
@@ -1330,13 +1332,17 @@ export class SceneView {
   portrait(object: SceneObject): string | null {
     // Whoever asks comes back for it later. The world comes first: on a PC without a strong graphics card these take seconds each.
     if (this.disposed || this.walker || this.isArriving()) return null;
+    if (!this.buildings.props.has(object, this.buildings.old)) return null;
+    return portrait(this.renderer, this.modelAlone(object)).toDataURL("image/png");
+  }
+
+  /** A model of something that needn't be in the world, kept for the next picture of it. */
+  private modelAlone(object: SceneObject): THREE.Object3D {
     const { props, old } = this.buildings;
-    if (!props.has(object, old)) return null;
     this.pictured ??= {
       models: new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old)), trees: this.treeLooks(256),
     };
-    const thing = treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
-    return portrait(this.renderer, thing).toDataURL("image/png");
+    return treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
   }
 
   /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. With `pulled` its far end can be pulled, which says how long it is then. */

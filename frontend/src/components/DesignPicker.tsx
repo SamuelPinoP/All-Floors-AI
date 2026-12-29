@@ -69,15 +69,17 @@ function Shown({ preview, name, view }: { preview: Preview; name: string; view: 
 }
 
 /** Several designs side by side, for one to be picked. It only shows them and says what was pressed: whoever opens it makes and saves them. */
-export function DesignPicker({ request, rounds, question, busy, problem, picked = [], made, tall, onPick, onMoreLike, onOthers, onAnswer, onClose }: {
+export function DesignPicker({ request, rounds, question, busy, problem, picked = [], made, tall, swap, onPick, onMoreLike, onOthers, onAnswer, onClose }: {
   /** The words they were made from. */
-  request: string; rounds: Round[]; question: StyleQuestion; busy: boolean; problem?: string;
+  request: string; rounds: Round[]; question?: StyleQuestion | null; busy: boolean; problem?: string;
   /** Designs that are in the world already. */
   picked?: string[];
   /** How they were made, said as plainly as in the chat. */
   made?: string;
   /** For things that stand, like people, with a close look at the face. */
   tall?: boolean;
+  /** One of them stands in the world, and a pick takes its place. */
+  swap?: boolean;
   onPick: (id: string) => void; onMoreLike: (id: string) => void; onOthers: () => void; onAnswer: (id: string) => void; onClose: () => void;
 }) {
   const [round, setRound] = useState(rounds.length - 1), [view, setView] = useState<View>("whole"), known = useRef(rounds.length);
@@ -90,7 +92,7 @@ export function DesignPicker({ request, rounds, question, busy, problem, picked 
 
   function key(event: KeyboardEvent<HTMLLIElement>, at: number, design: Design) {
     if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter") { event.preventDefault(); if (!busy && design.state === "ready") onPick(design.id); return; }
+    if (event.key === "Enter") { event.preventDefault(); if (!busy && design.state === "ready" && !(swap && picked.includes(design.id))) onPick(design.id); return; }
     const items = [...(list.current?.children ?? [])] as HTMLElement[], across = items.filter((item) => item.offsetTop === items[0].offsetTop).length;
     const next = neighbour(event.key, at, items.length, across);
     if (next === null) return;
@@ -124,20 +126,20 @@ export function DesignPicker({ request, rounds, question, busy, problem, picked 
               <h3 className="design__name">{design.name}</h3>
               <p className="design__differs">{design.differs}</p>
               <div className="design__actions">
-                <Button kind="main" disabled={busy || design.state !== "ready"} aria-label={`Pick ${design.name}`} onClick={() => onPick(design.id)}>
-                  {picked.includes(design.id) ? "Add again" : "Pick"}</Button>
+                <Button kind="main" disabled={busy || design.state !== "ready" || (swap && picked.includes(design.id))} aria-label={`Pick ${design.name}`} onClick={() => onPick(design.id)}>
+                  {!picked.includes(design.id) ? "Pick" : swap ? "In the world" : "Add again"}</Button>
                 <Button disabled={busy || design.state !== "ready"} aria-label={`More like ${design.name}`} onClick={() => onMoreLike(design.id)}>More like this</Button>
               </div>
             </li>
           ))}
         </ul>
         {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
-        <div className="designs__question" role="group" aria-labelledby="designs-question">
+        {question && <div className="designs__question" role="group" aria-labelledby="designs-question">
           <p id="designs-question">{question.text}</p>
           <div className="designs__answers">
             {question.answers.map(({ id, label }) => <Button key={id} disabled={busy} onClick={() => onAnswer(id)}>{label}</Button>)}
           </div>
-        </div>
+        </div>}
         <p className="designs__made" role="status">{busy ? "Making four more…" : made}</p>
       </div>
     </Dialog>

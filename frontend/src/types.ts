@@ -471,6 +471,9 @@ export interface ChatChange {
   floor?: number;
 }
 
+/** One design to pick: somebody, or an object as it will stand in the world. */
+export interface DesignOffer { id: string; name: string; differs: string; person?: PersonLook; height?: number; thing?: SceneObject }
+
 export interface ChatTurn {
   id: string;
   at: string;
@@ -485,10 +488,12 @@ export interface ChatTurn {
   error?: boolean;
   /** What the message was answered with, to pick from. Every round stays. */
   designs?: {
-    kind: "person";
-    rounds: Array<{ title: string; designs: Array<{ id: string; name: string; differs: string; person: PersonLook; height: number }> }>;
-    question: { text: string; answers: Array<{ id: string; label: string }> };
+    kind: "person" | "house";
+    rounds: Array<{ title: string; designs: DesignOffer[] }>;
+    question: { text: string; answers: Array<{ id: string; label: string }> } | null;
     picked: string[];
+    /** The house that stands in the world now, for another design to take its place. */
+    placed?: string;
   };
   /** The sound that this answer offers to take to another program, and the program that was named. */
   further?: { of: string; program: string | null };

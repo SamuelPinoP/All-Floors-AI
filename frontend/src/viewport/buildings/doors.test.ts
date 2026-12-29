@@ -26,6 +26,7 @@ const classic = { style: "classic", roof: "gable" };
 /** Every kind of building the app makes, each in a few sizes. */
 const EVERY: [string, SceneObject][] = [
   ...[1, 2, 3, 4, 5].map((seed): [string, SceneObject] => [`house ${seed}`, custom([9 + seed * 1.5, 7.5, 8 + seed], { ...classic, roof: seed % 3 ? "gable" : "hip", floors: 2, window_columns: 3, window_rows: 2, seed })]),
+  ...["gable", "hip"].map((roof, i): [string, SceneObject] => [`scary ${roof} manor`, custom([20, 10.5, 13], { style: "classic", roof, mood: "spooky", surprise: i ? "chest" : "crystal", floors: 1, window_columns: 6, window_rows: 1, seed: 21 + i })]),
   ["cottage", custom([6, 3.6, 5], { ...classic, floors: 1, window_columns: 2, window_rows: 1, seed: 8 })],
   ["shed", custom([3, 2.7, 3], { ...classic, floors: 1, window_columns: 1, window_rows: 1, seed: 4 })],
   ["garden room", custom([4, 3, 3], { floors: 1, window_columns: 1, window_rows: 1, seed: 4 })],

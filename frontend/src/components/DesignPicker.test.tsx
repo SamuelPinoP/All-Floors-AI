@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { designsOf, neighbour, roundAfter, type Design } from "../lib/designs";
-import type { Project } from "../types";
+import { designsOf, neighbour, roundAfter, shownOf, type Design } from "../lib/designs";
+import type { Project, SceneObject } from "../types";
 import { DesignPicker } from "./DesignPicker";
 
 const design = (id: string, change: Partial<Design> = {}): Design => ({ id, name: `Lean ${id}`, differs: "Long coat, a bob", state: "ready", preview: { kind: "picture", url: `/${id}.png` }, ...change });
@@ -15,6 +15,19 @@ describe("picking a design", () => {
   it("says that people are stand-ins, and says nothing of the kind for other designs", () => {
     expect(panel({ tall: true })).toContain("These people are simple stand-ins, not finished characters.");
     expect(panel()).not.toContain("stand-ins");
+  });
+
+  it("asks nothing where there is no question, and swaps the one in the world where only one can stand", () => {
+    const html = panel({ question: null, swap: true, picked: ["b"] });
+    expect(html).not.toContain("designs__question");
+    expect(html).toContain('aria-label="Pick Lean b" aria-disabled="true">In the world');
+    expect(html).not.toContain("Add again");
+  });
+
+  it("shows a house where nothing else stands, facing the front", () => {
+    const thing = { id: "x", kind: "building", label: "Black manor", position: [40, 3, 9], rotation_y: 1.2, size: [20, 10, 13] } as unknown as SceneObject;
+    expect(shownOf({ id: "a", name: "Black manor", differs: "", thing })).toMatchObject({ id: "design-a", kind: "building", position: [0, 0, 0], rotation_y: 0, size: [20, 10, 13] });
+    expect(shownOf({ id: "b", name: "Lean one", differs: "", height: 1.8 })).toMatchObject({ kind: "person", size: [0.55, 1.8, 0.4] });
   });
 
   it("shows every design with its name, how it differs, and its two buttons, and asks only after them", () => {

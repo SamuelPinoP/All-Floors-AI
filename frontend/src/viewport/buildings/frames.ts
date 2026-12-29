@@ -45,13 +45,14 @@ export function houseKind(plan: Plan): number | null {
 const STEEP = [1.05, 1.1, 0.9, 0.85, 0.75];
 
 export function houseFrame(plan: Plan) {
-  const kind = houseKind(plan), steep = kind === null ? 0.95 : STEEP[kind], over = Math.min(0.45, Math.min(plan.width, plan.depth * 1.5) * 0.05), porch = plan.door ? Math.min(0.75, plan.depth * 0.12) : 0;
+  const kind = houseKind(plan), steep = plan.spooky ? 1.35 : kind === null ? 0.95 : STEEP[kind], over = Math.min(0.45, Math.min(plan.width, plan.depth * 1.5) * 0.05), porch = plan.door ? Math.min(0.75, plan.depth * 0.12) : 0;
   const w = plan.width - over * 2, d = plan.depth - over * 2 - porch * 0.6, z = -porch * 0.3;
   const alongX = plan.roof === "hip" || w >= d * 0.92, span = plan.roof === "hip" ? Math.min(w, d) : alongX ? d : w;
   const rise = plan.roof === "flat" ? 0 : Math.max(Math.min(0.8, plan.height * 0.16), Math.min(span / 2 * (plan.roof === "hip" ? 0.72 : steep), plan.height * 0.5, plan.height - 2.7));
   const eave = plan.height - rise, step = Math.min(0.32, eave * 0.08);
   const storeys = Math.max(1, Math.min(plan.floors, Math.round((eave - step) / 2.85))), tall = (eave - step) / storeys;
-  const high = Math.min(1.35, tall * 0.46), wide = Math.min(1.25, w / plan.columns * 0.5), doorBay = Math.floor(plan.columns / 2), low = step + Math.min(0.92, tall * 0.33);
+  // Old houses have tall, narrow windows.
+  const high = plan.spooky ? Math.min(2.4, tall * 0.54) : Math.min(1.35, tall * 0.46), wide = Math.min(plan.spooky ? 1.05 : 1.25, w / plan.columns * 0.5), doorBay = Math.floor(plan.columns / 2), low = step + Math.min(0.92, tall * 0.33);
   const roll = dice(plan.seed * 41 + 3), windows = none(), doors: Doorway[] = [];
   const bays = (face: number) => face % 2 === 0 ? plan.columns : Math.max(1, Math.round(d / 4.2));
   for (let face = 0; face < 4; face++) for (let bay = 0; bay < bays(face); bay++) {

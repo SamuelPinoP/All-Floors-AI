@@ -22,6 +22,7 @@ const drawn = (object: SceneObject, fine = 2) => {
 
 const EVERY: [string, SceneObject][] = [
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((seed): [string, SceneObject] => [`house ${seed}`, custom([12, 7.5, 10], { style: "classic", roof: seed % 3 ? "gable" : "hip", floors: 2, window_columns: 3, window_rows: 2, seed })]),
+  ...["gable", "hip"].map((roof, i): [string, SceneObject] => [`scary ${roof} manor`, custom([20, 10.5, 13], { style: "classic", roof, mood: "spooky", floors: 1, window_columns: 6, window_rows: 1, seed: 21 + i })]),
   ["narrow house", custom([8, 11, 12.5], { style: "classic", roof: "gable", floors: 4, window_columns: 2, window_rows: 4, seed: 5 })],
   ["brick house", custom([12, 7, 9], { style: "classic", roof: "gable", wall_material: "brick", floors: 2, window_columns: 3, window_rows: 2, seed: 1 })],
   ["villa", custom([14, 6.4, 11], { floors: 2, window_columns: 4, window_rows: 2, seed: 3 })],

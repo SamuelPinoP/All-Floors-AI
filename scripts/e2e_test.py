@@ -509,6 +509,46 @@ def play_the_world(studio: Studio) -> str:
     return "movement, jump, the menu, camera, daylight, quest, save and load, photo mode, and leaving"
 
 
+def houses_from_chat(studio: Studio) -> str:
+    """A house to explore, asked for in the chat and swapped for another design (#523)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def houses() -> list[dict]:
+        now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]["objects"]
+        return [item for item in now if item["kind"] == "building"]
+
+    assert not houses(), "the meadow has buildings already"
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Create a creepy and scary big house or mansion so I explore")
+    prompt.press("Enter")
+    answer = page.locator(".prompt__answer")
+    expect(answer).to_contain_text("You can walk in.", timeout=GENERATION_TIMEOUT_MS)
+    [first] = houses()
+    assert first["asset"]["params"]["mood"] == "spooky", first
+    page.wait_for_timeout(1500)
+    studio.shot("scary-house")
+    page.get_by_role("button", name=re.compile("^See the designs")).click()
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(500)
+    studio.shot("house-designs")
+    designs.get_by_role("button", name=re.compile("^Pick ")).nth(1).click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    [second] = houses()
+    assert (second["id"], second["label"]) != (first["id"], first["label"]), "the design wasn't swapped"
+    assert second["position"][0] == first["position"][0] and second["position"][2] == first["position"][2], (first, second)
+    # What waits in its front room is chosen by hand.
+    page.locator(".prompt__link").first.click()
+    panel = page.get_by_role("complementary", name=second["label"])
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        panel.get_by_label("In the front room").select_option("chest")
+    assert Studio.command(saved.value, "What waits in the house")["surprise"] == "chest"
+    assert houses()[0]["asset"]["params"]["surprise"] == "chest"
+    return "a scary house built from a sentence, another design in its place, and a chest put inside"
+
+
 def chat_and_undo(studio: Studio) -> str:
     page = studio.page
     page.emulate_media(reduced_motion="reduce")  # The camera jumps, so the next click finds what it looks at.
@@ -1924,6 +1964,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
+    "houses": ("Houses from the chat", houses_from_chat),
     "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),
     "plants": ("Plants painted on the ground", plants),
@@ -1976,7 +2017,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
-           "accessibility": 40, "chat": 175, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "accessibility": 40, "chat": 175, "houses": 120, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
            "model-further": 130}

@@ -1,4 +1,4 @@
-import type { ChatTurn, Project, SceneObject } from "../types";
+import type { ChatTurn, DesignOffer, Project, SceneObject } from "../types";
 
 /** One thing on a stand, drawn by the world's own renderer: a browser drops the oldest 3D view when a page opens many. */
 export interface Stand {
@@ -37,8 +37,9 @@ export function neighbour(key: string, at: number, count: number, across: number
 export const designsOf = (project: Project | null, turn: string | null): ChatTurn | null =>
   project?.chat_messages?.find((each) => each.id === turn && each.designs) ?? null;
 
-/** Somebody from a design, as an object to draw. It isn't in the world. */
-export function personOf({ id, name, person, height }: NonNullable<ChatTurn["designs"]>["rounds"][number]["designs"][number]): SceneObject {
+/** A design as an object to draw. It isn't in the world. */
+export function shownOf({ id, name, person, height = 1.75, thing }: DesignOffer): SceneObject {
+  if (thing) return { ...thing, id: `design-${id}`, position: [0, 0, 0], rotation_y: 0 };
   return {
     id: `design-${id}`, kind: "person", label: name, person: { ...person, doing: "stand" }, size: [0.55, height, 0.4], position: [0, 0, 0], rotation_y: 0,
   } as unknown as SceneObject;

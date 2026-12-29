@@ -58,6 +58,9 @@ Angle = Annotated[float, Field(ge=-math.tau, le=math.tau, allow_inf_nan=False)]
 EditableBuildingStyle = Literal["modern", "classic", "industrial", "futuristic"]
 WallMaterial = Literal["concrete", "brick", "glass", "metal", "timber"]
 RoofType = Literal["flat", "gable", "hip", "shed"]
+# How a house feels, and what waits in its front room.
+Mood = Literal["plain", "spooky"]
+Surprise = Literal["none", "chest", "crystal", "telescope", "gramophone", "old_book"]
 WindowCount = Annotated[int, Field(strict=True, ge=1, le=16)]
 WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
@@ -113,6 +116,10 @@ class AddObject(EditModel):
     window_grid: WindowGrid | None = None
     roof: RoofType | None = None
     door: bool | None = None
+    mood: Mood | None = None
+    surprise: Surprise | None = None
+    # Which of its many versions the studio builds. Without one, any.
+    seed: int | None = Field(default=None, ge=0, le=999_999)
     color: str = PLAIN_COLOR
     rotation_y: Angle = 0
     species: Literal["pine", "broadleaf", "palm", "dead"] | None = None
@@ -140,7 +147,8 @@ class AddObject(EditModel):
         if self.species is not None and self.kind != "tree":
             raise ValueError("species is only valid when kind is tree.")
         building_fields = (
-            self.floors, self.style, self.wall_material, self.window_grid, self.roof, self.door,
+            self.floors, self.style, self.wall_material, self.window_grid, self.roof, self.door, self.mood,
+            self.surprise, self.seed,
         )
         if self.kind != "building" and any(value is not None for value in building_fields):
             raise ValueError("building parameters are only valid when kind is building.")
@@ -173,6 +181,8 @@ class UpdateObject(EditModel):
     door: bool | None = None
     # Which of its many versions the studio builds, with the same style, floors and roof.
     seed: int | None = Field(default=None, ge=0, le=999_999)
+    mood: Mood | None = None
+    surprise: Surprise | None = None
     rotation_y: Angle | None = None
     color: str | None = None
     material: MaterialSettings | None = None
@@ -208,7 +218,7 @@ class UpdateObject(EditModel):
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
                 self.door, self.seed, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
-                self.person,
+                self.person, self.mood, self.surprise,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -849,6 +859,9 @@ def new_object(
             "window_grid": command.window_grid,
             "roof": command.roof,
             "door": command.door,
+            "mood": command.mood,
+            "surprise": command.surprise,
+            "seed": command.seed,
         }
     decorate_assets(blueprint, [obj])
     _set_object_color(obj, command.color)
@@ -893,7 +906,7 @@ def _apply_update(
 ) -> None:
     obj = objects[_object_index(objects, object_id)]
     _ensure_assets(blueprint, [obj])
-    custom_keys = ("floors", "style", "wall_material", "window_grid", "roof", "door", "seed")
+    custom_keys = ("floors", "style", "wall_material", "window_grid", "roof", "door", "seed", "mood", "surprise")
     custom_change = any(key in changes for key in custom_keys)
     if custom_change and obj.get("kind") != "building":
         raise SceneEditError("Building parameters can only be applied to a building.")
@@ -947,6 +960,8 @@ def _apply_update(
             "roof": previous_params.get("roof"),
             "door": previous_params.get("door", True),
             "seed": previous_params.get("seed"),
+            "mood": previous_params.get("mood"),
+            "surprise": previous_params.get("surprise"),
         }
         for key in custom_keys:
             if key in changes:
