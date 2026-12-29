@@ -162,6 +162,10 @@ export interface LibraryAsset {
   kind: SceneObject["kind"];
   category: string;
   size: [number, number, number];
+  /** What acts in a way of its own, such as a wall. */
+  prop_kind?: string;
+  /** Somebody who was made, in place of a recipe. */
+  person?: SceneObject["person"];
   recipe: AssetRecipe;
 }
 
