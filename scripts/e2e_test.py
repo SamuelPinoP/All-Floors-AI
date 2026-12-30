@@ -1972,6 +1972,11 @@ def without_a_mouse(studio: Studio) -> str:
     go_to(first)
     keys.press("ArrowDown")
     second = focused()
+    for _ in range(40):  # the focus moves once the list is drawn again
+        if second != first:
+            break
+        page.wait_for_timeout(250)
+        second = focused()
     assert second != first, "the arrow keys don't move through the list"
     keys.press("Enter")
     page.get_by_role("complementary", name=second).wait_for(timeout=WAIT_MS)
