@@ -168,7 +168,7 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
   return things;
 }
 
-interface Post { x: number; z: number; reach: number }
+interface Post { x: number; z: number; reach: number; /** Metres from the ground to its top. */ tall: number }
 
 /** Tells where trunks and cacti stand in a walker's way. Low bushes and branches don't. */
 export class WildBlocks {
@@ -178,14 +178,14 @@ export class WildBlocks {
   constructor(things: WildThing[]) {
     for (const { kind, x, z, size, turn } of things) {
       if (kind === "bush" || kind === "branch") continue;
-      if (kind === "stump") { this.add({ x, z, reach: 0.32 }); continue; }
-      if (kind === "cactus") { this.add({ x, z, reach: 0.22 }); continue; }
+      if (kind === "stump") { this.add({ x, z, reach: 0.32, tall: size }); continue; }
+      if (kind === "cactus") { this.add({ x, z, reach: 0.22, tall: size }); continue; }
       // A trunk is a row of posts closer together than a person is wide.
       const thick = kind === "log" ? 0.26 : 0.12, posts = Math.ceil(size / 0.45);
       if (kind === "driftwood" && size < 2.4) continue;
       for (let i = 0; i <= posts; i++) {
         const t = (i / posts - 0.5) * (size - thick * 2);
-        this.add({ x: x + Math.cos(turn) * t, z: z - Math.sin(turn) * t, reach: thick });
+        this.add({ x: x + Math.cos(turn) * t, z: z - Math.sin(turn) * t, reach: thick, tall: thick * 2 });
       }
     }
   }
@@ -198,12 +198,18 @@ export class WildBlocks {
   /** Every post there is. */
   posts(): Post[] { return [...this.cells.values()].flat(); }
 
-  /** Whether someone `radius` metres wide can't stand here. */
-  at({ x, z }: { x: number; z: number }, radius = 0.38): boolean {
+  /** Whether someone `radius` metres wide can't stand here, with their feet `over` metres above the ground. */
+  at(point: { x: number; z: number }, radius = 0.38, over = -Infinity): boolean {
+    return this.top(point, radius) > Math.max(0, over);
+  }
+
+  /** How high above the ground the highest thing here is that somebody could stand on, or 0. */
+  top({ x, z }: { x: number; z: number }, radius = 0.16): number {
+    let top = 0;
     const cell = WildBlocks.CELL, cx = Math.floor(x / cell), cz = Math.floor(z / cell);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      for (const post of this.cells.get(`${cx + dx},${cz + dz}`) ?? []) if (Math.hypot(x - post.x, z - post.z) < post.reach + radius) return true;
+      for (const post of this.cells.get(`${cx + dx},${cz + dz}`) ?? []) if (post.tall > top && Math.hypot(x - post.x, z - post.z) < post.reach + radius) top = post.tall;
     }
-    return false;
+    return top;
   }
 }

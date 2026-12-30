@@ -241,12 +241,19 @@ export const rocksOf = (preview: Preview): Rock[] => find(preview).rocks;
 /** Metres from the middle of each model, at its own size, to its furthest side. */
 export const ROCK_REACH = Object.fromEntries(Object.entries(catalog.rocks).map(([model, { size: [w, , d] }]) => [model, Math.hypot(w, d) * 0.43])) as Record<RockModel, number>;
 
-/** Whether a body of this radius would be inside a rock. */
-export function hitsRock({ x, z }: { x: number; z: number }, preview: Preview, radius = 0.38): boolean {
+/** Whether a body of this radius would be inside a rock. Feet at a height are over the rocks that are lower. */
+export const hitsRock = (point: { x: number; z: number }, preview: Preview, radius = 0.38, feet = -Infinity): boolean => rockTop(point, preview, radius) > feet;
+
+/** The share of a rock's height that feet stand at: its top is round. */
+const CROWN = 0.86;
+
+/** How high the highest rock at a spot is, or -Infinity where there is none. */
+export function rockTop({ x, z }: { x: number; z: number }, preview: Preview, radius = 0.1): number {
+  let top = -Infinity;
   for (const rock of find(preview).near.get(`${Math.floor(x / NEAR)},${Math.floor(z / NEAR)}`) ?? []) {
-    const [w, , d] = catalog.rocks[rock.model].size, dx = x - rock.x, dz = z - rock.z, cos = Math.cos(rock.turn), sin = Math.sin(rock.turn);
+    const [w, h, d] = catalog.rocks[rock.model].size, dx = x - rock.x, dz = z - rock.z, cos = Math.cos(rock.turn), sin = Math.sin(rock.turn);
     const u = (cos * dx - sin * dz) / (w * rock.size * 0.43 + radius), v = (sin * dx + cos * dz) / (d * rock.size * 0.43 + radius);
-    if (u * u + v * v < 1) return true;
+    if (u * u + v * v < 1) top = Math.max(top, rock.y + h * rock.size * CROWN);
   }
-  return false;
+  return top;
 }

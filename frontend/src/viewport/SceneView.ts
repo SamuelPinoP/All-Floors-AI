@@ -49,7 +49,7 @@ import { LightRig } from "./lightRig";
 import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, floorAt, groundHeight, lidOver } from "./playWorld";
+import { canWalk, floorAt, groundHeight, lidOver, type Blocked } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
@@ -139,6 +139,8 @@ interface Callbacks {
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
   onNote: (note: string | null) => void;
+  /** The graphics card came back after it stopped. What it held is gone. */
+  onRestored: () => void;
   /** A right-click: where, on what, and the ground there. */
   onMenu: (spot: MenuSpot) => void;
   /** The brush touched the ground, once or along a stroke. */
@@ -149,7 +151,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {}, onRestored() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -374,6 +376,8 @@ export class SceneView {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.className = "viewport-canvas";
     container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener("webglcontextlost", this.onStopped);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.onBack);
 
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
@@ -418,6 +422,7 @@ export class SceneView {
     this.buildings.furnished = (mesh, ranges) => this.pickRanges.set(mesh, ranges);
     this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
       ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
+      size: () => this.bounds.size,
       lowest: (x, z) => this.lowest(x, z),
       ahead: () => this.ahead(),
       onNote: (note) => this.callbacks.onNote(note),
@@ -796,7 +801,8 @@ export class SceneView {
   }
 
   /** Whether a trunk or a cactus stands at a spot. */
-  private inTheWay = (point: { x: number; z: number }) => this.wild.blocks.at(point);
+  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over),
+    { top: (point: { x: number; z: number }) => this.wild.blocks.top(point) });
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
@@ -2158,7 +2164,14 @@ export class SceneView {
     }
   }
 
+  /** Windows took the graphics card away for a moment, for example because its memory was full. */
+  private onStopped = () => this.callbacks.onNote("The graphics card stopped for a moment. The world comes back by itself.");
+  /** What was on the card is gone, so the world is drawn anew. */
+  private onBack = () => { this.callbacks.onNote(null); this.callbacks.onRestored(); };
+
   dispose() {
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.onStopped);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.onBack);
     this.field?.dispose();
     this.field = null;
     this.stopPlay();

@@ -123,6 +123,8 @@ interface Props {
   onLowered: (level: QualityLevel) => void;
   /** Goes up when the world has to be drawn again at another quality. */
   drawing: number;
+  /** The graphics card came back after it stopped, so the world has to be drawn again. */
+  onRestored: () => void;
   /** A fresh picture of the world, a moment after it opens or changes. */
   onPicture: (projectId: string, picture: Blob) => void;
 }
@@ -151,6 +153,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     quality,
     onLowered,
     drawing,
+    onRestored,
   },
   ref,
 ) {
@@ -180,6 +183,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const [snap, setSnap] = useState(true);
   const [note, setNote] = useState<string | null>(null);
   const brushRef = useRef<WorldBrush | null>(null);
+  const restoredRef = useRef(() => {});
   const posedRef = useRef<(from: Pose[], to: Pose[]) => void>(() => {});
 
   const getView = useCallback(() => viewRef.current, []);
@@ -190,14 +194,15 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   frameRef.current = onFrame;
   menuRef.current = onMenu;
   statsRef.current = onStats;
+  restoredRef.current = onRestored;
   playEndedRef.current = onPlayEnded;
   pictureRef.current = onPicture;
   newWorldRef.current = newWorld;
   arrivedRef.current = onArrived;
 
-  lowerRef.current = ({ fps, level, settled }) => {
+  lowerRef.current = ({ fps, level, settled, card }) => {
     if (quality === "auto") {
-      const change = paceRef.current.watch(fps, level, settled);
+      const change = paceRef.current.watch(fps, level, settled, card);
       if (change === "softer") viewRef.current?.setSharpness(paceRef.current.sharpness);
       else if (change) loweredRef.current = change;
     }
@@ -220,6 +225,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       onTurned: (facing) => ballRef.current?.(facing),
       onPosed: (from, to) => posedRef.current(from, to),
       onNote: setNote,
+      onRestored: () => restoredRef.current(),
       onMenu: (spot) => menuRef.current(spot),
       onStroke: (path) => brushRef.current?.onStroke(path),
       onStats: (value) => {

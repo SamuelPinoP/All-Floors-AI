@@ -65,7 +65,9 @@ describe("the quality setting", () => {
   });
 
   it("draws softer first, then goes one step down, and starts over when asked", () => {
-    const pace = new Pace(), slow = (times: number) => Array.from({ length: times }, () => pace.watch(12, "high", true)).filter(Boolean);
+    const card = (name: string) => ({ getExtension: () => null, getParameter: () => name, RENDERER: 1 });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => card("Intel Iris") }) });
+    const pace = new Pace(), slow = (times: number) => Array.from({ length: times }, () => pace.watch(12, "high", true, "Intel Iris")).filter(Boolean);
     expect(slow(3)).toEqual([]);
     // One smooth moment in between, or a world that is still opening, starts the count again.
     pace.watch(60, "high", true);
@@ -76,9 +78,12 @@ describe("the quality setting", () => {
     expect(slow(4)).toEqual(["medium"]);
     expect(pace.sharpness).toBe(1);
     expect(chooseQuality().level).toBe("medium");
+    // A laptop that now draws with its other, faster card starts over.
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => card("NVIDIA GeForce RTX 4070") }) });
+    expect(chooseQuality().level).toBe("high");
     expect(savedChoice()).toBe("auto");
     saveChoice("auto");
-    expect(chooseQuality().level).toBe("low");
+    expect(chooseQuality().level).toBe("high");
     expect(Array.from({ length: 30 }, () => pace.watch(5, "low", true)).filter(Boolean)).toEqual([]);
   });
 });

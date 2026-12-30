@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../../types";
-import { canWalk, groundHeight } from "../playWorld";
+import { canWalk, groundHeight, floorAt } from "../playWorld";
 import { Ground } from "../people/ground";
-import { hitsRock, rocksOf } from "./rockPlaces";
+import { hitsRock, rocksOf, rockTop } from "./rockPlaces";
 
 const N = 65, SIZE = 400;
 /** A plain that climbs to a steep mountain side in the east. */
@@ -53,6 +53,12 @@ describe("where rocks lie", () => {
   it("stops a walker at a big rock and lets them step over a small one", () => {
     const preview = world(), rocks = rocksOf(preview), big = rocks.find(({ model, size, x }) => model === "granite_boulder_a" && size > 1 && x < 0)!;
     expect(hitsRock(big, preview)).toBe(true);
+    // Feet that jumped higher than it are over it, and come down on it.
+    const top = rockTop(big, preview);
+    expect(hitsRock(big, preview, undefined, top + 0.1)).toBe(false);
+    expect(hitsRock(big, preview, undefined, top - 0.1)).toBe(true);
+    expect(floorAt(preview, big.x, big.z, top + 0.2).height).toBeCloseTo(top);
+    expect(floorAt(preview, big.x, big.z, top - 1).height).toBeLessThan(top);
     expect(canWalk(big, preview)).toBe(false);
     const small = rocks.filter(({ size, x }) => size < 0.3 && x < 0);
     expect(small.some((rock) => canWalk(rock, preview))).toBe(true);

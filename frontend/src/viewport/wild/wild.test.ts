@@ -76,6 +76,31 @@ describe("walking among them", () => {
     expect(at(0, 0.9)).toBe(false);
   });
 
+  it("lets somebody jump onto a trunk, walk along it, jump over it, and step over a thin one", () => {
+    const { preview } = world(), go = (kind: WildKind, jumpAt: number, seconds = 4) => {
+      const blocks = new WildBlocks([thing(kind, { x: 3, size: 6, turn: Math.PI / 2 })]);
+      const blocked = Object.assign((point: { x: number; z: number }, over?: number) => blocks.at(point, undefined, over), { top: (point: { x: number; z: number }) => blocks.top(point) });
+      let walker = standing(0, 0), highest = 0;
+      const start = advance(walker, 0, 0, false, 1 / 60, preview, blocked).floor!;
+      for (let i = 0; i < seconds * 60; i++) {
+        walker = advance(walker, 4, 0, walker.x > jumpAt && walker.x < jumpAt + 0.3, 1 / 60, preview, blocked);
+        highest = Math.max(highest, walker.floor! - start);
+      }
+      return { x: walker.x, highest, blocked, start };
+    };
+    expect(go("log", 99).x).toBeLessThan(2.4);
+    expect(go("log", 1.6).x).toBeGreaterThan(8);
+    expect(go("driftwood", 99).x).toBeGreaterThan(8);
+    // Standing on it, and along it to its end.
+    const { blocked, start } = go("log", 99);
+    let on: ReturnType<typeof standing> = { ...standing(3, 0), floor: start + 0.52 };
+    for (let i = 0; i < 40; i++) on = advance(on, 0, 3, false, 1 / 60, preview, blocked);
+    expect(on.floor! - start).toBeCloseTo(0.52, 1);
+    expect(on.z).toBeGreaterThan(1);
+    for (let i = 0; i < 120; i++) on = advance(on, 0, 3, false, 1 / 60, preview, blocked);
+    expect(on.floor! - start).toBeLessThan(0.2);
+  });
+
   it("can't be walked through, and bushes and branches can", () => {
     const { preview } = world(), walk = (kind: WildKind) => {
       const blocks = new WildBlocks([thing(kind, { x: 3 })]);
