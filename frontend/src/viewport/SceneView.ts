@@ -32,6 +32,7 @@ import { exportTrees, Forest, treeKind, TreeLooks } from "./forest";
 import { barkPictures } from "./treeBark";
 import { GroundCover, planting } from "./groundCover";
 import { firstView } from "./firstView";
+import { overlook } from "./tableModel";
 import { PICTURE_SIDE } from "../lib/exportPictures";
 import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
 import { plainName } from "./gamePack";
@@ -253,6 +254,9 @@ export class SceneView {
   private aroundMesh: THREE.Mesh | null = null;
   private dressing: THREE.Mesh[] = [];
   private terrainGroup = new THREE.Group();
+  /** Where the camera was before the whole world was looked at from outside, or null. */
+  private before: View | null = null;
+  private tinted = false;
   private objectGroup = new THREE.Group();
   private roadGroup = new THREE.Group();
   private waters: Waters;
@@ -938,6 +942,57 @@ export class SceneView {
     const camera = way.add(new THREE.Vector3(...spot));
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), spot]);
+  }
+
+  /** Whether the whole world is looked at from outside, like a model on a table. */
+  get outside(): boolean { return this.before !== null; }
+
+  /** Flies out until the whole land fits, without haze and with what lies around it in grey. A place to go to, or nothing, brings the view back. */
+  lookFromOutside(on: boolean, to?: [number, number, number]) {
+    const { preview } = this;
+    if (!preview || on === this.outside || this.walker) return;
+    if (on) {
+      this.before = [this.camera.position.toArray(), this.controls.target.toArray()];
+      this.steering.go(overlook(preview.terrain, this.camera.position, this.camera.fov, this.camera.aspect));
+    } else {
+      const { before } = this;
+      this.before = null;
+      this.tinted = false;
+      if (to) this.goTo(to, Math.max(30, preview.terrain.size_m * 0.08));
+      else if (before) this.steering.go(before);
+    }
+    this.showOutside();
+  }
+
+  /** Colours by height with lines, while the world is looked at from outside. */
+  tintByHeight(on: boolean) {
+    this.tinted = on && this.outside;
+    this.showOutside();
+  }
+
+  /** Shows or hides what differs from outside: after a change to it, and after the land was built anew. */
+  private showOutside() {
+    const { preview, outside } = this;
+    if (!preview) return;
+    if (this.skyline) this.skyline.mesh.visible = !outside;
+    if (this.terrainSurface) {
+      this.terrainSurface.uniforms.groundAsMap.value = this.tinted ? 1 : 0;
+      this.terrainSurface.uniforms.groundFaint.value = outside ? 1 : 0;
+    }
+    this.dressGround(this.tinted ? null : preview.terrain_material ?? null);
+    if (this.groundCover && this.tinted) this.groundCover.group.visible = false;
+    this.rig.clear = outside;
+    this.finish?.plain(outside);
+    this.applyAtmosphere();
+  }
+
+  /** Where places stand on the screen, in pixels from its upper left corner. Null for what lies behind the camera. */
+  onScreen(places: readonly [number, number, number][]): ({ x: number; y: number } | null)[] {
+    const { clientWidth, clientHeight } = this.container, at = new THREE.Vector3();
+    return places.map((place) => {
+      at.set(...place).project(this.camera);
+      return at.z < 1 && Math.abs(at.x) < 1 && Math.abs(at.y) < 1 ? { x: (at.x + 1) / 2 * clientWidth, y: (1 - at.y) / 2 * clientHeight } : null;
+    });
   }
 
   /** The first view of the world, gliding there. */
@@ -1770,6 +1825,7 @@ export class SceneView {
     this.test?.cancel();
     this.probe?.cancel();
     if (!this.preview || this.walker) return false;
+    this.lookFromOutside(false);
     this.showField(null);
     this.steering.settle();
     const spawn = this.opening(this.preview);
@@ -2371,6 +2427,7 @@ export class SceneView {
     this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.stale()));
     this.terrainGroup.add(this.rocks);
     this.dressGround(preview.terrain_material ?? null);
+    if (this.outside) this.showOutside();
   }
 
   /** Covers the ground with a chosen material, or shows the natural ground and its plants. */

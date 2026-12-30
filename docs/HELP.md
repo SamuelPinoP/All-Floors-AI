@@ -263,6 +263,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Menu** key, **Shift F10** | Open the right-click menu |
 | **Arrow keys** in the world | Turn the view; with **Shift**, move it |
 | **+**, **-** in the world | Come closer, go away |
+| **M** | See the whole world from outside, with the names of its places. A click goes there, **M** or **Esc** goes back. In Play it opens the map |
 | **Enter** in the world | Select what is in the middle, or use the brush there |
 | **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
 | **Esc** | Open the menu in Play, close a menu, clear the selection |

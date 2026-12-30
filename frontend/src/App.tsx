@@ -381,6 +381,9 @@ export default function App() {
       } else if (event.key.toLowerCase() === "f" && selection && !playing && !event.ctrlKey && !event.metaKey &&
         !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
         viewportRef.current?.focus(selection);
+      } else if (event.key.toLowerCase() === "m" && !playing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat && !document.querySelector("dialog[open]") &&
+        !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
+        viewportRef.current?.look("world");
       }
     };
     window.addEventListener("keydown", onKey);

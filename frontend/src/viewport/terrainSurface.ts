@@ -230,6 +230,26 @@ export const GROUND_SURFACES = /* glsl */ `
   uniform vec3 groundTints[KINDS * 7];
   uniform float groundRain;
   ${RINGS_GLSL}
+  uniform float groundAsMap, groundFaint;
+  uniform vec3 groundReach; // the lowest and the highest ground, and how far apart lines of the same height are
+  // Colours by height, as on a map, with a line every few metres and a thicker one every fifth.
+  vec3 groundByHeight(float y) {
+    float t = clamp((y - groundReach.x) / max(0.01, groundReach.y - groundReach.x), 0.0, 1.0);
+    vec3 tint = mix(vec3(0.10, 0.27, 0.12), vec3(0.42, 0.50, 0.17), smoothstep(0.0, 0.3, t));
+    tint = mix(tint, vec3(0.62, 0.42, 0.18), smoothstep(0.3, 0.55, t));
+    tint = mix(tint, vec3(0.33, 0.17, 0.10), smoothstep(0.55, 0.8, t));
+    tint = mix(tint, vec3(0.90), smoothstep(0.82, 1.0, t));
+    float lines = y / groundReach.z, wide = max(1e-4, fwidth(lines)), off = abs(fract(lines + 0.5) - 0.5) / wide;
+    float major = abs(fract(lines / 5.0 + 0.5) - 0.5) * 5.0 / wide;
+    float ink = max((1.0 - smoothstep(0.4, 1.4, off)) * 0.45, (1.0 - smoothstep(0.9, 2.2, major)) * 0.75) * (1.0 - smoothstep(0.35, 0.8, wide));
+    return tint * tint * (1.0 - ink);
+  }
+  // Seen from outside, the land past the world's edge is only there to show where the world lies.
+  vec3 groundPastEdge(vec3 colour, vec2 at) {
+    float past = max(abs(at.x), abs(at.y)) - groundSize * 0.5, line = groundSize * 0.004;
+    colour = mix(colour, vec3(0.06) + dot(colour, vec3(0.2126, 0.7152, 0.0722)) * 0.5, step(0.0, past) * 0.85);
+    return colour + vec3(0.5) * smoothstep(line, line * 0.4, abs(past));
+  }
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
   #ifdef GROUND_RIVERS
@@ -363,6 +383,13 @@ export const GROUND_SURFACES = /* glsl */ `
 export interface WeatherUniforms { groundRain: THREE.IUniform<number>; groundFresh: THREE.IUniform<number>; rainfall: THREE.IUniform<number>; rainClock: THREE.IUniform<number> }
 const DRY: WeatherUniforms = { groundRain: { value: 0 }, groundFresh: { value: 0 }, rainfall: { value: 0 }, rainClock: { value: 0 } };
 
+/** The lowest and the highest ground, and how many metres apart lines of the same height are drawn. */
+export function heightRange({ terrain: { heights } }: Pick<Preview, "terrain">): [number, number, number] {
+  let low = Infinity, high = -Infinity;
+  for (const height of heights) { low = Math.min(low, height); high = Math.max(high, height); }
+  return [low, high, [1, 2, 5, 10, 20, 25, 50].find((step) => (high - low) / step <= 24) ?? 50];
+}
+
 export interface TerrainSurface {
   material: THREE.MeshStandardMaterial;
   /** What the ground's shader reads, for others that follow the same rules. */
@@ -427,6 +454,7 @@ export function createTerrainSurface(
     groundWoods: { value: look.base === 0 && preview.theme !== "post_apocalyptic" ? 0.85 : 0 },
     groundEdge: { value: new THREE.Vector4(...rim) },
     groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
+    groundAsMap: { value: 0 }, groundFaint: { value: 0 }, groundReach: { value: new THREE.Vector3(...heightRange(preview)) },
     groundLakes: { value: filled(LAKES, (index) => (lakes[index]
       ? new THREE.Vector4(...lakes[index].center, lakes[index].radius_m, lakes[index].level_m) : new THREE.Vector4())) },
     groundLakeAreas: { value: filled(LAKES, (index) => new THREE.Vector4(...(lakes[index]?.area ?? [-1e5, -1e5, 1e5, 1e5]))) },
@@ -445,7 +473,9 @@ export function createTerrainSurface(
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
         #include <opaque_fragment>` : "#include <opaque_fragment>")
-      .replace("#include <map_fragment>", "diffuseColor.rgb *= groundSurface(length(vViewPosition));")
+      .replace("#include <map_fragment>", `diffuseColor.rgb *= groundSurface(length(vViewPosition));
+        if (groundAsMap > 0.5) diffuseColor.rgb = groundByHeight(vGroundAt.y);
+        if (groundFaint > 0.5) diffuseColor.rgb = groundPastEdge(diffuseColor.rgb, vGroundAt.xz);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")
       .replace("#include <aomap_fragment>", `
