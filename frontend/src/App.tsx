@@ -658,7 +658,8 @@ export default function App() {
           const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
-          if (turn?.designs && !made.length) setPicking(turn.id);
+          // A bridge that is there already doesn't keep the house it leads to from being picked.
+          if (turn?.designs && !turn.designs.placed) setPicking(turn.id);
           // Something new is worth seeing, wherever the person was looking.
           else if (joined) lookAt(joined);
           else showMade(event.project, made);

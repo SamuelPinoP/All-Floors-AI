@@ -39,6 +39,8 @@ Allowed command objects:
   points as [x,y,z] in metres, width, depth, speed, foam, splash, color, opacity and roughness.
   The path follows the flow direction. For a surface, points 0 and 1 define its center and length.
 - remove_water: type and feature_id from the scene summary.
+- set_ocean: type, with optional side (north, east, south or west), share of the world from 0.15 to 0.6, island_m
+  (metres from the middle of an island to its shore, 0 for none) and remove (true takes the ocean away).
 - update_object may include foliage with species, seed and detail for a vegetation object.
 - move_object: type, object_id, position, optional rotation_y.
 - add_asset_instance: type, asset_id from the library, position, optional rotation_y.

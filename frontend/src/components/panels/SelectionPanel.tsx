@@ -14,7 +14,9 @@ import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
+import { BridgeEditor } from "../BridgeEditor";
 import { WallEditor } from "../WallEditor";
+import { isBridge } from "../../viewport/pieces/bridges";
 import { isWall } from "../../viewport/pieces/walls";
 import { PersonEditor } from "../PersonEditor";
 import type { WorldBrush } from "../Viewport";
@@ -174,6 +176,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       </FieldGroup>
       {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} onRegard={onRegard} onSay={onSay} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
+      {isBridge(object) && <BridgeEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {isWall(object) && <WallEditor object={object} busy={busy} edit={edit} onTry={onTry} onBrush={onBrush} ground={ground} />}
       {!object.person && <>{!brought && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />

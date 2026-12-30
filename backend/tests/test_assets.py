@@ -305,6 +305,7 @@ EXPECTED_PARAMS = {
     "billboard": {"catwalk"},
     "bench": {"slats"},
     "fence": {"pickets"},
+    "bridge": {"material", "fall"},
     "wall": {"material", "top", "opening", "at"},
     "planter": {"flowers"},
     "crate": {"braces"},

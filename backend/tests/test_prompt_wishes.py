@@ -123,7 +123,9 @@ def test_dense_sparse_and_a_few_change_the_count() -> None:
 
 def test_what_cannot_be_built_is_reported() -> None:
     plan = _plan("A medieval village with a castle, a stone bridge, horses and no boats.")
-    assert plan.not_built == ["animals", "bridges", "castles"]
+    # The one bridge is laid once the land is there (test_wishes.py). Several at once are not.
+    assert plan.not_built == ["animals", "castles"]
+    assert _plan("A city with many bridges.").not_built == ["bridges"]
     report = validate_blueprint(plan, [])
     check = next(check for check in report.checks if check.id == "not_built")
     assert check.status == "warn"

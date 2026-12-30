@@ -11,6 +11,7 @@ import { Button, IconButton } from "../../ui/Button";
 import { ColorField, FieldGroup, Select, Slider, TextField, VectorField } from "../../ui/Field";
 import { Swatches } from "../../ui/Swatches";
 import { Droplet, Trash } from "../Icons";
+import { OceanEditor } from "../OceanEditor";
 import "../Editor.css";
 
 type Point = [number, number, number];
@@ -106,6 +107,7 @@ export function WaterPanel({ preview, selectedId, busy, edit, tryOut, onBrush, o
           draw({ ...LOOK, label: kind.name, kind: kind.value, points: [], width: kind.width });
         }} />
     </FieldGroup>
+    <OceanEditor preview={preview} busy={busy} edit={edit} />
     {features.length > 0 && <FieldGroup title="In this world">
       <div className="editor__list">
         {features.map((item) => (

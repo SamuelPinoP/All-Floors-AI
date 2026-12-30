@@ -157,3 +157,16 @@ def test_every_wall_in_add_can_be_added(client):
     assert len(ready) == 9
     assert {entry["recipe"]["params"]["material"] for entry in ready} == set(walls.KINDS)
     assert {entry["recipe"]["params"]["opening"] for entry in ready} == {"none", "door", "window", "gate"}
+
+
+def test_a_wall_from_the_library_stays_a_wall_when_it_grows(client):
+    world = client.get("/api/projects").json()["projects"][0]["id"]
+
+    def edit(command):
+        response = client.post(f"/api/projects/{world}/edits", json={"commands": [command]})
+        assert response.status_code == 200, response.text
+        return response.json()["project"]["preview"]["objects"][-1]
+
+    wall = edit({"type": "add_asset_instance", "asset_id": "starter_stone_wall", "position": [0, 0, 0]})
+    grown = edit({"type": "update_object", "object_id": wall["id"], "size": [9, 4, 0.6]})
+    assert (grown["asset"]["archetype"], grown["size"]) == ("wall", [9, 4, 0.6])

@@ -345,6 +345,8 @@ export interface Preview {
     hydrology?: TerrainHydrology;
   };
   water: { visible: boolean; level_m: number; kind: string; coverage: number; bodies?: WaterBody[] };
+  /** The sea that somebody let in along one side, and its island (backend/app/engines/ocean.py). Without a side, only an island was added. */
+  ocean?: { side: "north" | "east" | "south" | "west" | null; share: number; island: { at: [number, number]; radius_m: number } | null } | null;
   roads: Road[];
   rivers: River[];
   /** Footpaths and vegetable beds worn into the ground. */
@@ -492,11 +494,11 @@ export interface ChatTurn {
   error?: boolean;
   /** What the message was answered with, to pick from. Every round stays. */
   designs?: {
-    kind: "person" | "house" | "wall";
+    kind: "person" | "house" | "wall" | "bridge";
     rounds: Array<{ title: string; designs: DesignOffer[] }>;
     question: { text: string; answers: Array<{ id: string; label: string }> } | null;
     picked: string[];
-    /** The house or wall that stands in the world now, for another design to take its place. */
+    /** The house, wall or bridge that stands in the world now, for another design to take its place. */
     placed?: string;
     /** Where the message wants it, in its own words. Without, somebody clicks where it stands. */
     where?: string | null;

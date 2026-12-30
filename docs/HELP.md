@@ -41,7 +41,7 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 - `Generate a wide desert canyon at dusk with layered rock walls, a meandering river on the canyon floor, sparse dry vegetation and no buildings or roads.`
 - `Generate a tropical island with a central freshwater lake, a river, sandy beaches, palm trees and no buildings or roads.`
 
-Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.`
+Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.` One sentence can ask for several things: `Create an ocean with a bridge that goes to a horror mansion.`
 
 Ask for a house and it stands there at once, with or without the local AI:
 
