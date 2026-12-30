@@ -1828,6 +1828,55 @@ def without_a_mouse(studio: Studio) -> str:
     assert page.evaluate("document.activeElement !== document.body"), "the keyboard was lost when Play ended"
     return "a world made, changed, undone, walked through, planted and played with the keyboard alone"
 
+# Counts what the page draws, and keeps a chat request back until `letGo` is called.
+KEEP_WAITING = """() => {
+  window.drawn = 0;
+  for (const name of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) {
+    const draw = WebGL2RenderingContext.prototype[name];
+    WebGL2RenderingContext.prototype[name] = function (...how) { window.drawn += 1; return draw.apply(this, how); };
+  }
+  const send = window.fetch;
+  window.fetch = (to, how) => !String(to).includes("/chat/stream") ? send(to, how) : new Promise((resolve, reject) => {
+    how?.signal?.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")));
+    window.letGo = () => resolve(send(to, how));
+  });
+}"""
+
+
+def world_waits(studio: Studio) -> str:
+    """Nothing is drawn while an answer is worked out, and Stop gives the words back (#557)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    studio.open_world()
+    page.evaluate(KEEP_WAITING)
+    page.wait_for_function("window.drawn > 0", timeout=WAIT_MS)
+    world, prompt = page.locator(".viewport__canvas"), page.get_by_label("Change this world")
+
+    def ask(words: str) -> None:
+        prompt.fill(words)
+        prompt.press("Enter")
+        page.wait_for_function("window.letGo", timeout=WAIT_MS)
+        expect(world).to_have_attribute("data-still", "true")
+
+    ask("Add two benches")
+    before = page.evaluate("window.drawn")
+    page.wait_for_timeout(1500)
+    assert page.evaluate("window.drawn") == before, "the world was drawn while the answer was worked out"
+    studio.shot("world-waits")
+    page.evaluate("() => { const go = window.letGo; window.letGo = null; go(); }")
+    expect(page.locator(".prompt__answer")).to_have_text("Added 2 benches.", timeout=GENERATION_TIMEOUT_MS)
+    expect(world).to_have_attribute("data-still", "false")
+    page.wait_for_function(f"window.drawn > {before}", timeout=WAIT_MS)
+
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    ask("Make it foggy")
+    page.get_by_role("log", name="Conversation").get_by_role("button", name="Stop").click()
+    expect(world).to_have_attribute("data-still", "false")
+    expect(prompt).to_have_value("Make it foggy")
+    expect(page.locator(".prompt__answer")).to_have_text("Added 2 benches.")
+    return "the world stood still until the answer was there, and Stop gave the words back"
+
+
 def talk_to_someone(studio: Studio) -> str:
     """Walk up to somebody, talk, and see them do what they agree to while Play goes on."""
     page = studio.page
@@ -2036,6 +2085,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
+    "waits": ("The world stands still while the chat works", world_waits),
     "houses": ("Houses from the chat", houses_from_chat),
     "walls": ("Walls of any size", walls_of_any_size),
     "created": ("Made for every world", made_for_every_world),
@@ -2091,7 +2141,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
 SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
-           "accessibility": 40, "chat": 175, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
+           "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
            "model-further": 130}

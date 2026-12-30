@@ -1,7 +1,7 @@
 import type { Stand } from "../lib/designs";
 import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FieldPulled, FieldShape } from "../engine/fields";
 import type { Preview, Project, SceneObject } from "../types";
 import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
@@ -27,6 +27,7 @@ import type { Facing } from "../lib/axisBall";
 import { AxisBall } from "./AxisBall";
 import { FirstSteps } from "./FirstSteps";
 import { PlayScreen } from "./PlayScreen";
+import { useStandsStill } from "../lib/stillWorld";
 import "./Viewport.css";
 
 export interface ViewportHandle {
@@ -269,6 +270,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   useEffect(() => { viewRef.current?.setHandleMode(mode); }, [mode, drawing]);
   useEffect(() => { viewRef.current?.setSnap(snap); }, [snap, drawing]);
   useEffect(() => { viewRef.current?.setHandlesEnabled(!busy); }, [busy, drawing]);
+  const still = useStandsStill();
+  // Before the next picture is drawn, not after it.
+  useLayoutEffect(() => { viewRef.current?.hold(still); }, [still, drawing]);
   useEffect(() => { viewRef.current?.setWorldLook(playing ? "finished" : look); }, [look, playing, drawing]);
   useEffect(() => { setOrbiting(false); }, [drawing]);
 
@@ -356,7 +360,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         event.preventDefault();
         void edit(addCommand(asset, position));
       }}>
-      <div ref={hostRef} className="viewport__canvas viewport-host" data-playing={playing} role="application" tabIndex={preview ? 0 : -1}
+      <div ref={hostRef} className="viewport__canvas viewport-host" data-playing={playing} data-still={still} role="application" tabIndex={preview ? 0 : -1}
         aria-label={playing ? "World exploration" : "World view"} aria-describedby="viewport-keys"
         onPointerMove={(event) => { pointer.current = [event.clientX, event.clientY]; }} onPointerLeave={() => { pointer.current = null; }}
         onContextMenu={(event) => {

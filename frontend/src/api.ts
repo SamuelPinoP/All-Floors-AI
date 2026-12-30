@@ -244,10 +244,11 @@ export async function chatStream(
   /** Where Play begins, as x and z, and the way the player looks then. An enemy to fight stands ahead of it. */
   playFrom: [number, number, number] | undefined,
   onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/chat/stream`, {
     message, selected_object_id: selectedObjectId, looking_at: lookingAt, play_from: playFrom,
-  }, onEvent);
+  }, onEvent, signal);
 }
 
 async function postStream<T>(

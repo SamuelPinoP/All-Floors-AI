@@ -38,6 +38,11 @@
   overflow-wrap: anywhere;
 }
 
+.prompt__progress {
+  flex: 1;
+  min-width: 0;
+}
+
 .prompt__answer {
   flex: 1;
   min-width: 0;

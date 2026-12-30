@@ -29,6 +29,8 @@ interface Props {
   /** Opens the way to another program for the sound that an answer speaks of. */
   onFurther?: (further: NonNullable<ChatTurn["further"]>) => void;
   onClearSelection?: () => void;
+  /** Gives up on the answer that is being worked on. */
+  onStop?: () => void;
   /** Opens the designs that a message was answered with. */
   onDesigns?: (turn: string) => void;
 }
@@ -62,7 +64,7 @@ function Turn({ turn, objects, history, busy, onSelect, onRestore, onDesigns, on
 
 /** The one place to type: it makes worlds and changes them, and shows what came of it. */
 export function PromptBar({
-  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onFurther, onClearSelection, onDesigns,
+  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onFurther, onClearSelection, onDesigns, onStop,
 }: Props) {
   const [talk, setTalk] = useState<"closed" | "latest" | "all">("closed");
   const [ideas, setIdeas] = useState(false);
@@ -131,7 +133,8 @@ export function PromptBar({
           {pending && (
             <div className="prompt__turn">
               <p className="prompt__you">{pending.message}</p>
-              <div className="prompt__reply"><Spinner /> {pending.progress}</div>
+              <div className="prompt__reply"><Spinner /> <span className="prompt__progress">{pending.progress}</span>
+                {onStop && <Button kind="quiet" onClick={onStop}>Stop</Button>}</div>
             </div>
           )}
         </div>

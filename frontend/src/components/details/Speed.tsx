@@ -10,6 +10,8 @@ import { Facts, Notice, Section } from "../../ui/Panel";
 import { QualityField } from "../QualityField";
 import { CopyButton, Tiles } from "./shared";
 import { WhatIsSlow } from "./WhatIsSlow";
+import { WithTheAi } from "./WithTheAi";
+import type { AiComparison, CompareStep } from "../../lib/aiCompare";
 
 const inWords = (result: SpeedResult): Array<[string, string]> => [
   ["Average", `${number(result.fps)} frames per second`],
@@ -20,10 +22,12 @@ const inWords = (result: SpeedResult): Array<[string, string]> => [
 ];
 
 /** How fast the world draws, how good its picture is and what this PC is doing. */
-export function Speed({ stats, preview, system, connected, quality, onQuality, onMeasure, onFindCosts, onSelect }: {
+export function Speed({ stats, preview, system, connected, quality, onQuality, onMeasure, onFindCosts, onSelect, onCompare }: {
   stats: ViewportStats; preview: Preview | null; system: SystemInfo | null; connected: boolean;
   quality: QualityChoice; onQuality: (choice: QualityChoice) => void; onMeasure: () => Promise<SpeedResult | null>;
   onFindCosts: () => Promise<Costs | null>; onSelect: (ids: string[]) => void;
+  /** Null while the local AI can't be loaded or unloaded from here. */
+  onCompare: ((step: (step: CompareStep) => void) => Promise<AiComparison | null>) | null;
 }) {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<SpeedResult | null>(null);
@@ -62,6 +66,7 @@ export function Speed({ stats, preview, system, connected, quality, onQuality, o
             text={[card || hardware?.name, ...inWords(result).map(([name, value]) => `${name}: ${value}`)].filter(Boolean).join("\n")} />}
         </div>
       </Section>
+      {onCompare && <WithTheAi ready={preview !== null && !testing} onCompare={onCompare} />}
       <WhatIsSlow ready={preview !== null && !testing} onFind={onFindCosts} onSelect={onSelect} />
       <Section title="This PC">
         <Facts rows={[

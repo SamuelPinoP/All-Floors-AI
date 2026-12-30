@@ -5,6 +5,8 @@ import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
 import { initialStages, mergeStage, saying } from "./lib/stages";
+import { standStill } from "./lib/stillWorld";
+import { compareAi, type CompareStep } from "./lib/aiCompare";
 import type { ChatTurn, Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
@@ -471,7 +473,7 @@ export default function App() {
     const outcome: { project: Project | null; failed: boolean } = { project: null, failed: false };
 
     try {
-      await make(
+      await standStill(() => make(
         (event) => {
           if (event.event === "stage") {
             setStages((current) => mergeStage(current, event));
@@ -492,7 +494,7 @@ export default function App() {
           }
         },
         controller.signal,
-      );
+      ));
       if (outcome.project) {
         await refreshProjects();
       } else if (!controller.signal.aborted && !outcome.failed) {
@@ -599,12 +601,13 @@ export default function App() {
     setError(null);
     setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
+    const controller = abortRef.current = new AbortController();
     // Finding it takes a moment, and only a spell needs an enemy near the start.
     const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
       const part = selectedObject && !["person", "building", "tree"].includes(selectedObject.kind) ? readPartTalk(message) : null;
       if (part && await changePart(selectedObject!, part, message)) return;
-      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
+      await standStill(() => chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
@@ -622,13 +625,19 @@ export default function App() {
           if (event.project) setProject(event.project);
           else setError(event.message);
         }
-      });
+      }, controller.signal));
       if (!finished) throw new Error("It stopped before the change was made. Try again.");
       // The change is made, so nobody waits for the home screen's list, and an Undo pressed right away counts.
       refreshProjects().catch(() => undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
+      else {
+        // The words come back, to say them another way. What was made in the last moment is kept, and Undo takes it back.
+        setPrompt((now) => now || message);
+        await api.project(project.id).then(setProject).catch(() => undefined);
+      }
     } finally {
+      abortRef.current = null;
       setPendingChat(null);
       setBusy(false);
       api.system().then(setSystem).catch(() => undefined);
@@ -669,6 +678,22 @@ export default function App() {
       api.system().then(setSystem).catch(() => undefined);
     } finally {
       setModelBusy(false);
+    }
+  }
+
+  /** Flies through this world with the local AI loaded and without it. */
+  async function handleCompare(step: (step: CompareStep) => void) {
+    if (busy || modelBusy) return null;
+    setModelBusy(true);
+    setError(null);
+    try {
+      return await compareAi({ loaded: system?.model.state === "ready", load: api.loadModel, unload: api.unloadModel, measure, step });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The two flights couldn't be compared. Try again.");
+      return null;
+    } finally {
+      setModelBusy(false);
+      api.system().then(setSystem).catch(() => undefined);
     }
   }
 
@@ -1103,7 +1128,7 @@ export default function App() {
           {!playing && (
             <div className="stage__dock">
               <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} onDesigns={(turn) => setPicking(turn)} pending={pendingChat}
-                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
+                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory} onStop={() => abortRef.current?.abort()}
                 onFurther={(further) => { setAsked(further); show({ tool: "sound" }); }}
                 onClearSelection={() => setSelection(null)} />
             </div>
@@ -1113,7 +1138,7 @@ export default function App() {
         {!playing && (panels.details ? (
           <Dock side="right" title="Details" onClose={() => show({ details: false })}>
             <DetailsPanel tab={panels.detailsTab} onTab={(detailsTab) => show({ detailsTab })} project={project} system={system}
-              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure} onFindCosts={findCosts}
+              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure} onFindCosts={findCosts} onCompare={handleCompare}
               onSelect={(ids) => selectNamed(ids.slice(0, MOST_SELECTED))}
               connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
               onRestore={restoreEditHistory} onLoadModel={handleLoadModel} onUnloadModel={handleUnloadModel} />
