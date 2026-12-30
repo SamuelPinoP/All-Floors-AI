@@ -36,10 +36,11 @@ internal sealed class SelfUpdate : IDisposable
 
     private string OffMark { get { return Path.Combine(folder, ".runtime", "updates-off"); } }
 
-    // Whether a new version comes by itself. It does unless somebody switched it off.
+    // Whether a new version comes by itself. It does unless somebody switched it off, here or for the whole PC with
+    // P2W_UPDATES=off, as the test of the setup file does: it is about the version it tests.
     internal bool Automatic
     {
-        get { return !File.Exists(OffMark); }
+        get { return !File.Exists(OffMark) && Environment.GetEnvironmentVariable("P2W_UPDATES") != "off"; }
         set
         {
             Directory.CreateDirectory(Path.GetDirectoryName(OffMark));

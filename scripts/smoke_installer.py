@@ -35,7 +35,8 @@ LAUNCHER = "All Floors AI.exe"
 SHORTCUT = "All Floors AI.lnk"
 SENTINEL = "backend/data/existing-project-test.txt"
 OLDER = "v0.5.0-preview.6"
-OLDER_URL = f"https://github.com/SamuelPinoP/All-Floors-AI/releases/download/{OLDER}/All-Floors-AI-Setup.exe"
+RELEASES = "https://github.com/SamuelPinoP/All-Floors-AI/releases"
+OLDER_URL = f"{RELEASES}/download/{OLDER}/All-Floors-AI-Setup.exe"
 PICTURES = ("setup-installing", "setup-running", "setup-folder", "setup-no-icon", "setup-problem",
             "update-downloading", "uninstall", "uninstall-worlds")
 APP_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AllFloorsAI"
@@ -356,6 +357,27 @@ def double_click(installer: Path, folder: Path, button: str | None = None, optio
             process.kill()
 
 
+def check_self_update(folder: Path) -> None:
+    """The installed studio, opened as a person does, finds the newest version on GitHub and becomes it."""
+    with urllib.request.urlopen(f"{RELEASES}/latest", timeout=30) as page:
+        newest = page.url.rpartition("/v")[2]
+    before = app_version(folder)
+    if [int(part) for part in newest.split(".")] <= [int(part) for part in before.split("-")[0].split(".")]:
+        proved(f"Updating by itself: not tried, because {before} is newer than anything published.")
+        return
+    started = time.monotonic()
+    env = {name: value for name, value in os.environ.items() if name != "P2W_UPDATES"}
+    subprocess.Popen([str(folder / LAUNCHER)], env=env)
+    wait_for("The update by itself", lambda: app_version(folder) == newest and product_version(folder / LAUNCHER) == newest
+             and studio_window(folder), 300)
+    took = time.monotonic() - started
+    app = installed_app()
+    need(app and app["DisplayVersion"] == newest, f"After the update Installed apps shows {app}.")
+    proved(f"Updating by itself: opened as {before}, it became {newest} and was open again after {took:.0f} s, without a press.")
+    end_studio(folder)
+    wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
+
+
 def check_one_click(installer: Path, root: Path) -> None:
     """What a person does: open the file, once on a clean PC and once over an older version."""
     folder = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "All Floors AI"
@@ -380,6 +402,7 @@ def check_one_click(installer: Path, root: Path) -> None:
         proved(f"From the studio's Update button: updated without a question after {took}.")
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
+        check_self_update(folder)
         shutil.rmtree(folder)
 
         older = root / "older-setup.exe"
@@ -414,6 +437,8 @@ def check_one_click(installer: Path, root: Path) -> None:
 
 
 def run(installer: Path, screenshot: Path | None = None, pictures: Path | None = None, one_click: bool = False) -> None:
+    # What is tested is this setup file, not the version that is out.
+    os.environ["P2W_UPDATES"] = "off"
     need(os.name == "nt", "The installer smoke test requires Windows.")
     with tempfile.TemporaryDirectory(prefix="All Floors AI installer ", ignore_cleanup_errors=True) as temporary:
         root = Path(temporary)
