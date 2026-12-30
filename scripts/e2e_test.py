@@ -1048,9 +1048,15 @@ def grass(studio: Studio) -> str:
 
     box = page.locator(".viewport canvas").first.bounding_box()
     assert box is not None
-    middle, low = box["x"] + box["width"] * 0.42, box["y"] + box["height"] * 0.62
-    page.mouse.click(middle, low)
     panel = page.get_by_role("complementary", name="Grass")
+    # A meadow has trees too, and a click on one is for the tree.
+    for across, down in ((0.42, 0.8), (0.5, 0.62), (0.55, 0.7), (0.35, 0.82)):
+        middle, low = box["x"] + box["width"] * across, box["y"] + box["height"] * down
+        page.mouse.click(middle, low)
+        page.locator(".dock--right").wait_for(timeout=WAIT_MS)
+        if panel.count():
+            break
+        page.keyboard.press("Escape")
     panel.wait_for(timeout=WAIT_MS)
     page.wait_for_timeout(1000)
     studio.shot("grass-own")
