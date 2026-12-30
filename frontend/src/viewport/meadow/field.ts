@@ -127,8 +127,8 @@ export class Field {
       Object.assign(tile, { x, z, count: null, half: Math.hypot(wide * Math.SQRT1_2, tall) });
       tile.mesh.position.set(x * wide, low, z * wide);
       tile.middle.set((x + 0.5) * wide, low + tall, (z + 0.5) * wide);
-      // Room for plants at the tile's edge, which lean out of it.
-      tile.round.set(new THREE.Vector3(wide / 2, tall, wide / 2), tile.half + this.slots.gap + 1.2);
+      // Room for plants at the tile's edge, which lean out of it, and for grass that somebody made tall.
+      tile.round.set(new THREE.Vector3(wide / 2, tall, wide / 2), tile.half + this.slots.gap + 3);
       for (let i = 0; i < each ** 2; i++) tile.slots.array[i] = i;
       tile.slots.needsUpdate = true;
     }

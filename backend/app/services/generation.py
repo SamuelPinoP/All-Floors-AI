@@ -42,6 +42,7 @@ from app.services import (
     designs,
     floors_chat,
     further_chat,
+    grass_chat,
     houses,
     oceans,
     people_chat,
@@ -87,6 +88,7 @@ from app.services.scene_edits import (
     SceneEditError,
     SaveAtmospherePreset,
     SetTerrain,
+    SetGrass,
     SetTerrainMaterial,
     SetAtmosphere,
     SetLighting,
@@ -780,7 +782,7 @@ class GenerationService:
         entries = history["entries"][:cursor]
         changes = setting_changes + floor_changes + sea_changes + object_changes
         rebuild_history = setting_changes or floor_changes or sea_changes or any(
-            isinstance(cmd, (SetTerrainMaterial, SetWind, SetMusic, SetSound, AddSoundFile,
+            isinstance(cmd, (SetTerrainMaterial, SetGrass, SetWind, SetMusic, SetSound, AddSoundFile,
                              RemoveSoundFile, AddSoundVersion, UseSoundVersion, RemoveSoundVersion,
                              UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
@@ -1147,6 +1149,7 @@ class GenerationService:
                 wall_chat.change(message, seen, selected_object_id)
                 or bridge_chat.change(message, seen, selected_object_id)
                 or wishes.change(message, project)
+                or await asyncio.to_thread(grass_chat.change, message, project, looking_at, selected_object_id)
                 or await asyncio.to_thread(water_chat.make, message, seen, looking_at)
                 or water_chat.change(message, seen)
             ):
@@ -1159,7 +1162,7 @@ class GenerationService:
                     reply = str(exc) if isinstance(exc, SceneEditError) else "I can't make that with these measures."
                 engine = self._chat_fallback_engine(
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
-                    reason="A sentence about a wall or water, which needs no local AI.")
+                    reason="A sentence about a wall, water or grass, which needs no local AI.")
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply))
 

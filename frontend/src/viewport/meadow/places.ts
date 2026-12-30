@@ -14,6 +14,9 @@ export const DICE_GLSL = /* glsl */ `
   }
 `;
 
+/** The middle of the greens that blades are drawn in (plants.ts). */
+export const BLADE = ["0.49", "0.60", "0.23"];
+
 const FRAGMENT = /* glsl */ `
   precision highp float;
   precision highp int;
@@ -74,31 +77,48 @@ const FRAGMENT = /* glsl */ `
     vec4 kind = vec4(0.0);
     vec3 likes = vec3(0.0), tint = vec3(0.0);
     for (int k = 0; k < KINDS; k++) { likes += placeKinds[k] * groundShares[k]; tint += groundTints[k * 7 + placeLayer] * groundShares[k]; }
+    // What somebody chose for the grass here. Without it, everything is as the land has it.
+    vec4 own = vec4(0.0), grows = vec4(1.0, 1.0, 0.0, 1.0);
+    if (groundGrown > 0.5 && placeLayer == 0) groundGrassAt(at, own, grows);
+    float chosen = 0.0;
     if (placePlant == ${PLANTS.grass}) {
-      vec4 own = bunch(at, 0.62);
-      share = (w[0] + w[1] * 0.10) * room;
+      vec4 tuft = bunch(at, 0.62);
+      share = (w[0] + w[1] * 0.10) * room * grows.y;
       // Which grass: soft meadow grass, broad blades in damp hollows, fine bunches where it is dry.
-      float damp = groundNoise(at * 0.043 + 5.0) * 0.6 + groundNoise(at * 0.16 + 60.0) * 0.4 + (own.x - 0.5) * 0.34;
-      kind.x = damp > 0.60 ? 1.0 : damp < 0.36 ? 2.0 : 0.0;
-      kind.y = mix(0.70, 1.18, own.y) * (1.0 - smoothstep(0.35, 0.95, own.w) * 0.30) * likes.z / max(likes.x, 0.01);
-      kind.z = own.z * 6.2831;
+      float damp = groundNoise(at * 0.043 + 5.0) * 0.6 + groundNoise(at * 0.16 + 60.0) * 0.4 + (tuft.x - 0.5) * 0.34;
+      // The part after the point is how much wider its blades are, where it was made thicker than the land can hold.
+      kind.x = (damp > 0.60 ? 1.0 : damp < 0.36 ? 2.0 : 0.0) + clamp(grows.y - 1.0, 0.0, 1.0) * 0.4;
+      kind.y = mix(0.70, 1.18, tuft.y) * (1.0 - smoothstep(0.35, 0.95, tuft.w) * 0.30) * likes.z / max(likes.x, 0.01) * grows.x;
+      kind.z = tuft.z * 6.2831;
       // How dry it is: whole parts of a meadow, and single bunches.
-      kind.w = max(likes.y / max(likes.x, 0.01), smoothstep(0.55, 0.85, groundNoise(at * 0.021 + 90.0) * 0.7 + groundNoise(at * 0.09 + 33.0) * 0.3) * 0.7 + smoothstep(0.80, 1.0, own.x) * 0.5);
-      kind.w = min(kind.w, 1.0);
+      kind.w = max(likes.y / max(likes.x, 0.01), smoothstep(0.55, 0.85, groundNoise(at * 0.021 + 90.0) * 0.7 + groundNoise(at * 0.09 + 33.0) * 0.3) * 0.7 + smoothstep(0.80, 1.0, tuft.x) * 0.5);
+      kind.w = clamp(kind.w + grows.z, 0.0, 1.0);
+      chosen = own.a;
     } else if (placePlant == ${PLANTS.thatch}) {
-      share = (w[0] + w[1] * 0.18 + w[5] * 0.10) * room;
+      share = (w[0] + w[1] * 0.18 + w[5] * 0.10) * room * min(grows.y, 1.0);
       kind.x = groundNoise(at * 0.35 + 12.0);
     } else if (placePlant == ${PLANTS.clover}) {
       float patches = groundNoise(at * 0.21 + 140.0) * 0.62 + groundNoise(at * 0.74 + 8.0) * 0.38;
-      share = (w[0] * mix(0.06, 1.0, smoothstep(0.52, 0.64, patches)) + w[5] * 0.10) * room;
+      share = (w[0] * mix(0.06, 1.0, smoothstep(0.52, 0.64, patches)) + w[5] * 0.10) * room * min(grows.y, 1.0);
+      chosen = own.a;
       kind.x = patches;
     } else if (placePlant == ${PLANTS.stalk}) {
       float drift = groundNoise(at * 0.055 + 200.0) * 0.65 + groundNoise(at * 0.24 + 77.0) * 0.35;
-      share = w[0] * room * mix(0.05, 1.0, smoothstep(0.46, 0.66, drift));
+      share = w[0] * room * mix(0.05, 1.0, smoothstep(0.46, 0.66, drift)) * min(grows.y, 1.0);
+      kind.y = grows.x;
+      // Its straw takes the hue and keeps how light it is.
+      if (own.a > 0.0) tint = mix(tint, own.rgb / max(max(own.r, own.g), max(own.b, 0.05)), own.a);
       kind.x = groundNoise(at * 0.07 + 310.0) + (roll.w - 0.5) * 0.25;
     } else if (placePlant == ${PLANTS.flower} || placePlant >= ${PLANTS.daisy} && placePlant <= ${PLANTS.lavender}) {
       float field = groundNoise(at * 0.06 + 71.0) * 0.65 + groundNoise(at * 0.23 + 17.0) * 0.35;
-      share = w[0] * room * smoothstep(0.43, 0.62, field);
+      // Land that has no flowers of its own only gets the ones that were asked for. More of them also grow in more places.
+      float wanted = mix(max(grows.w - 1.0, 0.0), grows.w, likes.z / max(likes.x, 0.01)), more = max(wanted - 1.0, 0.0);
+      share = w[0] * room * smoothstep(0.43 - more * 0.16, 0.62 - more * 0.12, field) * min(wanted, 1.0);
+      if (groundGrown > 0.5) {
+        // The colour somebody chose for them, in one number, or 0 for each flower's own.
+        vec4 petals = textureLod(groundGrass, vec3(clamp(at / groundSize + 0.5, 0.0, 1.0), 2.0), 0.0);
+        if (petals.a > 0.5) { ivec3 parts = ivec3(petals.rgb / petals.a * 255.0 + 0.5); kind.y = float(parts.r + parts.g * 256 + parts.b * 65536) + 1.0; }
+      }
 // Each kind has its own parts of a meadow, with some of the others in between.
       float whose = groundNoise(at * 0.075 + 40.0) * 0.72 + groundNoise(at * 0.33 + 9.0) * 0.28 + (roll.w - 0.5) * 0.16;
       kind.x = clamp(floor((whose - 0.24) / 0.52 * 5.0), 0.0, 4.0);
@@ -135,11 +155,13 @@ const FRAGMENT = /* glsl */ `
     }
     // Other plants know how much grass stands around them, and so keeps the sun from them.
     if (placePlant != ${PLANTS.grass}) kind.w = min(1.0, w[0] * room * 1.4);
+    // Blades are drawn in their own greens times this colour.
+    if (chosen > 0.0) tint = tint * (1.0 - chosen) + own.rgb / vec3(${BLADE.join(", ")});
     // How much room this plant needs to grow, from 0 to 1. With less, it shrinks away.
     placeRoot = vec4(root, min(max(roll.z, 0.002) / max(share * likes.x * coverAmount, 0.0001), 9.0));
     placeLie = vec4(up.x, up.z, broad, local);
     placeKind = kind;
-    placeTint = vec4(tint, 1.0 - groundPaved - groundSandy);
+    placeTint = vec4(tint, placeLayer == 0 && placePlant <= ${PLANTS.clover} ? chosen : 1.0 - groundPaved - groundSandy);
   }
 `;
 

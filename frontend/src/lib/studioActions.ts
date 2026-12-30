@@ -26,6 +26,8 @@ export interface Studio {
   add: (item: Addable) => void;
   pick: (id: string) => void;
   showAll: () => void;
+  /** The settings of the grass, as after a click on it. */
+  grass: () => void;
   /** What can be done with what is selected, as in its menu. */
   selection: Array<{ label: string; keys?: string; disabled?: boolean; run: () => void }>;
 }
@@ -54,6 +56,7 @@ export function findables(studio: Studio): Findable[] {
     !busy && history && history.cursor > 0 && { name: "Undo", kind: "World", keys: KEYS.undo, words: "back", run: () => studio.history(-1) },
     !busy && history && history.cursor < history.entries.length && { name: "Redo", kind: "World", keys: KEYS.redo, words: "forward", run: () => studio.history(1) },
     ...TOOLS.map(([tool, label, words]) => ({ name: label, kind: "Panel", words, run: () => studio.tool(tool) })),
+    { name: "Grass", kind: "Panel", words: "lawn meadow color colour flowers dry tall brush paint", run: studio.grass },
     { name: "Whole world", kind: "View", keys: KEYS.world, words: "camera map overview outside geography mountains names heights", run: () => studio.look("world") },
     { name: "Back to the first view", kind: "View", words: "camera reset home frame", run: () => studio.look("first") },
     { name: "Look from above", kind: "View", words: "camera top map", run: () => studio.look("above") },

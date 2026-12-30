@@ -14,6 +14,8 @@ export interface BrushTool {
   erase?: boolean;
   /** How many marks each touch leaves, to show about how much will grow. */
   marks?: number;
+  /** Shows the stroke so far while it is painted. */
+  onPaint?: (path: GroundSpot[]) => void;
   /** Spots to keep marked, like the points of a path so far. */
   spots?: Array<[number, number, number]>;
 }
@@ -115,6 +117,7 @@ export class Brush {
     else {
       this.stroke = [[at[0], at[2]]];
       this.drawMarks();
+      this.tool!.onPaint?.(this.stroke);
     }
   };
 
@@ -127,8 +130,10 @@ export class Brush {
     this.drawRing(at[0], at[2]);
     if (!this.stroke) return;
     event.stopPropagation();
-    this.stroke = extendStroke(this.stroke, [at[0], at[2]], this.tool!.radius);
+    const before = this.stroke;
+    this.stroke = extendStroke(before, [at[0], at[2]], this.tool!.radius);
     this.drawMarks();
+    if (this.stroke.length > before.length) this.tool!.onPaint?.(this.stroke);
   };
 
   private onUp = (event: PointerEvent) => {

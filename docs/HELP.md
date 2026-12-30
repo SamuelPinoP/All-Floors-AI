@@ -69,6 +69,12 @@ Water works that way too, and digs its own bed:
 
 To draw it yourself, open **Water**, pick a river, a waterfall or a lake, and click where it goes. A river finds its way down by itself: it gets banks, and is shallow at the edge and as deep in the middle as you set it. You can wade in up to your waist, which slows you down. Take the water away and the ground is as it was.
 
+Click the **grass** to change it: a ready look such as Dry, Autumn or Red, or a color of your own, how high, thick and dry it is, and its flowers. **Everywhere** changes all of it, far hills too. **Brush** paints a part, and **Eraser** rubs that out again. The chat does it as well:
+
+- `Make the grass red`, `Make the grass taller with more flowers`, `Mow the grass` or `Dead grass everywhere.`
+- `Dry yellow grass by the river` or `Make the grass blue around the lake.`
+- `Remove the grass` or `Put the grass back.`
+
 People do what you tell them, with or without the local AI:
 
 - `Add a guard named Tom by the door who walks to the plaza and back.`

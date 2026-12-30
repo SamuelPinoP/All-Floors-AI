@@ -30,7 +30,7 @@ import { Trail } from "./people/trail";
 import type { Person } from "./character/person";
 import { exportTrees, Forest, treeKind, TreeLooks } from "./forest";
 import { barkPictures } from "./treeBark";
-import { GroundCover, planting } from "./groundCover";
+import { GroundCover, planting, wantsFlowers } from "./groundCover";
 import { firstView } from "./firstView";
 import { overlook } from "./tableModel";
 import { PICTURE_SIDE } from "../lib/exportPictures";
@@ -132,6 +132,8 @@ interface Callbacks {
   /** `add` keeps what was selected and adds this, or takes it out. */
   /** A click: on what, whether to add it, and whether it alone is meant when it is in a group. */
   onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
+  /** A click that hit no thing: the spot when grass grows there, or null. */
+  onGrass?: (spot: [number, number, number] | null) => void;
   /** Everything in a frame drawn over the world. */
   onFrame: (ids: string[], add: boolean) => void;
   /** The camera faces another way. */
@@ -693,6 +695,7 @@ export class SceneView {
       this.waters.refresh();
     }
     if (changed.has("ground")) this.dressGround(preview.terrain_material ?? null);
+    if (changed.has("grass")) this.regrow(preview);
     if (changed.has("water") || moved.length) this.waters.fill(preview, this.outsideHeight, this.streams);
     // What people do to the ground, water that they draw included, is painted on it.
     if (changed.has("objects") || changed.has("water")) this.terrainSurface?.update(preview);
@@ -2417,17 +2420,40 @@ export class SceneView {
     const land = this.land = this.track(new GroundTiles(shapeGround(preview), surface.material, this.quality.level));
     this.terrainGroup.add(land);
     const around = this.buildSurroundings(preview, land, surface.material);
-    const outside = around.heightAt;
     this.aroundMesh = around.mesh;
-    const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
-    if (plants.some(Boolean)) {
-      this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
-      this.terrainGroup.add(this.groundCover.group);
-    }
+    this.sow(preview, surface, around.heightAt);
     this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.stale()));
     this.terrainGroup.add(this.rocks);
     this.dressGround(preview.terrain_material ?? null);
     if (this.outside) this.showOutside();
+  }
+
+  /** Lets grow what covers this land. */
+  private sow(preview: Preview, surface: TerrainSurface, outside: (x: number, z: number) => number) {
+    this.groundCover?.dispose();
+    this.groundCover = null;
+    const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
+    if (!plants.some(Boolean)) return;
+    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
+    this.groundCover.group.visible = !preview.terrain_material && !this.tinted;
+    this.terrainGroup.add(this.groundCover.group);
+  }
+
+  /** The grass looks different. Only flowers on land that never had any need new plants. */
+  private regrow(preview: Preview) {
+    this.terrainSurface?.grow(preview);
+    this.groundCover?.grow(preview.grass);
+    if (this.groundCover && !this.groundCover.flowering && wantsFlowers(preview.grass) && this.terrainSurface) this.sow(preview, this.terrainSurface, this.outsideHeight ?? (() => 0));
+  }
+
+  /** Whether grass grows at a spot, for a click on it. */
+  grassAt(x: number, z: number): boolean {
+    const { preview, terrainSurface: surface } = this;
+    if (!preview || !surface || !this.groundCover || preview.terrain_material) return false;
+    const at = [x, z].map((value) => Math.min(511, Math.max(0, Math.floor((value / preview.terrain.size_m + 0.5) * 512))));
+    // What people built there, or what they trod on.
+    if (surface.use[(at[1] * 512 + at[0]) * 4 + 2] > 100) return false;
+    return underfoot(preview, this.cover, { x, z }, null, Boolean(this.roadHeights?.at(x, z)), false) === "grass";
   }
 
   /** Covers the ground with a chosen material, or shows the natural ground and its plants. */
@@ -2765,6 +2791,8 @@ export class SceneView {
     if (distance > 6) return;
     const add = event.shiftKey || event.ctrlKey || event.metaKey, found = this.pick(event)?.id ?? null;
     if (found || !add) this.callbacks.onSelect(found, add, event.altKey);
+    const spot = !found && !add && this.groundAt(event.clientX, event.clientY, false);
+    this.callbacks.onGrass?.(spot && this.grassAt(spot[0], spot[2]) ? spot : null);
   };
 
   /** The nearest object or water under the pointer, and where the pointer touches it. */

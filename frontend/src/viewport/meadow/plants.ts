@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GROUND_MEADOW, GROUND_NOISE, GROUND_VARIES } from "../terrainSurface";
 import { WIND_GLSL } from "../wind";
-import { DICE_GLSL } from "./places";
+import { BLADE, DICE_GLSL } from "./places";
 
 /** What every plant's vertex program starts with: its place from the pictures of places.ts, and what bends it. */
 export const PLANT = /* glsl */ `
@@ -49,6 +49,12 @@ export const PLANT = /* glsl */ `
   }
   // From 0 to 1: whether it grows here, and how far it has shrunk towards the end of its reach.
   float coverGrow() { return smoothstep(0.0, 0.18, max(coverDice.z, 0.002) * (coverRoom / coverNeed - 1.0)); }
+  // A flower's own colour, or the one that somebody chose for the flowers here (places.ts).
+  vec3 coverPetals3(vec3 usual) {
+    if (coverKind.y < 0.5) return usual;
+    int packed3 = int(coverKind.y - 0.5);
+    return pow(vec3(packed3 % 256, packed3 / 256 % 256, packed3 / 65536) / 255.0, vec3(2.2));
+  }
   vec2 coverSway(float height) {
     float flutter = sin(windTime * 5.0 + coverDice.w * 40.0 + coverRoot.x) * 0.05;
     return windDirection * windStrength * height * (0.10 + windGust(coverRoot.xz, windTime, windDirection) + flutter);
@@ -114,7 +120,7 @@ export const GRASS = /* glsl */ `
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
     float t = position.y, dry = coverKind.w;
-    int sort = int(coverKind.x + 0.5);
+    int sort = int(coverKind.x + 0.05);
     vec4 dice = coverRandom(coverId * 1.7 + position.z * vec2(13.7, 31.1) + coverSalt);
     // How tall, how wide and how far it arches.
     vec3 build = sort == 1 ? vec3(1.14, 1.75, 1.0) : sort == 2 ? vec3(0.74, 0.62, 0.42) : vec3(1.0, 1.0, 0.68);
@@ -138,7 +144,7 @@ export const GRASS = /* glsl */ `
     // Turned a little towards you, or half of all blades would be seen from their edge.
     side = normalize(side * (dot(side, wide) < 0.0 ? -1.0 : 1.0) + wide * 0.55 + 0.001);
     // Never thinner than about a pixel, so far grass doesn't flicker.
-    float width = max(coverWide * build.y * mix(0.75, 1.2, dice.y), coverAway * 0.0011) * (1.0 - pow(t, 2.3)) * mix(0.68, 1.0, smoothstep(0.0, 0.3, t));
+    float width = max(coverWide * build.y * mix(0.75, 1.2, dice.y) * (1.0 + fract(coverKind.x + 0.01) * 1.6), coverAway * 0.0011) * (1.0 - pow(t, 2.3)) * mix(0.68, 1.0, smoothstep(0.0, 0.3, t));
     vec3 across = vec3(side.x, 0.0, side.y);
     point += across * position.x * width;
     float near = 1.0 - smoothstep(5.0, 24.0, coverAway);
@@ -150,7 +156,8 @@ export const GRASS = /* glsl */ `
     vec3 high = sort == 1 ? vec3(0.51, 0.68, 0.29) : sort == 2 ? vec3(0.74, 0.76, 0.40) : vec3(0.64, 0.75, 0.28);
     vec3 tone = mix(low, high, t * 0.75 + dice.z * 0.25) * coverTint * groundMeadow(coverBroad, coverLocal);
     // Dry tips in dry places, and some dead blades everywhere.
-    tone = mix(tone, vec3(0.70, 0.61, 0.38), max(step(0.95 - dry * 0.32, dice.w) * 0.9, dry * mix(0.35, 0.75, smoothstep(0.2, 1.0, t))));
+    vec3 own = coverTint * vec3(${BLADE.join(", ")}), straw = mix(vec3(0.70, 0.61, 0.38), mix(vec3(dot(own, vec3(0.3, 0.6, 0.1))), own, 0.6) * 1.1 + 0.10, coverGreen);
+    tone = mix(tone, straw, max(step(0.95 - dry * 0.32, dice.w) * 0.9, dry * mix(0.35, 0.75, smoothstep(0.2, 1.0, t))));
     vCover = tone * tone * mix(0.30, 1.0, smoothstep(0.0, 0.60, t)) * (0.88 + coverBroad * 0.24) * mix(0.86, 1.14, fract(coverKind.z * 3.7));
     vBlade = vec4(position.x, t, near, mix(1.0, 0.35, dry));
   }
@@ -239,7 +246,7 @@ export const STALK = /* glsl */ `
     if (grow <= 0.0) return;
     vec4 dice = coverRandom(coverId * 2.7 + coverSalt * 1.3);
     bool loose = coverKind.x > 0.5;
-    float turn = dice.x * 6.2831, height = coverTall * mix(1.35, 2.05, dice.y) * mix(0.4, 1.0, grow), pressed;
+    float turn = dice.x * 6.2831, height = coverTall * coverKind.y * mix(1.35, 2.05, dice.y) * mix(0.4, 1.0, grow), pressed;
     vec2 aim = vec2(cos(turn), sin(turn)), push = coverSway(height) * 1.05 + coverPush(coverRoot.xz, height, pressed);
     height *= 1.0 - pressed * 0.5;
     vec2 tip = aim * height * mix(0.05, 0.30, dice.z) + push;
@@ -324,7 +331,7 @@ export const FLOWER = /* glsl */ `
       point = seat + (east * position.x + north * position.z + axis * position.y * cup) * size;
       if (kind > 2 && part.x > 1.5) point = seat;
       facing = normalize(axis + coverSun * 0.35);
-      vec3 own = coverPetals[min(kind, 3)] * (0.86 + dice.w * 0.22);
+      vec3 own = coverPetals3(coverPetals[min(kind, 3)]) * (0.86 + dice.w * 0.22);
       vCover = part.x < 1.5 ? own * mix(0.7, 1.0, length(position.xz)) : kind == 2 ? vec3(0.05, 0.05, 0.04) : kind == 1 ? own * vec3(0.9, 0.75, 0.6) : vec3(0.80, 0.50, 0.04);
     }
   }

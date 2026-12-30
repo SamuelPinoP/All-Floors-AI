@@ -25,6 +25,9 @@ Allowed command objects:
   metalness and opacity. Set clear_material to true to restore the original surface.
   Either goes on the walls; set material_on to "roof" to change a building's roof instead.
 - set_terrain_material: type and material with the same values, or null to restore terrain.
+- set_grass: type and look, the grass that covers the land: color (hex, or own for the land's), height, thickness and
+  flowers as shares of the usual (1), dryness from -1 (fresh) to 1 (straw), flower_color; or one of fresh, dry, autumn,
+  blue, dead, red, meadow, lawn; or null for the land's own. With points [[x,z], ...] and radius only that part.
 - scatter_foliage: type and settings with center [x,z], species (pine, broadleaf, shrub, grass, moss),
   seed, detail, radius, count, height, width, variation, max_slope, mask and color.
 - erase_foliage: type, center [x,z], radius.

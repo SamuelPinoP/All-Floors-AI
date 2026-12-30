@@ -28,6 +28,7 @@ import type { ViewportHandle, WorldBrush } from "./components/Viewport";
 import { ExportDialog } from "./components/ExportDialog";
 import { Dock } from "./components/Dock";
 import { GenerationProgress } from "./components/GenerationProgress";
+import { GrassEditor } from "./components/GrassEditor";
 import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
@@ -87,6 +88,8 @@ export default function App() {
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;
   const setSelection = useCallback((id: string | null) => setSelected(id ? [id] : []), []);
+  /** The grass was clicked, so its settings show. A click that only lets go of something selected doesn't count. */
+  const [grassy, setGrassy] = useState(false);
   /** Out of sight while someone works. Not part of the world, so it isn't saved. */
   const [hiding, setHiding] = useState<{ project?: string; ids: ReadonlySet<string> }>({ ids: NOTHING });
   const hidden = hiding.project === project?.id ? hiding.ids : NOTHING;
@@ -377,7 +380,7 @@ export default function App() {
       if (event.key === "Escape") {
         setError(null);
         // In Play, Esc opens the menu of PlayScreen.
-        if (!playing) setSelection(null);
+        if (!playing) { setSelection(null); setGrassy(false); }
       } else if (event.key.toLowerCase() === "f" && selection && !playing && !event.ctrlKey && !event.metaKey &&
         !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
         viewportRef.current?.focus(selection);
@@ -1055,7 +1058,7 @@ export default function App() {
         void edit({ type: "set_atmosphere", track: { ...track, settings: { ...track.settings, ...sky } } });
       },
       add: (item) => void queue([addCommand(item.id, [0, 0, 0])], lookedAt()),
-      pick: (id) => selectListed([id], true), showAll: () => hide([...hidden], false),
+      pick: (id) => selectListed([id], true), showAll: () => hide([...hidden], false), grass: () => { setSelection(null); setGrassy(true); show({ details: false }); },
     })} />
   );
   const settingsWindow = settingsTab && (
@@ -1149,6 +1152,7 @@ export default function App() {
               edit={edit}
               projectId={project?.id ?? null}
               onSelect={select}
+              onGrass={(spot) => { const took = Boolean(spot) && !selected.length; setGrassy(took); if (took) show({ details: false }); }}
               onFrame={selectFramed}
               onMenu={openMenu}
               onStats={setStats}
@@ -1193,6 +1197,10 @@ export default function App() {
         ) : selectedObjects.length > 1 ? (
           <Dock side="right" title={`${selectedObjects.length} selected`} onClose={() => setSelection(null)}>
             <ManyPanel key={selected.join(" ")} objects={selectedObjects} busy={busy} edit={edit} terrain={preview!.terrain} onDuplicate={duplicateSelected} onDelete={deleteSelected} />
+          </Dock>
+        ) : !selectedObject && grassy && preview && project ? (
+          <Dock side="right" title="Grass" onClose={() => setGrassy(false)}>
+            <GrassEditor key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} onBrush={setBrush} />
           </Dock>
         ) : preview && project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>

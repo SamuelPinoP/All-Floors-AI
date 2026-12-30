@@ -1034,6 +1034,65 @@ def whole_world(studio: Studio) -> str:
     return "the whole world showed with its names and heights, a click went to a place, and Play had its map"
 
 
+def grass(studio: Studio) -> str:
+    """A click on the grass, a ready look, a color of one's own, the brush, the eraser and the chat (#554)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    project = studio.open_world("A flat 300 m meadow with no people")
+
+    def now() -> dict | None:
+        return httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"].get("grass")
+
+    def saves():
+        return page.expect_response(lambda response: response.url.endswith("/edits"), timeout=60_000)
+
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    middle, low = box["x"] + box["width"] * 0.42, box["y"] + box["height"] * 0.62
+    page.mouse.click(middle, low)
+    panel = page.get_by_role("complementary", name="Grass")
+    panel.wait_for(timeout=WAIT_MS)
+    page.wait_for_timeout(1000)
+    studio.shot("grass-own")
+    with saves():
+        panel.get_by_role("button", name="Red").click()
+    look = (now() or {}).get("look")
+    assert look and look["color"] == "#a8322c", look
+    page.wait_for_timeout(1500)
+    studio.shot("grass-red")
+    # A part of it, with the brush.
+    panel.get_by_role("button", name="Brush").click()
+    panel.get_by_role("button", name="Blue").click()
+    page.mouse.move(middle - 160, low)
+    page.mouse.down()
+    page.mouse.move(middle, low + 20, steps=8)
+    with saves():
+        page.mouse.up()
+    grass_now = now() or {}
+    assert [stroke["look"]["color"] for stroke in grass_now["strokes"]] == ["#3f78b0"], grass_now
+    page.wait_for_timeout(1500)
+    studio.shot("grass-painted")
+    panel.get_by_role("button", name="Eraser").click()
+    with saves():
+        page.mouse.click(middle - 160, low)
+    assert (now() or {})["strokes"][-1]["look"] is None
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("make the grass taller with more flowers")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("The grass is taller", timeout=60_000)
+    look = (now() or {})["look"]
+    assert look["height"] == 1.5 and look["flowers"] > 0.6 and look["color"] == "#a8322c", look
+    page.wait_for_timeout(1500)
+    studio.shot("grass-taller")
+    prompt.fill("put the grass back")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer")).to_contain_text("the way the land has it", timeout=60_000)
+    assert now() is None
+    return "a click picked the grass, which turned red, was painted blue in one place, rubbed out, and changed by words"
+
+
 def handles(studio: Studio) -> str:
     """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
@@ -2195,6 +2254,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "picture": ("A world from a photo", from_a_picture),
     "handles": ("Move things by hand", handles),
     "whole-world": ("The whole world from outside", whole_world),
+    "grass": ("The look of the grass", grass),
     "play": ("Play the world", play_the_world),
     "talk": ("Talk to somebody", talk_to_someone),
     "person": ("Somebody from a description", describe_somebody),
