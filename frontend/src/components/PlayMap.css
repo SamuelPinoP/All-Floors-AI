@@ -23,9 +23,9 @@
   position: absolute;
   padding: 1px var(--space-1);
   border-radius: var(--radius-m);
-  background: rgb(16 18 22 / 66%);
-  color: #fff;
-  font-size: 0.75rem;
+  background: var(--surface-glass);
+  color: var(--text-1);
+  font-size: var(--type-xs);
   white-space: nowrap;
   transform: translate(-50%, -140%);
 }
@@ -36,6 +36,6 @@
   height: 0;
   border: 8px solid transparent;
   border-top: 0;
-  border-bottom: 18px solid #ff5a36;
-  filter: drop-shadow(0 0 2px #fff);
+  border-bottom: 18px solid var(--bad);
+  filter: drop-shadow(0 0 2px var(--text-1));
 }

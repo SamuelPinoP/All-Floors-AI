@@ -35,17 +35,17 @@
   left: 0;
   padding: 2px var(--space-2);
   border-radius: var(--radius-m);
-  background: rgb(16 18 22 / 72%);
-  color: #fff;
-  font-size: var(--text-s, 0.8125rem);
+  background: var(--surface-glass);
+  color: var(--text-1);
+  font-size: var(--type-s);
   white-space: nowrap;
   visibility: hidden;
 }
 
 .whole-world__name--water {
-  color: #a9dcf2;
+  color: var(--axis-z);
 }
 
 .whole-world__name--made {
-  color: #ffd9a1;
+  color: var(--accent);
 }
