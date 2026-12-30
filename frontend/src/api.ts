@@ -52,7 +52,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!response.ok) throw response.status < 500 ? new Refused(await errorMessage(response)) : new Error(await errorMessage(response));
-  return (await response.json()) as T;
+  // Some answers are only "done", with nothing in them.
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 /** One file that goes to another program: what it's called, which recording it is, and how loud. */
