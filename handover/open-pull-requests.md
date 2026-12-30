@@ -90,3 +90,7 @@ Closed after a check of every point against the code and its tests: #397 and #42
 **Next:** the rests above. The branches `smart-exports`, `smart-exports-models`, `export-plants`, `stone-path`, `clearing`, `trunks`, `cut-parts`, `foothills` and `ghost-ship` hold nothing that `main` lacks. `export-plants`, `stone-path` and `clearing` were taken over commit by commit and changed on the way, so git doesn't show them as merged. Rafael decides about deleting them.
 
 Joining `main` into a branch no longer starts the six-hour object maker trial (#496).
+
+## December 30, 2026, 2 PM ET
+
+Branch `feature/549-lag` holds #549, #555, #551, #547 and #524, built and tested by the studio's own tests. No pull request yet. Nobody has tried it in a browser, on Windows or on a real graphics card. The cause of the black screens (#555) is a guess that the code supports, not something anybody saw happen.
