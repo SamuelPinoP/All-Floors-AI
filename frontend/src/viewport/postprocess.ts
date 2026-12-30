@@ -183,6 +183,13 @@ class LensPass extends Pass {
   }
 }
 
+/**
+ * The size of the drawn picture. A window of 757 at 1.25 has 946 rows, and not 946.25: every step counts pixels, and one
+ * that counts a part of a row too many reads one row twice, about in the middle, and draws a dark line there (#552).
+ */
+export const wholePixels = (width: number, height: number, pixelRatio: number): [number, number] =>
+  [Math.max(1, Math.floor(width * pixelRatio)), Math.max(1, Math.floor(height * pixelRatio))];
+
 /** The finishing steps after the scene is drawn: contact shading, light and mist in the air, glow around bright things, and film-like colour. */
 export class Finish {
   private composer: EffectComposer;
@@ -198,6 +205,7 @@ export class Finish {
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
     }));
+    this.composer.setPixelRatio(1); // Its sizes are counted in pixels already.
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
     // The steps in between can go wrong as well.
     const bright = this.bloom.materialHighPassFilter;
@@ -220,8 +228,7 @@ export class Finish {
   }
 
   setSize(width: number, height: number, pixelRatio: number) {
-    this.composer.setPixelRatio(pixelRatio);
-    this.composer.setSize(width, height);
+    this.composer.setSize(...wholePixels(width, height, pixelRatio));
   }
 
   /** Rooms have the shade of their corners in their own light, so little is added to it there. */
