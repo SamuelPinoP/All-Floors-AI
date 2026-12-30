@@ -358,6 +358,9 @@ export class SceneView {
   private flight = { yaw: 0, pitch: 0 };
   /** While another view borrows the people to draw a photo of them. */
   private lending = false;
+  /** The world waits for an AI, and whether its last picture is gone. */
+  private held = false;
+  private wiped = false;
 
   /** With `still`, a view of that many pixels for a single picture, at the highest quality: nothing moves in it by itself. */
   constructor(container: HTMLElement, callbacks: Partial<Callbacks>, private still: [number, number] | null = null) {
@@ -2710,16 +2713,30 @@ export class SceneView {
     this.finish?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    // Another size wipes the picture, so a view that stands still needs a new one.
+    this.wiped = true;
   };
+
+  /** Nothing is drawn and nothing moves until this is off again. The last picture stays on the screen. */
+  hold(on: boolean) {
+    if (on === this.held) return;
+    this.held = on;
+    this.wiped = false;
+    this.clock.getDelta();
+    // A test of the speed would measure the wait.
+    if (on) { this.test?.cancel(); this.probe?.cancel(); }
+  }
 
   private animate = () => {
     if (this.disposed || this.lending) return;
     const delta = Math.min(0.05, this.clock.getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
     if (document.querySelector("dialog[open]:not([data-live])")) return;
+    if (this.held && !this.wiped) return;
+    this.wiped = false;
     if (this.photo) this.hover(delta);
     // In photo mode the world stands still, and only the camera moves.
-    this.frame(this.photo ? 0 : delta);
+    this.frame(this.photo || this.held ? 0 : delta);
   };
 
   /** Move everything on by `delta` seconds and draw it. */

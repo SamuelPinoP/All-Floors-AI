@@ -78,6 +78,9 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
   return landsOf(preview).flatMap((land) => wildOn(preview, ground, land));
 }
 
+/** The highest chance that each kind has anywhere, by the sums in `wildOn`. */
+const MOST: Record<WildKind, number> = { log: 0.42 * 1.4, stump: 0.24 * 1.4, branch: 0.5 * 1.35, driftwood: 0.42 * 1.3, cactus: 0.30 * 1.5, bush: Infinity };
+
 function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground: Ground, land: Land): WildThing[] {
   const { terrain } = preview, { theme, preset } = land;
   if (theme === "cyberpunk" || theme === "industrial") return [];
@@ -91,15 +94,19 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
   };
   const trees = preview.objects.filter((object) => object.kind === "tree" && !(object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)))
     .map((object) => ({ x: object.position[0], z: object.position[2], kind: TREES[object.asset?.archetype ?? object.species ?? ""] ?? "pine" as TreeKind }));
-  const block = 14, woods = new Map<string, typeof trees>();
+  const block = 14, woods = new Map<number, typeof trees>(), blockAt = (bx: number, bz: number) => bx * 65536 + bz;
   for (const tree of trees) {
-    const key = `${Math.floor(tree.x / block)},${Math.floor(tree.z / block)}`;
-    woods.set(key, [...woods.get(key) ?? [], tree]);
+    const key = blockAt(Math.floor(tree.x / block), Math.floor(tree.z / block)), others = woods.get(key);
+    if (others) others.push(tree); else woods.set(key, [tree]);
   }
+  /** The trees around a spot, the nearest first. */
   const treesNear = (x: number, z: number) => {
-    const list: typeof trees = [], bx = Math.floor(x / block), bz = Math.floor(z / block);
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) list.push(...woods.get(`${bx + dx},${bz + dz}`) ?? []);
-    return list.map((tree) => ({ ...tree, away: Math.hypot(tree.x - x, tree.z - z) })).filter((tree) => tree.away < block).sort((a, b) => a.away - b.away);
+    const list: ((typeof trees)[number] & { away: number })[] = [], bx = Math.floor(x / block), bz = Math.floor(z / block);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const tree of woods.get(blockAt(bx + dx, bz + dz)) ?? []) {
+      const away = Math.hypot(tree.x - x, tree.z - z);
+      if (away < block) list.push({ ...tree, away });
+    }
+    return list.length > 1 ? list.sort((a, b) => a.away - b.away) : list;
   };
 
   const things: WildThing[] = [];
@@ -124,15 +131,23 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
     const gap = GAP[kind], count = Math.floor((land.size / 2 - 2) / gap);
     for (let iz = -count; iz <= count; iz++) for (let ix = -count; ix <= count; ix++) {
       const [a, b, chance, c, d, e] = dice(ix, iz, salt * 131 + land.seed % 9973 + 7), u = (ix + a - 0.5) * gap, v = (iz + b - 0.5) * gap;
+      // Most spots stay bare. What is quick to work out decides that first, because a world has tens of thousands of them.
+      if (chance > MOST[kind]) continue;
       const [x, z] = land.out(u, v);
       if (!land.holds(x, z)) continue;
+      const near = kind === "driftwood" || kind === "cactus" ? [] : treesNear(x, z);
+      if (!near.length && (kind === "log" || kind === "stump" || kind === "branch")) continue;
       const [litter, , taken, mark] = read(ground.use, side, x, z);
       if (taken > 0.1) continue;
-      const [grass, sand, rock, snow] = read(ground.cover, n, x, z), bank = (mark - 0.5) * BANK_REACH * 2, y = height(x, z);
+      const [grass, sand, rock, snow] = read(ground.cover, n, x, z), bank = (mark - 0.5) * BANK_REACH * 2;
+      const edge = ease(0, 2, near.length) * (1 - ease(5, 11, near.length)), damp = bank < 7.5 ? 0.35 : 0;
+      const bushy = kind === "bush" ? (dry ? 0.30 : grass * 0.045) + (dry ? 0 : grass * edge * 0.42 + damp + litter * 0.12) : 0;
+      if (kind === "bush" && chance > bushy * 1.85) continue;
+      const y = height(x, z);
       const slope = Math.hypot(height(x + 1.5, z) - height(x - 1.5, z), height(x, z + 1.5) - height(x, z - 1.5)) / 3;
       const grouped = patch(u, v, 34, salt + 40);
       if (kind === "log" || kind === "stump") {
-        const near = treesNear(x, z), wooded = ease(1, 5, near.length);
+        const wooded = ease(1, 5, near.length);
         if (chance > (kind === "log" ? 0.42 : 0.24) * wooded * (0.4 + grouped) || slope > 0.5 || y < sea + 1.2 || bank < 2) continue;
         const tree = near[0].kind, length = kind === "log" ? 3.2 + c * 4.4 : 0.35 + c * 0.45;
         // A trunk comes to rest across the slope.
@@ -143,7 +158,6 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
         if (kind === "stump" && (!free(x, z, 0.5) || near[0].away < 1.6)) continue;
         place(kind, x, z, length, e, a, turn, tree);
       } else if (kind === "branch") {
-        const near = treesNear(x, z);
         // A palm has no branches to lose.
         if (near[0]?.kind === "palm" || chance > 0.5 * ease(0, 4, near.length) * (0.35 + grouped) || slope > 0.7 || y < sea + 1.2 || bank < 1 || !free(x, z, 0.8) || near[0]?.away < 0.7) continue;
         place(kind, x, z, 1.1 + c * 1.5, d, e, b * 6.28, near[0].kind);
@@ -156,8 +170,7 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
         if (chance > 0.30 * (0.3 + 1.2 * grouped) * (1 - rock) || slope > 0.4 || !free(x, z, 0.8)) continue;
         place(kind, x, z, c < 0.35 ? 0.5 + d * 0.5 : 1.8 + d * 3.0, c < 0.35 ? 0.99 : e * 0.8, a, b * 6.28, "dead");
       } else {
-        const near = treesNear(x, z), edge = ease(0, 2, near.length) * (1 - ease(5, 11, near.length)), damp = bank < 7.5 ? 0.35 : 0;
-        const open = dry ? 0.30 : grass * 0.045, wanted = (open + (dry ? 0 : grass * edge * 0.42 + damp + litter * 0.12)) * (0.15 + 1.7 * ease(0.35, 0.75, grouped));
+        const wanted = bushy * (0.15 + 1.7 * ease(0.35, 0.75, grouped));
         if (chance > wanted || slope > 0.85 || snow > 0.3 || (!dry && rock > 0.5) || bank < 0.6 || y < sea + 1.6) continue;
         const tall = (dry ? 0.45 : 0.7) + c * (dry ? 0.55 : 1.25);
         if (!free(x, z, tall * 0.5) || near[0]?.away < 0.9) continue;

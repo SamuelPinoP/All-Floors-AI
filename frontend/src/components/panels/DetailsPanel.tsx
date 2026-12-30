@@ -4,6 +4,7 @@ import type { ViewportStats } from "../../viewport/SceneView";
 import type { QualityChoice } from "../../viewport/quality";
 import type { Costs } from "../../viewport/costs";
 import type { SpeedResult } from "../../viewport/speedTest";
+import { canCompare, type AiComparison, type CompareStep } from "../../lib/aiCompare";
 import { Tabs } from "../../ui/Panel";
 import { Checks } from "../details/Checks";
 import { History } from "../details/History";
@@ -20,11 +21,12 @@ const TABS: ReadonlyArray<{ id: DetailsTab; label: string }> = [
 ];
 
 export function DetailsPanel({
-  tab, onTab, project, system, stats, quality, onQuality, onMeasure, onFindCosts, onSelect, connected, busy, modelBusy, onRebuild, onRestore, onLoadModel, onUnloadModel,
+  tab, onTab, project, system, stats, quality, onQuality, onMeasure, onFindCosts, onCompare, onSelect, connected, busy, modelBusy, onRebuild, onRestore, onLoadModel, onUnloadModel,
 }: {
   tab: DetailsTab; onTab: (tab: DetailsTab) => void; project: Project | null; system: SystemInfo | null;
   stats: ViewportStats; quality: QualityChoice; onQuality: (choice: QualityChoice) => void;
-  onMeasure: () => Promise<SpeedResult | null>; onFindCosts: () => Promise<Costs | null>; onSelect: (ids: string[]) => void; connected: boolean; busy: boolean; modelBusy: boolean; onRebuild: () => void;
+  onMeasure: () => Promise<SpeedResult | null>; onFindCosts: () => Promise<Costs | null>;
+  onCompare: (step: (step: CompareStep) => void) => Promise<AiComparison | null>; onSelect: (ids: string[]) => void; connected: boolean; busy: boolean; modelBusy: boolean; onRebuild: () => void;
   onRestore: (cursor: number) => void; onLoadModel: () => void; onUnloadModel: () => void;
 }) {
   return <>
@@ -36,7 +38,8 @@ export function DetailsPanel({
       {tab === "checks" && <Checks project={project} />}
       {tab === "steps" && <Plan project={project} busy={busy} onRebuild={onRebuild} />}
       {tab === "speed" && <Speed stats={stats} preview={project?.preview ?? null} system={system} connected={connected}
-        quality={quality} onQuality={onQuality} onMeasure={onMeasure} onFindCosts={onFindCosts} onSelect={onSelect} />}
+        quality={quality} onQuality={onQuality} onMeasure={onMeasure} onFindCosts={onFindCosts} onSelect={onSelect}
+        onCompare={canCompare(system?.model) ? onCompare : null} />}
       {tab === "ai" && <Model system={system} busy={busy} modelBusy={modelBusy} onLoad={onLoadModel} onUnload={onUnloadModel} />}
     </div>
   </>;

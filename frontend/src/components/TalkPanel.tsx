@@ -5,6 +5,7 @@ import type { SceneView } from "../viewport/SceneView";
 import { Button, IconButton, Spinner } from "../ui/Button";
 import { sayAloud, setVoicesOn, stopTalking, voicesOn } from "../lib/voices";
 import { Speaker, SpeakerOff, X } from "./Icons";
+import { standStill } from "../lib/stillWorld";
 import "./TalkPanel.css";
 
 const IDEAS = ["Who are you?", "What is there to see here?", "Who else lives here?", "Do you remember me?"];
@@ -56,7 +57,7 @@ export function TalkPanel({ person, projectId, view, onProject, onClose }: {
     setAsked(text);
     setSaid("");
     try {
-      const answer = await api.talk(projectId, person.id, { message: text, here: here ?? [person.position[0], person.position[2]], hour: (view()?.getPlayPosition()?.time ?? 0.5) * 24 });
+      const answer = await standStill(() => api.talk(projectId, person.id, { message: text, here: here ?? [person.position[0], person.position[2]], hour: (view()?.getPlayPosition()?.time ?? 0.5) * 24 }));
       setSaid(answer.say);
       setSource(answer.source);
       if (answer.project) {
