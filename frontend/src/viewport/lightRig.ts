@@ -80,7 +80,7 @@ export class LightRig {
   setWorld(size: number, tallest: number) {
     this.size = size;
     this.tall = Math.max(40, tallest);
-    this.invalidate();
+    for (const layer of this.layers) layer.radius = 0;
   }
 
   /** Where the light will come from at an hour, in the current weather. */
@@ -136,9 +136,9 @@ export class LightRig {
     this.scene.environmentIntensity = state.skyIntensity * (1 + lightning * 2.2);
   }
 
-  /** Redraw every shadow, after something in the world changed. */
+  /** Redraw every shadow in the next few pictures, one in each, after something in the world changed. */
   invalidate() {
-    for (const layer of this.layers) layer.radius = 0;
+    for (const layer of this.layers) { layer.stale = true; layer.at = -Infinity; }
   }
 
   /** Redraw every shadow soon, one after another, after things only got more or less detail. */

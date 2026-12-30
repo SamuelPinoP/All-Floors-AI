@@ -89,6 +89,17 @@ describe("forest", () => {
     forest.dispose();
   });
 
+  it("has every shape ready before somebody flies up to a tree", () => {
+    const forest = new Forest(quality("low"), wind, 4), eye = new THREE.Vector3(0, 90, 900);
+    forest.plant([tree("near", 0, 0), tree("other", 9, 0)], preview, null);
+    for (let i = 0; i < 40; i++) forest.update(eye);
+    const { shapes } = forest as unknown as { shapes: Map<string, unknown> }, ready = shapes.size;
+    expect(ready).toBeGreaterThan(2);
+    for (let i = 0; i < 300; i++) { eye.z -= 3; forest.update(eye); }
+    expect(shapes.size).toBe(ready);
+    forest.dispose();
+  });
+
   it("gives a dead tree silver wood, until somebody picks a colour", () => {
     const forest = new Forest(quality("low"), wind, 1), dressed = (body: string) => {
       const object = tree("t", 0, 0);
