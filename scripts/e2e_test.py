@@ -1885,7 +1885,7 @@ def world_waits(studio: Studio) -> str:
     def ask(words: str) -> None:
         prompt.fill(words)
         prompt.press("Enter")
-        page.wait_for_function("window.letGo", timeout=WAIT_MS)
+        page.wait_for_function("() => Boolean(window.letGo)", timeout=WAIT_MS)
         expect(world).to_have_attribute("data-still", "true")
 
     ask("Add two benches")
