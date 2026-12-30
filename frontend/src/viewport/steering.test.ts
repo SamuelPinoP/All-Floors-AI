@@ -56,6 +56,18 @@ describe("looking around with the right button", () => {
     expect(turned(controls)).toBeCloseTo(last);
   });
 
+  it("leaves the pointer to Play, which holds it on the same canvas", () => {
+    const { page, element, send, hold } = studio();
+    hold(element);
+    expect(page.pointerLockElement).toBe(element);
+    hold(null);
+    // After a flight too, also one whose hold came late.
+    send("pointerdown"); send("pointermove", { movementX: 50 }); send("pointerup", { buttons: 0 });
+    expect(page.pointerLockElement).toBeNull();
+    hold(element);
+    expect(page.pointerLockElement).toBe(element);
+  });
+
   it("never leaves the world behind, however fast it goes", () => {
     const { element, send, camera, steering } = studio(), key = (type: string, name: string) => window.dispatchEvent(Object.assign(new Event(type), { key: name }));
     send("pointerdown");
