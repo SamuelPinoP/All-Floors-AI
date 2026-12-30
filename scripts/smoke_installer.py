@@ -368,8 +368,14 @@ def check_self_update(folder: Path) -> None:
     started = time.monotonic()
     env = {name: value for name, value in os.environ.items() if name != "P2W_UPDATES"}
     subprocess.Popen([str(folder / LAUNCHER)], env=env)
-    wait_for("The update by itself", lambda: app_version(folder) == newest and product_version(folder / LAUNCHER) == newest
-             and studio_window(folder), 300)
+
+    def became_it() -> bool:
+        try:
+            return app_version(folder) == newest and product_version(folder / LAUNCHER) == newest and studio_window(folder) != 0
+        except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError):
+            return False  # Setup is putting the files in their place.
+
+    wait_for("The update by itself", became_it, 300)
     took = time.monotonic() - started
     app = installed_app()
     need(app and app["DisplayVersion"] == newest, f"After the update Installed apps shows {app}.")
