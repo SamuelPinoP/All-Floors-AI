@@ -4,6 +4,7 @@ import { api, chatStream, generateStream, Refused, togetherStream } from "./api"
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
+import { studioWindow, useUpdates } from "./lib/studioWindow";
 import { initialStages, mergeStage, saying } from "./lib/stages";
 import { standStill } from "./lib/stillWorld";
 import { compareAi, type CompareStep } from "./lib/aiCompare";
@@ -42,7 +43,7 @@ import { Home } from "./components/home/Home";
 import { useFloors } from "./components/maps/useFloors";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
-import { TopBar } from "./components/TopBar";
+import { SlimBar, TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
 import { DesignPicker } from "./components/DesignPicker";
 import { designsOf, shownOf } from "./lib/designs";
@@ -80,6 +81,7 @@ const fromWords = (project: Project, words: string) => (onEvent: (event: StreamE
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [newRelease, setNewRelease] = useState<string | null>(null);
+  const news = useUpdates();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [saved, setProject] = useState<Project | null>(null);
   // Buildings and what stands around them, on the level ground that is drawn for them.
@@ -151,7 +153,7 @@ export default function App() {
   const installedVersion = system?.app.version;
 
   useEffect(() => {
-    if (!installedVersion) return;
+    if (!installedVersion || studioWindow) return; // The Windows app looks by itself.
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 5000);
     void checkForUpdate(installedVersion, controller.signal).then((release) => {
@@ -162,6 +164,12 @@ export default function App() {
       window.clearTimeout(timeout);
     };
   }, [installedVersion]);
+
+  const updated = news?.state === "updated" ? news.installed : null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the window says it once, when the studio opens
+    if (updated) setNotice(`All Floors AI is now version ${updated}.`);
+  }, [updated]);
 
   // A notice says what just happened, then gets out of the way.
   useEffect(() => {
@@ -1023,10 +1031,13 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="boot">
-        <Tower size={56} />
-        <h1 className="boot__name">All Floors AI</h1>
-        <p className="boot__note" role="status">Opening your worlds…</p>
+      <div className="app">
+        <SlimBar />
+        <div className="boot">
+          <Tower size={56} />
+          <h1 className="boot__name">All Floors AI</h1>
+          <p className="boot__note" role="status">Opening your worlds…</p>
+        </div>
       </div>
     );
   }
@@ -1039,9 +1050,9 @@ export default function App() {
     </div>
   );
   const topBar = (
-    <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
+    <TopBar system={system} project={route.view === "world" ? project : null} news={news} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)}
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={setSettingsTab} onFind={() => setFinding(true)}
       saving={kept.state} onSaveAgain={() => kept.again?.()} />
   );
   const shownProject = route.view === "world" ? project : null;
@@ -1062,7 +1073,7 @@ export default function App() {
     })} />
   );
   const settingsWindow = settingsTab && (
-    <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system}
+    <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system} news={news}
       quality={quality} level={project?.preview ? stats.level : undefined} onQuality={pickQuality}
       onGreet={() => { setGreeting(true); setSettingsTab(null); }} onClose={() => setSettingsTab(null)} />
   );
@@ -1107,8 +1118,8 @@ export default function App() {
 
   const preview = project && project.id === route.id ? project.preview : null;
   return (
-    <div className={playing ? "app app--play" : "app"}>
-      {!playing && topBar}
+    <div className="app">
+      {playing ? <SlimBar /> : topBar}
 
       <main className="workspace" ref={mainRef} tabIndex={-1} aria-label={project?.name ?? "World"}>
         {!playing && (

@@ -1,6 +1,7 @@
+/* The Windows app's own buttons lie over the page, so a dialog keeps clear of the bar they are in. */
 .dialog {
   width: min(27rem, calc(100vw - var(--space-6)));
-  max-height: calc(100vh - var(--space-6));
+  max-height: var(--dialog-height);
   margin: auto;
   padding: 0;
   border: 1px solid var(--line-strong);
@@ -8,6 +9,7 @@
   background: var(--surface-1);
   box-shadow: var(--shadow-2);
   color: var(--text-1);
+  app-region: no-drag;
 }
 
 /* The window takes the focus when it opens. It is a place to start from, not a control. */
@@ -21,18 +23,20 @@
 
 .dialog--large {
   width: min(44rem, calc(100vw - var(--space-6)));
-  height: min(38rem, calc(100vh - var(--space-6)));
+  height: min(38rem, var(--dialog-height));
 }
 
 .dialog--wide {
   width: min(64rem, calc(100vw - var(--space-6)));
-  height: min(42rem, calc(100vh - var(--space-6)));
+  height: min(42rem, var(--dialog-height));
 }
 
 .dialog--full {
   width: calc(100vw - var(--space-6));
   max-width: none;
-  height: calc(100vh - var(--space-6));
+  height: calc(100vh - var(--space-6) - var(--window-bar));
+  max-height: none;
+  margin-top: calc(var(--window-bar) + var(--space-3));
 }
 
 .dialog--bare {

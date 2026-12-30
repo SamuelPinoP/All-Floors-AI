@@ -1,20 +1,19 @@
 import { RELEASES_URL } from "../lib/releases";
+import { studioWindow, type UpdateNews } from "../lib/studioWindow";
 import { Button, ButtonLink } from "../ui/Button";
 
-/** The Windows app's window. In a browser it's missing, and the button links to the download. */
-interface DesktopWindow {
-  chrome?: { webview?: { postMessage(message: string): void } };
-}
-
-export function UpdateButton({ release }: { release: string }) {
-  const version = release.replace(/^v/, "");
-  const desktop = (window as unknown as DesktopWindow).chrome?.webview;
-  if (!desktop) {
-    return <ButtonLink href={RELEASES_URL} target="_blank" rel="noreferrer">Get version {version}</ButtonLink>;
+/** A newer version, in the top bar. The Windows app gets it by itself. In a browser this links to the download. */
+export function UpdateButton({ news, release, onAbout }: { news: UpdateNews | null; release: string | null; onAbout: () => void }) {
+  if (!studioWindow) {
+    return release && <ButtonLink href={RELEASES_URL} target="_blank" rel="noreferrer">Get version {release.replace(/^v/, "")}</ButtonLink>;
   }
-  return (
-    <Button title="The studio closes, updates and opens again. Your worlds stay." onClick={() => desktop.postMessage("update")}>
-      Update to {version}
-    </Button>
-  );
+  switch (news?.state) {
+    case "found": return <Button title={news.why || undefined} onClick={() => studioWindow!.postMessage("update:get")}>Get version {news.version}</Button>;
+    case "getting": return <Button kind="quiet" onClick={onAbout}>Getting {news.version}: {Math.floor(news.share * 100)}%</Button>;
+    case "ready": return <Button title="The studio closes, updates and opens again. Your worlds stay." onClick={() => studioWindow!.postMessage("update:restart")}>
+      Restart to update
+    </Button>;
+    case "failed": return <Button kind="quiet" onClick={onAbout}>Update didn't work</Button>;
+    default: return null;
+  }
 }

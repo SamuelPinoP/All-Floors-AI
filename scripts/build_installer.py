@@ -116,7 +116,7 @@ def build(package: Path, output: Path, sdk: Path | None = None) -> Path:
             tower, f"/win32manifest:{SOURCE / 'studio.manifest'}",
         ), references=references, extra_sources=(
             "StudioWindow.cs", "StudioChrome.cs", "StudioDialog.cs",
-            "InstalledStudio.cs", "UninstallWindow.cs", "UpdateWindow.cs"))
+            "InstalledStudio.cs", "UninstallWindow.cs", "Updater.cs", "SelfUpdate.cs"))
         payload = staging / "payload" / "All-Floors-AI"
         shutil.copytree(package, payload)
         shutil.copy2(launcher, payload / LAUNCHER)

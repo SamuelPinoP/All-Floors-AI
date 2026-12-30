@@ -14,6 +14,7 @@ The optional local model is not included in this package.
 The installed folder is %LOCALAPPDATA%\Programs\All Floors AI. Existing
 installations are never overwritten. Projects are stored in backend\data
 inside the folder you run. Runtime logs are stored in .runtime\logs.
-Back up your projects before removing the installed or portable folder.
-To uninstall, remove the Start menu shortcut and delete the installed folder
-when you no longer need its projects.
+Back up your projects before removing the portable folder.
+To uninstall, open Windows Settings > Apps > Installed apps, choose All Floors
+AI and press Uninstall. It asks whether to keep your worlds. A portable folder
+that was only extracted isn't listed there: delete the folder.

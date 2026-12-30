@@ -1,17 +1,13 @@
 .app {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100%;
-}
-
-/* Play has the whole window to itself. */
-.app--play {
-  grid-template-rows: minmax(0, 1fr);
 }
 
 .workspace {
   position: relative;
   display: flex;
+  flex: 1;
   min-height: 0;
 }
 
@@ -56,7 +52,7 @@
 
 .boot {
   display: grid;
-  height: 100%;
+  flex: 1;
   align-content: center;
   justify-items: center;
   gap: var(--space-3);

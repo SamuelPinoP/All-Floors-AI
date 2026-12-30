@@ -37,7 +37,7 @@ SENTINEL = "backend/data/existing-project-test.txt"
 OLDER = "v0.5.0-preview.6"
 OLDER_URL = f"https://github.com/SamuelPinoP/All-Floors-AI/releases/download/{OLDER}/All-Floors-AI-Setup.exe"
 PICTURES = ("setup-installing", "setup-running", "setup-folder", "setup-no-icon", "setup-problem",
-            "update-downloading", "update-problem", "uninstall", "uninstall-worlds")
+            "update-downloading", "uninstall", "uninstall-worlds")
 APP_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AllFloorsAI"
 
 PRESS_BUTTON = """
@@ -214,12 +214,23 @@ def check_folders(installer: Path, root: Path, screenshot: Path | None, pictures
 
 
 def check_updates(installer: Path, folder: Path, root: Path) -> None:
-    """The Update button's download, from a server on this PC."""
+    """What the studio does for an update, from a server on this PC: which version is out, and its download."""
     release = root / "release"
     release.mkdir()
     shutil.copy2(installer, release / installer.name)
     checksum = release / f"{installer.name}.sha256"
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(release))
+
+    class Release(http.server.SimpleHTTPRequestHandler):
+        """Like GitHub, the address of the newest release leads to the one with its version."""
+
+        def do_GET(self) -> None:
+            if self.path != "/latest":
+                return super().do_GET()
+            self.send_response(302)
+            self.send_header("Location", f"http://{self.headers['Host']}/releases/tag/v9.8.7")
+            self.end_headers()
+
+    handler = functools.partial(Release, directory=str(release))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -230,6 +241,7 @@ def check_updates(installer: Path, folder: Path, root: Path) -> None:
             return result.read_text(encoding="utf-8-sig")
 
         local = f"http://127.0.0.1:{server.server_port}/"
+        need(offered(local + "latest") == "9.8.7", "The newest version was not read from where its address leads.")
         checksum.write_text(f"{'0' * 64}  {installer.name}\n", encoding="utf-8", newline="\n")
         need("damaged" in offered(local), "A download with the wrong checksum was accepted.")
         need(not (folder / ".runtime" / "updates" / installer.name).exists(), "The damaged download was kept.")

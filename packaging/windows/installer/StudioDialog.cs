@@ -14,6 +14,7 @@ internal static class StudioLook
     internal static readonly Color Graphite = Color.FromArgb(26, 26, 29);
     internal static readonly Color Raised = Color.FromArgb(35, 35, 39);
     internal static readonly Color Edge = Color.FromArgb(76, 76, 83);
+    internal static readonly Color Line = Color.FromArgb(50, 50, 55);
     internal static readonly Color Bright = Color.FromArgb(243, 241, 237);
     internal static readonly Color Quiet = Color.FromArgb(194, 191, 184);
     internal static readonly Color Gold = Color.FromArgb(233, 183, 107);
