@@ -1,14 +1,16 @@
+/* At the top, between the handles and the camera's tools. The words to the studio are at the bottom. */
 .whole-world {
   position: absolute;
   z-index: 5;
-  bottom: var(--space-4);
+  top: var(--space-3);
   left: 50%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-2) var(--space-3);
-  max-width: calc(100% - 2 * var(--space-4));
+  width: max-content;
+  max-width: calc(100% - 24rem);
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-l);
