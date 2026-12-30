@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
+from app.engines import bridges
 from app.engines.walls import KINDS
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.schemas import EnvironmentBlueprint
@@ -36,6 +37,12 @@ def _wall(name: str, label: str, size: Size, material: str, color: str = "", **l
                                   "wall": {"material": material, **look}}
 
 
+def _bridge(material: bridges.BridgeKind, long: float) -> tuple[str, str, str, dict]:
+    label, color, _ = bridges.KINDS[material]
+    return f"{material}_bridge", label, "Bridges", {
+        "kind": "bridge", "size": bridges.usual_size(material, long), "color": color, "bridge": {"material": material}}
+
+
 # To offer another thing, add a line. Its picture draws itself.
 _STARTERS = [
     _building("cottage", "Cottage", "Homes", (8.5, 6.0, 7.5), "#e9e1d0", style="classic", floors=1, roof="gable"),
@@ -55,6 +62,7 @@ _STARTERS = [
     _building("shop", "Shop", "City", (12, 7.2, 10), "#c9b28c", style="modern", floors=2, wall_material="brick"),
     _building("warehouse", "Warehouse", "City", (22, 8, 14), "#8d979d", style="industrial", floors=1,
               wall_material="metal", roof="gable"),
+    _bridge("wood", 12), _bridge("stone", 14), _bridge("steel", 20), _bridge("rope", 14),
     _wall("stone_wall", "Stone wall", (4, 2.5, 0.45), "stone"),
     _wall("brick_wall", "Brick wall", (4, 2.5, 0.32), "brick"),
     _wall("white_wall", "White wall", (4, 2.5, 0.34), "plaster"),

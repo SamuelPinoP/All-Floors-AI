@@ -191,6 +191,8 @@ def describe(
             sentences.append(f"{change['name']} is out of the master, and the land that was there is back")
         elif kind == "group_objects":
             parts.append("grouped them" if change.get("label") != "Ungrouped" else "ungrouped them")
+        elif kind == "set_ocean":
+            parts.append("changed the sea" if change.get("ocean") else "took the ocean away")
         elif kind in {"upsert_water", "remove_water"}:
             parts.append("changed the water")
         elif kind in {"set_atmosphere", "apply_atmosphere_preset"}:

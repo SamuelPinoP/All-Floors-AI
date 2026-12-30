@@ -116,7 +116,9 @@ export function surroundings(terrain: Terrain, sea: number | null, spacing: numb
   const { resolution: n, size_m: size, preset } = terrain;
   const half = size / 2, cell = size / (n - 1), relief = Math.max(terrain.relief_m, size * 0.02);
   const noise = noiseField(terrain.seed), edge = rim(terrain);
-  const sorted = Float32Array.from(edge.levels[0]).sort();
+  // Where the sea came in along one side, the land's own height is what the other sides have.
+  const dry = sea === null ? edge.levels[0] : edge.levels[0].filter((height) => height > sea);
+  const sorted = Float32Array.from(dry.length > edge.count * 0.2 ? dry : edge.levels[0]).sort();
   const at = (share: number) => sorted[Math.floor(share * (sorted.length - 1))];
   const lowland = at(0.25), middle = at(0.5), high = Math.max(at(0.9), lowland + relief * 0.1);
   const mountains = preset === "mountains" || preset === "valley";
@@ -125,6 +127,11 @@ export function surroundings(terrain: Terrain, sea: number | null, spacing: numb
 
   /** The ground far away, where the terrain's edge no longer matters. `away` is in terrain sizes. */
   const farGround = (x: number, z: number, away: number, near: number) => {
+    const ground = groundThere(x, z, away, near);
+    // Behind an edge that lies under the sea, the sea goes on, also where mountains stand behind the others.
+    return sea === null || !(mountains || mesas) ? ground : mix(sea - 30, ground, ease(sea - 5, sea + 3, near));
+  };
+  const groundThere = (x: number, z: number, away: number, near: number) => {
     const u = x / size, v = z / size;
     const bend = noise.rolling(u * 0.6 + 3.1, v * 0.6 - 7.7, 2) * 0.5;
     if (islands) {

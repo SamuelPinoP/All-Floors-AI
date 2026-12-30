@@ -130,7 +130,9 @@ export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z), land = landAt(preview, point.x, point.z);
   // Somebody on their feet wades in as far as they can stand. A place to start from is dry.
-  if (water !== null && land < water + (feet === undefined ? 0.15 : -WADE)) return false;
+  if (water !== null && land < water + (feet === undefined ? 0.15 : -WADE)
+    // Over deep water, a bridge or anything else that feet can stand on carries them.
+    && (feet === undefined || floorAt(preview, point.x, point.z, feet, blocked).height < water - WADE)) return false;
   return !blocked?.(point, feet === undefined ? undefined : feet + STEP - land) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview, undefined, feet === undefined ? undefined : feet + STEP)
     && !(hitsClutter(point, preview) && (feet === undefined || feet < land + LOW));
 }

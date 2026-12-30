@@ -1198,6 +1198,20 @@ def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: 
         _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
 
 
+def _build_bridge(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float) -> None:
+    """A plain version of what frontend/src/viewport/pieces/bridges.ts draws, for the cards in the library."""
+    body, dark = c["body"], shade_color(c["body"], 0.75)
+    parts = max(4, min(24, round(w / 1.5)))
+    rise = max(0.0, h - 1.19 - abs(float(params.get("fall") or 0.0)))
+    for index in range(parts):
+        t = (index + 0.5) / parts * 2 - 1
+        y = 0.14 + rise * (1 - t * t)
+        _box(solid, t * w / 2, max(0.0, y - 0.2), 0, w / parts, min(y, 0.2), d, body, "body")
+        for side in (-1, 1):
+            _box(solid, t * w / 2, y + 0.93, side * (d / 2 - 0.06), w / parts, 0.1, 0.1, dark, "trim")
+            _box(solid, t * w / 2, y, side * (d / 2 - 0.06), 0.1, 0.95, 0.08, dark, "trim")
+
+
 def _build_wall(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float) -> None:
     """A plain version of what frontend/src/viewport/pieces/walls.ts draws, for the cards in the library."""
     body, dark = c["body"], shade_color(c["body"], 0.82)
@@ -1442,6 +1456,8 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_antenna(solid, glow, params, colors, w, h, d)
     elif archetype == "wall":
         _build_wall(solid, params, colors, w, h, d)
+    elif archetype == "bridge":
+        _build_bridge(solid, params, colors, w, h, d)
     elif archetype == "fence":
         _build_fence(solid, params, colors, w, h, d)
     elif archetype in GAME_PIECES:

@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
-from app.engines import people, walls
+from app.engines import bridges, ocean, people, walls
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services import created
@@ -67,12 +67,12 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall", "bridge",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall", "bridge",
 ]
 
 
@@ -108,6 +108,13 @@ class WallLook(EditModel):
     at: float | None = Field(default=None, ge=0, le=1)
 
 
+class BridgeLook(EditModel):
+    """What a bridge is made of, and how much higher its right end is than its left one, in metres."""
+
+    material: bridges.BridgeKind | None = None
+    fall: float | None = Field(default=None, ge=-20, le=20)
+
+
 class ObjectArea(EditModel):
     minimum: Vec3
     maximum: Vec3
@@ -130,6 +137,7 @@ class AddObject(EditModel):
     mood: Mood | None = None
     surprise: Surprise | None = None
     wall: WallLook | None = None
+    bridge: BridgeLook | None = None
     # Which of its many versions the studio builds. Without one, any.
     seed: int | None = Field(default=None, ge=0, le=999_999)
     color: str = PLAIN_COLOR
@@ -166,6 +174,8 @@ class AddObject(EditModel):
             raise ValueError("building parameters are only valid when kind is building.")
         if self.wall is not None and self.kind != "wall":
             raise ValueError("wall is only valid when kind is wall.")
+        if self.bridge is not None and self.kind != "bridge":
+            raise ValueError("bridge is only valid when kind is bridge.")
         if self.person is not None and self.kind != "person":
             raise ValueError("person is only valid when kind is person.")
         if self.role is not None and self.kind != "person":
@@ -198,6 +208,7 @@ class UpdateObject(EditModel):
     mood: Mood | None = None
     surprise: Surprise | None = None
     wall: WallLook | None = None
+    bridge: BridgeLook | None = None
     rotation_y: Angle | None = None
     color: str | None = None
     material: MaterialSettings | None = None
@@ -233,7 +244,7 @@ class UpdateObject(EditModel):
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
                 self.door, self.seed, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
-                self.person, self.mood, self.surprise, self.wall,
+                self.person, self.mood, self.surprise, self.wall, self.bridge,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -438,6 +449,22 @@ class RemoveWater(EditModel):
     feature_id: str = Field(min_length=1, max_length=80)
 
 
+class SetOcean(EditModel):
+    """The sea along one side of the world, with or without an island in it. What isn't given stays as it is."""
+
+    type: Literal["set_ocean"]
+    side: ocean.Side | None = None
+    # How much of the world it takes.
+    share: float | None = Field(default=None, ge=0.15, le=0.6)
+    # Metres from the middle of its island to the shore. 0 takes the island away.
+    island_m: float | None = Field(default=None, ge=0, le=80)
+    # Metres of water between the island and the coast.
+    gap_m: float | None = Field(default=None, ge=8, le=150)
+    near: tuple[Coordinate, Coordinate] | None = None
+    # Fills the sea in again, and the land is what it was.
+    remove: bool = False
+
+
 class SetAtmosphere(EditModel):
     type: Literal["set_atmosphere"]
     track: AtmosphereTrack
@@ -548,7 +575,7 @@ _Edit = (
     | DeleteObjects | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind | SetMusic
     | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
-    | UpsertWater | RemoveWater | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
+    | UpsertWater | RemoveWater | SetOcean | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
     | SetSpell | RemoveSpell
 )
@@ -864,6 +891,8 @@ def new_object(
         obj["prop_kind"] = kind
         if kind == "wall":
             obj["_wall"] = walls.look(command.wall.model_dump() if command.wall else None)
+        elif kind == "bridge":
+            obj["_bridge"] = bridges.look(command.bridge.model_dump() if command.bridge else None)
     elif kind == "tree":
         obj["species"] = command.species or (
             blueprint.vegetation.species if blueprint.vegetation.species != "mixed" else "pine"
@@ -881,8 +910,8 @@ def new_object(
             "seed": command.seed,
         }
     decorate_assets(blueprint, [obj])
-    plain = kind == "wall" and command.color == PLAIN_COLOR
-    _set_object_color(obj, walls.KINDS[obj["asset"]["params"]["material"]][1] if plain else command.color)
+    own = {"wall": walls, "bridge": bridges}.get(kind) if command.color == PLAIN_COLOR else None
+    _set_object_color(obj, own.KINDS[obj["asset"]["params"]["material"]][1] if own else command.color)
     return obj
 
 
@@ -931,6 +960,9 @@ def _apply_update(
     is_wall = (obj.get("asset") or {}).get("archetype") == "wall"
     if "wall" in changes and not is_wall:
         raise SceneEditError("Only a wall can be made of something else or get an opening.")
+    is_bridge = (obj.get("asset") or {}).get("archetype") == "bridge"
+    if "bridge" in changes and not is_bridge:
+        raise SceneEditError("Only a bridge can be made of what bridges are made of.")
     if "foliage" in changes and obj.get("kind") != "tree":
         raise SceneEditError("Foliage parameters can only be applied to vegetation.")
     previous_size = tuple(obj["size"])
@@ -1005,15 +1037,61 @@ def _apply_update(
             obj["asset"] = foliage_asset(obj["foliage"], obj["size"], color)
     elif is_wall and (size_change or "wall" in changes):
         params = obj["asset"]["params"]
+        obj.setdefault("prop_kind", "wall")
         obj["_wall"] = walls.merged(params, changes.get("wall"))
         if "color" not in changes and obj["_wall"]["material"] != params.get("material"):
             color = walls.KINDS[obj["_wall"]["material"]][1]
+        decorate_assets(blueprint, [obj])
+        _set_object_color(obj, color)
+    elif is_bridge and (size_change or "bridge" in changes):
+        params = obj["asset"]["params"]
+        chosen = {key: value for key, value in (changes.get("bridge") or {}).items() if value is not None}
+        obj.setdefault("prop_kind", "bridge")  # One from the library doesn't have it.
+        obj["_bridge"] = bridges.look({key: params.get(key) for key in ("material", "fall")} | chosen)
+        if "color" not in changes and obj["_bridge"]["material"] != params.get("material"):
+            color = bridges.KINDS[obj["_bridge"]["material"]][1]
         decorate_assets(blueprint, [obj])
         _set_object_color(obj, color)
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):
         _set_object_color(obj, color)
+
+
+def _is_bridge(obj: dict[str, Any]) -> bool:
+    return (obj.get("asset") or {}).get("archetype") == "bridge"
+
+
+def _over_the_water(preview: dict[str, Any], obj: dict[str, Any]) -> dict[str, Any]:
+    """The changes that lay a bridge across the water it was put on, or with both ends on the ground where it's dry."""
+    x, _, z = obj["position"]
+    long, _, wide = obj["size"]
+    material = obj["asset"]["params"]["material"]
+    waters = bridges.Waters(preview)
+    span = bridges.across(waters, (x, z), wide) if waters.over(x, z) else None
+    span = span or bridges.on_ground(waters, (x, z), float(obj.get("rotation_y") or 0), long)
+    fall = round(span.high - span.low, 2)
+    return span.stands() | {"size": bridges.usual_size(material, span.long, fall, wide), "bridge": {"fall": fall}}
+
+
+def _on_its_banks(preview: dict[str, Any], obj: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """What else changes when a bridge is moved, turned or made longer: both its ends stay on the ground."""
+    if not _is_bridge(obj) or not {"position", "rotation_y", "size"} & fields.keys():
+        return {}
+    if (fields.get("bridge") or {}).get("fall") is not None:
+        return {}  # Its place was worked out already.
+    (x, y, z), size = fields.get("position", obj["position"]), fields.get("size", obj["size"])
+    was = obj["position"]
+    if [x, z] == [was[0], was[2]] and y != was[1] and "size" not in fields and "rotation_y" not in fields:
+        return {}  # Somebody lifts it.
+    material = (fields.get("bridge") or {}).get("material") or obj["asset"]["params"]["material"]
+    turn = float(fields.get("rotation_y", obj.get("rotation_y") or 0))
+    span = bridges.on_ground(bridges.Waters(preview), (x, z), turn, size[0])
+    fall, old = round(span.high - span.low, 2), float(obj["asset"]["params"].get("fall") or 0)
+    rise = max(0.0, size[1] - bridges.DECK - bridges.RAIL - abs(old))
+    high = bridges.DECK + bridges.RAIL + rise + abs(fall)
+    return {"position": [x, round(span.low, 2), z], "size": [size[0], round(high, 2), size[2]],
+            "bridge": {"material": material, "fall": fall}}
 
 
 def _join_copies(copies: dict[str, str], objects: list[dict[str, Any]], replay: list[dict[str, Any]]) -> None:
@@ -1072,14 +1150,30 @@ def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Pa
     return parts.saved()
 
 
+def ocean_of(scene_edits: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The ocean that saved changes gave a world, or None when it has none."""
+    return next((edit["ocean"] for edit in reversed(scene_edits) if edit.get("type") == "set_ocean"), None)
+
+
 def apply_scene_edit_log(
     blueprint: EnvironmentBlueprint, preview: dict[str, Any], scene_edits: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Replay saved object edits over a freshly built preview."""
     result = copy.deepcopy(preview)
     objects = result.setdefault("objects", [])
+    # The sea comes in when it first did, the way the last change to it left it. What it covers is gone.
+    sea, gone = ocean_of(scene_edits), None
     for edit in scene_edits:
         edit_type = edit.get("type")
+        if edit_type == "set_ocean":
+            if gone is None:
+                gone = set(ocean.apply(result, sea)) if sea else set()
+            continue
+        if gone:
+            if edit.get("object_id") in gone:
+                continue
+            if edit_type in ("set_group", "set_parts"):
+                edit = edit | {"object_ids": [each for each in edit["object_ids"] if each not in gone]}
         if edit_type == "add_object":
             obj = copy.deepcopy(edit.get("object"))
             if not isinstance(obj, dict) or not obj.get("id") or any(o.get("id") == obj["id"] for o in objects):
@@ -1159,6 +1253,8 @@ def apply_object_commands(
     copies: dict[str, str] = {}
 
     for command in commands:
+        if isinstance(command, SetOcean):
+            raise SceneEditError("An ocean changes the land first. Ask for it on its own.")
         if isinstance(command, (SetAtmosphere, SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting)):
             track = result.get("atmosphere")
             if isinstance(command, SaveAtmospherePreset):
@@ -1347,6 +1443,8 @@ def apply_object_commands(
                     rng = random.Random(object_id)
                     obj["label"] = people.new_name(rng, obj["person"]["body"], taken)
                     obj["person"]["face"] = rng.randrange(1, 1_000_000)
+            if _is_bridge(obj):
+                _apply_update(blueprint, [obj], obj["id"], _over_the_water(result, obj))
             _validate_bounds(blueprint, tuple(obj["position"]), tuple(obj["size"]))
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
@@ -1429,9 +1527,20 @@ def apply_object_commands(
             changes.append({"type": command.type, "object_id": obj["id"], "label": obj["label"]})
         elif isinstance(command, UpdateObject):
             fields = command.model_dump(mode="json", exclude={"type", "object_id"}, exclude_none=True)
+            fields |= _on_its_banks(result, objects[_object_index(objects, command.object_id)], fields)
             _apply_update(blueprint, objects, command.object_id, fields)
             replay.append({"type": "update_object", "object_id": command.object_id, "changes": fields})
             changes.append({"type": command.type, "object_id": command.object_id, "values": fields})
+        elif isinstance(command, MoveObject) and _is_bridge(objects[_object_index(objects, command.object_id)]):
+            obj = objects[_object_index(objects, command.object_id)]
+            before, fields = obj["position"], {"position": list(command.position)}
+            if command.rotation_y is not None:
+                fields["rotation_y"] = command.rotation_y
+            fields |= _on_its_banks(result, obj, fields)
+            _apply_update(blueprint, objects, command.object_id, fields)
+            replay.append({"type": "update_object", "object_id": command.object_id, "changes": fields})
+            changes.append({"type": command.type, "object_id": command.object_id, "from": before,
+                            "to": fields["position"]})
         elif isinstance(command, MoveObject):
             index = _object_index(objects, command.object_id)
             obj = objects[index]

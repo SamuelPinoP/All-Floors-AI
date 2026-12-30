@@ -580,6 +580,52 @@ def houses_from_chat(studio: Studio) -> str:
     return "designs first, a scary house carried to its place, another in its stead, a chest inside, and one kept for later"
 
 
+def ocean_and_bridge(studio: Studio) -> str:
+    """One sentence with three wishes: the sea, a bridge, and a mansion where the bridge ends (#550)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    project = studio.open_world("A flat 300 m meadow with no people")
+
+    def now() -> dict:
+        return httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
+
+    def bridges() -> list[dict]:
+        return [item for item in now()["objects"] if (item.get("asset") or {}).get("archetype") == "bridge"]
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("create an ocean with a bridge that goes to a horror mansion")
+    prompt.press("Enter")
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(500)
+    studio.shot("ocean-mansions")
+    world = now()
+    assert world["water"]["kind"].startswith("sea") and world["ocean"]["island"], world["water"]
+    assert len(bridges()) == 1, "the bridge isn't there"
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    [mansion] = [item for item in now()["objects"] if item["kind"] == "building"]
+    assert [mansion["position"][0], mansion["position"][2]] == world["ocean"]["island"]["at"], mansion["position"]
+    page.get_by_role("complementary", name=mansion["label"]).wait_for(timeout=WAIT_MS)
+    page.wait_for_timeout(2500)
+    studio.shot("ocean-mansion-on-its-island")
+    # The same sea by hand: another side, and the mansion and its bridge go along.
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Water", exact=True).click()
+    side = page.get_by_label("Side", exact=True)
+    other = next(name for name in ("north", "south", "east", "west") if name != world["ocean"]["side"])
+    with page.expect_response(lambda response: response.url.endswith("/edits"), timeout=120_000) as saved:
+        side.select_option(other)
+    assert Studio.command(saved.value, "The side of the ocean")["side"] == other
+    world = now()
+    [mansion] = [item for item in world["objects"] if item["kind"] == "building"]
+    assert world["ocean"]["side"] == other
+    assert abs(mansion["position"][0] - world["ocean"]["island"]["at"][0]) < 1, "the mansion stayed behind"
+    page.wait_for_timeout(2500)
+    studio.shot("ocean-on-another-side")
+    return "one sentence made the sea, a bridge and four mansions to pick from, and the sea moved by hand"
+
+
 def walls_of_any_size(studio: Studio) -> str:
     """A wall from a sentence, given a door and another height by hand, and drawn further around a corner (#536)."""
     page = studio.page
@@ -2118,6 +2164,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "waits": ("The world stands still while the chat works", world_waits),
     "houses": ("Houses from the chat", houses_from_chat),
     "walls": ("Walls of any size", walls_of_any_size),
+    "ocean": ("An ocean, a bridge and a mansion", ocean_and_bridge),
     "created": ("Made for every world", made_for_every_world),
     "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),

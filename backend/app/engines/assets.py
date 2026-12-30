@@ -26,7 +26,7 @@ from app.engines.asset_mesh import (
     mix_color,
     rgb_to_hex,
 )
-from app.engines import walls
+from app.engines import bridges, walls
 from app.schemas import EnvironmentBlueprint
 
 ASSET_ENGINE = "p2w-assets-v1"
@@ -61,6 +61,7 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "antenna": ("Antenna mast", "prop", "Utility"),
     "fence": ("Picket fence", "prop", "Garden"),
     "wall": ("Wall", "prop", "Walls"),
+    "bridge": ("Bridge", "prop", "Bridges"),
     # What games are made of (services/pieces.py)
     "door": ("Plank door", "prop", "For games"),
     "platform": ("Deck", "prop", "For games"),
@@ -344,6 +345,7 @@ def _prop_recipe(
         "antenna": "antenna",
         "fence": "fence",
         "wall": "wall",
+        "bridge": "bridge",
         **{piece: piece for piece in GAME_PIECES},
         "prop": "crate",
     }.get(kind, "crate")
@@ -393,6 +395,10 @@ def _prop_recipe(
         params |= walls.look(obj.pop("_wall", None))
         trim = body
         detail = f"{params['material']} · {params['top']} top"
+    elif archetype == "bridge":
+        params |= bridges.look(obj.pop("_bridge", None))
+        trim = body
+        detail = f"{params['material']} · railings on both sides"
     else:
         detail = "detailed street furniture"
     obj["color"] = body

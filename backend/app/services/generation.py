@@ -12,7 +12,7 @@ import time
 import uuid
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Sequence
 
 from pydantic import ValidationError
 
@@ -37,16 +37,19 @@ from app.orchestrator.request import trees_after
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint, ValidationCheck, ValidationReport
 from app.services import (
+    bridge_chat,
     created,
     designs,
     floors_chat,
     further_chat,
     houses,
+    oceans,
     people_chat,
     spell_chat,
     wall_chat,
     water_chat,
     whereabouts,
+    wishes,
 )
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
@@ -89,6 +92,7 @@ from app.services.scene_edits import (
     SetLighting,
     SetSpell,
     SetMusic,
+    SetOcean,
     SetSound,
     SetWind,
     TakeOutFloor,
@@ -106,7 +110,7 @@ from app.world_file import OPENED
 
 log = logging.getLogger("prompt2world.generation")
 # What the chat makes designs of from its words, by rules.
-BUILT = {"house": houses, "wall": wall_chat}
+BUILT = {"house": houses, "wall": wall_chat, "bridge": bridge_chat}
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -738,9 +742,14 @@ class GenerationService:
                 raise SceneEditError("This project has no saved scene to edit. Rebuild it first.")
 
         preview, floor_edits, floor_changes = await self._with_floors(project, blueprint, preview, batch.commands)
+        sea = next((command for command in reversed(batch.commands) if isinstance(command, SetOcean)), None)
+        sea_edits: list[dict[str, Any]] = []
+        sea_changes: list[dict[str, Any]] = []
+        if sea:
+            preview, sea_edits, sea_changes = await self._with_ocean(project, blueprint, preview, scene_edits, sea)
         # The land is made from the blueprint. Everything else changes what is on it.
         object_commands = [command for command in batch.commands
-                           if not isinstance(command, (SetTerrain, BringFloor, TakeOutFloor))]
+                           if not isinstance(command, (SetTerrain, SetOcean, BringFloor, TakeOutFloor))]
         library = {**starters(), **(project.get("asset_library") or {})}
         wanted = {command.asset_id for command in object_commands
                   if isinstance(command, (AddAssetInstance, ReplaceModel))}
@@ -753,6 +762,7 @@ class GenerationService:
             apply_object_commands, blueprint, preview, object_commands, library,
             await asyncio.to_thread(self._copied_from, project_id, object_commands),
         )
+        new_edits = sea_edits + new_edits
         if floor_edits or brought(scene_edits):
             new_edits = floor_edits + with_ground(new_edits, preview)
         if len(scene_edits) + len(new_edits) > MAX_PERSISTED_OBJECT_EDITS:
@@ -768,8 +778,8 @@ class GenerationService:
         history = project.get("edit_history") or {"entries": [], "cursor": 0}
         cursor = history["cursor"]
         entries = history["entries"][:cursor]
-        changes = setting_changes + floor_changes + object_changes
-        rebuild_history = setting_changes or floor_changes or any(
+        changes = setting_changes + floor_changes + sea_changes + object_changes
+        rebuild_history = setting_changes or floor_changes or sea_changes or any(
             isinstance(cmd, (SetTerrainMaterial, SetWind, SetMusic, SetSound, AddSoundFile,
                              RemoveSoundFile, AddSoundVersion, UseSoundVersion, RemoveSoundVersion,
                              UpsertWater, RemoveWater, SetAtmosphere,
@@ -779,7 +789,7 @@ class GenerationService:
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
         steps = [f"Brought {change['name']} in" if change["type"] == "bring_floor" else f"Took {change['name']} out"
                  for change in floor_changes]
-        steps += [change["type"].replace("_", " ") for change in setting_changes + object_changes]
+        steps += [change["type"].replace("_", " ") for change in setting_changes + sea_changes + object_changes]
         label = description or ", ".join(steps)
         entries.append({
             "label": (label or "Scene edit")[:160],
@@ -879,6 +889,14 @@ class GenerationService:
             preview = await self._made_again(project, blueprint, (project.get("scene_edits") or []) + edits)
         return preview, edits, changes
 
+    async def _with_ocean(
+        self, project: dict[str, Any], blueprint: EnvironmentBlueprint, preview: dict[str, Any],
+        edits: list[dict[str, Any]], wish: SetOcean,
+    ) -> oceans.Made:
+        """The world with its sea as somebody wants it. A sea that came in before needs the world as it was first."""
+        first = await self._first_scene(project, blueprint) if oceans.has_one(edits) else None
+        return await asyncio.to_thread(oceans.with_ocean, blueprint, preview, first, edits, wish)
+
     def _check_size(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> None:
         """A map keeps the size of its place, and a master stays large enough for its maps."""
         size = blueprint.terrain.size_m
@@ -948,7 +966,9 @@ class GenerationService:
     async def with_its_spell(
         self, project: dict[str, Any], prompt: str, emit: EventEmitter | None = None
     ) -> dict[str, Any]:
-        """A new world with the spell that its prompt asks for, when somebody begins with a spell."""
+        """A new world with what its prompt names that is made last: a bridge, and the spell somebody begins with."""
+        if words := wishes.for_a_new_world(prompt):
+            project = (await self.chat_edit(project["id"], words, emit=emit))["project"]
         asked = await asyncio.to_thread(spell_chat.read, prompt, project)
         if asked is None or asked.spell is None:
             return project
@@ -1111,6 +1131,10 @@ class GenerationService:
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
 
+            # So are several things in one sentence, and the sea.
+            if wish := wishes.read(message):
+                return await self._wished(project, message, wish, asked, started)
+
             # So is a house or a wall to add: several designs come first, and nothing is built until one is picked.
             for kind, maker in BUILT.items():
                 recipe = await asyncio.to_thread(maker.read, message, project.get("preview") or {}, selected_object_id)
@@ -1121,6 +1145,8 @@ class GenerationService:
             seen = project.get("preview") or {}
             if changed := (
                 wall_chat.change(message, seen, selected_object_id)
+                or bridge_chat.change(message, seen, selected_object_id)
+                or wishes.change(message, project)
                 or await asyncio.to_thread(water_chat.make, message, seen, looking_at)
                 or water_chat.change(message, seen)
             ):
@@ -1130,7 +1156,7 @@ class GenerationService:
                         applied = await self._apply_edits_unlocked(
                             project_id, SceneEditBatch.model_validate({"commands": [edit]}), message)
                 except (SceneEditError, ValidationError) as exc:
-                    reply = str(exc) if isinstance(exc, SceneEditError) else "Water with these measures can't be made."
+                    reply = str(exc) if isinstance(exc, SceneEditError) else "I can't make that with these measures."
                 engine = self._chat_fallback_engine(
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
                     reason="A sentence about a wall or water, which needs no local AI.")
@@ -1270,11 +1296,16 @@ class GenerationService:
         applied: dict[str, Any] = {"project": project, "changes": []}
         kept = None
         try:
-            made = await asyncio.to_thread(maker.make, recipe, blueprint)
-            if recipe.count == 1:
+            made = [] if kind == "bridge" else await asyncio.to_thread(maker.make, recipe, blueprint)
+            if kind == "bridge":
+                where = await asyncio.to_thread(bridge_chat.place, project, recipe, asked.looking_at or (0.0, 0.0),
+                                                asked.selected_object_id)
+                made = await asyncio.to_thread(maker.make, recipe, blueprint)
+                kept = self._kept(kind, recipe, made, where)
+                reply = maker.offer(recipe, made, where)
+            elif recipe.count == 1:
                 where, at = await asyncio.to_thread(self._place_of, project, recipe.where, asked)
-                kept = {"kind": kind, "rounds": [{"title": "First designs", "designs": made}], "question": None,
-                        "picked": [], "where": where, "at": at, "recipe": asdict(recipe)}
+                kept = self._kept(kind, recipe, made, where, at)
                 reply = maker.offer(recipe, made, where)
             else:
                 commands = [maker.command_of(made[i % len(made)]) for i in range(recipe.count)]
@@ -1288,6 +1319,50 @@ class GenerationService:
             reason=f"A {kind} to add, which needs no local AI.")
         result = self._chat_edit_result(applied, engine, project, reply)
         return await self._record_chat(project_id, message, result | ({"designs": kept} if kept else {}))
+
+    @staticmethod
+    def _kept(kind: str, recipe: Any, made: list[dict[str, Any]], where: str | None,
+              at: Sequence[float] | None = None, turn: float | None = None) -> dict[str, Any]:
+        """What a message keeps of the designs beside it."""
+        return {"kind": kind, "rounds": [{"title": "First designs", "designs": made}], "question": None, "picked": [],
+                "where": where, "at": at and [*at], "turn": turn, "recipe": asdict(recipe)}
+
+    async def _wished(
+        self, project: dict[str, Any], message: str, wish: wishes.Wish, asked: Asked, started: float
+    ) -> dict[str, Any]:
+        """Everything that a sentence asks for: land and water at once, and designs to pick from for the last thing."""
+        blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
+        applied: dict[str, Any] = {"project": project, "changes": []}
+        kept = None
+        try:
+            preview, edits, made = project["preview"], project.get("scene_edits") or [], None
+            edit = wishes.ocean_wish(wish, asked.looking_at)
+            if edit and wishes.has_it(edit, wish, project):
+                edit = None
+            if edit:
+                preview, new, _ = await self._with_ocean(
+                    project, blueprint, preview, edits, SetOcean.model_validate(edit))
+                made, edits = new[0]["ocean"], edits + new
+            around = project | {"preview": preview, "scene_edits": edits}
+            plan = await asyncio.to_thread(wishes.carry_out, wish, around, blueprint, made, asked)
+            commands = [*([edit] if edit else []), *plan.commands]
+            if commands:
+                applied = await self._apply_edits_unlocked(
+                    project["id"], SceneEditBatch.model_validate({"commands": commands}), message)
+            if plan.recipe is not None:
+                kept = self._kept(plan.kind, plan.recipe, plan.designs, plan.where, plan.at, plan.turn)
+            sea = next((change for change in applied["changes"] if change["type"] == "set_ocean"), None)
+            said = [wishes.ocean_said(sea["ocean"], sea["gone"], not wishes.had_sea(project))] if sea else []
+            if not edit and wish.of("ocean", "island") and not wishes.in_a_lake(wish):
+                said.append(wishes.HAS_IT)
+            reply = " ".join([*said, *plan.said])
+        except (SceneEditError, ValidationError) as exc:
+            reply = str(exc) if isinstance(exc, SceneEditError) else "I can't make things with these measures."
+        engine = self._chat_fallback_engine(
+            [], duration_ms=int((time.perf_counter() - started) * 1000),
+            reason="A sentence about land, water and buildings, which needs no local AI.")
+        result = self._chat_edit_result(applied, engine, project, reply)
+        return await self._record_chat(project["id"], message, result | ({"designs": kept} if kept else {}))
 
     @staticmethod
     def _place_of(project: dict[str, Any], words: str, asked: Asked) -> tuple[str | None, list[float] | None]:
@@ -1305,16 +1380,25 @@ class GenerationService:
         """A design on its place, or in the place of the house or wall that a message built, as one step to undo."""
         standing = next((obj for obj in project["preview"]["objects"] if obj["id"] == kept.get("placed")), None)
         try:
-            command = AddObject.model_validate(BUILT[kept["kind"]].command_of(design, standing))
+            made = BUILT[kept["kind"]].command_of(design, standing)
+            if kept["kind"] == "bridge" and not standing and (at or not kept.get("where")):
+                recipe = bridge_chat.Recipe(**kept["recipe"])
+                near = at or looking_at or (0.0, 0.0)
+                await asyncio.to_thread(bridge_chat.place, project, recipe, near, None, near, turn_to)
+                made = bridge_chat.laid(made, recipe.lies or {})
+            command = AddObject.model_validate(made)
         except (KeyError, ValidationError) as exc:
             raise designs.NoDesign("This design can't be read.") from exc
         gone = [{"type": "delete_objects", "object_ids": [standing["id"]]}] if standing else []
         batch = SceneEditBatch.model_validate({"commands": [*gone, command]})
         # One that takes another's place knows where it stands.
         spot = at or (tuple(kept["at"]) if kept.get("at") else None)
-        if spot and not at and looking_at:
+        if spot and not at and kept.get("turn") is not None:
+            turn_to = kept["turn"]
+        elif spot and not at and looking_at:
             turn_to = math.atan2(looking_at[0] - spot[0], looking_at[1] - spot[1])
-        asked = None if standing else Asked(turn["message"], None, looking_at, at=spot, turn=turn_to)
+        asked = None if standing or kept["kind"] == "bridge" else Asked(
+            turn["message"], None, looking_at, at=spot, turn=turn_to)
         applied = await self._apply_edits_unlocked(project["id"], batch, turn["message"], asked)
         said = f" {kept['where']}" if kept.get("where") and not at else ""
         reply = f"{design['name']} stands{' there now' if standing else said or ' in the world'}."
@@ -1332,7 +1416,7 @@ class GenerationService:
 
     def _set_of(
         self, project_id: str, turn_id: str
-    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], designs.Recipe | houses.Recipe | wall_chat.Recipe]:
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], Any]:
         """A world, the message with the designs, the designs, and what they are made from."""
         project = self.store.get(project_id)
         if project is None:
@@ -1367,7 +1451,7 @@ class GenerationService:
         self,
         project: dict[str, Any],
         kept: dict[str, Any],
-        recipe: designs.Recipe | houses.Recipe | wall_chat.Recipe,
+        recipe: Any,
         like: str | None,
         answer: str | None,
     ) -> dict[str, Any]:

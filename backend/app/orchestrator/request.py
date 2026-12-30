@@ -407,7 +407,10 @@ def snow_cover(request: Request) -> str:
 
 def not_built(request: Request) -> list[str]:
     """What the prompt asks for that no engine builds yet, so the person can be told."""
-    return [name for name, words in NOT_BUILT.items() if mentions(request.text, words)]
+    asked = [name for name, words in NOT_BUILT.items() if mentions(request.text, words)]
+    # One bridge is laid once the land is there (services/wishes.py). Several at once are not.
+    one = re.search(r"\b(?:an?|one) (?:[\w-]+ ){0,5}?(?:foot)?bridge\b", request.text, re.I)
+    return [name for name in asked if name != "bridges" or not one]
 
 
 def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
