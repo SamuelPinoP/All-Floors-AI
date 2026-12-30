@@ -43,6 +43,8 @@ interface Hooks {
  */
 export class Steering {
   private keys = new Set<string>();
+  /** Whether this asked to hold the pointer. Play and other uses of the same canvas ask for themselves. */
+  private asked = false;
   private pointer: number | null = null;
   private speed = 20;
   private strayed = 0;
@@ -147,7 +149,7 @@ export class Steering {
     this.keys.clear();
     this.velocity.set(0, 0, 0);
     this.element.style.cursor = "";
-    if (this.locked) this.element.ownerDocument.exitPointerLock();
+    if (this.asked && this.locked) this.element.ownerDocument.exitPointerLock();
     this.controls.enableZoom = true;
     this.hooks.onNote(null);
     // Turn around what is in view now, and keep looking up if that is where the flight ended.
@@ -173,7 +175,8 @@ export class Steering {
     if (this.element.style.cursor !== "none") {
       this.element.style.cursor = "none";
       // A free pointer stops at the edge of the screen, and the turn with it. Where it can't be held, that is still so.
-      try { void Promise.resolve(this.element.requestPointerLock?.()).catch(() => undefined); } catch { /* The same. */ }
+      this.asked = true;
+      try { void Promise.resolve(this.element.requestPointerLock?.()).catch(() => { this.asked = false; }); } catch { this.asked = false; }
     }
     const way = this.controls.target.clone().sub(this.camera.position), far = way.length();
     const turn = Math.atan2(way.x, way.z) - event.movementX * TURN * this.mouse;
@@ -187,8 +190,11 @@ export class Steering {
 
   /** Esc or another window lets the pointer go. A hold that comes after the button was let go isn't wanted any more. */
   private onLock = () => {
-    if (!this.locked) this.stop();
-    else if (!this.flying) this.element.ownerDocument.exitPointerLock();
+    if (!this.asked) return;
+    if (this.locked && this.flying) return;
+    this.asked = false;
+    if (this.locked) this.element.ownerDocument.exitPointerLock();
+    else this.stop();
   };
 
   private onUp = (event: PointerEvent) => {
