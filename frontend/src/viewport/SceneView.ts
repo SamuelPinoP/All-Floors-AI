@@ -391,7 +391,7 @@ export class SceneView {
     this.weather.onStrike = (storm) => this.sound.thunder(storm);
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
-    this.wild = new Wild(this.quality, () => this.rig.invalidate());
+    this.wild = new Wild(this.quality, () => this.rig.stale());
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
@@ -1636,6 +1636,8 @@ export class SceneView {
     const { position, target } = flight(share, this.route.from, this.route.target, this.route.spot);
     this.camera.position.copy(position);
     this.camera.lookAt(target);
+    // Shadows and detail follow this point, as they do when a person flies.
+    this.controls.target.copy(target);
   }
 
   /** The ground point at the middle of the view, as x and z. */
@@ -2321,7 +2323,7 @@ export class SceneView {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
       this.terrainGroup.add(this.groundCover.group);
     }
-    this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.invalidate()));
+    this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.stale()));
     this.terrainGroup.add(this.rocks);
     this.dressGround(preview.terrain_material ?? null);
   }
@@ -2719,7 +2721,7 @@ export class SceneView {
         this.atmosphereUpdate = 0;
       }
     }
-    if (this.arrival.update(performance.now() / 1000)) this.rig.invalidate();
+    if (this.arrival.update(performance.now() / 1000)) this.rig.stale();
     this.waters.tick(delta);
     const wind = this.liveAtmosphere?.wind ?? this.preview?.wind;
     this.foliageWind.time.value += delta * (wind?.speed ?? 1);
@@ -2747,7 +2749,8 @@ export class SceneView {
     this.drawWeather(delta);
     const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;
     const near = this.walker || this.photo ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
-    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null || this.photo !== null, this.foliageWind.direction.value);
+    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null || this.photo !== null, this.foliageWind.direction.value,
+      this.still !== null);
     this.bounce?.update(focus, near, this.weather.lying.snow, this.weather.lightning);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     const { position } = this.camera, player = this.walker?.position ?? null;
@@ -2760,7 +2763,7 @@ export class SceneView {
       this.buildings.update(position),
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
-    if (moved.includes(true)) this.rig.invalidate();
+    if (moved.includes(true)) this.rig.stale();
     this.finish?.indoors(this.buildings.holds(position));
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);

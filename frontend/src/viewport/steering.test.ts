@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { faster, heading } from "./steering";
+import * as THREE from "three";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { faster, heading, Steering } from "./steering";
 
 describe("flying", () => {
   it("goes the way the keys point, never faster on a slant", () => {
@@ -15,5 +17,55 @@ describe("flying", () => {
     let slow = 20, fast = 20;
     for (let i = 0; i < 60; i++) { slow = faster(slow, 1); fast = faster(fast, -1); }
     expect([slow, fast]).toEqual([1, 400]);
+  });
+});
+
+describe("looking around with the right button", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function studio(canHold = true) {
+    vi.stubGlobal("window", new EventTarget());
+    const page = Object.assign(new EventTarget(), { pointerLockElement: null as unknown, exitPointerLock: () => hold(null) });
+    const hold = (what: unknown) => { page.pointerLockElement = what; page.dispatchEvent(new Event("pointerlockchange")); };
+    const element = Object.assign(new EventTarget(), { ownerDocument: page, style: { cursor: "" }, setPointerCapture: () => undefined,
+      requestPointerLock: () => { if (!canHold) return Promise.reject(new Error("no")); hold(element); send("lostpointercapture"); return Promise.resolve(); } });
+    const send = (type: string, more = {}) => element.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, button: 2, buttons: 2, movementX: 0, movementY: 0, ...more }));
+    const camera = new THREE.PerspectiveCamera(), controls = { target: new THREE.Vector3(0, 0, -40) } as unknown as OrbitControls, clicked = vi.fn();
+    const steering = new Steering(camera, controls, element as unknown as HTMLElement,
+      { ready: () => true, lowest: () => -99, ahead: () => 40, onNote: () => undefined, onClick: clicked });
+    return { page, element, send, hold, controls, clicked, steering };
+  }
+  const turned = ({ target }: OrbitControls) => Math.atan2(target.x, target.z);
+
+  it("holds the pointer, so the view goes round and round", () => {
+    const { page, element, send, controls, clicked } = studio();
+    send("pointerdown");
+    let round = 0, last = turned(controls);
+    for (let i = 0; i < 80; i++) {
+      send("pointermove", { movementX: 100 });
+      const now = turned(controls);
+      round += Math.abs(Math.atan2(Math.sin(now - last), Math.cos(now - last)));
+      last = now;
+    }
+    expect(page.pointerLockElement).toBe(element);
+    expect(round).toBeGreaterThan(Math.PI * 4);
+    send("pointerup", { buttons: 0 });
+    expect(page.pointerLockElement).toBeNull();
+    expect(clicked).not.toHaveBeenCalled();
+    send("pointermove", { movementX: 100 });
+    expect(turned(controls)).toBeCloseTo(last);
+  });
+
+  it("stops with Esc, leaves a click alone, and works where the pointer can't be held", () => {
+    const { page, send, hold, clicked, steering } = studio();
+    send("pointerdown"); send("pointerup", { buttons: 0 });
+    expect(page.pointerLockElement).toBeNull();
+    expect(clicked).toHaveBeenCalledOnce();
+    send("pointerdown"); send("pointermove", { movementX: 50 }); hold(null);
+    expect(steering.flying).toBe(false);
+    const free = studio(false), before = turned(free.controls);
+    free.send("pointerdown"); free.send("pointermove", { movementX: 50 });
+    expect(turned(free.controls)).not.toBeCloseTo(before);
+    expect(free.steering.flying).toBe(true);
   });
 });

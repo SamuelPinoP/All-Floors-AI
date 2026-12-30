@@ -14,6 +14,7 @@ import { WhatIsSlow } from "./WhatIsSlow";
 const inWords = (result: SpeedResult): Array<[string, string]> => [
   ["Average", `${number(result.fps)} frames per second`],
   ["Slowest moments", `${number(result.slowest)} frames per second`],
+  ["Longest stop", `${number(result.longest)} ms`],
   ["Graphics card work", result.gpu === null ? "Not told by this browser" : `${result.gpu} ms a frame, ${result.gpuSlow} ms at its busiest`],
   ["Picture", `${result.width} × ${result.height}, ${QUALITY_NAMES[result.level]}`],
 ];

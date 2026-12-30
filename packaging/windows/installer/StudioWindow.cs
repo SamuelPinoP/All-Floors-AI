@@ -33,6 +33,8 @@ internal sealed class StudioWindow : Form
     private bool allowClose;
     private bool checkedPage;
     private bool opensWorld;
+    // How large the window was before it went to the taskbar.
+    private FormWindowState before = FormWindowState.Maximized;
     private int port;
 
     internal StudioWindow(string folder, int requestedPort, string result, string screenshot, EventWaitHandle activate)
@@ -50,6 +52,8 @@ internal sealed class StudioWindow : Form
         MinimumSize = new Size(900, 600);
         BackColor = StudioLook.Graphite;
         view.Dock = DockStyle.Fill;
+        // White unless it's told otherwise, which flashed whenever the page had nothing to show yet.
+        view.DefaultBackgroundColor = BackColor;
         Controls.Add(view);
         view.BringToFront();
         Controls.Add(loading);
@@ -61,6 +65,7 @@ internal sealed class StudioWindow : Form
         Resize += delegate
         {
             Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(5);
+            if (WindowState != FormWindowState.Minimized) before = WindowState;
         };
         Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(5);
         activationTimer.Interval = 300;
@@ -68,7 +73,7 @@ internal sealed class StudioWindow : Form
         {
             if (activate.WaitOne(0))
             {
-                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                if (WindowState == FormWindowState.Minimized) WindowState = before;
                 Activate();
             }
         };
@@ -218,6 +223,12 @@ internal sealed class StudioWindow : Form
                 link.Handled = true;
                 if (link.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                     using (Process.Start(new ProcessStartInfo(link.Uri) { UseShellExecute = true })) { }
+            };
+            // The log says when the part that draws stops, and why. Without the page's own part nothing is left to show.
+            view.CoreWebView2.ProcessFailed += delegate(object page, CoreWebView2ProcessFailedEventArgs failed)
+            {
+                Log("Browser part stopped: " + failed.ProcessFailedKind + ", " + failed.Reason);
+                if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) view.CoreWebView2.Reload();
             };
             view.NavigationCompleted += PageLoaded;
             view.Source = new Uri(address + first);

@@ -53,6 +53,7 @@ export class Steering {
     element.addEventListener("pointerdown", this.onDown);
     element.addEventListener("pointermove", this.onMove);
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) element.addEventListener(name, this.onUp);
+    element.ownerDocument?.addEventListener("pointerlockchange", this.onLock);
     element.addEventListener("wheel", this.onWheel, { passive: false });
     element.addEventListener("contextmenu", this.onMenu);
     window.addEventListener("keydown", this.onKeyDown, true);
@@ -108,6 +109,7 @@ export class Steering {
     this.element.removeEventListener("pointerdown", this.onDown);
     this.element.removeEventListener("pointermove", this.onMove);
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) this.element.removeEventListener(name, this.onUp);
+    this.element.ownerDocument?.removeEventListener("pointerlockchange", this.onLock);
     this.element.removeEventListener("wheel", this.onWheel);
     this.element.removeEventListener("contextmenu", this.onMenu);
     window.removeEventListener("keydown", this.onKeyDown, true);
@@ -133,6 +135,7 @@ export class Steering {
     this.keys.clear();
     this.velocity.set(0, 0, 0);
     this.element.style.cursor = "";
+    if (this.locked) this.element.ownerDocument.exitPointerLock();
     this.controls.enableZoom = true;
     this.hooks.onNote(null);
     // Turn around what is in view now, and keep looking up if that is where the flight ended.
@@ -155,7 +158,11 @@ export class Steering {
     if (!(event.buttons & 2)) return this.stop();
     this.strayed += Math.abs(event.movementX) + Math.abs(event.movementY);
     if (this.strayed < 5) return;
-    this.element.style.cursor = "none";
+    if (this.element.style.cursor !== "none") {
+      this.element.style.cursor = "none";
+      // A free pointer stops at the edge of the screen, and the turn with it. Where it can't be held, that is still so.
+      try { void Promise.resolve(this.element.requestPointerLock?.()).catch(() => undefined); } catch { /* The same. */ }
+    }
     const way = this.controls.target.clone().sub(this.camera.position), far = way.length();
     const turn = Math.atan2(way.x, way.z) - event.movementX * TURN * this.mouse;
     const rise = Math.min(STEEPEST, Math.max(-STEEPEST, Math.asin(way.y / far) - event.movementY * TURN * this.mouse));
@@ -164,8 +171,18 @@ export class Steering {
     this.camera.lookAt(this.controls.target);
   };
 
+  private get locked() { return Boolean(this.element.ownerDocument) && this.element.ownerDocument.pointerLockElement === this.element; }
+
+  /** Esc or another window lets the pointer go. A hold that comes after the button was let go isn't wanted any more. */
+  private onLock = () => {
+    if (!this.locked) this.stop();
+    else if (!this.flying) this.element.ownerDocument.exitPointerLock();
+  };
+
   private onUp = (event: PointerEvent) => {
     if (event.pointerId !== this.pointer) return;
+    // Holding the pointer takes the capture away by itself.
+    if (event.type === "lostpointercapture" && this.locked) return;
     this.stop();
     if (event.type === "pointerup" && this.strayed < 5) this.hooks.onClick(event.clientX, event.clientY);
   };
