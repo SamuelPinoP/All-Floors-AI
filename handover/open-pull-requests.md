@@ -27,10 +27,11 @@ The app was played on a Windows PC on Dec 28. It was 0.5.22, as the player descr
 
 1. **What stops people from playing and making things.** Done up to 0.5.28: the fast graphics card (#527), houses (#523), solid walls and rivers (#536, #531, #537), Add (#534), no wall at the edge (#519), fewer questions (#535); what is left of each stands on its ticket. Next, in this order:
    1. #555 (black and white screens) and #549 (playing lags on the PC the app is made for), with the small ones #551 (the right button can't turn all the way round), #524 (jumping over logs and rocks) and #547 (a white flash when the window comes back)
-   2. #550 (an ocean with a bridge that goes to a horror mansion gets nothing)
-   3. #546 (the app says that a new version is out and updates itself) and #548 (one bar at the top instead of two)
-   4. #552 (a dark line that moves with the camera), #553 (a view of the whole world from outside), #554 (the grass's color by hand), then #556 (swimming) together with #533 (water sounds)
-   5. #530 (a gap between the floors), #408 (stairs), #527 (slow opening), #532 (Add, sky and the first spell stutter), #539 (a faster chat), #515 (textures and leaves keep changing), #538 (leaves look flat)
+   2. #557 (the world stands still while the AI works)
+   3. #558 (what the AI makes is picked and edited first, then placed), with #550 (an ocean with a bridge that goes to a horror mansion gets nothing)
+   4. #546 (the app says that a new version is out and updates itself) and #548 (one bar at the top instead of two)
+   5. #552 (a dark line that moves with the camera), #553 (a view of the whole world from outside), #554 (the grass's color by hand), then #556 (swimming) together with #533 (water sounds)
+   6. #530 (a gap between the floors), #408 (stairs), #527 (slow opening), #532 (Add, sky and the first spell stutter), #539 (a faster chat), #515 (textures and leaves keep changing), #538 (leaves look flat)
 2. **Sounds:** #521 (running), #533 (water, by itself but softer), #520 (wind), #522 (other sounds only when somebody asks).
 3. **The rest:** #529 (remove "Create quest"), #528 (say what is loading), #526 (doors go through the player), #525 (the camera is too fast), #524 (jumping over a tree), #516 (hands in a run), #517 (grass), #518 (fire and effects), #466 (characters), #477 (looks in general).
 
