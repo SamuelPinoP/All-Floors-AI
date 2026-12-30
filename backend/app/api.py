@@ -1033,6 +1033,9 @@ class PickDesign(BaseModel):
 
     design: str = Field(max_length=40)
     looking_at: tuple[Coordinate, Coordinate] | None = None
+    # Where somebody clicked for it to stand, as x and z, and the way it faces in radians.
+    at: tuple[Coordinate, Coordinate] | None = None
+    turn: float = Field(default=0.0, ge=-7, le=7, allow_inf_nan=False)
 
 
 @router.post("/projects/{project_id}/designs/{turn_id}/more")
@@ -1050,10 +1053,22 @@ async def more_designs(project_id: str, turn_id: str, body: MoreDesigns, request
 async def pick_design(project_id: str, turn_id: str, body: PickDesign, request: Request) -> dict[str, Any]:
     """Puts one design in the world. The others stay with the message they were made for."""
     try:
-        return await request.app.state.generation.pick_design(project_id, turn_id, body.design, body.looking_at)
+        return await request.app.state.generation.pick_design(
+            project_id, turn_id, body.design, body.looking_at, body.at, body.turn)
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (NoDesign, SceneEditError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/designs/{turn_id}/keep", status_code=204)
+async def keep_design(project_id: str, turn_id: str, body: PickDesign, request: Request) -> None:
+    """Puts one design into Created, for any world, without placing it."""
+    try:
+        await request.app.state.generation.keep_design(project_id, turn_id, body.design)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except NoDesign as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

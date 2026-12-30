@@ -220,6 +220,17 @@ class Studio:
         self.wait_until_drawn()
         return response.json()
 
+    def pick_first(self, said: str) -> None:
+        """Take the first of the designs that an answer shows, and put it in the middle of the view."""
+        designs = self.page.get_by_role("dialog", name="Pick a design")
+        designs.wait_for(timeout=GENERATION_TIMEOUT_MS)
+        expect(self.page.locator(".prompt__answer").last).to_contain_text(said)
+        pick = designs.get_by_role("button", name=re.compile("^Pick ")).first
+        expect(pick).to_be_enabled(timeout=60_000)
+        pick.click()
+        self.button("In the middle of the view").click(timeout=WAIT_MS)
+        expect(self.page.get_by_role("group", name=re.compile("^Place "))).to_have_count(0, timeout=60_000)
+
     def wait_until_drawn(self) -> None:
         # The view sets this once the world's objects are built and a frame is drawn.
         # A slow machine took longer than 30 seconds to draw the first frame on Dec 25.
@@ -523,30 +534,50 @@ def houses_from_chat(studio: Studio) -> str:
     prompt = page.get_by_label("Change this world")
     prompt.fill("Create a creepy and scary big house or mansion so I explore")
     prompt.press("Enter")
-    answer = page.locator(".prompt__answer")
-    expect(answer).to_contain_text("You can walk in.", timeout=GENERATION_TIMEOUT_MS)
-    [first] = houses()
-    assert first["asset"]["params"]["mood"] == "spooky", first
-    page.wait_for_timeout(1500)
-    studio.shot("scary-house")
-    page.get_by_role("button", name=re.compile("^See the designs")).click()
+    # Several designs come first, and nothing is built until one is picked and has its place.
     designs = page.get_by_role("dialog", name="Pick a design")
     expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
     page.wait_for_timeout(500)
     studio.shot("house-designs")
+    assert not houses(), "a house was built before a design was picked"
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    bar = page.get_by_role("group", name=re.compile("^Place "))
+    world = page.locator(".viewport canvas").first.bounding_box()
+    page.mouse.move(world["x"] + world["width"] * 0.45, world["y"] + world["height"] * 0.55)
+    page.wait_for_timeout(800)
+    studio.shot("house-carried")
+    page.mouse.click(world["x"] + world["width"] * 0.5, world["y"] + world["height"] * 0.55)
+    expect(bar).to_have_count(0, timeout=60_000)
+    [first] = houses()
+    assert first["asset"]["params"]["mood"] == "spooky", first
+    page.get_by_role("complementary", name=first["label"]).wait_for(timeout=WAIT_MS)
+    page.wait_for_timeout(1500)
+    studio.shot("scary-house")
+    page.get_by_role("button", name=re.compile("^See the designs")).click()
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
     designs.get_by_role("button", name=re.compile("^Pick ")).nth(1).click()
     expect(designs).to_have_count(0, timeout=60_000)
     [second] = houses()
     assert (second["id"], second["label"]) != (first["id"], first["label"]), "the design wasn't swapped"
     assert second["position"][0] == first["position"][0] and second["position"][2] == first["position"][2], (first, second)
     # What waits in its front room is chosen by hand.
-    page.locator(".prompt__link").first.click()
     panel = page.get_by_role("complementary", name=second["label"])
     with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
         panel.get_by_label("In the front room").select_option("chest")
     assert Studio.command(saved.value, "What waits in the house")["surprise"] == "chest"
     assert houses()[0]["asset"]["params"]["surprise"] == "chest"
-    return "a scary house built from a sentence, another design in its place, and a chest put inside"
+    # One that isn't placed waits in Created.
+    prompt.fill("Create a small brick house")
+    prompt.press("Enter")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    bar.wait_for(timeout=WAIT_MS)
+    page.keyboard.press("Escape")
+    expect(bar).to_have_count(0)
+    expect(page.get_by_text("waits in Created, under Add.")).to_be_visible(timeout=WAIT_MS)
+    assert len(houses()) == 1, "a house that was kept for later stands in the world"
+    return "designs first, a scary house carried to its place, another in its stead, a chest inside, and one kept for later"
 
 
 def walls_of_any_size(studio: Studio) -> str:
@@ -562,10 +593,9 @@ def walls_of_any_size(studio: Studio) -> str:
     prompt = page.get_by_label("Change this world")
     prompt.fill("Add a stone wall 6 m long and 3 m high")
     prompt.press("Enter")
-    expect(page.locator(".prompt__answer")).to_contain_text("6 m long, 3 m high", timeout=GENERATION_TIMEOUT_MS)
+    studio.pick_first("6 m long, 3 m high")
     [wall] = walls()
     assert wall["size"][:2] == [6, 3], wall
-    page.locator(".prompt__link").first.click()
     panel = page.get_by_role("complementary", name=wall["label"])
     with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
         panel.get_by_label("Opening", exact=True).select_option("door")
@@ -602,7 +632,7 @@ def made_for_every_world(studio: Studio) -> str:
     ask = page.get_by_label("What do you want to add?")
     ask.fill("stone wall 5 m long and 1 m high")
     ask.press("Enter")
-    expect(page.locator(".prompt__answer")).to_contain_text("5 m long, 1 m high", timeout=GENERATION_TIMEOUT_MS)
+    studio.pick_first("5 m long, 1 m high")
     world = studio.open_world("Another flat 200 m meadow with no people")
     page.reload()  # Only the end of the address changed, so the first world's panel would still be open.
     studio.wait_until_drawn()

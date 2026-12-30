@@ -45,6 +45,7 @@ import { TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
 import { DesignPicker } from "./components/DesignPicker";
 import { designsOf, shownOf } from "./lib/designs";
+import { PlaceBar } from "./components/PlaceBar";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
@@ -114,6 +115,8 @@ export default function App() {
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
   // The message whose designs are being looked at.
   const [picking, setPicking] = useState<string | null>(null);
+  /** A design that was picked, on its way to its place in the world. */
+  const [picked, setPlacing] = useState<{ turn: string; design: string; thing: SceneObject } | null>(null);
   const [designProblem, setDesignProblem] = useState("");
   const [modelBusy, setModelBusy] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -178,6 +181,8 @@ export default function App() {
   );
   const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
   const designs = designsOf(project, picking);
+  // Another world or Play puts it away.
+  const placing = picked && !playing && designsOf(project, picked.turn) ? picked : null;
 
   const restoreEditHistory = useCallback(async (cursor: number) => {
     if (!project || busy) return;
@@ -573,19 +578,56 @@ export default function App() {
     }
   }
 
-  async function pickDesign(turn: string, design: string) {
+  /** Puts a design in the world. One whose place nobody said is carried to it by hand first. */
+  async function pickDesign(turn: string, design: string, spot?: { at: [number, number]; turn: number }) {
     if (!project || busy) return;
+    const { designs: kept } = designsOf(project, turn) ?? {}, offer = kept?.rounds.flatMap((round) => round.designs).find(({ id }) => id === design);
+    if (!spot && offer?.thing && !kept?.where && !(kept?.placed && sceneHas(project, kept.placed))) {
+      setPicking(null);
+      setSelection(null);
+      setPlacing({ turn, design, thing: shownOf(offer) });
+      return;
+    }
     setBusy(true);
     setDesignProblem("");
     try {
-      const { project: next } = await api.pickDesign(project.id, turn, design, viewportRef.current?.lookedAt());
+      const { project: next } = await api.pickDesign(project.id, turn, design, viewportRef.current?.lookedAt(), spot);
       const ids = next.chat_messages?.find(({ id }) => id === turn)?.changes.map(({ object_id }) => object_id).filter((id): id is string => Boolean(id)) ?? [];
-      flushSync(() => { setProject(next); setPicking(null); });
+      flushSync(() => { setProject(next); setPicking(null); setPlacing(null); });
       showMade(next, ids);
+      // What was just made is the thing to change next, by hand and with words.
+      if (ids.length === 1 && sceneHas(next, ids[0])) setSelection(ids[0]);
     } catch (cause) {
-      setDesignProblem(cause instanceof Error ? cause.message : "This design could not be added.");
+      const said = cause instanceof Error ? cause.message : "This design could not be added.";
+      if (spot) setError(said); else setDesignProblem(said);
     } finally {
       setBusy(false);
+    }
+  }
+
+  const placeAt = (at: [number, number]) => {
+    if (placing) void pickDesign(placing.turn, placing.design, { at, turn: viewportRef.current?.carriedTurn() ?? 0 });
+  };
+  const placeRef = useRef(placeAt);
+  useEffect(() => { placeRef.current = placeAt; });
+  useEffect(() => {
+    if (!placing) return;
+    const [wide, , deep] = placing.thing.size;
+    setBrush({ kind: "points", radius: Math.hypot(wide, deep) / 2, thing: placing.thing, onStroke: ([spot]) => placeRef.current(spot) });
+    return () => setBrush(null);
+  }, [placing, setBrush]);
+
+  /** Leaves what was picked out of the world. It waits in Created, for any world. */
+  async function keepPlacing() {
+    if (!project || !placing) return;
+    const { turn, design, thing } = placing;
+    setPlacing(null);
+    try {
+      await api.keepDesign(project.id, turn, design);
+      setLibraryAt((times) => times + 1);
+      setNotice(`${thing.label} waits in Created, under Add.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "It could not be kept.");
     }
   }
 
@@ -1127,6 +1169,8 @@ export default function App() {
           {!preview && project && busy && <div className="stage__making"><GenerationProgress stages={stages} headline={headline} /></div>}
           {!playing && (
             <div className="stage__dock">
+              {placing && <PlaceBar name={placing.thing.label} busy={busy} onKeep={() => void keepPlacing()}
+                onMiddle={() => placeAt(viewportRef.current?.lookedAt() ?? [0, 0])} />}
               <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} onDesigns={(turn) => setPicking(turn)} pending={pendingChat}
                 busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory} onStop={() => abortRef.current?.abort()}
                 onFurther={(further) => { setAsked(further); show({ tool: "sound" }); }}

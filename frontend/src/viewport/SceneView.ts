@@ -358,6 +358,8 @@ export class SceneView {
   private flight = { yaw: 0, pitch: 0 };
   /** While another view borrows the people to draw a photo of them. */
   private lending = false;
+  /** What is held under the pointer. */
+  private carried: THREE.Group | null = null;
   /** The world waits for an AI, and whether its last picture is gone. */
   private held = false;
   private wiped = false;
@@ -438,7 +440,7 @@ export class SceneView {
       onNote: (note) => this.callbacks.onNote(note),
     });
     this.brush = new Brush(container, (x, y) => this.groundAt(x, y, false), this.ground,
-      (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held));
+      (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held), (at) => this.moveCarried(at));
     this.fieldPull = new FieldPull(this.renderer.domElement, this.camera, {
       field: () => (this.field?.pulled && !this.walker ? this.field : null),
       pull: (long, done) => this.field?.pulled?.(long, done),
@@ -639,6 +641,32 @@ export class SceneView {
     }
     for (const surface of Object.values(this.trial.own)) surface.dispose();
     this.trial = null;
+  }
+
+  /** Holds something under the pointer that isn't in the world yet. It comes with a brush that takes spots. */
+  carry(thing: SceneObject | null) {
+    if (this.carried) {
+      this.carried.removeFromParent();
+      this.carried.traverse((part) => { if (part instanceof THREE.Mesh) part.geometry.dispose(); });
+      this.carried = null;
+      this.rig.invalidate();
+    }
+    if (!thing) return;
+    this.carried = new THREE.Group();
+    this.carried.add(...this.drawAlone({ ...thing, position: [0, 0, 0], rotation_y: 0 }).meshes);
+    this.scene.add(this.carried);
+    const [x, z] = this.lookedAt();
+    this.moveCarried([x, this.ground(x, z), z]);
+  }
+
+  /** The way that what is carried faces: to whoever looks. */
+  carriedTurn(): number { return this.carried?.rotation.y ?? 0; }
+
+  private moveCarried(at: [number, number, number] | null) {
+    if (!this.carried || !at) return;
+    this.carried.position.set(...at);
+    this.carried.rotation.y = Math.atan2(this.camera.position.x - at[0], this.camera.position.z - at[2]);
+    this.rig.stale();
   }
 
   /** Takes the brush out, or puts it away with null. */
@@ -2173,6 +2201,7 @@ export class SceneView {
   private onBack = () => { this.callbacks.onNote(null); this.callbacks.onRestored(); };
 
   dispose() {
+    this.carry(null);
     this.renderer.domElement.removeEventListener("webglcontextlost", this.onStopped);
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.onBack);
     this.field?.dispose();

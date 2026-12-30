@@ -492,12 +492,14 @@ export interface ChatTurn {
   error?: boolean;
   /** What the message was answered with, to pick from. Every round stays. */
   designs?: {
-    kind: "person" | "house";
+    kind: "person" | "house" | "wall";
     rounds: Array<{ title: string; designs: DesignOffer[] }>;
     question: { text: string; answers: Array<{ id: string; label: string }> } | null;
     picked: string[];
-    /** The house that stands in the world now, for another design to take its place. */
+    /** The house or wall that stands in the world now, for another design to take its place. */
     placed?: string;
+    /** Where the message wants it, in its own words. Without, somebody clicks where it stands. */
+    where?: string | null;
   };
   /** The sound that this answer offers to take to another program, and the program that was named. */
   further?: { of: string; program: string | null };

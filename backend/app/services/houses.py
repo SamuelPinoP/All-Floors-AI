@@ -361,15 +361,30 @@ def another(
     return {"title": title, "designs": make(recipe, blueprint, liked)}
 
 
+def offer(recipe: Recipe, shown: list[dict[str, Any]], where: str | None) -> str:
+    """What the chat says beside the designs, before one of them is built."""
+    looks = " scary" if recipe.spooky else " modern" if recipe.modern else ""
+    said = f"Here are {len(shown)}{looks} {recipe.noun}s to pick from. You can walk into each of them."
+    return said + _then(recipe, where)
+
+
+def _then(recipe: Recipe, where: str | None) -> str:
+    """Where the pick goes, and what of the wish can't be made."""
+    said = f" The one you pick goes {where}." if where else " Then click where it should stand."
+    if recipe.where and not where:
+        said = f" I can't find \"{recipe.where}\" here, so click where it should stand once you've picked."
+    if recipe.stairs:
+        said += " I can't build stairs yet, so they have one floor."
+    elif recipe.floors > 1:
+        said += " Their upper floors can't be reached yet, because there are no stairs."
+    if recipe.left_out:
+        said += f" I didn't understand \"{recipe.left_out}\", so I left that out."
+    return said
+
+
 def answer(recipe: Recipe, shown: list[dict[str, Any]]) -> str:
-    """What the chat says once the first design stands."""
-    name = shown[0]["name"]
-    if recipe.count > 1:
-        said = f"Built {recipe.count} houses."
-    else:
-        surprise = shown[0]["command"]["surprise"]
-        find = f", with {SURPRISES[surprise][0]} inside" if surprise else ""
-        said = f"Built a {name[0].lower()}{name[1:]}{find}. You can walk in. {len(shown) - 1} other designs are ready."
+    """What the chat says once several stand."""
+    said = f"Built {recipe.count} houses."
     if recipe.stairs:
         said += " I can't build stairs yet, so "
         said += "it has one floor." if recipe.floors == 1 else "its upper floors can't be reached."
