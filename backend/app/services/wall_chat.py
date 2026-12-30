@@ -271,15 +271,26 @@ def _plain(metres: float) -> str:
     return f"{metres:.2f}".rstrip("0").rstrip(".") + " m" if metres >= 1 else f"{round(metres * 100)} cm"
 
 
-def answer(recipe: Recipe, shown: list[dict[str, Any]]) -> str:
-    """What the chat says once the first design stands."""
+def offer(recipe: Recipe, shown: list[dict[str, Any]], where: str | None) -> str:
+    """What the chat says beside the designs, before one of them is built."""
     long, high, thick = shown[0]["command"]["size"]
-    if recipe.count > 1:
-        said = f"Built {recipe.count} walls."
+    opening = f" with a {recipe.opening}" if recipe.opening else ""
+    said = (f"Here are {len(shown)} walls{opening} to pick from: {_plain(long)} long, {_plain(high)} high and "
+            f"{_plain(thick)} thick.")
+    if where:
+        said += f" The one you pick goes {where}."
+    elif recipe.where:
+        said += f" I can't find \"{recipe.where}\" here, so click where it should stand once you've picked."
     else:
-        name, opening = shown[0]["name"], f" with a {recipe.opening}" if recipe.opening else ""
-        said = (f"Built a {name[0].lower()}{name[1:]}{opening}: {_plain(long)} long, {_plain(high)} high and "
-                f"{_plain(thick)} thick. {len(shown) - 1} other designs are ready.")
+        said += " Then click where it should stand."
+    if recipe.left_out:
+        said += f" I didn't understand \"{recipe.left_out}\", so I left that out."
+    return said
+
+
+def answer(recipe: Recipe, shown: list[dict[str, Any]]) -> str:
+    """What the chat says once several stand."""
+    said = f"Built {recipe.count} walls."
     if recipe.where:
         said += f" I can't find \"{recipe.where}\" yet, so it stands where you were looking. Drag it to move it."
     if recipe.left_out:

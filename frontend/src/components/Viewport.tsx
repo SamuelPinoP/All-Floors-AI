@@ -75,6 +75,8 @@ export interface ViewportHandle {
   fieldViews: (enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => void;
   /** Takes a brush out over the ground, or puts it away with null. */
   setBrush: (brush: WorldBrush | null) => void;
+  /** The way that a brush's thing faces, in radians. */
+  carriedTurn: () => number;
   /** The whole world, or one object, as a binary glTF file. */
   exportModel: (side?: number) => Promise<Blob>;
   /** The models of the world, or of one object, in a ZIP for game engines. */
@@ -85,6 +87,8 @@ export interface ViewportHandle {
 }
 
 export interface WorldBrush extends BrushTool {
+  /** Something that isn't in the world yet, held under the pointer. */
+  thing?: SceneObject;
   onStroke: (path: GroundSpot[]) => void;
 }
 
@@ -343,7 +347,12 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     findCosts: () => viewRef.current?.findCosts() ?? Promise.resolve(null),
     showField: (shape, pulled) => viewRef.current?.showField(shape, pulled ?? null),
     fieldViews: (enemy, friend) => viewRef.current?.fieldViews(enemy, friend),
-    setBrush: (brush) => { brushRef.current = brush; viewRef.current?.setBrush(brush); },
+    setBrush: (brush) => {
+      brushRef.current = brush;
+      viewRef.current?.setBrush(brush);
+      viewRef.current?.carry(brush?.thing ?? null);
+    },
+    carriedTurn: () => viewRef.current?.carriedTurn() ?? 0,
   }));
 
   return (

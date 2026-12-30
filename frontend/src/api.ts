@@ -52,7 +52,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!response.ok) throw response.status < 500 ? new Refused(await errorMessage(response)) : new Error(await errorMessage(response));
-  return (await response.json()) as T;
+  // Some answers are only "done", with nothing in them.
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 /** One file that goes to another program: what it's called, which recording it is, and how loud. */
@@ -83,8 +84,12 @@ export const api = {
     }),
   moreDesigns: (id: string, turn: string, wish: { like?: string; answer?: string }) =>
     request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/more`, { method: "POST", body: JSON.stringify(wish) }),
-  pickDesign: (id: string, turn: string, design: string, lookingAt?: [number, number]) =>
-    request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/pick`, { method: "POST", body: JSON.stringify({ design, looking_at: lookingAt }) }),
+  /** Puts a design in the world. `spot` is where somebody clicked for it to stand, and the way it faces. */
+  pickDesign: (id: string, turn: string, design: string, lookingAt?: [number, number], spot?: { at: [number, number]; turn: number }) =>
+    request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/pick`, { method: "POST", body: JSON.stringify({ design, looking_at: lookingAt, ...spot }) }),
+  /** Puts a design into Created, for any world, without placing it. */
+  keepDesign: (id: string, turn: string, design: string) =>
+    request<unknown>(`/api/projects/${id}/designs/${turn}/keep`, { method: "POST", body: JSON.stringify({ design }) }),
   forget: (id: string, person: string) =>
     request<unknown>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talks`, { method: "DELETE" }),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),

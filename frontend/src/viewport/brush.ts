@@ -40,6 +40,8 @@ export class Brush {
     private onStroke: (path: GroundSpot[]) => void,
     /** Called when the brush comes out or goes away. */
     private onHold: (held: boolean) => void,
+    /** Where on the ground the pointer is, while the brush is out. */
+    private onSpot: (at: [number, number, number] | null) => void = () => {},
   ) {
     this.ring.frustumCulled = this.dots.frustumCulled = false;
     this.scene.add(this.ring, this.dots);
@@ -120,6 +122,7 @@ export class Brush {
     if (!this.takes(event)) return;
     const at = this.spot(event.clientX, event.clientY);
     this.ring.visible = at !== null;
+    this.onSpot(at);
     if (!at) return;
     this.drawRing(at[0], at[2]);
     if (!this.stroke) return;

@@ -92,17 +92,20 @@ def test_a_wall_gets_a_door_and_loses_it():
     assert changed("make it brick") is None and changed("make the wall sing") is None
 
 
-def test_a_wall_stands_at_once_and_other_designs_wait(client, world):
+def test_designs_of_a_wall_come_first_and_one_is_put_in_the_world(client, world):
     result = said(client, world, "build a stone wall 6 m long")
-    [wall] = standing(result["project"])
+    assert not standing(result["project"])
     turn = result["project"]["chat_messages"][-1]
     [shown] = turn["designs"]["rounds"]
     assert "6 m long, 2.5 m high and 45 cm thick" in turn["reply"]
-    assert wall["size"] == [6, 2.5, 0.45] and wall["asset"]["archetype"] == "wall"
     assert turn["designs"]["kind"] == "wall" and len({design["name"] for design in shown["designs"]}) == 4
     assert all(design["thing"]["size"][0] == 6 for design in shown["designs"])
+    url = f"/api/projects/{world}/designs/{turn['id']}/pick"
+    first = client.post(url, json={"design": shown["designs"][0]["id"], "at": [20, 20]}).json()
+    [wall] = standing(first["project"])
+    assert wall["size"] == [6, 2.5, 0.45] and wall["asset"]["archetype"] == "wall"
     other = shown["designs"][3]
-    after = client.post(f"/api/projects/{world}/designs/{turn['id']}/pick", json={"design": other["id"]}).json()
+    after = client.post(url, json={"design": other["id"]}).json()
     [swapped] = standing(after["project"])
     assert swapped["label"] == other["name"] and swapped["position"] == wall["position"]
     taller = said(client, world, "make the wall 4 m high")["project"]

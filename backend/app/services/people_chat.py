@@ -1155,9 +1155,11 @@ class _World:
         raise CannotDirect(f"There is no {words.removeprefix('the ')} in this world.")
 
 
-def find_place(project: Object, words: str, near: tuple[float, float]) -> tuple[float, float]:
+def find_place(
+    project: Object, words: str, near: tuple[float, float], selected_id: str | None = None
+) -> tuple[float, float]:
     """Where a place is that somebody names, seen from `near`. Raises CannotDirect when it isn't there."""
-    place = _World(project, None).find(words, near)
+    place = _World(project, selected_id).find(words, near)
     return place.x, place.z
 
 

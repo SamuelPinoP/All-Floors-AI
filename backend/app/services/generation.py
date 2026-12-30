@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import random
 import re
 import time
@@ -45,6 +46,7 @@ from app.services import (
     spell_chat,
     wall_chat,
     water_chat,
+    whereabouts,
 )
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
 from app.services.floors import (
@@ -59,7 +61,7 @@ from app.services.floors import (
     with_ground,
 )
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
-from app.services.placing import Asked, settle
+from app.services.placing import Asked, along_a_road, settle
 from app.services.replies import TOO_MUCH, describe, links_in, nothing_changed
 from app.services.scene_edits import (
     AddAssetInstance,
@@ -103,7 +105,7 @@ from app.store import Store
 from app.world_file import OPENED
 
 log = logging.getLogger("prompt2world.generation")
-# What the chat builds at once from its words, with other designs to swap it for.
+# What the chat makes designs of from its words, by rules.
 BUILT = {"house": houses, "wall": wall_chat}
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
@@ -1109,7 +1111,7 @@ class GenerationService:
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
 
-            # So is a house or a wall to add. It stands at once, and other designs wait beside the answer.
+            # So is a house or a wall to add: several designs come first, and nothing is built until one is picked.
             for kind, maker in BUILT.items():
                 recipe = await asyncio.to_thread(maker.read, message, project.get("preview") or {}, selected_object_id)
                 if recipe is not None:
@@ -1262,21 +1264,23 @@ class GenerationService:
     async def _build(
         self, project: dict[str, Any], message: str, kind: str, recipe: Any, asked: Asked, started: float
     ) -> dict[str, Any]:
-        """Builds the first design for a message, and keeps the others to pick from."""
+        """Designs to pick from for one thing. Several at once, such as three houses, are built right away."""
         maker, project_id = BUILT[kind], project["id"]
         blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
         applied: dict[str, Any] = {"project": project, "changes": []}
         kept = None
         try:
             made = await asyncio.to_thread(maker.make, recipe, blueprint)
-            commands = [maker.command_of(made[i % len(made)]) for i in range(recipe.count)]
-            applied = await self._apply_edits_unlocked(
-                project_id, SceneEditBatch.model_validate({"commands": commands}), message, asked)
-            reply = maker.answer(recipe, made)
             if recipe.count == 1:
+                where, at = await asyncio.to_thread(self._place_of, project, recipe.where, asked)
                 kept = {"kind": kind, "rounds": [{"title": "First designs", "designs": made}], "question": None,
-                        "picked": [made[0]["id"]], "placed": applied["changes"][0]["object_id"],
-                        "recipe": asdict(recipe)}
+                        "picked": [], "where": where, "at": at, "recipe": asdict(recipe)}
+                reply = maker.offer(recipe, made, where)
+            else:
+                commands = [maker.command_of(made[i % len(made)]) for i in range(recipe.count)]
+                applied = await self._apply_edits_unlocked(
+                    project_id, SceneEditBatch.model_validate({"commands": commands}), message, asked)
+                reply = maker.answer(recipe, made)
         except (SceneEditError, ValidationError) as exc:
             reply = str(exc) if isinstance(exc, SceneEditError) else f"A {kind} with these measures can't be built."
         engine = self._chat_fallback_engine(
@@ -1285,11 +1289,20 @@ class GenerationService:
         result = self._chat_edit_result(applied, engine, project, reply)
         return await self._record_chat(project_id, message, result | ({"designs": kept} if kept else {}))
 
+    @staticmethod
+    def _place_of(project: dict[str, Any], words: str, asked: Asked) -> tuple[str | None, list[float] | None]:
+        """Where a message wants something, in its own words, and the spot. A place beside a road is found later."""
+        if road := along_a_road(asked.message):
+            return road, None
+        near = asked.looking_at or (0.0, 0.0)
+        at = whereabouts.find(words, project, near, asked.selected_object_id) if words else None
+        return (words, [*at]) if at else (None, None)
+
     async def _swap(
         self, project: dict[str, Any], turn: dict[str, Any], kept: dict[str, Any], design: dict[str, Any],
-        looking_at: tuple[float, float] | None,
+        looking_at: tuple[float, float] | None, at: tuple[float, float] | None = None, turn_to: float = 0.0,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Another design in the place of the house or wall that a message built, as one step to undo."""
+        """A design on its place, or in the place of the house or wall that a message built, as one step to undo."""
         standing = next((obj for obj in project["preview"]["objects"] if obj["id"] == kept.get("placed")), None)
         try:
             command = AddObject.model_validate(BUILT[kept["kind"]].command_of(design, standing))
@@ -1298,9 +1311,13 @@ class GenerationService:
         gone = [{"type": "delete_objects", "object_ids": [standing["id"]]}] if standing else []
         batch = SceneEditBatch.model_validate({"commands": [*gone, command]})
         # One that takes another's place knows where it stands.
-        asked = None if standing else Asked(turn["message"], None, looking_at)
+        spot = at or (tuple(kept["at"]) if kept.get("at") else None)
+        if spot and not at and looking_at:
+            turn_to = math.atan2(looking_at[0] - spot[0], looking_at[1] - spot[1])
+        asked = None if standing else Asked(turn["message"], None, looking_at, at=spot, turn=turn_to)
         applied = await self._apply_edits_unlocked(project["id"], batch, turn["message"], asked)
-        reply = f"{design['name']} stands there now." if standing else f"{design['name']} is in the world."
+        said = f" {kept['where']}" if kept.get("where") and not at else ""
+        reply = f"{design['name']} stands{' there now' if standing else said or ' in the world'}."
         result = self._chat_edit_result(applied, EngineInfo.model_validate(turn["engine"]), project, reply)
         added = [change["object_id"] for change in applied["changes"] if change["type"] == "add_object"]
         return result, {"designs": kept | {"picked": [design["id"]], "placed": added[-1]}}
@@ -1370,22 +1387,33 @@ class GenerationService:
         return kept | {"rounds": rounds, "question": question, "recipe": asdict(recipe)}
 
     async def pick_design(
-        self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None = None
+        self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None = None,
+        at: tuple[float, float] | None = None, turn: float = 0.0,
     ) -> dict[str, Any]:
         """Puts one design in the world, as one step to undo. The others stay with the message."""
         async with self.lock:
-            result, picked = await self._pick_unlocked(project_id, turn_id, design_id, looking_at)
+            result, picked = await self._pick_unlocked(project_id, turn_id, design_id, looking_at, at, turn)
             change = {key: result[key] for key in ("reply", "changes", "links", "edited_at")} | picked
             return {**result, "project": await asyncio.to_thread(self.store.change_chat, project_id, turn_id, change)}
 
+    async def keep_design(self, project_id: str, turn_id: str, design_id: str) -> None:
+        """Remembers a design for every world. It isn't placed anywhere."""
+        _, _, kept, _ = await asyncio.to_thread(self._set_of, project_id, turn_id)
+        thing = self._one_of(kept, design_id).get("thing")
+        entry = created.entry_of(project_id, thing | {"id": f"edit_{thing['id']}"}) if thing else None
+        if entry is None:
+            raise designs.NoDesign("This design can't be kept without placing it.")
+        await asyncio.to_thread(self.store.note_created, [entry])
+
     async def _pick_unlocked(
-        self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None
+        self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None,
+        at: tuple[float, float] | None = None, turn_to: float = 0.0,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """The edit that a pick comes to, and what to write into the message with the designs."""
         project, turn, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
         design = self._one_of(kept, design_id)
         if kept["kind"] in BUILT:
-            return await self._swap(project, turn, kept, design, looking_at)
+            return await self._swap(project, turn, kept, design, looking_at, at, turn_to)
         try:
             command = await asyncio.to_thread(people_chat.designed, recipe, design, project, looking_at)
             batch = SceneEditBatch.model_validate({"commands": [command]})
