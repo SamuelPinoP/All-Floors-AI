@@ -138,6 +138,9 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
 /** Whether a world has iron lamps with warm light, or slim modern ones. */
 export const ironLamps = ({ lighting, theme }: Pick<Preview, "lighting" | "theme">) => !lighting.neon && !["cyberpunk", "industrial"].includes(theme);
 
+/** One object, ready to be put among the others. */
+interface Made { shape: Shape; leaves: ReturnType<typeof leafRanges>["found"] }
+
 /** Every building, car and street thing of a world, drawn in a few calls. */
 export class Buildings extends THREE.Group {
   /** Which triangles of a mesh belong to which building. */
@@ -155,6 +158,8 @@ export class Buildings extends THREE.Group {
   private rooms: { object: SceneObject; middle: THREE.Vector3; reach: number; fine: number; mesh: THREE.Mesh | null }[] = [];
   private materials: BuildingMaterials | null = null;
   private textures: ReturnType<typeof createWallTextures> | null = null;
+  /** What each building and street thing was made of last time. A change in the world mostly leaves all but one of them as they were. */
+  private made = new Map<string, Made>();
 
   /** The street things that finished models draw. */
   readonly props: Props;
@@ -182,6 +187,7 @@ export class Buildings extends THREE.Group {
       const on = name && standOn(object, surface);
       return name ? [{ object, name, y: on?.y ?? object.position[1], up: on?.up }] : [];
     }), clutter);
+    const kept = this.made, made = this.made = new Map<string, Made>();
     if (!ours.length) return new Set();
     this.add(this.props);
     this.materials ??= createBuildingMaterials(this.surfaces);
@@ -200,15 +206,24 @@ export class Buildings extends THREE.Group {
         this.await(object, detail);
         continue;
       }
-      const before = shape.counts, lamps = shape.glows.length, leaves = leafRanges(shape, object.id);
-      raise(shape, object, detail, old, surface, { modelled: Boolean(this.props.modelOf(object, old)), leaf: leaves.each, empty: true });
+      const modelled = Boolean(this.props.modelOf(object, old)), key = JSON.stringify([object, detail, old, modelled, standOn(object, surface)]);
+      let part = kept.get(key) ?? made.get(key);
+      if (!part) {
+        const alone = new Shape(), leaves = leafRanges(alone, object.id);
+        raise(alone, object, detail, old, surface, { modelled, leaf: leaves.each, empty: true });
+        for (const glow of alone.glows) glow.id = object.id;
+        part = { shape: alone.finish(), leaves: leaves.found };
+      }
+      made.set(key, part);
+      const before = shape.counts, { leaves } = part;
+      shape.take(part.shape);
+      shape.glows.push(...part.shape.glows.map((glow) => ({ ...glow })));
       this.await(object, detail);
-      if (shape.hung.length) this.doors.set(object.id, shape.hung);
-      for (const glow of shape.glows.slice(lamps)) glow.id = object.id;
+      if (part.shape.hung.length) this.doors.set(object.id, part.shape.hung);
       const after = shape.counts;
       for (const [name, start] of Object.entries(before) as [Part, number][]) {
         const count = after[name] - start;
-        if (count) ranges[name].push({ start, count, id: object.id }, ...(leaves.found[name] ?? []));
+        if (count) ranges[name].push({ start, count, id: object.id }, ...(leaves[name] ?? []).map((leaf) => ({ ...leaf, start: leaf.start + start })));
       }
     }
     for (const [name, geometry] of Object.entries(shape.build()) as [Part, THREE.BufferGeometry | null][]) {
@@ -342,6 +357,7 @@ export class Buildings extends THREE.Group {
 
   dispose() {
     this.clearMeshes();
+    this.made.clear();
     this.props.dispose();
     this.materials?.dispose();
     this.textures?.dispose();

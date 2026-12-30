@@ -10,7 +10,7 @@ import { broadLeaves } from "./foliage/sprigs";
 import { pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { GROUND_NOISE } from "./terrainSurface";
 import { BARK_PEAK, barkTiles, NATURAL_BARK, type BarkTiles } from "./treeBark";
-import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind } from "./treeShapes";
+import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind, type TreeShape } from "./treeShapes";
 import { WIND_GLSL, type Wind } from "./wind";
 
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead", shrub: "bush", moss_patch: "bush" };
@@ -203,6 +203,9 @@ export class Forest extends THREE.Object3D {
   }
 
   private terrain: Preview["terrain"] | undefined;
+  /** What was made of each kind, variant and detail, and what is still to be made. */
+  private shapes = new Map<string, TreeShape>();
+  private coming: [string, TreeKind, number, TreeDetail, boolean][] = [];
 
   /** Replace all trees. `wild` ones are scenery that can't be picked. Returns the objects that are drawn here. */
   plant(objects: SceneObject[], preview: Preview, outside: ((x: number, z: number) => number) | null, wild: Growing[] = [], wet: (x: number, z: number) => boolean = () => false): Set<string> {
@@ -218,6 +221,12 @@ export class Forest extends THREE.Object3D {
     if (outside && drawn.size >= 12) this.trees.push(...this.beyond(preview, outside, wet));
     this.trees.push(...wild.map((plant) => ({ ...plant, id: null })));
     this.fill();
+    const wanted = new Map<string, Forest["coming"][number]>();
+    for (const { kind, shape: variant } of this.trees) for (const detail of [0, 1, 2] as const) for (const close of detail || isLow(kind) || !this.quality.barkReach ? [false] : [true, false]) {
+      const shape = variant % SHAPES, key = `${kind}-${shape}-${close ? "close" : detail}`;
+      if (!this.shapes.has(key)) wanted.set(key, [key, kind, shape, detail, close]);
+    }
+    this.coming = [...wanted.values()];
     return drawn;
   }
 
@@ -362,11 +371,28 @@ export class Forest extends THREE.Object3D {
     return material;
   }
 
+  private shape(key: string, kind: TreeKind, shape: number, detail: TreeDetail, close: boolean): TreeShape {
+    const known = this.shapes.get(key);
+    if (known) return known;
+    const made = treeShape(kind, shape, detail);
+    if (close) made.wood = closeBark(made.wood, kind, BARK_OF[kind]);
+    this.shapes.set(key, made);
+    return made;
+  }
+
+  /**
+   * Make one shape that this world's trees need sooner or later. A fine one takes as long as two pictures, so somebody
+   * who flies up to a wood would see the world stop at each of them. One a picture, and they are there before that.
+   */
+  private prepare() {
+    const next = this.coming.pop();
+    if (next) this.shape(...next);
+  }
+
   private batch(key: string, kind: TreeKind, shape: number, detail: TreeDetail, close: boolean, room: number): Batch {
     const existing = this.batches.get(key);
     if (existing && existing.wood.instanceMatrix.count >= room) return existing;
-    const parts = existing ? { wood: existing.wood.geometry, leaves: existing.leaves?.geometry ?? null } : treeShape(kind, shape, detail);
-    if (close && !existing) parts.wood = closeBark(parts.wood, kind, BARK_OF[kind]);
+    const parts = this.shape(key, kind, shape, detail, close);
     for (const mesh of existing ? [existing.wood, existing.leaves] : []) {
       mesh?.removeFromParent();
       mesh?.dispose();
@@ -447,7 +473,9 @@ export class Forest extends THREE.Object3D {
 
   /** Call once per frame. Returns true when trees changed their detail. */
   update(camera: THREE.Vector3): boolean {
-    if (!this.trees.length || camera.distanceToSquared(this.seenFrom) < 9) return false;
+    if (!this.trees.length) return false;
+    this.prepare();
+    if (camera.distanceToSquared(this.seenFrom) < 9) return false;
     this.seenFrom.copy(camera);
     this.fill();
     return true;
@@ -489,9 +517,11 @@ export class Forest extends THREE.Object3D {
   dispose() {
     this.removeFromParent();
     for (const { wood, leaves } of this.batches.values()) for (const mesh of [wood, leaves]) {
-      mesh?.geometry.dispose();
       mesh?.dispose();
     }
+    for (const { wood, leaves } of this.shapes.values()) { wood.dispose(); leaves?.dispose(); }
+    this.shapes.clear();
+    this.coming = [];
     this.batches.clear();
     for (const item of [...this.disposables, ...this.barks.values()]) item?.dispose();
   }

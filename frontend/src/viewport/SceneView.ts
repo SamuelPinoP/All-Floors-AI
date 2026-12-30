@@ -49,7 +49,7 @@ import { LightRig } from "./lightRig";
 import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, floorAt, groundHeight, lidOver } from "./playWorld";
+import { canWalk, floorAt, groundHeight, lidOver, type Blocked } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
@@ -139,6 +139,8 @@ interface Callbacks {
   onPosed: (from: Pose[], to: Pose[]) => void;
   /** What a drag has done so far, or null when it is over. */
   onNote: (note: string | null) => void;
+  /** The graphics card came back after it stopped. What it held is gone. */
+  onRestored: () => void;
   /** A right-click: where, on what, and the ground there. */
   onMenu: (spot: MenuSpot) => void;
   /** The brush touched the ground, once or along a stroke. */
@@ -149,7 +151,7 @@ interface Callbacks {
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
-const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {} };
+const UNHEARD: Callbacks = { onSelect() {}, onPosed() {}, onNote() {}, onMenu() {}, onFrame() {}, onTurned() {}, onStroke() {}, onStats() {}, onRestored() {} };
 
 export interface PlayListener {
   /** The player pressed E next to something. */
@@ -374,6 +376,8 @@ export class SceneView {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.className = "viewport-canvas";
     container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener("webglcontextlost", this.onStopped);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.onBack);
 
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.5, 20000);
     this.camera.position.set(420, 380, 520);
@@ -391,7 +395,7 @@ export class SceneView {
     this.weather.onStrike = (storm) => this.sound.thunder(storm);
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
-    this.wild = new Wild(this.quality, () => this.rig.invalidate());
+    this.wild = new Wild(this.quality, () => this.rig.stale());
     this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
@@ -418,6 +422,7 @@ export class SceneView {
     this.buildings.furnished = (mesh, ranges) => this.pickRanges.set(mesh, ranges);
     this.steering = new Steering(this.camera, this.controls, this.renderer.domElement, {
       ready: () => Boolean(this.preview) && !this.walker && !this.handles.holding,
+      size: () => this.bounds.size,
       lowest: (x, z) => this.lowest(x, z),
       ahead: () => this.ahead(),
       onNote: (note) => this.callbacks.onNote(note),
@@ -796,7 +801,8 @@ export class SceneView {
   }
 
   /** Whether a trunk or a cactus stands at a spot. */
-  private inTheWay = (point: { x: number; z: number }) => this.wild.blocks.at(point);
+  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over),
+    { top: (point: { x: number; z: number }) => this.wild.blocks.top(point) });
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
@@ -1636,6 +1642,8 @@ export class SceneView {
     const { position, target } = flight(share, this.route.from, this.route.target, this.route.spot);
     this.camera.position.copy(position);
     this.camera.lookAt(target);
+    // Shadows and detail follow this point, as they do when a person flies.
+    this.controls.target.copy(target);
   }
 
   /** The ground point at the middle of the view, as x and z. */
@@ -2156,7 +2164,14 @@ export class SceneView {
     }
   }
 
+  /** Windows took the graphics card away for a moment, for example because its memory was full. */
+  private onStopped = () => this.callbacks.onNote("The graphics card stopped for a moment. The world comes back by itself.");
+  /** What was on the card is gone, so the world is drawn anew. */
+  private onBack = () => { this.callbacks.onNote(null); this.callbacks.onRestored(); };
+
   dispose() {
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.onStopped);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.onBack);
     this.field?.dispose();
     this.field = null;
     this.stopPlay();
@@ -2321,7 +2336,7 @@ export class SceneView {
       this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
       this.terrainGroup.add(this.groundCover.group);
     }
-    this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.invalidate()));
+    this.rocks = this.track(new Rocks(preview, surface, this.quality, () => this.rig.stale()));
     this.terrainGroup.add(this.rocks);
     this.dressGround(preview.terrain_material ?? null);
   }
@@ -2719,7 +2734,7 @@ export class SceneView {
         this.atmosphereUpdate = 0;
       }
     }
-    if (this.arrival.update(performance.now() / 1000)) this.rig.invalidate();
+    if (this.arrival.update(performance.now() / 1000)) this.rig.stale();
     this.waters.tick(delta);
     const wind = this.liveAtmosphere?.wind ?? this.preview?.wind;
     this.foliageWind.time.value += delta * (wind?.speed ?? 1);
@@ -2747,7 +2762,8 @@ export class SceneView {
     this.drawWeather(delta);
     const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;
     const near = this.walker || this.photo ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);
-    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null || this.photo !== null, this.foliageWind.direction.value);
+    this.rig.update(delta * (wind?.speed ?? 1), this.camera, focus, near, this.walker !== null || this.photo !== null, this.foliageWind.direction.value,
+      this.still !== null);
     this.bounce?.update(focus, near, this.weather.lying.snow, this.weather.lightning);
     this.air?.move(delta * (wind?.speed ?? 1), this.foliageWind.direction.value);
     const { position } = this.camera, player = this.walker?.position ?? null;
@@ -2760,7 +2776,7 @@ export class SceneView {
       this.buildings.update(position),
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
-    if (moved.includes(true)) this.rig.invalidate();
+    if (moved.includes(true)) this.rig.stale();
     this.finish?.indoors(this.buildings.holds(position));
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);

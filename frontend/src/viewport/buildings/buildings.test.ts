@@ -120,3 +120,22 @@ describe("buildings", () => {
     for (const [, object] of EVERY.slice(0, 3)) expect(drawn(object, 0).walls!.index!.count).toBeLessThan(drawn(object, 2).walls!.index!.count * 0.65);
   });
 });
+
+describe("a shape made of others", () => {
+  it("holds what they held, in turn, and leaves them as they were", () => {
+    const home = (x: number) => ({ id: `h${x}`, kind: "building", label: "", category: "house", position: [x, 0, 0], size: [9, 7, 8], rotation_y: 0.4, color: "#998877", accent: "#665544", emissive: 0 }) as unknown as SceneObject;
+    const whole = new Shape(), joined = new Shape();
+    for (const x of [0, 30]) {
+      raise(whole, home(x), 1);
+      const one = new Shape();
+      raise(one, home(x), 1);
+      const before = one.finish().counts;
+      joined.take(one);
+      expect(one.counts).toEqual(before);
+    }
+    expect(joined.counts).toEqual(whole.counts);
+    const a = whole.build().walls!, b = joined.build().walls!;
+    expect(b.getAttribute("position").array).toEqual(a.getAttribute("position").array);
+    expect(b.index!.array).toEqual(a.index!.array);
+  });
+});

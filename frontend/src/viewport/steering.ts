@@ -5,6 +5,8 @@ import { between, type View } from "./cameraPath";
 const TURN = 0.0024, STEEPEST = 1.5, FAST = 4, GLIDE_MS = 650;
 /** Metres a second. */
 const SLOWEST = 1, FASTEST = 400;
+/** The shares of a world's width that a flight covers in a second at most, and that it goes away from the middle. Beyond is only haze. */
+const DASH = 0.3, AWAY = 2.2;
 /** Orbiting stays above the horizon. Looking up is for flying. */
 const HORIZON = Math.PI * 0.497;
 const KEYS = new Set(["w", "a", "s", "d", "q", "e", "shift"]);
@@ -16,11 +18,16 @@ export function heading(keys: ReadonlySet<string>): [number, number, number] {
   return wanted.map((value) => value / length) as [number, number, number];
 }
 
-export const faster = (speed: number, wheel: number) => Math.min(FASTEST, Math.max(SLOWEST, speed * 1.2 ** -Math.sign(wheel)));
+/** The highest speed in a world this wide: out of a small one, a jet would be gone in a second. */
+export const topSpeed = (size: number) => Math.min(FASTEST, Math.max(60, size * DASH));
+
+export const faster = (speed: number, wheel: number, most = FASTEST) => Math.min(most, Math.max(SLOWEST, speed * 1.2 ** -Math.sign(wheel)));
 
 interface Hooks {
   /** Whether the view may be steered now. */
   ready: () => boolean;
+  /** How wide the world is, in metres. */
+  size: () => number;
   /** The lowest the camera may be at a place. */
   lowest: (x: number, z: number) => number;
   /** How far away the thing in the middle of the view is. */
@@ -36,6 +43,8 @@ interface Hooks {
  */
 export class Steering {
   private keys = new Set<string>();
+  /** Whether this asked to hold the pointer. Play and other uses of the same canvas ask for themselves. */
+  private asked = false;
   private pointer: number | null = null;
   private speed = 20;
   private strayed = 0;
@@ -53,6 +62,7 @@ export class Steering {
     element.addEventListener("pointerdown", this.onDown);
     element.addEventListener("pointermove", this.onMove);
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) element.addEventListener(name, this.onUp);
+    element.ownerDocument?.addEventListener("pointerlockchange", this.onLock);
     element.addEventListener("wheel", this.onWheel, { passive: false });
     element.addEventListener("contextmenu", this.onMenu);
     window.addEventListener("keydown", this.onKeyDown, true);
@@ -93,10 +103,15 @@ export class Steering {
     const [right, up, ahead] = heading(this.keys);
     const wanted = new THREE.Vector3(right, 0, -ahead).applyQuaternion(this.camera.quaternion);
     wanted.y += up;
-    wanted.multiplyScalar(this.speed * (this.keys.has("shift") ? FAST : 1));
+    wanted.multiplyScalar(this.pace);
     this.velocity.lerp(wanted, 1 - Math.exp(-seconds * 12));
-    const step = this.velocity.clone().multiplyScalar(seconds), { position } = this.camera;
-    position.add(step);
+    const { position } = this.camera, before = position.clone(), end = this.hooks.size() * AWAY;
+    position.addScaledVector(this.velocity, seconds);
+    // Only a view that is still near stops there; one that was put further away may come back.
+    const out = Math.hypot(position.x, position.z), was = Math.max(end, Math.hypot(before.x, before.z));
+    if (out > was) { position.x *= was / out; position.z *= was / out; }
+    position.y = Math.min(position.y, Math.max(end, before.y));
+    const step = position.clone().sub(before);
     const under = this.hooks.lowest(position.x, position.z) - position.y;
     if (under > 0) { position.y += under; step.y += under; }
     this.controls.target.add(step);
@@ -108,6 +123,7 @@ export class Steering {
     this.element.removeEventListener("pointerdown", this.onDown);
     this.element.removeEventListener("pointermove", this.onMove);
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) this.element.removeEventListener(name, this.onUp);
+    this.element.ownerDocument?.removeEventListener("pointerlockchange", this.onLock);
     this.element.removeEventListener("wheel", this.onWheel);
     this.element.removeEventListener("contextmenu", this.onMenu);
     window.removeEventListener("keydown", this.onKeyDown, true);
@@ -133,6 +149,7 @@ export class Steering {
     this.keys.clear();
     this.velocity.set(0, 0, 0);
     this.element.style.cursor = "";
+    if (this.asked && this.locked) this.element.ownerDocument.exitPointerLock();
     this.controls.enableZoom = true;
     this.hooks.onNote(null);
     // Turn around what is in view now, and keep looking up if that is where the flight ended.
@@ -155,7 +172,12 @@ export class Steering {
     if (!(event.buttons & 2)) return this.stop();
     this.strayed += Math.abs(event.movementX) + Math.abs(event.movementY);
     if (this.strayed < 5) return;
-    this.element.style.cursor = "none";
+    if (this.element.style.cursor !== "none") {
+      this.element.style.cursor = "none";
+      // A free pointer stops at the edge of the screen, and the turn with it. Where it can't be held, that is still so.
+      this.asked = true;
+      try { void Promise.resolve(this.element.requestPointerLock?.()).catch(() => { this.asked = false; }); } catch { this.asked = false; }
+    }
     const way = this.controls.target.clone().sub(this.camera.position), far = way.length();
     const turn = Math.atan2(way.x, way.z) - event.movementX * TURN * this.mouse;
     const rise = Math.min(STEEPEST, Math.max(-STEEPEST, Math.asin(way.y / far) - event.movementY * TURN * this.mouse));
@@ -164,8 +186,21 @@ export class Steering {
     this.camera.lookAt(this.controls.target);
   };
 
+  private get locked() { return Boolean(this.element.ownerDocument) && this.element.ownerDocument.pointerLockElement === this.element; }
+
+  /** Esc or another window lets the pointer go. A hold that comes after the button was let go isn't wanted any more. */
+  private onLock = () => {
+    if (!this.asked) return;
+    if (this.locked && this.flying) return;
+    this.asked = false;
+    if (this.locked) this.element.ownerDocument.exitPointerLock();
+    else this.stop();
+  };
+
   private onUp = (event: PointerEvent) => {
     if (event.pointerId !== this.pointer) return;
+    // Holding the pointer takes the capture away by itself.
+    if (event.type === "lostpointercapture" && this.locked) return;
     this.stop();
     if (event.type === "pointerup" && this.strayed < 5) this.hooks.onClick(event.clientX, event.clientY);
   };
@@ -174,7 +209,7 @@ export class Steering {
     this.glide = null;
     if (!this.flying) return;
     event.preventDefault();
-    this.speed = faster(this.speed, event.deltaY);
+    this.speed = faster(this.speed, event.deltaY, topSpeed(this.hooks.size()));
     this.say();
   };
 
@@ -191,7 +226,10 @@ export class Steering {
 
   private onKeyUp = (event: KeyboardEvent) => { this.keys.delete(event.key.toLowerCase()); };
 
+  /** How fast it goes now, in metres a second. */
+  private get pace() { return Math.min(topSpeed(this.hooks.size()), this.speed * (this.keys.has("shift") ? FAST : 1)); }
+
   private say() {
-    this.hooks.onNote(`Flying at ${Math.round(this.speed * (this.keys.has("shift") ? FAST : 1))} m/s. The wheel changes the speed.`);
+    this.hooks.onNote(`Flying at ${Math.round(this.pace)} m/s. The wheel changes the speed.`);
   }
 }

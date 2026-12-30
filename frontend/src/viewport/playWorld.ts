@@ -3,7 +3,7 @@ import { walksAbout } from "../lib/people";
 import { BUILDING_DOOR } from "./buildings/doors";
 import { hollowOf, insideOf, openUp, type Block } from "./buildings/rooms";
 import { gridHeight, shapeOf } from "./ground/shape";
-import { hitsRock } from "./scenery/rockPlaces";
+import { hitsRock, rockTop } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
 import { inRiver, WADE, waterLevelAt } from "./water";
 
@@ -42,7 +42,7 @@ const stops = ({ y0, y1 }: Block, foot: number) => y1 > foot + STEP && y0 < foot
 
 /** Whether an object stands in the way. With `feet`, one that is low enough to step on or high enough to pass under doesn't. */
 export function hitsObject(point: Point, object: SceneObject, radius = 0.38, feet?: number): boolean {
-  if (feet !== undefined && (topOf(object) <= feet + STEP && standsOn(object) || object.position[1] >= feet + TALL)) return false;
+  if (feet !== undefined && (topOf(object) <= feet + STEP && object.kind !== "person" || object.position[1] >= feet + TALL)) return false;
   // Whoever walks about is somewhere else by now. The crowd knows where.
   if (walksAbout(object)) return false;
   // Somebody who walks can go in: only its walls and furniture stop them.
@@ -74,9 +74,11 @@ export interface Floor {
   object: SceneObject | null;
 }
 
-/** What feet at a height come down on: the ground, or the top of an object under them. */
-export function floorAt(preview: Preview, x: number, z: number, feet: number): Floor {
-  let floor: Floor = { height: landAt(preview, x, z), object: null };
+/** What feet at a height come down on: the ground, a rock or a trunk that lies there, or the top of an object under them. */
+export function floorAt(preview: Preview, x: number, z: number, feet: number, blocked?: Blocked): Floor {
+  const land = landAt(preview, x, z);
+  let floor: Floor = { height: land, object: null };
+  for (const top of [rockTop({ x, z }, preview), land + (blocked?.top?.({ x, z }) ?? 0)]) if (top > floor.height && top <= feet + STEP) floor = { height: top, object: null };
   for (const object of preview.objects) {
     const top = topOf(object), inside = hollowOf(object);
     if (inside) {
@@ -114,8 +116,12 @@ export function letGo(objects: SceneObject[], point: Point, feet: number): Scene
   });
 }
 
-/** Whether something of the wild, such as a boulder, stands at a spot. */
-export type Blocked = (point: Point) => boolean;
+/** Whether something of the wild, such as a trunk, stands at a spot, in the way of feet that are `over` metres above the ground. */
+export interface Blocked {
+  (point: Point, over?: number): boolean;
+  /** How high it is there, in metres above the ground. */
+  top?: (point: Point) => number;
+}
 
 /** Whether somebody can be at a spot. Feet at a height walk over what is lower. */
 export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number): boolean {
@@ -125,7 +131,7 @@ export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?
   const water = waterLevelAt(preview, point.x, point.z), land = landAt(preview, point.x, point.z);
   // Somebody on their feet wades in as far as they can stand. A place to start from is dry.
   if (water !== null && land < water + (feet === undefined ? 0.15 : -WADE)) return false;
-  return !blocked?.(point) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview)
+  return !blocked?.(point, feet === undefined ? undefined : feet + STEP - land) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview, undefined, feet === undefined ? undefined : feet + STEP)
     && !(hitsClutter(point, preview) && (feet === undefined || feet < land + LOW));
 }
 

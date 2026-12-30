@@ -225,6 +225,7 @@ export default function App() {
     setQuality(choice);
     setDrawing((times) => times + 1);
   }, []);
+  const redraw = useCallback(() => setDrawing((times) => times + 1), []);
   const lowered = useCallback((level: QualityLevel) => {
     setDrawing((times) => times + 1);
     setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it in Settings.`);
@@ -1089,6 +1090,7 @@ export default function App() {
               quality={quality}
               onLowered={lowered}
               drawing={drawing}
+              onRestored={redraw}
               newWorld={newWorld}
               onArrived={() => {
                 setNewWorld(null);

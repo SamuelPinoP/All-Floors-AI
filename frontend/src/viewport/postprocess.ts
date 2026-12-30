@@ -18,6 +18,15 @@ const DEPTH = `
     return p.xyz / p.w;
   }`;
 
+/**
+ * One spot of the picture that isn't a number, from a leaf seen exactly from its side for example, spreads through the glow
+ * until the whole screen is black, and one that is far too bright until it is white. Neither gets past this.
+ */
+const WHOLE = `
+  vec3 whole(vec3 light) {
+    return vec3(light.r >= 0.0 ? min(light.r, 500.0) : 0.0, light.g >= 0.0 ? min(light.g, 500.0) : 0.0, light.b >= 0.0 ? min(light.b, 500.0) : 0.0);
+  }`;
+
 /** Soft darkening in corners and where things touch, worked out from the depth of the picture alone. */
 class ContactShadePass extends Pass {
   private target: THREE.WebGLRenderTarget;
@@ -60,10 +69,11 @@ class ContactShadePass extends Pass {
     });
     this.blend = new THREE.ShaderMaterial({
       uniforms: { ...uniforms(), picture: { value: null }, shadeMap: { value: null } }, vertexShader: VERTEX,
-      fragmentShader: `${DEPTH}
+      fragmentShader: `${DEPTH}${WHOLE}
         uniform sampler2D picture, shadeMap;
         void main() {
           vec4 colour = texture2D(picture, at);
+          colour.rgb = whole(colour.rgb);
           float here = viewAt(at).z, sum = 0.0, total = 0.0;
           for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) {
             vec2 spot = at + (vec2(x, y) + 0.5) * pixel * 2.0;
@@ -72,6 +82,7 @@ class ContactShadePass extends Pass {
             total += weight;
           }
           float shade = sum / total;
+          if (!(shade >= 0.0)) shade = 1.0;
           // Bright, sunlit places keep more of their light than places already in shadow.
           float light = dot(colour.rgb, vec3(0.2126, 0.7152, 0.0722));
           gl_FragColor = vec4(colour.rgb * mix(shade, 1.0, smoothstep(0.35, 2.4, light) * 0.55), colour.a);
@@ -188,6 +199,9 @@ export class Finish {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
     }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
+    // The steps in between can go wrong as well.
+    const bright = this.bloom.materialHighPassFilter;
+    bright.fragmentShader = WHOLE + bright.fragmentShader.replace("vec4 texel = texture2D( tDiffuse, vUv );", "vec4 texel = texture2D( tDiffuse, vUv );\n texel.rgb = whole( texel.rgb );");
     const shade = this.shade = new ContactShadePass(camera, samples);
     if (air) air.depth = () => shade.depth;
     this.lens = new LensPass(camera);

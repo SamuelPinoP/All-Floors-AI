@@ -24,6 +24,19 @@ class Numbers {
     if (c !== undefined) data[this.length++] = c;
     if (d !== undefined) data[this.length++] = d;
   }
+  /** Everything in another list. */
+  addAll(other: Numbers) {
+    const length = this.length + other.length;
+    if (length + 4 > this.data.length) {
+      const bigger = new Float32Array(Math.max(length + 4, this.data.length * 2));
+      bigger.set(this.data);
+      this.data = bigger;
+    }
+    this.data.set(other.data.subarray(0, other.length), this.length);
+    this.length = length;
+  }
+  /** Give back the room that isn't used. */
+  trim() { this.data = this.data.slice(0, this.length); }
   done(): Float32Array { return this.data.slice(0, this.length); }
 }
 
@@ -121,6 +134,23 @@ export class Shape {
   glow([x, y, z]: Point, colour: THREE.Color, power: number, reach: number, halo = false) {
     const at = new THREE.Vector3().copy(this.at).addScaledVector(this.x, x).addScaledVector(this.y, y).addScaledVector(this.z, z);
     this.glows.push({ at: at.toArray(), colour, power, reach, halo });
+  }
+
+  private get lists(): Numbers[] {
+    const { solid, panes, lights, clear, sheets, glazing } = this;
+    return [...Object.values(solid), panes, lights, clear, sheets, glazing].flatMap((part) => Object.values(part));
+  }
+
+  /** Everything that another shape holds. That one stays as it is. */
+  take(other: Shape) {
+    const from = other.lists;
+    this.lists.forEach((list, i) => list.addAll(from[i]));
+  }
+
+  /** Nothing more is added, so it needs no room to grow. */
+  finish(): this {
+    for (const list of this.lists) list.trim();
+    return this;
   }
 
   /** How many triangles each list holds so far. */

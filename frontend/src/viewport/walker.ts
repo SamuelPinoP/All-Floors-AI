@@ -72,7 +72,7 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
     vx = (x - startX) / dt;
     vz = (z - startZ) / dt;
   }
-  const { height: floor, object } = floorAt(preview, x, z, feet), on = object?.id ?? null;
+  const { height: floor, object } = floorAt(preview, x, z, feet, blocked), on = object?.id ?? null;
   const drop = before - floor, run = Math.hypot(x - startX, z - startZ);
   // Down a step or with a lift that sinks, the feet stay on the floor.
   const stepsDown = drop <= STEP && Boolean(on || walker.on);

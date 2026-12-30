@@ -114,15 +114,16 @@ export function quality(level: QualityLevel): Quality {
 
 /** The level this PC gets: the one picked, the one Automatic settled on, or the one that suits its graphics card. */
 export function chooseQuality(): Quality {
-  for (const key of [QUALITY_KEY, SETTLED_KEY]) {
-    const saved = read(key);
-    if (isLevel(saved)) return quality(saved);
-  }
+  const saved = read(QUALITY_KEY);
+  if (isLevel(saved)) return quality(saved);
+  const settled = read(SETTLED_KEY)?.split("|") ?? [];
   // Asked on a canvas of its own, because edges are smoothed or not from the first frame on.
   const gl = document.createElement("canvas").getContext("webgl2");
   if (!gl) return quality("low");
   const name = rendererName(gl);
   gl.getExtension("WEBGL_lose_context")?.loseContext();
+  // What another card couldn't draw, such as the slower one of a laptop with two, says nothing about this one.
+  if (isLevel(settled[0]) && settled[1] === name) return quality(settled[0]);
   return quality(levelForRenderer(name));
 }
 
@@ -140,7 +141,7 @@ export class Pace {
   private slow = 0;
 
   /** What to do about a reading: draw softer, go down to a level, or nothing. */
-  watch(fps: number, level: QualityLevel, settled: boolean): QualityLevel | "softer" | null {
+  watch(fps: number, level: QualityLevel, settled: boolean, card = ""): QualityLevel | "softer" | null {
     // A world that is still opening, or a tab in the background, says nothing about this PC.
     if (!settled || fps < 2) { this.slow = 0; return null; }
     this.slow = fps < TOO_SLOW ? this.slow + 1 : 0;
@@ -151,7 +152,7 @@ export class Pace {
       return "softer";
     }
     const below = ORDER[ORDER.indexOf(level) - 1];
-    write(SETTLED_KEY, below);
+    write(SETTLED_KEY, `${below}|${card}`);
     this.sharpness = 1;
     return below;
   }
