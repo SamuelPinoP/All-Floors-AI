@@ -186,6 +186,7 @@ internal sealed class SelfUpdate : IDisposable
 
     public void Dispose()
     {
+        if (stopping.IsCancellationRequested) return; // The window is disposed of when it closes, and once more after that.
         stopping.Cancel();
         stopping.Dispose();
     }
