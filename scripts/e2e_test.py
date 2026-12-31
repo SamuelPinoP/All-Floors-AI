@@ -1587,7 +1587,7 @@ def local_ai(studio: Studio) -> str:
     page.reload()
     studio.wait_until_drawn()
     expect(card).to_have_count(0)
-    # The Windows app's menu opens it again.
+    # Settings > About opens it again in the Windows app.
     page.evaluate("window.dispatchEvent(new Event('open-local-ai'))")
     expect(studio.button("Resume download")).to_be_visible()
     studio.button("Home").click()
@@ -1972,6 +1972,11 @@ def without_a_mouse(studio: Studio) -> str:
     go_to(first)
     keys.press("ArrowDown")
     second = focused()
+    for _ in range(40):  # the focus moves once the list is drawn again
+        if second != first:
+            break
+        page.wait_for_timeout(250)
+        second = focused()
     assert second != first, "the arrow keys don't move through the list"
     keys.press("Enter")
     page.get_by_role("complementary", name=second).wait_for(timeout=WAIT_MS)
@@ -2254,6 +2259,85 @@ def cast_a_spell(studio: Studio) -> str:
     return f"a sentence made the spell and an enemy, and one press of Q left it {left:.0%} of its health"
 
 
+WINDOWS_APP = """(() => {
+    // Plays packaging/windows/installer/StudioWindow.cs: what the page says is kept, and answered as the window would.
+    const listeners = new Set(), news = { kind: 'update', state: 'looking', version: '', installed: '0.5.9', share: 0, why: '', automatic: true };
+    const tell = (data) => setTimeout(() => listeners.forEach((listener) => listener({ data })));
+    window.heard = [];
+    window.updateNews = (change) => tell({ ...Object.assign(news, change) });
+    window.chrome = Object.assign(window.chrome || {}, { webview: {
+        addEventListener: (_, listener) => listeners.add(listener), removeEventListener: (_, listener) => listeners.delete(listener),
+        postMessage: (message) => {
+            window.heard.push(message);
+            if (message.startsWith('bar:')) tell({ kind: 'buttons', width: 138 * devicePixelRatio });
+            if (message === 'update') tell(news);
+            if (message === 'update:on' || message === 'update:off') window.updateNews({ automatic: message === 'update:on' });
+        },
+    } });
+})()"""
+
+
+def windows_app(studio: Studio) -> str:
+    """The page as the Windows app shows it: one top bar, room for the window's buttons, and updates by itself (#546, #548)."""
+    page = studio.page
+    page.add_init_script(WINDOWS_APP)
+    studio.open_world()
+    bar = page.get_by_role("banner")
+    height = page.evaluate("Math.round(document.querySelector('.topbar').getBoundingClientRect().height * devicePixelRatio)")
+    assert f"bar:{height}" in page.evaluate("window.heard"), f"the window doesn't know its bar is {height} high"
+
+    def clear_of_the_buttons() -> None:
+        """Nothing to press lies under the window's buttons, in whatever width."""
+        page.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--window-buttons').trim() === '138px'")
+        under = page.evaluate("""() => [...document.querySelectorAll('.topbar button, .topbar a, dialog[open] button')]
+            .filter((button) => { const at = button.getBoundingClientRect();
+                return at.width && at.right > innerWidth - 138 && at.top < document.querySelector('.topbar').offsetHeight; })
+            .map((button) => button.ariaLabel || button.textContent)""")
+        assert not under, f"under the window's buttons: {under}"
+
+    clear_of_the_buttons()
+    drags = page.evaluate("""() => ['.topbar', '.topbar button'].map((what) => {
+        const style = getComputedStyle(document.querySelector(what));
+        return style.getPropertyValue('app-region') || style.getPropertyValue('-webkit-app-region'); })""")
+    assert drags == ["drag", "no-drag"], f"the bar moves the window and its buttons don't: {drags}"
+    studio.shot("windows-app-bar")
+
+    # A new version is on its way, then ready.
+    page.evaluate("window.updateNews({ state: 'getting', version: '0.6.0', share: 0.34 })")
+    bar.get_by_role("button", name="Getting 0.6.0: 34%").click()
+    about = page.get_by_role("dialog", name="Settings")
+    expect(about).to_contain_text("Getting version 0.6.0: 34%. You can go on working.")
+    clear_of_the_buttons()
+    studio.shot("windows-app-getting")
+    page.evaluate("window.updateNews({ state: 'ready', share: 1 })")
+    expect(about.get_by_role("button", name="Restart now")).to_be_visible()
+    about.get_by_label("Get new versions by itself when it opens").click()
+    page.wait_for_function("() => window.heard.includes('update:off')")
+    about.get_by_role("button", name="Third-party notices").click()
+    page.keyboard.press("Escape")
+    bar.get_by_role("button", name="Restart to update").click()
+    assert page.evaluate("window.heard.slice(-2)") == ["notices", "update:restart"], page.evaluate("window.heard")
+    page.evaluate("window.updateNews({ state: 'failed', why: 'The update to 0.6.0 did not finish.' })")
+    bar.get_by_role("button", name="Update didn't work").click()
+    expect(about).to_contain_text("The update to 0.6.0 did not finish.")
+    about.get_by_role("button", name="Try again").click()
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => window.heard.at(-1) === 'update:get'")
+
+    # A narrow window, then Play, which has a slim bar of its own.
+    page.set_viewport_size({"width": 900, "height": 600})
+    clear_of_the_buttons()
+    studio.shot("windows-app-narrow")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    studio.button("Play world").click()
+    expect(page.locator(".play")).to_be_visible()
+    slim = page.evaluate("Math.round(document.querySelector('.topbar').getBoundingClientRect().height * devicePixelRatio)")
+    page.wait_for_function("(slim) => window.heard.at(-1) === `bar:${slim}`", arg=slim)
+    assert 0 < slim < height, f"Play's bar is {slim} high, the studio's {height}"
+    studio.shot("windows-app-play")
+    return "one bar holds the page's and the window's buttons, moves the window, and an update shows from its start to its restart"
+
+
 TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "scene": ("Prompt to scene", prompt_to_scene),
     "home": ("Home screen", home_screen),
@@ -2288,6 +2372,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "game": ("A game without the studio", a_game),
     "falling": ("Things that fall", things_that_fall),
     "local-ai": ("Local AI offer", local_ai),
+    "windows-app": ("The page inside the Windows app", windows_app),
     "own-models": ("Your own models", own_models),
     "model-editor": ("Editing a model", model_editor),
     "model-further": ("A model goes to another program and comes back", model_goes_out),

@@ -56,6 +56,11 @@
   --weight-medium: 500;
   --weight-strong: 600;
 
+  /* What the Windows app's own buttons take from the top of the page: lib/studioWindow.ts fills these in. */
+  --window-buttons: 0px;
+  --window-bar: 0px;
+  --dialog-height: calc(100vh - 24px - 2 * var(--window-bar));
+
   /* Space, on a 4 px step. */
   --space-1: 4px;
   --space-2: 8px;

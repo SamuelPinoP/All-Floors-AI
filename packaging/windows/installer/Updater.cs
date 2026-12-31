@@ -6,72 +6,12 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Forms;
 
-// The studio's Update button: downloads the newest setup file, checks it and hands over
-// to it. Setup closes the studio, updates it and opens it again.
-internal sealed class UpdateWindow : StudioDialog
-{
-    private readonly string folder;
-    private readonly CancellationTokenSource stopping = new CancellationTokenSource();
-
-    internal UpdateWindow(string folder) : base("Update All Floors AI")
-    {
-        this.folder = folder;
-        StartPosition = FormStartPosition.CenterParent;
-        ShowInTaskbar = false;
-        Shown += delegate { if (!OnlyPictures) Download(); };
-        FormClosing += delegate { stopping.Cancel(); };
-    }
-
-    private async void Download()
-    {
-        PresentWork("Getting the new version", "The studio closes and opens again when it's ready. Your worlds stay as they are.");
-        string problem;
-        try
-        {
-            string setup = await Task.Run(delegate { return Updater.Download(Updater.Address, folder, Report, stopping.Token); });
-            ProcessStartInfo start = new ProcessStartInfo(setup, "--update --install-dir \"" + folder + "\"");
-            start.UseShellExecute = false;
-            using (Process.Start(start)) { }
-            Close();
-            return;
-        }
-        catch (OperationCanceledException) { problem = "The download took too long. Check your connection and try again."; }
-        catch (HttpRequestException) { problem = "The download didn't work. Check your connection and try again."; }
-        catch (Exception error) { problem = error.Message; }
-        if (stopping.IsCancellationRequested) return;
-        PresentProblem(problem);
-    }
-
-    private void PresentProblem(string message)
-    {
-        Present("No update this time", message + " Nothing has changed.", "Try again", delegate { Download(); }, "Close", delegate { Close(); });
-    }
-
-    internal static void SavePictures(string folder, string directory)
-    {
-        using (UpdateWindow window = new UpdateWindow(folder))
-        {
-            window.PreparePictures();
-            window.PresentWork("Getting the new version", "The studio closes and opens again when it's ready. Your worlds stay as they are.");
-            window.SavePicture(directory, "update-downloading");
-            window.PresentProblem("The download didn't work. Check your connection and try again.");
-            window.SavePicture(directory, "update-problem");
-        }
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) stopping.Dispose();
-        base.Dispose(disposing);
-    }
-}
-
+// Gets the newest setup file, checks it and hands over to it. Setup closes the studio, updates it and opens it again.
 internal static class Updater
 {
-    internal const string Address = "https://github.com/SamuelPinoP/All-Floors-AI/releases/latest/download/";
+    internal const string Releases = "https://github.com/SamuelPinoP/All-Floors-AI/releases/latest";
+    internal const string Address = Releases + "/download/";
     private const string SetupName = "All-Floors-AI-Setup.exe";
 
     private static string Downloads(string folder) { return Path.Combine(folder, ".runtime", "updates"); }
@@ -89,6 +29,8 @@ internal static class Updater
             string sum = client.GetAsync(address + SetupName + ".sha256", stop).GetAwaiter().GetResult().EnsureSuccessStatusCode().Content.ReadAsStringAsync().GetAwaiter().GetResult();
             Match expected = Regex.Match(sum, "^([0-9a-f]{64})  " + Regex.Escape(SetupName) + "\\s*$");
             if (!expected.Success) throw new InvalidDataException("The new version has no checksum, so it wasn't used.");
+            // What an earlier start got, or what a setup that failed left, needn't come again.
+            if (!File.Exists(setup) || SumOf(setup) != expected.Groups[1].Value)
             using (HttpResponseMessage response = client.GetAsync(address + SetupName, HttpCompletionOption.ResponseHeadersRead, stop).GetAwaiter().GetResult())
             using (Stream from = response.EnsureSuccessStatusCode().Content.ReadAsStreamAsync().GetAwaiter().GetResult())
             using (FileStream to = File.Create(setup))
@@ -104,19 +46,49 @@ internal static class Updater
                     if (report != null && total > 0) report((double)done / total);
                 }
             }
-            using (FileStream file = File.OpenRead(setup))
-            using (SHA256 hash = SHA256.Create())
-                if (BitConverter.ToString(hash.ComputeHash(file)).Replace("-", "").ToLowerInvariant() != expected.Groups[1].Value)
-                {
-                    file.Close();
-                    File.Delete(setup);
-                    throw new InvalidDataException("The downloaded file was damaged, so it wasn't used.");
-                }
+            if (SumOf(setup) != expected.Groups[1].Value)
+            {
+                File.Delete(setup);
+                throw new InvalidDataException("The downloaded file was damaged, so it wasn't used.");
+            }
         }
         string installed = FileVersionInfo.GetVersionInfo(Path.Combine(folder, InstallTarget.Launcher)).ProductVersion;
         if (!IsNewer(FileVersionInfo.GetVersionInfo(setup).ProductVersion, installed))
             throw new InvalidOperationException("You already have the newest version, " + installed + ".");
         return setup;
+    }
+
+    private static string SumOf(string file)
+    {
+        using (FileStream content = File.OpenRead(file))
+        using (SHA256 hash = SHA256.Create())
+            return BitConverter.ToString(hash.ComputeHash(content)).Replace("-", "").ToLowerInvariant();
+    }
+
+    private static string Mark(string folder) { return Path.Combine(folder, ".runtime", "update-tried.txt"); }
+
+    // Starts the setup file. The mark tells the next start of the studio what was tried.
+    internal static void HandOver(string setup, string folder, string version)
+    {
+        ProcessStartInfo start = new ProcessStartInfo(setup, "--update --install-dir \"" + folder + "\"");
+        start.UseShellExecute = false;
+        File.WriteAllText(Mark(folder), version);
+        try { using (Process.Start(start)) { } }
+        catch { TakeMark(folder); throw; }
+    }
+
+    // The version that was handed to setup since the last start, or null.
+    internal static string TakeMark(string folder)
+    {
+        try
+        {
+            if (!File.Exists(Mark(folder))) return null;
+            string version = File.ReadAllText(Mark(folder)).Trim();
+            File.Delete(Mark(folder));
+            return Regex.IsMatch(version, "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$") ? version : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     // 0.6.0 is newer than 0.6.0-preview.2, which is newer than 0.6.0-preview.1 and 0.5.9.
@@ -143,11 +115,16 @@ internal static class Updater
         catch (UnauthorizedAccessException) { }
     }
 
-    // For the test on CI: the same download and checks against files served by the test itself.
+    // For the test on CI: the same question, download and checks, against what the test itself serves.
     internal static string Check(string address, string folder)
     {
         if (!new Uri(address).IsLoopback) throw new ArgumentException("The update check only reads from this PC.");
-        try { Download(address, folder, null, CancellationToken.None); return "ready"; }
+        try
+        {
+            if (address.EndsWith("/latest", StringComparison.Ordinal)) return SelfUpdate.Newest(address, CancellationToken.None);
+            Download(address, folder, null, CancellationToken.None);
+            return "ready";
+        }
         catch (Exception error) { return error.Message; }
     }
 }

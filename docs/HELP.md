@@ -9,7 +9,7 @@ The installer isn't signed yet, so Windows may say it protected your PC. If you 
 
 You need Windows 11 and nothing else: Python and everything the studio needs are inside. The studio window uses Microsoft Edge WebView2, which Windows 11 normally has; if it's missing, install the [Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) from Microsoft.
 
-**Update:** press **Update** in the studio when it offers a newer version, or open a newer setup file. Your worlds and the local AI stay.
+**Update:** it updates by itself. Each time the studio opens, it asks GitHub for the newest version. When there is one, the start screen says so and shows how far the download is, then the studio closes, updates and opens again. **Open the studio meanwhile** lets you work while it comes, and the top bar then says **Restart to update**. On a connection that costs money for each megabyte it only offers. **Settings > About** shows where it stands, looks again when you ask, and has the switch to turn this off. You can also open a newer setup file. Your worlds and the local AI stay.
 
 **Remove:** open Windows **Settings > Apps > Installed apps**. It asks whether to keep your worlds.
 

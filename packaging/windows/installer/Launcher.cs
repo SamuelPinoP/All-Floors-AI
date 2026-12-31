@@ -40,7 +40,7 @@ internal static class Launcher
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (uninstall != null) return UninstallWindow.Start(uninstall, quiet, pictures);
-            if (pictures != null) { UpdateWindow.SavePictures(folder, pictures); return 0; }
+            if (pictures != null) { StudioLoadingScreen.SavePictures(pictures); return 0; }
             if (updates != null) { File.WriteAllText(result, Updater.Check(updates, folder)); return 0; }
             string instance = "Local\\AllFloorsAIStudio";
             if (result != null) instance += "Check" + Guid.NewGuid().ToString("N");
@@ -53,7 +53,6 @@ internal static class Launcher
                     activate.Set();
                     return 0;
                 }
-                Updater.RemoveDownloads(folder);
                 using (StudioWindow window = new StudioWindow(folder, port, result, screenshot, activate))
                     Application.Run(window);
                 return result == null || (File.Exists(result) && File.ReadAllText(result) == "ok") ? 0 : 1;

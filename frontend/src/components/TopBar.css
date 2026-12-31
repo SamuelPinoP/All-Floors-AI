@@ -1,12 +1,31 @@
+/* In the Windows app this is the window's title bar as well: it moves the window, and its right end is left to
+   the window's own buttons (packaging/windows/installer/StudioChrome.cs). */
 .topbar {
+  position: relative;
+  z-index: 20;
+  container: topbar / inline-size;
+  height: 3.25rem;
+  padding: 0 calc(var(--space-3) + var(--window-buttons)) 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+  app-region: drag;
+}
+
+.topbar :is(a, button, input, [role="menu"]) {
+  app-region: no-drag;
+}
+
+.topbar__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4);
-  height: 3.25rem;
-  padding: 0 var(--space-3) 0 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-1);
+  height: 100%;
+}
+
+/* Where the page has no top bar, for example in Play. */
+.topbar--slim {
+  height: 2.125rem;
 }
 
 .topbar__side {
@@ -71,20 +90,20 @@
   background: var(--bad);
 }
 
-@media (max-width: 56.25em) {
+@container topbar (max-width: 55em) {
   .topbar__maker {
     display: none;
   }
 }
 
-@media (max-width: 40em) {
+@container topbar (max-width: 38.5em) {
   .topbar__ai {
     display: none;
   }
 }
 
-@media (max-width: 34em) {
-  .topbar {
+@container topbar (max-width: 32.5em) {
+  .topbar__row {
     gap: var(--space-1);
   }
 
