@@ -374,6 +374,46 @@ const MAKERS: Record<string, Maker> = {
     shape.post(0, h + 0.17, h + 0.36, -0.03, 0.12, paint("cloth", "#f0e6d2"), fine > 0 ? 16 : 8, 0.085);
     shape.light([[-0.08, h + 0.172, 0.05], [-0.08, h + 0.172, -0.11], [0.08, h + 0.172, -0.11], [0.08, h + 0.172, 0.05]], WARM);
   },
+  bath: ({ shape, w, d, h, fine }) => {
+    // A tub with an edge to sit on: four sides around the water, and a tap at one end.
+    const r = fine > 0 ? 0.035 : 0, rim = 0.09, low = 0.16, deep = h - 0.08;
+    shape.soft(-w / 2, 0, -d / 2, w / 2, deep - 0.05, d / 2 - 0.02, CHINA, 0.01, 0);
+    for (const [x0, x1, z0, z1] of [[-w / 2, w / 2, -d / 2, -d / 2 + rim], [-w / 2, w / 2, d / 2 - rim, d / 2], [-w / 2, -w / 2 + rim * 1.6, -d / 2 + rim, d / 2 - rim], [w / 2 - rim, w / 2, -d / 2 + rim, d / 2 - rim]]) shape.soft(x0, low, z0, x1, h, z1, CHINA, r);
+    shape.box(-w / 2 + rim, low, -d / 2 + rim, w / 2 - rim, deep - 0.06, d / 2 - rim, paint("enamel", "#cfe3e2"), { sides: false, back: false });
+    shape.post(-w / 2 + 0.07, h, h + 0.16, 0, 0.018, STEELY, fine > 0 ? 10 : 6);
+    shape.box(-w / 2 + 0.06, h + 0.13, -0.014, -w / 2 + 0.21, h + 0.158, 0.014, STEELY, { bottom: true });
+    for (const z of [-0.1, 0.1]) shape.post(-w / 2 + 0.07, h, h + 0.06, z, 0.026, STEELY, fine > 0 ? 10 : 6);
+  },
+  shower: ({ shape, w, d, h, fine }) => {
+    shape.soft(-w / 2, 0, -d / 2, w / 2, 0.09, d / 2, CHINA, fine > 0 ? 0.02 : 0);
+    shape.box(-w / 2 + 0.05, 0.6, -d / 2, -w / 2 + 0.07, h - 0.06, -d / 2 + 0.03, STEELY);
+    shape.box(-w / 2 + 0.05, h - 0.1, -d / 2 + 0.02, -w / 2 + 0.07, h - 0.08, -d / 2 + 0.32, STEELY, { bottom: true });
+    shape.post(-w / 2 + 0.06, h - 0.14, h - 0.1, -d / 2 + 0.32, 0.1, STEELY, fine > 0 ? 16 : 8, 0.03);
+    // Glass on the two open sides.
+    for (const [a, b] of [[[-w / 2, d / 2 - 0.02], [w / 2, d / 2 - 0.02]], [[w / 2 - 0.02, d / 2], [w / 2 - 0.02, -d / 2]]]) {
+      shape.screen([[a[0], 0.09, a[1]], [b[0], 0.09, b[1]], [b[0], h, b[1]], [a[0], h, a[1]]], a[1] === b[1] ? [0, 0, 1] : [1, 0, 0]);
+      shape.box(Math.min(a[0], b[0]) - 0.01, h - 0.02, Math.min(a[1], b[1]) - 0.01, Math.max(a[0], b[0]) + 0.01, h, Math.max(a[1], b[1]) + 0.01, STEELY, { bottom: true });
+    }
+  },
+  basin: ({ shape, w, d, h, taste, fine }) => {
+    const r = fine > 0 ? 0.012 : 0;
+    shape.soft(-w / 2 + 0.02, 0.12, -d / 2, w / 2 - 0.02, h - 0.14, d / 2 - 0.03, taste.wood, r, 0);
+    fronts(shape, -w / 2 + 0.04, w / 2 - 0.04, 0.15, h - 0.17, d / 2 - 0.03, 2, 1, taste.wood, taste.metal, r * 0.6);
+    // The bowl is what the raised edge leaves in the middle.
+    shape.soft(-w / 2, h - 0.14, -d / 2, w / 2, h - 0.05, d / 2, CHINA, r, 0);
+    for (const [x0, x1, z0, z1] of [[-w / 2, w / 2, -d / 2, -d / 2 + 0.12], [-w / 2, w / 2, d / 2 - 0.05, d / 2], [-w / 2, -w * 0.28, -d / 2 + 0.12, d / 2 - 0.05], [w * 0.28, w / 2, -d / 2 + 0.12, d / 2 - 0.05]]) shape.soft(x0, h - 0.06, z0, x1, h, z1, CHINA, r, 0);
+    shape.post(0, h, h + 0.17, -d / 2 + 0.07, 0.014, STEELY, fine > 0 ? 10 : 6);
+    shape.box(-0.012, h + 0.145, -d / 2 + 0.06, 0.012, h + 0.17, -d / 2 + 0.2, STEELY, { bottom: true });
+  },
+  toilet: ({ shape, w, d, h, fine }) => {
+    const r = fine > 0 ? 0.04 : 0, lid = paint("enamel", "#e9e7e0");
+    shape.soft(-w / 2 + 0.02, 0.4, -d / 2, w / 2 - 0.02, h - 0.03, -d / 2 + 0.17, CHINA, r * 0.7);
+    shape.soft(-w / 2, h - 0.04, -d / 2, w / 2, h, -d / 2 + 0.19, CHINA, r * 0.4, 0);
+    shape.box(-0.03, h, -d / 2 + 0.07, 0.03, h + 0.008, -d / 2 + 0.12, STEELY);
+    shape.soft(-w * 0.3, 0, -d / 2 + 0.1, w * 0.3, 0.3, d / 2 - 0.16, CHINA, r);
+    shape.soft(-w / 2 + 0.02, 0.26, -d / 2 + 0.15, w / 2 - 0.02, 0.41, d / 2, CHINA, r * 1.6);
+    shape.soft(-w / 2 + 0.015, 0.41, -d / 2 + 0.17, w / 2 - 0.015, 0.44, d / 2 + 0.005, lid, r * 0.35);
+  },
   wardrobe: ({ shape, w, d, h, taste, fine }) => {
     const r = fine > 0 ? 0.012 : 0;
     shape.soft(-w / 2, 0, -d / 2, w / 2, h, d / 2 - 0.02, taste.wood, r, 1, { bottom: true });
@@ -648,7 +688,7 @@ const MAKERS: Record<string, Maker> = {
     shape.box(-w / 2, 0.121, d / 2 - 0.045, w / 2, 0.16, d / 2, paint("plain", "#d6a02c"));
   },
 };
-const STEELY = paint("enamel", "#b9bfc2");
+const STEELY = paint("enamel", "#b9bfc2"), CHINA = paint("enamel", "#f2f1ec");
 
 /** A round bar between two places, thicker at one end if asked. `hollow` ones show their inside too. */
 function bar(shape: Shape, a: Point, b: Point, r0: number, r1: number, look: Paint, sides: number, hollow = false) {

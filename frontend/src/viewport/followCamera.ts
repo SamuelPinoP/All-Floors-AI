@@ -34,10 +34,10 @@ export class FollowCamera {
     this.walls = objects.filter((object) => object.kind !== "tree" && object.size[1] > 1.2 && Math.max(object.size[0], object.size[2]) > 1).flatMap((object) => {
       const { size: [w, h, d] } = object, inside = hollowOf(object);
       // A building that can be walked into is its walls, what is over them, and tall furniture.
-      return inside ? inside.blocks.filter(({ y0, y1 }) => y1 - y0 > 1.2 || y0 > 1.5).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
+      return inside ? inside.blocks.filter(({ y0, y1, low }) => !low && (y1 - y0 > 1.2 || y0 > 1.5)).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
     });
-    this.rooms = objects.flatMap((object) => (insideOf(object)?.rooms ?? []).map(({ x0, z0, x1, z1, lamps }) =>
-      wallAt(object, { x0, z0, x1, z1, y0: 0, y1: Math.min(...lamps.map(([, y]) => y)) - UNDER_LAMPS })));
+    this.rooms = objects.flatMap((object) => (insideOf(object)?.storeys ?? []).flatMap(({ floor, rooms }) => rooms.map(({ x0, z0, x1, z1, lamps }) =>
+      wallAt(object, { x0, z0, x1, z1, y0: floor, y1: Math.min(...lamps.map(([, y]) => y)) - UNDER_LAMPS }))));
     this.height = null;
   }
 
@@ -105,7 +105,7 @@ export class FollowCamera {
     camera.position.y = Math.max(camera.position.y, surface(camera.position.x, camera.position.z) + 0.3);
     for (const { x, y, z, cos: c, sin: s, half } of this.rooms) {
       const dx = camera.position.x - x, dz = camera.position.z - z, over = camera.position.y - (y + half.y);
-      if (over > 0 && over < 3 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
+      if (over > 0 && shoulder.y > y - half.y && shoulder.y < y + half.y + 1 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
     }
     const level = water?.at(camera.position.x, camera.position.z) ?? null;
     if (level !== null) camera.position.y = water!.under ? Math.min(camera.position.y, Math.max(level - 0.22, ground(camera.position.x, camera.position.z) + 0.12)) : Math.max(camera.position.y, level + 0.25);

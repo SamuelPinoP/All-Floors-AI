@@ -1,3 +1,4 @@
+import type { Rect } from "./cuts";
 import * as THREE from "three";
 import { HOME_MARGIN, ROOM } from "./materials";
 import type { Hole } from "./frames";
@@ -219,10 +220,17 @@ export function chimney(shape: Shape, x: number, z: number, from: number, to: nu
   for (const side of [-0.16, 0.16]) shape.post(x + side, to, to + 0.32, z, 0.10, paint("plain", "#a5674a"), 8, 0.085);
 }
 
+/** What is left of a rectangle with a hole in it. */
+export function around(whole: Rect, hole: Rect | null): Rect[] {
+  if (!hole) return [whole];
+  const middle = { ...whole, z0: Math.max(whole.z0, hole.z0), z1: Math.min(whole.z1, hole.z1) };
+  return [{ ...whole, z1: middle.z0 }, { ...whole, z0: middle.z1 }, { ...middle, x1: hole.x0 }, { ...middle, x0: hole.x1 }].filter(({ x0, x1, z0, z1 }) => x1 - x0 > 0.001 && z1 - z0 > 0.001);
+}
+
 /** A flat roof with a low wall around it. */
-export function flatRoof(shape: Shape, x: number, z: number, w: number, d: number, y: number, parapet: number, look: Paint, cap: Paint) {
-  const t = 0.24, hw = w / 2, hd = d / 2;
-  shape.face([[x - hw, y, z + hd], [x + hw, y, z + hd], [x + hw, y, z - hd], [x - hw, y, z - hd]], paint("gravel", "#a7a49b"), [[x - hw, -z - hd], [x + hw, -z - hd], [x + hw, -z + hd], [x - hw, -z + hd]]);
+export function flatRoof(shape: Shape, x: number, z: number, w: number, d: number, y: number, parapet: number, look: Paint, cap: Paint, hole: Rect | null = null) {
+  const t = 0.24, hw = w / 2, hd = d / 2, gravel = paint("gravel", "#a7a49b");
+  for (const { x0, x1, z0, z1 } of around({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd }, hole)) shape.face([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], gravel, [[x0, -z1], [x1, -z1], [x1, -z0], [x0, -z0]]);
   if (parapet <= 0) return;
   const top = y + parapet;
   shape.box(x - hw, y, z + hd - t, x + hw, top, z + hd, look, { top: false });

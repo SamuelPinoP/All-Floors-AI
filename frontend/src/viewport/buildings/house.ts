@@ -63,21 +63,17 @@ function timber(side: Side, v0: number, v1: number, holes: Hole[], look: Paint) 
 
 export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
   const roll = dice(plan.seed * 31 + 7), style = styleOf(plan), ground = groundFloor(plan).frame as ReturnType<typeof houseFrame>;
-  const { over, w, d, z, alongX, span, rise, eave, step, storeys, tall, high, wide, bays: baysOn } = ground;
+  const { over, w, d, z, alongX, span, rise, eave, step, storeys, tall, high } = ground;
   const sides = sidesOf(shape, 0, 0, z, w, d), frame = plan.spooky ? paint("plain", "#4a453d") : style.beams ? paint("plain", "#efe9dc") : WHITE;
 
   sides.forEach((side, face) => {
     // A foot below ground too, so a house on a slope never floats.
     side.quad(0, -3, side.width, step, style.foot, 0.06);
     side.shape.face([side.at(0, step, 0.06), side.at(side.width, step, 0.06), side.at(side.width, step, 0), side.at(0, step, 0)], style.foot);
-    const bays = baysOn(face);
     for (let storey = 0; storey < storeys; storey++) {
-      const floor = step + storey * tall, low = floor + Math.min(0.92, tall * 0.33), holes: Hole[] = [], [entrance] = face === 0 && storey === 0 ? ground.doors : [];
+      const floor = step + storey * tall, holes: Hole[] = [], [entrance] = face === 0 && storey === 0 ? ground.doors : [];
       if (storey === 0) holes.push(...(entrance ? [entrance] : []), ...ground.windows[face]);
-      else for (let bay = 0; bay < bays; bay++) {
-        const u = side.width * (bay + 0.5) / bays;
-        if (face !== 3 || !roll.chance(0.3)) holes.push({ u0: u - wide / 2, v0: low, u1: u + wide / 2, v1: low + high });
-      }
+      else holes.push(...ground.up[storey - 1].windows[face]);
       const stony = style.footHigh === "storey" && storey === 0, skin = stony ? style.foot : style.main;
       wall(side, 0, floor, side.width, floor + tall, holes, skin, 0.2, stony ? style.trim : skin);
       if (style.beams) timber(side, floor, Math.min(floor + tall, eave - 0.12), holes, style.beams);

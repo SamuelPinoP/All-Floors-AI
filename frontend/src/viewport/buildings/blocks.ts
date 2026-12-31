@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { shopHoles, type flatsFrame, type villaFrame } from "./frames";
 import { write } from "./lettering";
 import { HOME_MARGIN, ROOM } from "./materials";
-import { balcony, DARK, doorIn, flatRoof, hipRoof, homeRoom, lantern, roofGear, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
+import { around, balcony, DARK, doorIn, flatRoof, hipRoof, homeRoom, lantern, roofGear, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
 import { dice, type Dice, type Plan } from "./plan";
 import { groundFloor } from "./rooms";
 import { paint, sidesOf, type Paint, type Room, type Shape, type Side } from "./shape";
@@ -111,22 +111,16 @@ export function raiseApartments(shape: Shape, plan: Plan, fine: number) {
 /** A modern home: plain boxes that slide past each other, big glass and warm wood. */
 export function raiseVilla(shape: Shape, plan: Plan, fine: number) {
   const roll = dice(plan.seed * 13 + 5), main = paint(plan.wall ?? "plaster", plan.body), wood = plan.wall === "siding" ? main : TIMBER, frame = roll.chance(0.7) ? DARK : paint("plain", "#5a5048");
-  const ground = groundFloor(plan).frame as ReturnType<typeof villaFrame>, { floors, parapet, tall, porch, w, d, z } = ground, left = roll.chance(0.5);
+  const { inside, frame: streetFrame } = groundFloor(plan), ground = streetFrame as ReturnType<typeof villaFrame>, { floors, parapet, tall, porch, w, d, z } = ground, well = inside?.stairs?.well ?? null;
+  // Which side the upper floors step in on (villaFrame).
+  roll.roll();
   const cap = paint("plain", plan.body.clone().lerp(new THREE.Color("#5d6063"), 0.5)), stone = paint("stone", "#a59b8a");
   for (let floor = 0; floor < floors; floor++) {
-    // The upper floor hangs over the lower one, and steps in on one side.
-    const top = floor === floors - 1, upper = floor > 0, inset = upper && floors > 1 ? w * 0.14 : 0;
-    const fw = w - inset, fx = (left ? 1 : -1) * inset / 2, ahead = upper ? 0.55 : 0, fd = d + ahead * 0.6, fz = z + ahead * 0.5, v = floor * tall;
+    const top = floor === floors - 1, upper = floor > 0, { x: fx, z: fz, w: fw, d: fd, windows } = upper ? ground.up[floor - 1] : ground, v = floor * tall;
     const skin = !upper && floors > 1 && !plan.wall ? roll.pick([stone, wood, main]) : main, sides = sidesOf(shape, fx, 0, fz, fw, fd);
     sides.forEach((side, face) => {
-      const front = face === 0, bays = ground.bays(face, side.width), bay = side.width / bays, holes: Hole[] = [], [entrance] = front && !upper ? ground.doors : [];
+      const front = face === 0, [entrance] = front && !upper ? ground.doors : [], holes: Hole[] = [...(entrance ? [entrance] : []), ...windows[face]];
       if (!upper) side.quad(0, -3, side.width, 0, paint("concrete", "#8f8c85"), 0.02);
-      if (!upper) holes.push(...(entrance ? [entrance] : []), ...ground.windows[face]);
-      else for (let i = 0; i < bays; i++) {
-        const u = bay * (i + 0.5), big = front || face === 2;
-        holes.push(big ? { u0: u - bay * 0.41, v0: v + 0.35, u1: u + bay * 0.41, v1: v + tall - (top ? 0.35 : 0.42) }
-          : { u0: u - Math.min(1.1, bay * 0.3), v0: v + tall * 0.42, u1: u + Math.min(1.1, bay * 0.3), v1: v + tall - 0.45 });
-      }
       wall(side, 0, v, side.width, v + tall, holes, skin, 0.26, upper ? wood : skin);
       const room = openRoom(0, v, side.width, tall - 0.15, 6, ROOM.home, roll);
       holes.forEach((hole) => {
@@ -139,9 +133,9 @@ export function raiseVilla(shape: Shape, plan: Plan, fine: number) {
       if (front && upper && fine > 0) for (let u = 0.1; u < Math.min(1.2, side.width * 0.1); u += 0.16) side.box(u, v + 0.1, 0, u + 0.07, v + tall - 0.1, 0.1, wood);
     });
     // What hangs over the street floor is closed from below. The floors above it all stand on the one before.
-    if (floor === 1) shape.face([[fx - fw / 2, v, fz - fd / 2], [fx + fw / 2, v, fz - fd / 2], [fx + fw / 2, v, fz + fd / 2], [fx - fw / 2, v, fz + fd / 2]], wood);
+    if (floor === 1) for (const { x0, x1, z0, z1 } of around({ x0: fx - fw / 2, x1: fx + fw / 2, z0: fz - fd / 2, z1: fz + fd / 2 }, well)) shape.face([[x0, v, z0], [x1, v, z0], [x1, v, z1], [x0, v, z1]], wood);
     if (!top) {
-      flatRoof(shape, fx, fz, fw, fd, v + tall - 0.002, 0, main, cap);
+      flatRoof(shape, fx, fz, fw, fd, v + tall - 0.002, 0, main, cap, well);
       const front = sides[0];
       if (fine > 0) front.box(-0.05, v + tall - 0.1, 0, front.width + 0.05, v + tall, 0.7, cap);
     } else {
