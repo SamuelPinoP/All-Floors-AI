@@ -318,6 +318,96 @@ def steps() -> dict:
     return listed
 
 
+# ---- Somebody in deeper water --------------------------------------------------------------------
+# Stepping in, wading, running, falling in, getting out, the strokes of a swimmer and going under. Three sets of
+# all of it: clear as recorded, soft and round, and deep and heavy. A world says which one it uses.
+
+WATER_SETS = {"clear": (1.0, -5, -4, 1.0), "soft": (0.74, -15, -7, 0.7), "deep": (0.52, -10, 2, 0.45)}
+# How loud each of them is, in decibels, next to a step on grass at -19, and how many ways of it there are.
+WATER_DOES = {"enter": (-21, 3), "wade": (-23, 5), "run": (-20.5, 5), "fall": (-15.5, 3), "leave": (-23, 3), "stroke": (-24, 6), "dive": (-23, 3)}
+
+
+@lru_cache(maxsize=None)
+def creek() -> np.ndarray:
+    """The creek that is in the app already, from Yuval's recording (freesound.org 197023, CC0)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(OUT / "stream.mp3"), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(float)
+
+
+def body_in_water(what: str, manner: str, n: int) -> np.ndarray:
+    roll = np.random.default_rng([31, n, sum(map(ord, what)), sum(map(ord, manner))])
+    slow, dull, weight, bright = WATER_SETS[manner]
+    pours = [recorded("splash", f"{number}-water-pour.wav") for number in (160, 161, 162)]
+    drip = recorded("wyzowl", "everyday-props/props-drip.flac")
+    pops = [recorded("wyzowl", f"pops/pop-{size}-bubble.flac") for size in ("small", "medium", "large")]
+
+    def gush(last: float, by: float = 1) -> np.ndarray:
+        """Water that is pushed away: a pour, slower for more of it, that dies away."""
+        water = faster(pours[(n + roll.integers(3)) % 3], slow * by * roll.uniform(0.88, 1.1))
+        return ends(shelf(water * np.exp(-np.arange(len(water)) / RATE / last), 2600, dull), 0.012, 0.09)
+
+    def plunge(last: float, by: float = 1) -> np.ndarray:
+        """The deep part of it, where water closes over something."""
+        water = band(faster(pours[(n + 1) % 3], 0.36 * by * roll.uniform(0.85, 1.12)), 65, 560)
+        return ends(water * np.exp(-np.arange(len(water)) / RATE / last), 0.012, 0.1)
+
+    def swirl(last: float, rise: float) -> np.ndarray:
+        """Water that moves along a body, without a blow in it."""
+        at = int(roll.uniform(0.2, 3.5) * RATE)
+        water = creek()[at:at + int(last * RATE)]
+        return shelf(faster(water * hill(len(water), rise, 1.6), 0.75 + slow * 0.25), 2600, dull * 0.7)
+
+    def drops(count: int, start: float, over: float, level: float) -> list[tuple[float, np.ndarray]]:
+        found = []
+        for _ in range(max(1, round(count * bright))):
+            at = int(roll.uniform(0, 1.1) * RATE)
+            drop = faster(drip[at:at + int(0.22 * RATE)], roll.uniform(0.8, 1.7) * (0.6 + slow * 0.4))
+            found.append((start + roll.beta(1.1, 2.2) * over, loud(shelf(ends(drop, 0.004, 0.06), 3000, dull * 0.5), level - roll.uniform(0, 9))))
+        return found
+
+    def bubbles(count: int, start: float, over: float, level: float) -> list[tuple[float, np.ndarray]]:
+        """Air that comes up again, heard through water."""
+        return [(start + share * over + roll.uniform(0, 0.05), loud(band(faster(pops[roll.integers(3)], roll.uniform(0.55, 1.1) * (0.6 + slow * 0.4)), 90, 1500), level - share * 9 - roll.uniform(0, 6)))
+                for share in np.sort(roll.random(count))]
+
+    if what == "enter":
+        parts, last = [(0, loud(gush(0.16), 0)), (0.01, loud(plunge(0.13), weight)), (0.12, loud(swirl(0.55, 0.3), -9)), *drops(4, 0.18, 0.4, -14)], 0.85
+    elif what == "wade":
+        parts, last = [(0, loud(swirl(0.72, 0.42), 0)), (0.06, loud(gush(0.2, 0.8), -7)), (0.1, loud(plunge(0.16), weight - 4))], 0.85
+    elif what == "run":
+        parts, last = [(0, loud(gush(0.13, 1.05), 0)), (0, loud(plunge(0.1, 1.1), weight)), (0.09, loud(gush(0.1, 1.3), -8)), *drops(7, 0.1, 0.4, -12)], 0.7
+    elif what == "fall":
+        parts, last = [(0, loud(gush(0.34, 0.62), 0)), (0.02, loud(gush(0.26, 0.8), -3)), (0, loud(plunge(0.3, 0.8), weight + 4)), (0.22, loud(swirl(1.3, 0.2), -9)),
+                       *bubbles(9, 0.2, 0.9, -8), *drops(12, 0.35, 1.0, -13)], 1.9
+    elif what == "leave":
+        parts, last = [(0, loud(swirl(0.95, 0.25), 0)), (0.03, loud(gush(0.22, 0.9), -8)), *drops(16, 0.15, 1.1, -8)], 1.5
+    elif what == "stroke":
+        parts, last = [(0, loud(gush(0.09, 1.15), -4)), (0.03, loud(plunge(0.08, 1.1), weight - 5)), (0.05, loud(swirl(0.8, 0.35), 0)), *drops(3, 0.2, 0.4, -15)], 0.95
+    else:
+        parts, last = [(0, loud(gush(0.18, 0.75), -3)), (0.01, loud(plunge(0.22, 0.85), weight + 2)), *bubbles(11, 0.12, 0.95, -5)], 1.4
+    return ends(lay(parts, last), 0.004, 0.12)
+
+
+def swims() -> dict:
+    """All sounds of a set lie in one file, so choosing another set fetches a single one."""
+    listed: dict = {f"water-{what}": {} for what in WATER_DOES}
+    for manner in WATER_SETS:
+        cuts, names = [], []
+        for what, (level, ways) in WATER_DOES.items():
+            for n in range(ways):
+                cuts.append(held(loud(body_in_water(what, manner, n), level), 0.8))
+                names.append(f"water-{what}")
+        places = shelfful(f"water-{manner}", cuts, 80)["at"]
+        for name in listed:
+            mine = {"file": f"water-{manner}", "at": [place for place, whose in zip(places, names, strict=True) if whose == name]}
+            if manner == "clear":
+                listed[name] |= mine
+            else:
+                listed[name].setdefault("sets", {})[manner] = mine
+    return listed
+
+
 def shelfful(name: str, cuts: list[np.ndarray], kbps: int) -> dict:
     """Several sounds in one file, with silence between them. The list says where each one lies."""
     gap, at, places, out = int(0.06 * RATE), int(0.05 * RATE), [], []
@@ -967,7 +1057,7 @@ def chimes() -> dict:
 
 
 MAKERS = {"steps": steps, "knocks": knocks, "doors": doors, "bells": bells, "things": things, "stream": stream, "wind": wind, "leaves": leaves,
-          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
+          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes, "swims": swims}
 
 
 def main() -> None:
