@@ -49,7 +49,7 @@ function* placesFor(room: Rect, inners: Rect[], rise: number, high: number): Gen
       for (const up of [-1, 1] as const) {
         const low = Math.max(...over.map(({ a0 }) => a0)) + (up > 0 ? BEFORE : AFTER), top = Math.min(...over.map(({ a1 }) => a1)) - (up > 0 ? AFTER : BEFORE);
         const from = Math.max(low, here.a0 + (up > 0 ? BEFORE : 0)), to = Math.min(top, here.a1 - (up > 0 ? 0 : BEFORE)) - long;
-        for (let at = from; at <= to + 1e-6; at += Math.max(0.1, (to - from) / 6 - 1e-6)) {
+        for (let at = from; at <= to + 1e-6; at += Math.max(0.2, (to - from) / 3 - 1e-6)) {
           const a0 = at, a1 = at + long, c0 = side, c1 = far;
           // The hole begins where a head would touch the ceiling.
           const free = Math.min(long - 0.4, (Math.floor((high - TALL) / (rise / risers)) - 1) * tread - SLIM - TOE);

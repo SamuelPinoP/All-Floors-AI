@@ -267,34 +267,45 @@ class Layout {
 
   /** Takes furniture out again until every door and way of the room can be reached from every other: the one piece that is in the way, or else the last ones. */
   clear() {
-    const { room } = this, without = (index: number) => { const [piece] = room.pieces.splice(index, 1); return () => room.pieces.splice(index, 0, piece); };
-    while (!this.open()) {
-      const solid = room.pieces.flatMap(({ solid }, i) => (solid ? [i] : [])).reverse();
-      if (!solid.length) return;
-      if (!solid.some((index) => { const back = without(index), done = this.open(); if (!done) back(); return done; })) without(solid[0]);
-    }
-  }
-
-  private open(): boolean {
     const { room } = this, cell = 0.15, nx = Math.max(1, Math.floor((this.wide - BODY * 2) / cell) + 1), nz = Math.max(1, Math.floor((this.deep - BODY * 2) / cell) + 1);
-    const solid = [...room.pieces.filter((piece) => piece.solid).map(footOf), ...room.taken], at = (i: number, j: number) => [room.x0 + BODY + i * cell, room.z0 + BODY + j * cell];
-    const open = Array.from({ length: nx * nz }, (_, k) => { const [x, z] = at(k % nx, Math.floor(k / nx)); return !solid.some((rect) => Math.hypot(Math.max(rect.x0 - x, 0, x - rect.x1), Math.max(rect.z0 - z, 0, z - rect.z1)) < BODY); });
-    const spots = room.openings.filter(({ sort }) => sort !== "window").map(({ wall, a, b }) => {
+    // How many things keep a body from each spot of a grid over the floor.
+    const full = new Int16Array(nx * nz), put = (rect: Rect, by: number) => {
+      const left = room.x0 + BODY, back = room.z0 + BODY, from = Math.max(0, Math.ceil((rect.x0 - BODY - left) / cell)), to = Math.min(nx - 1, Math.floor((rect.x1 + BODY - left) / cell)), last = Math.min(nz - 1, Math.floor((rect.z1 + BODY - back) / cell));
+      for (let j = Math.max(0, Math.ceil((rect.z0 - BODY - back) / cell)); j <= last; j++) for (let i = from; i <= to; i++) {
+        const dx = Math.max(rect.x0 - left - i * cell, 0, left + i * cell - rect.x1), dz = Math.max(rect.z0 - back - j * cell, 0, back + j * cell - rect.z1);
+        if (dx * dx + dz * dz < BODY * BODY) full[j * nx + i] += by;
+      }
+    };
+    for (const piece of room.pieces) if (piece.solid) put(footOf(piece), 1);
+    for (const spot of room.taken) put(spot, 1);
+    const doors = room.openings.filter(({ sort }) => sort !== "window").map(({ wall, a, b }) => {
       const middle = (a + b) / 2;
       return [wall === 1 ? room.x1 - 0.5 : wall === 3 ? room.x0 + 0.5 : middle, wall === 0 ? room.z1 - 0.5 : wall === 2 ? room.z0 + 0.5 : middle];
-    });
-    const doors = [...spots, ...room.gates.map(({ x0, x1, z0, z1 }) => [(x0 + x1) / 2, (z0 + z1) / 2])].map(([x, z]) => {
-      return Math.min(nx - 1, Math.max(0, Math.round((x - room.x0 - BODY) / cell))) + nx * Math.min(nz - 1, Math.max(0, Math.round((z - room.z0 - BODY) / cell)));
-    });
-    if (!doors.length) return true;
-    const seen = new Uint8Array(nx * nz), list = [doors[0]];
-    seen[doors[0]] = 1;
-    while (list.length) {
-      const k = list.pop()!, i = k % nx, j = Math.floor(k / nx);
-      for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && b >= 0 && a < nx && b < nz && open[b * nx + a] && !seen[b * nx + a]) { seen[b * nx + a] = 1; list.push(b * nx + a); }
+    }).concat(room.gates.map(({ x0, x1, z0, z1 }) => [(x0 + x1) / 2, (z0 + z1) / 2]))
+      .map(([x, z]) => Math.min(nx - 1, Math.max(0, Math.round((x - room.x0 - BODY) / cell))) + nx * Math.min(nz - 1, Math.max(0, Math.round((z - room.z0 - BODY) / cell))));
+    if (!doors.length) return;
+    const list = new Int32Array(nx * nz), open = () => {
+      if (full[doors[0]]) return false;
+      const seen = new Uint8Array(nx * nz), visit = (k: number) => { if (!full[k] && !seen[k]) { seen[k] = 1; list[count++] = k; } };
+      let count = 0, free = 0;
+      visit(doors[0]);
+      for (let at = 0; at < count; at++) {
+        const k = list[at], i = k % nx;
+        if (i + 1 < nx) visit(k + 1);
+        if (i > 0) visit(k - 1);
+        if (k + nx < nx * nz) visit(k + nx);
+        if (k >= nx) visit(k - nx);
+      }
+      for (const value of full) if (!value) free++;
+      return doors.every((k) => seen[k]) && count > free * 0.85;
+    };
+    const without = (piece: Piece) => { put(footOf(piece), -1); room.pieces.splice(room.pieces.indexOf(piece), 1); };
+    while (!open()) {
+      const solid = room.pieces.filter((piece) => piece.solid).reverse();
+      if (!solid.length) return;
+      const one = solid.find((piece) => { const foot = footOf(piece); put(foot, -1); const done = open(); put(foot, 1); return done; });
+      without(one ?? solid[0]);
     }
-    const reached = seen.reduce((sum, value) => sum + value, 0);
-    return open[doors[0]] && doors.every((k) => seen[k]) && reached > open.filter(Boolean).length * 0.85;
   }
 }
 
@@ -607,14 +618,22 @@ function build(plan: Plan): Inside | null {
 export const CUT: Record<Plan["look"], number> = { house: 0.2, villa: 0.26, apartments: 0.22, office: 0.4, tower: 0.4, hall: 0.2 };
 
 const known = new WeakMap<SceneObject, Inside | null>();
-const floors = new WeakMap<Plan, { frame: Frame; inside: Inside | null }>();
-/** The street floor of a plan, with its rooms where it has any. One that is `shut` has none. */
-export function groundFloor(plan: Plan, shut = false): { frame: Frame; inside: Inside | null } {
-  let ground = floors.get(plan);
+type Ground = { frame: Frame; inside: Inside | null };
+/** The rooms of the last buildings that were laid out, by all that decides them. A building is asked for its rooms many times: when it is drawn, furnished, walked into. */
+const laid = new Map<string, Ground>(), MOST_LAID = 240, grounds = new WeakMap<Plan, Ground>();
+/** The street floor of a plan, with its rooms where it has any. One that is `shut` has none, also for whoever asks about the same plan later. */
+export function groundFloor(plan: Plan, shut = false): Ground {
+  const before = grounds.get(plan);
+  if (before) return before;
+  const { look, width, depth, height, floors, columns, rows, door, roof, wall, seed, spooky, surprise } = plan, key = [shut, look, width, depth, height, floors, columns, rows, door, roof, wall, seed, spooky, surprise].join();
+  let ground = laid.get(key);
   if (!ground) {
     const inside = shut ? null : build(plan);
-    floors.set(plan, ground = { frame: inside?.frame ?? layoutOf(plan).frame, inside });
+    ground = { frame: inside?.frame ?? layoutOf(plan).frame, inside };
+    if (laid.size >= MOST_LAID) laid.delete(laid.keys().next().value!);
+    laid.set(key, ground);
   }
+  grounds.set(plan, ground);
   return ground;
 }
 

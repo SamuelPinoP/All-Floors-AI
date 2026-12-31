@@ -219,6 +219,9 @@ def read(message: str, preview: dict[str, Any], selected_object_id: str | None =
         except UnitParseError:
             return None
     made.stairs = bool(take(_STAIRS))
+    if made.stairs:
+        # Stairs need somewhere to go.
+        made.floors = max(2, made.floors)
     if roof := take(_ROOF_OF):
         made.roof = next(name for name, words in _ROOFS.items() if _says(words, roof["roof"]))
     inside = take(_INSIDE)
@@ -373,10 +376,8 @@ def _then(recipe: Recipe, where: str | None) -> str:
     said = f" The one you pick goes {where}." if where else " Then click where it should stand."
     if recipe.where and not where:
         said = f" I can't find \"{recipe.where}\" here, so click where it should stand once you've picked."
-    if recipe.stairs:
-        said += " I can't build stairs yet, so they have one floor."
-    elif recipe.floors > 1:
-        said += " Their upper floors can't be reached yet, because there are no stairs."
+    if recipe.stairs or recipe.floors > 1:
+        said += " Each has stairs to a second floor." if recipe.floors == 2 else " Stairs go up to every floor."
     if recipe.left_out:
         said += f" I didn't understand \"{recipe.left_out}\", so I left that out."
     return said
@@ -385,11 +386,8 @@ def _then(recipe: Recipe, where: str | None) -> str:
 def answer(recipe: Recipe, shown: list[dict[str, Any]]) -> str:
     """What the chat says once several stand."""
     said = f"Built {recipe.count} houses."
-    if recipe.stairs:
-        said += " I can't build stairs yet, so "
-        said += "it has one floor." if recipe.floors == 1 else "its upper floors can't be reached."
-    elif recipe.floors > 1:
-        said += " Its upper floors can't be reached yet, because it has no stairs."
+    if recipe.stairs or recipe.floors > 1:
+        said += " Stairs go up inside each of them."
     if recipe.where:
         said += f" I can't find \"{recipe.where}\" yet, so it stands where you were looking. Drag it to move it."
     if recipe.left_out:

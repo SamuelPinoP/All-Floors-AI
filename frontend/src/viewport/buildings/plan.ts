@@ -44,7 +44,9 @@ export function planOf(object: SceneObject): Plan {
   const word = (key: string) => typeof params[key] === "string" ? params[key] as string : "";
   const floors = between(Math.round(number("floors", Math.max(1, height / 3.2))), 1, 80);
   const roof = (["flat", "gable", "hip", "shed"].includes(word("roof")) ? word("roof") : archetype === "hall_industrial" || archetype === "pavilion" ? "gable" : "flat") as Roof;
-  const style = word("style"), low = height <= 12.6 && floors <= 4, homely = style === "classic" || roof === "gable" || roof === "hip";
+  const style = word("style"), homely = style === "classic" || roof === "gable" || roof === "hip";
+  // A mansion with a high roof is taller than its floors say, and still a house.
+  const low = floors <= 4 && (height <= 12.6 || (roof === "gable" || roof === "hip") && height / floors > 3.7);
   const look: Look = archetype === "hall_industrial" || style === "industrial" ? "hall"
     : archetype === "tower_glass" || style === "futuristic" ? "office"
       : archetype === "tower_setback" ? "tower"
