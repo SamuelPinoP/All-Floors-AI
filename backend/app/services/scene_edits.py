@@ -25,7 +25,7 @@ from app.services.grass import GrassChange, ReadyLook, Spot, look_of, with_grass
 from app.services.materials import MaterialSettings
 from app.services.music import Music, Piece, fitting
 from app.services.own_sounds import FileName, Kept, Take
-from app.services.sound_mix import KINDS, Heard, Sound, WaterSet, with_sound
+from app.services.sound_mix import KINDS, NATURE, Heard, Sound, WaterSet, with_nature, with_sound
 from app.services import model_versions, sound_versions
 from app.services.sound_versions import NewVersion
 from app.services.swimming import with_swimming
@@ -451,9 +451,15 @@ class SetSound(EditModel):
     takes: list[Take] | None = Field(default=None, max_length=64)
     # Which of the studio's sets is heard. Only what somebody does in water has several.
     set: WaterSet | None = None
+    # Brings a sound of nature that isn't heard, or all of them. One that is heard stays as loud as it is.
+    on: Literal[True] | None = None
 
     @model_validator(mode="after")
     def _says_something(self) -> SetSound:
+        if self.on:
+            if self.of not in (*NATURE, "nature"):
+                raise ValueError("Only the sounds of nature can be turned on.")
+            return self
         if self.volume is None and self.by is None and self.pitch is None and self.takes is None and self.set is None:
             raise ValueError("Say how loud or how high the sound should be.")
         if self.set and self.of != "swim":
@@ -1418,7 +1424,7 @@ def apply_object_commands(
             changes.append({"type": command.type, "piece": music and music["piece"]})
         elif isinstance(command, SetSound):
             try:
-                sound, music = with_sound(
+                sound, music = with_nature(result, command.of) if command.on else with_sound(
                     result, command.of, command.volume, command.by, command.pitch, command.takes, command.set)
             except ValueError as error:
                 raise SceneEditError(str(error)) from error
@@ -1430,7 +1436,8 @@ def apply_object_commands(
             changes.append({"type": command.type, "of": command.of, "pitch": command.pitch,
                             "volume": None if command.volume is None and command.by is None
                             else (shown or {"volume": 1})["volume"],
-                            "takes": None if command.takes is None else len(command.takes), "set": command.set})
+                            "takes": None if command.takes is None else len(command.takes), "set": command.set,
+                            **({"on": True} if command.on else {})})
         elif isinstance(command, (AddSoundFile, RemoveSoundFile)):
             files = dict(result.get("sound_files") or {})
             if isinstance(command, AddSoundFile):

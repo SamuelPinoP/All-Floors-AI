@@ -12,6 +12,7 @@ from typing import Any
 from app.orchestrator import naming, request, signals
 from app.orchestrator.request import PROPS
 from app.schemas import MAX_TREES
+from app.services import sound_mix
 
 RELIEF_BY_PRESET = {
     "mountainous_island": 240,
@@ -229,4 +230,5 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
         ),
         "assumptions": assumptions,
         "not_built": request.not_built(wish),
+        "heard": sound_mix.asked_for(prompt),
     }

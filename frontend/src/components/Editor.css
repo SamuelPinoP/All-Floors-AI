@@ -8,6 +8,12 @@
   padding: 0 var(--space-4) var(--space-5);
 }
 
+.editor__two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1) var(--space-4);
+}
+
 .editor__row {
   display: flex;
   align-items: end;

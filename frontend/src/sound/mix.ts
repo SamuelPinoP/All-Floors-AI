@@ -46,6 +46,11 @@ export const SOUNDS = {
 } satisfies Record<string, Entry>;
 export type SoundName = keyof typeof SOUNDS;
 
+/** What goes on by itself in a world. A new one is quiet until somebody asks for it (#522). `Nature` in `backend/app/schemas.py` has the same names. */
+export const NATURE = ["wind", "leaves", "stream", "shore", "rain", "thunder", "bird", "crickets"] as const satisfies readonly SoundName[];
+/** Whether nothing of nature is heard, because each of its sounds is off. */
+export const isSilent = (sound: Preview["sound"]) => NATURE.every((name) => sound?.[name]?.volume === 0) || sound?.nature?.volume === 0;
+
 const NAMED = new Map<Shot | Loop, SoundName>((Object.entries(SOUNDS) as Array<[SoundName, Entry]>).flatMap(([name, { heard }]) => heard.map((one) => [one, name] as const)));
 export const nameOf = (heard: Shot | Loop) => NAMED.get(heard);
 

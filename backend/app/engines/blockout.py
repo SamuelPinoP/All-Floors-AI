@@ -23,6 +23,7 @@ from app.engines.assets import ASSET_ENGINE, art_of, decorate_assets, prop_trim
 from app.engines.noise import clamp, smoothstep
 from app.engines.terrain import RIVER_REACH_M, Heightfield, build_terrain
 from app.schemas import EnvironmentBlueprint
+from app.services import sound_mix
 
 MAX_OBJECTS = 1500
 # A land of more than a kilometre has room for more, most of it woods.
@@ -1181,6 +1182,7 @@ def build_preview(bp: EnvironmentBlueprint, resolution: int | None = None) -> di
         "landmark": _landmark(hf, buildings, town, woods),
         "objects": objects,
         "lighting": lighting,
+        **({} if bp.heard is None else {"sound": sound_mix.quiet_but_for(bp.heard)}),
         "stats": {
             "object_count": len(objects),
             "by_category": dict(counts),
