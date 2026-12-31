@@ -43,6 +43,16 @@ The studio opens at http://127.0.0.1:8000. [CONTRIBUTING.md](../CONTRIBUTING.md)
 
 Then type a change under **Change this world**, such as `Add a modern building 10 feet tall with white walls.` One sentence can ask for several things: `Create an ocean with a bridge that goes to a horror mansion.`
 
+Everyday changes happen at once, and the local AI isn't asked:
+
+- `Add three benches by the road.` `Add a small red car here.` `Put a car and two crates in front of the house.`
+- `Make it bigger.` `Make the house twice as tall.` `Make the bench 3 m wide.` `Make all the cars blue.`
+- `Move it 10 meters north.` `Move the bench a bit to the left.` `Move the car to the lake.` `Turn it around.`
+- `Delete the bench.` `Remove all the trees.` `Undo that.`
+- `Make it rain.` `Stop the snow.` `Set the time to midnight.` `Make it darker.`
+
+"It" is what you selected, or what the last message was about. Left and right are yours, as you look at the world. When there are several benches and you say "the bench", it takes the selected one, the one you just talked about, or else the one nearest to the middle of your view, and says so. A sentence with anything else in it goes to the local AI, which takes longer.
+
 Ask for a house and it stands there at once, with or without the local AI:
 
 - `Bring another house with something interesting inside.`

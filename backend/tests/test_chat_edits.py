@@ -9,6 +9,7 @@ import pytest
 from app import sample
 from app.llm.client import ModelOutOfRoom, ModelStatus
 from app.llm.edit_prompts import normalize_chat_proposal
+from app.services import quick_chat
 from app.services.replies import TOO_MUCH
 from neon_harbor import NEON_HARBOR
 
@@ -187,7 +188,8 @@ def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):
     assert "Add a modern building 10 feet tall" in manager.messages[0][1]["content"]
 
 
-def test_empty_model_proposal_gets_one_repair_for_an_explicit_edit(client, tmp_path):
+def test_empty_model_proposal_gets_one_repair_for_an_explicit_edit(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(quick_chat, "read", lambda *_: None)  # The rules read this one first. Here the model does.
     project = _sample(client)
     manager = _prepare_model(client, tmp_path, [
         '{"commands":[]}',
@@ -331,7 +333,8 @@ def test_a_request_without_room_for_an_answer_is_not_sent(client, tmp_path):
     assert result["reply"] == TOO_MUCH and not manager.messages
 
 
-def test_deterministic_fallback_resolves_selected_object_with_punctuation(client, tmp_path):
+def test_deterministic_fallback_resolves_selected_object_with_punctuation(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(quick_chat, "read", lambda *_: None)  # The rules read these first. Here the model fails first.
     project = _sample(client)
     building = next(
         obj for obj in project["preview"]["objects"] if obj["kind"] == "building"
@@ -371,7 +374,8 @@ def test_deterministic_fallback_resolves_selected_object_with_punctuation(client
     assert len(manager.messages) == 4
 
 
-def test_ten_demo_messages_apply_schema_validated_model_commands(client, tmp_path):
+def test_ten_demo_messages_apply_schema_validated_model_commands(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(quick_chat, "read", lambda *_: None)  # The rules read most of these first. Here the model does.
     project = _sample(client)
     objects = project["preview"]["objects"]
     building = next(obj for obj in objects if obj["kind"] == "building")

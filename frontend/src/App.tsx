@@ -18,6 +18,7 @@ import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
 import { addables, addCommand, type Addable, copiesOf, createdThings, wish } from "./lib/starters";
 import { readPartTalk, type PartAsk } from "./lib/partTalk";
+import { stepAsked } from "./lib/undoWords";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { onSolidGround } from "./viewport/ground/pads";
@@ -653,6 +654,12 @@ export default function App() {
   async function handleChat(message: string) {
     if (busy) return;
     if (!project?.preview) return;
+    const step = stepAsked(message), history = project.edit_history, cursor = history?.cursor ?? 0;
+    if (step) {
+      if (cursor + step < 0 || cursor + step > (history?.entries.length ?? 0)) setNotice(step < 0 ? "There is nothing to undo." : "There is nothing to redo.");
+      else await restoreEditHistory(cursor + step);
+      return;
+    }
     setBusy(true);
     setError(null);
     setPendingChat({ message, progress: "Reading your words…" });
@@ -663,7 +670,7 @@ export default function App() {
     try {
       const part = selectedObject && !["person", "building", "tree"].includes(selectedObject.kind) ? readPartTalk(message) : null;
       if (part && await changePart(selectedObject!, part, message)) return;
-      await standStill(() => chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
+      await standStill(() => chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, viewportRef.current?.lookedFrom(), (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {

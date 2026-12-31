@@ -19,7 +19,7 @@ from itertools import pairwise
 from typing import Any
 
 from app.engines import layout, people
-from app.engines.assets import ASSET_ENGINE, decorate_assets
+from app.engines.assets import ASSET_ENGINE, art_of, decorate_assets, prop_trim
 from app.engines.noise import clamp, smoothstep
 from app.engines.terrain import RIVER_REACH_M, Heightfield, build_terrain
 from app.schemas import EnvironmentBlueprint
@@ -571,8 +571,7 @@ def _buildings(bp: EnvironmentBlueprint, hf: Heightfield, town: Town) -> list[di
                 "rotation_y": round(math.remainder(house.yaw, math.tau), 3),
                 "color": bodies[index % len(bodies)],
                 "accent": accents[index % len(accents)],
-                "emissive": 0.85 if bp.lighting.neon else 0.22,
-                "neon": bool(bp.lighting.neon),
+                **_glow("building", None, bp),
                 "steep_site": bool(steep),
                 "detail": f"{max(1, round(height / 3.4))} floors · {round(w)}×{round(d)} m footprint"
                 + (" · steep site, base extended" if steep else ""),
@@ -715,8 +714,7 @@ def _props(
                         "size": [dims[0], dims[1], dims[2]],
                         "rotation_y": round(spot["angle"], 3),
                         "color": "#222a35",
-                        "accent": "#9fe8ff" if bp.lighting.time_of_day == "night" else "#ffe2b0",
-                        "emissive": 1.0 if bp.lighting.time_of_day in ("night", "dusk") else 0.15,
+                        **_glow("streetlight", None, bp),
                         "detail": "8 m pole · emissive luminaire",
                     }
                 )
@@ -738,7 +736,7 @@ def _props(
                         "rotation_y": round(angle, 3),
                         "color": rng.choice(CAR_PAINTS),
                         "accent": "#1b2230",
-                        "emissive": 0.9 if bp.lighting.time_of_day == "night" else 0.1,
+                        **_glow("vehicle", None, bp),
                         "detail": "Blockout vehicle · final model in M3",
                     }
                 )
@@ -769,7 +767,7 @@ def _props(
                     "size": [round(dims[0], 2), round(dims[1], 2), round(dims[2], 2)],
                     "rotation_y": round(math.remainder(angle, math.tau), 3),
                     "color": rng.choice(palette) if kind not in ("crate", "dumpster", "bench") else "#4b535e",
-                    "accent": "#a8f0ff" if bp.lighting.neon else "#ffd9a1",
+                    **_glow("prop", kind, bp),
                     "emissive": 1.0 if kind in ("neon_sign", "billboard") else 0.1,
                     "detail": "Blockout prop · detailed asset in M3",
                 }
@@ -1004,6 +1002,42 @@ def _city_trees(
     middle = (town.site.x, town.site.z)
     for spot in _road_samples(lanes.roads, lanes, 13.0, middle):
         yield spot["x"], spot["z"], rng.uniform(0.62, 0.8)
+
+
+def _glow(kind: str, prop: str | None, bp: EnvironmentBlueprint) -> dict[str, Any]:
+    """What the hour and the neon lights change on a thing that the plan put there."""
+    neon, hour = bool(bp.lighting.neon), bp.lighting.time_of_day
+    if kind == "building":
+        return {"emissive": 0.85 if neon else 0.22, "neon": neon}
+    if prop is None and kind == "streetlight":
+        return {"accent": "#9fe8ff" if hour == "night" else "#ffe2b0",
+                "emissive": 1.0 if hour in ("night", "dusk") else 0.15}
+    if prop is None and kind == "vehicle":
+        return {"emissive": 0.9 if hour == "night" else 0.1}
+    return {"accent": "#a8f0ff" if neon else "#ffd9a1"} if prop else {}
+
+
+def relit(preview: dict[str, Any], before: EnvironmentBlueprint, now: EnvironmentBlueprint) -> dict[str, Any]:
+    """The same world in another light. The land and what stands on it don't depend on the hour or the weather, so
+    nothing has to be made again."""
+    art, objects = art_of(now), []
+    for obj in preview["objects"]:
+        was, glow = (_glow(obj["kind"], obj.get("prop_kind"), plan) for plan in (before, now))
+        if was == glow:
+            objects.append(obj)
+            continue
+        # Only what still is as the plan had it changes. The rest somebody chose.
+        changed = {key: value for key, value in glow.items() if key != "accent" and obj.get(key) == was[key]}
+        if "accent" in glow:
+            (trim, shine), (new_trim, new_shine) = (prop_trim(each["accent"], art) for each in (was, glow))
+            asset = obj.get("asset") or {}
+            materials = asset.get("materials") or {}
+            if obj.get("accent") == trim:
+                changed["accent"] = new_trim
+            if materials.get("trim") == trim and materials.get("glow") == shine:
+                changed["asset"] = asset | {"materials": materials | {"trim": new_trim, "glow": new_shine}}
+        objects.append(obj | changed)
+    return preview | {"objects": objects, "lighting": _lighting(now)}
 
 
 def _lighting(bp: EnvironmentBlueprint) -> dict[str, Any]:

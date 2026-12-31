@@ -1818,6 +1818,11 @@ export class SceneView {
       (value) => Math.min(half, Math.max(-half, value))) as [number, number];
   }
 
+  /** Where the person looks from, as x and z. */
+  lookedFrom(): [number, number] {
+    return [this.camera.position.x, this.camera.position.z];
+  }
+
   getPlayTarget(): SceneObject | null {
     return this.preview && this.walker ? nearbyObject(this.crowd.now(this.around.objects), this.walk.x, this.walk.z, this.walk.on) : null;
   }

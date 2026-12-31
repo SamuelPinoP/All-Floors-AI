@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.engines import people
-from app.engines.blockout import build_preview
+from app.engines.blockout import build_preview, relit
 from app.llm.client import LocalModelManager, ModelError, ModelOutOfRoom, ModelUnavailable
 from app.llm.edit_prompts import (
     EDIT_RESPONSE_SCHEMA,
@@ -47,6 +47,7 @@ from app.services import (
     houses,
     oceans,
     people_chat,
+    quick_chat,
     spell_chat,
     wall_chat,
     water_chat,
@@ -731,15 +732,18 @@ class GenerationService:
         except Exception as exc:  # Saved project data must not turn an edit into a 500.
             raise SceneEditError("This project has an invalid saved blueprint. Rebuild it before editing.") from exc
 
-        scene_edits = project.get("scene_edits") or []
+        scene_edits, planned = project.get("scene_edits") or [], blueprint
         blueprint, setting_changes = apply_blueprint_settings(blueprint, batch.commands)
         if setting_changes:
             if self._from_a_file(project):
                 where = "a file" if project["engine"]["provider"] == OPENED else "the land of its master"
                 raise SceneEditError(f"This world came from {where}, so its land and time of day can't be made again. "
                                      "The Sky, Water and Ground tools can change it.")
-            self._check_size(project, blueprint)
-            preview = await self._made_again(project, blueprint, scene_edits)
+            if project.get("preview") and all(change["type"] == "set_lighting" for change in setting_changes):
+                preview = relit(project["preview"], planned, blueprint)
+            else:
+                self._check_size(project, blueprint)
+                preview = await self._made_again(project, blueprint, scene_edits)
         else:
             preview = project.get("preview")
             if not preview:
@@ -986,6 +990,7 @@ class GenerationService:
         selected_object_id: str | None = None,
         looking_at: tuple[float, float] | None = None,
         play_from: tuple[float, float, float] | None = None,
+        looking_from: tuple[float, float] | None = None,
         emit: EventEmitter | None = None,
     ) -> dict[str, Any]:
         """Interpret a user message, validate every command, then atomically save its edits."""
@@ -1165,6 +1170,27 @@ class GenerationService:
                 engine = self._chat_fallback_engine(
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
                     reason="A sentence about a wall, water or grass, which needs no local AI.")
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, reply))
+
+            # And so are the everyday ones: "add three benches by the road", "make it bigger", "turn on the rain".
+            quick = await asyncio.to_thread(
+                quick_chat.read, message, project, selected_object_id, looking_at, looking_from)
+            if quick is not None:
+                applied, reply = {"project": project, "changes": []}, None
+                try:
+                    if quick.commands:
+                        applied = await self._apply_edits_unlocked(
+                            project_id, SceneEditBatch.model_validate({"commands": quick.commands}), message,
+                            replace(asked, at=quick.at))
+                except (SceneEditError, ValidationError) as exc:
+                    reply = str(exc) if isinstance(exc, SceneEditError) else "I can't make that with these measures."
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="An everyday sentence, which needs no local AI.")
+                if reply is None and quick.more:
+                    said = self._chat_edit_result(applied, engine, project)["reply"] if quick.commands else ""
+                    reply = f"{said} {quick.more}".strip()
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply))
 

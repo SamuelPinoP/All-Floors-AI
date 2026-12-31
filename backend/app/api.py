@@ -188,6 +188,8 @@ class ChatEditRequest(BaseModel):
     looking_at: tuple[Coordinate, Coordinate] | None = None
     # Where Play begins and which way the player looks then, as x, z and the turn. An enemy to fight stands ahead of it.
     play_from: tuple[Coordinate, Coordinate, Coordinate] | None = None
+    # Where the person looks from, as x and z, so that left and right are theirs.
+    looking_from: tuple[Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -1012,6 +1014,7 @@ async def interpret_chat_edit(
             selected_object_id=body.selected_object_id,
             looking_at=body.looking_at,
             play_from=body.play_from,
+            looking_from=body.looking_from,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -1100,7 +1103,8 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
             else:
                 result = await service.chat_edit(
                     project_id, body.message, selected_object_id=body.selected_object_id,
-                    looking_at=body.looking_at, play_from=body.play_from, emit=emit
+                    looking_at=body.looking_at, play_from=body.play_from, looking_from=body.looking_from,
+                    emit=emit,
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:

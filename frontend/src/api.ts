@@ -248,11 +248,13 @@ export async function chatStream(
   lookingAt: [number, number] | undefined,
   /** Where Play begins, as x and z, and the way the player looks then. An enemy to fight stands ahead of it. */
   playFrom: [number, number, number] | undefined,
+  /** Where the person looks from, as x and z, so that "to the left" is their left. */
+  lookingFrom: [number, number] | undefined,
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/chat/stream`, {
-    message, selected_object_id: selectedObjectId, looking_at: lookingAt, play_from: playFrom,
+    message, selected_object_id: selectedObjectId, looking_at: lookingAt, play_from: playFrom, looking_from: lookingFrom,
   }, onEvent, signal);
 }
 
