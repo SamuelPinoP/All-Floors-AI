@@ -2,6 +2,7 @@ import type * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../../types";
 import { raise } from "./buildings";
+import { insideOf } from "./rooms";
 import { Shape } from "./shape";
 
 type Params = Record<string, number | string | boolean>;
@@ -46,10 +47,10 @@ for (const style of ["modern", "classic", "industrial"]) for (const floors of [1
     KINDS.push([`${style} ${mood} ${floors} floors, ${w} x ${d} m,`, house([w, floors * 3 + 1, d], { style, roof: style === "modern" ? "flat" : "gable", floors, seed: floors + w, window_columns: Math.round(w / 3), ...(mood && { mood }) })]);
 
 /** Where one sees right through below `top`, with something closed again above it: a roof ends, a gap doesn't. */
-function gaps(rows: Float32Array[], step: number, top: number) {
+function gaps(rows: Float32Array[], step: number, top: number, deep = 3) {
   // Beside the walls there is only the plot.
-  const wide = [...rows[0].keys()].filter((column) => rows.filter((row) => row[column] <= 3).length > rows.length / 3);
-  const open = rows.map((row) => wide.filter((column) => row[column] > 3).length > wide.length * 0.3), last = open.lastIndexOf(false), found: string[] = [];
+  const wide = [...rows[0].keys()].filter((column) => rows.filter((row) => row[column] <= deep).length > rows.length / 3);
+  const open = rows.map((row) => wide.filter((column) => row[column] > deep).length > wide.length * 0.3), last = open.lastIndexOf(false), found: string[] = [];
   for (let from = 0, i = 0; i <= last; i++) {
     if (open[i]) continue;
     if (i - from > 1 && from * step < top) found.push(`${(from * step).toFixed(2)} to ${(i * step).toFixed(2)} m`);
@@ -62,11 +63,13 @@ describe("floors", () => {
   it.each(KINDS)("%s are closed between the ground and the roof, also seen from below", (_name, object) => {
     // Over a pitched roof one sees past a chimney or a turret.
     const high = object.size[1] * (object.asset!.params!.style === "classic" ? 0.65 : 1);
+    // Behind the rail of a terrace, the wall of the upper floor stands further back.
+    const terrace = insideOf(object)?.terrace, deep = 3 + (terrace ? terrace.x1 - terrace.x0 : 0);
     for (const fine of [0, 2]) {
       const shape = new Shape();
       raise(shape, object, fine);
       const seen = (["front", "back", "left", "right"] as const).flatMap((side) => [0, 0.7, 1.5].flatMap((up) =>
-        gaps(depths(shape, object.size, side, 24, 0.04, up), 0.04, high).map((gap) => `${side}, looking up ${up}: ${gap}`)));
+        gaps(depths(shape, object.size, side, 24, 0.04, up), 0.04, high, deep).map((gap) => `${side}, looking up ${up}: ${gap}`)));
       expect(seen, `detail ${fine}`).toEqual([]);
     }
   });

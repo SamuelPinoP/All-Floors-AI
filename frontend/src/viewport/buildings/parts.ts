@@ -244,6 +244,14 @@ export function flatRoof(shape: Shape, x: number, z: number, w: number, d: numbe
   shape.box(x + hw - t - e, top, z - hd + t + e, x + hw + e, high, z + hd - t - e, cap, { bottom: true });
 }
 
+/** Machines that cool a building, on a roof that people walk on. */
+export function coolers(shape: Shape, { units }: { units: Rect[] }, y: number, fine: number, high = 0.98) {
+  for (const { x0, x1, z0, z1 } of units) {
+    shape.box(x0, y + 0.12, z0, x1, y + high, z1, paint("seam", "#c3c7c9"), { bottom: true });
+    if (fine > 0) shape.post((x0 + x1) / 2, y + high, y + high + 0.06, (z0 + z1) / 2, 0.34, DARK, 10);
+  }
+}
+
 /** Air conditioning, a stair head and panels, so a roof seen from above isn't empty. */
 export function roofGear(shape: Shape, x: number, z: number, w: number, d: number, y: number, roll: Dice, fine: number, room: number) {
   const metal = paint("seam", "#c3c7c9"), grey = paint("plain", "#8b9094");

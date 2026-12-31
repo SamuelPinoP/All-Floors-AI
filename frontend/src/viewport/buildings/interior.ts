@@ -4,6 +4,7 @@ import type { Hole } from "./frames";
 import { dice, type Dice, type Plan } from "./plan";
 import type { Rect } from "./cuts";
 import { raiseFlight, raiseRails } from "./flights";
+import { raiseShaft } from "./lifts";
 import { footOf, type Block, type Inside, type Opening, type Room, type Storey, type Use } from "./rooms";
 import { paint, Side, type Paint, type Point, type Shade, type Shape } from "./shape";
 
@@ -136,6 +137,7 @@ function lookOf(use: Use, plan: Plan, taste: Taste, roll: Dice): Look {
   if (use === "hallway") return { ...base, floor: paint("tile", roll.pick(["#cfc9bb", "#a7aeb0", "#d8cdb8"])), accent: paint("plain", roll.pick(ACCENTS)) };
   if (use === "shop") return { ...base, floor: roll.pick([boards, paint("tile", "#d2ccc0"), paint("planks", "#a98258")]), walls: roll.chance(0.3) ? paint("brick", roll.pick(["#a86a52", "#d9d2c6"])) : walls };
   if (use === "lobby") return { ...base, floor: paint("slabs", roll.pick(["#d9d4ca", "#b9b6b0", "#8f908f"])), walls: roll.pick([paint("stone", "#c9c1b2"), paint("concrete", "#b9b6af"), walls]), accent: taste.wood, trim: DARK };
+  if (use === "office") return { ...base, floor: paint("slabs", roll.pick(["#8b8f92", "#a59f94", "#777c80"])), walls, accent: walls, trim: DARK };
   if (use === "works") return { floor: paint("concrete", "#a9a8a3"), walls: plan.wall === "brick" ? paint("brick", "#a3705a") : paint("seam", "#b9c0c2"), accent: paint("brick", "#9a6650"), ceiling: paint("seam", "#8f979a"), trim: paint("plain", "#4b5257"), beams: paint("plain", "#5b6469") };
   // Oak beams in old houses, and none in new ones.
   return { ...base, beams: plan.look === "house" && roll.chance(0.55) ? taste.dark : null };
@@ -157,7 +159,7 @@ function shell(shape: Shape, storey: Storey, room: Room, look: Look, plan: Plan,
   };
   flat(floor, true, look.floor, well);
   flat(ceiling, false, look.ceiling, over);
-  const home = room.use !== "works" && room.use !== "lobby";
+  const home = !["works", "lobby", "office"].includes(room.use);
   for (let wall = 0; wall < 4; wall++) {
     const side = wallOf(shape, room, wall), openings = room.openings.filter((opening) => opening.wall === wall), holes = openings.map((opening) => holeOn(room, opening)), skin = wall === 2 ? look.accent : look.walls;
     const us = lines(0, side.width, holes.flatMap(({ u0, u1 }) => [u0, u1]), step, edges), vs = lines(floor, ceiling, holes.flatMap(({ v0, v1 }) => [v0, v1]), step, edges);
@@ -196,7 +198,7 @@ function shell(shape: Shape, storey: Storey, room: Room, look: Look, plan: Plan,
 
 /** The inner side of a window upstairs: its frame, bars and glass. From outside it shows a painted room, so nothing up there is drawn before somebody comes. */
 function frameIn(side: Side, { u0, v0, u1, v1 }: Hole, deep: number, plan: Plan, fine: number) {
-  const villa = plan.look === "villa", look = plan.spooky ? DIM : villa ? DARK : WHITE, bar = villa ? 0.055 : 0.06, back = -deep - 0.035, front = -deep + 0.004, faces = { sides: fine > 0, top: fine > 0, bottom: fine > 0 };
+  const villa = !["house", "apartments"].includes(plan.look), look = plan.spooky ? DIM : villa ? DARK : WHITE, bar = villa ? 0.055 : 0.06, back = -deep - 0.035, front = -deep + 0.004, faces = { sides: fine > 0, top: fine > 0, bottom: fine > 0 };
   const across = villa ? Math.max(1, Math.round((u1 - u0) / 1.5)) : 2, down = villa ? 1 : v1 - v0 > 1.1 ? 3 : 2, piece = (a: number, b: number, c: number, d: number) => side.box(a, b, back, c, d, front, look, faces);
   piece(u0, v0, u1, v0 + bar);
   piece(u0, v1 - bar, u1, v1);
@@ -268,7 +270,7 @@ function shadeUnder(shape: Shape, room: Room, floor: number, look: Paint, shade:
 function lamps(shape: Shape, { ceiling }: Storey, room: Room, taste: Taste, fine: number, roll: Dice) {
   const n = fine > 0 ? 18 : 8, metal = roll.pick([DARK, paint("enamel", "#b08a4a"), taste.metal]), cloth = paint("cloth", "#efe4cf"), round = roll.chance(0.5);
   for (const [x, y, z] of room.lamps) {
-    if (room.use === "lobby") {
+    if (room.use === "lobby" || room.use === "office") {
       // A flat ring of light.
       const r = 0.75, w = 0.07;
       for (let i = 0; i < (fine > 0 ? 28 : 12); i++) {
@@ -327,7 +329,7 @@ function edges(shape: Shape, { x0, x1, z0, z1 }: Rect, low: number, high: number
  * stands in them. `shells` and `furniture` say of which floors: 0 is the street floor.
  */
 export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: number, { shells, furniture }: { shells: number[]; furniture: number[] }) {
-  const taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), { storeys, stairs } = inside, near = storeys.filter((_, level) => [...shells, ...furniture].some((other) => Math.abs(other - level) < 2)), shade = lightOf(near);
+  const taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), { storeys, stairs } = inside, shade = lightOf(storeys.filter((_, level) => shells.includes(level) || furniture.includes(level)));
   storeys.forEach((storey, level) => {
     if (!shells.includes(level) && !furniture.includes(level)) return;
     const roll = dice(plan.seed * 37 + 21 + level * 101), { floor, ceiling } = storey, above = storeys[level + 1];
@@ -336,12 +338,14 @@ export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: numb
       shape.shade = shade;
       if (shells.includes(level)) shape.into("inside", () => {
         shell(shape, i ? { ...storey, well: null } : storey, room, look, plan, fine, shade, over, level > 0);
+        const stop = i === 0 && inside.stops.find((one) => Math.abs(one.floor - floor) < 0.1);
+        if (stop) raiseShaft(shape, stop, plan, fine, look.accent);
         if (i || !stairs) return;
         if (above) {
           raiseFlight(shape, inside, stairs, level, plan, taste, look.walls, fine);
           edges(shape, above.well!, ceiling, above.floor, look.trim);
         }
-        if (level) raiseRails(shape, stairs, floor, Boolean(above), plan, taste, fine);
+        if (level && storey.frame !== inside.head) raiseRails(shape, stairs, floor, Boolean(above), plan, taste, fine);
       });
       if (furniture.includes(level)) shape.into("stuff", () => {
         lamps(shape, storey, room, taste, fine, lamp);

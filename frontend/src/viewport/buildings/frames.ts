@@ -11,10 +11,12 @@ export interface Hole {
   real?: boolean;
 }
 
-/** A way into a building. All of them are in its front wall. */
+/** A way into a building, or out onto its roof. Those of the street floor are in its front wall. */
 export interface Doorway extends Hole {
+  /** Front, right, back or left. Metres along it are counted from its left end, seen from outside. */
+  wall?: 0 | 1 | 2 | 3;
   /** What closes it: a leaf on hinges, glass doors, or a gate that goes up. */
-  kind: "leaf" | "glass" | "gate";
+  kind: "leaf" | "glass" | "gate" | "lift";
 }
 
 /** The street floor of a building: where its outer walls stand and what is cut out of them. */
@@ -33,6 +35,8 @@ export interface Frame {
   windows: [Hole[], Hole[], Hole[], Hole[]];
   /** The floors above it, from the second up, for a building that can have stairs. */
   up?: Frame[];
+  /** How high its flat roof is, for one that stairs can lead onto. */
+  deck?: number;
 }
 
 const none = (): Frame["windows"] => [[], [], [], []];
@@ -119,6 +123,12 @@ export function shopHoles({ u0, u1 }: Hole, street: number, door: boolean): { do
 /** A shop: metres along the front from its left end, the bay its door is in, and the name on its sign. */
 export interface Shop { from: number; to: number; door: number; name: string }
 
+/** Whether bay `i` of a wall of flats has a glass door to a balcony on that floor. Its walls differ in a pattern of their own. */
+export function opensAt(pattern: number, face: number, i: number, bays: number, floor: number): boolean {
+  const mirrored = Math.min(i, bays - 1 - i);
+  return face % 2 === 0 && (pattern === 0 ? mirrored % 2 === 0 : pattern === 1 ? mirrored > 0 || bays < 3 : (mirrored + floor) % 2 === 0);
+}
+
 export function flatsFrame(plan: Plan) {
   const classic = plan.roof !== "flat", over = classic ? 0.5 : 0, reach = 1.25, w = plan.width - over * 2, d = plan.depth - over * 2 - reach, z = -reach / 2 + 0.1;
   const rise = classic ? Math.min(3.4, Math.min(w, d) * 0.26, plan.height * 0.2) : 0, parapet = classic ? 0 : 0.95;
@@ -141,7 +151,56 @@ export function flatsFrame(plan: Plan) {
       windows[0].push(glass);
     } else windows[0].push({ u0: u + bay / 2 - 0.7, v0: 1.05, u1: u + bay / 2 + 0.7, v1: street - 0.75 });
   }
-  return { x: 0, z, w, d, thick: 0.28, floor: 0.02, ceiling: street - 0.25, doors, windows, reach, rise, parapet, eave, street, tall, bay, lobby, shops, trade };
+  // Which windows of the upper floors are wide enough for a balcony. The dice are those of the walls outside (raiseApartments).
+  const roll = dice(plan.seed * 17 + 3);
+  for (let i = (classic ? 0 : 3) + (plan.wall ? 0 : 1) + 1; i > 0; i--) roll.roll();
+  const pattern = roll.pick([0, 1, 2]);
+  const up = Array.from({ length: plan.floors - 1 }, (_, i): Frame => {
+    const v = street + i * tall, holes = none();
+    for (let face = 0; face < 4; face++) {
+      const width = face % 2 ? d : w, count = face % 2 ? Math.max(2, Math.round(width / 3.6)) : bays, bay = width / count;
+      for (let j = 0; j < count; j++) {
+        const opens = opensAt(pattern, face, j, count, i + 1), u = bay * (j + 0.5), half = opens ? Math.min(1.35, bay * 0.38) : Math.min(0.85, bay * 0.3);
+        holes[face].push({ u0: u - half, v0: v + (opens ? 0.06 : Math.min(0.9, tall * 0.32)), u1: u + half, v1: v + tall - (classic ? 0.45 : 0.38) });
+      }
+    }
+    return { x: 0, z, w, d, thick: 0.28, floor: v + 0.02, ceiling: v + tall - 0.2, doors: [], windows: holes };
+  });
+  return { x: 0, z, w, d, thick: 0.28, floor: 0.02, ceiling: street - 0.25, doors, windows, up, ...(classic ? {} : { deck: eave }), pattern, reach, rise, parapet, eave, street, tall, bay, lobby, shops, trade };
+}
+
+/** A stretch of a tower that is as wide all the way up, from `from` to `to` metres. */
+export interface Tier { w: number; d: number; from: number; to: number; storeys: number }
+
+/** The floors of an office between the street floor and the roof, and the one that has desks and people's things in it. */
+function glassFloors(plan: Plan, street: number, step: number, top: number): { tiers: Tier[]; office: Frame } {
+  const storeys = Math.max(1, Math.round((top - street) / step)), tall = (top - street) / storeys, w = plan.width - 1.2, d = plan.depth - 1.2;
+  let level = Math.max(0, Math.round(storeys * 0.7) - 1);
+  // Machines are on that one (raiseOffice).
+  if (storeys > 14 && level === Math.floor(storeys * 0.55)) level++;
+  const v = street + level * tall, windows = none();
+  for (let face = 0; face < 4; face++) {
+    const width = face % 2 ? d : w, count = Math.max(3, Math.round(width / 1.5)), pitch = width / count;
+    for (let from = 0; from < count; from += 3) windows[face].push({ u0: Math.max(0.36, from * pitch + 0.05), v0: v + 0.5, u1: Math.min(width - 0.36, Math.min(count, from + 3) * pitch - 0.05), v1: v + tall - 0.32 });
+  }
+  return { tiers: [{ w, d, from: street, to: top, storeys }], office: { x: 0, z: 0, w, d, thick: 0.3, floor: v + 0.02, ceiling: v + tall - 0.25, doors: [], windows } };
+}
+
+/** The same for a tower that gets slimmer as it climbs. Its office is under the first step back. */
+function tiersOf(plan: Plan, street: number, step: number, top: number): { tiers: Tier[]; office: Frame } {
+  const rest = plan.floors - street / step, shares = plan.height > 55 ? [0.5, 0.3, 0.2] : [0.62, 0.38];
+  let v = street;
+  const tiers = shares.map((share, i): Tier => {
+    const to = v + (top - street) * share, tier = { w: (plan.width - 0.4) * (1 - i * 0.15), d: (plan.depth - 0.4) * (1 - i * 0.15), from: v, to, storeys: Math.max(1, Math.round(rest * share)) };
+    v = to;
+    return tier;
+  });
+  const [{ w, d, to, storeys }] = tiers, tall = (to - street) / storeys, low = to - tall, windows = none();
+  for (let face = 0; face < 4; face++) {
+    const width = face % 2 ? d : w, bays = Math.max(2, Math.round(width / 3.1)), bay = width / bays;
+    for (let i = 0; i < bays; i++) windows[face].push({ u0: bay * (i + 0.2), v0: low + tall * 0.24, u1: bay * (i + 0.8), v1: low + tall * 0.9 });
+  }
+  return { tiers, office: { x: 0, z: 0, w, d, thick: 0.34, floor: low + 0.02, ceiling: low + tall - 0.12, doors: [], windows } };
 }
 
 /** The glass street floor under an office or a tower, `tall` metres high. */
@@ -159,7 +218,8 @@ export function lobbyFrame(plan: Plan) {
     doors.push(door);
     windows[0].push(...[{ ...hole, u1: door.u0 }, { ...hole, u0: door.u1 }, { u0: door.u0, u1: door.u1, v0: door.v1, v1: hole.v1 }].filter(({ u0, u1, v0, v1 }) => u1 - u0 > 0.1 && v1 - v0 > 0.1));
   }));
-  return { x: 0, z: 0, w, d, thick: 0.42, floor: 0.05, ceiling: tall - 0.4, doors, windows, crown, top, step, tall, holes };
+  const { tiers, office } = plan.look === "tower" ? tiersOf(plan, tall, step, top) : glassFloors(plan, tall, step, top);
+  return { x: 0, z: 0, w, d, thick: 0.42, floor: 0.05, ceiling: tall - 0.4, doors, windows, crown, top, step, tall, holes, tiers, office };
 }
 
 export function hallFrame(plan: Plan) {

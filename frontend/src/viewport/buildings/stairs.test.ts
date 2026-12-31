@@ -18,8 +18,11 @@ const around = (object: SceneObject) => ({
   objects: [object], roads: [], rivers: [], paths: [], water: { visible: false }, terrain: { size_m: 80, resolution: 2, heights: [0, 0, 0, 0] },
 }) as unknown as Preview;
 
+const found = new Map<SceneObject, { x: number; y: number; z: number }[]>();
 /** Every spot somebody can walk to from in front of the door, without a jump, as heights by place. */
 function walked(object: SceneObject, cell = 0.17) {
+  const before = found.get(object);
+  if (before) return before;
   const preview = around(object), [w, , d] = object.size, seen = new Map<string, [number, number, number]>(), list: [number, number, number][] = [], half = [Math.ceil((w / 2 + 1.5) / cell), Math.ceil((d / 2 + 2.5) / cell)];
   const visit = (i: number, j: number, feet: number) => {
     if (Math.abs(i) > half[0] || Math.abs(j) > half[1]) return;
@@ -30,7 +33,9 @@ function walked(object: SceneObject, cell = 0.17) {
   };
   visit(0, half[1], 0);
   while (list.length) { const [i, j, feet] = list.pop()!; visit(i + 1, j, feet); visit(i - 1, j, feet); visit(i, j + 1, feet); visit(i, j - 1, feet); }
-  return [...seen.values()].map(([i, j, y]) => ({ x: i * cell, z: j * cell, y }));
+  const spots = [...seen.values()].map(([i, j, y]) => ({ x: i * cell, z: j * cell, y }));
+  found.set(object, spots);
+  return spots;
 }
 const roomsReached = (inside: Inside, spots: ReturnType<typeof walked>) => inside.storeys.map(({ floor, rooms }) =>
   rooms.filter(({ x0, x1, z0, z1 }) => spots.some(({ x, y, z }) => Math.abs(y - floor) < 0.05 && x > x0 && x < x1 && z > z0 && z < z1)).length);
@@ -43,6 +48,9 @@ const HOMES: [string, SceneObject][] = [
   ...[1, 2, 3].map((seed): [string, SceneObject] => [`villa ${seed}`, home("modern", [14, 6.4, 11], 2, seed)]),
   ["small villa", home("modern", [8, 6.4, 7], 2, 4)],
   ["three-storey villa", home("modern", [12, 9.6, 9], 3, 6)],
+  ...[1, 2, 3].map((seed): [string, SceneObject] => [`block of flats ${seed}`, home("modern", [18, 15.6, 14], 4 + seed % 2, seed)]),
+  ["old block of flats", home("classic", [18, 18, 14], 5, 4)],
+  ["narrow block of flats", home("modern", [11, 18.5, 12], 6, 2)],
 ];
 
 describe("stairs", () => {
@@ -51,10 +59,24 @@ describe("stairs", () => {
     expect(inside.stairs).not.toBeNull();
     expect(inside.storeys.length).toBeGreaterThan(1);
     expect(roomsReached(inside, spots)).toEqual(inside.storeys.map(({ rooms }) => rooms.length));
-    // Nobody gets through the walls, onto the roof or into the space over the rooms.
+    // Nobody gets through the walls, or into the space over the rooms. On a chair, yes.
     const highest = Math.max(...inside.storeys.map(({ floor }) => floor));
-    expect(Math.max(...spots.map(({ y }) => y))).toBeLessThan(highest + 0.6);
-  });
+    expect(Math.max(...spots.map(({ y }) => y))).toBeLessThan(highest + 1);
+  }, 30_000);
+
+  it("end on a flat roof with an edge that keeps people there, and lead onto a villa's terrace", () => {
+    let roofs = 0, terraces = 0;
+    for (const [, object] of HOMES) {
+      const inside = insideOf(object)!, { frame, head, terrace } = inside;
+      if (!head && !terrace) continue;
+      // Doors aren't in the way here: only what stands still is.
+      const spots = walked(object), high = head ? frame.deck! : terrace!.floor, out = spots.filter(({ x, y, z }) => Math.abs(y - high) < 0.05 && (head ? Math.abs(x - head.x) > head.w / 2 || Math.abs(z - head.z) > head.d / 2 : x > terrace!.x0 && x < terrace!.x1));
+      expect(out.length).toBeGreaterThan(head ? 600 : 60);
+      expect(spots.every(({ x, y, z }) => y < high - 0.05 || Math.abs(x) < object.size[0] / 2 && Math.abs(z) < object.size[2] / 2), "nobody falls off").toBe(true);
+      if (head) roofs++; else terraces++;
+    }
+    expect([roofs, terraces]).toEqual([4, 5]);
+  }, 60_000);
 
   it("are walked up and down again by somebody who only holds a key", () => {
     for (const [, object] of HOMES) {
@@ -90,6 +112,17 @@ describe("stairs", () => {
       }
       expect(camera.position.y).toBeGreaterThan(inside.storeys[1].floor + 1);
       expect(camera.position.y).toBeLessThan(inside.storeys[1].ceiling);
+    }
+  });
+
+  it("are as solid on the street for loose things, which get a building's upper floors as one block", () => {
+    for (const [name, object] of HOMES) {
+      const { blocks, street, ceiling, floor, frame } = insideOf(object)!, solid = (list: typeof blocks, x: number, y: number, z: number) => list.some((block) => x > block.x0 && x < block.x1 && y > block.y0 && y < block.y1 && z > block.z0 && z < block.z1);
+      expect(street.length).toBeLessThan(blocks.length);
+      for (let i = 0; i < 1500; i++) {
+        const [x, y, z] = [frame.x + ((i * 0.618) % 1 - 0.5) * (frame.w + 1), floor + 0.03 + ((i * 0.414) % 1) * (ceiling - floor - 0.05), frame.z + ((i * 0.732) % 1 - 0.5) * (frame.d + 1)];
+        expect(solid(street, x, y, z), `${name} at ${x}, ${y}, ${z}`).toBe(solid(blocks, x, y, z));
+      }
     }
   });
 

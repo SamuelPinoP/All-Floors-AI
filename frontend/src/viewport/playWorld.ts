@@ -1,7 +1,7 @@
 import type { Preview, SceneObject } from "../types";
 import { walksAbout } from "../lib/people";
 import { BUILDING_DOOR } from "./buildings/doors";
-import { hollowOf, insideOf, openUp, type Block } from "./buildings/rooms";
+import { blocksAt, hollowOf, insideOf, openUp, type Block } from "./buildings/rooms";
 import { gridHeight, shapeOf } from "./ground/shape";
 import { hitsRock, rockTop } from "./scenery/rockPlaces";
 import { hitsClutter } from "./streets/clutter";
@@ -36,6 +36,8 @@ function within(point: Point, { position, rotation_y }: SceneObject): Point {
   const dx = point.x - position[0], dz = point.z - position[2], cos = Math.cos(rotation_y), sin = Math.sin(rotation_y);
   return { x: cos * dx - sin * dz, z: sin * dx + cos * dz };
 }
+/** Whether a spot is so far from an object that no part of it can be there. */
+const away = (point: Point, { position, size }: SceneObject) => Math.hypot(point.x - position[0], point.z - position[2]) > Math.hypot(size[0], size[2]) / 2 + 4;
 const gapTo = ({ x, z }: Point, { x0, x1, z0, z1 }: Block) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
 /** Whether feet at `foot` over the building's own foot walk into a part of it: not over it, and not under it. */
 const stops = ({ y0, y1 }: Block, foot: number) => y1 > foot + STEP && y0 < foot + TALL;
@@ -46,11 +48,12 @@ export function hitsObject(point: Point, object: SceneObject, radius = 0.38, fee
   // Whoever walks about is somewhere else by now. The crowd knows where.
   if (walksAbout(object)) return false;
   // Somebody who walks can go in: only its walls and furniture stop them.
+  if (away(point, object)) return false;
   const inside = feet === undefined ? null : hollowOf(object);
   if (inside) {
     const at = within(point, object), foot = feet! - object.position[1], slim = Math.min(radius, SLIM);
     if (Math.abs(at.x) > object.size[0] / 2 + 2 || Math.abs(at.z) > object.size[2] / 2 + 2) return false;
-    return inside.blocks.some((block) => stops(block, foot) && gapTo(at, block) < slim);
+    return blocksAt(inside.blocks, at.x, at.z).some((block) => stops(block, foot) && gapTo(at, block) < slim);
   }
   const dx = point.x - object.position[0], dz = point.z - object.position[2];
   if (object.kind === "tree") {
@@ -80,11 +83,13 @@ export function floorAt(preview: Preview, x: number, z: number, feet: number, bl
   let floor: Floor = { height: land, object: null };
   for (const top of [rockTop({ x, z }, preview), land + (blocked?.top?.({ x, z }) ?? 0)]) if (top > floor.height && top <= feet + STEP) floor = { height: top, object: null };
   for (const object of preview.objects) {
+    // Nobody asks for the rooms of a building far away.
+    if (away({ x, z }, object)) continue;
     const top = topOf(object), inside = hollowOf(object);
     if (inside) {
       const at = within({ x, z }, object), foot = feet - object.position[1];
       if (Math.abs(at.x) > object.size[0] / 2 + 2 || Math.abs(at.z) > object.size[2] / 2 + 2) continue;
-      for (const part of [...inside.floors, ...inside.blocks]) {
+      for (const part of [...inside.floors, ...blocksAt(inside.blocks, at.x, at.z)]) {
         const height = object.position[1] + part.y1;
         if (height > floor.height && part.y1 <= foot + STEP && gapTo(at, part) < 0.16) floor = { height, object };
       }
@@ -97,11 +102,11 @@ export function floorAt(preview: Preview, x: number, z: number, feet: number, bl
 export function lidOver(preview: Preview, x: number, z: number, feet: number): number {
   let lid = Infinity;
   for (const object of preview.objects) {
-    const inside = hollowOf(object);
+    const inside = away({ x, z }, object) ? null : hollowOf(object);
     if (!inside) continue;
     const at = within({ x, z }, object), foot = feet - object.position[1];
     if (Math.abs(at.x) > object.size[0] / 2 || Math.abs(at.z) > object.size[2] / 2) continue;
-    for (const part of inside.blocks) if (part.y0 >= foot + TALL - 0.3 && gapTo(at, part) === 0) lid = Math.min(lid, object.position[1] + part.y0);
+    for (const part of blocksAt(inside.blocks, at.x, at.z)) if (part.y0 >= foot + TALL - 0.3 && gapTo(at, part) === 0) lid = Math.min(lid, object.position[1] + part.y0);
   }
   return lid;
 }
