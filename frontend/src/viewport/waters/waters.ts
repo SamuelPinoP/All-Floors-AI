@@ -12,11 +12,9 @@ import { createFallMaterial, createMist, fallGeometry } from "./falls";
 import type { MirrorUniforms, Shiny } from "../reflections";
 import type { WeatherUniforms } from "../terrainSurface";
 import { createWaterMaterial, createWaterUniforms, type WaterLook } from "./surface";
-import { hasSeaSurface } from "../water";
+import { hasSeaSurface, LIFT } from "../water";
 import { wavePicture } from "./waves";
 
-/** How far the water stands over the level the backend gives. */
-const LIFT = 0.2;
 const NATURAL: Omit<WaterLook, "colour" | "waves" | "running"> = { murk: 0.42, roughness: 0.07, speed: 1, foam: 1 };
 
 /** Every sea, lake, river and waterfall of a world. */

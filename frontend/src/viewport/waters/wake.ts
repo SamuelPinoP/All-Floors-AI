@@ -51,11 +51,13 @@ export class Wake {
       void main() {
         float r = length(vAt), age = vLife.x, front = 0.18 + 0.78 * sqrt(age), gone = 1.0 - age;
         if (r > 1.0 || gone <= 0.0) discard;
-        float crest = smoothstep(0.10, 0.0, abs(r - front)) + 0.5 * smoothstep(0.07, 0.0, abs(r - front * 0.66));
-        vec2 p = vAt * 9.0 + vLife.z * 31.0;
+        // A crest that is never the same all the way round, and a smaller one behind it.
+        float bent = (spots(vAt * 3.0 + vLife.z * 9.0) - 0.5) * 0.10, line = r + bent;
+        float crest = smoothstep(0.055, 0.0, abs(line - front)) + 0.55 * smoothstep(0.045, 0.0, abs(line - front * 0.62));
+        vec2 p = vAt * 15.0 + vLife.z * 31.0;
         float holes = smoothstep(0.35 + age * 0.45, 0.95, spots(p) * 0.6 + spots(p * 2.3) * 0.45);
         float foam = vLife.y * holes * smoothstep(front, front * 0.35, r) * gone;
-        float shown = (crest * 0.30 * gone * smoothstep(1.0, 0.86, r) * (0.55 + 0.45 * spots(vAt * 4.0 + vLife.z * 9.0)) + foam * 0.85) * min(1.0, age * 14.0);
+        float shown = (crest * 0.26 * gone * smoothstep(1.0, 0.86, r) * smoothstep(0.15, 0.75, spots(vAt * 5.0 + vLife.z * 17.0)) + foam * 0.7) * min(1.0, age * 14.0);
         gl_FragColor = vec4(tone, clamp(shown, 0.0, 0.9));${SHADE}
       }`), RINGS);
     this.drops = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material(`

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
 import { onSolidGround } from "./ground/pads";
 import { advance, feetOf, paceOf, standing, SWIM, type Walker } from "./walker";
-import { currentAt, WADE, waterOver } from "./water";
+import { currentAt, LIFT, WADE, waterOver } from "./water";
 
 const SIDE = 161;
 /** Land by its distance along x, one height a metre, with the sea at 0. */
@@ -36,7 +36,7 @@ describe("swimming", () => {
   it("keeps the head out of the water unless they dive, and comes up by itself near the surface", () => {
     const sea = channel(9, 1), swimmer = go(standing(0, 0), 4, 0, 0, sea);
     expect(swimmer.swim).toBeTruthy();
-    expect(feetOf(swimmer)).toBeCloseTo(-WADE, 2);
+    expect(feetOf(swimmer)).toBeCloseTo(LIFT - WADE, 2);
     const under = go(swimmer, 3, 0, 0, sea, 1);
     expect(under.swim!.dive).toBeGreaterThan(3.5);
     // Deep down they stay about where they are; with Space they come up.
@@ -45,7 +45,7 @@ describe("swimming", () => {
     // The bed stops them, and nobody falls through it.
     const bottom = go(swimmer, 12, 0, 0, sea, 1);
     expect(feetOf(bottom)).toBeGreaterThan(-9.8);
-    expect(bottom.swim!.dive).toBeCloseTo(9 - WADE + 0.75, 1);
+    expect(bottom.swim!.dive).toBeCloseTo(9 + LIFT - WADE + 0.75, 1);
   });
 
   it("goes under when they fall in from high up, and comes up again", () => {
@@ -79,7 +79,7 @@ describe("swimming", () => {
     let walker = advance(go(standing(0, 0), 2, 0, 0, sea), 0, 0, true, 1 / 60, sea), highest = -Infinity;
     expect(walker.swim).toBeNull();
     walker = go(walker, 3, 0, 0, sea, 0, (now) => { highest = Math.max(highest, feetOf(now)); });
-    expect(highest).toBeGreaterThan(-WADE + 0.4);
+    expect(highest).toBeGreaterThan(LIFT - WADE + 0.4);
     expect(walker.swim).toBeTruthy();
   });
 

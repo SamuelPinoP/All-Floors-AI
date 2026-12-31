@@ -5,6 +5,9 @@ import { riverLevelAt, standingAt } from "./waters/standing";
 
 export { hasSeaSurface, inBody } from "./waters/standing";
 
+/** How far the sea, the lakes and the rivers that a world came with are drawn over the level the backend gives. */
+export const LIFT = 0.2;
+
 /** The deepest water that somebody wades through, in metres. From there on they swim. */
 export const WADE = 1.25;
 
@@ -14,10 +17,11 @@ export function waterLevelAt(preview: Preview, x: number, z: number): number | n
   return standing === null ? drawn : drawn === null ? standing : Math.max(standing, drawn);
 }
 
-/** The surface of whatever water is at a spot: a sea, a lake, or a river that came with the world or was drawn. Null on dry land. */
+/** Where the surface of whatever water is at a spot is seen: a sea, a lake, or a river that came with the world or was drawn. Null on dry land. */
 export function waterOver(preview: Preview, x: number, z: number): number | null {
-  const still = waterLevelAt(preview, x, z), river = riverLevelAt(preview, x, z);
-  return still === null ? river : river === null ? still : Math.max(still, river);
+  const shape = preview.water_features?.length ? shapeOf(preview.terrain) : undefined;
+  const surface = Math.max((standingAt(preview, x, z) ?? -Infinity) + LIFT, (riverLevelAt(preview, x, z) ?? -Infinity) + LIFT, (shape?.drawn ? drawnLevel(shape, x, z) : null) ?? -Infinity);
+  return surface === -Infinity ? null : surface;
 }
 
 /** How a river pulls at a spot, in metres per second along x and z: hardest in its middle and where it is steep. */

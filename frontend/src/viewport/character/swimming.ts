@@ -73,7 +73,7 @@ export function swimPose(speed: number, climb: number, under: number, phase: num
   const breathes = Math.floor(phase + 0.5) % 2 ? 0 : ease(-0.12, 0.10, Math.sin(turn + 2.4)) * ease(0.3, 0.9, Math.sin(turn + 2.4) + 0.2);
   return {
     tilt: mix(0.16 + Math.sin(time * 1.3) * 0.03, lies, goes), roll: -over * glide * 0.45,
-    rise: over * (0.33 + Math.sin(turn * 2) * 0.012) + still * (1 - under) * Math.sin(time * 2.6) * 0.025,
+    rise: over * (0.24 + Math.sin(turn * 2) * 0.012) + still * (1 - under) * Math.sin(time * 2.6) * 0.025,
     look: over * 0.62 + dives * mix(0.42, 0.12, Math.abs(rise) / (Math.PI / 2)) + still * 0.10, breath: over * breathes * 0.75, legs, arms,
   };
 }
