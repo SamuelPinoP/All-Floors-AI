@@ -4,7 +4,7 @@ import { planOf, type Look, type Roof } from "../viewport/buildings/plan";
 import { insideOf } from "../viewport/buildings/rooms";
 import { SURPRISES, type Surprise } from "../viewport/buildings/surprises";
 
-export type BuildingStyle = "classic" | "modern" | "futuristic" | "industrial";
+export type BuildingStyle = "classic" | "modern" | "futuristic" | "stepped" | "industrial";
 export type Mood = "plain" | "spooky";
 export type WallKind = "concrete" | "brick" | "timber" | "metal" | "glass";
 
@@ -28,7 +28,7 @@ export interface BuildingShape {
 
 export const STYLES: ReadonlyArray<{ value: BuildingStyle; label: string }> = [
   { value: "classic", label: "Classic" }, { value: "modern", label: "Modern" },
-  { value: "futuristic", label: "Futuristic" }, { value: "industrial", label: "Industrial" },
+  { value: "futuristic", label: "Futuristic" }, { value: "stepped", label: "Stepped tower" }, { value: "industrial", label: "Industrial" },
 ];
 export const WALL_KINDS: ReadonlyArray<{ value: WallKind; label: string }> = [
   { value: "concrete", label: "Plaster" }, { value: "brick", label: "Brick" }, { value: "timber", label: "Wood" }, { value: "metal", label: "Metal" },
@@ -38,11 +38,12 @@ export const INSIDE: ReadonlyArray<{ value: BuildingShape["surprise"]; label: st
   { value: "none", label: "Only furniture" }, ...(Object.keys(SURPRISES) as Surprise[]).map((value) => ({ value, label: SURPRISES[value].label })),
 ];
 const FLAT = { value: "flat", label: "Flat" } as const, POINTED = { value: "gable", label: "Pointed" } as const;
-/** The roofs each style is built with, its own first. A futuristic building always has a flat one. */
+/** The roofs each style is built with, its own first. A futuristic building or a stepped tower always has a flat one. */
 export const ROOFS: Record<BuildingStyle, ReadonlyArray<{ value: Roof; label: string }>> = {
   classic: [POINTED, { value: "hip", label: "Sloped on all sides" }, FLAT],
   modern: [FLAT, POINTED, { value: "hip", label: "Sloped on all sides" }],
   futuristic: [FLAT],
+  stepped: [FLAT],
   industrial: [{ value: "shed", label: "Pitched" }, FLAT],
 };
 
@@ -51,7 +52,7 @@ export const mostFloors = (floors: number) => Math.min(80, Math.max(10, floors *
 const OWN_COLOR: Partial<Record<WallKind, string>> = { concrete: "#e9e5dc", brick: "#a65b42", timber: "#b98f63", metal: "#8d979d" };
 const STOREY = 3.1, VERSIONS = 100_000;
 const LOOKS_LIKE: Record<Look, BuildingStyle> = {
-  house: "classic", villa: "modern", apartments: "modern", office: "futuristic", tower: "futuristic", hall: "industrial",
+  house: "classic", villa: "modern", apartments: "modern", office: "futuristic", tower: "stepped", hall: "industrial",
 };
 
 /** The choices behind a building, also for one that was generated without them. */

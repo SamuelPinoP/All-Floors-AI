@@ -20,7 +20,7 @@ export function BuildingEditor({ object, busy, edit, onTry }: {
       <Slider label="Floors" min={1} max={mostFloors(saved.floors)} step={1} value={shape.floors} disabled={busy}
         onChange={(floors) => draft.change(withFloors(shape, floors))} onCommit={() => void draft.commit()} />
       {roofs.length > 1 && <Select label="Roof" value={shape.roof} options={roofs} disabled={busy} onChange={(roof) => choose({ ...shape, roof })} />}
-      {shape.style !== "futuristic" && (
+      {shape.style !== "futuristic" && shape.style !== "stepped" && (
         <Select label="Walls" value={shape.walls} options={walls} disabled={busy} onChange={(kind) => choose(withWalls(shape, kind))} />
       )}
       <Slider label="Windows across" min={1} max={16} step={1} value={shape.columns} disabled={busy}

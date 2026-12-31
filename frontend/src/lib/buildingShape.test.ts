@@ -23,6 +23,14 @@ describe("the choices behind a building", () => {
     expect(shapeOf(building("slab_residential", [18, 21, 15], { floors: 7, seed: 2 }))).toMatchObject({ style: "modern", floors: 7, roof: "flat" });
   });
 
+  it("keep a tower with steps a tower when something about it is changed", () => {
+    const tower = building("tower_setback", [22, 70, 20], { floors: 20, tiers: 3, seed: 1 }), shape = shapeOf(tower);
+    expect(shape.style).toBe("stepped");
+    const changed = planOf(built(tower, { ...shape, color: "#803030" }));
+    expect([changed.look, changed.chosen, `#${changed.body.getHexString()}`]).toEqual(["tower", true, "#803030"]);
+    expect(planOf(tower).chosen).toBe(false);
+  });
+
   it("make it a storey taller for each floor, and never flat", () => {
     expect(withFloors(shapeOf(home), 3).height).toBeCloseTo(10.6);
     expect(withFloors(shapeOf(home), 1).height).toBeCloseTo(4.4);

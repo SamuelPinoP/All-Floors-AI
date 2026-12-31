@@ -62,8 +62,8 @@ function lobby(shape: Shape, { w, d, tall, holes: all, doors: [door], windows }:
 
 /** Floor upon floor of glass between thin metal lines. */
 export function raiseOffice(shape: Shape, plan: Plan, fine: number) {
-  const roll = dice(plan.seed * 11 + 1), dark = plan.neon, coat = new THREE.Color(roll.pick(COATS)).lerp(plan.trim, dark ? 0.35 : 0.1), kind = dark ? ROOM.neon : ROOM.office;
-  const metal = paint("plain", dark ? plan.body.clone().lerp(new THREE.Color("#3a4152"), 0.5) : roll.pick(["#8d959b", "#4a4f55", "#c9ccce", "#6e5f4e"])), stone = paint(dark ? "concrete" : "stone", dark ? "#4b5060" : roll.pick(["#b7ae9f", "#8e8a83", "#c9c2b4"]));
+  const roll = dice(plan.seed * 11 + 1), dark = plan.neon, coat = plan.chosen ? new THREE.Color(roll.pick(COATS)).lerp(plan.body, 0.4) : new THREE.Color(roll.pick(COATS)).lerp(plan.trim, dark ? 0.35 : 0.1), kind = dark ? ROOM.neon : ROOM.office;
+  const metal = paint("plain", plan.chosen ? plan.body : dark ? plan.body.clone().lerp(new THREE.Color("#3a4152"), 0.5) : roll.pick(["#8d959b", "#4a4f55", "#c9ccce", "#6e5f4e"])), stone = paint(dark ? "concrete" : "stone", dark ? "#4b5060" : roll.pick(["#b7ae9f", "#8e8a83", "#c9c2b4"]));
   const { inside, frame } = groundFloor(plan), ground = frame as ReturnType<typeof lobbyFrame>, { crown, top, step, tall: street } = ground;
   const w = plan.width - 1.2, d = plan.depth - 1.2, sides = sidesOf(shape, 0, 0, 0, w, d);
   lobby(shape, ground, stone, plan, coat, roll, fine);
@@ -94,7 +94,7 @@ export function raiseOffice(shape: Shape, plan: Plan, fine: number) {
 /** A tower that gets slimmer as it climbs, with stone piers between its windows. */
 export function raiseTower(shape: Shape, plan: Plan, fine: number) {
   const roll = dice(plan.seed * 7 + 9), dark = plan.neon, { inside, frame } = groundFloor(plan), ground = frame as ReturnType<typeof lobbyFrame>, { tall: street, tiers } = ground, kind = dark ? ROOM.neon : ROOM.office;
-  const tone = dark ? plan.body.clone().lerp(new THREE.Color("#4a5168"), 0.55) : plan.body.clone().lerp(new THREE.Color("#c4b8a2"), 0.6), main = paint(plan.wall ?? (dark ? "concrete" : roll.pick(["stone", "brick", "concrete"] as const)), tone);
+  const tone = plan.chosen ? plan.body : dark ? plan.body.clone().lerp(new THREE.Color("#4a5168"), 0.55) : plan.body.clone().lerp(new THREE.Color("#c4b8a2"), 0.6), main = paint(plan.wall ?? (dark ? "concrete" : roll.pick(["stone", "brick", "concrete"] as const)), tone);
   const pale = paint("plain", tone.clone().lerp(new THREE.Color("#ffffff"), dark ? 0.08 : 0.35)), coat = new THREE.Color(roll.pick(COATS));
   lobby(shape, ground, pale, plan, coat, roll, fine);
   let v = street, last = { w: 0, d: 0 };
