@@ -15,8 +15,13 @@ export interface PlayerState {
   wish?: { x: number; z: number };
 }
 
+/** Somebody who may stand in the way of a door: where their feet are. */
+export interface Body { x: number; y: number; z: number }
+
 /** What a world asks of whatever shows it. */
 export interface Host {
+  /** Everybody who walks about beside the player, the enemies and the allies. */
+  people?(): Iterable<Body>;
   /** Words from an object, or from the world. */
   say(text: string, from: SceneObject | null): void;
   /** The count of things picked up changed. */
@@ -184,6 +189,12 @@ export class GameWorld {
     const [x, , z] = ride.position, turn = ride.rotation_y - from.turn, dx = player.x - from.x, dz = player.z - from.z;
     const cos = Math.cos(turn), sin = Math.sin(turn);
     return { x: x + cos * dx + sin * dz - player.x, z: z - sin * dx + cos * dz - player.z };
+  }
+
+  /** Everybody whom a door must not go through. */
+  bodies(): Body[] {
+    const fighters = [...this.live.values()].flatMap(({ foe, ally, shown }) => shown && (foe ?? ally) && (foe ?? ally)!.health > 0 ? [(foe ?? ally)!] : []);
+    return [this.player, ...fighters, ...this.host.people?.() ?? []];
   }
 
   /** Something is heard once, from where an object is now. */

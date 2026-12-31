@@ -1364,6 +1364,7 @@ export class SceneView {
 
   /** What the rules of a world ask for while it's played. */
   private host: Host = {
+    people: () => this.crowd.bodies(),
     say: (text, from) => this.listener?.say?.(text, from?.label ?? null),
     sound: (name, from) => this.sound.noise(name, from),
     items: (taken, total) => { this.sound.play("coin"); this.listener?.items?.(taken, total); },

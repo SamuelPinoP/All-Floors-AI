@@ -247,7 +247,7 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 
 Ask the chat for "an office building", "a skyscraper with 30 floors" or "an apartment building with a lift", and it shows four designs to pick from, as it does for houses.
 
-Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. In a house or villa with more than one floor, stairs go up to a landing with bedrooms, a bath and more. Just walk up: you don't need to jump. A villa with a lower roof has a door upstairs onto it, as a terrace.
+Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. No door goes through anybody: it opens to the side where nobody stands, and waits to close until its way is free. In a house or villa with more than one floor, stairs go up to a landing with bedrooms, a bath and more. Just walk up: you don't need to jump. A villa with a lower roof has a door upstairs onto it, as a terrace.
 
 Blocks of flats have stairs too, with a flat or two on every floor and a door onto the roof at the top. A block with more than six floors over the street has a lift at the end of its hallway. Offices and towers have one in the lobby: walk in, press **E**, and it takes you to a floor with desks, then to the roof, then back to the street. Their other floors stay closed, and so do those above the sixth in a block of flats. A building without a door stays closed.
 
@@ -301,12 +301,12 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **M** | See the whole world from outside, with the names of its places. A click goes there, **M** or **Esc** goes back. In Play it opens the map |
 | **Enter** in the world | Select what is in the middle, or use the brush there |
 | **W A S D**, **Left**, **Right** in Play | Walk, and turn without a mouse |
-| **Esc** | Open the menu in Play, close a menu, clear the selection |
+| **Esc** | Open the menu in Play, where the mouse speed is too, close a menu, clear the selection |
 | Your spells' keys, **Tab** in Play | Cast, and aim at the next enemy |
 | **Mouse**, **Space**, **Shift**, **E**, **V** in Play | Look around, jump, run, talk or look closer, see through your eyes |
 | **C** and **Space** in deep water | Dive, and swim up again |
 | **?** | Show every shortcut |
-| **Ctrl ,** | Open Settings: field of view, mouse speed, sound and snapping steps |
+| **Ctrl ,** | Open Settings: field of view, mouse speed for building and for Play, sound and snapping steps |
 
 If Windows is set to show fewer animations, a new world shows at once and panels don't slide.
 

@@ -6,6 +6,15 @@ export interface Pose {
   turn: number;
 }
 
+/** How far somebody's middle is from an object that stands like this. Less than nothing is inside, and nobody is near something over or under them. */
+export function roomFor({ position: [x, y, z], turn }: Pose, [w, h, d]: readonly number[], body: { x: number; y: number; z: number }): number {
+  if (body.y > y + h - 0.05 || body.y + TALL < y) return Infinity;
+  const dx = body.x - x, dz = body.z - z, cos = Math.cos(turn), sin = Math.sin(turn);
+  const across = Math.abs(cos * dx - sin * dz) - w / 2, along = Math.abs(sin * dx + cos * dz) - d / 2;
+  return across > 0 && along > 0 ? Math.hypot(across, along) : Math.max(across, along);
+}
+const TALL = 1.8;
+
 /** Starts and stops softly. */
 export const eased = (t: number) => t * t * (3 - 2 * t);
 
