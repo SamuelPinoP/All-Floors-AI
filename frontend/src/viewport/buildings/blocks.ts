@@ -138,13 +138,14 @@ export function raiseVilla(shape: Shape, plan: Plan, fine: number) {
       // Slats beside the big windows give the front some depth.
       if (front && upper && fine > 0) for (let u = 0.1; u < Math.min(1.2, side.width * 0.1); u += 0.16) side.box(u, v + 0.1, 0, u + 0.07, v + tall - 0.1, 0.1, wood);
     });
+    // What hangs over the street floor is closed from below. The floors above it all stand on the one before.
+    if (floor === 1) shape.face([[fx - fw / 2, v, fz - fd / 2], [fx + fw / 2, v, fz - fd / 2], [fx + fw / 2, v, fz + fd / 2], [fx - fw / 2, v, fz + fd / 2]], wood);
     if (!top) {
       flatRoof(shape, fx, fz, fw, fd, v + tall - 0.002, 0, main, cap);
       const front = sides[0];
       if (fine > 0) front.box(-0.05, v + tall - 0.1, 0, front.width + 0.05, v + tall, 0.7, cap);
     } else {
       flatRoof(shape, fx, fz, fw, fd, plan.height - parapet, parapet - 0.07, main, cap);
-      if (upper) shape.face([[fx - fw / 2, v, fz - fd / 2], [fx + fw / 2, v, fz - fd / 2], [fx + fw / 2, v, fz + fd / 2], [fx - fw / 2, v, fz + fd / 2]], wood);
       // Panels lie flat behind the edge, where the street can't see them.
       if (fine > 0 && fw > 6 && plan.height > 4) for (let i = 0; i < 6; i++) {
         const px = fx - fw * 0.25 + (i % 3) * 1.15, pz = fz - fd * 0.1 + Math.floor(i / 3) * 1.85, y = plan.height - parapet;
