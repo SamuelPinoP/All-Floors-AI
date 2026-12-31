@@ -73,12 +73,23 @@ def need(condition: object, problem: str) -> None:
         raise RuntimeError(problem)
 
 
-def powershell(script: str, **values: object) -> str:
-    """Run a script that reads its values from the environment, so no path is ever quoted."""
+def powershell(script: str, *, again: bool = True, **values: object) -> str:
+    """Run a script that reads its values from the environment, so no path is ever quoted.
+
+    A rented machine is sometimes so busy that PowerShell doesn't start in a minute. A script that only looks is then
+    asked `again`, with more patience. One that does something isn't, because it may have done it already."""
     env = dict(os.environ, **{name: str(value) for name, value in values.items()})
     script = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; " + script
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script],
-                            env=env, capture_output=True, encoding="utf-8", check=False, timeout=60)
+    patiences = (60, 180, 300) if again else (180,)
+    for patience in patiences:
+        try:
+            result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script],
+                                    env=env, capture_output=True, encoding="utf-8", check=False, timeout=patience)
+            break
+        except subprocess.TimeoutExpired:
+            if patience == patiences[-1]:
+                raise
+            print(f"PowerShell didn't answer within {patience} s. Asking again.", flush=True)
     need(result.returncode == 0, f"PowerShell failed: {result.stderr.strip()}")
     return result.stdout.lstrip("\ufeff").strip()
 
@@ -104,7 +115,7 @@ def setup(installer: Path, *options: object, expect: int = 0) -> None:
 
 
 def press(window: str, button: str) -> None:
-    wait_for(f"The button {button!r}", lambda: powershell(PRESS_BUTTON, TEST_WINDOW=window, TEST_BUTTON=button), 60)
+    wait_for(f"The button {button!r}", lambda: powershell(PRESS_BUTTON, again=False, TEST_WINDOW=window, TEST_BUTTON=button), 60)
 
 
 def installed_app() -> dict | None:

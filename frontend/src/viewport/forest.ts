@@ -4,6 +4,7 @@ import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
 import { firNeedles } from "./foliage/needles";
 import { closeBark } from "./closeBark";
+import { CloseLeaves, GIVES_WAY, type NearTree, type SprigKind } from "./foliage/closeLeaves";
 import { palmLeaves } from "./foliage/palms";
 import { CLEAR, LEAF_COLOUR, leafPictures, photograph, type Foliage } from "./foliage/photograph";
 import { broadLeaves } from "./foliage/sprigs";
@@ -51,6 +52,14 @@ const LEAF_OF: Record<TreeKind, LeafKind | null> = { pine: "pine", broadleaf: "b
 const FOLIAGE: Record<LeafKind, () => Foliage> = { broadleaf: broadLeaves, pine: firNeedles, palm: palmLeaves };
 const isLow = (kind: TreeKind) => kind === "bush" || kind === "scrub";
 
+/** After how many metres the trees are looked at again. */
+const LOOK_AGAIN = 3;
+/** Over how much of the way there a shape goes over into the next, before and after its edge. */
+const FADE_SHARE = 0.09;
+
+/** One shape that a tree is drawn with, and the distances between which it comes and goes. */
+interface Look { key: string; shape: number; detail: TreeDetail; close: boolean; fades: [number, number, number, number] }
+
 interface Batch { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh | null }
 
 function hash(text: string) {
@@ -74,14 +83,13 @@ function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain
   };
 }
 
-const SWAY = /* glsl */ `
-  attribute vec2 sway;
-  attribute vec4 hinge;
+const SWAYING = /* glsl */ `
   uniform float treeTime, treeWind;
   uniform vec2 treeWay;
   ${GROUND_NOISE}
   ${WIND_GLSL}
-  vec3 swayed(vec3 at, mat4 placed) {
+  // sway: how far the whole tree carries this place, and how loosely it hangs. hinge: where its limb is joined, and its own beat.
+  vec3 swayed(vec3 at, mat4 placed, vec2 sway, vec4 hinge) {
     vec2 root = placed[3].xz, here = (placed * vec4(at, 1.0)).xz;
     float tall = length(placed[1].xyz), wide = length(placed[0].xyz), gust = windGust(here, treeTime, treeWay);
     // The trunk leans with the gust and rocks back on its own time.
@@ -98,6 +106,41 @@ const SWAY = /* glsl */ `
     // The instance matrix turns and scales, so undo both before adding metres.
     vec2 east = placed[0].xz / wide, north = placed[2].xz / wide;
     return at + vec3(dot(push.xz, east) / wide, push.y / tall, dot(push.xz, north) / wide);
+  }
+`;
+const SWAY = /* glsl */ `
+  attribute vec2 sway;
+  attribute vec4 hinge;
+  ${SWAYING}
+  vec3 swayed(vec3 at, mat4 placed) { return swayed(at, placed, sway, hinge); }
+`;
+
+/**
+ * How a tree goes over into its simpler shape and back: both stand there for a few metres, one of them point by point in
+ * place of the other. `fades` holds the distances between which this shape comes, and those between which it goes.
+ */
+const FADES = /* glsl */ `
+  attribute vec4 fades;
+  uniform vec3 treeEye;
+  varying vec2 vFades;
+  void fadeAt(mat4 placed) { float away = distance(placed[3].xyz, treeEye); vFades = vec2(smoothstep(fades.x, fades.y, away), smoothstep(fades.z, fades.w, away)); }
+`;
+/** Cards of leaves do the same one by one, each on its own: they grow out of their middle, or shrink into it. */
+const CARDS = /* glsl */ `
+  attribute vec3 heart;
+  attribute vec4 fades;
+  uniform vec3 treeEye;
+  vec3 grown(vec3 at, mat4 placed) {
+    float away = distance(placed[3].xyz, treeEye), turn = fract(sin(dot(heart, vec3(127.1, 311.7, 74.7))) * 4375.85);
+    vec2 come = clamp((vec2(smoothstep(fades.x, fades.y, away), smoothstep(fades.z, fades.w, away)) * 1.3 - turn) / 0.3, 0.0, 1.0);
+    return mix(heart, at, come.x * (1.0 - come.y));
+  }
+`;
+const FADED = "varying vec2 vFades;\n";
+const FADE_OUT = /* glsl */ `
+  if (vFades.x < 1.0 || vFades.y > 0.0) {
+    float grit = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    if (grit >= vFades.x || grit < vFades.y) discard;
   }
 `;
 
@@ -194,12 +237,18 @@ export class Forest extends THREE.Object3D {
   private disposables: { dispose: () => void }[] = [];
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private uniforms;
+  /** Leaves with a shape, on the trees next to the camera, and the trees that may be asked for them. */
+  private closeLeaves: CloseLeaves | null = null;
+  private around: { tree: Tree; key: string }[] = [];
+  private changed = false;
 
   /** Without a renderer, leaves have no picture. */
   constructor(private quality: Quality, wind: Wind, private anisotropy: number, private renderer: THREE.WebGLRenderer | null = null) {
     super();
     this.name = "forest";
-    this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction };
+    this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction, treeEye: { value: new THREE.Vector3(0, 1e5, 0) } };
+    const [reach, most] = quality.closeLeaves;
+    if (reach) this.add(this.closeLeaves = new CloseLeaves(reach, most, `attribute vec4 hinge;\n${SWAYING}`, this.uniforms, quality.leafSize, quality.antialias));
   }
 
   private terrain: Preview["terrain"] | undefined;
@@ -227,6 +276,7 @@ export class Forest extends THREE.Object3D {
       if (!this.shapes.has(key)) wanted.set(key, [key, kind, shape, detail, close]);
     }
     this.coming = [...wanted.values()];
+    this.closeLeaves?.ready(new Set(this.trees.map(({ kind }) => LEAF_OF[kind]).filter((kind): kind is SprigKind => kind === "broadleaf" || kind === "pine")));
     return drawn;
   }
 
@@ -281,22 +331,23 @@ export class Forest extends THREE.Object3D {
     const tiles = this.barks.get(kind)!;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms, { barkTone: { value: tiles?.tone }, barkRelief: { value: tiles?.relief } });
-      shader.vertexShader = `${SWAY}\nvarying vec2 vBark;\nvarying float vBarkUp;\nvarying vec3 vBarkOut;\n${close ? "attribute vec3 bulge;\nuniform sampler2D barkTone;\nvarying float vBarkStands;\n" : ""}` + shader.vertexShader.replace("#include <begin_vertex>", `
+      shader.vertexShader = `${SWAY}${FADES}\nvarying vec2 vBark;\nvarying float vBarkUp;\nvarying vec3 vBarkOut;\n${close ? "attribute vec3 bulge;\nuniform sampler2D barkTone;\nvarying float vBarkStands;\n" : ""}` + shader.vertexShader.replace("#include <begin_vertex>", `
         ${close ? `// It rises while the camera walks the last metres to the trunk, so nobody sees it start.
         vBarkStands = 1.0 - smoothstep(${(stands * 0.55).toFixed(2)}, ${stands.toFixed(2)}, distance(cameraPosition.xz, (modelMatrix * instanceMatrix[3]).xz));
         vec3 barkAt = position + bulge * vBarkStands * (textureLod(barkTone, uv, ${Math.max(0, Math.log2(this.quality.surfaceSize / 72)).toFixed(1)}).a - 0.45);` : "vec3 barkAt = position;"}
         vec3 transformed = swayed(barkAt, instanceMatrix);
+        fadeAt(instanceMatrix);
         vBark = uv;
         vBarkUp = position.y * length(instanceMatrix[1].xyz);
         vBarkOut = mat3(instanceMatrix) * normal;`);
       shader.fragmentShader = `
-        varying vec2 vBark;
+        ${FADED}varying vec2 vBark;
         varying float vBarkUp;
         varying vec3 vBarkOut;
         ${close ? "varying float vBarkStands;" : ""}
         uniform sampler2D barkTone, barkRelief;
         ` + shader.fragmentShader
-        .replace("#include <map_fragment>", `
+        .replace("#include <map_fragment>", `${FADE_OUT}
           vec4 barkSeen = texture2D(barkTone, vBark), barkShape = texture2D(barkRelief, vBark);
           // Nearer than the picture is sharp, the same bark carries on in small.
           vec2 barkWide = vec2(length(vec2(dFdx(vBark.x), dFdy(vBark.x))), length(vec2(dFdx(vBark.y), dFdy(vBark.y)))) * ${this.quality.surfaceSize.toFixed(1)};
@@ -342,17 +393,21 @@ export class Forest extends THREE.Object3D {
       vec2 leafStep = vMapUv * ${side.toFixed(1)};
       float leafBlur = max(0.0, 0.5 * log2(max(dot(dFdx(leafStep), dFdx(leafStep)), dot(dFdy(leafStep), dFdy(leafStep)))));
       sampledDiffuseColor.a *= 1.0 + leafBlur * ${kind === "pine" ? "0.08" : "0.30"};`;
-    const move = (shader: THREE.WebGLProgramParametersWithUniforms) => {
-      Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = SWAY + shader.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = swayed(position, instanceMatrix);");
+    const close = kind === "palm" ? null : this.closeLeaves;
+    // A palm's leaflets aren't cards.
+    const cards = kind !== "palm";
+    const move = (shader: THREE.WebGLProgramParametersWithUniforms, givesWay = false, fades = false) => {
+      Object.assign(shader.uniforms, this.uniforms, givesWay ? close!.uniforms : {});
+      const placed = cards ? "grown(swayed(position, instanceMatrix), instanceMatrix)" : "swayed(position, instanceMatrix)";
+      shader.vertexShader = `${SWAY}${cards ? CARDS : fades ? FADES : ""}${givesWay ? GIVES_WAY : ""}${shader.vertexShader.replace("#include <begin_vertex>", `vec3 transformed = ${givesWay ? `givesWay(${placed}, instanceMatrix)` : placed};${fades && !cards ? "\nfadeAt(instanceMatrix);" : ""}`)}`;
     };
     material.onBeforeCompile = (shader) => {
-      move(shader);
+      move(shader, !!close, true);
       shader.uniforms.leafShape = { value: faces };
       shader.vertexShader = `varying float vDeep;\n${shader.vertexShader.replace("#include <color_vertex>", "#include <color_vertex>\nvDeep = color.g;")}`;
-      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n#define LEAF_SIDE leafSide\n#define LEAF_OPEN vDeep\nuniform sampler2D leafShape;\nvarying float vDeep;\n` + shader.fragmentShader
+      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n#define LEAF_SIDE leafSide\n#define LEAF_OPEN vDeep\nuniform sampler2D leafShape;\nvarying float vDeep;\n${cards ? "" : FADED}` + shader.fragmentShader
         // A palm's leaflets are cut out one by one, so they aren't cards that show their edge.
-        .replace("#include <map_fragment>", `${picture}\n ${LEAF_COLOUR}\n${kind === "palm" ? "" : LEAF_EDGE}\n diffuseColor *= sampledDiffuseColor;`)
+        .replace("#include <map_fragment>", `${cards ? "" : FADE_OUT}${picture}\n ${LEAF_COLOUR}\n${kind === "palm" ? "" : LEAF_EDGE}\n diffuseColor *= sampledDiffuseColor;`)
         // Both sides of a leaf use the crown's own shape, so a crown is lit as one soft mass. Close by, each leaf also shows which way it faces.
         .replace("#include <normal_fragment_begin>", `vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;\n${LEAF_FACES}`)
         // Inside the crown, little of the sky is in sight.
@@ -364,7 +419,7 @@ export class Forest extends THREE.Object3D {
       move(shader);
       shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `${picture}\n diffuseColor *= sampledDiffuseColor;`);
     };
-    shadow.customProgramCacheKey = () => `tree-shadow-${side}-${kind === "pine"}`;
+    shadow.customProgramCacheKey = () => `tree-shadow-${side}-${kind === "pine"}-${cards}`;
     this.leafMaterials.set(kind, material);
     this.leafShadows.set(kind, shadow);
     this.disposables.push(drawn ?? map, material, shadow);
@@ -401,6 +456,7 @@ export class Forest extends THREE.Object3D {
       const mesh = new THREE.InstancedMesh(geometry, material, Math.ceil(room * 1.25) + 4);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute("fades", new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 4), 4).setUsage(THREE.DynamicDrawUsage));
       mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.raycast = () => {};
@@ -420,31 +476,35 @@ export class Forest extends THREE.Object3D {
 
   /** Choose each tree's detail for where the camera is now. */
   private fill() {
-    const groups = new Map<string, { kind: TreeKind; shape: number; detail: TreeDetail; close: boolean; trees: Tree[] }>();
+    const groups = new Map<string, { kind: TreeKind; shape: number; detail: TreeDetail; close: boolean; trees: { tree: Tree; fades: Look["fades"] }[] }>(), reach = this.quality.closeLeaves[0] + 4;
+    this.around = [];
+    this.changed = true;
     for (const tree of this.trees) {
-      const look = this.look(tree);
-      if (!look) continue;
-      const { key, shape, detail, close } = look;
-      let group = groups.get(key);
-      if (!group) groups.set(key, group = { kind: tree.kind, shape, detail, close, trees: [] });
-      group.trees.push(tree);
+      for (const { key, shape, detail, close, fades } of this.looks(tree)) {
+        let group = groups.get(key);
+        if (!group) groups.set(key, group = { kind: tree.kind, shape, detail, close, trees: [] });
+        group.trees.push({ tree, fades });
+        if (this.closeLeaves && !detail && Math.hypot(tree.at.x - this.seenFrom.x, tree.at.z - this.seenFrom.z) < reach + tree.width * 0.75) this.around.push({ tree, key });
+      }
     }
     for (const [key, batch] of this.batches) if (!groups.has(key)) for (const mesh of [batch.wood, batch.leaves]) if (mesh) mesh.visible = false;
     const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), scale = new THREE.Vector3();
     for (const [key, { kind, shape, detail, close, trees }] of groups) {
       const { wood, leaves } = this.batch(key, kind, shape, detail, close, trees.length);
-      trees.forEach((tree, i) => {
+      trees.forEach(({ tree, fades }, i) => {
         matrix.compose(tree.at, turn.setFromAxisAngle(up, tree.turn), scale.set(tree.width, tree.height, tree.width));
         wood.setMatrixAt(i, matrix);
         wood.setColorAt(i, tree.bark);
         leaves?.setMatrixAt(i, matrix);
         leaves?.setColorAt(i, tree.leaf);
+        for (const mesh of [wood, leaves]) (mesh?.geometry.getAttribute("fades") as THREE.InstancedBufferAttribute | undefined)?.setXYZW(i, ...fades);
       });
       for (const mesh of [wood, leaves]) if (mesh) {
         mesh.count = trees.length;
         mesh.visible = true;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.geometry.getAttribute("fades").needsUpdate = true;
       }
     }
   }
@@ -453,32 +513,51 @@ export class Forest extends THREE.Object3D {
   weights(): Array<{ id: string; triangles: number }> {
     const each = new Map<string, number>(), sizeOf = (mesh: THREE.InstancedMesh | null) => mesh ? (mesh.geometry.index ?? mesh.geometry.getAttribute("position")).count / 3 : 0;
     for (const [key, { wood, leaves }] of this.batches) each.set(key, sizeOf(wood) + sizeOf(leaves));
-    return this.trees.flatMap((tree) => tree.id ? [{ id: tree.id, triangles: each.get(this.look(tree)?.key ?? "") ?? 0 }] : []);
+    return this.trees.flatMap((tree) => tree.id ? [{ id: tree.id, triangles: this.looks(tree).reduce((sum, { key }) => sum + (each.get(key) ?? 0), 0) }] : []);
   }
 
-  /** The shape a tree has from where the camera is, or null when it's too far away to be drawn. */
-  private look(tree: Tree): { key: string; shape: number; detail: TreeDetail; close: boolean } | null {
-    const [near, middle] = this.quality.treeReach;
-    let away = tree.at.distanceTo(this.seenFrom) - tree.height * 0.5;
-    if (isLow(tree.kind)) {
-      // A bush is a few pixels where a tree is still a tree.
-      away *= 2.2;
-      if (away > middle * 4) return null;
+  /** The shapes a tree has from where the camera is: none when it's too far away to be drawn, and two where one goes over into the next. */
+  private looks(tree: Tree): Look[] {
+    // A bush is a few pixels where a tree is still a tree.
+    const [near, middle] = this.quality.treeReach, far = tree.at.distanceTo(this.seenFrom), smaller = isLow(tree.kind) ? 2.2 : 1, shape = tree.shape % SHAPES;
+    const end = isLow(tree.kind) ? middle * 4 / smaller + tree.height * 0.5 : Infinity, found: Look[] = [];
+    if (far > end) return found;
+    // Where each shape begins and ends, and over how many metres.
+    const edges = [near, middle].map((metres) => metres / smaller + (metres ? tree.height * 0.5 : 0)), wide = edges.map((metres) => metres * FADE_SHARE);
+    for (const detail of [0, 1, 2] as const) {
+      const from = detail ? edges[detail - 1] : -Infinity, to = detail < 2 ? edges[detail] : Infinity, [soft, softer] = [wide[detail - 1] ?? 0, wide[detail] ?? 0];
+      // This is asked again after three metres, and the other shape has to be there by then.
+      if (far < from - soft - LOOK_AGAIN || far > to + softer + LOOK_AGAIN || (detail < 2 && !to)) continue;
+      // Next to a trunk, its bark stands out at its edges.
+      const close = detail === 0 && !isLow(tree.kind) && Math.abs(this.seenFrom.y - tree.at.y) < 6 && Math.hypot(this.seenFrom.x - tree.at.x, this.seenFrom.z - tree.at.z) < this.quality.barkReach;
+      found.push({ key: `${tree.kind}-${shape}-${close ? "close" : detail}`, shape, detail, close, fades: [from > 0 ? from - soft : -2, from > 0 ? from + soft : -1, to < Infinity ? to - softer : 1e6, to < Infinity ? to + softer : 1e6 + 1] });
     }
-    const detail: TreeDetail = away < near ? 0 : away < middle ? 1 : 2, shape = tree.shape % SHAPES;
-    // Next to a trunk, its bark stands out at its edges.
-    const close = detail === 0 && !isLow(tree.kind) && Math.abs(this.seenFrom.y - tree.at.y) < 6 && Math.hypot(this.seenFrom.x - tree.at.x, this.seenFrom.z - tree.at.z) < this.quality.barkReach;
-    return { key: `${tree.kind}-${shape}-${close ? "close" : detail}`, shape, detail, close };
+    return found;
   }
 
   /** Call once per frame. Returns true when trees changed their detail. */
   update(camera: THREE.Vector3): boolean {
     if (!this.trees.length) return false;
     this.prepare();
-    if (camera.distanceToSquared(this.seenFrom) < 9) return false;
-    this.seenFrom.copy(camera);
-    this.fill();
-    return true;
+    this.uniforms.treeEye.value.copy(camera);
+    const moved = camera.distanceToSquared(this.seenFrom) >= LOOK_AGAIN * LOOK_AGAIN;
+    if (moved) {
+      this.seenFrom.copy(camera);
+      this.fill();
+    }
+    this.closeLeaves?.update(camera, (metres) => this.nearTrees(camera, metres), this.changed);
+    this.changed = false;
+    return moved;
+  }
+
+  /** The trees whose crowns reach within some metres of a place, with all their sprigs. */
+  private nearTrees(from: THREE.Vector3, metres: number): NearTree[] {
+    return this.around.flatMap(({ tree, key }) => {
+      const kind = LEAF_OF[tree.kind], sprigs = this.shapes.get(key)?.sprigs;
+      if (!sprigs || (kind !== "broadleaf" && kind !== "pine")) return [];
+      if (Math.hypot(tree.at.x - from.x, tree.at.z - from.z) > metres + tree.width * 0.75 || from.y - tree.at.y > metres + tree.height * 1.2 || tree.at.y - from.y > metres) return [];
+      return [{ kind, at: tree.at, turn: tree.turn, width: tree.width, height: tree.height, leaf: tree.leaf, sprigs }];
+    });
   }
 
   override raycast(raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
@@ -522,7 +601,9 @@ export class Forest extends THREE.Object3D {
     for (const { wood, leaves } of this.shapes.values()) { wood.dispose(); leaves?.dispose(); }
     this.shapes.clear();
     this.coming = [];
+    this.around = [];
     this.batches.clear();
+    this.closeLeaves?.dispose();
     for (const item of [...this.disposables, ...this.barks.values()]) item?.dispose();
   }
 }
