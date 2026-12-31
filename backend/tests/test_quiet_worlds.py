@@ -78,7 +78,8 @@ def test_the_slider_of_nature_brings_it_back():
 
 def test_the_chat_says_what_it_turned_on(client):
     project = client.get("/api/projects").json()["projects"][0]["id"]
-    for message, reply in (("Add birds", "Turned the birds on."), ("Add nature sounds", "Turned the sounds of nature on."),
+    for message, reply in (("Add birds", "Turned the birds on."), ("Turn off the birds", "Turned the birds off."),
+                           ("Add nature sounds", "Turned the sounds of nature on."),
                            ("Turn off the birds", "Turned the birds off.")):
         said = client.post(f"/api/projects/{project}/chat/edits", json={"message": message})
         assert said.json()["reply"] == reply
