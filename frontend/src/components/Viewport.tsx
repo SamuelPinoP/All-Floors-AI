@@ -114,6 +114,8 @@ interface Props {
   edit: EditScene;
   projectId: string | null;
   onSelect: (id: string | null, add: boolean, alone?: boolean) => void;
+  /** A click on the grass, or on anything else with null. */
+  onGrass: (spot: [number, number, number] | null) => void;
   onFrame: (ids: string[], add: boolean) => void;
   onMenu: (spot: MenuSpot) => void;
   onStats: (stats: ViewportStats) => void;
@@ -148,6 +150,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     edit,
     projectId,
     onSelect,
+    onGrass,
     onFrame,
     onMenu,
     onStats,
@@ -168,7 +171,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const hostRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<[number, number] | null>(null);
   const viewRef = useRef<SceneView | null>(null);
-  const selectRef = useRef(onSelect);
+  const selectRef = useRef(onSelect), grassRef = useRef(onGrass);
   const frameRef = useRef(onFrame);
   const menuRef = useRef(onMenu);
   const statsRef = useRef(onStats);
@@ -209,10 +212,14 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   // Another world, and Play, begin inside it.
   useEffect(() => { lookOutside(false); }, [projectId, playing, lookOutside]);
 
+  const came = useRef(false);
   selectRef.current = (id, add, alone) => {
     const spot = outsideRef.current && pointer.current && viewRef.current?.groundAt(...pointer.current, false);
+    came.current = Boolean(spot);
     if (spot) lookOutside(false, spot); else onSelect(id, add, alone);
   };
+  // The click that brings the view back from outside selects nothing.
+  grassRef.current = (spot) => { if (!came.current) onGrass(spot); };
   frameRef.current = onFrame;
   menuRef.current = onMenu;
   statsRef.current = onStats;
@@ -243,6 +250,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     if (!host) return;
     const view = new SceneView(host, {
       onSelect: (id, add, alone) => selectRef.current(id, add, alone),
+      onGrass: (spot) => grassRef.current(spot),
       onFrame: (ids, add) => frameRef.current(ids, add),
       onTurned: (facing) => ballRef.current?.(facing),
       onPosed: (from, to) => posedRef.current(from, to),

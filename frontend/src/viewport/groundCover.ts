@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Grass } from "../lib/grass";
 import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
 import { CLOVER, clover, FERN, fern, leafyFern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
@@ -26,6 +27,11 @@ interface Planting {
   mushrooms: number;
   shells: number;
 }
+
+/** Flowers for land that has none of its own, when somebody wants some there. */
+const BROUGHT = ["#fffdf5", "#ffd23c", "#e8412f", "#8f86ee"];
+/** Whether the grass that somebody chose has more flowers than the land would. */
+export const wantsFlowers = (grass: Grass | null | undefined) => Boolean(grass && [grass.look, ...grass.strokes.map(({ look }) => look)].some((look) => look && look.flowers > 1));
 
 /** What there can be more or less of. */
 type Amount = Exclude<keyof Planting, "flowers" | "dry">;
@@ -59,6 +65,11 @@ export class GroundCover {
   private shared: Record<string, THREE.IUniform>;
   private eye = { value: new THREE.Vector3() };
   private feet = { value: new THREE.Vector3(0, -1e5, 0) };
+  private mown = { value: 0 };
+  /** How tall the tallest grass is that the land has by itself. */
+  private usual = 0;
+  /** Whether flowers grow here, or could where somebody wants them. */
+  readonly flowering: boolean;
 
   constructor(
     preview: Preview, growing: Array<Planting | null>, surface: TerrainSurface,
@@ -98,17 +109,23 @@ export class GroundCover {
       Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
       surface.uniforms.groundTints, { value: this.heights }, this.map);
     this.shared = {
-      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: { value: quality.coverDensity >= 1 ? Math.max(...growing.map((plants) => plants?.grass ?? 0)) * 1.12 : 0 },
+      coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: this.mown,
       windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction,
     };
     // One set of fields for all the kinds of land here, each with its own share of every plant.
     const most = (what: Amount) => Math.max(...growing.map((plants) => plants?.[what] ?? 0));
     const plants = { grass: most("grass"), ferns: most("ferns"), stones: most("stones"), reeds: most("reeds"), mushrooms: most("mushrooms"), shells: most("shells"),
       flowers: growing.map((one) => one?.flowers ?? []).sort((a, b) => b.length - a.length)[0] };
+    const brought = !plants.flowers.length && plants.grass > 0 && wantsFlowers(preview.grass), clovers = plants.flowers.length > 0;
+    if (brought) plants.flowers = BROUGHT;
+    this.flowering = plants.flowers.length > 0;
+    this.usual = quality.coverDensity >= 1 ? Math.max(...growing.map((one) => one?.grass ?? 0)) * 1.12 : 0;
+    this.grow(preview.grass);
     const shares = (what: Amount | "flowers" | "all") => Array.from({ length: KINDS }, (_, kind) => {
       const one = growing[kind], tall = one?.grass ?? 0;
-      const share = !one ? 0 : what === "all" ? 1 : what === "flowers" ? Math.sign(one.flowers.length) : what === "grass" ? Math.sign(tall) : one[what] / Math.max(0.001, plants[what]);
-      return new THREE.Vector3(share, one?.dry ?? 0, tall / Math.max(0.001, plants.grass));
+      const share = !one ? 0 : what === "all" ? 1 : what === "flowers" ? Math.sign(one.flowers.length || (this.flowering ? tall : 0)) : what === "grass" ? Math.sign(tall) : one[what] / Math.max(0.001, plants[what]);
+      // Of flowers, the last number says whether they are the land's own.
+      return new THREE.Vector3(share, one?.dry ?? 0, what === "flowers" ? Math.sign(one?.flowers.length ?? 0) : tall / Math.max(0.001, plants.grass));
     });
     const petals = plants.flowers.map((colour) => new THREE.Color(colour)).map(({ r, g, b }) => new THREE.Vector3(r, g, b));
 
@@ -124,7 +141,7 @@ export class GroundCover {
       if (fine) grass({ reach: 128, gap: 0.84, amount: 1.15, from: 34 }, [tuft(5, 2), tuft(5, 1)], 0.026, 1.08);
       if (fine) add("thatch", "grass", { reach: 9, gap: 0.10, amount: 1.5 }, [tuft(5, 2), tuft(4, 1)], THATCH);
       add("stalk", "grass", { reach: 36, gap: 0.40, amount: 0.62 }, [stalk(20, 4), stalk(9, 2)], STALK, { coverTall: { value: tall } });
-      if (fine && plants.flowers.length) add("clover", "flowers", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER);
+      if (fine && clovers) add("clover", "flowers", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER);
     }
     if (plants.flowers.length) {
       // Modelled flowers around your feet, and simpler ones at the very same places further away.
@@ -194,6 +211,9 @@ export class GroundCover {
     }
     return [low, high];
   }
+
+  /** Somebody chose another look for the grass. How tall it stands decides how much sun gets to its roots. */
+  grow(grass: Grass | null | undefined) { this.mown.value = this.usual * (grass?.look ? grass.look.height * Math.min(1, grass.look.thickness) : 1); }
 
   /** The ground moved: plants stand on it again. */
   refresh() {

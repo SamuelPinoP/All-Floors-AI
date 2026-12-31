@@ -21,6 +21,7 @@ from app.services.atmosphere import (
     BUILTIN_PRESETS, STORM_WIND, WEATHER_SKIES, AtmosphereSettings, AtmosphereTrack,
 )
 from app.services.foliage import Coordinate, ScatterSettings, SpeciesSettings, WindSettings, foliage_asset, scatter
+from app.services.grass import GrassChange, ReadyLook, Spot, look_of, with_grass
 from app.services.materials import MaterialSettings
 from app.services.music import Music, Piece, fitting
 from app.services.own_sounds import FileName, Kept, Take
@@ -350,6 +351,15 @@ class GiveBehaviour(EditModel):
 BrushPath = Annotated[list[tuple[Coordinate, Coordinate]], Field(max_length=MAX_BRUSH_TOUCHES)]
 
 
+class SetGrass(EditModel):
+    """How the grass looks: everywhere, or along a brush stroke. No look is the land's own again."""
+
+    type: Literal["set_grass"]
+    look: GrassChange | ReadyLook | None
+    points: list[Spot] = Field(default=[], max_length=400)
+    radius: float = Field(default=6, ge=0.5, le=200, allow_inf_nan=False)
+
+
 class ScatterFoliage(EditModel):
     """Plants around `settings.center`, and around every further touch of the same brush stroke."""
 
@@ -573,7 +583,7 @@ _Edit = (
     AddObject | AddAssetInstance | ReplaceModel | UseModelVersion | RemoveModelVersion
     | DuplicateObject | GroupObjects | UpdateObject | MoveObject
     | DeleteObjects | SetParts | GiveBehaviour
-    | SetLighting | SetTerrain | SetTerrainMaterial | ScatterFoliage | EraseFoliage | SetWind | SetMusic
+    | SetLighting | SetTerrain | SetTerrainMaterial | SetGrass | ScatterFoliage | EraseFoliage | SetWind | SetMusic
     | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
     | UpsertWater | RemoveWater | SetOcean | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
@@ -1115,6 +1125,14 @@ def _join_copies(copies: dict[str, str], objects: list[dict[str, Any]], replay: 
             _put_parts(item, kept)
 
 
+def _put_grass(result: dict[str, Any], edit: dict[str, Any]) -> None:
+    grass = with_grass(result.get("grass"), copy.deepcopy(edit["look"]), edit["points"], edit["radius"])
+    if grass:
+        result["grass"] = grass
+    else:
+        result.pop("grass", None)
+
+
 def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
     for part in ("sound", "music", "sound_files", "sound_versions"):
         if edit.get(part):
@@ -1204,6 +1222,8 @@ def apply_scene_edit_log(
                 _put_parts(objects[_object_index(objects, object_id)], edit.get("parts"))
         elif edit_type == "set_terrain_material":
             result["terrain_material"] = copy.deepcopy(edit.get("material"))
+        elif edit_type == "set_grass":
+            _put_grass(result, edit)
         elif edit_type == "set_music":
             if edit["music"]:
                 result["music"] = copy.deepcopy(edit["music"])
@@ -1418,6 +1438,12 @@ def apply_object_commands(
             result["terrain_material"] = material
             replay.append({"type": command.type, "material": material})
             changes.append({"type": command.type})
+        elif isinstance(command, SetGrass):
+            look = look_of(command.look, (result.get("grass") or {}).get("look"))
+            replay.append({"type": command.type, "look": look, "points": [list(point) for point in command.points],
+                           "radius": command.radius})
+            _put_grass(result, replay[-1])
+            changes.append({"type": command.type, "everywhere": not command.points})
         elif isinstance(command, (AddAssetInstance, DuplicateObject)):
             if len(objects) >= most:
                 raise SceneEditError(f"A scene can contain at most {most} objects.")

@@ -1,5 +1,6 @@
 import type { Parts } from "./engine/parts";
 import type { Spell } from "./engine/spells";
+import type { Grass } from "./lib/grass";
 import type { Look } from "./viewport/character/look";
 import type { Figure } from "./viewport/people/figure";
 
@@ -347,6 +348,8 @@ export interface Preview {
   water: { visible: boolean; level_m: number; kind: string; coverage: number; bodies?: WaterBody[] };
   /** The sea that somebody let in along one side, and its island (backend/app/engines/ocean.py). Without a side, only an island was added. */
   ocean?: { side: "north" | "east" | "south" | "west" | null; share: number; island: { at: [number, number]; radius_m: number } | null } | null;
+  /** The grass where somebody chose how it looks. Without it, the land's own. */
+  grass?: Grass | null;
   roads: Road[];
   rivers: River[];
   /** Footpaths and vegetable beds worn into the ground. */

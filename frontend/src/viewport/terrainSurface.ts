@@ -5,6 +5,7 @@ import { RIVERSIDE } from "./surroundings";
 import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import { rocksOf } from "./scenery/rockPlaces";
+import { GrassPaint } from "./grassPaint";
 import { SEAM_M, landsOf } from "./lands";
 import type { Quality } from "./quality";
 import { WET_GLSL, type MirrorUniforms } from "./reflections";
@@ -112,6 +113,15 @@ export const GROUND_RULES = /* glsl */ `
 
   ${GROUND_NOISE}
   ${GROUND_VARIES}
+  // The grass that somebody chose for this spot: its colour and how much that counts, and how tall, thick, dry and flowery it is.
+  uniform highp sampler2DArray groundGrass;
+  uniform float groundGrown;
+  void groundGrassAt(vec2 at, out vec4 colour, out vec4 grows) {
+    // The rim of a brush stroke wanders a little, as grass does.
+    vec2 spot = at + (vec2(groundNoise(at * 0.7), groundNoise(at * 0.7 + 40.0)) - 0.5) * 1.8, uv = clamp(spot / groundSize + 0.5, 0.0, 1.0);
+    colour = textureLod(groundGrass, vec3(uv, 0.0), 0.0);
+    grows = textureLod(groundGrass, vec3(uv, 1.0), 0.0) * vec4(3.0, 2.0, 2.0, 3.0) - vec4(0.0, 0.0, 1.0, 0.0);
+  }
   // The lake at this spot: its centre, radius and level. No lake has no radius.
   vec4 groundLakeAt(vec2 at) {
     vec4 found = vec4(0.0);
@@ -338,6 +348,16 @@ export const GROUND_SURFACES = /* glsl */ `
       float w = pow(weight[i], 1.5) * (0.12 + pow(colour.a, 2.0) * 3.0 * (1.0 - weight[i]) + weight[i]);
       vec3 shown = colour.rgb * groundTint(i);
       if (i == 0) shown *= groundMeadow(broad, local);
+      if (i == 0 && groundGrown > 0.5) {
+        vec4 own, grows;
+        groundGrassAt(at.xz, own, grows);
+        // Its own light and dark, in the chosen colour.
+        vec3 plain = colour.rgb / max(textureLod(groundColour, vec3(0.5, 0.5, 0.0), 12.0).rgb, vec3(0.02));
+        shown = shown * (1.0 - own.a) + own.rgb * plain * 0.80;
+        vec3 straw = mix(vec3(0.62, 0.54, 0.33), own.rgb * 0.75 + 0.12, own.a) * plain;
+        shown = mix(shown, straw, max(grows.z, 0.0) * 0.65);
+        shown *= mix(vec3(1.0), vec3(0.86, 1.05, 0.80), max(-grows.z, 0.0) * (1.0 - own.a));
+      }
       // Woods on far hills: darker, cooler and rough like treetops.
       if (i == 0) shown *= mix(vec3(1.0), vec3(0.44, 0.56, 0.42) * (0.75 + 0.5 * groundNoise(at.xz * 0.16)), woods);
       if (i == 2) shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.34 + local * 1.3 + broad * 2.0, 0.5)), groundLayers);
@@ -401,6 +421,8 @@ export interface TerrainSurface {
   look: Look;
   /** A picture of the ground from straight above, for programs that can't draw it themselves. */
   picture: (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach?: number) => HTMLCanvasElement;
+  /** The grass that somebody chose or painted. */
+  grow: (preview: Preview) => void;
   /** Redraw what trees, roads and buildings do to the ground after an edit. */
   update: (preview: Preview) => void;
   dispose: () => void;
@@ -433,9 +455,12 @@ export function createTerrainSurface(
   };
   const lakes = (preview.water.bodies ?? []).filter((body) => body.kind === "lake").sort((a, b) => b.radius_m - a.radius_m).slice(0, LAKES);
   const filled = <T,>(length: number, of: (index: number) => T) => Array.from({ length }, (_, index) => of(index));
+  const grass = new GrassPaint(size);
+  grass.set(preview.grass);
   const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
+    groundGrass: grass.groundGrass, groundGrown: grass.groundGrown,
     groundMasks: { value: maskMap }, groundWear: { value: wearMap },
     groundTints: { value: filled(KINDS, (kind) => (kinds[kind] ?? kinds[0]).look.tints).flat().map((tint) => {
       const shade = new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace);
@@ -513,10 +538,11 @@ export function createTerrainSurface(
   };
   return {
     material, uniforms, picture, cover, look, use: wearMap.image.data as Uint8Array,
+    grow: (next) => grass.set(next.grass),
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
     },
-    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); },
+    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); grass.dispose(); },
   };
 }

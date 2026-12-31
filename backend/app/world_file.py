@@ -59,7 +59,7 @@ SECTIONS = {
     ("water", "hidden"): "hidden_water_ids", ("light", "day"): "lighting", ("light", "sky"): "atmosphere",
     ("light", "wind"): "wind",
 }
-PLAIN = ("theme", "art", "roads", "paths", "landmark", "spells", "music", "sound", "sound_versions")
+PLAIN = ("theme", "art", "grass", "roads", "paths", "landmark", "spells", "music", "sound", "sound_versions")
 LOOK = ("color", "accent", "emissive", "neon")
 PLANT = ("species", "foliage")
 # Set by the studio for each object, and of no use to another program.

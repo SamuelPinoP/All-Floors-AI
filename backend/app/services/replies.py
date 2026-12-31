@@ -214,6 +214,8 @@ def describe(
             parts.append("changed the wind")
         elif kind == "set_terrain_material":
             parts.append("changed the ground")
+        elif kind == "set_grass":
+            parts.append("changed the grass" if change.get("everywhere") else "changed the grass there")
 
     if parts:
         text = _listed(list(dict.fromkeys(parts)))
