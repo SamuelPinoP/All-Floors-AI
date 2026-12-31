@@ -20,6 +20,9 @@ const TALL: [string, SceneObject][] = [
   ...[1, 2, 3, 4].map((seed): [string, SceneObject] => [`office ${seed}`, building("tower_glass", [18 + seed * 2, 30 + seed * 14, 16 + seed * 2], { floors: 9 + seed * 4, crown: "ring", seed }, seed * 0.8)]),
   ["small office", building("tower_glass", [13, 22, 12], { floors: 6, crown: "flat", seed: 9 })],
   ...[1, 2, 3].map((seed): [string, SceneObject] => [`tower ${seed}`, building("tower_setback", [22, 45 + seed * 20, 20], { floors: 13 + seed * 5, tiers: 3, crown: "spire", seed }, -0.6)]),
+  // What the chat offers (block_chat.py), at its smallest and its widest.
+  ...([["futuristic", 13.6, 14.7, 12.8, 4], ["stepped", 16, 24, 14.4, 6], ["futuristic", 46, 90, 30, 25], ["stepped", 42, 170, 39, 48]] as const).map(([style, w, h, d, floors]): [string, SceneObject] =>
+    [`${style} ${w} m wide`, building("parametric_building", [w, h, d], { style, roof: "flat", wall_material: "concrete", door: true, floors, window_columns: 5, window_rows: Math.min(16, floors), seed: floors })]),
   ...[8, 12, 16].map((floors): [string, SceneObject] => [`flats of ${floors} floors`, flats(floors, floors)]),
 ];
 
@@ -93,7 +96,7 @@ describe("lifts", () => {
       expect(office.openings.filter(({ sort }) => sort === "window").length).toBeGreaterThan(7);
       // Its floor is one that the building has, high over the street and under the roof.
       const floor = inside.storeys.find(({ rooms }) => rooms.includes(office))!.floor;
-      expect(floor).toBeGreaterThan(8);
+      expect(floor).toBeGreaterThan(5);
       expect(floor).toBeLessThan(object.size[1] - 5);
     }
   });

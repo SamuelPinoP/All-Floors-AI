@@ -13,7 +13,7 @@ from typing import Any
 
 from app.engines import bridges, ocean
 from app.schemas import EnvironmentBlueprint
-from app.services import bridge_chat, houses, wall_chat, water_chat, whereabouts
+from app.services import block_chat, bridge_chat, houses, wall_chat, water_chat, whereabouts
 from app.services.houses import _NOUNS as HOUSES
 from app.services.placing import Asked, settle
 from app.services.scene_edits import AddObject, ocean_of
@@ -22,7 +22,8 @@ from app.services.water_chat import _ANY as WATERS, _plain, _sizes
 _NOUN = {
     "ocean": r"oceans?|seas?|seaside|beach(?:es)?|coast(?:line)?s?", "island": r"islands?|isles?|islets?",
     # A pool is what somebody wants at a house, and not a pond.
-    "bridge": r"(?:foot)?bridges?", "water": WATERS.replace("|pools?", ""), "house": HOUSES, "wall": r"walls?",
+    "bridge": r"(?:foot)?bridges?", "water": WATERS.replace("|pools?", ""),
+    "block": block_chat.NOUNS, "house": HOUSES, "wall": r"walls?",
 }
 _COUNT = r"an?|another|one|some|two|three|four|five|six|[2-6]"
 _NOT_A_LOOK = (r"an?|the|with|and|that|which|to|of|in|on|by|near|next|beside|over|across|goes|leads|leading|going|has"
@@ -184,7 +185,7 @@ def left_over(wish: Wish) -> list[str]:
 # ------------------------------------------------------------------ making it
 HAS_IT = ("This world has a sea already. Say which side another one should come in from, "
           "like \"add an ocean in the west\".")
-MAKERS: dict[str, Any] = {"house": houses, "wall": wall_chat, "bridge": bridge_chat}
+MAKERS: dict[str, Any] = {"house": houses, "block": block_chat, "wall": wall_chat, "bridge": bridge_chat}
 Spot = tuple[float, float]
 
 
@@ -224,9 +225,9 @@ def carry_out(
     water = _waters(wish, project, near, plan)
     span = _bridges(wish, project, blueprint, island if wish.of("ocean", "island") else None, water, near, asked, plan)
 
-    buildings = wish.of("house", "wall")
-    # Houses can be walked into, so one of them is what the sentence is about.
-    main = next((part for part in buildings if part.kind == "house"), buildings[0] if buildings else None)
+    buildings = wish.of("house", "block", "wall")
+    # Buildings can be walked into, so one of them is what the sentence is about.
+    main = next((part for part in buildings if part.kind != "wall"), buildings[0] if buildings else None)
     for part in [*(each for each in buildings if each is not main), *([main] if main else [])]:
         maker = MAKERS[part.kind]
         recipe = maker.read(part.says(), project["preview"], None)
@@ -315,7 +316,7 @@ def _bridges(
         where = bridge_chat.place(project, recipe, near, asked.selected_object_id)
         made = bridge_chat.make(recipe, blueprint)
         lies = recipe.lies
-        if wish.of("house", "wall"):
+        if wish.of("house", "block", "wall"):
             plan.commands.append(bridge_chat.command_of(made[0]))
             name = made[0]["name"]
             plan.said.append(f"A {name[0].lower()}{name[1:]} goes {where or 'where you looked'}, "

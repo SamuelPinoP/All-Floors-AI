@@ -43,6 +43,7 @@ from app.services import (
     floors_chat,
     further_chat,
     grass_chat,
+    block_chat,
     houses,
     oceans,
     people_chat,
@@ -113,7 +114,7 @@ from app.world_file import OPENED
 
 log = logging.getLogger("prompt2world.generation")
 # What the chat makes designs of from its words, by rules.
-BUILT = {"house": houses, "wall": wall_chat, "bridge": bridge_chat}
+BUILT = {"house": houses, "block": block_chat, "wall": wall_chat, "bridge": bridge_chat}
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -1317,7 +1318,8 @@ class GenerationService:
                     project_id, SceneEditBatch.model_validate({"commands": commands}), message, asked)
                 reply = maker.answer(recipe, made)
         except (SceneEditError, ValidationError) as exc:
-            reply = str(exc) if isinstance(exc, SceneEditError) else f"A {kind} with these measures can't be built."
+            what = "building" if kind == "block" else kind
+            reply = str(exc) if isinstance(exc, SceneEditError) else f"A {what} with these measures can't be built."
         engine = self._chat_fallback_engine(
             [], duration_ms=int((time.perf_counter() - started) * 1000),
             reason=f"A {kind} to add, which needs no local AI.")

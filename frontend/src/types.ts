@@ -499,7 +499,7 @@ export interface ChatTurn {
   error?: boolean;
   /** What the message was answered with, to pick from. Every round stays. */
   designs?: {
-    kind: "person" | "house" | "wall" | "bridge";
+    kind: "person" | "house" | "block" | "wall" | "bridge";
     rounds: Array<{ title: string; designs: DesignOffer[] }>;
     question: { text: string; answers: Array<{ id: string; label: string }> } | null;
     picked: string[];

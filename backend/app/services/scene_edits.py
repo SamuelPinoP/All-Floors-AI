@@ -58,7 +58,7 @@ UnitInput = Annotated[float | str, BeforeValidator(_unit_input)]
 Vec3 = tuple[UnitInput, UnitInput, UnitInput]
 FootprintInput = UnitInput | tuple[UnitInput, UnitInput]
 Angle = Annotated[float, Field(ge=-math.tau, le=math.tau, allow_inf_nan=False)]
-EditableBuildingStyle = Literal["modern", "classic", "industrial", "futuristic"]
+EditableBuildingStyle = Literal["modern", "classic", "industrial", "futuristic", "stepped"]
 WallMaterial = Literal["concrete", "brick", "glass", "metal", "timber"]
 RoofType = Literal["flat", "gable", "hip", "shed"]
 # How a house feels, and what waits in its front room.

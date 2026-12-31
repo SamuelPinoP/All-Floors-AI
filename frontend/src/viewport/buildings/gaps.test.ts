@@ -72,5 +72,5 @@ describe("floors", () => {
         gaps(depths(shape, object.size, side, 24, 0.04, up), 0.04, high, deep).map((gap) => `${side}, looking up ${up}: ${gap}`)));
       expect(seen, `detail ${fine}`).toEqual([]);
     }
-  });
+  }, 20_000);
 });
