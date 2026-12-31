@@ -52,7 +52,7 @@ describe("bark next to somebody", () => {
       asset: { archetype: "dead_tree", materials: { body: "#4a3628", trim: "#487449" } },
     }) as unknown as SceneObject);
     for (const [level, near] of [["low", 0], ["high", 1]] as const) {
-      const forest = new Forest(quality(level), wind, 1), close = () => (forest.children as THREE.InstancedMesh[]).filter((mesh) => mesh.visible && mesh.geometry.getAttribute("bulge")).reduce((sum, mesh) => sum + mesh.count, 0);
+      const forest = new Forest(quality(level), wind, 1), close = () => (forest.children as THREE.InstancedMesh[]).filter((mesh) => mesh.visible && mesh.isInstancedMesh && mesh.geometry.getAttribute("bulge")).reduce((sum, mesh) => sum + mesh.count, 0);
       forest.plant(trees, preview, null);
       forest.update(new THREE.Vector3(0, 1.7, 60));
       expect(close()).toBe(0);

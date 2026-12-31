@@ -100,6 +100,31 @@ describe("forest", () => {
     forest.dispose();
   });
 
+  it("goes over into the next shape bit by bit, so a tree never changes at once (#515)", () => {
+    const ease = (from: number, to: number, x: number) => THREE.MathUtils.smoothstep(x, from, to);
+    for (const [level, archetype] of [["high", "broadleaf_tree"], ["medium", "pine_tree"], ["low", "dead_tree"], ["high", "shrub"]] as const) {
+      const forest = new Forest(quality(level), wind, 4), thing = tree("one", 0, 0, archetype);
+      forest.plant([thing], preview, null);
+      const { looks, trees } = forest as unknown as { looks: (tree: object) => { detail: number; fades: number[] }[]; trees: object[] };
+      let before = new Map<number, number>();
+      for (let far = 1; far < 260; far += 0.5) {
+        // As far as somebody may have walked since the trees were last looked at.
+        for (const late of [0, 2.9]) {
+          (forest as unknown as { seenFrom: THREE.Vector3 }).seenFrom.set(far + late, 0, 0);
+          const now = new Map(looks.call(forest, trees[0]).map(({ detail, fades: [a, b, c, d] }) => [detail, ease(a, b, far) * (1 - ease(c, d, far))]));
+          const all = [...now.values()].reduce((sum, share) => sum + share, 0);
+          if (archetype === "shrub" && !all) continue;
+          expect(all).toBeCloseTo(1, 5);
+          if (!late) {
+            for (const detail of new Set([...now.keys(), ...before.keys()])) if (before.size) expect(Math.abs((now.get(detail) ?? 0) - (before.get(detail) ?? 0))).toBeLessThan(0.35);
+            before = now;
+          }
+        }
+      }
+      forest.dispose();
+    }
+  });
+
   it("gives a dead tree silver wood, until somebody picks a colour", () => {
     const forest = new Forest(quality("low"), wind, 1), dressed = (body: string) => {
       const object = tree("t", 0, 0);

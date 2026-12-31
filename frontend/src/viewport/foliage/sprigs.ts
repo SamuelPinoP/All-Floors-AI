@@ -3,15 +3,20 @@ import { dice } from "../dice";
 import { Cut, LOOKS, twig, type Foliage } from "./photograph";
 
 const ACROSS = [-1, -0.55, 0, 0.55, 1], ALONG = 9;
+/** A leaf that stands in the world has few corners. It is as wide all along, and what draws it cuts it to its shape. */
+const SPARE_ACROSS = [-1, 0, 1], SPARE_ALONG = 3;
+/** How much smaller each sprig is made to fit its picture. Its spare twin follows it, so that it lies on that picture leaf by leaf. */
+const FITS = new Map<number, number>();
 
 /** One leaf: folded along its middle, wavy at its edge and bent down at its tip. */
-function leaf(cut: Cut, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, long: number, wide: number, random: () => number) {
+function leaf(cut: Cut, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, long: number, wide: number, random: () => number, spare = false) {
   const side = way.clone().cross(face).normalize(), up = side.clone().cross(way).normalize();
   const light = 0.62 + random() * 0.42, warm = random(), fold = 0.18 + random() * 0.30, bend = 0.10 + random() * 0.38, wave = random() * 6;
   let before: number[] | null = null;
-  for (let i = 0; i <= ALONG; i++) {
-    const t = i / ALONG, half = wide / 2 * Math.sin(Math.PI * Math.min(1, t * 0.985 + 0.015) ** 0.78) ** 0.85;
-    const row = ACROSS.map((x) => {
+  const steps = spare ? SPARE_ALONG : ALONG;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, half = wide / 2 * (spare ? 1 : Math.sin(Math.PI * Math.min(1, t * 0.985 + 0.015) ** 0.78) ** 0.85);
+    const row = (spare ? SPARE_ACROSS : ACROSS).map((x) => {
       const lift = Math.abs(x) * half * fold - bend * long * t * t + Math.sin(t * 9 + wave + x * 1.5) * Math.abs(x) * long * 0.018;
       return cut.point(base.clone().addScaledVector(way, long * t * (1 - bend * 0.18 * t)).addScaledVector(side, x * half).addScaledVector(up, lift), way, x, t, light, warm);
     });
@@ -21,7 +26,7 @@ function leaf(cut: Cut, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vec
 }
 
 /** Leaves on both sides of a twig, from `from` on, with one at its end. */
-function leaves(cut: Cut, at: (t: number) => THREE.Vector3, from: number, count: number, size: number, first: number, random: () => number) {
+function leaves(cut: Cut, at: (t: number) => THREE.Vector3, from: number, count: number, size: number, first: number, random: () => number, spare: boolean) {
   for (let i = 0; i < count; i++) {
     const t = from + (1 - from) * (i / (count - 1)), here = at(t), way = at(Math.min(1, t + 0.02)).sub(at(Math.max(0, t - 0.02))).normalize();
     const turn = i === count - 1 ? (random() - 0.5) * 0.5 : ((i + first) % 2 ? 1 : -1) * (0.75 + random() * 0.55);
@@ -29,27 +34,32 @@ function leaves(cut: Cut, at: (t: number) => THREE.Vector3, from: number, count:
     // Most leaves show their face, but each one is turned its own way.
     const face = new THREE.Vector3((random() - 0.5) * 1.3, (random() - 0.35) * 1.1, 1).normalize(), long = size * (0.78 + random() * 0.44);
     const base = here.clone().addScaledVector(way, long * 0.16);
-    twig(cut, [here, base], 0.0028);
-    leaf(cut, base, way, face, long, long * (0.52 + random() * 0.14), random);
+    if (!spare) twig(cut, [here, base], 0.0028);
+    leaf(cut, base, way, face, long, long * (0.52 + random() * 0.14), random, spare);
   }
 }
 
-/** A sprig from (0, 0) upwards, one tall and at most one wide: a stem with side shoots, and leaves on all of them. */
-export function sprigShape(look: number): THREE.BufferGeometry {
+/** A sprig from (0, 0) upwards, one tall and at most one wide: a stem with side shoots, and leaves on all of them. A `spare` one has the same leaves with few corners. */
+export function sprigShape(look: number, spare = false): THREE.BufferGeometry {
   const cut = new Cut(), random = dice(977 + look * 31), lean = (random() - 0.5) * 0.16;
   const stem = (t: number) => new THREE.Vector3(lean * Math.sin(t * 2.6), t * 0.84, Math.sin(t * 3) * 0.05);
-  twig(cut, Array.from({ length: 9 }, (_, i) => stem(i / 8)), 0.0085);
+  const steps = spare ? 3 : 8;
+  twig(cut, Array.from({ length: steps + 1 }, (_, i) => stem(i / steps)), 0.0085);
   for (let shoot = 0; shoot < 9; shoot++) {
     const t = 0.10 + shoot * 0.092, side = shoot % 2 ? 1 : -1, from = stem(t), long = (0.47 - Math.abs(t - 0.30) * 0.42) * (0.86 + random() * 0.24), angle = 1.12 + random() * 0.25 - t * 0.5;
     const away = new THREE.Vector3(side * Math.sin(angle), Math.cos(angle), (random() - 0.5) * 0.9), bow = side * -0.08;
     const at = (s: number) => from.clone().addScaledVector(away, long * s).add(new THREE.Vector3(bow * s * s, 0.05 * s * s, 0));
-    twig(cut, [0, 0.25, 0.5, 0.75, 1].map(at), 0.0048);
-    leaves(cut, at, 0.18, 7, 0.130, shoot, random);
+    twig(cut, (spare ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map(at), 0.0048);
+    leaves(cut, at, 0.18, 7, 0.130, shoot, random, spare);
   }
-  leaves(cut, stem, 0.40, 8, 0.135, 0, random);
+  leaves(cut, stem, 0.40, 8, 0.135, 0, random, spare);
   const geometry = cut.finish();
-  geometry.computeBoundingBox();
-  const { min, max } = geometry.boundingBox as THREE.Box3, fit = Math.min(0.485 / Math.max(max.x, -min.x), 0.985 / max.y);
+  if (!spare) {
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox as THREE.Box3;
+    FITS.set(look, Math.min(0.485 / Math.max(max.x, -min.x), 0.985 / max.y));
+  } else if (!FITS.has(look)) sprigShape(look);
+  const fit = FITS.get(look)!;
   return geometry.scale(fit, fit, fit);
 }
 
@@ -81,5 +91,5 @@ function boughShape(look: number): { wood: THREE.BufferGeometry; sprigs: THREE.M
 /** Leaves of a broadleaf tree, like those of an elm or a hornbeam. */
 export const broadLeaves = (): Foliage => {
   const looks = Array.from({ length: LOOKS }, (_, look) => look);
-  return { ribbed: true, sprigs: looks.map(sprigShape), boughs: looks.map(boughShape), depths: [[-0.16, 0.10], [-0.24, 0.10]] };
+  return { ribbed: true, sprigs: looks.map((look) => sprigShape(look)), boughs: looks.map(boughShape), depths: [[-0.16, 0.10], [-0.24, 0.10]] };
 };

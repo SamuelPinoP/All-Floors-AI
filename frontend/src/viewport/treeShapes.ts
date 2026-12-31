@@ -13,7 +13,18 @@ export type BarkKind = LeafKind | "dead";
 /** 0 close by, 1 across a field, 2 far away. */
 export type TreeDetail = 0 | 1 | 2;
 
-export interface TreeShape { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry | null }
+/**
+ * One leafy card of a tree close by, so that leaves with a shape of their own can grow in its place. Its picture's stem
+ * starts at `base`. `across`, `way` and `up` are as long as the card, all in shares of the tree's height and width.
+ */
+export interface SprigPlace {
+  base: THREE.Vector3; across: THREE.Vector3; way: THREE.Vector3; up: THREE.Vector3;
+  /** Which way the crown faces there, how much light reaches it, its colour next to the tree's own, and which picture it shows. */
+  crown: THREE.Vector3; shade: number; tone: [number, number, number]; cell: number; fold: number;
+  hinge: THREE.Vector4;
+}
+
+export interface TreeShape { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry | null; sprigs?: SprigPlace[] }
 
 /** Height and crown width in metres that each kind is drawn for. Shapes are then scaled to 1 by 1. */
 export const NATURAL_SIZE: Record<TreeKind, { height: number; width: number }> = {
@@ -29,8 +40,10 @@ export interface Hinge { at: THREE.Vector3; beat: number }
 
 /** Shrinks a shape, the places that its limbs swing around included. */
 function resize(geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
-  const hinge = geometry.getAttribute("hinge");
-  for (let i = 0; i < hinge.count; i++) hinge.setXYZ(i, hinge.getX(i) * x, hinge.getY(i) * y, hinge.getZ(i) * z);
+  for (const name of ["hinge", "heart"]) {
+    const place = geometry.getAttribute(name);
+    for (let i = 0; i < (place?.count ?? 0); i++) place.setXYZ(i, place.getX(i) * x, place.getY(i) * y, place.getZ(i) * z);
+  }
   return geometry.scale(x, y, z);
 }
 
@@ -40,6 +53,10 @@ function resize(geometry: THREE.BufferGeometry, x: number, y: number, z: number)
  */
 export class Sheet {
   hinge: Hinge | null = null;
+  /** The middle of the card that is being drawn. A card comes and goes as one: it grows from there, and close by it gives way to leaves with a shape. */
+  heart: THREE.Vector3 | null = null;
+  readonly sprigs: SprigPlace[] = [];
+  private hearts: number[] = [];
   private position: number[] = [];
   private normal: number[] = [];
   private uv: number[] = [];
@@ -58,6 +75,7 @@ export class Sheet {
     this.color.push(shade * tone[0], shade * tone[1], shade * tone[2]);
     this.sway.push(sway, flutter);
     this.hinges.push(pivot.x, pivot.y, pivot.z, beat);
+    if (this.heart) this.hearts.push(...this.heart.toArray());
     return this.count - 1;
   }
 
@@ -71,6 +89,7 @@ export class Sheet {
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
     geometry.setAttribute("sway", new THREE.Float32BufferAttribute(this.sway, 2));
     geometry.setAttribute("hinge", new THREE.Float32BufferAttribute(this.hinges, 4));
+    if (this.hearts.length) geometry.setAttribute("heart", new THREE.Float32BufferAttribute(this.hearts, 3));
     geometry.setIndex(this.index);
     // Normals are scaled back by the same factors when an instance is drawn.
     return resize(geometry, 1 / width, 1 / height, 1 / width);
@@ -210,7 +229,7 @@ function pine(random: () => number, detail: TreeDetail): TreeShape {
   // The leader at the top.
   leaves.hinge = null;
   for (const roll of [0, Math.PI / 2]) frond(leaves, trunkAt(0.91), UP.clone(), new THREE.Vector3(Math.cos(roll), 0, Math.sin(roll)), H * 0.095, detail ? BOUGH : SPRIG, false, () => new THREE.Vector3(0, 1, 0), 1.0, [1, 1, 1], () => 1, 0);
-  return { wood: wood.finish(NATURAL_SIZE.pine), leaves: leaves.finish(NATURAL_SIZE.pine) };
+  return { wood: wood.finish(NATURAL_SIZE.pine), leaves: leaves.finish(NATURAL_SIZE.pine), sprigs: sprigsOf(leaves, NATURAL_SIZE.pine) };
 }
 
 function curveOf(from: THREE.Vector3, to: THREE.Vector3, lift: number, wobble: () => number) {
@@ -227,6 +246,14 @@ const curve = (from: THREE.Vector3, to: THREE.Vector3, lift: number, steps: numb
  */
 function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, mirrored: boolean, normalAt: (at: THREE.Vector3) => THREE.Vector3, shade: number, tone: [number, number, number], swayAt: (at: THREE.Vector3) => number, fold = 0.34) {
   const across = way.clone().cross(face).normalize(), up = across.clone().cross(way).normalize(), rows: number[][] = [];
+  sheet.heart = base.clone().addScaledVector(way, size / 2);
+  if (cell < BOUGH) {
+    const { at: pivot, beat } = sheet.hinge ?? { at: sheet.heart, beat: 0 };
+    sheet.sprigs.push({
+      base: base.clone(), across: across.clone().multiplyScalar(mirrored ? -size : size), way: way.clone().multiplyScalar(size), up: up.clone().multiplyScalar(size),
+      crown: normalAt(sheet.heart), shade, tone, cell, fold, hinge: new THREE.Vector4(pivot.x, pivot.y, pivot.z, beat),
+    });
+  }
   for (const v of [0, 1]) rows.push((fold ? [-0.5, 0, 0.5] : [-0.5, 0.5]).map((x) => {
     const at = base.clone().addScaledVector(way, size * v).addScaledVector(across, x * size).addScaledVector(up, size * (Math.abs(x) * fold - (fold && v * 0.10)));
     at.y = Math.max(0.05, at.y);
@@ -318,7 +345,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
     leaves.hinge = group[0].hinge;
     frond(leaves, base, way, face, size, (detail ? BOUGH : SPRIG) + (i / bunch) % 2, random() > 0.5, normalAt, light, [0.94 + warm * 0.14, 1, 1.02 - warm * 0.14], (at) => swayAt(at.y), detail === 2 ? 0 : 0.34);
   }
-  return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf) };
+  return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf), sprigs: sprigsOf(leaves, NATURAL_SIZE.broadleaf) };
 }
 
 function palm(random: () => number, detail: TreeDetail, variant: number): TreeShape {
@@ -471,7 +498,7 @@ function shrub(size: { height: number; width: number }, airy: boolean) {
         frond(leaves, at.clone().addScaledVector(way, -wide2 / 2), way, facing, wide2, (detail ? BOUGH : SPRIG) + k % 2, random() > 0.5, () => normal, lit, [1, 1, 1], () => swayAt(at.y));
       }
     }
-    return { wood: wood.finish(size), leaves: leaves.finish(size) };
+    return { wood: wood.finish(size), leaves: leaves.finish(size), sprigs: sprigsOf(leaves, size) };
   };
 }
 const bush = shrub(NATURAL_SIZE.bush, false), scrub = shrub(NATURAL_SIZE.scrub, true);
@@ -480,4 +507,14 @@ const bush = shrub(NATURAL_SIZE.bush, false), scrub = shrub(NATURAL_SIZE.scrub, 
 export function treeShape(kind: TreeKind, variant: number, detail: TreeDetail): TreeShape {
   const random = dice(variant * 7919 + kind.length * 104729 + 17);
   return { pine, broadleaf, palm, dead, bush, scrub }[kind](random, detail, variant);
+}
+
+/** The places of a tree's sprigs, for a shape of one by one. */
+function sprigsOf(sheet: Sheet, { height, width }: { height: number; width: number }): SprigPlace[] {
+  const small = (place: THREE.Vector3) => place.set(place.x / width, place.y / height, place.z / width);
+  for (const sprig of sheet.sprigs) {
+    for (const place of [sprig.base, sprig.across, sprig.way, sprig.up]) small(place);
+    sprig.hinge.set(sprig.hinge.x / width, sprig.hinge.y / height, sprig.hinge.z / width, sprig.hinge.w);
+  }
+  return sheet.sprigs;
 }
