@@ -4,7 +4,7 @@ import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FieldPulled, FieldShape } from "../engine/fields";
 import type { Preview, Project, SceneObject } from "../types";
-import { SceneView, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
+import { SceneView, type Loading, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { Costs } from "../viewport/costs";
 import type { SpeedResult } from "../viewport/speedTest";
@@ -28,6 +28,7 @@ import { WholeWorld } from "./WholeWorld";
 import type { Facing } from "../lib/axisBall";
 import { AxisBall } from "./AxisBall";
 import { FirstSteps } from "./FirstSteps";
+import { LoadingWorld } from "./LoadingWorld";
 import { PlayScreen } from "./PlayScreen";
 import { useStandsStill } from "../lib/stillWorld";
 import "./Viewport.css";
@@ -187,6 +188,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const loweredRef = useRef<QualityLevel | null>(null);
   const lookRef = useRef<Look | null>(null);
   const [arriving, setArriving] = useState<ArrivalPart | null>(null);
+  const [loading, setLoading] = useState<Loading | null>(null);
   const [look, setLook] = useState<WorldLook>("finished");
   const [orbiting, setOrbiting] = useState(false);
   const [drawn, setDrawn] = useState(false);
@@ -263,6 +265,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         lowerRef.current(value);
         setDrawn(value.triangles > 0 && !view.isArriving());
       },
+      onLoading: setLoading,
       onArriving: (part) => {
         setArriving(part);
         if (!part) arrivedRef.current();
@@ -413,6 +416,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       <p id="viewport-keys" hidden>{playing ? "W A S D walk, the left and right arrows turn, Space jumps, E uses what is near, Escape opens the menu."
         : "Arrow keys turn the view and Shift with them moves it. Plus and minus come closer and go away. Enter picks what is in the middle, or uses the brush there."}</p>
 
+      {preview && loading && <LoadingWorld loading={loading} />}
       {preview && arriving && !playing && <ArrivalSteps parts={arrivalParts(preview)} now={arriving} />}
 
       {preview && !arriving && !playing && <TransformBar steps={settings} mode={mode} snap={snap} note={note} onMode={setMode} onSnap={setSnap} />}

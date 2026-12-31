@@ -132,6 +132,8 @@ It works like Unreal, Unity and other game engines.
 | Right-click | See what you can do with a thing, or with the ground there |
 | Hold the right button with **W A S D** | Fly. **Q** goes down, **E** up, **Shift** goes faster, and the wheel changes the speed |
 
+When a world opens, a bar says what it still waits for, such as textures and shapes. The world shows once all of it is there. The first time after an update takes longest, because the graphics card prepares every surface anew.
+
 The first time a world opens, a small card shows how to get around. **Settings > Shortcuts** brings it back.
 
 The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.

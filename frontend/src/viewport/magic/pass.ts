@@ -65,6 +65,9 @@ export class EffectsPass extends Pass {
     around.picture.value = around.depth.value = null;
   }
 
+  /** What draws the light of spells on the world, to have it built before the first one is cast. */
+  get sheet(): THREE.Mesh { return new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.quad.material); }
+
   dispose() {
     (this.quad.material as THREE.Material).dispose();
     this.quad.dispose();

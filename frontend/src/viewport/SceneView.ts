@@ -69,6 +69,7 @@ import { underfoot, type Cover } from "../sound/hearing";
 import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
+import { Wings, type Waiting } from "./wings";
 import { Wild } from "./wild/wild";
 import { woodPictures } from "./wild/wildModels";
 import type { BarkKind } from "./treeShapes";
@@ -89,7 +90,8 @@ import { onSolidGround } from "./ground/pads";
 import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
-import { portrait } from "./portrait";
+import { portrait, Sitter } from "./portrait";
+import type { Portrait } from "../lib/usePortraits";
 import type { Stand } from "../lib/designs";
 import { PersonStand, ThingStand } from "./stand";
 import type { Settings } from "../lib/settings";
@@ -131,6 +133,9 @@ export interface ViewportStats {
 
 export interface Look { position: THREE.Vector3; target: THREE.Vector3 }
 
+/** Looks that the graphics card builds, or models that are read while `total` is 0. */
+export type Loading = Waiting;
+
 interface Callbacks {
   /** `add` keeps what was selected and adds this, or takes it out. */
   /** A click: on what, whether to add it, and whether it alone is meant when it is in a group. */
@@ -154,6 +159,8 @@ interface Callbacks {
   onStats: (stats: ViewportStats) => void;
   /** The part of a new world that is appearing, or null when it is all there. */
   onArriving?: (part: ArrivalPart | null) => void;
+  /** What a world that was just opened still waits for, and null when it is complete. */
+  onLoading?: (loading: Loading | null) => void;
 }
 
 /** For a page that only plays, and so never selects, drags or paints. */
@@ -188,6 +195,8 @@ interface MergedBuffers {
 
 /** Real seconds one day lasts in Play. */
 const PLAY_DAY_SECONDS = 900;
+/** A world shows after this long, complete or not. In milliseconds. */
+const LONGEST_OPENING = 45_000;
 /** Seconds that somebody can stay under water, unless the world says otherwise. After that they swim up by themselves. */
 const BREATH = 45;
 /** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
@@ -258,6 +267,13 @@ export class SceneView {
   private mover: Mover;
   private shadowsDue = 0;
   private arrival: Arrival;
+  private wings: Wings;
+  private loading: Loading | null = null;
+  /** The world was put together again after a change, so what is new in it stands in for what somebody saw. */
+  private mended = false;
+  /** Who has their picture taken for Add. */
+  private sitting: { id: string; sitter: Sitter } | null = null;
+  private openedAt = 0;
   private disposed = false;
   private worldLook: WorldLook = "finished";
 
@@ -398,6 +414,7 @@ export class SceneView {
 
     this.quality = still ? quality("ultra") : chooseQuality();
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: "high-performance" });
+    this.wings = new Wings(this.renderer);
     this.card = rendererName(this.renderer.getContext());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
@@ -417,7 +434,7 @@ export class SceneView {
     this.cast = new Cast(this.tailor, this.quality.figureDetail);
     this.crowd = new Crowd(this.tailor, this.quality.figureDetail, this.quality.figureReach);
     this.buildings = new Buildings(this.renderer, this.quality, (missing) => {
-      if (missing && this.preview) { this.clearObjects(); this.buildObjects(this.preview.objects, this.preview); }
+      if (missing && this.preview) { this.mended = !this.wings.opening; this.clearObjects(); this.buildObjects(this.preview.objects, this.preview); }
       this.rig.invalidate();
     }, this.foliageWind);
     this.reflections = new Reflections(this.renderer, this.quality.mirror);
@@ -431,6 +448,7 @@ export class SceneView {
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
+      this.finish.prepare((part, target) => this.wings.prepare(part, this.camera, target));
     }
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -550,8 +568,11 @@ export class SceneView {
   }
 
   isArriving(): boolean {
-    return this.arrival.active || Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting);
+    return this.arrival.active || this.wings.opening || this.loadsModels();
   }
+
+  /** Models of rocks, animals and things are still being read. */
+  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting);
 
   /** The world with the light of its own sky, where it has one. */
   private resolved(preview: Preview): Preview {
@@ -704,8 +725,12 @@ export class SceneView {
     const before = this.preview, changed = before ? changedParts(before, preview) : new Set(["world"]);
     if (changed.size) this.changedAt = performance.now();
     this.preview = preview;
+    this.mended = true;
     const moved = shapeGround(preview).moved.splice(0);
     if (changed.has("world")) {
+      this.wings.opening = true;
+      this.mended = false;
+      this.openedAt = performance.now();
       this.build(preview, display, before);
       return;
     }
@@ -1457,11 +1482,20 @@ export class SceneView {
   }
 
   /** A picture of something that needn't be in the world, as it would stand there. */
-  portrait(object: SceneObject): string | null {
+  portrait(object: SceneObject): Portrait {
     // Whoever asks comes back for it later. The world comes first: on a PC without a strong graphics card these take seconds each.
     if (this.disposed || this.walker || this.isArriving()) return null;
     if (!this.buildings.props.has(object, this.buildings.old)) return null;
-    return portrait(this.renderer, this.modelAlone(object)).toDataURL("image/png");
+    if (this.sitting?.id !== object.id) {
+      this.sitting?.sitter.dispose();
+      this.sitting = { id: object.id, sitter: new Sitter(this.renderer, this.modelAlone(object)) };
+    }
+    const { sitter } = this.sitting;
+    if (!sitter.isReady()) return "soon";
+    const picture = sitter.take().toDataURL("image/png");
+    sitter.dispose();
+    this.sitting = null;
+    return picture;
   }
 
   /** A model of something that needn't be in the world, kept for the next picture of it. */
@@ -1745,6 +1779,19 @@ export class SceneView {
     return [...made, ...this.forest.weights().map((tree) => ({ ...tree, part: "trees" as const })), ...this.crowd.weights().map((person) => ({ ...person, part: "people" as const }))];
   }
 
+  /** Gets what is new ready to be drawn. True while a world that was just opened isn't complete, so there is nothing to see yet. */
+  private waits(): boolean {
+    const { wings, arrival } = this;
+    wings.usher(this.scene, this.camera, this.finish?.target ?? null, this.mended);
+    this.mended = false;
+    const late = performance.now() - this.openedAt > LONGEST_OPENING, models = !arrival.active && this.loadsModels();
+    if (wings.opening && (late || !wings.waiting && !models)) wings.open();
+    const { waiting, opening } = wings, loading: Loading | null = opening || arrival.active ? waiting ?? (models ? { done: 0, total: 0 } : null) : null;
+    if (loading?.done !== this.loading?.done || loading?.total !== this.loading?.total) this.callbacks.onLoading?.(loading);
+    this.loading = loading;
+    return opening;
+  }
+
   /** One picture of the world. */
   private draw() {
     // What was made since the last frame gets the same look.
@@ -1938,7 +1985,10 @@ export class SceneView {
     this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
     this.magic = new Magic(this.quality, this.camera, this.foes, ground);
     this.scene.add(this.foes);
-    if (this.magic.pass) this.finish?.show(this.magic.pass); else this.scene.add(this.magic.scene);
+    const { pass, scene } = this.magic, { finish, wings } = this;
+    if (!pass || !finish) { this.scene.add(scene); return; }
+    finish.show(pass);
+    for (const part of [scene, pass.sheet]) wings.prepare(part, this.camera, finish.target);
   }
 
   /** What fights in the world while it's played: health, spells and who is aimed at. Null in a world without any. */
@@ -2352,6 +2402,7 @@ export class SceneView {
   private onBack = () => { this.callbacks.onNote(null); this.callbacks.onRestored(); };
 
   dispose() {
+    this.sitting?.sitter.dispose();
     this.carry(null);
     this.renderer.domElement.removeEventListener("webglcontextlost", this.onStopped);
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.onBack);
@@ -2950,6 +3001,8 @@ export class SceneView {
   /** Move everything on by `delta` seconds and draw it. */
   private frame(delta: number) {
     const began = performance.now();
+    // Nobody walks through a world that they can't see yet.
+    if (this.wings.opening && this.walker) delta = 0;
     const track = this.preview?.atmosphere;
     if (track?.playing) {
       this.atmosphereElapsed += delta;
@@ -2959,7 +3012,8 @@ export class SceneView {
         this.atmosphereUpdate = 0;
       }
     }
-    if (this.arrival.update(performance.now() / 1000)) this.rig.stale();
+    // Parts of a new world come up once they can be drawn.
+    if (!this.wings.waiting && this.arrival.update(performance.now() / 1000)) this.rig.stale();
     this.waters.tick(delta);
     const wind = this.liveAtmosphere?.wind ?? this.preview?.wind;
     this.foliageWind.time.value += delta * (wind?.speed ?? 1);
@@ -3016,6 +3070,7 @@ export class SceneView {
       this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     if (this.probe) this.tryPart(performance.now() - began);
+    if (this.still === null && this.waits()) return;
     this.renderer.info.reset();
     const { test } = this, share = test?.begin(performance.now());
     if (share !== undefined) this.fly(share);

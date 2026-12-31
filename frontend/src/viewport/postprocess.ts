@@ -218,6 +218,18 @@ export class Finish {
     for (const pass of this.passes) this.composer.addPass(pass);
   }
 
+  /** What the world is drawn into before all of this. */
+  get target(): THREE.WebGLRenderTarget { return this.composer.readBuffer; }
+
+  /** Has every step built before the first picture needs it. */
+  prepare(build: (scene: THREE.Object3D, target: THREE.WebGLRenderTarget) => void) {
+    const sheet = new THREE.PlaneGeometry(2, 2);
+    for (const pass of this.passes) for (const part of Object.values(pass).flat()) {
+      if ((part as THREE.Material | null)?.isMaterial && !(part as THREE.RawShaderMaterial).isRawShaderMaterial) build(new THREE.Mesh(sheet, part as THREE.Material), this.composer.writeBuffer);
+    }
+    sheet.dispose();
+  }
+
   /** Draws effects over the world, before light and mist in the air. Null takes them out again; they aren't freed. */
   show(effects: EffectsPass | null) {
     if (this.effects) this.composer.removePass(this.effects);
