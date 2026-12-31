@@ -40,15 +40,18 @@ function stroke(keys: readonly Key[], phase: number, sign: number) {
   return { upper: a.upper.slerp(b.upper, share), lower: a.lower.slerp(b.lower, share) };
 }
 
+/** How much of a swimmer lies in the water at a speed. Whoever hardly moves is upright. */
+export const goesAt = (speed: number, climb: number) => ease(0.35, 1.3, Math.hypot(speed, climb));
+
 /** Strokes in a second, at a speed in metres per second. One is both arms. */
 export const strokes = (speed: number) => 0.36 + Math.min(4, speed) * 0.155;
 
 /**
  * The pose of somebody who swims at `speed`, and goes up at `climb`, metres per second. `under` is 1 when their head is under water.
- * `phase` counts strokes, and `time` seconds.
+ * `phase` counts strokes, `time` seconds, and `goes` is how much of them lies in the water, from 0 to 1.
  */
-export function swimPose(speed: number, climb: number, under: number, phase: number, time: number): SwimPose {
-  const way = Math.hypot(speed, climb), goes = ease(0.35, 1.3, way), over = goes * (1 - under), dives = goes * under, still = 1 - goes;
+export function swimPose(speed: number, climb: number, under: number, phase: number, time: number, goes = goesAt(speed, climb)): SwimPose {
+  const over = goes * (1 - under), dives = goes * under, still = 1 - goes;
   const rise = Math.atan2(climb, Math.max(speed, 0.001)), flat = Math.PI / 2 - rise, turn = phase * TURN;
   // Along the surface the chest is a little higher than the legs.
   const lies = mix(flat, 1.36, 1 - under), kick = Math.sin(turn * 3), glide = Math.sin(turn);

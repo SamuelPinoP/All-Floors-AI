@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { bendLeg, hipDrop, step, stride } from "./gait";
 import { ENDS } from "../people/hair";
-import { strokes, swimPose } from "./swimming";
+import { goesAt, strokes, swimPose } from "./swimming";
 
 export interface Motion {
   /** Metres per second over the ground. */
@@ -39,7 +39,7 @@ export interface Worn { geometry: THREE.BufferGeometry; material: THREE.Material
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1), DOWN = new THREE.Vector3(0, -1, 0);
 const mix = THREE.MathUtils.lerp, ease = (from: number, to: number, value: number) => THREE.MathUtils.smoothstep(value, from, to);
 /** Radians a second that an arm turns in the water at most. */
-const ARM_SPEED = 12;
+const ARM_SPEED = 9;
 const around = (axis: THREE.Vector3, angle: number) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
 /** The height that every length and speed below was tuned for. */
 export const MODEL = 1.785;
@@ -84,6 +84,7 @@ export class Person {
   private strokes = 0;
   private climb = 0;
   private under = 0;
+  private lying = 0;
   /** Where the arms of a swimmer are. They follow the stroke instead of being in it at once. */
   private readonly reach: Record<string, { upper: THREE.Quaternion; lower: THREE.Quaternion }> = {};
   /** How far the last spell got, kept while the arms sink again. */
@@ -200,8 +201,9 @@ export class Person {
     if (motion.swim) {
       this.climb += (motion.swim.climb / scale - this.climb) * follow(4);
       this.under += (motion.swim.under - this.under) * follow(5);
+      this.lying += (goesAt(this.speed, this.climb) - this.lying) * follow(3.5);
       this.strokes += dt * strokes(Math.hypot(this.speed, this.climb));
-    } else if (this.water < 0.01) this.water = this.climb = this.under = 0;
+    } else if (this.water < 0.01) this.water = this.climb = this.under = this.lying = 0;
     acts.speak += ((doing === "talk" && motion.speaking ? 1 : 0) - acts.speak) * follow(4);
     acts.cast += ((motion.cast === undefined ? 0 : 1) - acts.cast) * follow(motion.cast === undefined ? 5 : 13);
     if (motion.cast !== undefined) this.thrown = motion.cast;
@@ -230,7 +232,7 @@ export class Person {
     const twist = -swing * moving * mix(0.10, 0.17, run), sway = moving * Math.sin(phase * turn) * mix(0.05, 0.035, run) - shift * 1.6;
     const gather = ease(0, 0.6, this.thrown), push = ease(1, 1.10, this.thrown), jolt = acts.cast * push * Math.sin(time * 24) * 0.05 * (1 - ease(1.6, 2, this.thrown));
     const lean = acts.cast * (push * 0.20 - gather * (1 - push) * 0.10) + moving * mix(0.035, 0.115, run) + ease(4.5, 7.5, speed) * 0.10 + crouch * 0.30 + air * 0.10 + speak * drift(time * 0.9, habit) * 0.03;
-    const { water } = this, swims = water ? swimPose(speed, this.climb, this.under, this.strokes, time) : null;
+    const { water } = this, swims = water ? swimPose(speed, this.climb, this.under, this.strokes, time, this.lying) : null;
     if (swims) hips.lerp(new THREE.Vector3(0, this.hips.y + swims.rise, 0), water);
     bones.hips.position.copy(hips).multiplyScalar(scale);
     bones.hips.quaternion.copy(around(Y, twist)).multiply(around(Z, sway)).multiply(around(X, lean * 0.35 - sit * 0.16));

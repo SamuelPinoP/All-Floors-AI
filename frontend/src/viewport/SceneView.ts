@@ -2251,7 +2251,7 @@ export class SceneView {
       this.walkPitch -= this.walkPitch * ease;
       this.walker.rotation.y += between(this.walker.rotation.y, toward) * ease;
     }
-    const { x, z, vx, vz, jump } = this.walk, pace = Math.hypot(vx, vz);
+    const { x, z, vx, vz } = this.walk, pace = Math.hypot(vx, vz);
     const floor = this.walk.on ? this.walk.floor! : Math.max(this.walk.floor ?? -Infinity, this.walkSurface(x, z));
     this.walker.position.set(x, feetOf({ ...this.walk, floor }) + 0.005, z);
     const inside = this.firstPerson || Boolean(partner);

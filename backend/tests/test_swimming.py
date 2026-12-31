@@ -29,7 +29,9 @@ def test_swimming_is_changed_undone_and_kept_in_a_world_file(world):
     longer = edit(client, url, type="set_swimming", breath=90).json()["project"]["preview"]["swimming"]
     assert longer == {**swims, "breath": 90}
     assert client.post(f"{url}/rebuild").json()["preview"]["swimming"] == longer
-    assert client.post(f"{url}/undo").json()["preview"]["swimming"] == swims
+    undone = client.post(f"{url}/edit-history/undo")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["preview"]["swimming"] == swims
     # Back at what it was, a world says nothing about it.
     usual = edit(client, url, type="set_swimming", speed=1, depth=100, breath=45).json()["project"]["preview"]
     assert "swimming" not in usual
