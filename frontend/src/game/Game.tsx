@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Breath, SwimKeys } from "../components/Swim";
 import type { SceneObject } from "../types";
 import { FOUND_AT } from "../viewport/playSession";
-import { SceneView } from "../viewport/SceneView";
+import { SceneView, type Loading } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { LoadingWorld } from "../components/LoadingWorld";
 import { Check, Play } from "../components/Icons";
 import { FightHud, fightKeys } from "../components/FightHud";
 import { ItemCount } from "../components/ItemCount";
@@ -37,6 +38,7 @@ export function Game({ game }: { game: GameFile }) {
   const host = useRef<HTMLDivElement>(null), view = useRef<SceneView | null>(null);
   const needle = useRef<HTMLSpanElement>(null), metres = useRef<HTMLSpanElement>(null);
   const [stage, setStage] = useState<Stage>("opening");
+  const [loading, setLoading] = useState<Loading | null>(null);
   const [open, setOpen] = useState<Window>(null);
   const [problem, setProblem] = useState("");
   const [saved, setSaved] = useState(() => readSave(localStorageOrNone(), game.id, game.preview));
@@ -112,6 +114,7 @@ export function Game({ game }: { game: GameFile }) {
     const timer = window.setTimeout(() => {
       try {
         world = view.current = new SceneView(host.current!, {
+          onLoading: setLoading,
           onStats: ({ triangles }) => {
             if (ready || !triangles) return;
             ready = true;
@@ -307,7 +310,7 @@ export function Game({ game }: { game: GameFile }) {
 
       {stage === "opening" && (
         <div className="game__opening" role="status" style={{ backgroundImage: "url(picture.jpg)" }}>
-          {problem ? <p className="game__problem">{problem}</p> : <p>Opening the world…</p>}
+          {problem ? <p className="game__problem">{problem}</p> : loading ? <LoadingWorld loading={loading} /> : <p>Opening the world…</p>}
         </div>
       )}
 
