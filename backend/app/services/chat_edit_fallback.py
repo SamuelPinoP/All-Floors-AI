@@ -191,8 +191,12 @@ def deterministic_edit(
     message: str,
     project: dict[str, Any],
     selected_object_id: str | None,
+    *,
+    sure: bool = False,
 ) -> SceneEditBatch | None:
-    """Recognize a small, unambiguous set of edit phrases; return None rather than guess."""
+    """Recognize a small, unambiguous set of edit phrases; return None rather than guess.
+
+    ``sure`` leaves out the ones that may have more in them than was read. The local AI reads those."""
     text = message.strip().rstrip(" .!?")
     objects = _scene_objects(project)
 
@@ -238,6 +242,8 @@ def deterministic_edit(
     in_play = _in_play(text, project, objects, selected_object_id)
     if in_play:
         return in_play
+    if sure:
+        return None
 
     add = _ADD_BUILDING.search(text)
     if add:

@@ -327,6 +327,12 @@ def _vegetation_recipe(
     return archetype, params, materials
 
 
+def prop_trim(accent: str, art: dict[str, str]) -> tuple[str, str]:
+    """The trim of a prop in the scene's colors, and what glows on it."""
+    trim = mix_color(style_color(accent, art["palette"]), art["accent_color"], 0.55)
+    return trim, mix_color(trim, art["secondary_color"], 0.35)
+
+
 def _prop_recipe(
     obj: dict[str, Any], rng: random.Random, art: dict[str, str]
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
@@ -353,8 +359,7 @@ def _prop_recipe(
     variant = seed % 3
     palette = art["palette"]
     body = style_color(str(obj["color"]), palette)
-    trim = mix_color(style_color(str(obj["accent"]), palette), art["accent_color"], 0.55)
-    glow = mix_color(trim, art["secondary_color"], 0.35)
+    trim, glow = prop_trim(str(obj["accent"]), art)
     params: dict[str, Any] = {"seed": seed}
     label = ASSET_ARCHETYPES[archetype][0]
     if archetype == "vehicle":
@@ -408,7 +413,7 @@ def _prop_recipe(
     return archetype, params, materials
 
 
-def _art_dict(bp: EnvironmentBlueprint) -> dict[str, str]:
+def art_of(bp: EnvironmentBlueprint) -> dict[str, str]:
     art = getattr(bp, "art_direction", None)
     palette = getattr(art, "palette", "cinematic")
     theme = bp.theme
@@ -421,7 +426,7 @@ def _art_dict(bp: EnvironmentBlueprint) -> dict[str, str]:
 
 def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> dict[str, Any]:
     """Attach a deterministic detailed-asset recipe to every scene object."""
-    art = _art_dict(bp)
+    art = art_of(bp)
     used: dict[str, int] = {}
     total = 0
     unique: set[str] = set()

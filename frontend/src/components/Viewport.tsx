@@ -42,6 +42,8 @@ export interface ViewportHandle {
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
+  /** Where the person looks from, as x and z. */
+  lookedFrom: () => [number, number] | undefined;
   /** Where Play begins and the way the player looks then: x, z and the turn. */
   playStart: () => [number, number, number] | null;
   /** A picture of something, as it would look in the world. Null while it can't be drawn. */
@@ -351,6 +353,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       if (shown && shown !== preview) viewRef.current?.load(shown);
     },
     lookedAt: () => viewRef.current?.lookedAt() ?? [0, 0],
+    lookedFrom: () => viewRef.current?.lookedFrom(),
     playStart: () => viewRef.current?.playStart() ?? null,
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
