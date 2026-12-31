@@ -16,7 +16,7 @@ export const innerOf = ({ x, z, w, d, thick }: Frame): Rect => ({ x0: x - w / 2 
 /** Whether a line across the building misses every window and door of the two walls it meets. */
 export const clearOf = (frame: Frame, at: number, across: "x" | "z") => {
   const walls = across === "x" ? [0, 2] : [1, 3], start = across === "x" ? frame.x - frame.w / 2 : frame.z - frame.d / 2, long = across === "x" ? frame.w : frame.d;
-  return walls.every((wall) => [...frame.windows[wall], ...(wall ? [] : frame.doors)].every(({ u0, u1 }) => {
+  return walls.every((wall) => [...frame.windows[wall], ...frame.doors.filter((door) => (door.wall ?? 0) === wall)].every(({ u0, u1 }) => {
     const [a, b] = wall === 0 || wall === 3 ? [start + u0, start + u1] : [start + long - u1, start + long - u0];
     return at < a - 0.12 || at > b + 0.12;
   }));

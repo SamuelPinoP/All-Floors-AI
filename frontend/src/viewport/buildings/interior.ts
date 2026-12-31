@@ -327,7 +327,7 @@ function edges(shape: Shape, { x0, x1, z0, z1 }: Rect, low: number, high: number
  * stands in them. `shells` and `furniture` say of which floors: 0 is the street floor.
  */
 export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: number, { shells, furniture }: { shells: number[]; furniture: number[] }) {
-  const taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), { storeys, stairs } = inside, near = storeys.filter((_, level) => [...shells, ...furniture].some((other) => Math.abs(other - level) < 2)), shade = lightOf(near);
+  const taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), { storeys, stairs } = inside, shade = lightOf(storeys.filter((_, level) => shells.includes(level) || furniture.includes(level)));
   storeys.forEach((storey, level) => {
     if (!shells.includes(level) && !furniture.includes(level)) return;
     const roll = dice(plan.seed * 37 + 21 + level * 101), { floor, ceiling } = storey, above = storeys[level + 1];
@@ -341,7 +341,7 @@ export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: numb
           raiseFlight(shape, inside, stairs, level, plan, taste, look.walls, fine);
           edges(shape, above.well!, ceiling, above.floor, look.trim);
         }
-        if (level) raiseRails(shape, stairs, floor, Boolean(above), plan, taste, fine);
+        if (level && storey.frame !== inside.head) raiseRails(shape, stairs, floor, Boolean(above), plan, taste, fine);
       });
       if (furniture.includes(level)) shape.into("stuff", () => {
         lamps(shape, storey, room, taste, fine, lamp);

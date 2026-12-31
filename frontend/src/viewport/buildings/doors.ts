@@ -18,17 +18,26 @@ export interface Leaf {
   d: number;
   /** Where it turns, seen from outside. Without one it slides: sideways, or up for a gate. */
   hinge: "left" | "right" | null;
+  /** Quarter turns from the front of the building to the way it looks out. */
+  turn?: 0 | 1 | 2 | 3;
   /** Metres it slides to the right. */
   slide: number;
 }
 
 const THICK = 0.05;
+/** The way each wall looks: front, right, back and left. */
+const OUT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const PLAIN: LeafLook = { leaf: paint("planks", "#7a5236"), metal: paint("plain", "#767b80"), fine: 1 };
 
 /** Every leaf of a building's doors. Doors wider than one body have two leaves that slide apart, and gates go up. */
 export function leavesOf({ doors, frame }: Inside, look: Look): Leaf[] {
   const front = frame.z + frame.d / 2;
-  return doors.flatMap(({ kind, x, u0, u1, v0, v1 }, door): Leaf[] => {
+  return doors.flatMap(({ kind, x, z: middle, u0, u1, v0, v1, wall }, door): Leaf[] => {
+    if (wall !== undefined) {
+      // One onto a roof or a terrace: a single leaf a little way into its wall.
+      const [dx, dz] = OUT[wall], deep = CUT[look] - 0.055;
+      return [{ door, kind: "leaf", x: x - dx * deep, y: v0, z: middle - dz * deep, w: u1 - u0 - JAMB * 2 - 0.012, h: v1 - JAMB - 0.006 - v0, d: THICK, hinge: "left", turn: wall, slide: 0 }];
+    }
     const deep = look === "apartments" && u1 - u0 < 1.2 ? 0.14 : CUT[look], z = front - deep + 0.055;
     if (kind === "gate") return [{ door, kind, x, y: v0, z: front - 0.14, w: u1 - u0, h: v1 - v0, d: 0.08, hinge: null, slide: 0 }];
     const wide = u1 - u0 - JAMB * 2, h = v1 - JAMB - 0.006 - v0, base = { door, kind, y: v0, z, h, d: THICK };
@@ -101,7 +110,7 @@ export function hungIn(object: SceneObject): Leaf[] {
 /** Draws every leaf where it hangs while it's closed. `each` is told when one is done. */
 export function raiseLeaves(shape: Shape, leaves: Leaf[], each?: (leaf: number) => void) {
   leaves.forEach((leaf, i) => {
-    shape.within(leaf.x, leaf.y, leaf.z, 0, () => raiseLeaf(shape, leaf, shape.hung[leaf.door]));
+    shape.within(leaf.x, leaf.y, leaf.z, (leaf.turn ?? 0) * Math.PI / 2, () => raiseLeaf(shape, leaf, shape.hung[leaf.door]));
     each?.(i);
   });
 }
@@ -126,7 +135,7 @@ export function doorObjects(building: SceneObject): SceneObject[] {
   return leaves.map((leaf, i): SceneObject => {
     const automatic = leaf.kind === "glass";
     return {
-      id: doorId(building.id, i), label: leaf.kind === "gate" || leaf.kind === "boards" && leaves.length > 1 ? "gate" : "door", kind: "prop", category: BUILDING_DOOR, color: building.color, accent: building.accent, emissive: 0, rotation_y,
+      id: doorId(building.id, i), label: leaf.kind === "gate" || leaf.kind === "boards" && leaves.length > 1 ? "gate" : "door", kind: "prop", category: BUILDING_DOOR, color: building.color, accent: building.accent, emissive: 0, rotation_y: rotation_y + (leaf.turn ?? 0) * Math.PI / 2,
       position: [x + cos * leaf.x + sin * leaf.z, y + leaf.y, z - sin * leaf.x + cos * leaf.z], size: [leaf.w, leaf.h, leaf.d],
       parts: {
         motion: leaf.hinge ? { way: "swing", hinge: leaf.hinge, angle: leaf.hinge === "left" ? 96 : -96, seconds: 0.8 }

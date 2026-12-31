@@ -21,8 +21,13 @@ export interface Stairs {
   aisle: Rect;
 }
 
+/** A room upstairs. `from` is the one whose door leads into it, counted from the landing. */
+export interface UpRoom extends Rect { from: number; use?: "home" | "bedroom" | "bath" }
+
 /** How wide stairs are, and how much floor is free before them, after them and beside them. */
 export const WIDE = 1.06;
+/** How many floors stairs go up at most. */
+const MOST = 6;
 const BEFORE = 0.88, AFTER = 0.95, BESIDE = 0.98;
 /** How high and deep a step is at most and at least, from comfortable to steep. */
 const PITCHES = [[0.19, 0.265], [0.2, 0.24], [0.225, 0.215], [0.25, 0.195]];
@@ -33,17 +38,17 @@ const LEAST = 2.05, TALL = 1.75, SLIM = 0.27, TOE = 0.16;
 const rect = (along: "x" | "z", a0: number, a1: number, c0: number, c1: number): Rect => along === "x" ? { x0: a0, x1: a1, z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: a0, z1: a1 };
 const reach = (along: "x" | "z", { x0, x1, z0, z1 }: Rect) => along === "x" ? { a0: x0, a1: x1, c0: z0, c1: z1 } : { a0: z0, a1: z1, c0: x0, c1: x1 };
 
-/** Every way that stairs of `rise` metres a floor fit into a room and into the floors above it, the most comfortable ones first. */
-function* placesFor(room: Rect, inners: Rect[], rise: number, high: number): Generator<Stairs & { pitch: number }> {
+/** Every way that stairs fit into a room and into the floors above it, the most comfortable ones first. `levels` says how far up each flight goes and how high the ceiling over it is, and `least` how much floor is left beside them. */
+function* placesFor(room: Rect, inners: Rect[], levels: { rise: number; high: number }[], least: number): Generator<Stairs & { pitch: number }> {
   for (const [pitch, [most, tread]] of PITCHES.entries()) {
-    const risers = Math.ceil(rise / most - 1e-6), long = (risers - 1) * tread;
+    const risers = Math.ceil(Math.max(...levels.map(({ rise }) => rise)) / most - 1e-6), long = (risers - 1) * tread;
     for (const wall of [3, 1, 2] as const) {
       const along = wall === 2 ? "x" : "z", all = [room, ...inners].map((inner) => reach(along, inner)), here = all[0], over = all.slice(1);
       // Against the wall of the room, or as near as the narrowest floor lets them.
       const side = wall === 1 ? Math.min(...all.map(({ c1 }) => c1)) - WIDE : Math.max(...all.map(({ c0 }) => c0)), far = side + WIDE;
       if (wall === 1 ? here.c1 - far > 0.2 : side - here.c0 > 0.2) continue;
       // Somebody passes between the stairs and the other side.
-      if (wall === 1 ? side - here.c0 < 2.1 : here.c1 - far < 2.1) continue;
+      if (wall === 1 ? side - here.c0 < least : here.c1 - far < least) continue;
       const beside = (inner: ReturnType<typeof reach>) => wall === 1 ? side - inner.c0 : inner.c1 - far;
       if (over.some((inner) => beside(inner) < BESIDE)) continue;
       for (const up of [-1, 1] as const) {
@@ -52,7 +57,7 @@ function* placesFor(room: Rect, inners: Rect[], rise: number, high: number): Gen
         for (let at = from; at <= to + 1e-6; at += Math.max(0.2, (to - from) / 3 - 1e-6)) {
           const a0 = at, a1 = at + long, c0 = side, c1 = far;
           // The hole begins where a head would touch the ceiling.
-          const free = Math.min(long - 0.4, (Math.floor((high - TALL) / (rise / risers)) - 1) * tread - SLIM - TOE);
+          const free = Math.min(long - 0.4, ...levels.map(({ rise, high }) => (Math.floor((high - TALL) / (rise / risers)) - 1) * tread - SLIM - TOE));
           // Under a very low one it begins before the first step, where no other flight can start.
           if (free < (over.length > 1 ? 0 : -0.45)) continue;
           const well = up > 0 ? [a0 + free, a1] : [a0, a1 - free], past = wall === 1 ? [c0 - BESIDE, c0] : [c1, c1 + BESIDE];
@@ -85,8 +90,21 @@ export function wayBetween(one: Rect, other: Rect, wish: number, taken: Rect[] =
   return null;
 }
 
-/** The rooms of a floor that stairs come up to: the landing first, with a door from it into every other one. Null where one couldn't be reached. */
-export function roomsAt(frame: Frame, stairs: Stairs, goesOn: boolean): Rect[] | null {
+/** Divides one home of a block: a living room with a kitchen at the door, and behind it a bedroom and a bath where there is space. */
+function homeIn(frame: Frame, along: "x" | "z", part: Rect, side: number, from: number): UpRoom[] {
+  const across = along === "x" ? "z" : "x", { a0, a1, c0, c1 } = reach(along, part), whole: UpRoom[] = [{ ...part, from: 0, use: "home" }];
+  if (c1 - c0 < 5.4) return whole;
+  const near = side > 0 ? c0 : c1, wish = near + side * (c1 - c0) * 0.56, cut = cutAt(frame, across, c0 + 2.6, c1 - 2.6, wish);
+  if (cut === null) return whole;
+  const living = rect(along, a0, a1, side > 0 ? c0 : cut + HALF, side > 0 ? cut - HALF : c1), rest = { a0, a1, c0: side > 0 ? cut + HALF : c0, c1: side > 0 ? c1 : cut - HALF };
+  const split = a1 - a0 > 4.7 ? cutAt(frame, along, a0 + LEAST, a1 - LEAST, a0 + (a1 - a0) * (a0 + a1 > 2 * frame.z ? 0.38 : 0.62)) : null, back = (spot: typeof rest) => rect(along, spot.a0, spot.a1, spot.c0, spot.c1);
+  const inner = split === null ? [back(rest)] : [back({ ...rest, a1: split - HALF }), back({ ...rest, a0: split + HALF })].sort((p, q) => (q.x1 - q.x0) * (q.z1 - q.z0) - (p.x1 - p.x0) * (p.z1 - p.z0));
+  if (!inner.every((room) => wayBetween(living, room, 0.5, [], true))) return whole;
+  return [{ ...living, from: 0, use: "home" }, ...inner.map((room, i): UpRoom => ({ ...room, from, use: i ? "bath" : "bedroom" }))];
+}
+
+/** The rooms of a floor that stairs come up to: the landing first, with a door from it into the others. In a block, `homes`, those are whole flats. Null where one couldn't be reached. */
+export function roomsAt(frame: Frame, stairs: Stairs, goesOn: boolean, homes = false): UpRoom[] | null {
   const { along, wall, foot, well } = stairs, across = along === "x" ? "z" : "x", inner = reach(along, innerOf(frame)), at = reach(along, foot), aisle = reach(along, stairs.aisle);
   const taken = [goesOn ? foot : well], open = wall === 1 ? -1 : 1;
   // The landing: the strip of the stairs and the way past them, with what is too narrow for a room of its own.
@@ -100,9 +118,9 @@ export function roomsAt(frame: Frame, stairs: Stairs, goesOn: boolean): Rect[] |
     if (side > 0) { hall.c1 = cut - HALF; strips.push({ ...inner, c0: cut + HALF }); } else { hall.c0 = cut + HALF; strips.push({ ...inner, c1: cut - HALF }); }
   }
   const rooms: Rect[] = [], back = (spot: typeof hall) => rect(along, spot.a0, spot.a1, spot.c0, spot.c1);
-  if (!strips.length && hall.c1 - hall.c0 > 3.4) return [back(hall)];
+  if (!strips.length && hall.c1 - hall.c0 > 3.4) return [{ ...back(hall), from: 0 }];
   // What lies past the ends of the stairs can be a small room.
-  const narrow = strips.length > 0 && hall.c1 - hall.c0 > 1.85 && hall.c1 - hall.c0 < 3.6;
+  const narrow = !homes && strips.length > 0 && hall.c1 - hall.c0 > 1.85 && hall.c1 - hall.c0 < 3.6;
   if (narrow) for (const side of [-1, 1]) {
     const edge = side > 0 ? aisle.a1 : aisle.a0, left = side > 0 ? inner.a1 - edge : edge - inner.a0;
     if (left < 1.75 + HALF * 2) continue;
@@ -113,14 +131,15 @@ export function roomsAt(frame: Frame, stairs: Stairs, goesOn: boolean): Rect[] |
     if (side > 0) hall.a1 = cut - HALF; else hall.a0 = cut + HALF;
     rooms.push(back(spot));
   }
+  const flats: UpRoom[] = [];
   for (const strip of strips) {
     const long = strip.a1 - strip.a0, deep = strip.c1 - strip.c0;
     let parts: Rect[] | null = null;
-    for (let count = Math.min(4, Math.max(1, Math.floor(long / (deep < 3 ? 3.2 : 2.6)))); count > 0 && !parts; count--) {
+    for (let count = homes ? long > 9.4 ? 2 : 1 : Math.min(4, Math.max(1, Math.floor(long / (deep < 3 ? 3.2 : 2.6)))); count > 0 && !parts; count--) {
       const cuts: number[] = [];
       for (let i = 1; i < count; i++) {
         // The first one is bigger than the others.
-        const wish = strip.a0 + long * (count === 2 ? 0.58 : i / count), cut = cutAt(frame, along, Math.max(strip.a0, cuts[i - 2] ?? strip.a0) + LEAST + HALF, strip.a1 - LEAST - HALF, wish);
+        const wish = strip.a0 + long * (count === 2 && !homes ? 0.58 : i / count), cut = cutAt(frame, along, Math.max(strip.a0, cuts[i - 2] ?? strip.a0) + LEAST + HALF, strip.a1 - LEAST - HALF, wish);
         if (cut === null) break;
         cuts.push(cut);
       }
@@ -129,9 +148,10 @@ export function roomsAt(frame: Frame, stairs: Stairs, goesOn: boolean): Rect[] |
       if (tried.every((part) => wayBetween(back(hall), part, 0.5, taken, true))) parts = tried;
     }
     if (!parts) return null;
-    rooms.push(...parts);
+    if (homes) for (const part of parts) flats.push(...homeIn(frame, along, part, strip.c0 > hall.c0 ? 1 : -1, flats.length + 1));
+    else rooms.push(...parts);
   }
-  return [back(hall), ...rooms];
+  return [{ ...back(hall), from: 0 }, ...rooms.map((room) => ({ ...room, from: 0 })), ...flats];
 }
 
 /** The holes in the outer wall that stairs stand in front of, on a floor where a flight begins. */
@@ -145,30 +165,41 @@ function behind(frame: Frame, { foot, wall, along }: Stairs) {
   });
 }
 
+/** The small house on a flat roof that the last flight comes up into. Its door is straight ahead, or beside the last step where the edge of the roof is near. */
+export function headOn(roof: Frame, stairs: Stairs, deck: number): Frame {
+  const { along, up, wall, well, end } = stairs, thick = 0.2, all = [well, end], x0 = Math.min(...all.map((spot) => spot.x0)) - thick, x1 = Math.max(...all.map((spot) => spot.x1)) + thick, z0 = Math.min(...all.map((spot) => spot.z0)) - thick, z1 = Math.max(...all.map((spot) => spot.z1)) + thick;
+  const inner = reach(along, innerOf(roof)), last = reach(along, end), ahead = up > 0 ? inner.a1 - last.a1 : last.a0 - inner.a0, floor = deck + 0.02;
+  // Counted from the left end of each wall, seen from outside.
+  const face = ahead > 1.4 ? (along === "z" ? (up > 0 ? 0 : 2) : up > 0 ? 1 : 3) : along === "z" ? (wall === 1 ? 3 : 1) : 0, half = 0.51, middle = { x: (end.x0 + end.x1) / 2, z: (end.z0 + end.z1) / 2 };
+  const u = [middle.x - x0, z1 - middle.z, x1 - middle.x, middle.z - z0][face], wide = ahead > 1.4 ? half : Math.min(half, AFTER / 2 - 0.02);
+  return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, thick, floor, ceiling: floor + 2.35, doors: [{ wall: face as 0 | 1 | 2 | 3, u0: u - wide, u1: u + wide, v0: floor, v1: floor + 2.1, kind: "leaf", real: true }], windows: [[], [], [], []] };
+}
+
 /**
  * Stairs from the room behind the front door to every floor of a building, and the rooms up there. `reached` says
  * whether the other rooms of the street floor still can be. Null for a building without a second floor, or without
- * the space. A wall with stairs along it has no windows there.
+ * the space. A wall with stairs along it has no windows there. A block has `homes` around its landings.
  */
-export function stairsIn(frame: Frame, room: Rect, door: Rect, reached: (taken: Rect[]) => boolean): { stairs: Stairs; floors: Rect[][] } | null {
-  const up = frame.up ?? [];
+export function stairsIn(frame: Frame, room: Rect, door: Rect, reached: (taken: Rect[]) => boolean, homes = false): { stairs: Stairs; floors: UpRoom[][] } | null {
+  // Nobody climbs higher than this, and onto the roof only from the floor under it.
+  const up = (frame.up ?? []).slice(0, MOST);
   if (!up.length) return null;
-  const rise = up[0].floor - frame.floor, high = frame.ceiling - frame.floor;
-  let best: { stairs: Stairs; floors: Rect[][]; cost: number } | null = null;
-  for (const { pitch, ...stairs } of placesFor(room, up.map(innerOf), rise, high)) {
+  const below = [frame, ...up], tops = [...up.map(({ floor }) => floor), ...(frame.deck === undefined || frame.up!.length > MOST ? [] : [frame.deck + 0.02])], levels = tops.map((top, i) => ({ rise: top - below[i].floor, high: below[i].ceiling - below[i].floor }));
+  let best: { stairs: Stairs; floors: UpRoom[][]; cost: number } | null = null;
+  for (const { pitch, ...stairs } of placesFor(room, up.map(innerOf), levels, homes ? BESIDE : 2.1)) {
     // No later one can be better.
     if (best && best.cost <= pitch * 2 - 10) break;
     if (meets(stairs.foot, door) || !reached([stairs.foot, stairs.start])) continue;
-    const floors = up.map((level, i) => roomsAt(level, stairs, i < up.length - 1));
+    const floors = up.map((level, i) => roomsAt(level, stairs, i < tops.length - 1, homes));
     if (floors.some((rooms) => !rooms)) continue;
-    const lost = [frame, ...up.slice(0, -1)].reduce((sum, level) => sum + behind(level, stairs).length, 0), count = Math.min(...floors.map((rooms) => rooms!.length));
+    const lost = below.slice(0, tops.length).reduce((sum, level) => sum + behind(level, stairs).length, 0), count = Math.min(...floors.map((rooms) => rooms!.length));
     // Whoever comes in sees where they begin.
     const { start } = stairs, away = Math.hypot((start.x0 + start.x1 - door.x0 - door.x1) / 2, (start.z0 + start.z1 - door.z0 - door.z1) / 2);
     const cost = pitch * 2 + lost * 1.2 - Math.min(5, count) * 2 + away * 0.12;
-    if (!best || cost < best.cost - 1e-6) best = { stairs, floors: floors as Rect[][], cost };
+    if (!best || cost < best.cost - 1e-6) best = { stairs, floors: floors as UpRoom[][], cost };
   }
   if (!best) return null;
-  for (const level of [frame, ...up.slice(0, -1)]) {
+  for (const level of below.slice(0, tops.length)) {
     const gone = behind(level, best.stairs);
     level.windows[best.stairs.wall] = level.windows[best.stairs.wall].filter((hole) => !gone.includes(hole));
   }

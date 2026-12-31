@@ -4,11 +4,11 @@ import { bridgeBlocks, isBridge, planBridge } from "../pieces/bridges";
 import { isWall, planWall, wallBlocks } from "../pieces/walls";
 import { flatsFrame, hallFrame, houseFrame, lobbyFrame, villaFrame, type Doorway, type Frame } from "./frames";
 import { dice, planOf, type Dice, type Plan } from "./plan";
-import { railsOf, stairsIn, stepAt, wayBetween, type Stairs } from "./stairs";
+import { headOn, railsOf, stairsIn, stepAt, wayBetween, type Stairs, type UpRoom } from "./stairs";
 import { SURPRISES } from "./surprises";
 
 /** What a room is for. It decides its furniture. */
-export type Use = "living" | "kitchen" | "bedroom" | "bath" | "store" | "study" | "landing" | "hallway" | "shop" | "lobby" | "works";
+export type Use = "living" | "kitchen" | "bedroom" | "bath" | "store" | "study" | "home" | "landing" | "hallway" | "shop" | "lobby" | "works";
 
 /** A solid box, in the building's own metres: `x` to the right, `z` to the front, `y` up from its foot. */
 export interface Block extends Rect {
@@ -73,6 +73,10 @@ export interface Inside extends Storey {
   /** Every floor somebody can get to, the street floor first. */
   storeys: Storey[];
   stairs: Stairs | null;
+  /** The part of a lower roof that a door upstairs leads onto. */
+  terrace: Terrace | null;
+  /** The outer walls of the small house on the roof that the stairs end in. */
+  head: Frame | null;
   doors: Door[];
   /** Everything that stands in the way: walls, what is above the rooms, and furniture. */
   blocks: Block[];
@@ -102,7 +106,7 @@ function openingsOf(frame: Frame, rect: Rect, cut: number, real = true): Opening
   ];
   at.forEach(({ on, from, low, high }, wall) => {
     if (!on) return;
-    const holes = [...frame.windows[wall].map((hole) => ({ hole, sort: "window" as const })), ...(wall === 0 ? frame.doors.map((hole) => ({ hole, sort: "door" as const })) : [])];
+    const holes = [...frame.windows[wall].map((hole) => ({ hole, sort: "window" as const })), ...frame.doors.filter((door) => (door.wall ?? 0) === wall).map((hole) => ({ hole, sort: "door" as const }))];
     for (const { hole, sort } of holes) {
       const { u0, u1, v0, v1 } = hole, [a, b] = from(u0, u1);
       if (a < low + 0.012 || b > high - 0.012 || v1 > frame.ceiling - 0.03) continue;
@@ -137,7 +141,8 @@ function streetRooms(plan: Plan, frame: ReturnType<typeof flatsFrame>): (Rect & 
   const deep = Math.min(z1 - back, 7.2), z0 = z1 - deep - back < 2.6 ? back : z1 - deep;
   const between = (from: number, to: number) => ({ x0: left + from < left + 0.01 ? left + frame.thick : left + from + HALF, x1: left + to > right - 0.01 ? right - frame.thick : left + to - HALF, z0, z1 });
   const rooms: (Rect & { use: Use; name?: string })[] = frame.trade.map(({ from, to, name }) => ({ ...between(from, to), use: "shop", name }));
-  if (plan.door && frame.lobby >= 0) rooms.push({ ...between(frame.bay * frame.lobby, frame.bay * (frame.lobby + 1)), use: "hallway" });
+  // The hallway goes through to the back where stairs lead up from it.
+  if (plan.door && frame.lobby >= 0) rooms.push({ ...between(frame.bay * frame.lobby, frame.bay * (frame.lobby + 1)), ...(frame.up.length ? { z0: back } : {}), use: "hallway" });
   return rooms;
 }
 
@@ -154,8 +159,8 @@ function join(one: Room, other: Room, floor: number, ceiling: number, roll: Dice
 const FACES = [2, 3, 0, 1] as const;
 /** Room for a leaf to swing and for somebody to come in, and for a way through. */
 const SWING = 1.35, PASS = 0.9;
-/** Half a body, with a little to spare. */
-const BODY = 0.31;
+/** Half of the narrowest way between furniture. A body is narrower, so nobody has to aim. */
+const BODY = 0.37;
 
 export const footOf = ({ x, z, turn, w, d }: Pick<Piece, "x" | "z" | "turn" | "w" | "d">): Rect => {
   const wide = (turn % 2 ? d : w) / 2, deep = (turn % 2 ? w : d) / 2;
@@ -164,7 +169,7 @@ export const footOf = ({ x, z, turn, w, d }: Pick<Piece, "x" | "z" | "turn" | "w
 
 /** Where a door or a way leaves its room, and the floor in front of it. */
 function before(room: Room, { wall, a, b, sort }: Opening): Rect {
-  const deep = sort === "door" ? SWING : PASS, x = ACROSS[wall] === "x";
+  const deep = sort === "door" && wall === 0 ? SWING : PASS, x = ACROSS[wall] === "x";
   return x ? { x0: a - 0.05, x1: b + 0.05, z0: wall === 0 ? room.z1 - deep : room.z0, z1: wall === 0 ? room.z1 : room.z0 + deep }
     : { x0: wall === 1 ? room.x1 - deep : room.x0, x1: wall === 1 ? room.x1 : room.x0 + deep, z0: a - 0.05, z1: b + 0.05 };
 }
@@ -353,6 +358,15 @@ const FURNISH: Record<Use, (set: Layout, home: { modern: boolean; alone: boolean
     set.against("plant", 0.45, 0.45, 1.2, { like: "corner" });
     for (let i = 0; i < 2; i++) set.hang("painting", roll.pick([0.6, 0.9]), 0.6, 1.6);
   },
+  // A living room with its kitchen, in a flat.
+  home(set, home) {
+    const { room } = set, long = Math.min(3.2, Math.max(set.wide, set.deep) - 1.6), counter = [long, 2.4, 1.8].reduce<Piece | null>((found, w) => found ?? set.against("kitchen", w, 0.62, 0.92, { walls: [2, 1, 3, 0], like: "corner" }), null);
+    set.against("fridge", 0.7, 0.68, 1.85, { like: "corner" });
+    if (counter) set.hang("cupboards", Math.min(1.7, counter.w * 0.5), 0.62, 1.78, [FACES.indexOf(counter.turn)]);
+    FURNISH.living(set, { ...home, modern: true, alone: false });
+    const table = set.stand("table", (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2, set.wide > set.deep ? 0 : 1, 1.4, 0.82, 0.75, { gap: 0.7 });
+    if (table) set.chairs(table, 2);
+  },
   bath(set, { modern }) {
     const { wide, deep } = set, walls = wide > deep ? [1, 3, 2, 0] : [2, 0, 1, 3];
     const tub = [1.7, 1.5].reduce<Piece | null>((found, w) => found ?? set.against("bath", w, 0.76, 0.58, { walls, like: "corner" }), null) ?? set.against("shower", 0.9, 0.9, 2.05, { walls, like: "corner" });
@@ -473,15 +487,25 @@ function lampsOf({ x0, z0, x1, z1, use, pieces }: Room, ceiling: number, floor: 
   });
 }
 
+/** Where a stretch of an outer wall is, from `a` to `b` metres along it from its left end, seen from outside. */
+function alongWall({ x, z, w, d, thick }: Frame, wall: number, a: number, b: number): Rect {
+  const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
+  if (wall === 0) return { x0: x0 + a, x1: x0 + b, z0: z1 - thick, z1 };
+  if (wall === 1) return { x0: x1 - thick, x1, z0: z1 - b, z1: z1 - a };
+  return wall === 2 ? { x0: x1 - b, x1: x1 - a, z0, z1: z0 + thick } : { x0, x1: x0 + thick, z0: z0 + a, z1: z0 + b };
+}
+
 /** The walls of a floor as boxes from `y0` up to its ceiling, with gaps where its doors are. */
 function wallsOf(frame: Frame, rooms: Room[], y0: number): Block[] {
   const { x, z, w, d, thick, ceiling: y1 } = frame, x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, list: Block[] = [];
-  let from = x0;
-  for (const { u0, u1, v1 } of [...frame.doors].sort((a, b) => a.u0 - b.u0)) {
-    list.push({ x0: from, x1: x0 + u0, y0, y1, z0: z1 - thick, z1 }, { x0: x0 + u0, x1: x0 + u1, y0: v1, y1, z0: z1 - thick, z1 });
-    from = x0 + u1;
+  for (let wall = 0; wall < 4; wall++) {
+    let from = 0;
+    for (const { u0, u1, v1 } of frame.doors.filter((door) => (door.wall ?? 0) === wall).sort((a, b) => a.u0 - b.u0)) {
+      list.push({ ...alongWall(frame, wall, from, u0), y0, y1 }, { ...alongWall(frame, wall, u0, u1), y0: v1, y1 });
+      from = u1;
+    }
+    list.push({ ...alongWall(frame, wall, from, wall % 2 ? d : w), y0, y1 });
   }
-  list.push({ x0: from, x1, y0, y1, z0: z1 - thick, z1 }, { x0, x1, y0, y1, z0, z1: z0 + thick }, { x0, x1: x0 + thick, y0, y1, z0, z1 }, { x0: x1 - thick, x1, y0, y1, z0, z1 });
   // What lies between and behind the rooms is solid too. Each stretch across the house is cut at every room's edge.
   const cut = (values: number[], low: number, high: number) => [...new Set([low, ...values.filter((value) => value > low && value < high), high])].sort((a, b) => a - b);
   const xs = cut(rooms.flatMap((room) => [room.x0, room.x1]), x0 + thick, x1 - thick), zs = cut(rooms.flatMap((room) => [room.z0, room.z1]), z0 + thick, z1 - thick);
@@ -516,31 +540,58 @@ function stepsOf(plan: Plan, frame: Frame): Block[] {
   return [];
 }
 
-type Planned = (Rect & { use: Use; name?: string })[];
+type Planned = (Rect & { use: Use; name?: string; /** The room whose door leads into it. */ from?: number })[];
 
 /** What each room upstairs is for. The landing is the first one. A bedroom has a window, and a bath can do without. */
-function usesOf(frame: Frame, rooms: Rect[], cut: number): Planned {
-  const area = ({ x0, x1, z0, z1 }: Rect) => (x1 - x0) * (z1 - z0), [landing, ...others] = rooms, lit = (room: Rect) => openingsOf(frame, room, cut, false).length > 0;
+function usesOf(frame: Frame, rooms: UpRoom[], cut: number): Planned {
+  const area = ({ x0, x1, z0, z1 }: Rect) => (x1 - x0) * (z1 - z0), [landing, ...others] = rooms, lit = (room: Rect) => openingsOf(frame, room, cut, false).length > 0, first = { ...landing, use: "landing" as const };
+  if (others.some(({ use }) => use)) return [first, ...others.map((room) => ({ ...room, use: room.use! }))];
   const sorted = [...others].sort((a, b) => area(b) - area(a)), dark = sorted.filter((room) => !lit(room)), bright = sorted.filter(lit), uses = new Map<Rect, Use>(), bath = dark.length ? dark.pop() : others.length > 1 ? bright.pop() : undefined;
   if (bath) uses.set(bath, "bath");
   for (const room of dark) uses.set(room, "store");
   bright.forEach((room, i) => uses.set(room, i === 2 ? "study" : "bedroom"));
-  return [{ ...landing, use: "landing" }, ...others.map((room) => ({ ...room, use: uses.get(room)! }))];
+  return [first, ...others.map((room) => ({ ...room, use: uses.get(room)! }))];
 }
 
+/** A flat roof beside a room, with a door onto it: where it is, how high, and which sides are open. */
+export interface Terrace extends Rect { floor: number; edges: Rect[] }
+const RAIL = 0.05;
+
+/** A door out onto the part of a villa's lower roof that the floor above leaves free, in place of a window of the best room there. */
+function terraceOf(frame: Frame, rooms: Planned, stairs: Stairs): Terrace | null {
+  const above = frame.up![0], left = above.x - above.w / 2 - (frame.x - frame.w / 2), wall = left > 0.5 ? 3 : 1, x0 = left > 0.5 ? frame.x - frame.w / 2 : above.x + above.w / 2, x1 = left > 0.5 ? above.x - above.w / 2 : frame.x + frame.w / 2;
+  if (x1 - x0 < 1) return null;
+  const { z, d, floor, ceiling, windows } = above, liked: Use[] = ["bedroom", "landing", "study", "bath"], half = 0.53, v1 = Math.min(floor + 2.15, ceiling - 0.12);
+  const spots = windows[wall].flatMap((hole) => {
+    const u = (hole.u0 + hole.u1) / 2, at = wall === 3 ? z - d / 2 + u : z + d / 2 - u, room = rooms.find((one) => at - half > one.z0 + 0.05 && at + half < one.z1 - 0.05 && (wall === 3 ? one.x0 < x1 + above.thick + 0.01 : one.x1 > x0 - above.thick - 0.01));
+    const inside: Rect = { x0: wall === 3 ? x1 : x0 - 1.3, x1: wall === 3 ? x1 + 1.3 : x0, z0: at - half, z1: at + half };
+    return room && !meets(inside, stairs.foot) ? [{ hole, u, rank: liked.indexOf(room.use) }] : [];
+  }).filter(({ rank }) => rank >= 0).sort((a, b) => a.rank - b.rank);
+  if (!spots.length || v1 - floor < DOOR[1]) return null;
+  const [{ hole, u }] = spots, z0 = frame.z - frame.d / 2, z1 = frame.z + frame.d / 2, out = wall === 3 ? { x0, x1: x0 + RAIL } : { x0: x1 - RAIL, x1 };
+  windows[wall] = windows[wall].filter((other) => other !== hole);
+  above.doors.push({ wall, u0: u - half, u1: u + half, v0: floor, v1, kind: "leaf", real: true });
+  return { x0, x1, z0, z1, floor, edges: [{ ...out, z0, z1 }, { x0, x1, z0, z1: z0 + RAIL }, { x0, x1, z0: z1 - RAIL, z1 }] };
+}
+
+interface Layouts { frame: Frame; street: Planned | null; stairs: Stairs | null; upstairs: Planned[]; terrace: Terrace | null; /** The small house at the top of the stairs. */ head: Frame | null; roll: Dice }
+
 /** Which rooms a building has on each floor, and where its stairs go. No rooms at all where nobody can walk in. */
-function layoutOf(plan: Plan): { frame: Frame; street: Planned | null; stairs: Stairs | null; upstairs: Planned[]; roll: Dice } {
-  const frame = frameOf(plan), roll = dice(plan.seed * 57 + 13), { floor, ceiling } = frame, home = plan.look === "house" || plan.look === "villa", none = { frame, street: null, stairs: null, upstairs: [], roll };
+function layoutOf(plan: Plan): Layouts {
+  const frame = frameOf(plan), roll = dice(plan.seed * 57 + 13), { floor, ceiling } = frame, home = plan.look === "house" || plan.look === "villa", none: Layouts = { frame, street: null, stairs: null, upstairs: [], terrace: null, head: null, roll };
   if (!plan.door || !frame.doors.length || ceiling - floor < ROOM[0] || frame.doors.some(({ u0, u1, v0, v1 }) => u1 - u0 < DOOR[0] || v1 - v0 < DOOR[1])) return none;
   const street: Planned = home ? homeRooms(frame, roll) : plan.look === "apartments" ? streetRooms(plan, frame as ReturnType<typeof flatsFrame>)
     : [{ ...innerOf(frame), use: plan.look === "hall" ? "works" : "lobby" }];
   if (street.some((rect) => rect.x1 - rect.x0 < ROOM[1] || rect.z1 - rect.z0 < ROOM[1])) return none;
-  if (!home) return { ...none, street };
-  const [main, ...others] = street, [{ u0, u1 }] = frame.doors, left = frame.x - frame.w / 2, joined = others.filter((room) => wayBetween(main, room, 0.5));
-  const found = stairsIn(frame, main, { x0: left + u0 - 0.05, x1: left + u1 + 0.05, z0: main.z1 - SWING, z1: main.z1 }, (taken) => joined.every((room) => wayBetween(main, room, 0.5, taken)));
-  return { frame, street, stairs: found?.stairs ?? null, upstairs: (found?.floors ?? []).map((rooms, i) => usesOf(frame.up![i], rooms, CUT[plan.look])), roll };
+  const main = street.find(({ use }) => use === (home ? "living" : "hallway")), left = frame.x - frame.w / 2;
+  if (!main || !frame.up?.length) return { ...none, street };
+  const door = frame.doors.find(({ u0, u1 }) => left + u0 > main.x0 - 0.01 && left + u1 < main.x1 + 0.01), joined = home ? street.slice(1).filter((room) => wayBetween(main, room, 0.5)) : [];
+  if (!door) return { ...none, street };
+  const found = stairsIn(frame, main, { x0: left + door.u0 - 0.05, x1: left + door.u1 + 0.05, z0: main.z1 - SWING, z1: main.z1 }, (taken) => joined.every((room) => wayBetween(main, room, 0.5, taken)), !home);
+  if (!found) return { ...none, street };
+  const { stairs, floors } = found, upstairs = floors.map((rooms, i) => usesOf(frame.up![i], rooms, CUT[plan.look]));
+  return { frame, street, stairs, upstairs, terrace: plan.look === "villa" ? terraceOf(frame, upstairs[0], stairs) : null, head: frame.deck === undefined || floors.length < frame.up.length ? null : headOn(frame.up[floors.length - 1], stairs, frame.deck), roll };
 }
-
 /** Puts furniture and lamps in the rooms of a floor. `well` is the hole in the floor above it. */
 function furnish(plan: Plan, { floor, ceiling, rooms }: Storey, level: number, well: Rect | null) {
   for (const room of rooms) {
@@ -583,33 +634,68 @@ function flight(stairs: Stairs, from: Storey, to: Storey): Block[] {
   }).flat();
 }
 
+/** What stands on a flat roof besides the head of the stairs: machines that cool the building. */
+export function unitsOn(plan: Plan, { x, z, w, d }: Frame, head: Frame, high: number): Rect[] {
+  const roll = dice(plan.seed * 71 + 5), list: Rect[] = [], taken = [{ x0: head.x - head.w / 2 - 1.6, x1: head.x + head.w / 2 + 1.6, z0: head.z - head.d / 2 - 1.6, z1: head.z + head.d / 2 + 1.6 }];
+  if (high < 0.3) return list;
+  for (let i = Math.min(6, Math.max(1, Math.round(w * d / 90))) * 3; i > 0 && list.length < 6; i--) {
+    const ux = x + (roll.roll() - 0.5) * (w - 3.4), uz = z + (roll.roll() - 0.5) * (d - 3.4), spot = { x0: ux - 0.6, x1: ux + 0.6, z0: uz - 0.45, z1: uz + 0.45 };
+    if (![...taken, ...list].some((other) => meets(spot, other, 0.8))) list.push(spot);
+  }
+  return list;
+}
+
+/** A floor whose furniture is only put in its place when somebody asks what is in it. */
+function storeyOf(frame: Frame, well: Rect | null, make: () => Room[]): Storey {
+  let rooms: Room[] | null = null;
+  return { floor: frame.floor, ceiling: frame.ceiling, frame, well, get rooms() { return rooms ??= make(); } };
+}
+
 function build(plan: Plan): Inside | null {
-  const { frame, street, stairs, upstairs, roll } = layoutOf(plan), { floor, ceiling } = frame;
+  const { frame, street, stairs, upstairs, terrace, head, roll } = layoutOf(plan), { floor, ceiling } = frame;
   if (!street) return null;
-  const storeys = [frame, ...(stairs ? frame.up! : [])].map((frame, level): Storey => {
-    const goesOn = stairs && level < upstairs.length, taken = !stairs ? [] : goesOn ? [stairs.foot] : [stairs.well], gates = !stairs ? [] : [...(goesOn ? [stairs.start] : []), ...(level ? [stairs.end] : [])];
-    const rooms = (level ? upstairs[level - 1] : street).map((rect, i): Room =>
-      ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look], !level), pieces: [], lamps: [], glows: [], taken: i ? [] : taken, gates: i ? [] : level ? [...gates, stairs!.aisle] : gates }));
-    return { floor: frame.floor, ceiling: frame.ceiling, frame, rooms, well: level ? stairs!.well : null };
+  const inner = head && innerOf(head), frames = [frame, ...(stairs ? frame.up!.slice(0, upstairs.length) : []), ...(head ? [head] : [])], plans: Planned[] = [street, ...upstairs, ...(inner ? [[{ ...inner, use: "landing" as const }]] : [])];
+  const storeys: Storey[] = frames.map((frame, level): Storey => {
+    const goesOn = stairs !== null && level < frames.length - 1, well = level ? stairs!.well : null, main = Math.max(0, plans[level].findIndex(({ use }) => use === "living" || use === "hallway" || use === "landing"));
+    return storeyOf(frame, well, () => {
+      const taken = !stairs ? [] : goesOn ? [stairs.foot] : [stairs.well], gates = !stairs ? [] : [...(goesOn ? [stairs.start] : []), ...(level ? [stairs.end] : [])], dicey = level ? dice(plan.seed * 57 + 13 + level * 7919) : roll;
+      const rooms = plans[level].map(({ from: _, ...rect }, i): Room =>
+        ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look], !level), pieces: [], lamps: [], glows: [], taken: i === main ? taken : [], gates: i !== main ? [] : level && frame !== head ? [...gates, stairs!.aisle] : gates }));
+      if (plan.look === "house" || plan.look === "villa" || level) for (let i = 1; i < rooms.length; i++) {
+        const from = rooms[plans[level][i].from ?? 0];
+        join(from, rooms[i], frame.floor, frame.ceiling, dicey, [...from.taken, ...(level ? [] : from.gates)], level > 0);
+      }
+      furnish(plan, { floor: frame.floor, ceiling: frame.ceiling, frame, rooms, well }, level, goesOn ? stairs!.well : null);
+      return rooms;
+    });
   });
   // Every door has to lead into one of them.
   if (storeys[0].rooms.reduce((sum, room) => sum + room.openings.filter(({ sort }) => sort === "door").length, 0) !== frame.doors.length) return null;
-  storeys.forEach((storey, level) => {
-    const [first, ...others] = storey.rooms;
-    if (plan.look === "house" || plan.look === "villa") for (const room of others) join(first, room, storey.floor, storey.ceiling, roll, [...first.taken, ...(level ? [] : first.gates)], level > 0);
-    furnish(plan, storey, level, storeys[level + 1]?.well ?? null);
-  });
-  const x0 = frame.x - frame.w / 2, x1 = x0 + frame.w, z1 = frame.z + frame.d / 2, z0 = z1 - frame.d, last = storeys[storeys.length - 1], roof = last.frame;
+  const x0 = frame.x - frame.w / 2, x1 = x0 + frame.w, z1 = frame.z + frame.d / 2, z0 = z1 - frame.d, last = storeys[storeys.length - 1], roof = frames[upstairs.length];
   const things = (storey: Storey) => storey.rooms.flatMap(({ pieces }) => pieces.filter(({ solid }) => solid).map((piece): Block => ({ ...footOf(piece), y0: storey.floor - 0.1, y1: storey.floor + piece.h, ...(piece.h < 1.2 ? { low: true } : {}) })));
+  const whole: Rect = { x0: roof.x - roof.w / 2, x1: roof.x + roof.w / 2, z0: roof.z - roof.d / 2, z1: roof.z + roof.d / 2 }, edge = 0.24;
+  let blocks: Block[] | null = null;
+  const all = (): Block[] => [
+    ...storeys.flatMap((storey, level) => [...wallsOf(storey.frame, storey.rooms, level ? storeys[level - 1].ceiling : -3), ...things(storey)]),
+    ...storeys.slice(1).flatMap((storey, i) => [
+      ...slab(storeys[i].frame, storey.frame, storey.well!), ...flight(stairs!, storeys[i], storey),
+      ...(storey.frame === head ? [] : railsOf(stairs!, i + 2 < storeys.length)).map((rail): Block => ({ ...rail, y0: storey.floor, y1: storey.floor + 0.95, low: true })),
+    ]),
+    // Everything over the last rooms is solid. Around a roof that people walk on, its edge is.
+    ...(head ? [
+      { x0: head.x - head.w / 2, x1: head.x + head.w / 2, z0: head.z - head.d / 2, z1: head.z + head.d / 2, y0: last.ceiling, y1: last.ceiling + 0.26 },
+      ...[{ ...whole, x1: whole.x0 + edge }, { ...whole, x0: whole.x1 - edge }, { ...whole, z1: whole.z0 + edge }, { ...whole, z0: whole.z1 - edge }].map((side): Block => ({ ...side, y0: frame.deck!, y1: plan.height + 0.07, low: true })),
+      ...unitsOn(plan, roof, head, plan.height - frame.deck!).map((unit): Block => ({ ...unit, y0: frame.deck!, y1: plan.height, low: true })),
+    ] : [{ ...whole, y0: last.ceiling, y1: plan.height }]),
+    ...(terrace?.edges ?? []).map((side): Block => ({ ...side, y0: terrace!.floor - 0.1, y1: terrace!.floor + 1.05, low: true })),
+  ];
   return {
-    ...storeys[0], floor, ceiling, storeys, stairs,
-    doors: frame.doors.map((door) => ({ ...door, x: x0 + (door.u0 + door.u1) / 2, z: z1 })),
-    blocks: [
-      ...storeys.flatMap((storey, level) => [...wallsOf(storey.frame, storey.rooms, level ? storeys[level - 1].ceiling : -3), ...things(storey)]),
-      ...storeys.slice(1).flatMap((storey, i) => [...slab(storeys[i].frame, storey.frame, storey.well!), ...flight(stairs!, storeys[i], storey), ...railsOf(stairs!, i + 2 < storeys.length).map((rail): Block => ({ ...rail, y0: storey.floor, y1: storey.floor + 0.95, low: true }))]),
-      // Everything over the last rooms is solid.
-      { x0: roof.x - roof.w / 2, x1: roof.x + roof.w / 2, z0: roof.z - roof.d / 2, z1: roof.z + roof.d / 2, y0: last.ceiling, y1: plan.height },
-    ],
+    ...storeys[0], rooms: storeys[0].rooms, floor, ceiling, storeys, stairs, terrace, head,
+    doors: frames.flatMap((one) => one.doors.map((door): Door => {
+      const spot = alongWall({ ...one, thick: 0 }, door.wall ?? 0, door.u0, door.u1);
+      return { ...door, x: (spot.x0 + spot.x1) / 2, z: (spot.z0 + spot.z1) / 2 };
+    })),
+    get blocks() { return blocks ??= all(); },
     floors: [{ x0, x1, z0, z1, y0: -3, y1: floor }, ...stepsOf(plan, frame)],
   };
 }
@@ -649,6 +735,22 @@ export function hollowOf(object: SceneObject): Pick<Inside, "blocks" | "floors">
   return hollow;
 }
 const walls = new WeakMap<SceneObject, Pick<Inside, "blocks" | "floors"> | null>();
+
+const sorted = new WeakMap<Block[], Map<number, Block[]>>();
+/** The blocks of a building that are within half a metre of a spot, or a few more. A house of several floors has hundreds, and whoever walks asks many times a second. */
+export function blocksAt(blocks: Block[], x: number, z: number): Block[] {
+  if (blocks.length < 24) return blocks;
+  const key = (i: number, j: number) => (i + 512) * 1024 + j + 512;
+  let cells = sorted.get(blocks);
+  if (!cells) {
+    sorted.set(blocks, cells = new Map());
+    for (const block of blocks) for (let i = Math.floor(block.x0 - 0.5); i <= block.x1 + 0.5; i++) for (let j = Math.floor(block.z0 - 0.5); j <= block.z1 + 0.5; j++) {
+      const list = cells.get(key(i, j));
+      if (list) list.push(block); else cells.set(key(i, j), [block]);
+    }
+  }
+  return cells.get(key(Math.floor(x), Math.floor(z))) ?? [];
+}
 
 /** The same building with less in the way: only the blocks that `keep` picks. */
 export function openUp(object: SceneObject, keep: (block: Block) => boolean): SceneObject {

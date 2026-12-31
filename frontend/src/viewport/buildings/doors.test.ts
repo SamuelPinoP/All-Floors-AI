@@ -74,8 +74,8 @@ describe("the doors of buildings", () => {
     for (const rotation_y of [0, 0.7]) {
       const home = world([{ ...object, rotation_y }]).objects[0], inside = insideOf(home)!, stage = play(world([home]));
       expect(inside.doors.length).toBeGreaterThan(0);
-      expect(inside.doors.length).toBe(frameOf(planOf(home)).doors.length);
-      for (const door of inside.doors) {
+      expect(street(inside).length).toBe(frameOf(planOf(home)).doors.length);
+      for (const door of street(inside)) {
         const start = spot(home, door.x, door.z + 3);
         let step = go(stage, standing(start.x, start.z), spot(home, door.x, door.z - 1.4));
         expect(step.there, "in").toBe(true);
@@ -90,7 +90,7 @@ describe("the doors of buildings", () => {
 
   it.each(EVERY)("%s: a door that is closed stops you, and so do the walls", (_name, object) => {
     const home = world([object]).objects[0], inside = insideOf(home)!, preview = { ...world([home]), objects: [home, ...doorObjects(home)] };
-    for (const door of inside.doors) expect(canWalk(spot(home, door.x, door.z - 0.12), preview, undefined, inside.floor), "a closed door").toBe(false);
+    for (const door of street(inside)) expect(canWalk(spot(home, door.x, door.z - 0.12), preview, undefined, inside.floor), "a closed door").toBe(false);
     const { x, z, w, d } = inside.frame;
     for (let i = 0; i < 40; i++) {
       const u = x + (i / 39 - 0.5) * w, open = inside.doors.some((door) => u > door.x - (door.u1 - door.u0) / 2 && u < door.x + (door.u1 - door.u0) / 2);
@@ -149,6 +149,8 @@ describe("the doors of buildings", () => {
 
 const overlap = (a: { x0: number; x1: number; z0: number; z1: number }, b: typeof a) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.005 && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 0.005;
 const rooms = ({ rooms: list }: Inside) => list;
+/** The doors of the street floor. Others lead onto a roof (stairs.test.ts). */
+const street = ({ doors }: Inside) => doors.filter(({ wall }) => wall === undefined);
 
 describe("the rooms behind them", () => {
   it.each(EVERY)("%s: rooms have light, furniture that stands on its own, and space in front of every door", (_name, object) => {
