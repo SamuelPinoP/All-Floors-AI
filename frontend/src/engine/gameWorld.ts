@@ -24,7 +24,7 @@ export interface Host {
   /** The game is won. */
   win(text: string | null): void;
   /** Put the player somewhere, or back at the start. */
-  sendPlayer(to: [number, number, number] | null): void;
+  sendPlayer(to: NonNullable<Action["to"]> | null): void;
   /** Something is heard once, from where an object is. */
   sound?(name: Noise | "lift_stop", from: SceneObject): void;
   /** Something is set up wrong. It's off; everything else goes on. */

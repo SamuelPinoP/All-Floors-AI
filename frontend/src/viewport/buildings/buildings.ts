@@ -16,8 +16,9 @@ import { isWall } from "../pieces/walls";
 import { doorId, hungIn, leavesOf, raiseLeaf, raiseLeaves } from "./doors";
 import { lightOf, raiseInside } from "./interior";
 import { wallPictures } from "./models";
+import { raiseShaft, SHAFT } from "./lifts";
 import { groundFloor, insideOf, roomAt } from "./rooms";
-import { Shape, type Glow, type LeafLook, type Point } from "./shape";
+import { paint, Shape, type Glow, type LeafLook, type Point } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
 
@@ -129,6 +130,14 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
       // The floors above come with their furniture, when somebody is near.
       const all = inside.storeys.map((_, level) => level);
       raiseInside(shape, inside, plan, fine, { shells: empty ? [0] : all, furniture: empty ? [] : all });
+      // A lift comes up in a little house on the roof.
+      const stop = inside.stops.find(({ roof }) => roof), lit = shape.shade;
+      if (stop) {
+        shape.box(stop.x - SHAFT.w / 2 - 0.08, stop.floor + stop.high, stop.z - SHAFT.d / 2 - 0.08, stop.x + SHAFT.w / 2 + 0.08, stop.floor + stop.high + 0.16, stop.z + SHAFT.d / 2 + 0.4, paint("plain", "#6d7276"), { bottom: true });
+        shape.shade = () => [1.6, 0.5];
+        shape.into("inside", () => raiseShaft(shape, stop, plan, fine, paint("plaster", "#cfcac0")));
+        shape.shade = lit;
+      }
     }
     return;
   }

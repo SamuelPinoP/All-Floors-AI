@@ -92,8 +92,8 @@ export interface Action {
   /** Which object does it. Without one, the object the rule belongs to. */
   object?: string;
   text?: string;
-  /** Where the player is sent. Without a place, back to the start. */
-  to?: [number, number, number];
+  /** Where the player is sent, and which way they look then. Without a place, back to the start. */
+  to?: [number, number, number, number?];
   /** What it plays. */
   sound?: Noise;
   /** Seconds to wait first. */

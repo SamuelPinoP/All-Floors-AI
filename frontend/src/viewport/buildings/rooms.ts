@@ -3,12 +3,13 @@ import { cutAt, HALF, innerOf, meets, mix, type Rect } from "./cuts";
 import { bridgeBlocks, isBridge, planBridge } from "../pieces/bridges";
 import { isWall, planWall, wallBlocks } from "../pieces/walls";
 import { flatsFrame, hallFrame, houseFrame, lobbyFrame, villaFrame, type Doorway, type Frame } from "./frames";
+import { shaftBlocks, shaftOf, SHAFT, waitingAt, type Stop } from "./lifts";
 import { dice, planOf, type Dice, type Plan } from "./plan";
 import { headOn, railsOf, stairsIn, stepAt, wayBetween, type Stairs, type UpRoom } from "./stairs";
 import { SURPRISES } from "./surprises";
 
 /** What a room is for. It decides its furniture. */
-export type Use = "living" | "kitchen" | "bedroom" | "bath" | "store" | "study" | "home" | "landing" | "hallway" | "shop" | "lobby" | "works";
+export type Use = "living" | "kitchen" | "bedroom" | "bath" | "store" | "study" | "home" | "office" | "landing" | "hallway" | "shop" | "lobby" | "works";
 
 /** A solid box, in the building's own metres: `x` to the right, `z` to the front, `y` up from its foot. */
 export interface Block extends Rect {
@@ -77,12 +78,19 @@ export interface Inside extends Storey {
   terrace: Terrace | null;
   /** The outer walls of the small house on the roof that the stairs end in. */
   head: Frame | null;
+  /** Where its lift stops, the street floor first. */
+  stops: Stop[];
+  /** A flat roof that people can get onto. */
+  roof: Roof | null;
   doors: Door[];
   /** Everything that stands in the way: walls, what is above the rooms, and furniture. */
   blocks: Block[];
   /** What feet stand on: the floor and the steps up to it. */
   floors: Block[];
 }
+
+/** A flat roof with an edge around it: how high it is, the machines on it, and the block in its middle that carries a tower's mast. */
+export interface Roof { whole: Rect; y: number; edge: number; units: Rect[]; box: (Rect & { high: number }) | null }
 
 /** The least a body needs: how wide and high a door is, and how high and wide a room. */
 const DOOR = [0.74, 1.76], ROOM = [1.85, 1.5];
@@ -399,7 +407,7 @@ const FURNISH: Record<Use, (set: Layout, home: { modern: boolean; alone: boolean
   },
   study(set) {
     const { roll } = set, desk = set.against("desk", 1.4, 0.7, 0.75, { walls: [0, 1, 3, 2], like: "middle" });
-    if (desk) set.ahead(desk, "chair", 0.46, 0.5, 0.88, -0.1 + 0.02, { turn: 2, gap: 0 });
+    if (desk) set.ahead(desk, "chair", 0.46, 0.5, 0.88, 0.02, { turn: 2, gap: 0 });
     for (let i = 0; i < 3; i++) set.against("bookcase", 1.15, 0.34, 2, { walls: [2, 1, 3, 0] });
     const seat = set.against("armchair", 0.84, 0.84, 0.8, { like: "corner" });
     if (seat) set.ahead(seat, "rug", 1.9, 1.4, 0.02, -0.5, { solid: false });
@@ -458,6 +466,28 @@ const FURNISH: Record<Use, (set: Layout, home: { modern: boolean; alone: boolean
     for (const way of [-1, 1]) for (const at of [0.12, 0.88]) set.stand("planter", (room.x0 + room.x1) / 2 + way * (wide / 2 - 0.9), mix(room.z0, room.z1, at), 0, 1.3, 0.45, 1.2, { gap: 0.5 });
     if (roll.chance(0.6)) set.stand("statue", x + (roll.chance(0.5) ? 1 : -1) * Math.min(3.2, wide * 0.24), room.z1 - 1.9, 0, 0.6, 0.6, 2.1, { gap: 0.9 });
   },
+  office(set) {
+    const { room, wide, deep, roll } = set, [shaft] = room.taken, x = (shaft.x0 + shaft.x1) / 2;
+    // The wall behind the lift, and desks in rows around it.
+    const deepest = Math.min(3, Math.max(0.6, shaft.z0 - room.z0 - 3.4));
+    set.stand("core", x, shaft.z0 - 0.02 - deepest / 2, 0, Math.min(6, wide * 0.32), deepest, set.tallest, { gap: 0 });
+    // Somewhere to wait, and a table for meetings, where the floor is wide enough for both and the desks.
+    if (wide > 14) {
+      set.stand("sofa", x + 3.2, shaft.z1 + 0.5, 0, 2.1, 0.88, 0.78, { gap: 0.3 });
+      set.stand("low table", x + 3.2, shaft.z1 + 1.7, 0, 1.05, 0.58, 0.4, { gap: 0.4 });
+      const meeting = set.stand("table", x - 3.6, shaft.z1 + 1.2, 1, 2.6, 1.1, 0.75, { gap: 0.8 });
+      if (meeting) set.chairs(meeting, 3);
+    }
+    const along = (low: number, high: number, step: number) => { const count = Math.max(1, Math.floor((high - low - 3.8) / step) + 1); return Array.from({ length: count }, (_, i) => count === 1 ? (low + high) / 2 : mix(low + 1.9, high - 1.9, i / (count - 1))); };
+    for (const cx of along(room.x0, room.x1, 3.2)) for (const cz of along(room.z0, room.z1, 3.5)) {
+      if (roll.chance(0.1)) { set.stand("plant", cx, cz, 0, 0.6, 0.6, 1.7, { gap: 0.6 }); continue; }
+      for (const way of [-1, 1]) {
+        const desk = set.stand("desk", cx, cz + way * 0.37, way > 0 ? 0 : 2, 1.4, 0.7, 0.75, { gap: 0.02 });
+        if (desk) set.ahead(desk, "chair", 0.46, 0.5, 0.88, 0.02, { turn: 2, gap: 0 });
+      }
+    }
+    for (const [px, pz] of [[0.7, 0.7], [wide - 0.7, 0.7], [0.7, deep - 0.7], [wide - 0.7, deep - 0.7]]) set.stand("plant", room.x0 + px, room.z0 + pz, 0, 0.6, 0.6, 1.8, { gap: 0.3 });
+  },
   works(set) {
     const { room, wide, deep, roll } = set, racks = Math.min(10, Math.floor((wide + deep * 2) / 3.4));
     for (let i = 0; i < racks; i++) if (!set.against("rack", 2.6, 1, Math.min(3.1, set.tallest - 0.4), { walls: [2, 1, 3], like: "corner" })) break;
@@ -475,7 +505,7 @@ const FURNISH: Record<Use, (set: Layout, home: { modern: boolean; alone: boolean
 
 /** Lamps over a room: one over a small one, rows of them over a big one. */
 function lampsOf({ x0, z0, x1, z1, use, pieces }: Room, ceiling: number, floor: number, well: Rect | null): Room["lamps"] {
-  const table = pieces.find(({ kind }) => kind === "table"), pitch = use === "works" ? 6 : use === "lobby" ? 4.4 : 3.6, drop = use === "works" ? 0.9 : use === "lobby" ? 0.35 : Math.min(0.75, Math.max(0.3, ceiling - floor - 2.1));
+  const table = pieces.find(({ kind }) => kind === "table"), pitch = use === "works" ? 6 : use === "lobby" || use === "office" ? 4.4 : 3.6, drop = use === "works" ? 0.9 : use === "lobby" ? 0.35 : use === "office" ? 0.2 : Math.min(0.75, Math.max(0.3, ceiling - floor - 2.1));
   if (use === "kitchen" && table) return [[table.x, Math.max(floor + 1.95, ceiling - 0.9), table.z]];
   const across = Math.max(1, Math.round((x1 - x0) / pitch)), deep = Math.max(1, Math.round((z1 - z0) / pitch));
   return Array.from({ length: across * deep }, (_, i): [number, number, number] => {
@@ -574,24 +604,50 @@ function terraceOf(frame: Frame, rooms: Planned, stairs: Stairs): Terrace | null
   return { x0, x1, z0, z1, floor, edges: [{ ...out, z0, z1 }, { x0, x1, z0, z1: z0 + RAIL }, { x0, x1, z0: z1 - RAIL, z1 }] };
 }
 
-interface Layouts { frame: Frame; street: Planned | null; stairs: Stairs | null; upstairs: Planned[]; terrace: Terrace | null; /** The small house at the top of the stairs. */ head: Frame | null; roll: Dice }
+interface Layouts { frame: Frame; street: Planned | null; stairs: Stairs | null; upstairs: Planned[]; terrace: Terrace | null; /** The small house at the top of the stairs. */ head: Frame | null; stops: Stop[]; /** The floor that only a lift goes to. */ office: Frame | null; roll: Dice }
+const rectOf = ({ x, z, w, d }: Pick<Frame, "x" | "z" | "w" | "d">): Rect => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
 
-/** Which rooms a building has on each floor, and where its stairs go. No rooms at all where nobody can walk in. */
+/** Where the lift of an office or a tower stops: in the lobby beside its middle, on one floor with desks, and on the roof. */
+function liftIn(plan: Plan, frame: ReturnType<typeof lobbyFrame>): Pick<Layouts, "stops" | "office"> {
+  const { office, tiers, top, crown, tall, tiers: [{ from }] } = frame, inner = innerOf(frame), deep = inner.z1 - inner.z0, wide = inner.x1 - inner.x0, last = tiers[tiers.length - 1], [{ u0, u1 }] = frame.doors, door = frame.x - frame.w / 2 + (u0 + u1) / 2;
+  if (wide < 6 || deep < 5.5 || office.ceiling - office.floor < SHAFT.tall + 0.25 || frame.ceiling - frame.floor < SHAFT.tall + 0.25 || last.w < 6 || last.d < 6.5) return { stops: [], office: null };
+  // Beside the wall that carries the building's name (FURNISH.lobby), or in the middle of the back wall of a small one.
+  const core = wide > 9 && deep > 8, side = dice(plan.seed * 67 + 3).chance(0.5) ? 1 : -1, x = core ? door + side * (Math.min(7, wide * 0.36) / 2 + SHAFT.w / 2 + 0.02) : side * (wide / 2 - SHAFT.w / 2 - 0.4);
+  const lobby = { x, z: core ? mix(inner.z0, inner.z1, 0.34) + Math.min(4.4, deep * 0.24) / 2 - SHAFT.d / 2 : inner.z0 + SHAFT.d / 2 + 0.02 }, number = Math.round((office.floor - from) / ((tiers[0].to - from) / tiers[0].storeys)) + 2;
+  // On the roof it stands before the block in the middle, with space to step out.
+  const roof = crown > 5 ? Math.min(last.d / 4 + SHAFT.d / 2, last.d / 2 - 0.3 - 1.5 - SHAFT.d / 2) : 0;
+  return {
+    office, stops: [
+      { ...lobby, floor: frame.floor, high: tall - 0.4 - frame.floor, name: "Take the lift down to the street" },
+      { x: 0, z: 0.4, floor: office.floor, high: office.ceiling - office.floor, name: `Take the lift up to floor ${number}` },
+      { x: 0, z: roof, floor: top + 0.02, high: 2.75, name: "Take the lift up to the roof", roof: true },
+    ],
+  };
+}
+
+/** Which rooms a building has on each floor, and where its stairs and its lift go. No rooms at all where nobody can walk in. */
 function layoutOf(plan: Plan): Layouts {
-  const frame = frameOf(plan), roll = dice(plan.seed * 57 + 13), { floor, ceiling } = frame, home = plan.look === "house" || plan.look === "villa", none: Layouts = { frame, street: null, stairs: null, upstairs: [], terrace: null, head: null, roll };
+  const frame = frameOf(plan), roll = dice(plan.seed * 57 + 13), { floor, ceiling } = frame, home = plan.look === "house" || plan.look === "villa", none: Layouts = { frame, street: null, stairs: null, upstairs: [], terrace: null, head: null, stops: [], office: null, roll };
   if (!plan.door || !frame.doors.length || ceiling - floor < ROOM[0] || frame.doors.some(({ u0, u1, v0, v1 }) => u1 - u0 < DOOR[0] || v1 - v0 < DOOR[1])) return none;
   const street: Planned = home ? homeRooms(frame, roll) : plan.look === "apartments" ? streetRooms(plan, frame as ReturnType<typeof flatsFrame>)
     : [{ ...innerOf(frame), use: plan.look === "hall" ? "works" : "lobby" }];
   if (street.some((rect) => rect.x1 - rect.x0 < ROOM[1] || rect.z1 - rect.z0 < ROOM[1])) return none;
+  if (plan.look === "office" || plan.look === "tower") return { ...none, street, ...liftIn(plan, frame as ReturnType<typeof lobbyFrame>) };
   const main = street.find(({ use }) => use === (home ? "living" : "hallway")), left = frame.x - frame.w / 2;
   if (!main || !frame.up?.length) return { ...none, street };
   const door = frame.doors.find(({ u0, u1 }) => left + u0 > main.x0 - 0.01 && left + u1 < main.x1 + 0.01), joined = home ? street.slice(1).filter((room) => wayBetween(main, room, 0.5)) : [];
   if (!door) return { ...none, street };
   const found = stairsIn(frame, main, { x0: left + door.u0 - 0.05, x1: left + door.u1 + 0.05, z0: main.z1 - SWING, z1: main.z1 }, (taken) => joined.every((room) => wayBetween(main, room, 0.5, taken)), !home);
   if (!found) return { ...none, street };
-  const { stairs, floors } = found, upstairs = floors.map((rooms, i) => usesOf(frame.up![i], rooms, CUT[plan.look]));
-  return { frame, street, stairs, upstairs, terrace: plan.look === "villa" ? terraceOf(frame, upstairs[0], stairs) : null, head: frame.deck === undefined || floors.length < frame.up.length ? null : headOn(frame.up[floors.length - 1], stairs, frame.deck), roll };
+  const { stairs, floors } = found, upstairs = floors.map((rooms, i) => usesOf(frame.up![i], rooms, CUT[plan.look])), all = floors.length === frame.up.length;
+  // A block with more floors than somebody climbs has a lift to its roof, at the back of the hallway.
+  const lift = { x: stairs.wall === 1 ? main.x0 + SHAFT.w / 2 + 0.02 : main.x1 - SHAFT.w / 2 - 0.02, z: main.z0 + SHAFT.d / 2 + 0.02 }, clear = [stairs.foot, stairs.start].every((spot) => !meets(spot, { ...shaftOf(lift), z1: waitingAt(lift).z1 }));
+  const stops: Stop[] = all || frame.deck === undefined || !clear || main.x1 - main.x0 < SHAFT.w + 0.1 ? [] : [
+    { ...lift, floor, high: ceiling - floor, name: "Take the lift down to the street" }, { ...lift, z: frame.z, floor: frame.deck + 0.02, high: 2.75, name: "Take the lift up to the roof", roof: true },
+  ];
+  return { ...none, street, stairs, upstairs, terrace: plan.look === "villa" ? terraceOf(frame, upstairs[0], stairs) : null, head: frame.deck === undefined || !all ? null : headOn(frame.up[floors.length - 1], stairs, frame.deck), stops };
 }
+
 /** Puts furniture and lamps in the rooms of a floor. `well` is the hole in the floor above it. */
 function furnish(plan: Plan, { floor, ceiling, rooms }: Storey, level: number, well: Rect | null) {
   for (const room of rooms) {
@@ -634,15 +690,20 @@ function flight(stairs: Stairs, from: Storey, to: Storey): Block[] {
   }).flat();
 }
 
-/** What stands on a flat roof besides the head of the stairs: machines that cool the building. */
-export function unitsOn(plan: Plan, { x, z, w, d }: Frame, head: Frame, high: number): Rect[] {
-  const roll = dice(plan.seed * 71 + 5), list: Rect[] = [], taken = [{ x0: head.x - head.w / 2 - 1.6, x1: head.x + head.w / 2 + 1.6, z0: head.z - head.d / 2 - 1.6, z1: head.z + head.d / 2 + 1.6 }];
-  if (high < 0.3) return list;
-  for (let i = Math.min(6, Math.max(1, Math.round(w * d / 90))) * 3; i > 0 && list.length < 6; i--) {
-    const ux = x + (roll.roll() - 0.5) * (w - 3.4), uz = z + (roll.roll() - 0.5) * (d - 3.4), spot = { x0: ux - 0.6, x1: ux + 0.6, z0: uz - 0.45, z1: uz + 0.45 };
-    if (![...taken, ...list].some((other) => meets(spot, other, 0.8))) list.push(spot);
+/** A roof that stairs or a lift lead onto. `out` is what stands there already: the head of the stairs, or the shaft of the lift. */
+function roofOn(plan: Plan, layout: Layouts): Roof | null {
+  const { frame, head, stops } = layout, lift = stops.find(({ roof }) => roof);
+  if (!head && !lift) return null;
+  const tall = plan.look === "office" || plan.look === "tower" ? frame as ReturnType<typeof lobbyFrame> : null, last = tall?.tiers[tall.tiers.length - 1], whole = rectOf(last ? { x: 0, z: 0, w: last.w, d: last.d } : frame), y = tall ? tall.top : frame.deck!, edge = tall ? 1.17 : plan.height - y + 0.07;
+  const out = lift ? { ...shaftOf(lift), z1: shaftOf(lift).z1 + 0.6 } : rectOf(head!), wide = whole.x1 - whole.x0, deep = whole.z1 - whole.z0;
+  const box = tall && lift && tall.crown > 5 ? { x0: -wide / 4, x1: wide / 4, z0: -deep / 4, z1: Math.min(deep / 4, shaftOf(lift).z0), high: Math.min(tall.crown * 0.42, 5) } : null;
+  // Machines that cool the building.
+  const roll = dice(plan.seed * 71 + 5), units: Rect[] = [], taken = [{ x0: out.x0 - 0.8, x1: out.x1 + 0.8, z0: out.z0 - 0.8, z1: out.z1 + 0.8 }, ...(box ? [box] : [])], most = Math.min(6, Math.max(1, Math.round(wide * deep / 90)));
+  if (edge > 0.4) for (let i = most * 4; i > 0 && units.length < most; i--) {
+    const ux = (whole.x0 + whole.x1) / 2 + (roll.roll() - 0.5) * (wide - 3.4), uz = (whole.z0 + whole.z1) / 2 + (roll.roll() - 0.5) * (deep - 3.4), spot = { x0: ux - 0.6, x1: ux + 0.6, z0: uz - 0.45, z1: uz + 0.45 };
+    if (![...taken, ...units].some((other) => meets(spot, other, 0.8))) units.push(spot);
   }
-  return list;
+  return { whole, y, edge, units, box };
 }
 
 /** A floor whose furniture is only put in its place when somebody asks what is in it. */
@@ -652,15 +713,16 @@ function storeyOf(frame: Frame, well: Rect | null, make: () => Room[]): Storey {
 }
 
 function build(plan: Plan): Inside | null {
-  const { frame, street, stairs, upstairs, terrace, head, roll } = layoutOf(plan), { floor, ceiling } = frame;
+  const layout = layoutOf(plan), { frame, street, stairs, upstairs, terrace, head, stops, office, roll } = layout, { floor, ceiling } = frame, roof = roofOn(plan, layout);
   if (!street) return null;
-  const inner = head && innerOf(head), frames = [frame, ...(stairs ? frame.up!.slice(0, upstairs.length) : []), ...(head ? [head] : [])], plans: Planned[] = [street, ...upstairs, ...(inner ? [[{ ...inner, use: "landing" as const }]] : [])];
+  const inner = head && innerOf(head), frames = [frame, ...(stairs ? frame.up!.slice(0, upstairs.length) : []), ...(head ? [head] : []), ...(office && stops.length ? [office] : [])];
+  const plans: Planned[] = [street, ...upstairs, ...(inner ? [[{ ...inner, use: "landing" as const }]] : []), ...(office && stops.length ? [[{ ...innerOf(office), use: "office" as const }]] : [])];
   const storeys: Storey[] = frames.map((frame, level): Storey => {
-    const goesOn = stairs !== null && level < frames.length - 1, well = level ? stairs!.well : null, main = Math.max(0, plans[level].findIndex(({ use }) => use === "living" || use === "hallway" || use === "landing"));
+    const goesOn = stairs !== null && level < frames.length - 1, well = level && stairs ? stairs.well : null, main = Math.max(0, plans[level].findIndex(({ use }) => use === "living" || use === "hallway" || use === "landing")), lift = stops.filter((stop) => Math.abs(stop.floor - frame.floor) < 0.1);
     return storeyOf(frame, well, () => {
-      const taken = !stairs ? [] : goesOn ? [stairs.foot] : [stairs.well], gates = !stairs ? [] : [...(goesOn ? [stairs.start] : []), ...(level ? [stairs.end] : [])], dicey = level ? dice(plan.seed * 57 + 13 + level * 7919) : roll;
+      const taken = [...(!stairs ? [] : goesOn ? [stairs.foot] : [stairs.well]), ...lift.map(shaftOf)], gates = [...(!stairs ? [] : [...(goesOn ? [stairs.start] : []), ...(level ? [stairs.end] : [])]), ...lift.map(waitingAt)], dicey = level ? dice(plan.seed * 57 + 13 + level * 7919) : roll;
       const rooms = plans[level].map(({ from: _, ...rect }, i): Room =>
-        ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look], !level), pieces: [], lamps: [], glows: [], taken: i === main ? taken : [], gates: i !== main ? [] : level && frame !== head ? [...gates, stairs!.aisle] : gates }));
+        ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look], !level), pieces: [], lamps: [], glows: [], taken: i === main ? taken : [], gates: i !== main ? [] : level && stairs && frame !== head ? [...gates, stairs.aisle] : gates }));
       if (plan.look === "house" || plan.look === "villa" || level) for (let i = 1; i < rooms.length; i++) {
         const from = rooms[plans[level][i].from ?? 0];
         join(from, rooms[i], frame.floor, frame.ceiling, dicey, [...from.taken, ...(level ? [] : from.gates)], level > 0);
@@ -671,30 +733,37 @@ function build(plan: Plan): Inside | null {
   });
   // Every door has to lead into one of them.
   if (storeys[0].rooms.reduce((sum, room) => sum + room.openings.filter(({ sort }) => sort === "door").length, 0) !== frame.doors.length) return null;
-  const x0 = frame.x - frame.w / 2, x1 = x0 + frame.w, z1 = frame.z + frame.d / 2, z0 = z1 - frame.d, last = storeys[storeys.length - 1], roof = frames[upstairs.length];
+  const { x0, x1, z0, z1 } = rectOf(frame), last = storeys[storeys.length - 1], edge = 0.24, tiers = office && stops.length ? (frame as ReturnType<typeof lobbyFrame>).tiers : null;
   const things = (storey: Storey) => storey.rooms.flatMap(({ pieces }) => pieces.filter(({ solid }) => solid).map((piece): Block => ({ ...footOf(piece), y0: storey.floor - 0.1, y1: storey.floor + piece.h, ...(piece.h < 1.2 ? { low: true } : {}) })));
-  const whole: Rect = { x0: roof.x - roof.w / 2, x1: roof.x + roof.w / 2, z0: roof.z - roof.d / 2, z1: roof.z + roof.d / 2 }, edge = 0.24;
+  /** What is solid all through: the floors that nobody gets to. */
+  const solid = (): Block[] => {
+    // A house of several floors is solid from its last ceiling up, and so is a lobby without a lift.
+    if (!tiers) return [{ ...rectOf(frames[upstairs.length]), y0: storeys[upstairs.length].ceiling, y1: roof ? roof.y : plan.height }];
+    const cut = office!, stories = tiers.map((tier): Block => ({ ...rectOf({ x: 0, z: 0, w: tier.w, d: tier.d }), y0: tier.from, y1: tier.to }));
+    return [{ x0, x1, z0, z1, y0: ceiling, y1: tiers[0].from }, ...stories.flatMap((tier) => tier.y0 < cut.floor && tier.y1 > cut.floor ? [{ ...tier, y1: cut.floor }, ...(tier.y1 > cut.ceiling + 0.01 ? [{ ...tier, y0: cut.ceiling }] : [])] : [tier])];
+  };
   let blocks: Block[] | null = null;
   const all = (): Block[] => [
-    ...storeys.flatMap((storey, level) => [...wallsOf(storey.frame, storey.rooms, level ? storeys[level - 1].ceiling : -3), ...things(storey)]),
-    ...storeys.slice(1).flatMap((storey, i) => [
-      ...slab(storeys[i].frame, storey.frame, storey.well!), ...flight(stairs!, storeys[i], storey),
-      ...(storey.frame === head ? [] : railsOf(stairs!, i + 2 < storeys.length)).map((rail): Block => ({ ...rail, y0: storey.floor, y1: storey.floor + 0.95, low: true })),
-    ]),
-    // Everything over the last rooms is solid. Around a roof that people walk on, its edge is.
-    ...(head ? [
-      { x0: head.x - head.w / 2, x1: head.x + head.w / 2, z0: head.z - head.d / 2, z1: head.z + head.d / 2, y0: last.ceiling, y1: last.ceiling + 0.26 },
-      ...[{ ...whole, x1: whole.x0 + edge }, { ...whole, x0: whole.x1 - edge }, { ...whole, z1: whole.z0 + edge }, { ...whole, z0: whole.z1 - edge }].map((side): Block => ({ ...side, y0: frame.deck!, y1: plan.height + 0.07, low: true })),
-      ...unitsOn(plan, roof, head, plan.height - frame.deck!).map((unit): Block => ({ ...unit, y0: frame.deck!, y1: plan.height, low: true })),
-    ] : [{ ...whole, y0: last.ceiling, y1: plan.height }]),
+    ...storeys.flatMap((storey, level) => [...wallsOf(storey.frame, storey.rooms, storey.frame === office ? storey.floor : level ? storeys[level - 1].ceiling : -3), ...things(storey)]),
+    ...(stairs ? storeys.slice(1).flatMap((storey, i) => [
+      ...(storey.frame === head ? slab(storeys[i].frame, storey.frame, stairs.well) : slab(storeys[i].frame, storey.frame, storey.well!)), ...flight(stairs, storeys[i], storey),
+      ...(storey.frame === head ? [] : railsOf(stairs, i + 2 < storeys.length)).map((rail): Block => ({ ...rail, y0: storey.floor, y1: storey.floor + 0.95, low: true })),
+    ]) : []),
+    ...(head ? [{ ...rectOf(head), y0: last.ceiling, y1: last.ceiling + 0.26 }] : solid()),
+    // Around a roof that people walk on, its edge is in the way.
+    ...(roof ? [
+      ...[{ ...roof.whole, x1: roof.whole.x0 + edge }, { ...roof.whole, x0: roof.whole.x1 - edge }, { ...roof.whole, z1: roof.whole.z0 + edge }, { ...roof.whole, z0: roof.whole.z1 - edge }].map((side): Block => ({ ...side, y0: roof.y, y1: roof.y + roof.edge, low: true })),
+      ...roof.units.map((unit): Block => ({ ...unit, y0: roof.y, y1: roof.y + Math.min(1, roof.edge), low: true })), ...(roof.box ? [{ x0: roof.box.x0, x1: roof.box.x1, z0: roof.box.z0, z1: roof.box.z1, y0: roof.y, y1: roof.y + roof.box.high }] : []),
+    ] : []),
+    ...stops.flatMap(shaftBlocks),
     ...(terrace?.edges ?? []).map((side): Block => ({ ...side, y0: terrace!.floor - 0.1, y1: terrace!.floor + 1.05, low: true })),
   ];
   return {
-    ...storeys[0], rooms: storeys[0].rooms, floor, ceiling, storeys, stairs, terrace, head,
+    ...storeys[0], rooms: storeys[0].rooms, floor, ceiling, storeys, stairs, terrace, head, stops, roof,
     doors: frames.flatMap((one) => one.doors.map((door): Door => {
       const spot = alongWall({ ...one, thick: 0 }, door.wall ?? 0, door.u0, door.u1);
       return { ...door, x: (spot.x0 + spot.x1) / 2, z: (spot.z0 + spot.z1) / 2 };
-    })),
+    })).concat(stops.map((stop): Door => ({ kind: "lift", x: stop.x, z: stop.z + SHAFT.d / 2, u0: 0, u1: SHAFT.door, v0: stop.floor, v1: stop.floor + SHAFT.tall }))),
     get blocks() { return blocks ??= all(); },
     floors: [{ x0, x1, z0, z1, y0: -3, y1: floor }, ...stepsOf(plan, frame)],
   };

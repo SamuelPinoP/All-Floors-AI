@@ -3,9 +3,9 @@ import type { Rect } from "./cuts";
 import { opensAt, shopHoles, type flatsFrame, type villaFrame } from "./frames";
 import { write } from "./lettering";
 import { HOME_MARGIN, ROOM } from "./materials";
-import { around, balcony, DARK, doorIn, flatRoof, hipRoof, homeRoom, lantern, roofGear, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
+import { around, balcony, coolers, DARK, doorIn, flatRoof, hipRoof, homeRoom, lantern, roofGear, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
 import { dice, type Dice, type Plan } from "./plan";
-import { groundFloor, unitsOn, type Storey } from "./rooms";
+import { groundFloor, type Storey } from "./rooms";
 import { paint, sidesOf, type Paint, type Room, type Shape, type Side } from "./shape";
 
 const TIMBER = paint("planks", "#9a6a43");
@@ -101,10 +101,8 @@ export function raiseApartments(shape: Shape, plan: Plan, fine: number) {
     const deck = inside?.storeys.find(({ floor }) => floor >= eave) ?? null;
     flatRoof(shape, 0, z, w, d, eave, parapet, main, pale, deck && stairs!.well);
     if (deck) stairHead(shape, deck, main, pale, frame, fine);
-    if (deck) for (const { x0, x1, z0, z1 } of unitsOn(plan, ground, deck.frame, parapet)) {
-      shape.box(x0, eave + 0.12, z0, x1, eave + parapet, z1, paint("seam", "#c3c7c9"), { bottom: true });
-      if (fine > 0) shape.post((x0 + x1) / 2, eave + parapet, eave + parapet + 0.06, (z0 + z1) / 2, 0.34, DARK, 10);
-    } else roofGear(shape, 0, z, w, d, eave, roll, fine, parapet + 0.0);
+    if (inside?.roof) coolers(shape, inside.roof, eave, fine, parapet);
+    else roofGear(shape, 0, z, w, d, eave, roll, fine, parapet + 0.0);
   }
 }
 

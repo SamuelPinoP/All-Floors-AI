@@ -1340,6 +1340,7 @@ export class SceneView {
     sendPlayer: (to) => {
       if (to ? !this.stand(to[0], to[2], to[1] + 0.3) : !this.stand(this.spawn.x, this.spawn.z)) return;
       if (!to) this.walkYaw = this.spawn.yaw;
+      else if (to[3] !== undefined) this.walkYaw = to[3];
       this.follow.jump();
     },
   };

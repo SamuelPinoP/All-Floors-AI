@@ -1,5 +1,6 @@
 import type { SceneObject } from "../../types";
 import { isWall, wallLeaves } from "../pieces/walls";
+import { SHAFT } from "./lifts";
 import { JAMB } from "./parts";
 import { CUT, insideOf, type Inside } from "./rooms";
 import { paint, type LeafLook, type Shape } from "./shape";
@@ -9,7 +10,7 @@ import { planOf, type Look } from "./plan";
 export interface Leaf {
   /** The door it belongs to, counted from the left. */
   door: number;
-  kind: "leaf" | "glass" | "gate" | "boards";
+  kind: "leaf" | "glass" | "gate" | "lift" | "boards";
   x: number;
   y: number;
   z: number;
@@ -27,12 +28,14 @@ export interface Leaf {
 const THICK = 0.05;
 /** The way each wall looks: front, right, back and left. */
 const OUT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const STEELY = paint("enamel", "#a9aeb1");
 const PLAIN: LeafLook = { leaf: paint("planks", "#7a5236"), metal: paint("plain", "#767b80"), fine: 1 };
 
 /** Every leaf of a building's doors. Doors wider than one body have two leaves that slide apart, and gates go up. */
 export function leavesOf({ doors, frame }: Inside, look: Look): Leaf[] {
   const front = frame.z + frame.d / 2;
   return doors.flatMap(({ kind, x, z: middle, u0, u1, v0, v1, wall }, door): Leaf[] => {
+    if (kind === "lift") return [-1, 1].map((side) => ({ door, kind, x: x + side * (u1 - u0) / 4, y: v0, z: middle - SHAFT.wall / 2, w: (u1 - u0) / 2 - 0.004, h: v1 - v0 - 0.006, d: THICK, hinge: null, slide: side * ((u1 - u0) / 2 - 0.04) }));
     if (wall !== undefined) {
       // One onto a roof or a terrace: a single leaf a little way into its wall.
       const [dx, dz] = OUT[wall], deep = CUT[look] - 0.055;
@@ -56,6 +59,13 @@ export function raiseLeaf(shape: Shape, { kind, w, h, d, hinge, slide }: Leaf, {
     both((side) => {
       for (let i = 0; i < strips; i++) part(side, -x, h * i / strips + 0.012, 0, x, h * (i + 1) / strips, z, leaf, r * 2, 0);
       part(side, -0.12, 0.62, z, 0.12, 0.66, z + 0.03, metal);
+    });
+    return;
+  }
+  if (kind === "lift") {
+    both((side) => {
+      part(side, -x, 0, 0, x, h, z, STEELY, r, 1);
+      if (fine > 0) part(side, -x + 0.05, 0.1, z, x - 0.05, h - 0.1, z + 0.006, { ...STEELY, colour: STEELY.colour.clone().multiplyScalar(0.92) }, 0.003, 1);
     });
     return;
   }
@@ -133,7 +143,7 @@ export function doorObjects(building: SceneObject): SceneObject[] {
   const leaves = hungIn(building);
   const { position: [x, y, z], rotation_y } = building, cos = Math.cos(rotation_y), sin = Math.sin(rotation_y);
   return leaves.map((leaf, i): SceneObject => {
-    const automatic = leaf.kind === "glass";
+    const automatic = leaf.kind === "glass" || leaf.kind === "lift";
     return {
       id: doorId(building.id, i), label: leaf.kind === "gate" || leaf.kind === "boards" && leaves.length > 1 ? "gate" : "door", kind: "prop", category: BUILDING_DOOR, color: building.color, accent: building.accent, emissive: 0, rotation_y: rotation_y + (leaf.turn ?? 0) * Math.PI / 2,
       position: [x + cos * leaf.x + sin * leaf.z, y + leaf.y, z - sin * leaf.x + cos * leaf.z], size: [leaf.w, leaf.h, leaf.d],

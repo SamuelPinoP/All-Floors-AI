@@ -149,8 +149,8 @@ describe("the doors of buildings", () => {
 
 const overlap = (a: { x0: number; x1: number; z0: number; z1: number }, b: typeof a) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.005 && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 0.005;
 const rooms = ({ rooms: list }: Inside) => list;
-/** The doors of the street floor. Others lead onto a roof (stairs.test.ts). */
-const street = ({ doors }: Inside) => doors.filter(({ wall }) => wall === undefined);
+/** The doors to the street. Others lead onto a roof (stairs.test.ts) or belong to a lift (lifts.test.ts). */
+const street = ({ doors }: Inside) => doors.filter(({ wall, kind }) => wall === undefined && kind !== "lift");
 
 describe("the rooms behind them", () => {
   it.each(EVERY)("%s: rooms have light, furniture that stands on its own, and space in front of every door", (_name, object) => {
@@ -195,7 +195,8 @@ describe("the rooms behind them", () => {
       raise(shape, object, fine, false, undefined, { leaf: (leaf) => told.push(leaf) });
       const inside = insideOf(object)!;
       expect(told).toEqual(leavesOf(inside, planOf(object).look).map((_, i) => i));
-      expect(shape.hung.length).toBe(inside.doors.length);
+      // A lift's own doors are steel, whatever the building looks like.
+      expect(shape.hung.length).toBe(inside.doors.filter(({ kind }) => kind !== "lift").length);
       expect(shape.counts.leaves).toBeGreaterThan(0);
       expect(shape.counts.inside).toBeGreaterThan(100);
     }
