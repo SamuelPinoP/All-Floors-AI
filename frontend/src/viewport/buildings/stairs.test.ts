@@ -1,5 +1,7 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../../types";
+import { FollowCamera } from "../followCamera";
 import { canWalk, floorAt, STEP } from "../playWorld";
 import { advance, type Walker } from "../walker";
 import { insideOf, type Inside } from "./rooms";
@@ -70,6 +72,24 @@ describe("stairs", () => {
       expect(go(-up, middle(start))).toBeCloseTo(inside.floor, 2);
       // Down the steps too, feet stay on them.
       expect(highest).toBeLessThan(0.3);
+    }
+  });
+
+  it("keep the camera behind whoever goes up, under the ceilings and out of the walls", () => {
+    for (const [, object] of HOMES) {
+      const preview = around(object), inside = insideOf(object)!, { along, up, start } = inside.stairs!, x = along === "x", follow = new FollowCamera(), camera = new THREE.PerspectiveCamera(58, 1.6);
+      let walker: Walker = { x: (start.x0 + start.x1) / 2, z: (start.z0 + start.z1) / 2, vx: 0, vz: 0, floor: inside.floor, jump: { height: 0, velocity: 0 } } as Walker;
+      follow.setWalls([object]);
+      for (let i = 0; i < 110; i++) {
+        walker = advance(walker, x ? up * 3.2 : 0, x ? 0 : up * 3.2, false, 1 / 30, preview);
+        const body = new THREE.Vector3(walker.x, walker.floor!, walker.z);
+        follow.update(camera, 1 / 30, body, x ? -up * Math.PI / 2 : up < 0 ? 0 : Math.PI, 0.12, 3.2, false, () => -10);
+        const { x: cx, y: cy, z: cz } = camera.position;
+        expect(inside.blocks.some(({ x0, x1, y0, y1, z0, z1, low }) => !low && y1 - y0 > 1.2 && cx > x0 && cx < x1 && cy > y0 && cy < y1 && cz > z0 && cz < z1), "in a wall").toBe(false);
+        if (i > 12) expect(camera.position.distanceTo(body.setY(body.y + 1.46))).toBeGreaterThan(0.7);
+      }
+      expect(camera.position.y).toBeGreaterThan(inside.storeys[1].floor + 1);
+      expect(camera.position.y).toBeLessThan(inside.storeys[1].ceiling);
     }
   });
 

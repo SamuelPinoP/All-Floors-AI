@@ -12,6 +12,8 @@ function wallAt({ position: [x, y, z], rotation_y }: SceneObject, { x0, y0, z0, 
 
 const FIELD = 58;
 const EYES = 1.62;
+/** With less space than this behind the player, the camera looks for a better place. */
+const NARROW = 2.2;
 /** A lamp close by fills the whole view, so the camera stays this far below them, in metres. */
 const UNDER_LAMPS = 0.55;
 
@@ -22,6 +24,9 @@ export class FollowCamera {
   /** Rooms, up to where their lamps hang. */
   private rooms: Wall[] = [];
   private distance = 4.4;
+  /** How far the view is over the right shoulder, and how much lower than asked, now. */
+  private aside = 0;
+  private tilt = 0;
   private height: number | null = null;
   private speed = 0;
   private bob = 0;
@@ -90,11 +95,27 @@ export class FollowCamera {
       camera.lookAt(camera.position.x - back.x, camera.position.y - back.y, camera.position.z - back.z);
       return;
     }
-    const shoulder = new THREE.Vector3(body.x, this.height + 1.46, body.z);
+    const shoulder = new THREE.Vector3(body.x, this.height + 1.46, body.z), far = 4.4 - 0.9 * this.focused;
     // A little to the right, unless a wall is there, so the player doesn't hide what is ahead.
     const right = new THREE.Vector3(cos, 0, -sin);
-    shoulder.addScaledVector(right, Math.max(0, this.clear(shoulder, right, 0.55 + 0.5 * this.focused) - 0.1));
-    let room = this.clear(shoulder, back, 4.4 - 0.9 * this.focused);
+    let aside = Math.max(0, this.clear(shoulder, right, 0.55 + 0.5 * this.focused) - 0.1), tilt = 0;
+    const behind = (side: number, lean: number) => {
+      const lower = pitch - lean;
+      return this.clear(shoulder.clone().addScaledVector(right, side), new THREE.Vector3(sin * Math.cos(lower), Math.sin(lower), cos * Math.cos(lower)), far);
+    };
+    let best = behind(aside, 0);
+    if (best < NARROW) {
+      // Past an open door there is a wall right behind that shoulder, and none straight behind.
+      const straight = behind(0, 0);
+      if (straight > best + 0.4) { aside = 0; best = straight; }
+      // On stairs the edge of the floor above is behind, and the steps lead down under it.
+      for (const lean of [0.35, 0.7]) if (best < NARROW && behind(aside, lean) > best + 0.8) { tilt = lean; best = behind(aside, lean); }
+    }
+    this.aside = aside < this.aside ? aside : this.aside + (aside - this.aside) * follow(6);
+    this.tilt += (tilt - this.tilt) * follow(9);
+    shoulder.addScaledVector(right, this.aside);
+    back.set(sin * Math.cos(pitch - this.tilt), Math.sin(pitch - this.tilt), cos * Math.cos(pitch - this.tilt));
+    let room = this.clear(shoulder, back, far);
     for (let i = 1; i <= 8; i++) {
       const away = room * i / 8, x = shoulder.x + back.x * away, z = shoulder.z + back.z * away;
       if (shoulder.y + back.y * away < ground(x, z) + 0.32) { room = Math.max(0.6, room * (i - 1) / 8); break; }
