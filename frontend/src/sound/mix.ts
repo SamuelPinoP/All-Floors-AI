@@ -1,5 +1,5 @@
 import type { Preview, Take } from "../types";
-import type { Loop, Shot } from "./recordings";
+import type { Loop, Shot, WaterSet } from "./recordings";
 
 /** Kinds of sounds that can be turned up or down together. `backend/app/services/sound_mix.py` knows the same names. */
 export const KINDS = ["steps", "nature", "things", "fights"] as const;
@@ -15,6 +15,7 @@ export const SOUNDS = {
   "step-snow": { label: "Steps on snow", kind: "steps", heard: ["step-snow"] },
   "step-wood": { label: "Steps on wood", kind: "steps", heard: ["step-wood"] },
   "step-water": { label: "Steps in water", kind: "steps", heard: ["step-water"] },
+  swim: { label: "Wading, swimming and splashes", kind: "steps", heard: ["water-enter", "water-wade", "water-run", "water-fall", "water-leave", "water-stroke", "water-dive"] },
   landing: { label: "Landing after a jump", kind: "steps", heard: ["land-grass", "land-sand", "land-stone", "land-snow", "land-wood", "land-water"] },
   wind: { label: "Wind", kind: "nature", heard: ["wind"] },
   leaves: { label: "Leaves", kind: "nature", heard: ["leaves"] },
@@ -57,10 +58,13 @@ export const MUSIC_MIX = 0.48;
 /** Half of a slider sounds half as loud when the number behind it is squared. */
 export const loudness = (volume: number) => volume ** 2;
 
-/** What somebody changed about a sound: how much louder and higher it is than it came. */
-export function changed(sound: Preview["sound"], heard: Shot | Loop): { loud: number; pitch: number; takes: Take[] } {
+/** What each set of water sounds is called. */
+export const SET_LABELS: Record<WaterSet, string> = { clear: "Clear", soft: "Soft", deep: "Deep" };
+
+/** What somebody changed about a sound: how much louder and higher it is than it came, and which set of it is heard. */
+export function changed(sound: Preview["sound"], heard: Shot | Loop): { loud: number; pitch: number; takes: Take[]; set?: WaterSet } {
   const name = nameOf(heard), own = name && sound?.[name], kind = name && sound?.[SOUNDS[name].kind];
   // A take that says which recording it stands in for is heard for that one alone.
   const takes = (own?.takes ?? []).filter((take) => !take.heard || take.heard === heard);
-  return { loud: loudness((own?.volume ?? 1) * (kind?.volume ?? 1)), pitch: (own?.pitch ?? 1) * (kind?.pitch ?? 1), takes };
+  return { loud: loudness((own?.volume ?? 1) * (kind?.volume ?? 1)), pitch: (own?.pitch ?? 1) * (kind?.pitch ?? 1), takes, ...(own?.set ? { set: own.set } : {}) };
 }

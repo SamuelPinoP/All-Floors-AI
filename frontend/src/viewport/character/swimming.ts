@@ -25,7 +25,7 @@ const mix = THREE.MathUtils.lerp, ease = (from: number, to: number, value: numbe
 /** A moment of a stroke: how far the arm is raised to the front and to the side, and how much the elbow bends, in radians. */
 type Key = readonly [at: number, front: number, side: number, bend: number];
 /** Reach ahead, pull down under the chest, push to the hip, and bring the elbow over the water. */
-const CRAWL: readonly Key[] = [[0, 2.95, 0.10, 0.10], [0.10, 2.70, 0.12, 0.18], [0.32, 1.45, 0.18, 0.95], [0.52, 0.15, 0.14, 0.30], [0.61, -0.50, 0.40, 0.55], [0.74, -0.75, 1.05, 1.45], [0.86, -0.15, 1.75, 1.50], [0.95, 2.70, 0.32, 0.50]];
+const CRAWL: readonly Key[] = [[0, 2.95, 0.10, 0.10], [0.08, 2.70, 0.12, 0.18], [0.28, 1.45, 0.18, 0.95], [0.46, 0.15, 0.14, 0.30], [0.54, -0.50, 0.40, 0.55], [0.67, -0.75, 1.05, 1.45], [0.79, -0.15, 1.75, 1.50], [0.95, 2.70, 0.32, 0.50]];
 /** Both arms glide ahead, sweep apart, come together under the chin and shoot ahead again. */
 const BREAST: readonly Key[] = [[0, 2.95, 0.10, 0.08], [0.24, 2.90, 0.14, 0.08], [0.48, 1.75, 0.95, 0.35], [0.66, 0.85, 0.50, 1.85], [0.84, 2.10, 0.20, 1.05]];
 

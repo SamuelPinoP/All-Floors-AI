@@ -109,6 +109,26 @@ describe("the sound of a world in Play", () => {
     expect(speakers.once).toHaveLength(1);
   });
 
+  it("has sounds of its own for deep water, from the set that the world chose", async () => {
+    for (const set of [undefined, "deep"] as const) {
+      const { speakers, sound, go } = setup();
+      sound.start({ ...world, sound: set ? { swim: { set } } : {} });
+      await read();
+      sound.splash([{ what: "fall", strength: 0.8 }]);
+      go(1 / 60);
+      await read();
+      const before = speakers.once.length;
+      sound.splash([{ what: "stroke", strength: 0.6 }, { what: "step", strength: 0.5 }]);
+      expect(speakers.once.length - before).toBe(1);
+      expect(speakers.once[speakers.once.length - 1].file).toBe(set ? "water-deep.mp3" : "water-clear.mp3");
+      // Legs in deep water make no steps, and whoever falls into it no thud.
+      const quiet = speakers.once.length;
+      go(1, { pace: 4, height: 0.9 });
+      go(2, { pace: 2, wades: true, ground: () => "water" });
+      expect(speakers.once).toHaveLength(quiet);
+    }
+  });
+
   it("what falls nearby is louder than what falls far away", async () => {
     const { speakers, sound, go } = setup(), crate = (x: number) => ({ kind: "prop", label: "Crate", position: [x, 0, 0], size: [1, 1, 1] }) as unknown as SceneObject;
     sound.start(world);

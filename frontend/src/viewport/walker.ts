@@ -122,7 +122,8 @@ export function advance(walker: Walker, wishX: number, wishZ: number, jump: bool
   const beside = surface !== null && surface > hard ? surface : level !== null && hard > level - 0.05 && hard < level + CLIMB ? level : null;
   const next = { x, z, vx, vz, floor, on, level: beside, lift: Math.min(0, (walker.lift ?? 0) + dt * 2.8) };
   if (swim && floats && before - floor < FALLS) {
-    const deepest = Math.max(0, floor - hard) + 0.75;
+    // A world can say how deep they dive. Whoever falls in goes under a little all the same.
+    const deepest = Math.min(Math.max(0, floor - hard) + 0.75, Math.max(preview.swimming?.depth ?? Infinity, swim.chose || down > 0 ? 0 : 1.4));
     // Nobody sinks by themselves: near the surface they come up, and further down they stay about where they are.
     const chose = down > 0 || Boolean(swim.chose) && swim.dive > 0, wanted = down ? down * DIVE : chose && swim.dive >= 1 ? -0.12 : -0.7;
     let sink = swim.sink + (wanted - swim.sink) * (1 - Math.exp(-dt * 3)), dive = swim.dive + sink * dt;

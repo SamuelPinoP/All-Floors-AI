@@ -275,6 +275,7 @@ Everything works without a mouse. **Tab** and **Shift Tab** move between control
 | **Esc** | Open the menu in Play, close a menu, clear the selection |
 | Your spells' keys, **Tab** in Play | Cast, and aim at the next enemy |
 | **Mouse**, **Space**, **Shift**, **E**, **V** in Play | Look around, jump, run, talk or look closer, see through your eyes |
+| **C** and **Space** in deep water | Dive, and swim up again |
 | **?** | Show every shortcut |
 | **Ctrl ,** | Open Settings: field of view, mouse speed, sound and snapping steps |
 

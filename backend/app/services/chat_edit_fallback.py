@@ -9,6 +9,7 @@ from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
 from app.services.music import music_wanted
 from app.services.sound_mix import sound_wanted
+from app.services.swimming import swimming_wanted
 from app.services.play_words import ally_wanted, does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
@@ -178,9 +179,9 @@ def _in_play(
 
 
 def sound_edit(message: str) -> SceneEditBatch | None:
-    """What a sentence asks of the sounds and the music, or None when it isn't about them."""
+    """What a sentence asks of the sounds, the music and how people swim, or None when it isn't about them."""
     text = message.strip().rstrip(" .!?")
-    change = sound_wanted(text)
+    change = swimming_wanted(text) or sound_wanted(text)
     if change is None and (music := music_wanted(text)):
         change = {"type": "set_music", "piece": music[0]}
     return SceneEditBatch.model_validate({"commands": [change]}) if change else None

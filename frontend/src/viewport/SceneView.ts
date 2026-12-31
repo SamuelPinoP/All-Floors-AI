@@ -170,6 +170,8 @@ export interface PlayListener {
   items?: (taken: number, total: number) => void;
   /** How much air a diver has left, from 0 to 1. Null once they have breathed in. */
   breath?: (share: number | null) => void;
+  /** The player started to swim, or has solid ground under their feet again. */
+  swims?: (on: boolean) => void;
   /** A rule says the game is won. */
   win?: (text: string | null) => void;
   /** A rule was switched off because it can't work. */
@@ -186,7 +188,7 @@ interface MergedBuffers {
 
 /** Real seconds one day lasts in Play. */
 const PLAY_DAY_SECONDS = 900;
-/** Seconds that somebody can stay under water. After that they swim up by themselves. */
+/** Seconds that somebody can stay under water, unless the world says otherwise. After that they swim up by themselves. */
 const BREATH = 45;
 /** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
 const VIEW_REACH = 26;
@@ -334,6 +336,9 @@ export class SceneView {
   private diving = false;
   private breath = 1;
   private divesDown = false;
+  private swims = false;
+  private padUp = false;
+  private padDown = false;
   private paused = false;
   /** Whoever the player talks to. */
   private partner: string | null = null;
@@ -1881,7 +1886,7 @@ export class SceneView {
     this.cycleTime = true;
     this.applyAtmosphere();
     this.breath = 1;
-    this.diving = this.divesDown = false;
+    this.diving = this.divesDown = this.swims = false;
     this.scene.add(this.wake.group, this.below.mesh);
     const walker = this.walker = new THREE.Group();
     walker.rotation.y = this.walkYaw;
@@ -2078,6 +2083,15 @@ export class SceneView {
   /** Dive without keys, while a button is held. */
   dive(on: boolean) { this.divesDown = on; }
 
+  /** Whether the player swims now. */
+  get swimming(): boolean { return Boolean(this.walk.swim); }
+
+  /** Swim up or down with the buttons of a gamepad. */
+  swimBy(up: boolean, down: boolean) {
+    if (up !== this.padUp) { this.padUp = up; if (up) this.playKeys.add(" "); else this.playKeys.delete(" "); }
+    if (down !== this.padDown) { this.padDown = down; this.divesDown = down; }
+  }
+
   /** Walk without keys: how far a stick is pushed, from -1 to 1 each way. */
   steerBy(forward: number, right: number, run: boolean) {
     this.steer = { forward, right, run };
@@ -2205,7 +2219,7 @@ export class SceneView {
     // Under water they go where they look, and out of breath they go up.
     const tilt = swim && swim.dive > 0.35 ? this.walkPitch - (this.firstPerson ? 0 : 0.13) : 0, dips = Math.abs(tilt) > 0.12 ? Math.sin(tilt) * 1.5 * Math.max(0, Math.min(1, forward)) : 0;
     const down = !swim || this.paused ? 0 : this.breath <= 0 ? -1 : THREE.MathUtils.clamp((this.playKeys.has("c") || this.divesDown ? 1 : 0) - has(" ") + dips, -1, 1);
-    const speed = paceOf(this.playKeys.has("shift") || steer.run, deep, Boolean(swim)) * Math.cos(dips ? tilt : 0) / Math.max(1, Math.hypot(forward, right));
+    const speed = paceOf(this.playKeys.has("shift") || steer.run, deep, Boolean(swim)) * (swim ? this.preview.swimming?.speed ?? 1 : 1) * Math.cos(dips ? tilt : 0) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
@@ -2276,8 +2290,9 @@ export class SceneView {
     // The view changes sides once the head is well under water, or well out of it.
     this.diving = dive > (this.diving ? 0.45 : 0.75);
     const before = this.breath, under = dive > 0.45;
-    this.breath = Math.max(0, Math.min(1, under ? before - delta / BREATH : before + delta / 2.5));
+    this.breath = Math.max(0, Math.min(1, under ? before - delta / (this.preview?.swimming?.breath ?? BREATH) : before + delta / 2.5));
     if (under || before < 1) this.listener?.breath?.(under || this.breath < 1 ? this.breath : null);
+    if (this.swims !== Boolean(swim)) this.listener?.swims?.(this.swims = Boolean(swim));
     if (under && before > 0.2 && this.breath <= 0.2) this.listener?.say?.("You need air soon. Space swims up.", null);
     const wet = { deep: level === null ? 0 : Math.max(0, level - feet), swims: Boolean(swim), dive, pace, sinks: swim ? swim.sink : -jump.velocity, flies: jump.height > 0 };
     if (delta <= 0) { this.traces.reset(wet); return []; }
@@ -2304,8 +2319,9 @@ export class SceneView {
     const { x, z, jump, on } = this.walk, { preview, rig } = this;
     if (!preview || delta <= 0) return;
     const under = on ? this.objectsById.get(on) : undefined, indoors = Boolean(under && insideOf(under)) && lidOver(this.around, x, z, this.walk.floor ?? 0) < Infinity;
+    this.sound.splash(wets);
     this.sound.update(delta, { indoors, x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
-      pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null,
+      pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null, wades: Boolean(this.walk.swim) || this.traces.deep > 0.45,
       ground: () => underfoot(preview, this.cover, { x, z }, on ? this.objectsById.get(on) ?? null : null, Boolean(this.roadHeights?.at(x, z)), this.weather.lying.snow > 0.4),
     });
   }

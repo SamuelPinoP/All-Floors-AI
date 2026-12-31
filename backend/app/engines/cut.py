@@ -35,7 +35,7 @@ def cut(world: dict[str, Any], place: Place) -> dict[str, Any]:
 
     result = {key: copy.deepcopy(value) for key, value in world.items()
               if key in ("version", "generator", "theme", "source", "art", "lighting", "wind", "atmosphere",
-                         "atmosphere_presets", "terrain_material")}
+                         "atmosphere_presets", "terrain_material", "swimming")}
     if grass := cut_out(world.get("grass"), place.into, half):
         result["grass"] = grass
     result["water"], bodies = _water(world, land, place, heights, n)

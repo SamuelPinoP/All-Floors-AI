@@ -11,6 +11,7 @@ import { Button, IconButton } from "../../ui/Button";
 import { ColorField, FieldGroup, Select, Slider, TextField, VectorField } from "../../ui/Field";
 import { Swatches } from "../../ui/Swatches";
 import { Droplet, Trash } from "../Icons";
+import { SwimmingEditor } from "../SwimmingEditor";
 import { OceanEditor } from "../OceanEditor";
 import "../Editor.css";
 
@@ -108,6 +109,7 @@ export function WaterPanel({ preview, selectedId, busy, edit, tryOut, onBrush, o
         }} />
     </FieldGroup>
     <OceanEditor preview={preview} busy={busy} edit={edit} />
+    <SwimmingEditor preview={preview} busy={busy} edit={edit} />
     {features.length > 0 && <FieldGroup title="In this world">
       <div className="editor__list">
         {features.map((item) => (

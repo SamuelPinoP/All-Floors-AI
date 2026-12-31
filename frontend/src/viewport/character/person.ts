@@ -38,6 +38,8 @@ export interface Worn { geometry: THREE.BufferGeometry; material: THREE.Material
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1), DOWN = new THREE.Vector3(0, -1, 0);
 const mix = THREE.MathUtils.lerp, ease = (from: number, to: number, value: number) => THREE.MathUtils.smoothstep(value, from, to);
+/** Radians a second that an arm turns in the water at most. */
+const ARM_SPEED = 12;
 const around = (axis: THREE.Vector3, angle: number) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
 /** The height that every length and speed below was tuned for. */
 export const MODEL = 1.785;
@@ -82,6 +84,8 @@ export class Person {
   private strokes = 0;
   private climb = 0;
   private under = 0;
+  /** Where the arms of a swimmer are. They follow the stroke instead of being in it at once. */
+  private readonly reach: Record<string, { upper: THREE.Quaternion; lower: THREE.Quaternion }> = {};
   /** How far the last spell got, kept while the arms sink again. */
   private thrown = 0;
   private met = false;
@@ -298,12 +302,14 @@ export class Person {
         upper.slerp(raised, waves);
       }
       if (swims) {
-        const { upper: over, lower: fore } = swims.arms[front ? 0 : 1], casts = water * (1 - acts.cast);
+        const aim = motion.swim ? swims.arms[front ? 0 : 1] : { upper, lower }, arms = this.reach[side] ??= { upper: upper.clone(), lower: lower.clone() };
+        arms.upper.rotateTowards(aim.upper, dt * ARM_SPEED);
+        arms.lower.rotateTowards(aim.lower, dt * ARM_SPEED);
         // A shoulder goes up with its arm.
-        drop.slerp(around(Z, sign * 0.10), casts);
-        upper.slerp(over, casts);
-        lower.slerp(fore, casts);
-      }
+        drop.slerp(around(Z, sign * 0.10), water * (1 - acts.cast));
+        upper.copy(arms.upper.clone().slerp(upper, acts.cast));
+        lower.copy(arms.lower.clone().slerp(lower, acts.cast));
+      } else delete this.reach[side];
       bones[`collar${side}`].quaternion.copy(drop);
       bones[`arm${side}`].quaternion.copy(drop.invert()).multiply(upper).multiply(arm.first);
       bones[`fore${side}`].quaternion.copy(arm.first).invert().multiply(lower).multiply(arm.second);

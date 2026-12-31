@@ -324,7 +324,7 @@ def steps() -> dict:
 
 WATER_SETS = {"clear": (1.0, -5, -4, 1.0), "soft": (0.74, -15, -7, 0.7), "deep": (0.52, -10, 2, 0.45)}
 # How loud each of them is, in decibels, next to a step on grass at -19, and how many ways of it there are.
-WATER_DOES = {"enter": (-21, 3), "wade": (-23, 5), "run": (-20.5, 5), "fall": (-15.5, 3), "leave": (-23, 3), "stroke": (-24, 6), "dive": (-23, 3)}
+WATER_DOES = {"enter": (-21, 3), "wade": (-23, 4), "run": (-20.5, 4), "fall": (-15.5, 3), "leave": (-23, 3), "stroke": (-24, 5), "dive": (-23, 3)}
 
 
 @lru_cache(maxsize=None)
@@ -398,7 +398,7 @@ def swims() -> dict:
             for n in range(ways):
                 cuts.append(held(loud(body_in_water(what, manner, n), level), 0.8))
                 names.append(f"water-{what}")
-        places = shelfful(f"water-{manner}", cuts, 80)["at"]
+        places = shelfful(f"water-{manner}", cuts, 48)["at"]
         for name in listed:
             mine = {"file": f"water-{manner}", "at": [place for place, whose in zip(places, names, strict=True) if whose == name]}
             if manner == "clear":

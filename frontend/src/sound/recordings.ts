@@ -23,11 +23,16 @@ export const BOLT = ["charge", "hit"] as const;
 export const GOLEM = ["step", "roar", "swing", "slam", "fall"] as const;
 /** The doors of buildings: of wood, of glass that slides, and a gate that rolls up. */
 export const DOORS = ["door-open", "door-close", "door-slide", "gate"] as const;
+/** Somebody in water deeper than their knees: they step in, wade, run, fall in, get out, swim and go under. */
+export const WATER = ["enter", "wade", "run", "fall", "leave", "stroke", "dive"] as const;
+/** The sets of these sounds that a world can choose from. The first is the one it starts with. */
+export const WATER_SETS = ["clear", "soft", "deep"] as const;
+export type WaterSet = (typeof WATER_SETS)[number];
 /** Sounds that are heard once. */
-export type Shot = (typeof DOORS)[number] | `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
+export type Shot = (typeof DOORS)[number] | `water-${(typeof WATER)[number]}` | `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
 export const SHOTS: Shot[] = [
   ...GROUNDS.map((ground) => `step-${ground}` as const), ...GROUNDS.map((ground) => `land-${ground}` as const),
-  ...STUFF.map((stuff) => `knock-${stuff}` as const), ...DOORS, ...ICE.map((what) => `ice-${what}` as const),
+  ...WATER.map((what) => `water-${what}` as const), ...STUFF.map((stuff) => `knock-${stuff}` as const), ...DOORS, ...ICE.map((what) => `ice-${what}` as const),
   ...FIRE.map((what) => `fire-${what}` as const), ...BOLT.map((what) => `bolt-${what}` as const),
   ...GOLEM.map((what) => `golem-${what}` as const), "hurt", "lift-stop", "bell", "coin", "win", "use", "bird", "thunder",
 ];
@@ -41,11 +46,13 @@ export const LASTING: Record<Lasting, Loop> = { fire: "fire", fountain: "fountai
 
 /** Where a sound starts in its file, and how long it is, in seconds. */
 type Cut = [start: number, length: number];
-const LIST = files as unknown as Record<Shot, { file?: string; at: Cut[] }> & Record<Loop, { file?: string; loop: [start: number, end: number] }>;
+interface Cuts { file?: string; at: Cut[]; sets?: Partial<Record<WaterSet, { file: string; at: Cut[] }>> }
+const LIST = files as unknown as Record<Shot, Cuts> & Record<Loop, { file?: string; loop: [start: number, end: number] }>;
 
-export const fileOf = (name: Shot | Loop) => `${LIST[name].file ?? name}.mp3`;
+const listed = (name: Shot | Loop, set?: WaterSet) => { const item = LIST[name]; return set && "sets" in item && item.sets?.[set] || item; };
+export const fileOf = (name: Shot | Loop, set?: WaterSet) => `${listed(name, set).file ?? name}.mp3`;
 /** The ways a sound comes in, so that the same one isn't heard twice in a row. */
-export const cutsOf = (name: Shot) => LIST[name].at;
+export const cutsOf = (name: Shot, set?: WaterSet) => (listed(name, set) as Cuts).at;
 /** The part of a file that goes round. Its end runs into its start. */
 export const roundOf = (name: Loop) => LIST[name].loop;
 

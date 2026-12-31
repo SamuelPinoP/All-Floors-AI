@@ -31,6 +31,9 @@ export class Traces {
   private strokes = 0;
   private waited = 0;
 
+  /** Metres of water over the feet a moment ago. */
+  get deep(): number { return this.last.flies ? 0 : this.last.deep; }
+
   /** Start anew, for example after somebody was put somewhere else. */
   reset(now: Wet) { this.last = now; this.walked = this.strokes = this.waited = 0; }
 

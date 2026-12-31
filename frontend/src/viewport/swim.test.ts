@@ -110,6 +110,13 @@ describe("swimming", () => {
     expect(feetOf(end)).toBeLessThan(6);
   });
 
+  it("dives no deeper than the world allows, and not at all where it says so", () => {
+    const sea = channel(12, 1), shallow = { ...sea, swimming: { speed: 1, depth: 3, breath: 45 } }, none = { ...sea, swimming: { speed: 1, depth: 0, breath: 45 } };
+    const start = go(standing(0, 0), 2, 0, 0, sea);
+    expect(go(start, 8, 0, 0, shallow, 1).swim!.dive).toBeCloseTo(3, 1);
+    expect(go(start, 8, 0, 0, none, 1).swim!.dive).toBeCloseTo(0, 1);
+  });
+
   it("swims slower than it walks, and faster with a hurry", () => {
     expect(paceOf(false, 2, true)).toBe(SWIM);
     expect(paceOf(true, 2, true)).toBeGreaterThan(SWIM);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Breath, SwimKeys } from "../components/Swim";
 import type { SceneObject } from "../types";
 import { FOUND_AT } from "../viewport/playSession";
 import { SceneView } from "../viewport/SceneView";
@@ -43,6 +44,7 @@ export function Game({ game }: { game: GameFile }) {
   /** The picture quality the world on screen was built with. Another one needs a new viewport. */
   const [quality, setQuality] = useState(settings.quality);
   const [nearby, setNearby] = useState<string | null>(null);
+  const [swims, setSwims] = useState(false), [breath, setBreath] = useState<number | null>(null);
   const [firstPerson, setFirstPerson] = useState(false);
   const [holding, setHolding] = useState(false);
   const [caption, setCaption] = useState("");
@@ -145,7 +147,7 @@ export function Game({ game }: { game: GameFile }) {
       pause("ending");
     };
     return view.current?.listen({
-      nearby: setNearby,
+      nearby: setNearby, swims: setSwims, breath: (share) => setBreath(share === null ? null : Math.round(share * 50) / 50),
       say: (text, from) => setCaption(from ? `${from}: ${text}` : text),
       win,
       items: (taken, total) => {
@@ -249,11 +251,13 @@ export function Game({ game }: { game: GameFile }) {
         world?.steerBy(pad.forward, pad.right, pad.run);
         world?.lookBy(pad.lookAcross, pad.lookDown);
         if (pad.pressed.has("jump")) world?.jump();
+        world?.swimBy(pad.held.has("jump"), pad.held.has("back"));
         if (pad.pressed.has("use")) world?.useNearby();
         if (pad.pressed.has("view")) turnView();
         if (pad.pressed.has("aim")) world?.aimNext();
         for (const [at, button] of (["cast", "back"] as const).entries()) {
-          const spell = pad.pressed.has(button) && world?.fight?.spells[at];
+          // In the water the same button dives.
+          const spell = !(button === "back" && world?.swimming) && pad.pressed.has(button) && world?.fight?.spells[at];
           if (spell) world?.castSpell(spell.key);
         }
         if (pad.pressed.has("menu")) pause("menu");
@@ -342,6 +346,8 @@ export function Game({ game }: { game: GameFile }) {
           )}
           <div className="play__low">
             <div role="status">{caption && !open && <p className="play__caption">{caption}</p>}</div>
+            {!open && <Breath share={breath} />}
+            {!open && swims && !touch && <SwimKeys />}
             {!open && nearby && !touch && <p className="play__prompt"><kbd className="play__key">E</kbd>{nearby}</p>}
             {!open && !holding && !touch && <p className="play__prompt play__fades">Click to look around with the mouse</p>}
             {!touch && (
@@ -350,7 +356,7 @@ export function Game({ game }: { game: GameFile }) {
               </ul>
             )}
           </div>
-          {touch && !open && <TouchPad canUse={Boolean(nearby)} onSteer={(forward, right, run) => view.current?.steerBy(forward, right, run)}
+          {touch && !open && <TouchPad canUse={Boolean(nearby)} swims={swims} onDive={(on) => view.current?.dive(on)} onSteer={(forward, right, run) => view.current?.steerBy(forward, right, run)}
             onJump={() => view.current?.jump()} onUse={() => view.current?.useNearby()} onMenu={() => pause("menu")} />}
         </div>
       )}
