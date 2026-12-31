@@ -29,10 +29,10 @@ export function goingOut(of: Of, { music, sound }: Pick<Preview, "music" | "soun
   // A recording that is heard for all of them goes out once.
   if (anywhere.length) return anywhere.map((take, i) => ({ name: numbered(of, anywhere, i), file: ownFile(take.file), cut: cutOf(take, 1, pitch) }));
   return all.flatMap((heard): Going[] => {
-    const { takes } = changed(sound, heard), which = all.length > 1 ? { heard } : {};
+    const { takes, set } = changed(sound, heard), which = all.length > 1 ? { heard } : {};
     if (takes.length) return takes.map((take, i) => ({ ...which, name: numbered(heard, takes, i), file: ownFile(take.file), cut: cutOf(take, 1, pitch) }));
-    const cuts = isLoop(heard) ? [roundOf(heard)] : cutsOf(heard).map(([start, length]) => [start, start + length]);
-    return cuts.map(([start, end], i) => ({ ...which, name: numbered(heard, cuts, i), file: fileOf(heard), cut: { start, end, fadeIn: 0, fadeOut: 0, loud: 1, pitch } }));
+    const cuts = isLoop(heard) ? [roundOf(heard)] : cutsOf(heard, set).map(([start, length]) => [start, start + length]);
+    return cuts.map(([start, end], i) => ({ ...which, name: numbered(heard, cuts, i), file: fileOf(heard, set), cut: { start, end, fadeIn: 0, fadeOut: 0, loud: 1, pitch } }));
   });
 }
 

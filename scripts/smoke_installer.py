@@ -228,7 +228,7 @@ def check_updates(installer: Path, folder: Path, root: Path) -> None:
             if self.path != "/latest":
                 return super().do_GET()
             self.send_response(302)
-            self.send_header("Location", f"http://{self.headers['Host']}/releases/tag/v9.8.7")
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/releases/tag/v9.8.7")
             self.end_headers()
 
     handler = functools.partial(Release, directory=str(release))

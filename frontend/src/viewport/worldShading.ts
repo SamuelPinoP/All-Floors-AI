@@ -5,9 +5,9 @@ import { installWorldLook } from "./worldLook";
 /** How strongly the sun brightens the haze in front of it. Shared by the sky and the fog. */
 export const HAZE_SUN = 0.07;
 /** Metres of height over which the haze thins to about a third. */
-const HAZE_HEIGHT = 260;
+export const HAZE_HEIGHT = 260;
 /** Share of the haze that never thins, so far peaks fade too. */
-const AIR = 0.2;
+export const AIR = 0.2;
 
 let installed = false;
 

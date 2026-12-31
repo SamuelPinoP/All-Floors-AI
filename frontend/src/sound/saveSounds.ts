@@ -14,10 +14,10 @@ interface Piece { name: string; file: string; cut: Cut }
 /** The files a sound is saved as, one for each way it is heard, with everything that was changed about it. */
 export function piecesOf(of: SoundName, { sound }: Pick<Preview, "sound">): Piece[] {
   const { label, heard } = SOUNDS[of], all = (heard as Array<Shot | Loop>).flatMap((one): Array<Omit<Piece, "name">> => {
-    const { loud, pitch, takes } = changed(sound, one);
+    const { loud, pitch, takes, set } = changed(sound, one);
     if (takes.length) return takes.map((take) => ({ file: ownFile(take.file), cut: cutOf(take, loud, pitch) }));
-    const cuts = isShot(one) ? cutsOf(one).map(([start, length]) => [start, start + length]) : [roundOf(one)];
-    return cuts.map(([start, end]) => ({ file: fileOf(one), cut: { start, end, fadeIn: 0, fadeOut: 0, loud, pitch } }));
+    const cuts = isShot(one) ? cutsOf(one, set).map(([start, length]) => [start, start + length]) : [roundOf(one)];
+    return cuts.map(([start, end]) => ({ file: fileOf(one, set), cut: { start, end, fadeIn: 0, fadeOut: 0, loud, pitch } }));
   });
   // A recording of one's own stands behind several names, but it's one file.
   const once = all.filter(({ file, cut }, i) => all.findIndex((other) => other.file === file && other.cut.start === cut.start && other.cut.end === cut.end) === i);

@@ -2,6 +2,7 @@ import type { Preview, SceneObject, Take } from "../types";
 import { stride } from "../viewport/character/gait";
 import type { Sounding } from "../engine/gameWorld";
 import type { Noise } from "../engine/parts";
+import type { Happened } from "../viewport/waters/traces";
 import { reachOf } from "../engine/runners";
 import { readSound } from "./files";
 import { Hearing, sideOf, stuffOf, type Ambience, type Ear } from "./hearing";
@@ -20,8 +21,12 @@ export interface Feet {
   ground: () => Ground;
   /** How far through two steps the body on screen is, or null when there is none. */
   stepping: number | null;
+  /** Whether they are in water over their knees, which has sounds of its own. */
+  wades?: boolean;
 }
 
+/** Metres a second from which feet throw the water up. */
+const RUNS = 4.6;
 /** Things that go on sounding at once. More can't be told apart. */
 const MOST_THINGS = 8;
 /** What is left of the music while somebody talks or a menu is open. */
@@ -197,7 +202,7 @@ export class WorldSound {
   };
 
   /** The sounds in a file, once they were read. Without them the world only stays quiet. */
-  private file(name: Shot | Loop): AudioBuffer | null { return this.buffer(fileOf(name)); }
+  private file(name: Shot | Loop): AudioBuffer | null { return this.buffer(fileOf(name, changed(this.world?.sound, name).set)); }
 
   private buffer(file: string): AudioBuffer | null {
     const known = this.files.get(file), context = this.context!;
@@ -232,7 +237,7 @@ export class WorldSound {
   /** Something that is heard once. `side` goes from -1, left, to 1, right. */
   play(name: Shot, volume = 1, side = 0, pitch = 1, later = 0) {
     if (!this.context || !this.world || this.paused || !this.volume) return;
-    const own = changed(this.world.sound, name), { takes } = own, cuts = takes.length ? takes.map(({ start = 0, end }): [number, number] => [start, end - start]) : cutsOf(name);
+    const own = changed(this.world.sound, name), { takes } = own, cuts = takes.length ? takes.map(({ start = 0, end }): [number, number] => [start, end - start]) : cutsOf(name, own.set);
     if (!own.loud) return;
     let way = Math.floor(this.roll() * cuts.length);
     if (way === this.last.get(name)) way = (way + 1) % cuts.length;
@@ -296,9 +301,20 @@ export class WorldSound {
     }
   }
 
+  /** What somebody does in the water, as it happens. Shallow steps are steps like any others. */
+  splash(happened: readonly Happened[]) {
+    for (const { what, strength } of happened) {
+      // A step is heard with the foot that makes it (walk).
+      if (what === "step" || what === "run") continue;
+      this.play(what === "tread" || what === "surface" ? "water-stroke" : `water-${what}`, what === "tread" ? 0.45 : 0.45 + strength * 0.55);
+    }
+  }
+
   /** Steps in time with the body on screen, and the thud after a jump. */
-  private walk(delta: number, { pace, height, ground, stepping }: Feet) {
+  private walk(delta: number, { pace, height, ground, stepping, wades }: Feet) {
     if (height > 0.05) { this.fell = Math.max(this.fell, height); return; }
+    // Deep water has sounds of its own.
+    if (wades) { this.fell = 0; return; }
     if (this.fell) {
       this.play(`land-${ground()}`, Math.min(1, 0.4 + this.fell * 0.4));
       this.fell = 0;
@@ -307,7 +323,9 @@ export class WorldSound {
     const foot = this.phase < 0.5 ? 0 : 1;
     if (foot === this.foot) return;
     this.foot = foot;
-    if (pace > 0.6) this.play(`step-${ground()}`, Math.min(1, 0.28 + pace * 0.07), foot ? 0.12 : -0.12);
+    if (pace <= 0.6) return;
+    const on = ground();
+    this.play(on === "water" && pace > RUNS ? "water-run" : `step-${on}`, Math.min(1, 0.28 + pace * 0.07), foot ? 0.12 : -0.12);
   }
 
   private get playsMusic() {

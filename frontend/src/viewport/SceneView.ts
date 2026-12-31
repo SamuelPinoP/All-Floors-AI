@@ -40,7 +40,10 @@ import { dressed, toWorkOn } from "./models/dress";
 import { readModel } from "./models/files";
 import { openGlb } from "./models/glbFile";
 import { propFile } from "./streets/props";
-import { hasSeaSurface, wadingAt, waterLevelAt } from "./water";
+import { hasSeaSurface, WADE, waterLevelAt, waterOver } from "./water";
+import { Below } from "./waters/below";
+import { Traces, type Happened } from "./waters/traces";
+import { Wake } from "./waters/wake";
 import { Reflections } from "./reflections";
 import { farCity, Skyline } from "./skyline";
 import { Waters } from "./waters/waters";
@@ -50,7 +53,7 @@ import { LightRig } from "./lightRig";
 import { groundColour } from "./skyEnvironment";
 import { Finish } from "./postprocess";
 import type { AtmosphereSettings, MaterialSettings } from "../types";
-import { canWalk, floorAt, groundHeight, lidOver, type Blocked } from "./playWorld";
+import { canWalk, floorAt, groundHeight, landAt, lidOver, type Blocked } from "./playWorld";
 import { changing, type GameState, type Host } from "../engine/gameWorld";
 import type { Drawn } from "./liveObjects";
 import { PlayStage } from "./playStage";
@@ -77,7 +80,7 @@ import { clutterOf } from "./streets/clutter";
 import { openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
-import { advance, JOG, SPRINT, standing, wading, type Walker } from "./walker";
+import { advance, feetOf, paceOf, standing, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
@@ -165,6 +168,10 @@ export interface PlayListener {
   say?: (text: string, from: string | null) => void;
   /** How much was picked up, out of everything there is. */
   items?: (taken: number, total: number) => void;
+  /** How much air a diver has left, from 0 to 1. Null once they have breathed in. */
+  breath?: (share: number | null) => void;
+  /** The player started to swim, or has solid ground under their feet again. */
+  swims?: (on: boolean) => void;
   /** A rule says the game is won. */
   win?: (text: string | null) => void;
   /** A rule was switched off because it can't work. */
@@ -181,6 +188,8 @@ interface MergedBuffers {
 
 /** Real seconds one day lasts in Play. */
 const PLAY_DAY_SECONDS = 900;
+/** Seconds that somebody can stay under water, unless the world says otherwise. After that they swim up by themselves. */
+const BREATH = 45;
 /** How far the camera sees, in terrain sizes: past the surroundings and the sea. */
 const VIEW_REACH = 26;
 
@@ -319,6 +328,17 @@ export class SceneView {
   private cover: Cover = {};
   private follow = new FollowCamera();
   private jumpAsked = false;
+  /** What the player does to the water, and how it looks from inside. */
+  private readonly traces = new Traces();
+  private readonly wake = new Wake();
+  private readonly below = new Below();
+  /** Whether the camera follows a diver, and the air they have left, from 0 to 1. */
+  private diving = false;
+  private breath = 1;
+  private divesDown = false;
+  private swims = false;
+  private padUp = false;
+  private padDown = false;
   private paused = false;
   /** Whoever the player talks to. */
   private partner: string | null = null;
@@ -1274,7 +1294,7 @@ export class SceneView {
   restorePlayPosition(position: PlayPosition, state?: GameState | null): boolean {
     if (!this.walker || !this.preview) return false;
     if (state) this.stage?.load(state);
-    if (!this.stand(position.x, position.z, position.y)) return false;
+    if (!this.stand(position.x, position.z, position.y) && !this.float(position.x, position.z)) return false;
     this.walkYaw = position.yaw;
     this.walkPitch = position.pitch;
     this.playTime = position.time;
@@ -1299,6 +1319,14 @@ export class SceneView {
     const { height, object } = floorAt(this.around, x, z, y ?? -Infinity);
     if (!canWalk({ x, z }, this.around, this.inTheWay, object ? height : undefined)) return false;
     this.walk = { ...standing(x, z), ...(object ? { floor: height, on: object.id } : {}) };
+    return true;
+  }
+
+  /** Put the player in water that they can't stand in, for a game that was saved while they swam. */
+  private float(x: number, z: number): boolean {
+    const level = waterOver(this.around, x, z);
+    if (level === null || level - landAt(this.around, x, z) <= WADE || !canWalk({ x, z }, this.around, this.inTheWay, level - WADE, true)) return false;
+    this.walk = { ...standing(x, z), floor: level - WADE, level, swim: { dive: 0, sink: 0 } };
     return true;
   }
 
@@ -1857,6 +1885,9 @@ export class SceneView {
     this.firstPerson = false;
     this.cycleTime = true;
     this.applyAtmosphere();
+    this.breath = 1;
+    this.diving = this.divesDown = this.swims = false;
+    this.scene.add(this.wake.group, this.below.mesh);
     const walker = this.walker = new THREE.Group();
     walker.rotation.y = this.walkYaw;
     this.scene.add(walker);
@@ -2005,6 +2036,9 @@ export class SceneView {
     this.guide = null;
     this.guidePosition = null;
     this.walker = null;
+    this.scene.remove(this.wake.group, this.below.mesh);
+    this.below.show(null, null);
+    this.rig.dive(null, 0);
     this.sound.stop();
     this.endStage();
     this.crowd.play(null);
@@ -2046,6 +2080,18 @@ export class SceneView {
     if (this.walker && !this.paused) this.jumpAsked = true;
   }
 
+  /** Dive without keys, while a button is held. */
+  dive(on: boolean) { this.divesDown = on; }
+
+  /** Whether the player swims now. */
+  get swimming(): boolean { return Boolean(this.walk.swim); }
+
+  /** Swim up or down with the buttons of a gamepad. */
+  swimBy(up: boolean, down: boolean) {
+    if (up !== this.padUp) { this.padUp = up; if (up) this.playKeys.add(" "); else this.playKeys.delete(" "); }
+    if (down !== this.padDown) { this.padDown = down; this.divesDown = down; }
+  }
+
   /** Walk without keys: how far a stick is pushed, from -1 to 1 each way. */
   steerBy(forward: number, right: number, run: boolean) {
     this.steer = { forward, right, run };
@@ -2082,6 +2128,14 @@ export class SceneView {
     if (event.code === "Space") {
       event.preventDefault();
       if (!event.repeat) this.jump();
+      // Held under water, it swims up.
+      this.playKeys.add(" ");
+      return;
+    }
+    // In the water this key dives, whatever it casts on land.
+    if (event.code === "KeyC" && this.walk.swim && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      this.playKeys.add("c");
       return;
     }
     if (event.code === "Tab" && this.fight?.foes.length) {
@@ -2160,9 +2214,12 @@ export class SceneView {
     // Without a mouse, the left and right arrows turn.
     this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
     // A stick that is only half pushed walks slowly.
-    // Water holds the legs back, the deeper the more. Nobody runs through it up to the waist.
-    const deep = this.walk.on || this.walk.jump.height > 0.3 ? 0 : wadingAt(this.preview, this.walk.x, this.walk.z, groundHeight(this.preview.terrain, this.walk.x, this.walk.z));
-    const speed = (this.playKeys.has("shift") || steer.run ? SPRINT : JOG) * wading(deep) / Math.max(1, Math.hypot(forward, right));
+    // Water holds the legs back, the deeper the more. Nobody runs through it up to the waist, and from there on they swim.
+    const { swim } = this.walk, deep = this.walk.jump.height > 0.3 ? 0 : Math.max(0, (waterOver(this.around, this.walk.x, this.walk.z) ?? -Infinity) - (this.walk.floor ?? groundHeight(this.preview.terrain, this.walk.x, this.walk.z)));
+    // Under water they go where they look, and out of breath they go up.
+    const tilt = swim && swim.dive > 0.35 ? this.walkPitch - (this.firstPerson ? 0 : 0.13) : 0, dips = Math.abs(tilt) > 0.12 ? Math.sin(tilt) * 1.5 * Math.max(0, Math.min(1, forward)) : 0;
+    const down = !swim || this.paused ? 0 : this.breath <= 0 ? -1 : THREE.MathUtils.clamp((this.playKeys.has("c") || this.divesDown ? 1 : 0) - has(" ") + dips, -1, 1);
+    const speed = paceOf(this.playKeys.has("shift") || steer.run, deep, Boolean(swim)) * (swim ? this.preview.swimming?.speed ?? 1 : 1) * Math.cos(dips ? tilt : 0) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(this.walkYaw), cos = Math.cos(this.walkYaw);
     const wish = { x: (-sin * forward + cos * right) * speed, z: (-cos * forward - sin * right) * speed };
     if (this.stage && !this.paused) {
@@ -2172,7 +2229,7 @@ export class SceneView {
       if (thrown) { wish.x += thrown.x; wish.z += thrown.z; }
       if (this.stage.draw(this.camera.position)) this.rig.invalidate();
     }
-    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true));
+    this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true), down);
     this.jumpAsked = false;
     // Far out in the hills around it the world does end, and says so.
     const end = this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1, ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
@@ -2194,16 +2251,18 @@ export class SceneView {
       this.walkPitch -= this.walkPitch * ease;
       this.walker.rotation.y += between(this.walker.rotation.y, toward) * ease;
     }
-    const { x, z, vx, vz, jump } = this.walk, pace = Math.hypot(vx, vz);
-    this.walker.position.set(x, (this.walk.on ? this.walk.floor! : this.walkSurface(x, z)) + jump.height + 0.005, z);
+    const { x, z, vx, vz } = this.walk, pace = Math.hypot(vx, vz);
+    const floor = this.walk.on ? this.walk.floor! : Math.max(this.walk.floor ?? -Infinity, this.walkSurface(x, z));
+    this.walker.position.set(x, feetOf({ ...this.walk, floor }) + 0.005, z);
     const inside = this.firstPerson || Boolean(partner);
     this.walker.visible = !inside;
     this.moveBodies(delta, pace);
-    this.hear(delta, pace);
+    const wets = this.touchWater(delta, pace);
+    this.hear(delta, pace, wets);
     const terrain = this.preview.terrain;
     this.follow.focus = this.fight?.casts.length ? 1 : this.fight?.target?.awake ? 0.6 : 0;
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, inside,
-      (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz));
+      (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz), { at: (px, pz) => waterOver(this.around, px, pz), under: this.diving });
     if (this.magic) this.camera.position.add(this.magic.jolt);
     const guide = this.guidePosition && Math.hypot(this.guidePosition.x - x, this.guidePosition.z - z) < 3.5;
     const nearby = this.stage?.offer ?? (guide ? "Talk to the guide" : this.usable(x, z));
@@ -2225,13 +2284,44 @@ export class SceneView {
     return object ? (object.kind === "person" ? `Talk to ${object.label}` : object.label) : null;
   }
 
+  /** What the water does around the player: rings and drops where they touch it, and the air that a diver has left. */
+  private touchWater(delta: number, pace: number): Happened[] {
+    const { x, z, vx, vz, jump, swim } = this.walk, level = waterOver(this.around, x, z), dive = swim?.dive ?? 0, feet = this.walker!.position.y;
+    // The view changes sides once the head is well under water, or well out of it.
+    this.diving = dive > (this.diving ? 0.45 : 0.75);
+    const before = this.breath, under = dive > 0.45;
+    this.breath = Math.max(0, Math.min(1, under ? before - delta / (this.preview?.swimming?.breath ?? BREATH) : before + delta / 2.5));
+    if (under || before < 1) this.listener?.breath?.(under || this.breath < 1 ? this.breath : null);
+    if (this.swims !== Boolean(swim)) this.listener?.swims?.(this.swims = Boolean(swim));
+    if (under && before > 0.2 && this.breath <= 0.2) this.listener?.say?.("You need air soon. Space swims up.", null);
+    const wet = { deep: level === null ? 0 : Math.max(0, level - feet), swims: Boolean(swim), dive, pace, sinks: swim ? swim.sink : -jump.velocity, flies: jump.height > 0 };
+    if (delta <= 0) { this.traces.reset(wet); return []; }
+    const happened = this.traces.update(delta, wet, swim && !this.firstPerson ? this.player?.stroke ?? null : null), surface = level ?? this.walk.level ?? null;
+    if (surface !== null) for (const one of happened) {
+      // A hand goes in ahead of the head.
+      const ahead = one.what === "stroke" ? 0.85 : 0, yaw = this.walker!.rotation.y, aside = one.what === "stroke" ? ((this.player?.stroke ?? 0) < 0.5 ? 0.22 : -0.22) : 0;
+      this.wake.add(one, x - Math.sin(yaw) * ahead - Math.cos(yaw) * aside, surface, z - Math.cos(yaw) * ahead + Math.sin(yaw) * aside, vx, vz);
+    }
+    return happened;
+  }
+
+  /** The world as it looks from inside the water, while the camera is in it. */
+  private lookThroughWater() {
+    const { x, y, z } = this.camera.position, state = this.rig.state ?? null, level = this.walker && !this.photo ? waterOver(this.around, x, z) : null, was = this.below.on;
+    const under = level !== null && y < level - 0.02;
+    const water = this.below.show(state, under ? level - y : null);
+    if (was !== under) this.applyAtmosphere();
+    if (water || was) this.rig.dive(water, y);
+  }
+
   /** What the player hears where they are now. */
-  private hear(delta: number, pace: number) {
+  private hear(delta: number, pace: number, wets: readonly Happened[] = []) {
     const { x, z, jump, on } = this.walk, { preview, rig } = this;
     if (!preview || delta <= 0) return;
     const under = on ? this.objectsById.get(on) : undefined, indoors = Boolean(under && insideOf(under)) && lidOver(this.around, x, z, this.walk.floor ?? 0) < Infinity;
+    this.sound.splash(wets);
     this.sound.update(delta, { indoors, x, z, yaw: this.walkYaw, hour: this.playTime * 24, wind: this.foliageWind.strength.value, rain: rig.state?.rain ?? 0 }, {
-      pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null,
+      pace, height: jump.height, stepping: this.firstPerson ? null : this.player?.stepping ?? null, wades: Boolean(this.walk.swim) || this.traces.deep > 0.45,
       ground: () => underfoot(preview, this.cover, { x, z }, on ? this.objectsById.get(on) ?? null : null, Boolean(this.roadHeights?.at(x, z)), this.weather.lying.snow > 0.4),
     });
   }
@@ -2245,7 +2335,8 @@ export class SceneView {
       return (ahead: number, left: number) => groundHeight(terrain, x - sin * ahead - cos * left, z - cos * ahead + sin * left) - here;
     };
     // On top of an object the ground below says nothing about where the feet go.
-    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.jump.height, cast: this.casting()?.share }, this.walk.on ? () => 0 : under(this.walker));
+    if (this.player && !this.firstPerson) this.player.animate(delta, { speed: pace, height: this.walk.swim ? 0 : this.walk.jump.height, cast: this.casting()?.share,
+      ...(this.walk.swim ? { swim: { climb: -this.walk.swim.sink, under: THREE.MathUtils.clamp((this.walk.swim.dive - 0.2) / 0.5, 0, 1) } } : {}) }, this.walk.on || this.walk.swim ? () => 0 : under(this.walker));
     if (this.guidePerson && this.guide) {
       const { x, z } = this.guide.position, turn = Math.atan2(x - this.walk.x, z - this.walk.z) - this.guide.rotation.y;
       const near = Math.hypot(x - this.walk.x, z - this.walk.z) < 14;
@@ -2279,6 +2370,8 @@ export class SceneView {
     this.fieldPull.dispose();
     this.brush.dispose();
     this.trail.dispose();
+    this.wake.dispose();
+    this.below.dispose();
     this.clearScene();
     this.forest.dispose();
     this.wild.dispose();
@@ -2400,7 +2493,7 @@ export class SceneView {
     if (this.rig.state) {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
-      this.air?.apply(this.rig.state, settings);
+      this.air?.apply(this.rig.state, settings, this.below.on);
       this.bounce?.apply(this.rig.state, groundColour(this.rig.state), gradual);
       this.skyline?.light(this.rig.state);
       if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;
@@ -2890,6 +2983,8 @@ export class SceneView {
       this.camera.updateMatrixWorld();
       this.callbacks.onTurned(this.facing());
     }
+    this.lookThroughWater();
+    this.wake.update(this.paused ? 0 : delta, this.rig.state ?? null);
     this.drawWeather(delta);
     const focus = this.walker && !this.photo ? this.walker.position : this.controls.target;
     const near = this.walker || this.photo ? 26 : THREE.MathUtils.clamp(this.camera.position.distanceTo(focus) * 0.55, 30, this.bounds.size * 0.4);

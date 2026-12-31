@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Breath, SwimKeys } from "./Swim";
 import type { Preview, Project, SceneObject } from "../types";
 import { api } from "../api";
 import { validPlaySave, type PlayQuest, type PlaySave } from "../viewport/playSession";
@@ -24,6 +25,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
   const [talking, setTalking] = useState<SceneObject | null>(null);
   const [holding, setHolding] = useState(() => view()?.holdsPointer() ?? false);
   const [nearby, setNearby] = useState<string | null>(null);
+  const [swims, setSwims] = useState(false), [breath, setBreath] = useState<number | null>(null);
   const [firstPerson, setFirstPerson] = useState(false);
   const [cycle, setCycle] = useState(true);
   const [quest, setQuest] = useState<PlayQuest | null>(null);
@@ -71,7 +73,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
   }, [quest, makeQuest, view]);
 
   useEffect(() => view()?.listen({
-    use, nearby: setNearby, items: (taken, total) => setItems({ taken, total }),
+    use, nearby: setNearby, swims: setSwims, breath: (share) => setBreath(share === null ? null : Math.round(share * 50) / 50), items: (taken, total) => setItems({ taken, total }),
     say: (text, from) => setNotice(from ? `${from}: ${text}` : text),
     win: (text) => setNotice(text || "You did it! This is where the game ends."),
     trouble: setNotice,
@@ -175,6 +177,8 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
 
       {!talking && <div className="play__low">
         <div role="status">{notice && !menu && <p className="play__caption">{notice}</p>}</div>
+        {!menu && <Breath share={breath} />}
+        {!menu && swims && <SwimKeys />}
         {!menu && nearby && <p className="play__prompt"><kbd className="play__key">E</kbd>{nearby}</p>}
         {!menu && !holding && <p className="play__prompt play__fades">Click to look around with the mouse</p>}
         <ul className="play__hints play__fades" aria-label="Controls">

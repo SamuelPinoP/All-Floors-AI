@@ -89,6 +89,7 @@ from app.services.scene_edits import (
     SaveAtmospherePreset,
     SetTerrain,
     SetGrass,
+    SetSwimming,
     SetTerrainMaterial,
     SetAtmosphere,
     SetLighting,
@@ -782,7 +783,7 @@ class GenerationService:
         entries = history["entries"][:cursor]
         changes = setting_changes + floor_changes + sea_changes + object_changes
         rebuild_history = setting_changes or floor_changes or sea_changes or any(
-            isinstance(cmd, (SetTerrainMaterial, SetGrass, SetWind, SetMusic, SetSound, AddSoundFile,
+            isinstance(cmd, (SetTerrainMaterial, SetGrass, SetWind, SetSwimming, SetMusic, SetSound, AddSoundFile,
                              RemoveSoundFile, AddSoundVersion, UseSoundVersion, RemoveSoundVersion,
                              UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,

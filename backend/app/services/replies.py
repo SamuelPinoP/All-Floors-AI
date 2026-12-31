@@ -8,6 +8,7 @@ from typing import Any
 
 from app.services.music import said as music_said
 from app.services.sound_mix import said as sound_said
+from app.services.swimming import said as swimming_said
 
 TRY = "\"Add three streetlights\" or \"Set lighting to dusk\""
 
@@ -210,6 +211,8 @@ def describe(
             parts.append("took a version away" if kind == "remove_sound_version" else "changed which version is heard")
         elif kind == "set_sound":
             parts.append(sound_said(change))
+        elif kind == "set_swimming":
+            parts.append(swimming_said(change))
         elif kind == "set_wind":
             parts.append("changed the wind")
         elif kind == "set_terrain_material":

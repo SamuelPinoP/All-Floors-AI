@@ -69,7 +69,9 @@ export class FollowCamera {
     return nearest;
   }
 
-  update(camera: THREE.PerspectiveCamera, delta: number, body: THREE.Vector3, yaw: number, pitch: number, speed: number, firstPerson: boolean, ground: (x: number, z: number) => number, surface = ground) {
+  update(camera: THREE.PerspectiveCamera, delta: number, body: THREE.Vector3, yaw: number, pitch: number, speed: number, firstPerson: boolean, ground: (x: number, z: number) => number, surface = ground,
+    /** The water at a spot, and whether the player is under it. The camera stays on their side of its surface. */
+    water: { at: (x: number, z: number) => number | null; under: boolean } | null = null) {
     const follow = (rate: number) => delta > 0 ? 1 - Math.exp(-delta * rate) : 1;
     // Small bumps in the ground don't shake the view, but it never lags far behind a fall.
     this.height = this.height === null ? body.y : THREE.MathUtils.clamp(this.height + (body.y - this.height) * follow(11), body.y - 0.5, body.y + 0.5);
@@ -105,6 +107,8 @@ export class FollowCamera {
       const dx = camera.position.x - x, dz = camera.position.z - z, over = camera.position.y - (y + half.y);
       if (over > 0 && over < 3 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
     }
+    const level = water?.at(camera.position.x, camera.position.z) ?? null;
+    if (level !== null) camera.position.y = water!.under ? Math.min(camera.position.y, Math.max(level - 0.22, ground(camera.position.x, camera.position.z) + 0.12)) : Math.max(camera.position.y, level + 0.25);
     camera.lookAt(shoulder);
   }
 }

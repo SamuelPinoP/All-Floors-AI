@@ -25,9 +25,10 @@ from app.services.grass import GrassChange, ReadyLook, Spot, look_of, with_grass
 from app.services.materials import MaterialSettings
 from app.services.music import Music, Piece, fitting
 from app.services.own_sounds import FileName, Kept, Take
-from app.services.sound_mix import KINDS, Heard, Sound, with_sound
+from app.services.sound_mix import KINDS, Heard, Sound, WaterSet, with_sound
 from app.services import model_versions, sound_versions
 from app.services.sound_versions import NewVersion
+from app.services.swimming import with_swimming
 from app.services.parts import Behaviour, Parts, behaviour, called
 from app.services.pieces import USUAL
 from app.services.spells import Spell, with_spell
@@ -380,6 +381,17 @@ class SetWind(EditModel):
     wind: WindSettings
 
 
+class SetSwimming(EditModel):
+    """How fast people swim, how deep they dive and how long a breath lasts. What isn't given stays."""
+
+    type: Literal["set_swimming"]
+    speed: float | None = Field(default=None, ge=0.25, le=4, allow_inf_nan=False)
+    # Times what it is now: 0.7 is slower.
+    by: float | None = Field(default=None, ge=0.05, le=20, allow_inf_nan=False)
+    depth: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    breath: float | None = Field(default=None, ge=5, le=600, allow_inf_nan=False)
+
+
 class SetMusic(EditModel):
     type: Literal["set_music"]
     # "fitting" is the one that suits the world. None is silence.
@@ -437,11 +449,15 @@ class SetSound(EditModel):
     pitch: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)
     # Recordings of one's own, heard in turn. An empty list brings the studio's back.
     takes: list[Take] | None = Field(default=None, max_length=64)
+    # Which of the studio's sets is heard. Only what somebody does in water has several.
+    set: WaterSet | None = None
 
     @model_validator(mode="after")
     def _says_something(self) -> SetSound:
-        if self.volume is None and self.by is None and self.pitch is None and self.takes is None:
+        if self.volume is None and self.by is None and self.pitch is None and self.takes is None and self.set is None:
             raise ValueError("Say how loud or how high the sound should be.")
+        if self.set and self.of != "swim":
+            raise ValueError("Only the sounds of swimming have sets to choose from.")
         if self.takes is not None and self.of in ("music", "everything", *KINDS):
             raise ValueError("Choose a single sound for your recording.")
         if self.pitch is not None and self.of in ("music", "everything"):
@@ -584,6 +600,7 @@ _Edit = (
     | DuplicateObject | GroupObjects | UpdateObject | MoveObject
     | DeleteObjects | SetParts | GiveBehaviour
     | SetLighting | SetTerrain | SetTerrainMaterial | SetGrass | ScatterFoliage | EraseFoliage | SetWind | SetMusic
+    | SetSwimming
     | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
     | UpsertWater | RemoveWater | SetOcean | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
@@ -1133,6 +1150,13 @@ def _put_grass(result: dict[str, Any], edit: dict[str, Any]) -> None:
         result.pop("grass", None)
 
 
+def _put_swimming(result: dict[str, Any], swimming: dict[str, Any] | None) -> None:
+    if swimming:
+        result["swimming"] = dict(swimming)
+    else:
+        result.pop("swimming", None)
+
+
 def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
     for part in ("sound", "music", "sound_files", "sound_versions"):
         if edit.get(part):
@@ -1232,6 +1256,8 @@ def apply_scene_edit_log(
         elif edit_type in ("set_sound", "add_sound_file", "remove_sound_file", "add_sound_version",
                            "use_sound_version", "remove_sound_version"):
             _put_sounds(result, edit)
+        elif edit_type == "set_swimming":
+            _put_swimming(result, edit["swimming"])
         elif edit_type == "set_wind":
             result["wind"] = copy.deepcopy(edit["wind"])
             if result.get("atmosphere"):
@@ -1393,7 +1419,7 @@ def apply_object_commands(
         elif isinstance(command, SetSound):
             try:
                 sound, music = with_sound(
-                    result, command.of, command.volume, command.by, command.pitch, command.takes)
+                    result, command.of, command.volume, command.by, command.pitch, command.takes, command.set)
             except ValueError as error:
                 raise SceneEditError(str(error)) from error
             cut = sound_versions.follow(result, command.of, command.takes) if command.takes else {}
@@ -1404,7 +1430,7 @@ def apply_object_commands(
             changes.append({"type": command.type, "of": command.of, "pitch": command.pitch,
                             "volume": None if command.volume is None and command.by is None
                             else (shown or {"volume": 1})["volume"],
-                            "takes": None if command.takes is None else len(command.takes)})
+                            "takes": None if command.takes is None else len(command.takes), "set": command.set})
         elif isinstance(command, (AddSoundFile, RemoveSoundFile)):
             files = dict(result.get("sound_files") or {})
             if isinstance(command, AddSoundFile):
@@ -1426,6 +1452,13 @@ def apply_object_commands(
                 raise SceneEditError(str(error)) from error
             _put_sounds(result, replay[-1])
             changes.append({"type": command.type, "of": command.of})
+        elif isinstance(command, SetSwimming):
+            swimming = with_swimming(result, command.speed, command.by, command.depth, command.breath)
+            _put_swimming(result, swimming)
+            replay.append({"type": command.type, "swimming": swimming})
+            asked = [name for name in ("speed", "depth", "breath") if getattr(command, name) is not None
+                     or name == "speed" and command.by is not None]
+            changes.append({"type": command.type, "swimming": swimming, "asked": asked})
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind

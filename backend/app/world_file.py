@@ -59,7 +59,8 @@ SECTIONS = {
     ("water", "hidden"): "hidden_water_ids", ("light", "day"): "lighting", ("light", "sky"): "atmosphere",
     ("light", "wind"): "wind",
 }
-PLAIN = ("theme", "art", "grass", "roads", "paths", "landmark", "spells", "music", "sound", "sound_versions")
+PLAIN = ("theme", "art", "grass", "roads", "paths", "landmark", "spells", "music", "sound", "sound_versions",
+         "swimming")
 LOOK = ("color", "accent", "emissive", "neon")
 PLANT = ("species", "foliage")
 # Set by the studio for each object, and of no use to another program.
@@ -193,6 +194,14 @@ class Tune(Open):
     take: Take | None = None
 
 
+class Swims(Open):
+    """How people swim: times the usual speed, how many metres they dive, and how many seconds a breath lasts."""
+
+    speed: float = Field(default=1, ge=0.25, le=4, allow_inf_nan=False)
+    depth: float = Field(default=100, ge=0, le=100, allow_inf_nan=False)
+    breath: float = Field(default=45, ge=5, le=600, allow_inf_nan=False)
+
+
 class Heard(Open):
     """How loud and how high a kind of sound, or a single one, is next to how it came."""
 
@@ -216,6 +225,7 @@ class World(Open):
     water: Water = Water()
     light: Light = Light()
     music: Tune | None = None
+    swimming: Swims | None = None
     sound: dict[str, Heard] = Field(default={}, max_length=80)
     sounds: list[Recording] = Field(default=[], max_length=500)
     # What came first and what came back better from another program, for each sound that has versions.

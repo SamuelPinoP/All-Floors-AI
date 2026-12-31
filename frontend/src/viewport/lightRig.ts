@@ -6,7 +6,7 @@ import type { Quality } from "./quality";
 import { applySky, createSkyDomeMaterial, createSkyUniforms } from "./skyDome";
 import { createReflectionSky } from "./skyEnvironment";
 import { skyState, type SkyState } from "./skyModel";
-import { CLOUD_MARK, installWorldShading } from "./worldShading";
+import { AIR, CLOUD_MARK, HAZE_HEIGHT, installWorldShading } from "./worldShading";
 
 interface Layer {
   light: THREE.DirectionalLight;
@@ -91,6 +91,24 @@ export class LightRig {
   /** Without haze, as when the whole world is looked at from outside. */
   clear = false;
 
+  /** The colour and thickness of the water around the viewer's eyes. Null in the air. */
+  private sunk: { colour: number[]; density: number } | null = null;
+
+  /** The viewer's eyes are under water, or come out of it. */
+  dive(water: { colour: number[]; density: number } | null, eyes: number) {
+    this.dome.visible = !water;
+    this.sunk = water && { ...water, density: water.density / (Math.exp(-Math.max(eyes, -40) / HAZE_HEIGHT) + AIR) };
+    this.haze();
+  }
+
+  private haze() {
+    const { sunk, state } = this, fog = this.scene.fog;
+    if (!state || !(fog instanceof THREE.FogExp2)) return;
+    const [r, g, b] = sunk?.colour ?? state.haze;
+    fog.color.setRGB(r, g, b);
+    fog.density = sunk ? sunk.density : this.clear ? 0 : state.hazeDensity;
+  }
+
   /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */
   apply(settings: AtmosphereSettings, gradual = false) {
     this.settings = settings;
@@ -106,9 +124,7 @@ export class LightRig {
       light.intensity = index === 0 ? state.lightIntensity : 0;
     });
     if (!(this.scene.fog instanceof THREE.FogExp2)) this.scene.fog = new THREE.FogExp2(0xffffff, 0);
-    const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.setRGB(...state.haze);
-    fog.density = this.clear ? 0 : state.hazeDensity;
+    this.haze();
     this.renderer.toneMappingExposure = state.exposure;
     this.scene.environmentIntensity = state.skyIntensity;
     const key = [state.zenith, state.horizon, state.glow, state.sunDirection].flat().map((v) => v.toFixed(2)).join();

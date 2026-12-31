@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MUSIC as CHOICES } from "../lib/music";
 import { nameOf } from "./mix";
-import { AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SHOTS } from "./recordings";
+import { AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SHOTS, WATER_SETS } from "./recordings";
 
 const { readFile, readdir } = await import("node:fs/promises" as string) as { readFile: (path: string) => Promise<Uint8Array>; readdir: (path: string) => Promise<string[]> };
 const FOLDER = "public/sounds";
@@ -63,7 +63,7 @@ describe("the files of sounds", () => {
   });
 
   it("are all used, and small enough to take along in every game", async () => {
-    const used = new Set([...SHOTS, ...LOOPS].map(fileOf)), there = (await readdir(FOLDER)).filter((file) => file.endsWith(".mp3"));
+    const used = new Set([...[...SHOTS, ...LOOPS].map((name) => fileOf(name)), ...WATER_SETS.map((set) => fileOf("water-fall", set))]), there = (await readdir(FOLDER)).filter((file) => file.endsWith(".mp3"));
     expect(there.sort()).toEqual([...used].sort());
     const size = async (files: string[]) => (await Promise.all(files.map(async (file) => (await readFile(`${FOLDER}/${file}`)).length))).reduce((sum, one) => sum + one, 0);
     // Only a game with spells or enemies takes these (`sounds_in` in the backend's game_export.py).

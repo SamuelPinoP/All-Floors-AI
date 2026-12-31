@@ -85,7 +85,8 @@ def _heard(preview: dict[str, Any], of: str, version: Version) -> dict[str, Any]
         take = version.takes[0] if version.takes else None
         return {"music": Music(piece="own" if take else version.piece, take=take, volume=version.volume).saved()}
     sound = dict(preview.get("sound") or {})
-    sound[of] = Own(volume=version.volume, pitch=version.pitch, takes=version.takes).saved()
+    sound[of] = Own(volume=version.volume, pitch=version.pitch, takes=version.takes,
+                    set=(sound.get(of) or {}).get("set")).saved()
     return {"sound": {name: own for name, own in sound.items() if own != {"volume": 1, "pitch": 1}}}
 
 

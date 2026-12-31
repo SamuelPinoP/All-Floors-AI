@@ -55,4 +55,16 @@ describe("the camera of Play", () => {
     expect(camera.fov).toBeGreaterThan(61);
     expect(camera.fov).toBeLessThan(65);
   });
+
+  it("stays over the water behind a swimmer, and under it behind a diver", () => {
+    const at = (feet: number, under: boolean, pitch: number) => {
+      const follow = new FollowCamera(), camera = new THREE.PerspectiveCamera(58, 1.6);
+      for (let i = 0; i < 90; i++) follow.update(camera, 0.016, new THREE.Vector3(0, feet, 0), 0, pitch, 1, false, () => -9, () => -9, { at: () => 0, under });
+      return camera.position.y;
+    };
+    for (const pitch of [-0.35, 0.1, 1]) {
+      expect(at(-1.25, false, pitch)).toBeGreaterThanOrEqual(0.25);
+      expect(at(-2.6, true, pitch)).toBeLessThanOrEqual(-0.2);
+    }
+  });
 });

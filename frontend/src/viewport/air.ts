@@ -201,7 +201,7 @@ export class Air extends Pass {
   }
 
   /** Follow the hour and the weather. */
-  apply(state: SkyState, settings: AtmosphereSettings) {
+  apply(state: SkyState, settings: AtmosphereSettings, sunk = false) {
     const { uniforms } = this.march, amount = mistiness(settings);
     uniforms.sunWay.value.set(...state.lightDirection).normalize();
     uniforms.sunLight.value.setRGB(...state.light).multiplyScalar(state.lightIntensity * (1 - state.night * 0.6));
@@ -211,6 +211,8 @@ export class Air extends Pass {
     uniforms.haze.value = Math.min(0.0016, 0.0001 + state.hazeDensity * 0.25 + amount * 0.0005);
     uniforms.mist.value = amount ** 1.5 * 0.06;
     uniforms.lampShine.value = state.lamps;
+    // Under water there is no air to light.
+    if (sunk) uniforms.haze.value = uniforms.mist.value = uniforms.lampShine.value = 0;
   }
 
   /** Once a frame: how far the mist has drifted. */

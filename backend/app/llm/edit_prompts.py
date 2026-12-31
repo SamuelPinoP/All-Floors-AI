@@ -34,9 +34,13 @@ Allowed command objects:
 - set_music: type and piece: morning (calm strings and flute), forest (quiet and mysterious), journey (brisk horns),
   city (piano at night), snow (bells and harp), fitting (whichever suits the world) or null for silence.
 - set_sound: type and of: steps, nature, things, fights, music, everything, or one sound (step-grass, step-sand,
-  step-stone, step-snow, step-wood, step-water, landing, wind, leaves, stream, shore, rain, crickets, bird, thunder,
+  step-stone, step-snow, step-wood, step-water, swim, landing,
+  wind, leaves, stream, shore, rain, crickets, bird, thunder,
   door, lift, coin, bell, fire, fountain, machine, ice, golem). With volume from 0 to 2 (1 is how it came), or by,
   which multiplies how loud it is now (0.7 is quieter, 1.35 louder), or pitch from 0.5 (deeper) to 2.
+  For swim, the sounds of somebody in deep water, also set: clear, soft or deep.
+- set_swimming: type and any of speed (times the usual, 0.25 to 4), by (times what it is now), depth
+  (how many metres people dive, 0 for not at all, 100 for the bottom) and breath (seconds under water).
 - set_wind: type and wind with direction in degrees, strength, speed and time in seconds.
 - upsert_water: type and feature with optional id, label, kind (surface, river, waterfall),
   points as [x,y,z] in metres, width, depth, speed, foam, splash, color, opacity and roughness.

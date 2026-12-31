@@ -123,14 +123,14 @@ export interface Blocked {
   top?: (point: Point) => number;
 }
 
-/** Whether somebody can be at a spot. Feet at a height walk over what is lower. */
-export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number): boolean {
+/** Whether somebody can be at a spot. Feet at a height walk over what is lower. Deep water stops whoever doesn't swim. */
+export function canWalk(point: Point, preview: Preview, blocked?: Blocked, feet?: number, swims = false): boolean {
   // Somebody on their feet walks on where the land does. Nobody starts out there.
   const reach = feet === undefined ? undefined : shapeOf(preview.terrain)?.beyond?.reach, limit = Math.max(0, preview.terrain.size_m / 2 + (reach ?? -1));
   if (Math.abs(point.x) > limit || Math.abs(point.z) > limit) return false;
   const water = waterLevelAt(preview, point.x, point.z), land = landAt(preview, point.x, point.z);
   // Somebody on their feet wades in as far as they can stand. A place to start from is dry.
-  if (water !== null && land < water + (feet === undefined ? 0.15 : -WADE)
+  if (!swims && water !== null && land < water + (feet === undefined ? 0.15 : -WADE)
     // Over deep water, a bridge or anything else that feet can stand on carries them.
     && (feet === undefined || floorAt(preview, point.x, point.z, feet, blocked).height < water - WADE)) return false;
   return !blocked?.(point, feet === undefined ? undefined : feet + STEP - land) && !preview.objects.some((object) => hitsObject(point, object, undefined, feet)) && !hitsRock(point, preview, undefined, feet === undefined ? undefined : feet + STEP)

@@ -93,8 +93,8 @@ const partOf = ({ heard, at, loud, way = 0 }: Note, sound: Preview["sound"]): Pa
     const take = takeOf(own.takes[way % own.takes.length]);
     return { ...take, length: Math.min(take.length, shot ? 20 : TASTE), at, loud: loud * own.loud * (shot ? 1 : MIX[heard]), pitch: own.pitch, fades: !shot, ...(shot ? {} : { ends: undefined }) };
   }
-  const cuts = shot ? cutsOf(heard) : [], [start, length] = shot ? cuts[way % cuts.length] : [roundOf(heard)[0], TASTE];
-  return { file: fileOf(heard), start, length: shot ? length : length * own.pitch, at, loud: loud * own.loud * (shot ? 1 : MIX[heard]), pitch: own.pitch, fades: !shot };
+  const cuts = shot ? cutsOf(heard, own.set) : [], [start, length] = shot ? cuts[way % cuts.length] : [roundOf(heard)[0], TASTE];
+  return { file: fileOf(heard, own.set), start, length: shot ? length : length * own.pitch, at, loud: loud * own.loud * (shot ? 1 : MIX[heard]), pitch: own.pitch, fades: !shot };
 };
 
 /** A sound that somebody chooses for a thing or a rule. */

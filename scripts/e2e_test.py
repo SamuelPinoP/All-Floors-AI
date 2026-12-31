@@ -884,6 +884,79 @@ def atmosphere(studio: Studio) -> str:
     return "a sky was picked from its picture, the fog slider saved one step that undo took back, and a look was named"
 
 
+def swimming(studio: Studio) -> str:
+    """Into the sea, under it and up again, how fast that goes, and what it sounds like (#556, #533)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    project = studio.open_world("A flat 300 m meadow with no people")["id"]
+
+    def now() -> dict:
+        return httpx.get(f"{studio.base}/api/projects/{project}", timeout=10).json()["preview"]
+
+    prompt = page.get_by_label("Change this world")
+    with page.expect_response(lambda response: "/chat" in response.url, timeout=120_000):
+        prompt.fill("create an ocean")
+        prompt.press("Enter")
+    page.wait_for_function("async (url) => (await (await fetch(url)).json()).preview.water.visible",
+                           arg=f"{studio.base}/api/projects/{project}", timeout=120_000)
+    prompt.fill("Let people dive 20 m deep")
+    prompt.press("Enter")
+    page.get_by_text("dive down to 20 m", exact=False).first.wait_for(timeout=WAIT_MS)
+    assert now()["swimming"] == {"speed": 1, "depth": 20, "breath": 45}, now()["swimming"]
+
+    studio.button("Sound").click()
+    page.get_by_role("combobox", name="Sound", exact=True).select_option(label="Wading, swimming and splashes")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("combobox", name="Which water", exact=True).select_option(label="Deep")
+    command = studio.command(saved.value, "The water sounds")
+    assert command == {"type": "set_sound", "of": "swim", "set": "deep"}, command
+    studio.shot("water-sounds")
+
+    # A place in the sea, well away from the edge of the world.
+    world = now()
+    land, level = world["terrain"], world["water"]["level_m"]
+    side, size, best = land["resolution"], land["size_m"], None
+    for i, height in enumerate(land["heights"]):
+        x, z = (i % side / (side - 1) - 0.5) * size, (i // side / (side - 1) - 0.5) * size
+        if max(abs(x), abs(z)) < size * 0.42 and level - height > 2.5 and (best is None or height < best[0]):
+            best = height, x, z
+    assert best, "the sea isn't deep enough to swim in"
+    page.get_by_role("button", name="Play world").click()
+    page.get_by_role("list", name="Controls").wait_for(timeout=WAIT_MS)
+    slot = f"p2w-play-{project}"
+    page.evaluate("""([slot, seed, x, z]) => localStorage.setItem(slot, JSON.stringify({
+      version: 1, seed, quest: null, position: { x, z, yaw: 0, pitch: 0.1, time: 0.5, firstPerson: false, cycle: false },
+    }))""", [slot, land["seed"], best[1], best[2]])
+    menu = page.get_by_role("dialog", name="Paused")
+    page.keyboard.press("Escape")
+    menu.get_by_role("button", name="Go to my saved place").click()
+    menu.get_by_text("You're back at your saved place.").wait_for()
+    menu.get_by_role("button", name="Keep playing").click()
+    page.get_by_text("Swim up", exact=False).wait_for(timeout=WAIT_MS)
+    page.keyboard.down("w")
+    page.wait_for_timeout(4000)
+    studio.shot("swimming")
+    page.keyboard.up("w")
+    air = page.get_by_role("meter", name="Air")
+    expect(air).to_have_count(0)
+    page.keyboard.down("c")
+    air.wait_for(timeout=WAIT_MS)
+    page.wait_for_timeout(3000)
+    studio.shot("under-water")
+    page.keyboard.up("c")
+    page.keyboard.down("Space")
+    expect(air).to_have_count(0, timeout=WAIT_MS)
+    page.keyboard.up("Space")
+    page.keyboard.press("Escape")
+    menu.get_by_role("button", name="Save my place").click()
+    menu.get_by_text("Your place is saved.").wait_for()
+    there = page.evaluate("(slot) => JSON.parse(localStorage.getItem(slot)).position", slot)
+    assert there["z"] < best[2] - 0.5, f"nobody swam anywhere: {best}, {there}"
+    menu.get_by_role("button", name="Leave the world").click()
+    expect(page.get_by_role("button", name="Play world")).to_be_enabled()
+    return "swam in the sea, dived with a bar of air and came up again, and chose how deep people dive and which water sounds are heard"
+
+
 def sound_levels(studio: Studio) -> str:
     page = studio.page
     studio.open_world()
@@ -2356,6 +2429,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "houses": ("Houses from the chat", houses_from_chat),
     "walls": ("Walls of any size", walls_of_any_size),
     "ocean": ("An ocean, a bridge and a mansion", ocean_and_bridge),
+    "swim": ("Swimming and diving", swimming),
     "created": ("Made for every world", made_for_every_world),
     "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),

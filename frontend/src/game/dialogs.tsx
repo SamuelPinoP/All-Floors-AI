@@ -43,7 +43,7 @@ export function SettingsDialog({ settings, music, onChange, onClose }: {
 }
 
 const CONTROLS: [string, string, string][] = [
-  ["Walk", "W A S D", "Left stick"], ["Run", "Shift", "Trigger"], ["Jump", "Space", "A"], ["Look", "Mouse", "Right stick"],
+  ["Walk", "W A S D", "Left stick"], ["Run", "Shift", "Trigger"], ["Jump, or swim up", "Space", "A"], ["Dive, in the water", "C", "B"], ["Look", "Mouse", "Right stick"],
   ["Use or talk", "E", "X"], ["Change view", "V", "Y"], ["Menu", "Esc", "Start"],
 ];
 
