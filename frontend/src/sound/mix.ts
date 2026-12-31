@@ -1,5 +1,5 @@
 import type { Preview, Take } from "../types";
-import type { Loop, Shot, WaterSet } from "./recordings";
+import type { Loop, SETS, Shot, SoundSet } from "./recordings";
 
 /** Kinds of sounds that can be turned up or down together. `backend/app/services/sound_mix.py` knows the same names. */
 export const KINDS = ["steps", "nature", "things", "fights"] as const;
@@ -15,6 +15,7 @@ export const SOUNDS = {
   "step-snow": { label: "Steps on snow", kind: "steps", heard: ["step-snow"] },
   "step-wood": { label: "Steps on wood", kind: "steps", heard: ["step-wood"] },
   "step-water": { label: "Steps in water", kind: "steps", heard: ["step-water"] },
+  run: { label: "Running", kind: "steps", heard: ["run-grass", "run-stone", "run-wood", "run-sand", "run-snow"] },
   swim: { label: "Wading, swimming and splashes", kind: "steps", heard: ["water-enter", "water-wade", "water-run", "water-fall", "water-leave", "water-stroke", "water-dive"] },
   landing: { label: "Landing after a jump", kind: "steps", heard: ["land-grass", "land-sand", "land-stone", "land-snow", "land-wood", "land-water"] },
   wind: { label: "Wind", kind: "nature", heard: ["wind"] },
@@ -57,17 +58,21 @@ export const nameOf = (heard: Shot | Loop) => NAMED.get(heard);
 /** With the volume all the way up, a river and a landing together are about as loud as speakers go. */
 export const LOUDEST = 1.8;
 /** How loud what goes on and on is next to the rest. */
-export const MIX: Record<Loop, number> = { wind: 1.2, leaves: 0.55, stream: 0.75, shore: 0.7, rain: 0.75, crickets: 0.55, fire: 0.9, fountain: 0.8, machine: 0.6 };
+export const MIX: Record<Loop, number> = { wind: 0.8, leaves: 0.55, stream: 0.75, shore: 0.7, rain: 0.75, crickets: 0.55, fire: 0.9, fountain: 0.8, machine: 0.6 };
 export const MUSIC_MIX = 0.48;
 
 /** Half of a slider sounds half as loud when the number behind it is squared. */
 export const loudness = (volume: number) => volume ** 2;
 
-/** What each set of water sounds is called. */
-export const SET_LABELS: Record<WaterSet, string> = { clear: "Clear", soft: "Soft", deep: "Deep" };
+/** What somebody chooses between when a sound comes in several sets, and what each set is called. */
+export const SETS_OF: Record<keyof typeof SETS, string> = { swim: "Which water", run: "Which shoes", wind: "Which wind" };
+export const SET_LABELS: Record<SoundSet, string> = {
+  clear: "Clear", soft: "Soft", deep: "Deep", trainers: "Running shoes", boots: "Boots", barefoot: "Bare feet",
+  breeze: "Soft breeze", open: "Open land", gusts: "Gusts around a house",
+};
 
 /** What somebody changed about a sound: how much louder and higher it is than it came, and which set of it is heard. */
-export function changed(sound: Preview["sound"], heard: Shot | Loop): { loud: number; pitch: number; takes: Take[]; set?: WaterSet } {
+export function changed(sound: Preview["sound"], heard: Shot | Loop): { loud: number; pitch: number; takes: Take[]; set?: SoundSet } {
   const name = nameOf(heard), own = name && sound?.[name], kind = name && sound?.[SOUNDS[name].kind];
   // A take that says which recording it stands in for is heard for that one alone.
   const takes = (own?.takes ?? []).filter((take) => !take.heard || take.heard === heard);

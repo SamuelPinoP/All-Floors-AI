@@ -31,7 +31,7 @@ export function goingOut(of: Of, { music, sound }: Pick<Preview, "music" | "soun
   return all.flatMap((heard): Going[] => {
     const { takes, set } = changed(sound, heard), which = all.length > 1 ? { heard } : {};
     if (takes.length) return takes.map((take, i) => ({ ...which, name: numbered(heard, takes, i), file: ownFile(take.file), cut: cutOf(take, 1, pitch) }));
-    const cuts = isLoop(heard) ? [roundOf(heard)] : cutsOf(heard, set).map(([start, length]) => [start, start + length]);
+    const cuts = isLoop(heard) ? [roundOf(heard, set)] : cutsOf(heard, set).map(([start, length]) => [start, start + length]);
     return cuts.map(([start, end], i) => ({ ...which, name: numbered(heard, cuts, i), file: fileOf(heard, set), cut: { start, end, fadeIn: 0, fadeOut: 0, loud: 1, pitch } }));
   });
 }

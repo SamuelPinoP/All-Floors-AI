@@ -14,7 +14,7 @@ from app.services.own_sounds import Take
 
 Kind = Literal["steps", "nature", "things", "fights"]
 Sound = Literal[
-    "step-grass", "step-sand", "step-stone", "step-snow", "step-wood", "step-water", "swim", "landing",
+    "step-grass", "step-sand", "step-stone", "step-snow", "step-wood", "step-water", "run", "swim", "landing",
     "wind", "leaves", "stream", "shore", "rain", "crickets", "bird", "thunder",
     "door", "lift", "coin", "win", "use", "bell", "fire", "fountain", "machine",
     "knock-wood", "knock-metal", "knock-stone", "knock-soft", "ice", "fireball", "lightning", "golem", "hurt",
@@ -23,8 +23,13 @@ Heard = Kind | Sound
 # What goes on by itself in a world. A new one is quiet until somebody asks for it (#522).
 NATURE: tuple[Nature, ...] = get_args(Nature)
 KINDS: tuple[Kind, ...] = ("steps", "nature", "things", "fights")
-# The sets of sounds that somebody makes in deep water. The first is the one a world starts with.
-WaterSet = Literal["clear", "soft", "deep"]
+# The sounds that come in several sets, with the start of their files' names. A world starts with the first set.
+SoundSet = Literal["clear", "soft", "deep", "trainers", "boots", "barefoot", "breeze", "open", "gusts"]
+SETS: dict[str, tuple[str, tuple[SoundSet, ...]]] = {
+    "swim": ("water", ("clear", "soft", "deep")), "run": ("run", ("trainers", "boots", "barefoot")),
+    "wind": ("wind", ("breeze", "open", "gusts")),
+}
+_FIRST = {of: sets[0] for of, (_, sets) in SETS.items()}
 LOUDEST, STEP = 2, 0.05
 # What people call each of them. The first that fits counts.
 _CALLED: tuple[tuple[str, str, str], ...] = (
@@ -34,6 +39,7 @@ _CALLED: tuple[tuple[str, str, str], ...] = (
     ("step-snow", r"(?:foot)?steps? (?:on|in) (?:the )?snow", "steps on snow"),
     ("step-wood", r"(?:foot)?steps? on (?:the )?(?:wood|boards|planks)", "steps on wood"),
     ("step-water", r"(?:foot)?steps? (?:in|through) (?:the )?water", "steps in water"),
+    ("run", r"running|(?:foot)?steps? (?:when|while) (?:i am |i'm |i )?run(?:ning)?", "running"),
     ("swim", r"swimm(?:ing|er)|wading|splash(?:es|ing)?", "swimming and splashes"),
     ("steps", r"(?:foot ?)?steps?|walking|feet", "steps"),
     ("landing", r"landings?", "landings"),
@@ -67,7 +73,7 @@ class Own(BaseModel):
     # Recordings that are heard in place of the studio's own, in turn.
     takes: list[Take] = Field(default_factory=list, max_length=64)
     # Which set of the studio's own is heard, for sounds that have several.
-    set: WaterSet | None = None
+    set: SoundSet | None = None
 
     def saved(self) -> dict[str, Any]:
         empty = {name for name in ("takes", "set") if not getattr(self, name)}
@@ -76,7 +82,7 @@ class Own(BaseModel):
 
 def with_sound(preview: dict[str, Any], of: str, volume: float | None, by: float | None,
                pitch: float | None, takes: list[Take] | None = None,
-               chosen: WaterSet | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+               chosen: SoundSet | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The sounds and the music of a world after a change. `by` counts from how loud something is now."""
     sound, music = dict(preview.get("sound") or {}), preview.get("music")
 
@@ -99,7 +105,7 @@ def with_sound(preview: dict[str, Any], of: str, volume: float | None, by: float
         now = Own.model_validate(sound.get(name) or {})
         sound[name] = Own(volume=level(now.volume), pitch=now.pitch if pitch is None else pitch,
                           takes=now.takes if takes is None else takes,
-                          set=now.set if chosen is None else None if chosen == "clear" else chosen).saved()
+                          set=now.set if chosen is None else None if chosen == _FIRST.get(of) else chosen).saved()
     if of in ("nature", "everything") and level(0) and silent(sound):
         # Somebody turns nature up in a world where none of it is heard, so they want to hear it.
         for name in NATURE:
@@ -196,10 +202,39 @@ _SWITCH = re.compile(r"(?:turn|switch) (?:the )?(?P<loud>(?:sounds?|noises?) of 
 # These are nothing but a sound here. "Add rain" is about the weather, and "add a river" about the land.
 _ONLY_HEARD = ("bird", "crickets", "wind", "nature")
 
-_WET = r"(?:water|swimming|splash(?:es|ing)?|wading)(?: sounds?)?"
-_SET = re.compile(rf"(?:use|choose|pick|switch to|give me|i want) (?:the )?(?P<set>clear|soft|deep) {_WET}"
-                  rf"|(?:set|switch|change) (?:the )?{_WET} to (?:the )?(?P<other>clear|soft|deep)"
-                  r"(?: set| ones?)?", re.I)
+# "Use the soft water sounds", "run in boots", "change the wind sound to gusts". What people call each set.
+_CHOICES: dict[str, tuple[str, dict[str, str]]] = {
+    "swim": (r"(?:water|swimming|splash(?:es|ing)?|wading)(?: sounds?)?", {
+        "clear": "clear", "soft": "soft", "deep": "deep"}),
+    "run": (r"(?:running|run|sprinting)(?: sounds?| steps?)?", {
+        "trainers": r"trainers?|sneakers?|running shoes?|shoes?", "boots": r"boots?",
+        "barefoot": r"barefoot|bare feet"}),
+    # Without the word "sound", a soft wind is weather.
+    "wind": (r"wind sounds?|sounds? of (?:the )?wind", {
+        "breeze": r"soft breeze|breeze|soft|gentle|calm", "open": r"open land|open|wide",
+        "gusts": r"gusts?(?: around a house)?|gusty"}),
+}
+
+
+def _set_wanted(text: str) -> dict[str, Any] | None:
+    for of, (what, sets) in _CHOICES.items():
+        for chosen, called in sets.items():
+            ways = [rf"(?:use|choose|pick|switch to|give me|i want) (?:the )?(?:{called}) (?:for )?(?:the )?(?:{what})",
+                    rf"(?:set|switch|change) (?:the )?(?:{what}) to (?:the )?(?:{called})(?: set| ones?| sounds?)?"]
+            if of == "run":
+                ways.append(rf"(?:let me )?run (?:in |with )?(?:{called})")
+            if any(re.fullmatch(way, text, re.I) for way in ways):
+                return {"type": "set_sound", "of": of, "set": chosen}
+    return None
+
+
+_SET_NAMES = {"trainers": "running shoes", "barefoot": "bare feet", "breeze": "soft breeze", "open": "open land"}
+
+
+def left_out(sound: dict[str, Any]) -> set[str]:
+    """The files of the sets that a world didn't choose. A game doesn't need them."""
+    return {f"{start}-{one}.mp3" for of, (start, sets) in SETS.items() for one in sets
+            if one != ((sound.get(of) or {}).get("set") or sets[0])}
 
 
 def name_of(of: str) -> str:
@@ -215,8 +250,8 @@ def what_is(words: str) -> str | None:
 def sound_wanted(text: str) -> dict[str, Any] | None:
     """The change that a sentence asks for, such as "make the steps quieter", or None when it isn't about sound."""
     text = re.sub(r"\s+", " ", re.sub(r"^(?:please|can you|could you)\s+", "", text.strip(), flags=re.I))
-    if chosen := _SET.fullmatch(text):
-        return {"type": "set_sound", "of": "swim", "set": (chosen["set"] or chosen["other"]).casefold()}
+    if chosen := _set_wanted(text):
+        return chosen
     for pattern in (_BRING, _TAKE, _SWITCH):
         if not (found := pattern.fullmatch(text)):
             continue
@@ -275,7 +310,7 @@ def said(change: dict[str, Any]) -> str:
     if change.get("on"):
         return f"turned {'the sounds of nature' if of == 'nature' else name} on"
     if change.get("set"):
-        return f"chose the {change['set']} sounds for {_NAME[of]}"
+        return f"chose the {_SET_NAMES.get(change['set'], change['set'])} sounds for {_NAME[of]}"
     if takes is not None:
         return f"gave {name} a recording of your own" if takes else f"put back {name} as they came"
     if volume is not None:

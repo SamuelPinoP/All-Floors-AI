@@ -93,10 +93,12 @@ const partOf = ({ heard, at, loud, way = 0 }: Note, sound: Preview["sound"]): Pa
     const take = takeOf(own.takes[way % own.takes.length]);
     return { ...take, length: Math.min(take.length, shot ? 20 : TASTE), at, loud: loud * own.loud * (shot ? 1 : MIX[heard]), pitch: own.pitch, fades: !shot, ...(shot ? {} : { ends: undefined }) };
   }
-  const cuts = shot ? cutsOf(heard, own.set) : [], [start, length] = shot ? cuts[way % cuts.length] : [roundOf(heard)[0], TASTE];
+  const cuts = shot ? cutsOf(heard, own.set) : [], [start, length] = shot ? cuts[way % cuts.length] : [roundOf(heard, own.set)[0], TASTE];
   return { file: fileOf(heard, own.set), start, length: shot ? length : length * own.pitch, at, loud: loud * own.loud * (shot ? 1 : MIX[heard]), pitch: own.pitch, fades: !shot };
 };
 
+/** Eight strides of a run over a meadow and onto a road. */
+const run = (): Note[] => Array.from({ length: 8 }, (_, way) => ({ heard: way < 4 ? "run-grass" : "run-stone", at: way * 0.3, way, loud: 0.75 }));
 /** A sound that somebody chooses for a thing or a rule. */
 export function listen(name: Lasting | Noise, sound?: Preview["sound"], volume = 0.7) {
   const heard = name in LASTING ? LASTING[name as Lasting] : NOISES[name as Noise];
@@ -106,7 +108,7 @@ export function listen(name: Lasting | Noise, sound?: Preview["sound"], volume =
 /** What a kind of sounds, or a single one, is like in this world. `again` starts it once more instead of stopping it. */
 export function taste(of: Kind | SoundName, world: Preview, volume: number, again = false) {
   const own = of in KIND ? null : SOUNDS[of as SoundName].heard as Array<Shot | Loop>;
-  const notes = !own ? KIND[of as Kind](world) : of.startsWith("step-") ? walk(own[0] as Shot)
+  const notes = !own ? KIND[of as Kind](world) : of.startsWith("step-") ? walk(own[0] as Shot) : of === "run" ? run()
     : own.slice(0, 3).map((heard, i): Note => ({ heard, at: i * 1.3, loud: 0.8 }));
   return perform(of, notes.map((note) => partOf(note, world.sound)), volume, again);
 }

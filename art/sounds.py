@@ -435,7 +435,7 @@ def runs() -> dict:
             for n in range(RUN_WAYS):
                 cuts.append(held(loud(ends(stride_on(ground, manner, n), 0.0015, 0.08), level + RUN_SETS[manner][-1] + 8), 0.8))
                 names.append(f"run-{ground}")
-        places = shelfful(f"run-{manner}", cuts, 80)["at"]
+        places = shelfful(f"run-{manner}", cuts, 64)["at"]
         for name in listed:
             mine = {"file": f"run-{manner}", "at": [place for place, whose in zip(places, names, strict=True) if whose == name]}
             if manner == first:
@@ -774,7 +774,7 @@ def wind() -> dict:
     }
     listed: dict = {}
     for name, (sound, level) in made.items():
-        mine = {"file": f"wind-{name}"} | loop(f"wind-{name}", sound, level, 80)
+        mine = {"file": f"wind-{name}"} | loop(f"wind-{name}", sound, level, 64)
         listed = listed | mine if name == WIND_SETS[0] else {**listed, "sets": {**listed.get("sets", {}), name: mine}}
     return {"wind": listed}
 
@@ -782,7 +782,7 @@ def wind() -> dict:
 def leaves() -> dict:
     """Leaves and grass that a breeze goes through, from the same recording of a field, without its hiss."""
     sound = balanced(carried(air(*FIELD), 44, 8, np.random.default_rng(66), 0.35), {60: -70, 125: -50, 250: -30, 500: -15, 1000: -5, 2000: 0, 4000: -5, 8000: -17, 16000: -45})
-    return {"leaves": loop("leaves", sound, -29, 96)}
+    return {"leaves": loop("leaves", sound, -29, 80)}
 
 
 def rain() -> dict:

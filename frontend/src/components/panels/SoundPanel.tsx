@@ -7,9 +7,9 @@ import type { Settings } from "../../lib/settings";
 import { readSound } from "../../sound/files";
 import { withVersion, type Of } from "../../sound/further";
 import { decode, hear, hushListening, taste } from "../../sound/listen";
-import { isSilent, KIND_LABELS, KINDS, NATURE, SET_LABELS, SOUNDS, type Kind, type SoundName } from "../../sound/mix";
+import { isSilent, KIND_LABELS, KINDS, NATURE, SET_LABELS, SETS_OF, SOUNDS, type Kind, type SoundName } from "../../sound/mix";
 import { ownFile } from "../../sound/ownFile";
-import { LOOPS, WATER_SETS, type WaterSet } from "../../sound/recordings";
+import { LOOPS, SETS, type SoundSet } from "../../sound/recordings";
 import { musicPiece, piecesOf, soundFile } from "../../sound/saveSounds";
 import { MUSIC_SEAM, SEAM } from "../../sound/worldSound";
 import type { ChatTurn, Preview, SoundFile, SoundVersion, Take } from "../../types";
@@ -67,8 +67,9 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onA
   const further = chosen ?? (away && asked ? asked.of as Of : null);
 
   const kinds = KINDS.filter((kind) => kind !== "fights" || fights), names = (Object.keys(SOUNDS) as SoundName[]).filter((name) => kinds.includes(SOUNDS[name].kind));
+  const sets = one in SETS ? { label: SETS_OF[one as keyof typeof SETS], of: SETS[one as keyof typeof SETS] as readonly SoundSet[] } : null;
   const own = sound[one], touched = own && ((own.volume ?? 1) !== 1 || (own.pitch ?? 1) !== 1 || Boolean(own.takes?.length) || Boolean(own.set));
-  const change = async (of: Kind | SoundName, part: { volume?: number; pitch?: number; set?: WaterSet }) => {
+  const change = async (of: Kind | SoundName, part: { volume?: number; pitch?: number; set?: SoundSet }) => {
     await edit({ type: "set_sound", of, ...part });
     void taste(of, { ...preview, sound: { ...sound, [of]: { ...sound[of], ...part } } }, loud, true);
   };
@@ -126,7 +127,7 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onA
   }
 
   async function back() {
-    if (await edit({ type: "set_sound", of: one, volume: 1, pitch: 1, takes: [], ...(one === "swim" ? { set: "clear" as const } : {}) })) void taste(one, { ...preview, sound: { ...sound, [one]: undefined } }, loud, true);
+    if (await edit({ type: "set_sound", of: one, volume: 1, pitch: 1, takes: [], ...(sets ? { set: sets.of[0] } : {}) })) void taste(one, { ...preview, sound: { ...sound, [one]: undefined } }, loud, true);
   }
   const setMusic = async (piece: string, volume?: number) => {
     await edit({ type: "set_music", piece: piece === "none" ? null : piece, ...(volume === undefined ? {} : { volume }) });
@@ -174,7 +175,7 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onA
         <Select label="Sound" value={one} options={names.map((name) => ({ value: name, label: SOUNDS[name].label }))} onChange={(name) => choose(name as SoundName)} />
         <Listen what={SOUNDS[one].label.toLowerCase()} onClick={() => void taste(one, preview, loud)} />
       </div>
-      {one === "swim" && <Select label="Which water" value={own?.set ?? WATER_SETS[0]} disabled={busy} options={WATER_SETS.map((set) => ({ value: set, label: SET_LABELS[set] }))} onChange={(set) => void change("swim", { set: set as WaterSet })} />}
+      {sets && <Select label={sets.label} value={own?.set ?? sets.of[0]} disabled={busy} options={sets.of.map((set) => ({ value: set, label: SET_LABELS[set] }))} onChange={(set) => void change(one, { set: set as SoundSet })} />}
       <Level key={`${one}-volume`} label="Volume" value={percent(own?.volume)} busy={busy} save={(value) => change(one, { volume: value / 100 })} />
       <Level key={`${one}-pitch`} label="Pitch" min={50} value={percent(own?.pitch)} busy={busy} save={(value) => change(one, { pitch: value / 100 })} />
       {takes.map((take, i) => {

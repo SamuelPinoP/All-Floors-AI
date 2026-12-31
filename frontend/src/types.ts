@@ -317,7 +317,7 @@ export interface Preview {
   /** The piece that plays in Play and in games, and how loud. */
   music?: { piece: string; volume?: number; take?: Take };
   /** How loud and how high kinds of sounds, or single ones, are next to how they came (`sound/mix.ts`). */
-  sound?: Record<string, { volume?: number; pitch?: number; takes?: Take[]; set?: "clear" | "soft" | "deep" } | undefined>;
+  sound?: Record<string, { volume?: number; pitch?: number; takes?: Take[]; set?: "clear" | "soft" | "deep" | "trainers" | "boots" | "barefoot" | "breeze" | "open" | "gusts" } | undefined>;
   /** The sound files that this world can use, by the name they are kept under. */
   sound_files?: Record<string, SoundFile>;
   /** What a sound or the music was before, and what it is now, for those with more than one version. */

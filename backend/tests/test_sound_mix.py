@@ -1,8 +1,10 @@
 """How loud and how high the sounds of a world are (#98)."""
 
 import pytest
+from pydantic import ValidationError
 
-from app.services.sound_mix import sound_wanted, with_sound
+from app.services.scene_edits import SetSound
+from app.services.sound_mix import left_out, sound_wanted, with_sound
 from app.world_file import read_world, write_world
 
 
@@ -99,3 +101,32 @@ def test_the_answer_says_how_loud_it_is_now(world):
     assert say("Make the steps quieter") == "Set the steps to 70%."
     assert say("Make the steps quieter") == "Set the steps to 50%."
     assert say("Mute the birds") == "Turned the birds off."
+
+
+@pytest.mark.parametrize(("sentence", "of", "chosen"), [
+    ("Use the boots for running", "run", "boots"), ("change the running sound to bare feet", "run", "barefoot"),
+    ("run in sneakers", "run", "trainers"), ("Use the gusty wind sound", "wind", "gusts"),
+    ("change the wind sound to open land", "wind", "open"), ("use the soft water sounds", "swim", "soft"),
+])
+def test_the_chat_chooses_a_set_of_a_sound(sentence, of, chosen):
+    assert sound_wanted(sentence) == {"type": "set_sound", "of": of, "set": chosen}
+
+
+@pytest.mark.parametrize("sentence", ["give me a soft wind", "I want a gentle wind", "add boots", "run"])
+def test_a_soft_wind_is_weather(sentence):
+    assert sound_wanted(sentence) is None
+
+
+def test_each_sound_has_sets_of_its_own_and_the_first_is_not_kept():
+    sound, _ = with_sound({}, "wind", None, None, None, chosen="gusts")
+    assert sound == {"wind": {"volume": 1, "pitch": 1, "set": "gusts"}}
+    assert with_sound({"sound": sound}, "wind", None, None, None, chosen="breeze")[0] == {}
+    for of, wrong in (("wind", "boots"), ("run", "soft"), ("bird", "breeze"), ("steps", "boots")):
+        with pytest.raises(ValidationError):
+            SetSound(type="set_sound", of=of, set=wrong)
+    assert SetSound(type="set_sound", of="run", set="barefoot").set == "barefoot"
+
+
+def test_a_game_takes_the_chosen_sets_only():
+    assert left_out({"run": {"set": "boots"}}) == {
+        "run-trainers.mp3", "run-barefoot.mp3", "wind-open.mp3", "wind-gusts.mp3", "water-soft.mp3", "water-deep.mp3"}

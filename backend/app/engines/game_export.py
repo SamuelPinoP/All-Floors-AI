@@ -19,6 +19,7 @@ from typing import Any, get_args
 
 from app.services.music import Piece
 from app.services.own_sounds import heard_in
+from app.services.sound_mix import left_out
 
 FORMAT = "all-floors-game"
 VERSION = 1
@@ -146,8 +147,9 @@ def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
     where somebody can cast a spell or has an enemy, and the one piece of music that plays."""
     needless = (() if preview.get("spells") else ("ice-", "fire-", "bolt-")) + (
         () if any((item.get("parts") or {}).get("foe") is not None for item in preview["objects"]) else ("golem-",))
-    piece = (preview.get("music") or {}).get("piece")
-    names = [path.name for path in folder.glob("*.mp3") if not path.name.startswith(needless)]
+    piece, unheard = (preview.get("music") or {}).get("piece"), left_out(preview.get("sound") or {})
+    names = [path.name for path in folder.glob("*.mp3")
+             if not path.name.startswith(needless) and path.name not in unheard]
     return names + ([f"music/{piece}.mp3"] if piece in get_args(Piece) else [])
 
 

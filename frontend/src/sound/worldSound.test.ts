@@ -70,7 +70,7 @@ describe("the sound of a world in Play", () => {
     await read();
     go(1);
     expect(speakers.state).toBe("running");
-    expect(speakers.loops.map(({ file }) => file)).toEqual(["wind.mp3"]);
+    expect(speakers.loops.map(({ file }) => file)).toEqual(["wind-breeze.mp3"]);
     // The file goes on after the part that goes round.
     expect(speakers.loops[0].loopEnd).toBe(roundOf("wind")[1]);
     sound.stop();
@@ -322,6 +322,18 @@ describe("the sound of a world in Play", () => {
     expect(from.length).toBeGreaterThan(5);
     expect(from.every((at, i) => at !== from[i - 1])).toBe(true);
     expect(from.every((at) => cutsOf("step-grass").some(([start]) => start === at))).toBe(true);
+  });
+
+  it("a run has recordings of its own, in the shoes that the world chose", async () => {
+    const { speakers, sound, go } = setup();
+    sound.start({ ...world, sound: { run: { set: "boots" } } } as typeof world);
+    await read();
+    go(4, { pace: 7.5 });
+    const steps = speakers.once.map(({ file, from: at }) => ({ file, at }));
+    expect(steps.length).toBeGreaterThan(10);
+    expect(new Set(steps.map(({ file }) => file))).toEqual(new Set(["run-boots.mp3"]));
+    expect(steps.every(({ at }) => cutsOf("run-grass", "boots").some(([start]) => start === at))).toBe(true);
+    expect(steps.every(({ at }, i) => at !== steps[i - 1]?.at)).toBe(true);
   });
 
   it("each file is read once, and the sounds stay for the next time in Play", async () => {
