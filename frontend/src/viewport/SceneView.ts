@@ -224,6 +224,11 @@ function decodeMask(encoded?: string): Uint8Array | null {
   }
 }
 
+/** How far the view turns in Play for a movement of the held mouse: 0.1 degrees for each count. */
+const HELD_MOUSE = 0.35;
+/** Seconds in which the view turns nearly two thirds of what the mouse asks for. */
+const LOOK_SOFT = 0.02;
+
 export class SceneView {
   private container: HTMLElement;
   private callbacks: Callbacks;
@@ -329,6 +334,8 @@ export class SceneView {
   /** What a gamepad or a touch screen asks for, beside the keys. */
   private steer = { forward: 0, right: 0, run: false };
   private mouse = { speed: 1, inverted: false };
+  /** How far the view has still to turn. It gets there within a few frames, so that the jumps of a mouse don't show. */
+  private owed = { yaw: 0, pitch: 0 };
   private walk: Walker = standing(0, 0);
   /** Where Play began, and what runs in the world while it's played. */
   private spawn = { x: 0, z: 0, yaw: 0 };
@@ -826,10 +833,10 @@ export class SceneView {
   }
 
   /** How the editor works on this PC. */
-  setWays({ field, mouse, sound, music, moveStep, turnStep }: Settings) {
+  setWays({ field, mouse, look, sound, music, moveStep, turnStep }: Settings) {
     this.setVolume(sound / 100, music / 100);
     this.steering.mouse = mouse;
-    this.setLook(mouse, false);
+    this.setLook(look, false);
     this.controls.rotateSpeed = mouse;
     this.handles.setSteps(moveStep, THREE.MathUtils.degToRad(turnStep));
     const camera = this.walker ? this.editorCamera : this.camera;
@@ -1841,8 +1848,10 @@ export class SceneView {
     const canvas = this.renderer.domElement;
     if (document.pointerLockElement === canvas) return;
     try {
+      // As the hand moves, without the speed that Windows adds to a quick movement. Where that can't be had, with it.
       // Older browsers return nothing; a refusal only means that looking needs a held button.
-      void Promise.resolve(canvas.requestPointerLock?.() as unknown).catch(() => {});
+      void Promise.resolve(canvas.requestPointerLock?.({ unadjustedMovement: true }) as unknown)
+        .catch((error: unknown) => error instanceof DOMException && error.name === "NotSupportedError" ? canvas.requestPointerLock() : null).catch(() => {});
     } catch {
       // The same: dragging still works.
     }
@@ -2157,8 +2166,16 @@ export class SceneView {
   lookBy(across: number, down: number) {
     if (!this.walker || this.paused) return;
     const { speed, inverted } = this.mouse;
-    this.walkYaw -= across * 0.005 * speed;
-    this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + down * 0.004 * speed * (inverted ? -1 : 1), this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
+    this.owed.yaw -= across * 0.005 * speed;
+    this.owed.pitch += down * 0.004 * speed * (inverted ? -1 : 1);
+  }
+
+  /** Turns the view towards where the mouse wants it: more than half of the way in a frame. */
+  private turnView(delta: number) {
+    const share = 1 - Math.exp(-delta / LOOK_SOFT), yaw = this.owed.yaw * share, pitch = this.owed.pitch * share;
+    this.owed = { yaw: this.owed.yaw - yaw, pitch: this.owed.pitch - pitch };
+    this.walkYaw += yaw;
+    if (pitch) this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + pitch, this.firstPerson ? -1.2 : -0.35, this.firstPerson ? 1.3 : 1.1);
   }
 
   /** How fast the view turns, next to 1, and whether up and down are swapped. */
@@ -2219,8 +2236,8 @@ export class SceneView {
     if (this.paused && !this.photo) return;
     let across: number, down: number;
     if (this.holdsPointer()) {
-      across = event.movementX * 0.55;
-      down = event.movementY * 0.55;
+      across = event.movementX * HELD_MOUSE;
+      down = event.movementY * HELD_MOUSE;
     } else {
       if (!this.dragPointer || this.dragPointer.id !== event.pointerId) return;
       across = event.clientX - this.dragPointer.x;
@@ -2269,6 +2286,7 @@ export class SceneView {
     const right = has("d") - has("a") + steer.right;
     // Without a mouse, the left and right arrows turn.
     this.walkYaw += (has("arrowleft") - has("arrowright")) * delta * 1.8;
+    this.turnView(delta);
     // A stick that is only half pushed walks slowly.
     // Water holds the legs back, the deeper the more. Nobody runs through it up to the waist, and from there on they swim.
     const { swim } = this.walk, deep = this.walk.jump.height > 0.3 ? 0 : Math.max(0, (waterOver(this.around, this.walk.x, this.walk.z) ?? -Infinity) - (this.walk.floor ?? groundHeight(this.preview.terrain, this.walk.x, this.walk.z)));

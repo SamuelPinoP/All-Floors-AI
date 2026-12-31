@@ -44,6 +44,7 @@ export function SettingsDialog({ tab, onTab, settings, onChange, quality, level,
           <FieldGroup title="Looking">
             <Slider label="Field of view" unit="°" min={LIMITS.field[0]} max={LIMITS.field[1]} step={1} value={settings.field} onChange={(field) => set({ field })} />
             <Slider label="Mouse speed" min={LIMITS.mouse[0]} max={LIMITS.mouse[1]} step={0.1} value={settings.mouse} onChange={(mouse) => set({ mouse })} />
+            <Slider label="Mouse speed in Play" min={LIMITS.look[0]} max={LIMITS.look[1]} step={0.1} value={settings.look} onChange={(look) => set({ look })} />
           </FieldGroup>
           <FieldGroup title="Sound">
             <Slider label="Volume in Play" unit="%" min={LIMITS.sound[0]} max={LIMITS.sound[1]} step={5} value={settings.sound} onChange={(sound) => set({ sound })} />

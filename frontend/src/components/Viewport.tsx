@@ -111,6 +111,7 @@ interface Props {
   /** Objects that are out of sight in the editor. Play, exports and the world's picture still have them. */
   hidden: ReadonlySet<string>;
   settings: Settings;
+  onSettings: (settings: Settings) => void;
   /** Set while a new person is shown around. Called when they know the way. */
   onWelcomed?: () => void;
   busy: boolean;
@@ -149,6 +150,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     selected,
     hidden,
     settings,
+    onSettings,
     busy,
     edit,
     projectId,
@@ -441,7 +443,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       {outside && preview && !playing && <WholeWorld view={getView} preview={preview} onLeave={comeBack} />}
 
       {playing && preview && projectId && (
-        <PlayScreen view={getView} preview={preview} projectId={projectId} onPicture={onPicture} onProject={onPlayChange} onLeave={onExitPlay} />
+        <PlayScreen view={getView} preview={preview} projectId={projectId} look={settings.look} onLook={(look) => onSettings({ ...settings, look })} onPicture={onPicture} onProject={onPlayChange} onLeave={onExitPlay} />
       )}
     </div>
   );

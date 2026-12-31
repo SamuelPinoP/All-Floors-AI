@@ -10,9 +10,17 @@ function box(start: Record<string, string> = {}) {
 
 describe("the studio's settings", () => {
   it("come back as they were saved", () => {
-    const storage = box(), mine = { field: 70, mouse: 0.5, sound: 0, music: 30, moveStep: 0.25, turnStep: 45 };
+    const storage = box(), mine = { field: 70, mouse: 0.5, look: 0.7, sound: 0, music: 30, moveStep: 0.25, turnStep: 45 };
     saveSettings(storage, mine);
     expect(readSettings(storage)).toEqual(mine);
+  });
+
+  it("keep the turn in Play that somebody had set before Play had a speed of its own", () => {
+    const from = (saved: object) => readSettings(box({ "p2w-settings": JSON.stringify({ ...DEFAULTS, look: undefined, ...saved }) })).look;
+    expect(from({ mouse: 1 })).toBe(1);
+    expect(from({ mouse: 0.5 })).toBe(0.8);
+    expect(from({ mouse: 3 })).toBe(3);
+    expect(from({ mouse: 0.5, look: 1.2 })).toBe(1.2);
   });
 
   it("fall back to the usual when something else was saved", () => {
