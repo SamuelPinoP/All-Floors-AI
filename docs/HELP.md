@@ -233,7 +233,9 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 
 ## Hear a world
 
-Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. In a house or villa with more than one floor, stairs go up to a landing with bedrooms, a bath and more. Just walk up: you don't need to jump. Upper floors of blocks of flats, offices and towers can't be reached yet. A building without a door stays closed.
+Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. In a house or villa with more than one floor, stairs go up to a landing with bedrooms, a bath and more. Just walk up: you don't need to jump. A villa with a lower roof has a door upstairs onto it, as a terrace.
+
+Blocks of flats have stairs too, with a flat or two on every floor and a door onto the roof at the top. A block with more than six floors over the street has a lift at the end of its hallway. Offices and towers have one in the lobby: walk in, press **E**, and it takes you to a floor with desks, then to the roof, then back to the street. Their other floors stay closed, and so do those above the sixth in a block of flats. A building without a door stays closed.
 
 In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps, and wading, swimming, diving and falling into water sound like water. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 

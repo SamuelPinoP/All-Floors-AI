@@ -85,6 +85,8 @@ export interface Inside extends Storey {
   doors: Door[];
   /** Everything that stands in the way: walls, what is above the rooms, and furniture. */
   blocks: Block[];
+  /** The same for whatever stays on the street, with all that is above the street floor as one solid piece. */
+  street: Block[];
   /** What feet stand on: the floor and the steps up to it. */
   floors: Block[];
 }
@@ -721,8 +723,8 @@ function build(plan: Plan): Inside | null {
     const goesOn = stairs !== null && level < frames.length - 1, well = level && stairs ? stairs.well : null, main = Math.max(0, plans[level].findIndex(({ use }) => use === "living" || use === "hallway" || use === "landing")), lift = stops.filter((stop) => Math.abs(stop.floor - frame.floor) < 0.1);
     return storeyOf(frame, well, () => {
       const taken = [...(!stairs ? [] : goesOn ? [stairs.foot] : [stairs.well]), ...lift.map(shaftOf)], gates = [...(!stairs ? [] : [...(goesOn ? [stairs.start] : []), ...(level ? [stairs.end] : [])]), ...lift.map(waitingAt)], dicey = level ? dice(plan.seed * 57 + 13 + level * 7919) : roll;
-      const rooms = plans[level].map(({ from: _, ...rect }, i): Room =>
-        ({ ...rect, openings: openingsOf(frame, rect, CUT[plan.look], !level), pieces: [], lamps: [], glows: [], taken: i === main ? taken : [], gates: i !== main ? [] : level && stairs && frame !== head ? [...gates, stairs.aisle] : gates }));
+      const rooms = plans[level].map(({ x0, x1, z0, z1, use }, i): Room =>
+        ({ x0, x1, z0, z1, use, openings: openingsOf(frame, { x0, x1, z0, z1 }, CUT[plan.look], !level), pieces: [], lamps: [], glows: [], taken: i === main ? taken : [], gates: i !== main ? [] : level && stairs && frame !== head ? [...gates, stairs.aisle] : gates }));
       if (plan.look === "house" || plan.look === "villa" || level) for (let i = 1; i < rooms.length; i++) {
         const from = rooms[plans[level][i].from ?? 0];
         join(from, rooms[i], frame.floor, frame.ceiling, dicey, [...from.taken, ...(level ? [] : from.gates)], level > 0);
@@ -742,7 +744,7 @@ function build(plan: Plan): Inside | null {
     const cut = office!, stories = tiers.map((tier): Block => ({ ...rectOf({ x: 0, z: 0, w: tier.w, d: tier.d }), y0: tier.from, y1: tier.to }));
     return [{ x0, x1, z0, z1, y0: ceiling, y1: tiers[0].from }, ...stories.flatMap((tier) => tier.y0 < cut.floor && tier.y1 > cut.floor ? [{ ...tier, y1: cut.floor }, ...(tier.y1 > cut.ceiling + 0.01 ? [{ ...tier, y0: cut.ceiling }] : [])] : [tier])];
   };
-  let blocks: Block[] | null = null;
+  let blocks: Block[] | null = null, low: Block[] | null = null;
   const all = (): Block[] => [
     ...storeys.flatMap((storey, level) => [...wallsOf(storey.frame, storey.rooms, storey.frame === office ? storey.floor : level ? storeys[level - 1].ceiling : -3), ...things(storey)]),
     ...(stairs ? storeys.slice(1).flatMap((storey, i) => [
@@ -765,6 +767,12 @@ function build(plan: Plan): Inside | null {
       return { ...door, x: (spot.x0 + spot.x1) / 2, z: (spot.z0 + spot.z1) / 2 };
     })).concat(stops.map((stop): Door => ({ kind: "lift", x: stop.x, z: stop.z + SHAFT.d / 2, u0: 0, u1: SHAFT.door, v0: stop.floor, v1: stop.floor + SHAFT.tall }))),
     get blocks() { return blocks ??= all(); },
+    get street() {
+      return low ??= [
+        ...wallsOf(frame, storeys[0].rooms, -3), ...things(storeys[0]), ...(stairs ? flight(stairs, storeys[0], storeys[1]).filter(({ y0 }) => y0 < ceiling) : []), ...stops.slice(0, 1).flatMap(shaftBlocks),
+        ...(tiers ? tiers.map((tier, i): Block => ({ ...rectOf({ x: 0, z: 0, w: tier.w, d: tier.d }), y0: i ? tier.from : ceiling, y1: tier.to })) : [{ x0, x1, z0, z1, y0: ceiling, y1: roof ? roof.y : plan.height }]),
+      ];
+    },
     floors: [{ x0, x1, z0, z1, y0: -3, y1: floor }, ...stepsOf(plan, frame)],
   };
 }
@@ -793,7 +801,7 @@ export function groundFloor(plan: Plan, shut = false): Ground {
 }
 
 /** The solid parts of something that isn't solid all through: a building with rooms, a wall with an opening, or a bridge. Null for everything else. */
-export function hollowOf(object: SceneObject): Pick<Inside, "blocks" | "floors"> | null {
+export function hollowOf(object: SceneObject): Pick<Inside, "blocks" | "floors"> & Partial<Pick<Inside, "street">> | null {
   const bridge = isBridge(object);
   if (!bridge && !isWall(object)) return insideOf(object);
   let hollow = walls.get(object);

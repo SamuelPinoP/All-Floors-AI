@@ -1,9 +1,9 @@
+import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import type { Rect } from "./cuts";
-import type { Block, Inside } from "./rooms";
 import { dice, type Plan } from "./plan";
+import type { Block, Inside } from "./rooms";
 import { paint, type Paint, type Shape } from "./shape";
-import * as THREE from "three";
 
 /** One place where a lift stops: the middle of its cabin. Its door looks to the front of the building. */
 export interface Stop {
@@ -29,7 +29,7 @@ export function shaftBlocks(stop: Stop): Block[] {
   const { x0, x1, z0, z1 } = shaftOf(stop), { wall, door, tall } = SHAFT, y0 = stop.floor - 0.1, y1 = stop.floor + stop.high, front = z1 - wall;
   return [
     { x0, x1, z0, z1: z0 + wall, y0, y1 }, { x0, x1: x0 + wall, z0, z1, y0, y1 }, { x0: x1 - wall, x1, z0, z1, y0, y1 },
-    { x0, x1: stop.x - door / 2, z0: front, z1, y0, y1 }, { x0: stop.x + door / 2, x1, z0: front, z1, y0, y1 }, { x0, x1, z0, z1, y0: stop.floor + SHAFT.tall + 0.12, y1 },
+    { x0, x1: stop.x - door / 2, z0: front, z1, y0, y1 }, { x0: stop.x + door / 2, x1, z0: front, z1, y0, y1 }, { x0, x1, z0, z1, y0: stop.floor + tall + 0.12, y1 },
   ];
 }
 
@@ -57,7 +57,7 @@ export function raiseShaft(shape: Shape, stop: Stop, plan: Plan, fine: number, s
   shape.face([[l, lid, back], [r, lid, back], [r, lid, front], [l, lid, front]], paint("plain", "#d9d9d6"));
   shape.light([[l + 0.35, lid - 0.004, back + 0.35], [r - 0.35, lid - 0.004, back + 0.35], [r - 0.35, lid - 0.004, front - 0.3], [l + 0.35, lid - 0.004, front - 0.3]], LIGHT);
   const lined = 0.012;
-  for (let i = 0; i < 3; i++) shape.box(l + (r - l) * i / 3 + 0.01, floor + 0.12, back, l + (r - l) * (i + 1) / 3 - 0.01, lid - 0.06, back + lined, i === 1 ? paint("glass" as Paint["wall"] & "plain", "#c7d0d4") : panel, { back: false });
+  for (let i = 0; i < 3; i++) shape.box(l + (r - l) * i / 3 + 0.01, floor + 0.12, back, l + (r - l) * (i + 1) / 3 - 0.01, lid - 0.06, back + lined, i === 1 ? paint("enamel", "#d3dade") : panel, { back: false });
   for (const [side, low, high] of [[-1, l, l + lined], [1, r - lined, r]] as const) for (let i = 0; i < 2; i++) {
     const from = back + 0.02 + (front - back - 0.04) * i / 2, to = back + 0.02 + (front - back - 0.04) * (i + 1) / 2 - 0.02;
     shape.box(low, floor + 0.12, from, high, lid - 0.06, to, panel, { back: false });

@@ -115,6 +115,17 @@ describe("stairs", () => {
     }
   });
 
+  it("are as solid on the street for loose things, which get a building's upper floors as one block", () => {
+    for (const [name, object] of HOMES) {
+      const { blocks, street, ceiling, floor, frame } = insideOf(object)!, solid = (list: typeof blocks, x: number, y: number, z: number) => list.some((block) => x > block.x0 && x < block.x1 && y > block.y0 && y < block.y1 && z > block.z0 && z < block.z1);
+      expect(street.length).toBeLessThan(blocks.length);
+      for (let i = 0; i < 1500; i++) {
+        const [x, y, z] = [frame.x + ((i * 0.618) % 1 - 0.5) * (frame.w + 1), floor + 0.03 + ((i * 0.414) % 1) * (ceiling - floor - 0.05), frame.z + ((i * 0.732) % 1 - 0.5) * (frame.d + 1)];
+        expect(solid(street, x, y, z), `${name} at ${x}, ${y}, ${z}`).toBe(solid(blocks, x, y, z));
+      }
+    }
+  });
+
   it("have a real window in every bedroom, and none cut by a wall", () => {
     for (const [, object] of HOMES) for (const { rooms, frame } of insideOf(object)!.storeys.slice(1)) {
       for (const room of rooms) if (room.use === "bedroom") expect(room.openings.some(({ sort }) => sort === "window")).toBe(true);

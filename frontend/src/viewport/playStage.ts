@@ -48,9 +48,12 @@ function lying(preview: Preview, height: (x: number, z: number) => number): NonN
 }
 
 /** The boxes of a building that can be walked into, or of a wall with an opening, where they stand in the world. */
-function solids(object: SceneObject): NonNullable<Ground["lying"]> | null {
+function solids(object: SceneObject, loose: SceneObject[]): NonNullable<Ground["lying"]> | null {
   const inside = hollowOf(object), { position: [x, y, z], rotation_y: turn } = object, cos = Math.cos(turn), sin = Math.sin(turn);
-  return inside && [...inside.blocks, ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) => {
+  if (!inside) return null;
+  // Nothing that starts on the street gets upstairs, so there the floors above are one block.
+  const [w, , d] = object.size, high = loose.some(({ position: at }) => at[1] > y + 2 && Math.hypot(at[0] - x, at[2] - z) < Math.hypot(w, d) / 2 + 1);
+  return [...(high ? inside.blocks : inside.street ?? inside.blocks), ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) => {
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
     return { foot: [x + cos * mx + sin * mz, y + y0, z - sin * mx + cos * mz], size: [x1 - x0, y1 - y0, z1 - z0], turn };
   });
@@ -105,12 +108,12 @@ export class PlayStage {
     try {
       const [library, { Physics }] = await Promise.all([loadRapier(), import("../engine/physics")]);
       if (this.over) return;
-      const { terrain } = this.preview, streets = this.streets.shape(), land = shapeOf(terrain);
+      const { terrain } = this.preview, loose = this.preview.objects.filter(({ parts }) => parts?.body), streets = this.streets.shape(), land = shapeOf(terrain);
       const height = (x: number, z: number) => Math.max(groundHeight(terrain, x, z), this.streets.at(x, z)?.y ?? -Infinity);
       this.physics = new Physics(library, this.game, this.preview.objects, {
         size: terrain.size_m, resolution: land?.side ?? terrain.resolution, heights: land?.heights ?? terrain.heights,
         streets: streets?.index ? { corners: new Float32Array(streets.getAttribute("position").array), triangles: new Uint32Array(streets.index.array) } : null,
-        height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height), hollow: solids,
+        height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height), hollow: (object) => solids(object, loose),
       });
       this.physics.onKnock = ({ object }, force) => this.knock?.(object, force);
     } catch (reason) {

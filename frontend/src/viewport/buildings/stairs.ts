@@ -190,13 +190,20 @@ export function stairsIn(frame: Frame, room: Rect, door: Rect, reached: (taken: 
     // No later one can be better.
     if (best && best.cost <= pitch * 2 - 10) break;
     if (meets(stairs.foot, door) || !reached([stairs.foot, stairs.start])) continue;
-    const floors = up.map((level, i) => roomsAt(level, stairs, i < tops.length - 1, homes));
-    if (floors.some((rooms) => !rooms)) continue;
-    const lost = below.slice(0, tops.length).reduce((sum, level) => sum + behind(level, stairs).length, 0), count = Math.min(...floors.map((rooms) => rooms!.length));
+    const first = roomsAt(up[0], stairs, tops.length > 1, homes);
+    if (!first) continue;
+    const lost = below.slice(0, tops.length).reduce((sum, level) => sum + behind(level, stairs).length, 0);
     // Whoever comes in sees where they begin.
     const { start } = stairs, away = Math.hypot((start.x0 + start.x1 - door.x0 - door.x1) / 2, (start.z0 + start.z1 - door.z0 - door.z1) / 2);
-    const cost = pitch * 2 + lost * 1.2 - Math.min(5, count) * 2 + away * 0.12;
-    if (!best || cost < best.cost - 1e-6) best = { stairs, floors: floors as UpRoom[][], cost };
+    const costs = (count: number) => pitch * 2 + lost * 1.2 - Math.min(5, count) * 2 + away * 0.12, better = (count: number) => !best || costs(count) < best.cost - 1e-6, floors = [first];
+    // The floors above are only worked out where they could make this the best place.
+    while (floors.length < up.length && better(Math.min(...floors.map(({ length }) => length)))) {
+      const rooms = roomsAt(up[floors.length], stairs, floors.length < tops.length - 1, homes);
+      if (!rooms) break;
+      floors.push(rooms);
+    }
+    const count = Math.min(...floors.map(({ length }) => length));
+    if (floors.length === up.length && better(count)) best = { stairs, floors, cost: costs(count) };
   }
   if (!best) return null;
   for (const level of below.slice(0, tops.length)) {
