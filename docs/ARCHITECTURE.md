@@ -230,6 +230,7 @@ The preview payload (`version: 3`) stores heights, masks as base64 u8 bytes, ero
 - Props: streetlights and vehicles are placed along the roads from the centre outwards, benches round the green, the rest against buildings.
 - Vegetation: groves with clearings, close and tall inside, thin and low at the edge, plus street, park and garden trees in settlements. Trees avoid water, roads, plots and ground above the tree line.
 - Landmark: every preview names one (`landmark`): a village's great tree, a city's tallest tower, a summit, or a great tree on an open rise. `viewport/firstView.ts` frames it; summits use the landscape view.
+- The whole world from outside (`SceneView.lookFromOutside`): the camera stands where the whole land fits (`viewport/tableModel.ts`), haze and the finishing steps are left out, and the ground's shader greys the land past the world's edge and draws a line along it (`groundFaint`). `components/WholeWorld.tsx` keeps the names of places over it (`lib/placeNames.ts`), and **Heights** colours the ground by height, in the ground's own shader. Play's map (`components/PlayMap.tsx`) uses the same names.
 - Lighting: time-of-day and weather presets, fog, neon accents, rain flag, moon fill, light points.
 - Object budget: 1,500 preview objects, and up to 4,000 on 2 km of land, where the usual number of trees grows with the land; truncation is reported.
 

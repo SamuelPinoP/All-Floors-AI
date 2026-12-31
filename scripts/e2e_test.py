@@ -994,6 +994,46 @@ def another_program(studio: Studio) -> str:
     return "a bell went to a folder in two files, one came back changed as a new version, and the first was chosen again"
 
 
+def whole_world(studio: Studio) -> str:
+    """The whole world from outside, its names and heights, a click that goes there, and the map in Play (#553)."""
+    page = studio.page
+    page.emulate_media(reduced_motion="reduce")
+    studio.open_world()
+    studio.button("Whole world (M)").click()
+    bar = page.get_by_role("group", name="Whole world")
+    expect(bar).to_be_visible()
+    names = page.get_by_role("list", name="Names of places")
+    page.wait_for_function("""() => [...document.querySelectorAll('.whole-world__name')].filter((tag) => tag.style.visibility === 'visible').length > 2""",
+                           timeout=WAIT_MS)
+    page.wait_for_timeout(1500)
+    studio.shot("whole-world")
+    bar.get_by_role("button", name="Heights").click()
+    page.wait_for_timeout(1500)
+    studio.shot("whole-world-heights")
+    bar.get_by_role("button", name="Names").click()
+    expect(names).to_have_count(0)
+    # A click goes to that place, and M comes back out and in again.
+    box = page.locator(".viewport canvas").first.bounding_box()
+    assert box is not None
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    expect(bar).to_have_count(0)
+    page.wait_for_timeout(1500)
+    studio.shot("whole-world-place")
+    page.keyboard.press("m")
+    expect(bar).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(bar).to_have_count(0)
+    page.get_by_role("button", name="Play world").click()
+    page.locator(".play__hints").wait_for(timeout=WAIT_MS * 2)
+    page.keyboard.press("m")
+    expect(page.get_by_role("complementary", name="Map")).to_be_visible()
+    page.wait_for_timeout(800)
+    studio.shot("play-map")
+    page.keyboard.press("m")
+    expect(page.get_by_role("complementary", name="Map")).to_have_count(0)
+    return "the whole world showed with its names and heights, a click went to a place, and Play had its map"
+
+
 def handles(studio: Studio) -> str:
     """Drag a cottage with the mouse, fly, add another by dragging its card, then undo it all."""
     page = studio.page
@@ -2154,6 +2194,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "home": ("Home screen", home_screen),
     "picture": ("A world from a photo", from_a_picture),
     "handles": ("Move things by hand", handles),
+    "whole-world": ("The whole world from outside", whole_world),
     "play": ("Play the world", play_the_world),
     "talk": ("Talk to somebody", talk_to_someone),
     "person": ("Somebody from a description", describe_somebody),

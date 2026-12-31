@@ -7,18 +7,19 @@ import type { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { FightHud, fightKeys } from "./FightHud";
+import { PlayMap } from "./PlayMap";
 import { TalkPanel } from "./TalkPanel";
 import { ItemCount } from "./ItemCount";
 import { PhotoPanel } from "./PhotoPanel";
 import "./PlayScreen.css";
 
-const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["Esc", "Menu"]];
+const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["M", "Map"], ["Esc", "Menu"]];
 
 /** What lies over the world in Play: hints that fade, what's close enough to use, and a menu on Esc. */
 export function PlayScreen({ view, preview, projectId, onPicture, onProject, onLeave }: {
   view: () => SceneView | null; preview: Preview; projectId: string; onPicture: (id: string, picture: Blob) => void; onProject: (project: Project) => void; onLeave: () => void;
 }) {
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState(false), [map, setMap] = useState(false);
   const [photo, setPhoto] = useState<PhotoSettings | null>(null);
   const [talking, setTalking] = useState<SceneObject | null>(null);
   const [holding, setHolding] = useState(() => view()?.holdsPointer() ?? false);
@@ -119,6 +120,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
         event.preventDefault();
         openMenu();
       } else if (event.code === "KeyV") options(!firstPerson, cycle);
+      else if (event.code === "KeyM") setMap((open) => !open);
     };
     document.addEventListener("pointerlockchange", onCapture);
     window.addEventListener("keydown", onKey);
@@ -161,6 +163,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
   return (<>
     <div className="play">
       <ItemCount {...items} />
+      {map && !menu && !talking && <PlayMap view={view} preview={preview} />}
       <FightHud view={view} preview={preview} />
       {quest && (
         <aside className="play__quest" aria-label="Quest">

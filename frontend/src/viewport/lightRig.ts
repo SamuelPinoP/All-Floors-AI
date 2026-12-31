@@ -88,6 +88,9 @@ export class LightRig {
     return this.settings ? skyState({ ...this.settings, hour }, this.size).lightDirection : [0.6, 0.5, 0.6];
   }
 
+  /** Without haze, as when the whole world is looked at from outside. */
+  clear = false;
+
   /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */
   apply(settings: AtmosphereSettings, gradual = false) {
     this.settings = settings;
@@ -105,7 +108,7 @@ export class LightRig {
     if (!(this.scene.fog instanceof THREE.FogExp2)) this.scene.fog = new THREE.FogExp2(0xffffff, 0);
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.setRGB(...state.haze);
-    fog.density = state.hazeDensity;
+    fog.density = this.clear ? 0 : state.hazeDensity;
     this.renderer.toneMappingExposure = state.exposure;
     this.scene.environmentIntensity = state.skyIntensity;
     const key = [state.zenith, state.horizon, state.glow, state.sunDirection].flat().map((v) => v.toFixed(2)).join();

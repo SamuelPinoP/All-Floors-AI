@@ -22,7 +22,9 @@ import { groundHeight } from "../viewport/playWorld";
 import { ArrivalSteps } from "./ArrivalSteps";
 import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
-import { Orbit, Reset, Wireframe } from "./Icons";
+import { KEYS } from "../lib/shortcuts";
+import { MapIcon, Orbit, Reset, Wireframe } from "./Icons";
+import { WholeWorld } from "./WholeWorld";
 import type { Facing } from "../lib/axisBall";
 import { AxisBall } from "./AxisBall";
 import { FirstSteps } from "./FirstSteps";
@@ -54,7 +56,8 @@ export interface ViewportHandle {
   /** Draws a model that is being changed, and lets the pointer move its parts. */
   workbench: (...args: Parameters<SceneView["workbench"]>) => Workbench | null;
   /** Looks at what is selected, or at the world, from one side. */
-  look: (side: Side | "world") => void;
+  /** From one side, from the first view, or the whole world from outside. */
+  look: (side: Side | "first" | "world") => void;
   /** Goes over to a spot on the ground. */
   goTo: (spot: [number, number, number], far?: number) => void;
   /** How high the ground is at a place. */
@@ -195,7 +198,21 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   const getFacing = useCallback(() => viewRef.current?.facing() ?? null, []);
   const ballRef = useRef<((facing: Facing) => void) | null>(null);
 
-  selectRef.current = onSelect;
+  const [outside, setOutside] = useState(false), outsideRef = useRef(false);
+  /** Looks at the whole world from outside, or goes back to where the view was, or to a place. */
+  const lookOutside = useCallback((on: boolean, to?: [number, number, number]) => {
+    viewRef.current?.lookFromOutside(on, to);
+    outsideRef.current = viewRef.current?.outside ?? false;
+    setOutside(outsideRef.current);
+  }, []);
+  const comeBack = useCallback(() => lookOutside(false), [lookOutside]);
+  // Another world, and Play, begin inside it.
+  useEffect(() => { lookOutside(false); }, [projectId, playing, lookOutside]);
+
+  selectRef.current = (id, add, alone) => {
+    const spot = outsideRef.current && pointer.current && viewRef.current?.groundAt(...pointer.current, false);
+    if (spot) lookOutside(false, spot); else onSelect(id, add, alone);
+  };
   frameRef.current = onFrame;
   menuRef.current = onMenu;
   statsRef.current = onStats;
@@ -330,7 +347,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     workbench: (...args) => viewRef.current?.workbench(...args) ?? null,
-    look: (side) => { if (side === "world") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side); },
+    look: (side) => {
+      if (side === "world") { lookOutside(!outsideRef.current); return; }
+      lookOutside(false);
+      if (side === "first") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side);
+    },
     goTo: (spot, far) => viewRef.current?.goTo(spot, far),
     groundAt: (x, z) => (preview ? groundHeight(preview.terrain, x, z) : 0),
     pointedAt: () => {
@@ -393,13 +414,16 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
         <div className="viewport__corner">
           <AxisBall facing={getFacing} turned={ballRef} onLook={(side) => viewRef.current?.viewFrom(side)} onTurn={(across, down) => viewRef.current?.turnBy(across, down)} />
           <div className="viewport__tools" role="toolbar" aria-label="Camera" aria-orientation="vertical">
-            <IconButton label="Frame the world" tip="left" onClick={() => viewRef.current?.frameWorld()}><Reset size={16} /></IconButton>
+            <IconButton label={`Whole world (${KEYS.world})`} tip="left" aria-pressed={outside} disabled={Boolean(arriving)} onClick={() => lookOutside(!outside)}><MapIcon size={16} /></IconButton>
+            <IconButton label="Back to the first view" tip="left" onClick={() => { lookOutside(false); viewRef.current?.frameWorld(); }}><Reset size={16} /></IconButton>
             <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
               onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
             <Menu label="How the world is drawn" icon items={LOOKS.map(({ look: one, ...item }) => ({ ...item, checked: look === one, onSelect: () => setLook(one) }))}><Wireframe size={16} /></Menu>
           </div>
         </div>
       )}
+
+      {outside && preview && !playing && <WholeWorld view={getView} preview={preview} onLeave={comeBack} />}
 
       {playing && preview && projectId && (
         <PlayScreen view={getView} preview={preview} projectId={projectId} onPicture={onPicture} onProject={onPlayChange} onLeave={onExitPlay} />
