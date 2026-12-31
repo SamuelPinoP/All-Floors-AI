@@ -31,6 +31,8 @@ export interface Frame {
   doors: Doorway[];
   /** The windows of the front, the right side, the back and the left. */
   windows: [Hole[], Hole[], Hole[], Hole[]];
+  /** The floors above it, from the second up, for a building that can have stairs. */
+  up?: Frame[];
 }
 
 const none = (): Frame["windows"] => [[], [], [], []];
@@ -43,12 +45,17 @@ export function houseKind(plan: Plan): number | null {
   return plan.wall ? null : Math.floor(roll.roll() * STEEP.length);
 }
 const STEEP = [1.05, 1.1, 0.9, 0.85, 0.75];
+/** The lowest that a floor of a house is, from one to the next. */
+const LOWEST = 2.55;
 
 export function houseFrame(plan: Plan) {
   const kind = houseKind(plan), steep = plan.spooky ? 1.35 : kind === null ? 0.95 : STEEP[kind], over = Math.min(0.45, Math.min(plan.width, plan.depth * 1.5) * 0.05), porch = plan.door ? Math.min(0.75, plan.depth * 0.12) : 0;
   const w = plan.width - over * 2, d = plan.depth - over * 2 - porch * 0.6, z = -porch * 0.3;
   const alongX = plan.roof === "hip" || w >= d * 0.92, span = plan.roof === "hip" ? Math.min(w, d) : alongX ? d : w;
-  const rise = plan.roof === "flat" ? 0 : Math.max(Math.min(0.8, plan.height * 0.16), Math.min(span / 2 * (plan.roof === "hip" ? 0.72 : steep), plan.height * 0.5, plan.height - 2.7));
+  let rise = plan.roof === "flat" ? 0 : Math.max(Math.min(0.8, plan.height * 0.16), Math.min(span / 2 * (plan.roof === "hip" ? 0.72 : steep), plan.height * 0.5, plan.height - 2.7));
+  // A house with a second floor has a flatter roof rather than only an attic, where that is enough to stand up in both.
+  const flatter = plan.height - 0.32 - LOWEST * 2;
+  if (rise && plan.floors > 1 && Math.round((plan.height - rise - 0.32) / 2.85) < 2 && flatter > Math.max(1.2, span / 2 * (plan.roof === "hip" ? 0.32 : 0.38))) rise = flatter;
   const eave = plan.height - rise, step = Math.min(0.32, eave * 0.08);
   const storeys = Math.max(1, Math.min(plan.floors, Math.round((eave - step) / 2.85))), tall = (eave - step) / storeys;
   // Old houses have tall, narrow windows.
@@ -60,7 +67,15 @@ export function houseFrame(plan: Plan) {
     if (face === 0 && plan.door && bay === doorBay) doors.push({ u0: u - 0.56, v0: step, u1: u + 0.56, v1: step + Math.min(2.15, tall - 0.2), kind: "leaf" });
     else if (face !== 3 || !roll.chance(0.3)) windows[face].push({ u0: u - wide / 2, v0: low, u1: u + wide / 2, v1: low + high });
   }
-  return { x: 0, z, w, d, thick: 0.24, floor: step, ceiling: step + tall - 0.1, doors, windows, over, porch, alongX, span, rise, eave, step, storeys, tall, high, wide, bays };
+  const up = Array.from({ length: storeys - 1 }, (_, i): Frame => {
+    const floor = step + (i + 1) * tall, holes = none();
+    for (let face = 0; face < 4; face++) for (let bay = 0; bay < bays(face); bay++) {
+      const u = (face % 2 ? d : w) * (bay + 0.5) / bays(face), v0 = floor + low - step;
+      if (face !== 3 || !roll.chance(0.3)) holes[face].push({ u0: u - wide / 2, v0, u1: u + wide / 2, v1: v0 + high });
+    }
+    return { x: 0, z, w, d, thick: 0.24, floor, ceiling: floor + tall - 0.1, doors: [], windows: holes };
+  });
+  return { x: 0, z, w, d, thick: 0.24, floor: step, ceiling: step + tall - 0.1, doors, windows, up, over, porch, alongX, span, rise, eave, step, storeys, tall, high, wide, bays };
 }
 
 export function villaFrame(plan: Plan) {
@@ -72,11 +87,27 @@ export function villaFrame(plan: Plan) {
     for (let i = 0; i < count; i++) {
       const u = bay * (i + 0.5);
       if (face === 0 && i === entrance) doors.push({ u0: u - Math.min(0.65, bay * 0.4), v0: 0.02, u1: u + Math.min(0.65, bay * 0.4), v1: Math.min(2.4, tall - 0.3), kind: "leaf" });
-      else windows[face].push(face % 2 === 0 ? { u0: u - bay * 0.41, v0: 0.06, u1: u + bay * 0.41, v1: tall - (top ? 0.35 : 0.42) }
+      // Glass ends where the rooms do, or a wall would stand behind it.
+      else windows[face].push(face % 2 === 0 ? { u0: Math.max(0.36, u - bay * 0.41), v0: 0.06, u1: Math.min(width - 0.36, u + bay * 0.41), v1: tall - (top ? 0.35 : 0.42) }
         : { u0: u - Math.min(1.1, bay * 0.3), v0: tall * 0.42, u1: u + Math.min(1.1, bay * 0.3), v1: tall - 0.45 });
     }
   }
-  return { x: 0, z, w, d, thick: 0.3, floor: 0.02, ceiling: tall - 0.18, doors, windows, floors, parapet, tall, porch, bays };
+  // The upper floors hang over the lowest one, and step in on one side.
+  const roll = dice(plan.seed * 13 + 5), inset = w * 0.14, ahead = 0.55;
+  roll.roll();
+  const left = roll.chance(0.5), fw = w - inset, fd = d + ahead * 0.6;
+  const up = Array.from({ length: floors - 1 }, (_, i): Frame => {
+    const v = (i + 1) * tall, holes = none(), last = i === floors - 2;
+    for (let face = 0; face < 4; face++) {
+      const width = face % 2 ? fd : fw, count = bays(face, width), bay = width / count, big = face % 2 === 0;
+      for (let j = 0; j < count; j++) {
+        const u = bay * (j + 0.5);
+        holes[face].push(big ? { u0: Math.max(0.36, u - bay * 0.41), v0: v + 0.35, u1: Math.min(width - 0.36, u + bay * 0.41), v1: v + tall - (last ? 0.35 : 0.42) } : { u0: u - Math.min(1.1, bay * 0.3), v0: v + tall * 0.42, u1: u + Math.min(1.1, bay * 0.3), v1: v + tall - 0.45 });
+      }
+    }
+    return { x: (left ? 1 : -1) * inset / 2, z: z + ahead * 0.5, w: fw, d: fd, thick: 0.3, floor: v + 0.02, ceiling: v + tall - 0.18, doors: [], windows: holes };
+  });
+  return { x: 0, z, w, d, thick: 0.3, floor: 0.02, ceiling: tall - 0.18, doors, windows, up, floors, parapet, tall, porch, bays };
 }
 
 /** The part of a shop front that is its door, and the glass beside it. */

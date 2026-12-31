@@ -32,6 +32,8 @@ const MADE: Record<Part, keyof Omit<BuildingMaterials, "light" | "dispose">> = {
 };
 /** Metres from the eye within which furniture is drawn. Further out nobody can see it through a window. */
 const FURNISHED = 60;
+/** Rooms upstairs are drawn from here on: windows up there show painted ones from outside, so only somebody inside sees them. */
+const UPSTAIRS = 12;
 const SKIN = new Set<Wall>(["plaster", "brick", "siding", "stone", "concrete", "seam", "enamel", "planks"]);
 
 const COVER = new Set<Wall>(["tiles", "slate", "gravel"]);
@@ -120,11 +122,13 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
     const plan = planOf(object), { inside } = groundFloor(plan, shut);
     shape.place(object.position, rotation_y);
     shape.hung = [];
-    shape.shade = inside && lightOf(inside);
+    shape.shade = inside && lightOf([inside.storeys[0]]);
     RAISE[plan.look](shape, plan, fine);
     if (inside) {
       raiseLeaves(shape, leavesOf(inside, plan.look), leaf);
-      raiseInside(shape, inside, plan, fine, { rooms: true, furniture: !empty });
+      // The floors above come with their furniture, when somebody is near.
+      const all = inside.storeys.map((_, level) => level);
+      raiseInside(shape, inside, plan, fine, { shells: empty ? [0] : all, furniture: empty ? [] : all });
     }
     return;
   }
@@ -155,7 +159,7 @@ export class Buildings extends THREE.Group {
   readonly doors = new Map<string, LeafLook[]>();
   /** Told when a building gets its furniture. */
   furnished: (mesh: THREE.Mesh, ranges: PickRange[]) => void = () => {};
-  private rooms: { object: SceneObject; middle: THREE.Vector3; reach: number; fine: number; mesh: THREE.Mesh | null }[] = [];
+  private rooms: { object: SceneObject; /** Which floor. 0 is the street floor. */ level: number; middle: THREE.Vector3; reach: number; fine: number; mesh: THREE.Mesh | null }[] = [];
   private materials: BuildingMaterials | null = null;
   private textures: ReturnType<typeof createWallTextures> | null = null;
   /** What each building and street thing was made of last time. A change in the world mostly leaves all but one of them as they were. */
@@ -241,21 +245,20 @@ export class Buildings extends THREE.Group {
 
   /** A building gets its furniture when somebody comes near enough to see it. */
   private await(object: SceneObject, fine: number) {
-    if (!insideOf(object)) return;
     const { position: [x, y, z], size } = object;
-    this.rooms.push({ object, middle: new THREE.Vector3(x, y + 2, z), reach: Math.hypot(size[0], size[2]) / 2, fine, mesh: null });
+    insideOf(object)?.storeys.forEach(({ floor }, level) => this.rooms.push({ object, level, middle: new THREE.Vector3(x, y + floor + 2, z), reach: Math.hypot(size[0], size[2]) / 2, fine, mesh: null }));
   }
 
-  private furnish({ object, reach, fine }: (typeof this.rooms)[number]): THREE.Mesh | null {
+  private furnish({ object, level, middle, reach, fine }: (typeof this.rooms)[number]): THREE.Mesh | null {
     const plan = planOf(object), { inside } = groundFloor(plan), shape = new Shape();
     if (!inside || !this.materials) return null;
-    raiseInside(shape, inside, plan, fine, { rooms: false, furniture: true });
-    const { stuff, lights, clear } = shape.build();
+    raiseInside(shape, inside, plan, fine, { shells: level ? [level] : [], furniture: [level] });
+    const { stuff, inside: walls, lights, clear, glazing } = shape.build();
     if (!stuff) return null;
     const mesh = this.mesh("stuff", stuff, this.materials.inside), ranges = [{ start: 0, count: stuff.index!.count / 3, id: object.id }];
-    stuff.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), reach + 3);
-    // Bulbs, and glass over a counter.
-    for (const [part, geometry] of [["lights", lights], ["clear", clear]] as const) if (geometry) mesh.add(this.mesh(part, geometry, this.materials[MADE[part]]));
+    stuff.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, middle.y - object.position[1], 0), reach + 3);
+    // Bulbs, glass over a counter, and the walls and windows of an upper floor.
+    for (const [part, geometry] of [["lights", lights], ["clear", clear], ["inside", walls], ["glazing", glazing]] as const) if (geometry) mesh.add(this.mesh(part, geometry, this.materials[MADE[part]]));
     mesh.position.set(...object.position);
     mesh.rotation.y = object.rotation_y;
     mesh.updateMatrix();
@@ -269,9 +272,9 @@ export class Buildings extends THREE.Group {
   update(eye: THREE.Vector3): boolean {
     let changed = false, made = false;
     for (const room of this.rooms) {
-      const away = room.middle.distanceTo(eye) - room.reach, shown = away < FURNISHED;
+      const away = room.middle.distanceTo(eye) - room.reach, shown = away < (room.level ? UPSTAIRS : FURNISHED);
       // One at a time, so the picture never stands still for long, unless somebody is about to walk in.
-      if (shown && !room.mesh && (!made || away < 14)) { room.mesh = this.furnish(room); made = changed = true; }
+      if (shown && !room.mesh && (!made || !room.level && away < 14)) { room.mesh = this.furnish(room); made = changed = true; }
       if (!room.mesh || room.mesh.visible === shown) continue;
       room.mesh.visible = shown;
       changed = true;

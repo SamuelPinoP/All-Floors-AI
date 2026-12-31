@@ -175,7 +175,7 @@ describe("the rooms behind them", () => {
       for (const room of rooms(inside)) {
         const { x, z } = spot(home, (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2);
         expect(roomAt(home, x, 7 + inside.floor + 1.6, z)).toBe(room);
-        expect(roomAt(home, x, 7 + inside.ceiling + 0.3, z)).toBeNull();
+        expect(roomAt(home, x, 7 + inside.storeys[inside.storeys.length - 1].ceiling + 0.3, z)).toBeNull();
       }
       const out = spot(home, 0, home.size[2] / 2 + 1);
       expect(roomAt(home, out.x, 8.6, out.z)).toBeNull();

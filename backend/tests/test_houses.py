@@ -168,9 +168,14 @@ def test_more_designs_come_without_changing_the_world(client, world):
 def test_what_cannot_be_built_is_said_and_the_rest_is_offered(client, world):
     result = said(client, world, "Add a house with stairs and a pool near the lake")
     assert len(last(result)["designs"]["rounds"][0]["designs"]) == houses.COUNT
-    assert "stairs" in result["reply"] and "pool" in result["reply"] and "near the lake" in result["reply"]
+    for words in ("stairs to a second floor", "pool", "near the lake"):
+        assert words in result["reply"]
     tall = said(client, world, "Add a house with two floors")
-    assert "upper floors can't be reached" in tall["reply"]
+    assert "stairs to a second floor" in tall["reply"]
+    # Stairs need somewhere to go, so a house that is asked for with stairs has a second floor.
+    for reply, count in ((result, 2), (tall, 2), (said(client, world, "Add a house with three floors"), 3)):
+        design = last(reply)["designs"]["rounds"][0]["designs"][0]["thing"]
+        assert design["asset"]["params"]["floors"] == count and design["size"][1] > 3 * count
 
 
 def test_mood_and_what_is_inside_can_be_changed_afterwards(client, world):

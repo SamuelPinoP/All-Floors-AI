@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { makePiece, tasteOf, type Taste } from "./furniture";
 import type { Hole } from "./frames";
 import { dice, type Dice, type Plan } from "./plan";
-import { footOf, type Block, type Inside, type Opening, type Room, type Use } from "./rooms";
+import type { Rect } from "./cuts";
+import { raiseFlight, raiseRails } from "./flights";
+import { footOf, type Block, type Inside, type Opening, type Room, type Storey, type Use } from "./rooms";
 import { paint, Side, type Paint, type Point, type Shade, type Shape } from "./shape";
 
-const WHITE = paint("plain", "#f1eee6"), CEILING = paint("plain", "#f3f0ea"), DARK = paint("plain", "#2b2d30");
+const WHITE = paint("plain", "#f1eee6"), CEILING = paint("plain", "#f3f0ea"), DARK = paint("plain", "#2b2d30"), DIM = paint("plain", "#4a453d");
 const WARM = new THREE.Color("#ffdcab");
 /** A cord thin enough to hang a lamp from. */
 const CORD = 0.012;
@@ -26,31 +28,15 @@ function holeOn({ x0, z0, x1, z1 }: Room, { wall, a, b, v0, v1 }: Opening): Hole
 interface Source { at: Point; way: Point; area: number }
 
 /** Light in the rooms of a building: from the sky through every window, from the lamps, and less of both in corners. */
-export function lightOf({ rooms, floor, ceiling }: Inside): Shade {
-  const lit = rooms.map((room) => {
-    const sources: Source[] = [];
-    for (const opening of room.openings) {
-      if (opening.sort === "way") continue;
-      const { wall, a, b, v0, v1 } = opening, patch = Math.max(1.4, Math.sqrt((room.x1 - room.x0) * (room.z1 - room.z0)) / 6), across = Math.max(1, Math.round((b - a) / patch)), up = Math.max(1, Math.round((v1 - v0) / patch));
-      // Doors let in less: they are closed most of the time, unless they are glass.
-      const share = opening.sort === "door" ? 0.45 : 1, way: Point = [wall === 1 ? -1 : wall === 3 ? 1 : 0, 0, wall === 0 ? -1 : wall === 2 ? 1 : 0];
-      for (let i = 0; i < across; i++) for (let j = 0; j < up; j++) {
-        const s = a + (b - a) * (i + 0.5) / across, y = v0 + (v1 - v0) * (j + 0.5) / up;
-        sources.push({ at: wall === 0 ? [s, y, room.z1] : wall === 1 ? [room.x1, y, s] : wall === 2 ? [s, y, room.z0] : [room.x0, y, s], way, area: (b - a) * (v1 - v0) / across / up * share });
-      }
-    }
-    const w = room.x1 - room.x0, d = room.z1 - room.z0, h = ceiling - floor, around = 2 * (w * d + w * h + d * h);
-    return { room, sources, even: sources.reduce((sum, { area }) => sum + area, 0) / around, glow: room.lamps.length * 5.5 / around };
-  });
-  // A room without a window still gets some light through the way into the next one.
-  const most = Math.max(0, ...lit.map(({ even }) => even)), all = lit.map((item) => ({ ...item, even: Math.max(item.even, most * 0.4) }));
+export function lightOf(storeys: Storey[]): Shade {
+  const all = storeys.flatMap(litRooms);
   return ([x, y, z], [nx, ny, nz]) => {
     let nearest = all[0], away = Infinity;
     for (const item of all) {
-      const { x0, x1, z0, z1 } = item.room, gap = Math.max(x0 - x, x - x1, z0 - z, z - z1, 0);
+      const { x0, x1, z0, z1 } = item.room, gap = Math.max(x0 - x, x - x1, z0 - z, z - z1, 0) + Math.max(item.floor - y, y - item.ceiling, 0) * 8;
       if (gap < away) { away = gap; nearest = item; }
     }
-    const { room, sources, even, glow } = nearest;
+    const { room, sources, even, glow, floor, ceiling } = nearest;
     let sky = even * 2.8, lamp = 0.16 + glow * 0.34;
     for (const { at, way, area } of sources) {
       const dx = at[0] - x, dy = at[1] - y, dz = at[2] - z, square = dx * dx + dy * dy + dz * dz, r = Math.sqrt(square) || 1;
@@ -71,6 +57,28 @@ export function lightOf({ rooms, floor, ceiling }: Inside): Shade {
     near(y - floor, ny, 0.62, 0.5); near(ceiling - y, ny, 0.8, 0.5);
     return [Math.min(2.8, 0.40 + sky * 1.8) * open, lamp * (0.35 + 0.65 * open)];
   };
+}
+
+/** The rooms of a floor, with where their light comes from. */
+function litRooms({ rooms, floor, ceiling }: Storey) {
+  const lit = rooms.map((room) => {
+    const sources: Source[] = [];
+    for (const opening of room.openings) {
+      if (opening.sort === "way") continue;
+      const { wall, a, b, v0, v1 } = opening, patch = Math.max(1.4, Math.sqrt((room.x1 - room.x0) * (room.z1 - room.z0)) / 6), across = Math.max(1, Math.round((b - a) / patch)), up = Math.max(1, Math.round((v1 - v0) / patch));
+      // Doors let in less: they are closed most of the time, unless they are glass.
+      const share = opening.sort === "door" ? 0.45 : 1, way: Point = [wall === 1 ? -1 : wall === 3 ? 1 : 0, 0, wall === 0 ? -1 : wall === 2 ? 1 : 0];
+      for (let i = 0; i < across; i++) for (let j = 0; j < up; j++) {
+        const s = a + (b - a) * (i + 0.5) / across, y = v0 + (v1 - v0) * (j + 0.5) / up;
+        sources.push({ at: wall === 0 ? [s, y, room.z1] : wall === 1 ? [room.x1, y, s] : wall === 2 ? [s, y, room.z0] : [room.x0, y, s], way, area: (b - a) * (v1 - v0) / across / up * share });
+      }
+    }
+    const w = room.x1 - room.x0, d = room.z1 - room.z0, h = ceiling - floor, around = 2 * (w * d + w * h + d * h);
+    return { room, sources, even: sources.reduce((sum, { area }) => sum + area, 0) / around, glow: room.lamps.length * 5.5 / around };
+  });
+  // A room without a window still gets some light through the way into the next one.
+  const most = Math.max(0, ...lit.map(({ even }) => even));
+  return lit.map((item) => ({ ...item, floor, ceiling, even: Math.max(item.even, most * 0.4) }));
 }
 
 /**
@@ -124,6 +132,7 @@ function lookOf(use: Use, plan: Plan, taste: Taste, roll: Dice): Look {
     return { floor: paint("planks", roll.pick(["#6d5a48", "#776552"])), walls, accent: paint("planks", "#6b5b4b"), ceiling: paint("plain", "#8d8678"), trim: paint("wood", "#4a3c30"), beams: taste.dark };
   }
   if (use === "kitchen") return { ...base, floor: roll.chance(0.6) ? paint("tile", roll.pick(["#d9d3c4", "#b9c2bd", "#c9a98a"])) : boards };
+  if (use === "bath") return { ...base, floor: paint("tile", roll.pick(["#dcd9d0", "#aebbb9", "#c8b9a4", "#8f9a9c"])), walls: paint("plain", roll.pick(["#eceae3", "#dfe6e6"])), accent: paint("tile", roll.pick(["#e9e7df", "#9db4b3", "#b9c4c0", "#c9a98f"])) };
   if (use === "hallway") return { ...base, floor: paint("tile", roll.pick(["#cfc9bb", "#a7aeb0", "#d8cdb8"])), accent: paint("plain", roll.pick(ACCENTS)) };
   if (use === "shop") return { ...base, floor: roll.pick([boards, paint("tile", "#d2ccc0"), paint("planks", "#a98258")]), walls: roll.chance(0.3) ? paint("brick", roll.pick(["#a86a52", "#d9d2c6"])) : walls };
   if (use === "lobby") return { ...base, floor: paint("slabs", roll.pick(["#d9d4ca", "#b9b6b0", "#8f908f"])), walls: roll.pick([paint("stone", "#c9c1b2"), paint("concrete", "#b9b6af"), walls]), accent: taste.wood, trim: DARK };
@@ -132,20 +141,22 @@ function lookOf(use: Use, plan: Plan, taste: Taste, roll: Dice): Look {
   return { ...base, beams: plan.look === "house" && roll.chance(0.55) ? taste.dark : null };
 }
 
-function shell(shape: Shape, inside: Inside, room: Room, look: Look, plan: Plan, fine: number, shade: Shade) {
+/** `over` is the hole in the ceiling that stairs go up through. */
+function shell(shape: Shape, storey: Storey, room: Room, look: Look, plan: Plan, fine: number, shade: Shade, over: Rect | null, upper: boolean) {
   // Light changes more slowly across a big room, so it needs no more points than a small one.
-  const { floor, ceiling } = inside, { x0, z0, x1, z1 } = room, step = [1.7, 1, 0.75][fine] * Math.min(2, Math.max(1, Math.sqrt((x1 - x0) * (z1 - z0)) / 8)), edges = fine > 0 ? [0.12, 0.42] : [0.4];
-  const flat = (y: number, up: boolean, paintOf: Paint) => {
-    const xs = lines(x0, x1, [], step, edges), zs = lines(z0, z1, [], step, edges);
+  const { floor, ceiling, well } = storey, { x0, z0, x1, z1 } = room, step = [1.7, 1, 0.75][fine] * Math.min(2, Math.max(1, Math.sqrt((x1 - x0) * (z1 - z0)) / 8)), edges = fine > 0 ? [0.12, 0.42] : [0.4];
+  const flat = (y: number, up: boolean, paintOf: Paint, hole: Rect | null) => {
+    const xs = lines(x0, x1, hole ? [hole.x0, hole.x1] : [], step, edges), zs = lines(z0, z1, hole ? [hole.z0, hole.z1] : [], step, edges);
     const lit = xs.map((x) => zs.map((z) => shade([x, y, z], [0, up ? 1 : -1, 0])));
     for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < zs.length; j++) {
+      if (hole && (xs[i] + xs[i + 1]) / 2 > hole.x0 && (xs[i] + xs[i + 1]) / 2 < hole.x1 && (zs[j] + zs[j + 1]) / 2 > hole.z0 && (zs[j] + zs[j + 1]) / 2 < hole.z1) continue;
       const [a, b, c, d] = [xs[i], xs[i + 1], zs[j], zs[j + 1]], [p, q, r, s] = [lit[i][j], lit[i + 1][j], lit[i][j + 1], lit[i + 1][j + 1]];
       if (up) shape.face([[a, y, d], [b, y, d], [b, y, c], [a, y, c]], paintOf, [[a, -d], [b, -d], [b, -c], [a, -c]], undefined, undefined, [r, s, q, p]);
       else shape.face([[a, y, c], [b, y, c], [b, y, d], [a, y, d]], paintOf, [[a, c], [b, c], [b, d], [a, d]], undefined, undefined, [p, q, s, r]);
     }
   };
-  flat(floor, true, look.floor);
-  flat(ceiling, false, look.ceiling);
+  flat(floor, true, look.floor, well);
+  flat(ceiling, false, look.ceiling, over);
   const home = room.use !== "works" && room.use !== "lobby";
   for (let wall = 0; wall < 4; wall++) {
     const side = wallOf(shape, room, wall), openings = room.openings.filter((opening) => opening.wall === wall), holes = openings.map((opening) => holeOn(room, opening)), skin = wall === 2 ? look.accent : look.walls;
@@ -162,6 +173,7 @@ function shell(shape: Shape, inside: Inside, room: Room, look: Look, plan: Plan,
       shape.face([at(u1, v0, -deep), at(u1, v0, 0), at(u1, v1, 0), at(u1, v1, -deep)], trim, [[0, v0], [deep, v0], [deep, v1], [0, v1]]);
       shape.face([at(u0, v1, -deep), at(u1, v1, -deep), at(u1, v1, 0), at(u0, v1, 0)], trim);
       shape.face([at(u0, v0, 0), at(u1, v0, 0), at(u1, v0, -deep), at(u0, v0, -deep)], sort === "window" ? trim : look.floor, [[u0, 0], [u1, 0], [u1, deep], [u0, deep]]);
+      if (upper && sort === "window") frameIn(side, hole, deep, plan, fine);
       if (fine === 0) return;
       // Boards around it, and a sill to put things on.
       const wide = room.use === "works" ? 0.06 : 0.075, out = 0.018, c = { bottom: false };
@@ -177,23 +189,40 @@ function shell(shape: Shape, inside: Inside, room: Room, look: Look, plan: Plan,
       if (to - from > 0.05) side.box(from, floor, 0, to, floor + high, 0.016, look.trim, { bottom: false });
       from = hole.u1 + 0.075;
     }
-    if (["living", "bedroom", "study"].includes(room.use) && plan.look !== "villa" || room.use === "bedroom") openings.forEach((opening, i) => { if (opening.sort === "window") curtains(side, holes[i], inside, room, wall, fine, dice(plan.seed * 3 + wall * 7 + i)); });
+    if (["living", "bedroom", "study"].includes(room.use) && plan.look !== "villa" || room.use === "bedroom") openings.forEach((opening, i) => { if (opening.sort === "window") curtains(side, holes[i], storey, room, wall, fine, dice(plan.seed * 3 + wall * 7 + i)); });
   }
-  if (look.beams && fine > 0) beams(shape, inside, room, look.beams);
+  if (look.beams && fine > 0) beams(shape, storey, room, look.beams, over);
 }
 
-/** Beams across the short way of a room. */
-function beams(shape: Shape, { ceiling }: Inside, { x0, z0, x1, z1, use }: Room, look: Paint) {
+/** The inner side of a window upstairs: its frame, bars and glass. From outside it shows a painted room, so nothing up there is drawn before somebody comes. */
+function frameIn(side: Side, { u0, v0, u1, v1 }: Hole, deep: number, plan: Plan, fine: number) {
+  const villa = plan.look === "villa", look = plan.spooky ? DIM : villa ? DARK : WHITE, bar = villa ? 0.055 : 0.06, back = -deep - 0.035, front = -deep + 0.004, faces = { sides: fine > 0, top: fine > 0, bottom: fine > 0 };
+  const across = villa ? Math.max(1, Math.round((u1 - u0) / 1.5)) : 2, down = villa ? 1 : v1 - v0 > 1.1 ? 3 : 2, piece = (a: number, b: number, c: number, d: number) => side.box(a, b, back, c, d, front, look, faces);
+  piece(u0, v0, u1, v0 + bar);
+  piece(u0, v1 - bar, u1, v1);
+  piece(u0, v0 + bar, u0 + bar, v1 - bar);
+  piece(u1 - bar, v0 + bar, u1, v1 - bar);
+  for (let i = 1; i < across; i++) { const u = u0 + (u1 - u0) * i / across; piece(u - bar * 0.4, v0 + bar, u + bar * 0.4, v1 - bar); }
+  for (let i = 1; i < down; i++) { const v = v0 + (v1 - v0) * i / down; piece(u0 + bar, v - bar * 0.3, u1 - bar, v + bar * 0.3); }
+  side.screen(u0, v0, u1, v1, back + 0.01, true);
+}
+
+/** Beams across the short way of a room, but not across the stairs. */
+function beams(shape: Shape, { ceiling }: Storey, { x0, z0, x1, z1, use }: Room, look: Paint, over: Rect | null) {
   const alongX = x1 - x0 < z1 - z0, long = alongX ? z1 - z0 : x1 - x0, works = use === "works", count = Math.max(2, Math.round(long / (works ? 3 : 1.05))), wide = works ? 0.11 : 0.075, high = works ? 0.34 : 0.15;
   for (let i = 0; i < count; i++) {
     const at = (alongX ? z0 : x0) + long * (i + 0.5) / count;
-    if (alongX) shape.box(x0, ceiling - high, at - wide, x1, ceiling, at + wide, look, { bottom: true, top: false });
-    else shape.box(at - wide, ceiling - high, z0, at + wide, ceiling, z1, look, { bottom: true, top: false });
+    const [low, end] = alongX ? [x0, x1] : [z0, z1], [near, far, from, to] = !over ? [0, 0, 0, 0] : alongX ? [over.z0, over.z1, over.x0, over.x1] : [over.x0, over.x1, over.z0, over.z1];
+    for (const [a, b] of over && at + wide > near && at - wide < far ? [[low, from], [to, end]] : [[low, end]]) {
+      if (b - a < 0.02) continue;
+      if (alongX) shape.box(a, ceiling - high, at - wide, b, ceiling, at + wide, look, { bottom: true, top: false });
+      else shape.box(at - wide, ceiling - high, a, at + wide, ceiling, b, look, { bottom: true, top: false });
+    }
   }
 }
 
 /** Cloth on both sides of a window, in folds. It ends over whatever stands under the window. */
-function curtains(side: Side, { u0, u1, v0, v1 }: Hole, { floor, ceiling }: Inside, room: Room, wall: number, fine: number, roll: Dice) {
+function curtains(side: Side, { u0, u1, v0, v1 }: Hole, { floor, ceiling }: Storey, room: Room, wall: number, fine: number, roll: Dice) {
   const top = Math.min(ceiling - 0.06, v1 + 0.16), wide = Math.min(0.42, (u1 - u0) * 0.3), out = 0.085, look = paint("cloth", roll.pick(["#e9e0cf", "#c9b79a", "#8fa1a3", "#b98a70", "#dcd8cf", "#7f8f7f"]));
   const low = Math.max(0, u0 - 0.2), high = Math.min(side.width, u1 + 0.2), below = room.pieces.some((piece) => {
     const foot = footOf(piece), hole = holeOn(room, { wall: wall as Opening["wall"], a: wall % 2 ? foot.z0 : foot.x0, b: wall % 2 ? foot.z1 : foot.x1, v0: 0, v1: 0, sort: "window", deep: 0 });
@@ -236,7 +265,7 @@ function shadeUnder(shape: Shape, room: Room, floor: number, look: Paint, shade:
   shape.shade = shade;
 }
 
-function lamps(shape: Shape, { ceiling }: Inside, room: Room, taste: Taste, fine: number, roll: Dice) {
+function lamps(shape: Shape, { ceiling }: Storey, room: Room, taste: Taste, fine: number, roll: Dice) {
   const n = fine > 0 ? 18 : 8, metal = roll.pick([DARK, paint("enamel", "#b08a4a"), taste.metal]), cloth = paint("cloth", "#efe4cf"), round = roll.chance(0.5);
   for (const [x, y, z] of room.lamps) {
     if (room.use === "lobby") {
@@ -285,22 +314,45 @@ function webs(shape: Shape, { x0, z0, x1, z1 }: Room, ceiling: number, roll: Dic
   }
 }
 
-/** Draws the rooms behind a building's doors: their walls, floors and ceilings, and what stands in them. */
-export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: number, parts: { rooms: boolean; furniture: boolean }) {
-  const roll = dice(plan.seed * 37 + 21), taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), shade = lightOf(inside), { floor } = inside;
-  for (const room of inside.rooms) {
-    const look = lookOf(room.use, plan, taste, roll), lamp = dice(plan.seed * 43 + Math.round(room.x0 * 11 + room.z0 * 17));
-    shape.shade = shade;
-    if (parts.rooms) shape.into("inside", () => shell(shape, inside, room, look, plan, fine, shade));
-    if (parts.furniture) shape.into("stuff", () => {
-      lamps(shape, inside, room, taste, fine, lamp);
-      if (plan.spooky && fine > 0) webs(shape, room, inside.ceiling, lamp);
-      if (fine > 0) shadeUnder(shape, room, floor, look.floor, shade);
-      for (const piece of room.pieces) {
-        const low = floor + (piece.y === undefined ? 0 : piece.y - piece.h / 2);
-        shape.shade = around(shade, { ...footOf(piece), y0: low, y1: low + piece.h });
-        makePiece(shape, piece, floor, taste, fine);
-      }
+/** The edges of the hole between two floors, as somebody on the stairs sees them. */
+function edges(shape: Shape, { x0, x1, z0, z1 }: Rect, low: number, high: number, look: Paint) {
+  shape.face([[x0, low, z0], [x1, low, z0], [x1, high, z0], [x0, high, z0]], look);
+  shape.face([[x1, low, z1], [x0, low, z1], [x0, high, z1], [x1, high, z1]], look);
+  shape.face([[x0, low, z1], [x0, low, z0], [x0, high, z0], [x0, high, z1]], look);
+  shape.face([[x1, low, z0], [x1, low, z1], [x1, high, z1], [x1, high, z0]], look);
+}
+
+/**
+ * Draws the rooms behind a building's doors: their walls, floors and ceilings, the stairs that go up from them, and what
+ * stands in them. `shells` and `furniture` say of which floors: 0 is the street floor.
+ */
+export function raiseInside(shape: Shape, inside: Inside, plan: Plan, fine: number, { shells, furniture }: { shells: number[]; furniture: number[] }) {
+  const taste = tasteOf(plan.seed, plan.look !== "house", plan.spooky), { storeys, stairs } = inside, near = storeys.filter((_, level) => [...shells, ...furniture].some((other) => Math.abs(other - level) < 2)), shade = lightOf(near);
+  storeys.forEach((storey, level) => {
+    if (!shells.includes(level) && !furniture.includes(level)) return;
+    const roll = dice(plan.seed * 37 + 21 + level * 101), { floor, ceiling } = storey, above = storeys[level + 1];
+    storey.rooms.forEach((room, i) => {
+      const look = lookOf(room.use, plan, taste, roll), lamp = dice(plan.seed * 43 + Math.round(room.x0 * 11 + room.z0 * 17) + level * 211), over = above && i === 0 ? above.well : null;
+      shape.shade = shade;
+      if (shells.includes(level)) shape.into("inside", () => {
+        shell(shape, i ? { ...storey, well: null } : storey, room, look, plan, fine, shade, over, level > 0);
+        if (i || !stairs) return;
+        if (above) {
+          raiseFlight(shape, inside, stairs, level, plan, taste, look.walls, fine);
+          edges(shape, above.well!, ceiling, above.floor, look.trim);
+        }
+        if (level) raiseRails(shape, stairs, floor, Boolean(above), plan, taste, fine);
+      });
+      if (furniture.includes(level)) shape.into("stuff", () => {
+        lamps(shape, storey, room, taste, fine, lamp);
+        if (plan.spooky && fine > 0) webs(shape, room, ceiling, lamp);
+        if (fine > 0) shadeUnder(shape, room, floor, look.floor, shade);
+        for (const piece of room.pieces) {
+          const low = floor + (piece.y === undefined ? 0 : piece.y - piece.h / 2);
+          shape.shade = around(shade, { ...footOf(piece), y0: low, y1: low + piece.h });
+          makePiece(shape, piece, floor, taste, fine);
+        }
+      });
     });
-  }
+  });
 }

@@ -12,6 +12,8 @@ function wallAt({ position: [x, y, z], rotation_y }: SceneObject, { x0, y0, z0, 
 
 const FIELD = 58;
 const EYES = 1.62;
+/** With less space than this behind the player, the camera looks for a better place. */
+const NARROW = 2.2;
 /** A lamp close by fills the whole view, so the camera stays this far below them, in metres. */
 const UNDER_LAMPS = 0.55;
 
@@ -22,6 +24,9 @@ export class FollowCamera {
   /** Rooms, up to where their lamps hang. */
   private rooms: Wall[] = [];
   private distance = 4.4;
+  /** How far the view is over the right shoulder, and how much lower than asked, now. */
+  private aside = 0;
+  private tilt = 0;
   private height: number | null = null;
   private speed = 0;
   private bob = 0;
@@ -34,10 +39,10 @@ export class FollowCamera {
     this.walls = objects.filter((object) => object.kind !== "tree" && object.size[1] > 1.2 && Math.max(object.size[0], object.size[2]) > 1).flatMap((object) => {
       const { size: [w, h, d] } = object, inside = hollowOf(object);
       // A building that can be walked into is its walls, what is over them, and tall furniture.
-      return inside ? inside.blocks.filter(({ y0, y1 }) => y1 - y0 > 1.2 || y0 > 1.5).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
+      return inside ? inside.blocks.filter(({ y0, y1, low }) => !low && (y1 - y0 > 1.2 || y0 > 1.5)).map((block) => wallAt(object, block)) : [wallAt(object, { x0: -w / 2, x1: w / 2, y0: 0, y1: h, z0: -d / 2, z1: d / 2 })];
     });
-    this.rooms = objects.flatMap((object) => (insideOf(object)?.rooms ?? []).map(({ x0, z0, x1, z1, lamps }) =>
-      wallAt(object, { x0, z0, x1, z1, y0: 0, y1: Math.min(...lamps.map(([, y]) => y)) - UNDER_LAMPS })));
+    this.rooms = objects.flatMap((object) => (insideOf(object)?.storeys ?? []).flatMap(({ floor, rooms }) => rooms.map(({ x0, z0, x1, z1, lamps }) =>
+      wallAt(object, { x0, z0, x1, z1, y0: floor, y1: Math.min(...lamps.map(([, y]) => y)) - UNDER_LAMPS }))));
     this.height = null;
   }
 
@@ -90,11 +95,27 @@ export class FollowCamera {
       camera.lookAt(camera.position.x - back.x, camera.position.y - back.y, camera.position.z - back.z);
       return;
     }
-    const shoulder = new THREE.Vector3(body.x, this.height + 1.46, body.z);
+    const shoulder = new THREE.Vector3(body.x, this.height + 1.46, body.z), far = 4.4 - 0.9 * this.focused;
     // A little to the right, unless a wall is there, so the player doesn't hide what is ahead.
     const right = new THREE.Vector3(cos, 0, -sin);
-    shoulder.addScaledVector(right, Math.max(0, this.clear(shoulder, right, 0.55 + 0.5 * this.focused) - 0.1));
-    let room = this.clear(shoulder, back, 4.4 - 0.9 * this.focused);
+    let aside = Math.max(0, this.clear(shoulder, right, 0.55 + 0.5 * this.focused) - 0.1), tilt = 0;
+    const behind = (side: number, lean: number) => {
+      const lower = pitch - lean;
+      return this.clear(shoulder.clone().addScaledVector(right, side), new THREE.Vector3(sin * Math.cos(lower), Math.sin(lower), cos * Math.cos(lower)), far);
+    };
+    let best = behind(aside, 0);
+    if (best < NARROW) {
+      // Past an open door there is a wall right behind that shoulder, and none straight behind.
+      const straight = behind(0, 0);
+      if (straight > best + 0.4) { aside = 0; best = straight; }
+      // On stairs the edge of the floor above is behind, and the steps lead down under it.
+      for (const lean of [0.35, 0.7]) if (best < NARROW && behind(aside, lean) > best + 0.8) { tilt = lean; best = behind(aside, lean); }
+    }
+    this.aside = aside < this.aside ? aside : this.aside + (aside - this.aside) * follow(6);
+    this.tilt += (tilt - this.tilt) * follow(9);
+    shoulder.addScaledVector(right, this.aside);
+    back.set(sin * Math.cos(pitch - this.tilt), Math.sin(pitch - this.tilt), cos * Math.cos(pitch - this.tilt));
+    let room = this.clear(shoulder, back, far);
     for (let i = 1; i <= 8; i++) {
       const away = room * i / 8, x = shoulder.x + back.x * away, z = shoulder.z + back.z * away;
       if (shoulder.y + back.y * away < ground(x, z) + 0.32) { room = Math.max(0.6, room * (i - 1) / 8); break; }
@@ -105,7 +126,7 @@ export class FollowCamera {
     camera.position.y = Math.max(camera.position.y, surface(camera.position.x, camera.position.z) + 0.3);
     for (const { x, y, z, cos: c, sin: s, half } of this.rooms) {
       const dx = camera.position.x - x, dz = camera.position.z - z, over = camera.position.y - (y + half.y);
-      if (over > 0 && over < 3 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
+      if (over > 0 && shoulder.y > y - half.y && shoulder.y < y + half.y + 1 && Math.abs(c * dx - s * dz) < half.x && Math.abs(s * dx + c * dz) < half.z) camera.position.y = Math.max(shoulder.y - 0.1, y + half.y);
     }
     const level = water?.at(camera.position.x, camera.position.z) ?? null;
     if (level !== null) camera.position.y = water!.under ? Math.min(camera.position.y, Math.max(level - 0.22, ground(camera.position.x, camera.position.z) + 0.12)) : Math.max(camera.position.y, level + 0.25);
