@@ -19,8 +19,7 @@
 
 .play__caption,
 .play__prompt,
-.play__hints,
-.play__quest {
+.play__hints {
   border-radius: var(--radius-m);
   background: var(--surface-glass);
   color: var(--text-1);
@@ -110,27 +109,6 @@
     visibility: hidden;
     opacity: 0;
   }
-}
-
-.play__quest {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  display: grid;
-  gap: var(--space-1);
-  max-width: 19rem;
-  padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--accent);
-  font-size: var(--type-s);
-}
-
-.play__questname {
-  font-size: var(--type-m);
-}
-
-.play__source {
-  color: var(--text-3);
-  font-size: var(--type-xs);
 }
 
 .play__menu {

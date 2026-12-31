@@ -33,7 +33,6 @@ from app.services.foliage import Coordinate
 from app.services.generation import EventEmitter, GenerationError, ProjectNotFound
 from app.services.picture_prompt import Grid
 from app.services.characters import answer, greeting, persona_of
-from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.spells import MOST_KEPT, Spell, to_keep
 from app.services.starters import starters
@@ -48,22 +47,6 @@ NO_FOLDER = "This folder is gone from your PC. Take the sound further once more.
 MAX_PICTURE_BYTES = 500_000
 # A dense city is about 60 MB.
 MAX_WORLD_BYTES = 400_000_000
-
-
-class PlayQuestRequest(BaseModel):
-    object_id: str = Field(min_length=1, max_length=80)
-
-
-@router.post("/projects/{project_id}/play/quest")
-async def generate_play_quest(project_id: str, body: PlayQuestRequest, request: Request) -> dict[str, Any]:
-    project = request.app.state.store.get(project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    objects = (project.get("preview") or {}).get("objects") or []
-    obj = next((item for item in objects if item.get("id") == body.object_id), None)
-    if obj is None:
-        raise HTTPException(status_code=404, detail="Scene object not found.")
-    return await create_quest(obj, request.app.state.manager, request.app.state.settings.model_configured)
 
 
 class TalkRequest(BaseModel):

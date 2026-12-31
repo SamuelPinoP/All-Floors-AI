@@ -39,7 +39,7 @@ const write = (shelf: Shelf, key: string, value: unknown) => {
 /** The place a player left, unless the game changed so much that it no longer fits. */
 export function readSave(shelf: Shelf, id: string, preview: Preview): GameSave | null {
   const save = read(shelf, `${id}-save`) as Partial<GameSave> | null;
-  if (!save || !validPlaySave({ version: 1, seed: save.seed, position: save.position, quest: null }, preview)) return null;
+  if (!save || !validPlaySave({ version: 1, seed: save.seed, position: save.position }, preview)) return null;
   return { version: 1, seed: save.seed!, position: save.position!, seconds: Number(save.seconds) || 0, found: save.found === true,
     ...(save.world && typeof save.world === "object" ? { world: save.world } : {}) };
 }

@@ -1,11 +1,9 @@
-import asyncio
 import io
 import zipfile
 
 import pytest
 
 from app.engines.play_export import export_godot
-from app.services.play_quest import create_quest
 
 
 def world():
@@ -68,19 +66,10 @@ def test_a_world_past_the_size_limit_is_turned_away(client, monkeypatch):
     assert client.post(f"/api/projects/{project['id']}/export/godot", content=GLB).status_code == 413
 
 
-def test_quest_uses_local_model_and_labels_fallback():
-    class Model:
-        async def ensure_ready(self):
-            pass
-
-        async def complete(self, *args, **kwargs):
-            return {"text": '{"title":"Supply run","description":"Visit the crate."}'}
-
-    obj = {"id": "crate-1", "label": "Supply crate", "kind": "prop"}
-    generated = asyncio.run(create_quest(obj, Model(), True))
-    assert generated["source"] == "local AI" and generated["targetId"] == obj["id"]
-    fallback = asyncio.run(create_quest(obj, Model(), False))
-    assert fallback["source"] == "fallback" and not fallback["completed"]
+def test_nobody_hands_out_quests(client):
+    """Play has only what somebody put there (#529)."""
+    project = client.get("/api/projects").json()["projects"][0]
+    assert client.post(f"/api/projects/{project['id']}/play/quest", json={"object_id": "any"}).status_code in (404, 405)
 
 
 def test_a_godot_game_starts_beside_a_lake_that_came_with_a_floor():

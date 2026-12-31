@@ -4,7 +4,6 @@ import type { LocalAi } from "./lib/localAi";
 import type { Maker, MakerJob } from "./lib/maker";
 import type { PictureLook } from "./lib/pictures";
 import type { Seen } from "./lib/usePicture";
-import type { PlayQuest } from "./viewport/playSession";
 
 export interface GameOptions {
   title: string;
@@ -202,9 +201,6 @@ export const api = {
   rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
   restoreEditHistory: (id: string, cursor: number) =>
     request<Project>(`/api/projects/${id}/edits/history/${cursor}`, { method: "POST" }),
-  playQuest: (id: string, objectId: string) => request<PlayQuest>(`/api/projects/${id}/play/quest`, {
-    method: "POST", body: JSON.stringify({ object_id: objectId }),
-  }),
   loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
   localAi: () => request<LocalAi>("/api/local-ai"),
   startLocalAi: () => request<LocalAi>("/api/local-ai/start", { method: "POST" }),
