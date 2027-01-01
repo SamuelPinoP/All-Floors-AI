@@ -6,6 +6,8 @@ import type { PhotoSettings } from "../viewport/photo";
 import type { SceneView } from "../viewport/SceneView";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { Slider } from "../ui/Field";
+import { LIMITS } from "../lib/settings";
 import { FightHud, fightKeys } from "./FightHud";
 import { PlayMap } from "./PlayMap";
 import { TalkPanel } from "./TalkPanel";
@@ -16,8 +18,10 @@ import "./PlayScreen.css";
 const KEYS: [string, string][] = [["W A S D", "Walk"], ["Shift", "Run"], ["Space", "Jump"], ["Mouse", "Look"], ["V", "Change view"], ["M", "Map"], ["Esc", "Menu"]];
 
 /** What lies over the world in Play: hints that fade, what's close enough to use, and a menu on Esc. */
-export function PlayScreen({ view, preview, projectId, onPicture, onProject, onLeave }: {
-  view: () => SceneView | null; preview: Preview; projectId: string; onPicture: (id: string, picture: Blob) => void; onProject: (project: Project) => void; onLeave: () => void;
+export function PlayScreen({ view, preview, projectId, look, onLook, onPicture, onProject, onLeave }: {
+  view: () => SceneView | null; preview: Preview; projectId: string;
+  /** How fast the mouse turns the view, next to 1. */
+  look: number; onLook: (look: number) => void; onPicture: (id: string, picture: Blob) => void; onProject: (project: Project) => void; onLeave: () => void;
 }) {
   const [menu, setMenu] = useState(false), [map, setMap] = useState(false);
   const [photo, setPhoto] = useState<PhotoSettings | null>(null);
@@ -165,6 +169,7 @@ export function PlayScreen({ view, preview, projectId, onPicture, onProject, onL
           <Button large wide onClick={load}>Go to my saved place</Button>
           <Button large wide onClick={onLeave}>Leave the world</Button>
         </div>
+        <Slider label="Mouse speed" min={LIMITS.look[0]} max={LIMITS.look[1]} step={0.1} value={look} onChange={onLook} />
         <p className="play__menunote" role="status">{notice}</p>
         <ul className="play__keys" aria-label="Controls">
           {[...keys, ["← →", "Turn without a mouse"], ["E", "Talk or look closer"]].map(([key, act]) => <li key={key}><kbd className="play__key">{key}</kbd>{act}</li>)}

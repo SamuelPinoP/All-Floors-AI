@@ -261,6 +261,9 @@ export class Crowd {
     });
   }
 
+  /** Where everybody stands now. */
+  *bodies() { for (const { place: { position } } of this.members.values()) yield position; }
+
   /** Whether somebody can step from one place to the next without walking into anyone. Stepping away from them always works. */
   passes(x: number, z: number, toX: number, toZ: number): boolean {
     for (const { place: { position } } of this.members.values()) {

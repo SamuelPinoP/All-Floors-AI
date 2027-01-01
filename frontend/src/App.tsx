@@ -1163,6 +1163,7 @@ export default function App() {
             <Viewport
               ref={viewportRef}
               settings={settings}
+              onSettings={changeSettings}
               onWelcomed={greeting ? welcomed : undefined}
               preview={preview}
               selected={selected}
