@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GROUND_MEADOW, GROUND_NOISE, GROUND_VARIES } from "../terrainSurface";
 import { WIND_GLSL } from "../wind";
 import { BLADE, DICE_GLSL } from "./places";
@@ -431,6 +432,53 @@ export const STONE = /* glsl */ `
 `;
 
 /** Reeds: tall leaves, and stems with a brown head. The first stalk of each clump has the head. */
+/** Lumps of soil and small stones: each is a ball, and how far its points lie from the middle says which of them it is. The first two can be large. `details` is how finely each is made. */
+export function crumbs(details: readonly number[]): THREE.BufferGeometry {
+  const position: number[] = [], index: number[] = [];
+  details.forEach((detail, one) => {
+    const ball = mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute("uv").deleteAttribute("normal")), corners = ball.getAttribute("position"), first = position.length / 3;
+    for (let i = 0; i < corners.count; i++) position.push(corners.getX(i) * (one + 1), corners.getY(i) * (one + 1), corners.getZ(i) * (one + 1));
+    for (const corner of ball.index!.array) index.push(first + corner);
+  });
+  return shape(position, index);
+}
+
+export const CRUMB = /* glsl */ `
+  float crumbBump(vec3 way, vec2 seed) { return groundNoise(way.xy * 2.1 + seed) + groundNoise(way.yz * 2.1 + seed.yx + 9.0) - 1.0; }
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    float which = floor(length(position) - 0.5);
+    vec3 way = normalize(position);
+    vec4 dice = coverRandom(coverId * 3.1 + which * vec2(17.3, 7.9) + coverSalt), roll = coverRandom(coverId * 6.3 + which * vec2(3.7, 29.1) + coverSalt);
+    // Most are tiny, a few are as large as a walnut. About one in three is a pebble, the rest is soil that holds together.
+    bool stone3 = roll.x < 0.34;
+    float size = (which < 1.5 ? mix(0.0040, stone3 ? 0.014 : 0.019, dice.x * dice.x * dice.x) : mix(0.0020, 0.0062, dice.x * dice.x)) * mix(0.6, 1.0, grow), turn = dice.y * 6.2831;
+    vec2 seed = dice.zw * 40.0;
+    vec3 shape3 = vec3(1.0, stone3 ? mix(0.50, 0.78, dice.z) : mix(0.60, 0.95, dice.z), mix(0.70, 1.0, dice.w));
+    float bump = crumbBump(way, seed), radius = 1.0 + bump * (stone3 ? 0.22 : 0.55);
+    // Soil breaks along flat faces.
+    vec3 cut = normalize(dice.wxz - 0.5), cut2 = normalize(roll.wxy - 0.5);
+    if (!stone3) radius = min(radius, min(0.66 / max(dot(way, cut), 0.3), 0.72 / max(dot(way, cut2), 0.3)));
+    vec3 body = way * radius * shape3 * size, normalAt = normalize(way / shape3);
+    mat2 spin = mat2(cos(turn), -sin(turn), sin(turn), cos(turn));
+    body.xz = spin * body.xz; normalAt.xz = spin * normalAt.xz;
+    // The small ones lie close around the larger ones.
+    vec2 off = (roll.yz - 0.5) * coverGap * 1.9 * mix(0.35, 1.0, roll.w);
+    vec3 foot = coverRoot + vec3(off.x, -dot(coverUp.xz, off) / coverUp.y, off.y);
+    point = foot + body + coverUp * size * (stone3 ? 0.18 : 0.30);
+    facing = normalize(mix(normalAt, normalize(body), 0.35));
+    vec3 earth = mix(vec3(0.34, 0.255, 0.18), vec3(0.60, 0.475, 0.355), roll.w * 0.75 + bump * 0.25) * coverTint;
+    vec3 rock = mix(vec3(0.46, 0.405, 0.345), vec3(0.76, 0.70, 0.61), roll.w) * mix(vec3(1.0), coverTint, 0.4);
+    vec3 tone = stone3 ? rock : earth;
+    // Dark where it meets the ground.
+    vCover = tone * tone * mix(0.45, 1.05, smoothstep(-0.55, 0.45, way.y + bump * 0.2));
+    vBlade = vec4(0.5, 0.0, 0.0, 0.0);
+  }
+`;
+
 export const REED = /* glsl */ `
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
