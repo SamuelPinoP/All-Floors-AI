@@ -341,6 +341,12 @@ export const GROUND_SURFACES = /* glsl */ `
       groundFlat(layer, at, dx, dy, far, 0.0, colour, bump, finish);
     #endif
   }
+  float groundDrifts(vec2 at) {
+    vec2 wind = mat2(0.80, -0.60, 0.60, 0.80) * at;
+    wind.x += groundNoise(at * 0.13) * 5.0;
+    float ridge = groundNoise(wind * vec2(0.34, 0.085)), fine = groundNoise(wind * vec2(1.7, 0.42) + 11.0);
+    return ridge * 0.72 + pow(fine, 1.5) * 0.24 + groundNoise(at * 5.0) * 0.04;
+  }
   vec3 groundSurface(float distance) {
     vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
     float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
@@ -372,6 +378,15 @@ export const GROUND_SURFACES = /* glsl */ `
         shown = mix(shown, straw, max(grows.z, 0.0) * 0.65);
         shown *= mix(vec3(1.0), vec3(0.86, 1.05, 0.80), max(-grows.z, 0.0) * (1.0 - own.a));
       }
+      #ifdef GROUND_DETAILED
+      // Wind shapes snow: long low drifts with a steep side, and hollows that only the sky lights. Flat, it would be a white sheet.
+      if (i == 4) {
+        float here = groundDrifts(at.xz);
+        vec2 slope = vec2(groundDrifts(at.xz + vec2(0.3, 0.0)), groundDrifts(at.xz + vec2(0.0, 0.3))) - here;
+        bump -= vec3(slope.x, 0.0, slope.y) * 1.15 * (1.0 - 0.6 * groundVast);
+        shown *= mix(vec3(0.84, 0.89, 0.96), vec3(0.98, 0.975, 0.965), smoothstep(0.25, 0.70, here)) * (0.95 + broad * 0.06);
+      }
+      #endif
       // Woods on far hills: darker, cooler and rough like treetops.
       if (i == 0) shown *= mix(vec3(1.0), vec3(0.44, 0.56, 0.42) * (0.75 + 0.5 * groundNoise(at.xz * 0.16)), woods);
       if (i == 2) shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.34 + local * 1.3 + broad * 2.0, 0.5)), groundLayers);

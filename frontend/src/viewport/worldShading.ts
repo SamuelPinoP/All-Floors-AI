@@ -74,6 +74,10 @@ const COAT = `
       float drift = sin( coatAt.x * 1.7 + sin( coatAt.z * 2.3 ) * 1.3 ) * sin( coatAt.z * 1.9 + sin( coatAt.x * 1.1 ) * 1.7 ) * 0.5 + sin( coatAt.x * 6.1 + coatAt.y * 5.3 ) * sin( coatAt.z * 5.7 ) * 0.22;
       #endif
       float white = smoothstep( 1.1 - lying.x * 1.1, 1.45 - lying.x * 1.1, coatUp.y * 0.92 + drift * 0.22 );
+      #ifdef SNOW_WORN
+        // Wheels and feet have been here.
+        white *= 1.0 - SNOW_WORN;
+      #endif
       material.diffuseColor = mix( material.diffuseColor, vec3( 0.89, 0.88, 0.89 ), white * 0.96 );
       material.roughness = mix( material.roughness, 0.82, white );
     }
