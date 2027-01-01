@@ -99,3 +99,66 @@ describe("standing", () => {
     person.dispose();
   });
 });
+
+describe("running", () => {
+  const joint = (person: Person, name: string) => person.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+  // Everybody has habits of their own, and some stand with their hands together.
+  const runner = async () => { const random = vi.spyOn(Math, "random").mockReturnValue(0.3), person = new Person(await make(library(), { look: EXPLORER, height: 1.8, face: "explorer", detail: "far" })); random.mockRestore(); return person; };
+  /** How far the tip joint of a finger is from the wrist. */
+  const spread = (person: Person, finger: string, side: string) => { person.group.updateMatrixWorld(true); return joint(person, `${finger}3${side}`).distanceTo(joint(person, `hand${side}`)); };
+
+  it("closes the hands, keeps the elbows bent and close, and never crosses the hands in front of the body", async () => {
+    for (const speed of [4.2, 5.5, 7.5]) {
+      const person = await runner(), go = (pace: number, frames: number) => { for (let i = 0; i < frames; i++) person.animate(1 / 60, { speed: pace, height: 0 }, () => 0); };
+      go(0, 30);
+      const open = ["index", "middle", "ring", "little"].map((finger) => spread(person, finger, "L"));
+      go(speed, 90);
+      for (const [i, finger] of ["index", "middle", "ring", "little"].entries()) expect(spread(person, finger, "L")).toBeLessThan(open[i] * 0.82);
+      // The person faces -z, so their left is at -x.
+      let highest = 0, lowest = 9, behind = -9, ahead = 9;
+      for (let i = 0; i < 60; i++) {
+        go(speed, 1);
+        person.group.updateMatrixWorld(true);
+        for (const [side, sign] of [["L", -1], ["R", 1]] as const) {
+          const shoulder = joint(person, `arm${side}`), elbow = joint(person, `fore${side}`), hand = joint(person, `hand${side}`);
+          const angle = shoulder.clone().sub(elbow).angleTo(hand.clone().sub(elbow));
+          expect(angle).toBeGreaterThan(0.9);
+          expect(angle).toBeLessThan(2.1);
+          expect(hand.x * sign).toBeGreaterThan(0.04);
+          expect(elbow.x * sign - shoulder.x * sign).toBeLessThan(0.14);
+          highest = Math.max(highest, hand.y); lowest = Math.min(lowest, hand.y);
+          behind = Math.max(behind, elbow.z - shoulder.z); ahead = Math.min(ahead, elbow.z - shoulder.z);
+        }
+      }
+      // From beside the hip to in front of the chest, and elbows that go further back than forward.
+      expect(lowest).toBeLessThan(1.05);
+      expect(highest).toBeGreaterThan(1.15);
+      expect(behind).toBeGreaterThan(-ahead);
+      person.dispose();
+    }
+  });
+
+  it("walks, runs, jumps and stops without a hand that jerks, and opens the hands again", async () => {
+    const person = await runner(), names = ["handL", "handR", "index3L", "thumb3R"];
+    const go = (speed: number, frames: number, height = (share: number) => share * 0) => {
+      let jump = 0, last = names.map((name) => joint(person, name));
+      for (let i = 0; i < frames; i++) {
+        person.animate(1 / 60, { speed, height: height(i / frames) }, () => 0);
+        person.group.updateMatrixWorld(true);
+        const now = names.map((name) => joint(person, name));
+        now.forEach((at, k) => { jump = Math.max(jump, at.distanceTo(last[k])); });
+        last = now;
+      }
+      return jump;
+    };
+    go(0, 30);
+    const open = spread(person, "index", "R");
+    expect(go(1.4, 90)).toBeLessThan(0.06);
+    expect(go(6, 90)).toBeLessThan(0.13);
+    expect(go(6, 48, (share) => Math.sin(share * Math.PI) * 1.1)).toBeLessThan(0.16);
+    expect(go(1.4, 90)).toBeLessThan(0.13);
+    expect(go(0, 120)).toBeLessThan(0.06);
+    expect(spread(person, "index", "R")).toBeCloseTo(open, 2);
+    person.dispose();
+  });
+});
