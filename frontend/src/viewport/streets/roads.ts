@@ -252,6 +252,7 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
       vec4 roadShaped;
       float roadGloss;
       vec3 roadUp;
+      float roadDice(float n) { return fract(sin(n * 91.345 + 11.7) * 43758.5453); }
       // How much of a pixel a painted band covers. Far away a pixel is wider than the band, and gets only its share.
       float band(float d, float halfWide) { d = abs(d); float soft = fwidth(d) * 0.75 + 0.004; return (1.0 - smoothstep(halfWide - soft, halfWide + soft, d)) * min(1.0, halfWide / soft); }`)
       .replace("#include <map_fragment>", `
@@ -277,6 +278,26 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
         #ifdef SIMPLE_ROADS
         float worn = 0.8;
         #else
+        // A road that has been mended: squares of newer asphalt with a sealed rim, strips of tar over old cracks, and covers in the lanes.
+        {
+          // Rounded, because a width between two corners is never quite the same in two dots.
+          float own = floor(vWay.w * 4.0 + 0.5), part = floor(vWay.y / 12.0), dice = roadDice(part + own), along = vWay.y - (part + 0.3 + 0.4 * fract(dice * 7.1)) * 12.0;
+          vec2 off = abs(vec2(vWay.x - (fract(dice * 3.3) - 0.5) * vWay.w * 1.1, along)) - vec2(0.45 + 0.75 * fract(dice * 11.7), 0.5 + 1.5 * fract(dice * 19.3));
+          float outside = max(off.x, off.y) + (fine.a - 0.3) * 0.02, mended = step(0.62, dice) * straight;
+          tone *= 1.0 - mended * (0.24 * (1.0 - smoothstep(-0.01, 0.01, outside)) + 0.34 * band(outside, 0.03));
+          float wobble = (texture(wallColour, vec3(vWay.x * 0.13, part * 0.37, 1.0)).r - 0.9) * 2.6 + (texture(wallColour, vec3(vWay.x * 0.61, part * 0.71, 1.0)).r - 0.9) * 0.7;
+          float tar = step(dice, 0.42) * straight * band(along + wobble + vWay.x * (dice - 0.2), 0.035) * step(abs(vWay.x), vWay.w * (0.35 + dice));
+          tone *= 1.0 - 0.5 * tar;
+          roadShaped.b = mix(roadShaped.b, 0.42, tar);
+          float block = floor(vWay.y / 34.0), pick = roadDice(block * 1.7 + 3.1 + own), hole = length(vec2(vWay.x - (fract(pick * 5.3) < 0.5 ? -0.5 : 0.5) * vWay.w, vWay.y - (block + 0.2 + 0.6 * pick) * 34.0));
+          float seen = 1.0 - smoothstep(0.012, 0.035, max(length(dFdx(vRoadAt.xz)), length(dFdy(vRoadAt.xz)))), gap = band(hole - 0.34, 0.008);
+          if (look == 0 && hole < 0.46) {
+            float rim = 1.0 - smoothstep(0.40, 0.42, hole), cover = 1.0 - smoothstep(0.335, 0.345, hole);
+            vec2 studs = abs(fract(vRoadAt.xz * 9.0) - 0.5);
+            tone = mix(tone, mix(vec3(0.15, 0.148, 0.143), vec3(0.085, 0.080, 0.075) * mix(1.25, 0.7 + 0.9 * smoothstep(0.34, 0.28, max(studs.x, studs.y)), seen), cover) * (1.0 - 0.6 * gap), rim * straight);
+            roadShaped.b = mix(roadShaped.b, 0.5, cover * straight);
+          }
+        }
         float worn = smoothstep(0.30, 0.62, fine.a * 0.5 + texture(wallColour, vec3(flatAt * 0.11, 1.0)).r * 0.75 - 0.35);
         #endif
         float paint = 0.0;
