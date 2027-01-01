@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { holdPointer } from "./holdPointer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
@@ -1848,14 +1849,7 @@ export class SceneView {
     if (!this.walker) return;
     const canvas = this.renderer.domElement;
     if (document.pointerLockElement === canvas) return;
-    try {
-      // As the hand moves, without the speed that Windows adds to a quick movement. Where that can't be had, with it.
-      // Older browsers return nothing; a refusal only means that looking needs a held button.
-      void Promise.resolve(canvas.requestPointerLock?.({ unadjustedMovement: true }) as unknown)
-        .catch((error: unknown) => error instanceof DOMException && error.name === "NotSupportedError" ? canvas.requestPointerLock() : null).catch(() => {});
-    } catch {
-      // The same: dragging still works.
-    }
+    void holdPointer(canvas, () => Boolean(this.walker) && !this.paused);
   }
 
   /** How loud a world is while it's played, from 0 to 1. */
