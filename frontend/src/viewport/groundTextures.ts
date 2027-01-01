@@ -6,7 +6,9 @@ export type GroundTextures = SurfaceTextures;
 /** The ground's surfaces, in the order they are stored in the texture arrays. */
 export const SURFACES = ["grass", "soil", "rock", "sand", "snow", "litter", "paving"] as const;
 /** Metres one tile of each surface covers. */
-export const SURFACE_METRES = [2.6, 3.4, 9, 5, 7, 2.8, 6] as const;
+export const SURFACE_METRES = [2.6, 3.4, 6, 5, 7, 2.8, 6] as const;
+/** One more layer after those, and the metres it covers: what rock looks like from far away. */
+export const MASSIF = SURFACES.length, MASSIF_METRES = 9;
 
 const LAYERS = /* glsl */ `
   // Soft noise without the grid that plain noise shows: slopes at the corners instead of heights.
@@ -125,6 +127,22 @@ const LAYERS = /* glsl */ `
     col *= (0.93 + chip.z * 0.10 + block.z * 0.05) * (1.0 - crack * 0.50 - seam * 0.18 - pit * 0.14);
     return vec4(col, clamp(h, 0.0, 1.0));
   }
+  // Folds and gullies without small cracks, for rock that is seen from so far away that one tile covers half a mountain.
+  vec4 massif(vec2 uv) {
+    vec2 warp = vec2(fbm(uv, 4, 5, 83), fbm(uv, 4, 5, 89)) - 0.5;
+    vec2 p = uv + warp * 0.20;
+    vec3 slab = cells(p, 5, 97), chip = cells(p + warp * 0.10, 13, 101);
+    float open = smoothstep(0.48, 0.66, fbm(uv, 6, 3, 119));
+    float crack = (1.0 - smoothstep(0.0, 0.05, slab.y - slab.x)) * open;
+    float seam = (1.0 - smoothstep(0.0, 0.07, chip.y - chip.x)) * (0.35 + open * 0.4);
+    float grain = fbm(uv, 28, 5, 103), broad = fbm(p, 3, 5, 107);
+    float ridge = 1.0 - abs(fbm(p, 7, 5, 109) * 2.0 - 1.0), rough = 1.0 - abs(fbm(p + 0.3, 19, 4, 117) * 2.0 - 1.0);
+    float h = broad * 0.30 + slab.z * 0.13 + chip.z * 0.07 + ridge * 0.30 + rough * 0.16 + grain * 0.16 - crack * 0.24 - seam * 0.07 - 0.06;
+    vec3 col = mix(vec3(0.36, 0.345, 0.325), vec3(0.62, 0.595, 0.555), clamp(broad * 0.7 + grain * 0.4 + (ridge - 0.7) * 0.5, 0.0, 1.0));
+    col *= (0.94 + slab.z * 0.10) * (1.0 - crack * 0.34 - seam * 0.10);
+    col = mix(col, vec3(0.44, 0.44, 0.30), smoothstep(0.58, 0.80, fbm(uv, 9, 5, 113)) * 0.30);
+    return vec4(col, clamp(h, 0.0, 1.0));
+  }
   // Wind leaves ripples that are steep on one side, split and join again. Each grain has its own colour.
   vec4 sand(vec2 uv) {
     float drift = softer(uv, 4, 3, 127), bend = softer(uv, 3, 4, 131) - 0.5, calm = smoothstep(0.34, 0.60, softer(uv, 4, 3, 133));
@@ -184,13 +202,14 @@ const LAYERS = /* glsl */ `
     if (layer == 3) return sand(uv);
     if (layer == 4) return snow(uv);
     if (layer == 5) return litter(uv);
+    if (layer == 7) return massif(uv);
     return paving(uv);
   }
 `;
 
 // How deep each surface looks, and how rough it is before its height is taken into account.
-const RELIEF = [0.085, 0.060, 0.20, 0.050, 0.12, 0.055, 0.035];
-const ROUGHNESS = [0.96, 0.99, 0.90, 0.97, 0.62, 0.99, 0.84];
+const RELIEF = [0.085, 0.060, 0.20, 0.050, 0.12, 0.055, 0.035, 0.24];
+const ROUGHNESS = [0.96, 0.99, 0.90, 0.97, 0.62, 0.99, 0.84, 0.90];
 
 /** Draw every ground surface once on the graphics card. */
 export function createGroundTextures(renderer: THREE.WebGLRenderer, size: number): GroundTextures {
