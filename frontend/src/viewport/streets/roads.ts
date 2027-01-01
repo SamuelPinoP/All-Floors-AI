@@ -241,7 +241,7 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
       varying vec3 vRoadAt;
       flat varying float vLook;`).replace("#include <begin_vertex>", `#include <begin_vertex>
       vWay = way; vLook = look; vRoadAt = position;`);
-    shader.fragmentShader = "#define OWN_WET\n" + shader.fragmentShader.replace("#include <common>", `#include <common>
+    shader.fragmentShader = "#define OWN_WET\n#define SNOW_WORN roadWorn\n" + shader.fragmentShader.replace("#include <common>", `#include <common>
       precision highp sampler2DArray;
       uniform sampler2DArray wallColour, wallShape;
       uniform float wet;
@@ -251,6 +251,8 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
       flat varying float vLook;
       vec4 roadShaped;
       float roadGloss;
+      // How much of the snow here is driven or trodden away.
+      float roadWorn = 0.0;
       vec3 roadUp;
       float roadDice(float n) { return fract(sin(n * 91.345 + 11.7) * 43758.5453); }
       // How much of a pixel a painted band covers. Far away a pixel is wider than the band, and gets only its share.
@@ -298,6 +300,8 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
             roadShaped.b = mix(roadShaped.b, 0.5, cover * straight);
           }
         }
+        float slush = texture(wallColour, vec3(flatAt * 0.19, 1.0)).r + texture(wallColour, vec3(flatAt * 0.57 + 0.2, 1.0)).r - 1.9;
+        roadWorn = mix(0.45, max(smoothstep(0.52, 0.16, abs(lane - 0.75) + slush * 1.5), 0.18), straight) * (0.86 + slush);
         float worn = smoothstep(0.30, 0.62, fine.a * 0.5 + texture(wallColour, vec3(flatAt * 0.11, 1.0)).r * 0.75 - 0.35);
         #endif
         float paint = 0.0;
@@ -335,6 +339,8 @@ export function createRoadMaterial(textures: SurfaceTextures, wet: { value: numb
         tone = (kerb ? vec3(0.40, 0.395, 0.38) : vec3(0.36, 0.35, 0.335)) * texture(wallColour, at).rgb * (0.45 + broad * 0.6);
         if (kerb) tone *= 1.0 - 0.45 * band(fract(vWay.y) - 0.5, 0.008);
         roadGloss = wet * 0.55;
+        // People walk in the middle of a pavement.
+        if (!kerb) roadWorn = 0.55 * smoothstep(0.05, 0.5, broad - 0.55 + texture(wallColour, vec3(flatAt * 0.41, 1.0)).r - 0.9);
       }
       diffuseColor.rgb = tone * mix(1.0, roadShaped.a, 0.6) * (1.0 - roadGloss * 0.42);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roadShaped.b, 0.07, roadGloss);")
