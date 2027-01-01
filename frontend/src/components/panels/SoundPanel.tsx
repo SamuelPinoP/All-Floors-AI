@@ -7,14 +7,14 @@ import type { Settings } from "../../lib/settings";
 import { readSound } from "../../sound/files";
 import { withVersion, type Of } from "../../sound/further";
 import { decode, hear, hushListening, taste } from "../../sound/listen";
-import { KIND_LABELS, KINDS, SET_LABELS, SOUNDS, type Kind, type SoundName } from "../../sound/mix";
+import { isSilent, KIND_LABELS, KINDS, NATURE, SET_LABELS, SOUNDS, type Kind, type SoundName } from "../../sound/mix";
 import { ownFile } from "../../sound/ownFile";
 import { LOOPS, WATER_SETS, type WaterSet } from "../../sound/recordings";
 import { musicPiece, piecesOf, soundFile } from "../../sound/saveSounds";
 import { MUSIC_SEAM, SEAM } from "../../sound/worldSound";
 import type { ChatTurn, Preview, SoundFile, SoundVersion, Take } from "../../types";
 import { Button, IconButton } from "../../ui/Button";
-import { FieldGroup, FileButton, Select, Slider } from "../../ui/Field";
+import { FieldGroup, FileButton, Select, Slider, Switch } from "../../ui/Field";
 import { Pencil, Play, Trash } from "../Icons";
 import { SoundEditor } from "../SoundEditor";
 import { SoundVersions } from "../SoundVersions";
@@ -71,6 +71,12 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onA
   const change = async (of: Kind | SoundName, part: { volume?: number; pitch?: number; set?: WaterSet }) => {
     await edit({ type: "set_sound", of, ...part });
     void taste(of, { ...preview, sound: { ...sound, [of]: { ...sound[of], ...part } } }, loud, true);
+  };
+  const still = isSilent(sound);
+  /** Turns a sound of nature on or off. One that comes back is as loud as it was made. */
+  const turn = async (of: SoundName, on: boolean) => {
+    await edit({ type: "set_sound", of, ...(on ? { on } : { volume: 0 }) });
+    if (on) void taste(of, { ...preview, sound: { ...sound, nature: { volume: sound.nature?.volume || 1 }, [of]: { ...sound[of], volume: 1 } } }, loud, true);
   };
   const takes = own?.takes ?? [], goesOn = SOUNDS[one].heard.some((heard) => (LOOPS as readonly string[]).includes(heard));
   const labelOf = (of: SoundName | "music") => (of === "music" ? "the music" : SOUNDS[of].label.toLowerCase());
@@ -139,8 +145,13 @@ export function SoundPanel({ projectId, preview, busy, edit, volumes, asked, onA
   };
 
   return <div className="editor editor--panel">
+    <FieldGroup title="What you hear of nature" hint={still ? "A new world is quiet but for steps. Turn on what you want to hear, or say \"Add birds\" in the chat." : "In Play, where there is something to hear: waves by the sea, crickets at night."}>
+      <div className="editor__two">
+        {NATURE.map((name) => <Switch key={name} label={SOUNDS[name].label} disabled={busy} checked={(sound[name]?.volume ?? 1) > 0 && (sound.nature?.volume ?? 1) > 0} onChange={(on) => void turn(name, on)} />)}
+      </div>
+    </FieldGroup>
     <FieldGroup title="How loud" hint="In Play and in the games you make from this world.">
-      {kinds.map((kind) => <Level key={kind} label={KIND_LABELS[kind]} value={percent(sound[kind]?.volume)} busy={busy} save={(value) => change(kind, { volume: value / 100 })}>
+      {kinds.map((kind) => <Level key={kind} label={KIND_LABELS[kind]} value={kind === "nature" && still ? 0 : percent(sound[kind]?.volume)} busy={busy} save={(value) => change(kind, { volume: value / 100 })}>
         <Listen what={KIND_LABELS[kind].toLowerCase()} onClick={() => void taste(kind, preview, loud)} />
       </Level>)}
       {music && <Level label="Music" value={percent(music.volume)} busy={busy} save={(value) => setMusic(music.piece, value / 100)}>

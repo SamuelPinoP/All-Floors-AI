@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.orchestrator import request, signals
+from app.services import sound_mix
 from app.units import DEFAULT_STORY_HEIGHT_M, UnitParseError, parse_footprint, parse_length
 
 THEMES = ["cyberpunk", "coastal", "natural", "industrial", "fantasy", "modern", "post_apocalyptic"]
@@ -513,6 +514,7 @@ def normalize_blueprint(
         "key_landmarks": _string_list(raw.get("key_landmarks") or raw.get("landmarks"), 8, repairs, "key_landmarks"),
         "assumptions": _string_list(raw.get("assumptions"), 8, repairs, "assumptions"),
         "not_built": request.not_built(wish),
+        "heard": sound_mix.asked_for(prompt),
     }
     repairs.extend(request.hold_plan_to(plan, wish))
     return plan, repairs

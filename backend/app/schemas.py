@@ -44,6 +44,7 @@ PropKind = Literal[
 ]
 VegetationSpecies = Literal["pine", "broadleaf", "palm", "mixed", "dead", "dry"]
 SnowCover = Literal["auto", "none", "peaks", "covered"]
+Nature = Literal["wind", "leaves", "stream", "shore", "rain", "thunder", "bird", "crickets"]
 TimeOfDay = Literal["dawn", "day", "dusk", "night"]
 Weather = Literal["clear", "overcast", "foggy", "rain", "storm", "snow"]
 District = Literal["core", "waterfront", "spread"]
@@ -161,6 +162,8 @@ class EnvironmentBlueprint(StrictModel):
     assumptions: list[str] = Field(default_factory=list, max_length=8)
     # What the prompt asked for that no engine builds yet, so it can be reported.
     not_built: list[str] = Field(default_factory=list, max_length=24)
+    # The sounds of nature that the prompt asked for (#522). An older world has no list, and is heard as it was.
+    heard: list[Nature] | None = None
 
     @field_validator("name", "summary", "district_focus", mode="before")
     @classmethod

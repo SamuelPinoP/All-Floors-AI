@@ -519,7 +519,11 @@ def _sky(text: str, seen: _Seen) -> Quick | None:
         what = re.sub(r"\s+", " ", found["what"].casefold())
         adds = text.casefold().startswith("add")
         if what in _WEATHERS:
-            return lit(weather=_WEATHERS[what])
+            weather, sound = _WEATHERS[what], (seen.project.get("preview") or {}).get("sound") or {}
+            found = lit(weather=weather)
+            if weather in ("rain", "storm") and (sound.get("rain") or {}).get("volume") == 0:
+                return Quick(found.commands, more="Say \"add the sound of rain\" to hear it too.")
+            return found
         if what in _HOURS and not adds:
             return lit(time_of_day=_HOURS[what])
     return None

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Literal
+from collections.abc import Iterable
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas import Nature
 from app.services.own_sounds import Take
 
 Kind = Literal["steps", "nature", "things", "fights"]
@@ -18,6 +20,8 @@ Sound = Literal[
     "knock-wood", "knock-metal", "knock-stone", "knock-soft", "ice", "fireball", "lightning", "golem", "hurt",
 ]
 Heard = Kind | Sound
+# What goes on by itself in a world. A new one is quiet until somebody asks for it (#522).
+NATURE: tuple[Nature, ...] = get_args(Nature)
 KINDS: tuple[Kind, ...] = ("steps", "nature", "things", "fights")
 # The sets of sounds that somebody makes in deep water. The first is the one a world starts with.
 WaterSet = Literal["clear", "soft", "deep"]
@@ -96,7 +100,56 @@ def with_sound(preview: dict[str, Any], of: str, volume: float | None, by: float
         sound[name] = Own(volume=level(now.volume), pitch=now.pitch if pitch is None else pitch,
                           takes=now.takes if takes is None else takes,
                           set=now.set if chosen is None else None if chosen == "clear" else chosen).saved()
+    if of in ("nature", "everything") and level(0) and silent(sound):
+        # Somebody turns nature up in a world where none of it is heard, so they want to hear it.
+        for name in NATURE:
+            sound[name] = {**sound[name], "volume": 1}
     return {name: own for name, own in sound.items() if own != {"volume": 1, "pitch": 1}}, music
+
+
+def with_nature(preview: dict[str, Any], of: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The sounds of a world once a sound of nature can be heard in it, or all of them."""
+    sound = dict(preview.get("sound") or {})
+    for name in ("nature", *(NATURE if of == "nature" else (of,))):
+        now = Own.model_validate(sound.get(name) or {})
+        sound[name] = (now if now.volume else now.model_copy(update={"volume": 1})).saved()
+    return {name: own for name, own in sound.items() if own != {"volume": 1, "pitch": 1}}, preview.get("music")
+
+
+def silent(sound: dict[str, Any]) -> bool:
+    """Whether nothing of nature is heard, because each of its sounds is off."""
+    return all((sound.get(name) or {}).get("volume") == 0 for name in NATURE)
+
+
+def quiet_but_for(asked: Iterable[str]) -> dict[str, Any]:
+    """The sounds of a new world: steps and what things do, and of nature only what was asked for."""
+    asked = set(asked)
+    return {name: {"volume": 0, "pitch": 1} for name in NATURE if name not in asked}
+
+
+# Words that are about hearing, and those that name a sound by themselves.
+_HEARD = re.compile(r"\b(?:sounds?|hear|heard|listen|noises?|audio|ambien(?:t|ce)|soundscape)\b", re.I)
+_SINGS = re.compile(r"\bbird ?songs?\b|\bbirds? (?:that (?:are )?|which )?(?:sing(?:s|ing)?|chirp(?:s|ing)?)"
+                    r"|\b(?:singing|chirping) birds?|\bchirping crickets|\bcrickets? (?:that )?chirp(?:s|ing)?"
+                    r"|\b(?:howling|whistling) wind|\brustling leaves", re.I)
+_ALL_OF_IT = re.compile(r"\b(?:nature|natural|ambient|environment(?:al)?|background|outdoor) (?:sounds?|noises?|audio)"
+                        r"|\bsounds? of nature|\bambience|\bsoundscape", re.I)
+
+
+def asked_for(prompt: str) -> list[str]:
+    """The sounds of nature that somebody asks for in a prompt: "a beach with the sound of waves"."""
+    asked: set[str] = set()
+    for part in re.split(r"[.;!?\n]|, (?=with\b|and\b)", prompt):
+        if _ALL_OF_IT.search(part):
+            return list(NATURE)
+        said = _HEARD.search(part)
+        named = part[said.start():] if said else " ".join(_SINGS.findall(part))
+        if said and re.search(r"\b(?:no|without|quiet|silent|mute)\b", part[: said.end()], re.I):
+            continue
+        asked |= {of for of, pattern, _ in _CALLED if of in NATURE and re.search(rf"\b(?:{pattern})\b", named, re.I)}
+        asked |= {of for of, pattern, _ in _CALLED if of in NATURE and any(
+            re.search(rf"\b(?:{pattern})\b", found[0], re.I) for found in _SINGS.finditer(part))}
+    return [name for name in NATURE if name in asked]
 
 
 def without_file(preview: dict[str, Any], file: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -130,6 +183,19 @@ _PATTERNS = (
 )
 
 
+# "Add birds", "I want to hear the wind", "turn on the sound of rain", and the other way round.
+_BRING = re.compile(
+    r"(?:add|play|put in|bring in|turn on|switch on|give me|i want|i(?:'d| would) like|let me hear|let us hear|start)"
+    r"(?: to hear)? (?:some |the |a |more |back )*(?P<loud>(?:sounds?|noises?) of )?(?:the |some )?"
+    r"(?P<x>[a-z' ]+?)(?P<also>(?: sounds?| noises?)?)(?: (?:back )?on| back)?", re.I)
+_TAKE = re.compile(
+    r"(?:remove|stop|turn off|switch off|take away|get rid of|no more|no|i don't want(?: to hear)?)(?: the| any)? "
+    r"(?P<loud>(?:sounds?|noises?) of )?(?:the )?(?P<x>[a-z' ]+?)(?P<also>(?: sounds?| noises?)?)", re.I)
+_SWITCH = re.compile(r"(?:turn|switch) (?:the )?(?P<loud>(?:sounds?|noises?) of )?(?:the )?(?P<x>[a-z' ]+?)"
+                     r"(?P<also>(?: sounds?| noises?)?) (?:back )?(?P<to>on|off)", re.I)
+# These are nothing but a sound here. "Add rain" is about the weather, and "add a river" about the land.
+_ONLY_HEARD = ("bird", "crickets", "wind", "nature")
+
 _WET = r"(?:water|swimming|splash(?:es|ing)?|wading)(?: sounds?)?"
 _SET = re.compile(rf"(?:use|choose|pick|switch to|give me|i want) (?:the )?(?P<set>clear|soft|deep) {_WET}"
                   rf"|(?:set|switch|change) (?:the )?{_WET} to (?:the )?(?P<other>clear|soft|deep)"
@@ -151,6 +217,16 @@ def sound_wanted(text: str) -> dict[str, Any] | None:
     text = re.sub(r"\s+", " ", re.sub(r"^(?:please|can you|could you)\s+", "", text.strip(), flags=re.I))
     if chosen := _SET.fullmatch(text):
         return {"type": "set_sound", "of": "swim", "set": (chosen["set"] or chosen["other"]).casefold()}
+    for pattern in (_BRING, _TAKE, _SWITCH):
+        if not (found := pattern.fullmatch(text)):
+            continue
+        volume = 1 if pattern is _BRING or pattern is _SWITCH and found["to"].casefold() == "on" else 0
+        plainly = bool(found["loud"] or found["also"] or " hear" in text.casefold())
+        of = what_is(found["x"])
+        if of is None and plainly and re.fullmatch(r"natural|all|outdoor", found["x"], re.I):
+            of = "nature"
+        if of in (*NATURE, "nature") and (plainly or of in _ONLY_HEARD and (volume or of != "wind")):
+            return {"type": "set_sound", "of": of, **({"on": True} if volume else {"volume": 0})}
     for pattern in _PATTERNS:
         found = pattern.fullmatch(text)
         if not found:
@@ -196,6 +272,8 @@ def said(change: dict[str, Any]) -> str:
     """What the studio answers, with how loud it is now."""
     of, volume, pitch, takes = change["of"], change.get("volume"), change.get("pitch"), change.get("takes")
     name = "all sounds" if of == "everything" else f"the {_NAME[of]}"
+    if change.get("on"):
+        return f"turned {'the sounds of nature' if of == 'nature' else name} on"
     if change.get("set"):
         return f"chose the {change['set']} sounds for {_NAME[of]}"
     if takes is not None:

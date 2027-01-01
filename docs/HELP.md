@@ -251,7 +251,9 @@ Buildings have doors that open. Walk into one, or press **E** in front of it, an
 
 Blocks of flats have stairs too, with a flat or two on every floor and a door onto the roof at the top. A block with more than six floors over the street has a lift at the end of its hallway. Offices and towers have one in the lobby: walk in, press **E**, and it takes you to a floor with desks, then to the roof, then back to the street. Their other floors stay closed, and so do those above the sixth in a block of flats. A building without a door stays closed.
 
-In Play, wind, leaves, water, rain, birds by day, crickets at night and your own steps can be heard, each where it belongs: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps, and wading, swimming, diving and falling into water sound like water. There is nothing to set up. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
+A new world is quiet: you hear your steps, your landings, and what doors, coins and spells do. The rest comes when you ask for it: `Add wind`, `Add birds`, `Add the sound of rain`, `Add nature sounds` or `Add music`. **Sound > What you hear of nature** has a switch for each. A prompt such as `A beach with the sound of waves` brings it from the start. Worlds you made before keep the sounds they have.
+
+Wind, leaves, water, rain, birds by day, crickets at night and your own steps are each heard where they belong: a river is louder beside it and comes from its side. Thunder follows lightning, coins and endings chime, and what falls lands the way wood, metal, stone or a ball does. Every ground has its own steps, and wading, swimming, diving and falling into water sound like water. **Volume in Play** in Settings goes from 0, which is off, to 100. Games have the same sounds and their own volume.
 
 **Sound** in the tools says how loud everything is in this world, in Play and in the games you make from it:
 

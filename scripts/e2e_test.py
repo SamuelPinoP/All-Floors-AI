@@ -495,8 +495,7 @@ def play_the_world(studio: Studio) -> str:
     menu.get_by_role("button", name="Third person").click()
     menu.get_by_role("button", name="Pause daylight").click()
     expect(menu.get_by_role("button", name="Run daylight")).to_be_visible()
-    menu.get_by_role("button", name="Create quest").click()
-    menu.get_by_text("Quest added.").wait_for(timeout=GENERATION_TIMEOUT_MS)
+    expect(menu.get_by_role("button", name="Create quest")).to_have_count(0)
     menu.get_by_role("button", name="Save my place").click()
     menu.get_by_text("Your place is saved.").wait_for()
     menu.get_by_role("button", name="Go to my saved place").click()
@@ -504,7 +503,6 @@ def play_the_world(studio: Studio) -> str:
     studio.shot("play-menu")
     menu.get_by_role("button", name="Keep playing").click()
     expect(menu).to_have_count(0)
-    page.get_by_role("complementary", name="Quest").wait_for()
     page.keyboard.press("Escape")
     menu.get_by_role("button", name="Take a photo").click()
     photo = page.get_by_role("complementary", name="Photo")
@@ -517,7 +515,7 @@ def play_the_world(studio: Studio) -> str:
     page.keyboard.press("Escape")
     menu.get_by_role("button", name="Leave the world").click()
     expect(page.get_by_role("button", name="Play world")).to_be_enabled()
-    return "movement, jump, the menu, camera, daylight, quest, save and load, photo mode, and leaving"
+    return "movement, jump, the menu, camera, daylight, save and load, photo mode, and leaving"
 
 
 def houses_from_chat(studio: Studio) -> str:
@@ -772,7 +770,7 @@ def things_that_do_something(studio: Studio) -> str:
     page.get_by_role("button", name="Play world").click()
     page.get_by_text("0 / 1").wait_for(timeout=WAIT_MS)
     page.evaluate("""([slot, seed, x, z]) => localStorage.setItem(slot, JSON.stringify({
-      version: 1, seed, quest: null, position: { x, z, yaw: 0, pitch: 0.1, time: 0.5, firstPerson: false, cycle: false },
+      version: 1, seed, position: { x, z, yaw: 0, pitch: 0.1, time: 0.5, firstPerson: false, cycle: false },
     }))""", [f"p2w-play-{project}", world["preview"]["terrain"]["seed"], x, z])
     page.keyboard.press("Escape")
     menu = page.get_by_role("dialog", name="Paused")
@@ -925,7 +923,7 @@ def swimming(studio: Studio) -> str:
     page.get_by_role("list", name="Controls").wait_for(timeout=WAIT_MS)
     slot = f"p2w-play-{project}"
     page.evaluate("""([slot, seed, x, z]) => localStorage.setItem(slot, JSON.stringify({
-      version: 1, seed, quest: null, position: { x, z, yaw: 0, pitch: 0.1, time: 0.5, firstPerson: false, cycle: false },
+      version: 1, seed, position: { x, z, yaw: 0, pitch: 0.1, time: 0.5, firstPerson: false, cycle: false },
     }))""", [slot, land["seed"], best[1], best[2]])
     menu = page.get_by_role("dialog", name="Paused")
     page.keyboard.press("Escape")
@@ -1546,12 +1544,20 @@ def a_game(studio: Studio) -> str:
         page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
         page.keyboard.up("w")
         page.wait_for_function("window.testSound?.state === 'running' && window.testSound.currentTime > 0.5", timeout=WAIT_MS)
-        # The browser could read every sound that is heard once, and the walk was heard. Lasting ones come when they're near.
-        lasting = len(re.findall(r'"loop":', (ROOT / "frontend/src/sound/files.json").read_text(encoding="utf-8")))
-        sounds = (folder / "sounds.js").read_text(encoding="ascii").count(".mp3") - lasting
+        # The browser could read every sound that is heard once, and the walk was heard. Lasting ones come when they're near,
+        # and none of nature in a new world. Of the sounds that come in sets, only the one the world uses is read.
+        listed = json.loads((ROOT / "frontend/src/sound/files.json").read_text(encoding="utf-8"))
+        once = {f"{entry.get('file', name)}.mp3" for name, entry in listed.items() if "at" in entry}
+        sounds = len(once & set(re.findall(r'"([\w-]+\.mp3)"', (folder / "sounds.js").read_text(encoding="ascii"))))
         assert sounds > 10, f"the game took only {sounds} sounds along"
-        page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)"
-                               " && window.testSound.played > 1", arg=sounds, timeout=WAIT_MS)
+        page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)",
+                               arg=sounds, timeout=WAIT_MS)
+        # Nothing but the walk is heard in a quiet world. It goes in a circle, so that no wall ends it.
+        page.keyboard.down("w")
+        page.keyboard.down("ArrowLeft")
+        page.wait_for_function("window.testSound.played > 1", timeout=WAIT_MS)
+        page.keyboard.up("ArrowLeft")
+        page.keyboard.up("w")
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
@@ -2147,7 +2153,7 @@ def talk_to_someone(studio: Studio) -> str:
     mara = next(item for item in made.json()["project"]["preview"]["objects"] if item["label"] == "Mara")
     place = {"x": mara["position"][0], "z": mara["position"][2] + 1.8, "yaw": 0, "pitch": 0.1, "time": 0.45,
              "firstPerson": False, "cycle": False}
-    saved = {"version": 1, "seed": project["preview"]["terrain"]["seed"], "position": place, "quest": None}
+    saved = {"version": 1, "seed": project["preview"]["terrain"]["seed"], "position": place}
     page.evaluate("([slot, saved]) => localStorage.setItem(slot, saved)", [f"p2w-play-{project['id']}", json.dumps(saved)])
     page.reload()
     studio.wait_until_drawn()
