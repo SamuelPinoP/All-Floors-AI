@@ -113,7 +113,7 @@ function shape(position: number[], index: number[]) {
 
 /** Three sorts of grass: soft meadow grass, broad arching blades, and fine upright bunches. */
 export const GRASS = /* glsl */ `
-  uniform float coverTall, coverWide;
+  uniform float coverTall, coverWide, coverLoose;
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
     float grow = coverGrow();
@@ -125,7 +125,7 @@ export const GRASS = /* glsl */ `
     // How tall, how wide and how far it arches.
     vec3 build = sort == 1 ? vec3(1.14, 1.75, 1.0) : sort == 2 ? vec3(0.74, 0.62, 0.42) : vec3(1.0, 1.0, 0.68);
     float turn = dice.x * 6.2831, lush = smoothstep(0.30, 0.70, coverLocal * 0.6 + coverBroad * 0.4);
-    vec2 aim = vec2(cos(turn), sin(turn)), offset = aim * coverGap * 0.75 * sqrt(dice.y);
+    vec2 aim = vec2(cos(turn), sin(turn)), offset = aim * coverGap * 0.75 * coverLoose * sqrt(dice.y);
     float height = coverTall * build.x * coverKind.y * mix(0.50, 1.0, lush) * mix(0.55, 1.18, dice.z) * mix(0.35, 1.0, grow), pressed;
     vec3 root = coverRoot + vec3(offset.x, -dot(coverUp.xz, offset) / coverUp.y - 0.02, offset.y);
     vec2 lean = normalize(aim + vec2(cos(coverKind.z), sin(coverKind.z)) * 0.8 + 0.001);
@@ -158,7 +158,9 @@ export const GRASS = /* glsl */ `
     // Dry tips in dry places, and some dead blades everywhere.
     vec3 own = coverTint * vec3(${BLADE.join(", ")}), straw = mix(vec3(0.70, 0.61, 0.38), mix(vec3(dot(own, vec3(0.3, 0.6, 0.1))), own, 0.6) * 1.1 + 0.10, coverGreen);
     tone = mix(tone, straw, max(step(0.95 - dry * 0.32, dice.w) * 0.9, dry * mix(0.35, 0.75, smoothstep(0.2, 1.0, t))));
-    vCover = tone * tone * mix(0.30, 1.0, smoothstep(0.0, 0.60, t)) * (0.88 + coverBroad * 0.24) * mix(0.86, 1.14, fract(coverKind.z * 3.7));
+    vCover = tone * tone * mix(0.30, 1.0, smoothstep(0.0, 0.60, t)) * (0.88 + coverBroad * 0.24) * mix(0.86, 1.14, fract(coverKind.z * 3.7))
+      // Blades with short turf between them are no lighter than that turf.
+      * mix(0.38, 1.0, coverLoose);
     vBlade = vec4(position.x, t, near, mix(1.0, 0.35, dry));
   }
 `;
