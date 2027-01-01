@@ -1,0 +1,34 @@
+/* It stays in sight while the settings under it are changed. */
+.practice {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-1);
+}
+
+.practice__ground {
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  max-height: 38vh;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+
+.practice__ground canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.practice__hear {
+  position: absolute;
+  right: calc(var(--space-4) + var(--space-2));
+  bottom: calc(var(--space-2) + var(--space-2));
+  display: flex;
+  gap: var(--space-1);
+  border-radius: var(--radius-m);
+  background: var(--surface-glass);
+}

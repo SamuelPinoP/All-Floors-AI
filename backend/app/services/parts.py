@@ -139,6 +139,10 @@ class Foe(PartModel):
     # What hurts it twice as much, and what hardly gets through.
     weak: list[Element] | None = Field(default=None, max_length=5)
     tough: list[Element] | None = Field(default=None, max_length=5)
+    # What it sounds like: grinding stone, cold glass, or nothing. None is how its body sounds.
+    voice: Literal["stone", "glass", "none"] | None = None
+    # How high that is. 1 is as it was recorded, lower numbers are deeper.
+    pitch: float | None = Field(default=None, ge=0.4, le=2.5, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _not_both(self) -> Foe:

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Thud } from "../magic/earth";
-import type { Foe } from "../../engine/foes";
+import { madeOf, type Foe } from "../../engine/foes";
 import type { Fight } from "../../engine/fight";
 import { openModel } from "../models/library";
 import type { Bodies } from "../magic/magic";
@@ -20,9 +20,9 @@ export class Foes extends THREE.Group implements Bodies {
     super();
     this.name = "Enemies";
     this.add(this.stones);
-    for (const { foe } of fight.foes) if (foe.home.prop_kind === "wraith") this.bring(new Wraith(foe));
+    for (const { foe } of fight.foes) if (madeOf(foe.home) === "wraith") this.bring(new Wraith(foe));
     // Other enemies are drawn where their kind is: things with the rest of what moves, and people with the people.
-    const golems = fight.foes.filter(({ foe }) => foe.home.prop_kind === "golem");
+    const golems = fight.foes.filter(({ foe }) => madeOf(foe.home) === "golem");
     this.ready = !golems.length ? Promise.resolve() : openModel("props", "stone_golem").then((model) => {
       if (this.gone) return;
       for (const { foe } of golems) this.bring(new Golem(model, foe));

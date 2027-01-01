@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type KeptSpell } from "../../api";
 import { ELEMENTS, FALLING, movesOf, MOVES, partsOf, TIMING, type Element, type Moves, type Spell, type SpellPart } from "../../engine/spells";
 import type { FieldPulled, FieldShape } from "../../engine/fields";
@@ -13,7 +13,7 @@ import { Copy, Play, Trash } from "../Icons";
 import { SpellPicture } from "../SpellPicture";
 import { FieldEditor, type DrawViews } from "./FieldEditor";
 import { SpellEffects } from "./SpellEffects";
-import { SpellPractice } from "./SpellPractice";
+import { PracticeGround, type Shows } from "../PracticeGround";
 import { SpellLookEditor } from "./SpellLookEditor";
 import "../Editor.css";
 import "./SpellsPanel.css";
@@ -61,6 +61,8 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
     else void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(more.length ? { more } : {}), ...(USUAL.includes(name) ? {} : { name }) } });
   }
 
+  const shows = useCallback<Shows>((ground) => { if (spell) ground.show(spell); }, [spell]);
+
   /** One more thing that comes with the same press. */
   async function addPart(element: Element) {
     if (spell && await edit({ type: "set_spell", spell: { ...spell, more: [...(spell.more ?? []), { element }] } })) setAt(parts.length);
@@ -102,7 +104,7 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
     </ul>}
 
     {spell && <>
-      {parts.some(({ field }) => !field) && <SpellPractice key={spell.id} spell={spell} preview={preview} volume={volume} />}
+      {parts.some(({ field }) => !field) && <PracticeGround key={spell.id} shows={shows} label={`${spell.name}, cast at a stone golem again and again`} preview={preview} volume={volume} />}
       <FieldGroup title="Key">
         <div className="spells__keys" role="group" aria-label="Key">
           {KEY_ROWS.map((row) => <div key={row} className="spells__row">

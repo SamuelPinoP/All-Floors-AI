@@ -219,6 +219,8 @@ class UpdateObject(EditModel):
     bridge: BridgeLook | None = None
     rotation_y: Angle | None = None
     color: str | None = None
+    # What glows in it: the cracks of a golem, the ring of a wraith.
+    glow: str | None = Field(default=None, pattern=HEX_COLOR)
     material: MaterialSettings | None = None
     clear_material: bool | None = None
     # What `material` and `clear_material` are about. Only a building has a roof of its own.
@@ -251,7 +253,8 @@ class UpdateObject(EditModel):
             for value in (
                 self.label, self.position, self.size, self.height, self.footprint,
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
-                self.door, self.seed, self.rotation_y, self.color, self.material, self.clear_material, self.foliage,
+                self.door, self.seed, self.rotation_y, self.color, self.glow, self.material,
+                self.clear_material, self.foliage,
                 self.person, self.mood, self.surprise, self.wall, self.bridge,
             )
         ):
@@ -839,6 +842,16 @@ def _set_object_color(obj: dict[str, Any], color: str) -> None:
         materials["body"] = color
 
 
+# Enemies with something in them that glows: the cracks of a golem, the ring of a wraith.
+GLOWING = ("golem", "wraith")
+
+
+def _set_object_glow(obj: dict[str, Any], glow: str) -> None:
+    obj["accent"] = glow
+    materials = obj.setdefault("asset", {}).setdefault("materials", {})
+    materials["trim"] = materials["glow"] = glow
+
+
 def _ensure_assets(blueprint: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> None:
     missing = [obj for obj in objects if not obj.get("asset") and obj.get("kind") != "person"]
     if missing:
@@ -952,8 +965,7 @@ def new_object(
     own = {"wall": walls, "bridge": bridges}.get(kind) if command.color == PLAIN_COLOR else None
     _set_object_color(obj, own.KINDS[obj["asset"]["params"]["material"]][1] if own else command.color)
     if command.glow:
-        obj["accent"] = command.glow
-        obj["asset"]["materials"] |= {"trim": command.glow, "glow": command.glow}
+        _set_object_glow(obj, command.glow)
     return obj
 
 
@@ -1038,6 +1050,8 @@ def _apply_update(
         if key in changes:
             obj[key] = list(changes[key]) if key == "position" else changes[key]
     size_change = any(key in changes for key in ("size", "height", "footprint"))
+    if "glow" in changes and obj.get("prop_kind") not in GLOWING:
+        raise SceneEditError("Only a golem and a wraith glow inside.")
     existing_parametric = obj.get("asset", {}).get("archetype") == "parametric_building"
     regenerate_parametric = obj.get("kind") == "building" and (
         custom_change or (existing_parametric and (size_change or "color" in changes))
@@ -1098,6 +1112,9 @@ def _apply_update(
         decorate_assets(blueprint, [obj])
     if not regenerate_parametric and ("color" in changes or size_change):
         _set_object_color(obj, color)
+    # Another size makes its surfaces anew, and what somebody let it glow in stays.
+    if "glow" in changes or size_change and obj.get("prop_kind") in GLOWING:
+        _set_object_glow(obj, changes.get("glow") or obj["accent"])
 
 
 def _is_bridge(obj: dict[str, Any]) -> bool:

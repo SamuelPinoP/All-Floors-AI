@@ -84,6 +84,10 @@ export interface FoePart {
   /** What hurts it twice as much, and what hardly gets through. */
   weak?: Element[];
   tough?: Element[];
+  /** What it sounds like. Without one it sounds like its body. */
+  voice?: "stone" | "glass" | "none";
+  /** How high that is: 1 is as it was recorded, lower numbers are deeper. */
+  pitch?: number;
 }
 export type FoeMoves = "walk" | "float" | "fly" | "crawl";
 /** Striking close by, running at somebody, throwing a stone from afar, or casting a spell. */
