@@ -1544,9 +1544,11 @@ def a_game(studio: Studio) -> str:
         page.wait_for_function("Object.keys(localStorage).some((key) => key.endsWith('-save'))", timeout=60_000)
         page.keyboard.up("w")
         page.wait_for_function("window.testSound?.state === 'running' && window.testSound.currentTime > 0.5", timeout=WAIT_MS)
-        # The browser could read every sound that is heard once, and the walk was heard. Lasting ones come when they're near.
-        lasting = len(re.findall(r'"loop":', (ROOT / "frontend/src/sound/files.json").read_text(encoding="utf-8")))
-        sounds = (folder / "sounds.js").read_text(encoding="ascii").count(".mp3") - lasting
+        # The browser could read every sound that is heard once, and the walk was heard. Lasting ones come when they're near,
+        # and none of nature in a new world. Of the sounds that come in sets, only the one the world uses is read.
+        listed = json.loads((ROOT / "frontend/src/sound/files.json").read_text(encoding="utf-8"))
+        once = {f"{entry.get('file', name)}.mp3" for name, entry in listed.items() if "at" in entry}
+        sounds = len(once & set(re.findall(r'"([\w-]+\.mp3)"', (folder / "sounds.js").read_text(encoding="ascii"))))
         assert sounds > 10, f"the game took only {sounds} sounds along"
         page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)"
                                " && window.testSound.played > 1", arg=sounds, timeout=WAIT_MS)
