@@ -266,7 +266,7 @@ export const GROUND_SURFACES = /* glsl */ `
   varying float vGroundRiver;
   #endif
   const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0;
+  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0, groundFar = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   // A surface's colour here, between the kinds of land that meet.
   vec3 groundTint(int layer) {
@@ -324,6 +324,19 @@ export const GROUND_SURFACES = /* glsl */ `
       colour.rgb = mix(colour.rgb, broad.rgb, 0.35 + far * 0.35);
       bump += (vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z) * 0.9;
       finish = shape.zw;
+      // A mountain seen from across the valley: gullies that run down its faces, buttresses between them, and broken ground on top.
+      // Without them a cliff would be as smooth as plaster from there.
+      float massive = smoothstep(25.0, 140.0, groundFar);
+      if (massive > 0.0) {
+        const vec2 fall = vec2(0.046, 0.017);
+        groundTap(layer, at.zy * fall, dx.zy * fall, dy.zy * fall, cx, sx);
+        groundTap(layer, at.xz * 0.034, dx.xz * 0.034, dy.xz * 0.034, cy, sy);
+        groundTap(layer, at.xy * fall, dx.xy * fall, dy.xy * fall, cz, sz);
+        vec4 mass = cx * side.x + cy * side.y + cz * side.z;
+        float deep = mass.a + 0.35 * (broad.a - 0.5);
+        colour.rgb *= mix(1.0, mix(0.40, 1.16, smoothstep(0.14, 0.72, deep)), massive);
+        bump = bump * (1.0 - 0.35 * massive) + (vec3(0.0, sx.y * 0.5, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y * 0.5, 0.0) * side.z) * 2.7 * massive;
+      }
     #else
       groundFlat(layer, at, dx, dy, far, 0.0, colour, bump, finish);
     #endif
@@ -332,6 +345,7 @@ export const GROUND_SURFACES = /* glsl */ `
     vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
     float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
     groundVast = smoothstep(80.0, 380.0, distance);
+    groundFar = distance;
     float weight[7], broad, local, beyond, woods;
     #ifdef GROUND_RIVERS
     groundSide = max(0.0, vGroundRiver - ${RIVERSIDE.toFixed(1)});
