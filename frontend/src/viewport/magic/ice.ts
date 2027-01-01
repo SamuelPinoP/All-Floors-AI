@@ -7,7 +7,7 @@ import { Glass, type Piece } from "./glass";
 import type { Stage } from "./magic";
 import { TILE } from "./motes";
 
-const COLD = new THREE.Color(0.42, 0.80, 1.0), MIST = new THREE.Color(0.80, 0.90, 1.0), UP = new THREE.Vector3(0, 1, 0);
+const COLD = new THREE.Color(0.42, 0.80, 1.0), MIST = new THREE.Color(0.66, 0.84, 1.0), UP = new THREE.Vector3(0, 1, 0);
 /** The breath of new ice lets the light through, so it stands out brighter than what is behind it. */
 const BREATH = MIST.clone().multiplyScalar(1.45);
 /** The mist of a whole freeze would cover everything in white, so it is bluer and darker than a breath. */
