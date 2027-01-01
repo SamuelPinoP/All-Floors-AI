@@ -1,3 +1,4 @@
+import { stoneOf } from "../foes/golem";
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { resolveAsset } from "../assets";
@@ -70,6 +71,7 @@ function tintOf(object: SceneObject, name: PropModel): THREE.Color | undefined {
   const { materials } = resolveAsset(object), body = new THREE.Color(materials.body || object.color);
   if (isCar(name)) return carPaint(body);
   if (name === "dumpster") return overPaint(body.lerp(DUMPSTER, 0.55));
+  if (name === "stone_golem") return stoneOf(object).body;
   if (name === "vending_machine") return overPaint(body);
   return name === "planter" ? overPaint(new THREE.Color(materials.trim || object.accent).lerp(PETALS, 0.5)) : undefined;
 }

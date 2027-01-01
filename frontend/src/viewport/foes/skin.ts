@@ -2,15 +2,16 @@ import * as THREE from "three";
 import { DYED } from "../magic/dye";
 
 /** A surface that can freeze over: frost creeps across it, and what glows in it goes out. Fire leaves soot on it, with embers in the cracks. */
-export function feels(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; ice: { value: THREE.Vector3 }; fire: { value: THREE.Vector3 }; frost: { value: number }; heat: { value: number }; soot: { value: number }; time: { value: number } } {
-  const material = source.clone(), ice = { value: new THREE.Vector3(0, 1, 1) }, fire = { value: new THREE.Vector3(0, 1, 1) }, frost = { value: 0 }, heat = { value: 1 }, soot = { value: 0 }, time = { value: 0 };
+export function feels(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; ice: { value: THREE.Vector3 }; fire: { value: THREE.Vector3 }; frost: { value: number }; heat: { value: number }; glow: { value: THREE.Vector4 }; soot: { value: number }; time: { value: number } } {
+  const material = source.clone(), ice = { value: new THREE.Vector3(0, 1, 1) }, fire = { value: new THREE.Vector3(0, 1, 1) }, frost = { value: 0 }, heat = { value: 1 }, glow = { value: new THREE.Vector4() }, soot = { value: 0 }, time = { value: 0 };
   material.emissiveIntensity = 1;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { foeIce: ice, foeFire: fire, foeFrost: frost, foeHeat: heat, foeSoot: soot, foeTime: time });
+    Object.assign(shader.uniforms, { foeIce: ice, foeFire: fire, foeFrost: frost, foeHeat: heat, foeGlow: glow, foeSoot: soot, foeTime: time });
     shader.vertexShader = "varying vec3 vStone;\nvarying vec3 vStoneUp;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vStone = position;")
       .replace("#include <defaultnormal_vertex>", "#include <defaultnormal_vertex>\n  vStoneUp = objectNormal;");
     shader.fragmentShader = `uniform float foeFrost, foeHeat, foeSoot, foeTime;
       uniform vec3 foeIce, foeFire;
+      uniform vec4 foeGlow;
       ${DYED}
       varying vec3 vStone, vStoneUp;
       float stoneHash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -33,10 +34,12 @@ export function feels(source: THREE.MeshStandardMaterial): { material: THREE.Mes
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.16, 0.13, 0.12) + 0.14 * iceFine, stoneBurnt * (1.0 - stoneIced));`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.20 + 0.40 * iceFine, stoneIced);")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        // Whatever it was painted in, it glows in the colour that somebody gave it.
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, foeGlow.rgb * max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)), foeGlow.a);
         totalEmissiveRadiance *= foeHeat * (1.0 - 0.88 * stoneIced) * (1.0 - 0.55 * foeFrost);
         totalEmissiveRadiance += dyed(vec3(0.05, 0.22, 0.38), foeIce) * stoneIced * iceLine * 0.7;
         totalEmissiveRadiance += dyed(vec3(2.6, 0.62, 0.08), foeFire) * pow(iceLine, 6.0) * stoneBurnt * (0.35 + 0.65 * stoneNoise(iceAt * 5.0 + vec3(0.0, foeTime * 1.6, 0.0))) * smoothstep(0.45, 0.72, stoneNoise(iceAt * 2.3 + 7.0));`);
   };
   material.customProgramCacheKey = () => "foe-stone";
-  return { material, ice, fire, frost, heat, soot, time };
+  return { material, ice, fire, frost, heat, glow, soot, time };
 }

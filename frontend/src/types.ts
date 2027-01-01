@@ -500,7 +500,7 @@ export interface ChatTurn {
   error?: boolean;
   /** What the message was answered with, to pick from. Every round stays. */
   designs?: {
-    kind: "person" | "house" | "block" | "wall" | "bridge" | "spell";
+    kind: "person" | "house" | "block" | "wall" | "bridge" | "spell" | "enemy";
     /** Who read the words that spells were made from. The designs themselves are put together by rules. */
     by?: "rules" | "ai";
     rounds: Array<{ title: string; designs: DesignOffer[] }>;

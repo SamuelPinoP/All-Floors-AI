@@ -243,13 +243,32 @@ def test_the_chat_makes_an_enemy_of_a_thing_and_says_what_it_does(world):
     answer = say(client, project, "Stop the crate from attacking me")
     assert "leave you alone" in answer["reply"]
     assert not any((item.get("parts") or {}).get("foe") for item in answer["project"]["preview"]["objects"])
+
+
+def test_a_new_enemy_comes_in_several_designs_and_one_step_undoes_it(world):
+    client, project = world
     answer = say(client, project, "Add a blind monster that hears me and casts fire")
-    (golem,) = [item for item in answer["project"]["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
-    assert golem["prop_kind"] == "golem" and golem["parts"]["foe"]["attacks"] == [{"how": "cast", "element": "fire"}]
+    turn = answer["project"]["chat_messages"][-1]
+    assert answer["project"]["preview"]["objects"] == project["preview"]["objects"]
+    assert turn["designs"]["kind"] == "enemy"
+    first = turn["designs"]["rounds"][0]["designs"][0]
+    # Another sentence changes all of them, and "the second one" picks.
+    answer = say(client, project, "Make them red")
+    shown = answer["project"]["chat_messages"][-1]["designs"]["rounds"][-1]["designs"]
+    assert len(shown) == 4 and len({each["thing"]["color"] for each in shown}) == 1 != first["thing"]["color"]
+    url = f"/api/projects/{project['id']}/designs/{answer['project']['chat_messages'][-1]['id']}"
+    more = client.post(f"{url}/more", json={"answer": "heavy"})
+    assert more.status_code == 200, more.text
+    after = say(client, project, "the second one")["project"]
+    (foe,) = [item for item in after["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert foe["parts"]["foe"]["attacks"] == [{"how": "cast", "element": "fire"}] and not foe["parts"]["foe"]["notice"]
+    assert foe["asset"]["materials"]["body"] == foe["color"] and foe["asset"]["materials"]["glow"] == foe["accent"]
+    steps = [len(each["edit_history"]["entries"]) for each in (answer["project"], after)]
+    assert steps[1] == steps[0] + 1, "a pick is one step to undo"
 
 
 @pytest.mark.parametrize(("message", "count"), [
-    ("Add an enemy", 1), ("add three stone golems", 3), ("Add 2 enemies", 2)])
+    ("Add two enemies", 2), ("add three stone golems", 3), ("Add 2 enemies", 2)])
 def test_the_chat_adds_enemies(world, message, count):
     client, project = world
     preview = say(client, project, message)["project"]["preview"]

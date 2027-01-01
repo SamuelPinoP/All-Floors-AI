@@ -61,13 +61,13 @@ function Model({ open, name, view }: { open: () => Promise<Stand | null>; name: 
   </>;
 }
 
-/** A spell that is cast again and again. */
+/** A spell that is cast, or an enemy that fights, again and again. */
 function Moving({ play, name }: { play: (page: HTMLCanvasElement) => () => void; name: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // It begins once: `play` is made anew on every render of the panel.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => (canvas.current ? play(canvas.current) : undefined), []);
-  return <canvas ref={canvas} className="design__moving" role="img" aria-label={`${name}, cast again and again`} />;
+  return <canvas ref={canvas} className="design__moving" role="img" aria-label={`${name}, again and again`} />;
 }
 
 function Shown({ preview, name, view }: { preview: Preview; name: string; view: View }) {

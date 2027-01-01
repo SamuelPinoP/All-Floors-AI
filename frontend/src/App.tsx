@@ -48,7 +48,7 @@ import { SlimBar, TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
 import { DesignPicker } from "./components/DesignPicker";
 import { designsOf, madeHow, shownOf, spellOf } from "./lib/designs";
-import { playSpell } from "./viewport/magic/reels";
+import { playDesign } from "./viewport/magic/reels";
 import { PlaceBar } from "./components/PlaceBar";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
@@ -197,8 +197,8 @@ export default function App() {
   const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
   const designs = designsOf(project, picking);
   // Another world or Play puts it away.
-  // Four golems under fire are enough to draw. The world behind them waits.
-  const casting = designs?.designs?.kind === "spell" && !playing;
+  // Four golems under fire, or four enemies, are enough to draw. The world behind them waits.
+  const casting = ["spell", "enemy"].includes(designs?.designs?.kind ?? "") && !playing;
   useEffect(() => {
     if (!casting) return;
     let done = () => {};
@@ -1262,7 +1262,7 @@ export default function App() {
       {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall={designs.designs.kind === "person"} swap={Boolean(designs.designs.placed && sceneHas(project!, designs.designs.placed))} busy={busy} problem={designProblem}
         rounds={designs.designs.rounds.map(({ title, designs: each }) => ({ title, designs: each.map((design) => ({
           id: design.id, name: design.name, differs: design.differs, state: "ready" as const,
-          preview: design.spell ? { kind: "moving" as const, play: (page: HTMLCanvasElement) => playSpell(spellOf(design)!, page, setDesignProblem) }
+          preview: design.spell || designs.designs!.kind === "enemy" ? { kind: "moving" as const, play: (page: HTMLCanvasElement) => playDesign(spellOf(design) ?? shownOf(design), page, setDesignProblem) }
             : { kind: "model" as const, open: () => viewportRef.current?.meet(shownOf(design)) ?? Promise.resolve(null) },
         })) }))}
         question={designs.designs.question} picked={designs.designs.picked} made={madeHow(designs.designs)}
