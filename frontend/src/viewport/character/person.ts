@@ -72,6 +72,8 @@ export class Person {
   private time = Math.random() * 20;
   private air = 0;
   private crouch = 0;
+  /** How hard the last landing was. The knees give in to it over a few pictures, not in one. */
+  private landed = 0;
   private fall = 0;
   private lastHeight = 0;
   private slope = { left: 0, right: 0, tiltLeft: 0, tiltRight: 0 };
@@ -90,6 +92,11 @@ export class Person {
   /** How far the last spell got, kept while the arms sink again. */
   private thrown = 0;
   private met = false;
+  /** How much the arms walk, run and fly. They need a moment to follow the legs, or a hand would jerk at the first step and at the last. */
+  private arms = { walk: 0, run: 0, air: 0 };
+  /** Every joint of the fingers, in a hand that rests and in one that is closed, and how closed they are now. */
+  private readonly fingers: { bone: THREE.Bone; rest: THREE.Quaternion; closed: THREE.Quaternion }[] = [];
+  private grip = 0;
   /** What makes this person move a little unlike the others. */
   private habit = Math.random();
 
@@ -124,7 +131,7 @@ export class Person {
     }
   }
 
-  /** Lets the fingers hang a little bent, the way they do when a hand rests. */
+  /** Works out how each finger lies in a hand that rests, a little bent, and in one that is loosely closed, as a runner's is. */
   private curl(side: "L" | "R", joints: Rig["joints"]) {
     const at = (name: string) => new THREE.Vector3(...joints[`${name}${side}`]);
     if (!joints[`index1${side}`]) return;
@@ -133,14 +140,29 @@ export class Person {
     const axis = across.clone().multiplyScalar(side === "L" ? 1 : -1).addScaledVector(along, -across.dot(along) * (side === "L" ? 1 : -1)).normalize();
     // The body was modelled with its fingers apart. At rest they lie beside each other, and the thumb beside them.
     const palm = new THREE.Vector3().crossVectors(axis, along).normalize(), flat = (from: string, to: string) => at(to).sub(at(from)).projectOnPlane(palm).normalize();
-    const beside = (from: THREE.Vector3, share: number) => new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(from, along), share);
-    ["index", "middle", "ring", "little"].forEach((finger, i) => [0.24, 0.34, 0.22].forEach((bend, k) => {
-      const turn = this.bones[`${finger}${k + 1}${side}`].quaternion.setFromAxisAngle(axis, bend * (0.8 + i * 0.22));
-      if (!k) turn.multiply(beside(flat(`${finger}1`, `${finger}3`), 0.75));
-    }));
-    this.bones[`thumb1${side}`].quaternion.copy(beside(flat("thumb1", "thumb3"), 0.62));
-    this.bones[`thumb2${side}`].quaternion.setFromAxisAngle(axis, 0.14);
-    this.bones[`thumb3${side}`].quaternion.setFromAxisAngle(axis, 0.16);
+    const beside = (from: THREE.Vector3, share: number) => new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(from, along), share), bend = (angle: number) => around(axis, angle);
+    const add = (name: string, rest: THREE.Quaternion, closed: THREE.Quaternion) => { const bone = this.bones[`${name}${side}`]; bone.quaternion.copy(rest); this.fingers.push({ bone, rest, closed }); };
+    ["index", "middle", "ring", "little"].forEach((finger, i) => {
+      const line = flat(`${finger}1`, `${finger}3`);
+      // Fingers that close lean towards the middle one, or they would stand apart like a claw.
+      const gather = (share: number) => around(palm, (side === "L" ? 1 : -1) * share * [-0.17, 0, 0.07, 0.13][i]);
+      [0.24, 0.34, 0.22].forEach((angle, k) => {
+        const rest = bend(angle * (0.8 + i * 0.22)), closed = bend([0.98, 1.38, 0.62][k] * (0.94 + i * 0.05));
+        add(`${finger}${k + 1}`, k ? rest : rest.multiply(gather(0.5)).multiply(beside(line, 0.75)), k ? closed : closed.multiply(gather(1)).multiply(beside(line, 1)));
+      });
+    });
+    // A thumb closes over the first two fingers.
+    const over = along.clone().multiplyScalar(0.90).addScaledVector(palm, 0.28).addScaledVector(across, -0.40).normalize(), folds = new THREE.Vector3().crossVectors(along, across).normalize();
+    add("thumb1", beside(flat("thumb1", "thumb3"), 0.62), new THREE.Quaternion().setFromUnitVectors(at("thumb3").sub(at("thumb1")).normalize(), over));
+    add("thumb2", bend(0.14), around(folds, 0.32));
+    add("thumb3", bend(0.16), around(folds, 0.60));
+  }
+
+  /** Closes both hands, from 0 for hands at rest to 1. */
+  private close(share: number) {
+    if (Math.abs(share - this.grip) < 0.0005) return;
+    this.grip = share;
+    for (const { bone, rest, closed } of this.fingers) bone.quaternion.slerpQuaternions(rest, closed, share);
   }
 
   /** Every joint, the hips first. */
@@ -186,16 +208,21 @@ export class Person {
     if (this.speed < 0.02) this.speed = 0;
     const flying = motion.height > 0.02;
     const drop = (motion.height - this.lastHeight) / Math.max(dt, 0.001);
-    if (!flying && this.air > 0.5) this.crouch = Math.min(1, Math.abs(this.fall) / 5);
+    if (!flying && this.air > 0.5) this.landed = Math.max(this.landed, Math.min(1, Math.abs(this.fall) / 5));
     this.fall = flying ? drop : 0;
     this.lastHeight = motion.height;
     this.air += ((flying ? 1 : 0) - this.air) * follow(flying ? 14 : 22);
-    this.crouch *= Math.exp(-dt * 7);
+    this.crouch += (this.landed - this.crouch) * follow(20);
+    this.landed *= Math.exp(-dt * 8);
     this.glance += ((motion.glance ?? 0) - this.glance) * follow(4);
     this.nod += ((motion.nod ?? 0) - this.nod) * follow(4);
     const { acts, habit } = this, doing = motion.speed > 0.1 || flying ? "stand" : motion.doing ?? "stand";
     // Whoever has just come into view was doing it already.
     for (const act of ["talk", "wave", "sit"] as const) acts[act] += ((doing === act ? 1 : 0) - acts[act]) * (this.met ? follow(act === "sit" ? 3 : 5) : 1);
+    const going = ease(0, 0.9, this.speed), jogging = ease(1.8, 3.8, this.speed), limber = this.met ? follow(7) : 1;
+    this.arms.walk += (going - this.arms.walk) * limber;
+    this.arms.run += (jogging - this.arms.run) * limber;
+    this.arms.air += ((flying ? 1 : 0) - this.arms.air) * follow(flying ? 12 : 8);
     this.met = true;
     this.water += ((motion.swim ? 1 : 0) - this.water) * follow(motion.swim ? 6 : 8);
     if (motion.swim) {
@@ -209,7 +236,7 @@ export class Person {
     if (motion.cast !== undefined) this.thrown = motion.cast;
     this.phase = (this.phase + dt / stride(this.speed).cycle * (flying ? 0.25 : 1)) % 1;
 
-    const { speed, phase, air, crouch, bones, time } = this, moving = ease(0, 0.9, speed), run = ease(2, 5, speed), turn = Math.PI * 2;
+    const { speed, phase, air, crouch, bones, time } = this, moving = ease(0, 0.9, speed), run = ease(2, 5, speed), sprint = ease(4.2, 7.5, speed), turn = Math.PI * 2;
     const swing = Math.cos(phase * turn), rest = 1 - moving, breath = Math.sin(time * 1.7);
 
     // Without a bench, somebody sits on the ground with their knees up.
@@ -254,6 +281,10 @@ export class Person {
     }
     this.face(speak);
 
+    // A runner's hands are loosely closed, and give a little at the wrist. Water, spells and words open them.
+    const runs = this.arms.run * (1 - water) * (1 - acts.cast), loose = runs * (1 - this.arms.air) * 0.10;
+    this.close(runs * mix(1, 0.55, this.arms.air));
+
     const undo = bones.hips.quaternion.clone().invert(), to = new THREE.Vector3();
     for (const { side, sign, ahead, wide, up, pitch } of feet) {
       const leg = this.limbs[`leg${side}`], front = sign > 0;
@@ -270,10 +301,12 @@ export class Person {
       if (kick) heel.slerp(around(X, kick.toes), water);
       bones[`foot${side}`].quaternion.copy(leg.second).invert().multiply(heel);
 
-      // Arms swing against the legs, with bent elbows in a run.
-      const arm = this.limbs[`arm${side}`], beat = -(front ? swing : -swing), reach = moving * beat * mix(0.42, 0.78, run) + moving * run * -0.10;
-      let out = mix(mix(0.095 + habit * 0.04, 0.10, moving) + run * 0.05 + breath * 0.006 * rest, front ? 0.85 : 0.95, air), inward = moving * mix(0.12, 0.42, run) * (1 - air) + rest * 0.10;
-      let bend = mix(mix(0.20 + habit * 0.12, mix(0.32, 1.42, run) + beat * 0.28 * moving, moving), 0.7, air), forward = mix(reach, front ? 0.25 : 0.55, air) + rest * 0.03, turned = 0;
+      // Arms swing against the legs. A runner's elbows stay bent and close to the body, the hands go from the hip to the chest without
+      // crossing in front of it, and an elbow goes further behind the body than ahead of it.
+      const { walk, run: jogs, air: aloft } = this.arms, still = 1 - walk, arm = this.limbs[`arm${side}`], beat = -(front ? swing : -swing), follows = (front ? -1 : 1) * Math.cos((phase - 0.045) * turn);
+      const reach = walk * (beat * mix(0.42, mix(0.52, 0.80, sprint), jogs) - jogs * mix(0.20, 0.16, sprint));
+      let out = mix(mix(0.095 + habit * 0.04, 0.10, walk) + jogs * 0.07 + breath * 0.006 * still, front ? 0.85 : 0.95, aloft), inward = walk * mix(0.12, 0.19 + follows * 0.10, jogs) * (1 - aloft) + still * 0.10;
+      let bend = mix(mix(0.20 + habit * 0.12, mix(0.32 + beat * 0.28, 1.70 + follows * 0.32, jogs), walk), 0.7, aloft), forward = mix(reach, front ? 0.25 : 0.55, aloft) + still * 0.03, turned = 0;
       // Some people hold their hands together in front of them.
       const folded = rest * (1 - Math.max(sit, wave)) * (habit > 0.72 ? 1 : 0) * ease(-0.2, 0.3, drift(time * 0.16, habit + 4)) * (1 - speak);
       if (folded) { forward = mix(forward, 0.22, folded); bend = mix(bend, 0.92, folded); inward = mix(inward, 0.92, folded); }
@@ -296,7 +329,7 @@ export class Person {
         turned = mix(turned, front ? 1.1 : 0.5, cast);
       }
       // The shoulder sinks as the arm comes down from the pose it was modelled in, and lifts with it in the air.
-      const waves = front ? 0 : wave, drop = around(Z, -sign * mix(mix(0.24, -0.06, air), -0.18, waves));
+      const waves = front ? 0 : wave, drop = around(Z, -sign * mix(mix(0.24, -0.06, aloft), -0.18, waves));
       const upper = around(X, -forward).multiply(around(Z, sign * out)), lower = around(Y, -sign * inward).multiply(around(X, -bend)).multiply(around(Z, -sign * out * 0.5)).multiply(around(Y, sign * turned));
       if (waves) {
         const raised = around(X, -0.30).multiply(around(Z, sign * 1.45)), open = around(Z, sign * (2.72 + Math.sin(time * 9.5) * 0.30)).multiply(around(X, 0.12)).multiply(around(Y, sign * Math.PI / 2));
@@ -315,7 +348,7 @@ export class Person {
       bones[`collar${side}`].quaternion.copy(drop);
       bones[`arm${side}`].quaternion.copy(drop.invert()).multiply(upper).multiply(arm.first);
       bones[`fore${side}`].quaternion.copy(arm.first).invert().multiply(lower).multiply(arm.second);
-      bones[`hand${side}`].quaternion.copy(arm.second).invert().multiply(around(X, 0.06 - gesture * 0.25 + sit * 0.25)).multiply(around(Z, sign * waves * Math.sin(time * 9.5 - 0.6) * 0.16)).multiply(arm.second);
+      bones[`hand${side}`].quaternion.copy(arm.second).invert().multiply(around(X, 0.06 - gesture * 0.25 + sit * 0.25 + loose * follows)).multiply(around(Z, sign * waves * Math.sin(time * 9.5 - 0.6) * 0.16)).multiply(arm.second);
     }
   }
 
