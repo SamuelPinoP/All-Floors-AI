@@ -58,8 +58,8 @@ const LAYERS = /* glsl */ `
       float wide = 0.30 * pow(sin(3.1416 * pow(t, 0.78)), 0.8) * (1.0 + 0.07 * sin(t * 46.0)) + 0.012, in1 = abs(across) / wide;
       if (in1 > 1.0) continue;
       float rib = exp(-abs(across) * 46.0), veins = 0.5 + 0.5 * sin((t * 1.0 - abs(across) * 1.3) * 62.0);
-      float high = 0.34 + 0.40 * h.y + in1 * in1 * (k.y - 0.25) * 0.28 + (t - 0.5) * (h.x - 0.5) * 0.35 - rib * 0.07 + veins * 0.018;
-      if (high > best.x) best = vec3(high, fract(k.x * 31.0 + h.x * 7.0), max(rib, veins * 0.25));
+      float high = 0.34 + 0.40 * h.y + in1 * in1 * (k.y - 0.25) * 0.28 + (t - 0.5) * (h.x - 0.5) * 0.35 - rib * 0.05 + veins * 0.005;
+      if (high > best.x) best = vec3(high, fract(k.x * 31.0 + h.x * 7.0), max(rib, veins * 0.10));
     }
     return best;
   }
@@ -67,9 +67,9 @@ const LAYERS = /* glsl */ `
   // Short turf from above: blades over blades, last year's straw between them, and moss and earth where both leave a gap.
   vec4 grass(vec2 uv) {
     float clump = softer(uv, 5, 3, 51), thin = softer(uv, 11, 3, 53), earth = fbm(uv, 90, 3, 57);
-    vec2 straw = strokes(uv + 0.13, 52, 1.0, 0.075, 0.5, 19), low = strokes(uv, 54, 0.98, 0.13, 0.9, 11), middle = strokes(uv + 0.37, 46, 0.98, 0.12, 0.9, 23), top = strokes(uv + 0.71, 36, 0.98, 0.095, 0.8, 37);
+    vec2 straw = strokes(uv + 0.13, 52, 1.0, 0.075, 0.5, 19), low = strokes(uv, 54, 0.98, 0.21, 0.9, 11), middle = strokes(uv + 0.37, 46, 0.98, 0.17, 0.9, 23), top = strokes(uv + 0.71, 36, 0.98, 0.115, 0.8, 37);
     float h = 0.05 + earth * 0.16;
-    vec3 col = mix(vec3(0.150, 0.155, 0.070), vec3(0.285, 0.275, 0.130), earth * 0.8 + thin * 0.3);
+    vec3 col = mix(vec3(0.190, 0.220, 0.090), vec3(0.345, 0.375, 0.160), earth * 0.7 + thin * 0.4);
     float lies = 0.16 + straw.x * 0.20;
     col = mix(col, mix(vec3(0.43, 0.37, 0.205), vec3(0.62, 0.55, 0.345), straw.y), smoothstep(0.03, 0.20, straw.x) * 0.85);
     h = max(h, lies * smoothstep(0.02, 0.12, straw.x));
@@ -111,12 +111,12 @@ const LAYERS = /* glsl */ `
   // Stone that broke along flat faces, large ones first and smaller ones on them, and weathered since.
   vec4 rock(vec2 uv) {
     vec2 warp = vec2(softer(uv, 5, 4, 83), softer(uv, 5, 4, 89)) - 0.5;
-    vec2 p = uv + warp * 0.10;
-    vec3 wall = faces(p, 4, 0.95, 97), block = faces(p + warp * 0.04, 11, 0.85, 101), chip = faces(p + warp * 0.02, 29, 0.80, 105);
+    vec2 p = uv + warp * 0.07;
+    vec3 wall = faces(p, 4, 1.5, 97), block = faces(p + warp * 0.03, 10, 1.3, 101), chip = faces(p + warp * 0.012, 27, 1.1, 105);
     float broad = softer(uv, 3, 4, 107), grain = fbm(uv, 120, 4, 103), pit = smoothstep(0.62, 0.80, softer(uv, 46, 3, 109)), stain = softer(uv, 6, 5, 113);
     // Only some of the cracks are open.
     float open = smoothstep(0.46, 0.64, softer(uv, 7, 3, 119)), crack = (1.0 - smoothstep(0.0, 0.035, wall.y)) * open, seam = (1.0 - smoothstep(0.0, 0.05, block.y)) * (0.25 + open * 0.5);
-    float h = 0.06 + broad * 0.22 + wall.x * 0.26 + block.x * 0.20 + chip.x * 0.085 + grain * 0.075 - pit * 0.045 - crack * 0.20 - seam * 0.055;
+    float h = 0.02 + broad * 0.20 + wall.x * 0.38 + block.x * 0.26 + chip.x * 0.10 + grain * 0.022 - pit * 0.016 - crack * 0.16 - seam * 0.035;
     vec3 col = mix(vec3(0.395, 0.380, 0.358), vec3(0.600, 0.580, 0.545), clamp(broad * 0.45 + grain * 0.45 + block.z * 0.22, 0.0, 1.0));
     // Iron in it runs down as rust, and lichen settles on its faces.
     col = mix(col, col * vec3(1.16, 0.98, 0.78), smoothstep(0.54, 0.74, stain) * 0.7);
@@ -130,21 +130,20 @@ const LAYERS = /* glsl */ `
     float drift = softer(uv, 4, 3, 127), bend = softer(uv, 3, 4, 131) - 0.5, calm = smoothstep(0.34, 0.60, softer(uv, 4, 3, 133));
     float wave = fract(uv.y * 16.0 + bend * 4.6), ripple = smoothstep(0.0, 0.70, wave) * smoothstep(1.0, 0.72, wave);
     float second = fract(uv.y * 31.0 + bend * 7.5 + 0.3), small = smoothstep(0.0, 0.65, second) * smoothstep(1.0, 0.68, second);
-    vec2 one = hash2(ivec2(uv * 760.0), 760, 137);
-    float grain = one.x * 0.55 + softer(uv, 190, 2, 139) * 0.45;
-    float h = drift * 0.34 + mix(0.12, ripple * 0.30 + small * 0.05, calm) + grain * 0.045;
-    vec3 col = mix(vec3(0.655, 0.550, 0.395), vec3(0.835, 0.740, 0.570), drift * 0.35 + ripple * calm * 0.25 + grain * 0.45);
+    vec2 one = vec2(soft(uv, 410, 137), soft(uv, 330, 138));
+    float grain = one.x * 0.5 + softer(uv, 150, 2, 139) * 0.5;
+    float h = drift * 0.34 + mix(0.12, ripple * 0.30 + small * 0.05, calm) + grain * 0.030;
+    vec3 col = mix(vec3(0.655, 0.550, 0.395), vec3(0.835, 0.740, 0.570), drift * 0.35 + ripple * calm * 0.25 + (grain - 0.5) * 0.75 + 0.22);
     // Dark and glassy grains gather in the troughs.
-    col = mix(col, vec3(0.46, 0.38, 0.29), step(0.955 - (1.0 - ripple) * calm * 0.03, one.y) * 0.6);
-    return vec4(mix(col, vec3(0.93, 0.89, 0.80), step(one.y, 0.03) * 0.6), clamp(h, 0.0, 1.0));
+    col = mix(col, vec3(0.46, 0.38, 0.29), smoothstep(0.70, 0.78, one.y + (1.0 - ripple) * calm * 0.03) * 0.55);
+    return vec4(mix(col, vec3(0.93, 0.89, 0.80), smoothstep(0.27, 0.20, one.y) * 0.45), clamp(h, 0.0, 1.0));
   }
   // Snow that the wind packed: soft drifts, a few low ridges, and crystals that are seen one by one.
   vec4 snow(vec2 uv) {
     vec2 warp = vec2(softer(uv, 4, 3, 155), softer(uv, 4, 3, 156)) - 0.5;
     float drift = softer(uv + warp * 0.06, 3, 4, 151), crust = softer(uv, 34, 4, 157), edge = 1.0 - abs(softer(uv + warp * 0.10, 6, 3, 159) * 2.0 - 1.0);
-    vec2 one = hash2(ivec2(uv * 700.0), 700, 161);
-    float h = drift * 0.60 + crust * 0.10 + smoothstep(0.80, 1.0, edge) * 0.05 + one.x * 0.012;
-    return vec4(mix(vec3(0.815, 0.860, 0.925), vec3(0.965, 0.975, 0.990), drift * 0.55 + crust * 0.45) * (0.975 + one.y * 0.04), clamp(h, 0.0, 1.0));
+    float h = drift * 0.60 + crust * 0.045 + smoothstep(0.80, 1.0, edge) * 0.045;
+    return vec4(mix(vec3(0.815, 0.860, 0.925), vec3(0.965, 0.975, 0.990), drift * 0.55 + crust * 0.45) * (0.97 + soft(uv, 380, 161) * 0.06), clamp(h, 0.0, 1.0));
   }
   // Under trees: leaves over leaves, flat and curled, old ones that have gone dark, with twigs and needles between them.
   vec4 litter(vec2 uv) {
@@ -190,7 +189,7 @@ const LAYERS = /* glsl */ `
 `;
 
 // How deep each surface looks, and how rough it is before its height is taken into account.
-const RELIEF = [0.10, 0.060, 0.24, 0.055, 0.12, 0.09, 0.035];
+const RELIEF = [0.085, 0.060, 0.20, 0.050, 0.12, 0.055, 0.035];
 const ROUGHNESS = [0.96, 0.99, 0.90, 0.97, 0.62, 0.99, 0.84];
 
 /** Draw every ground surface once on the graphics card. */

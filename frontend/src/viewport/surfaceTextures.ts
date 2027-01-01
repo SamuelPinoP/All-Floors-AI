@@ -68,10 +68,11 @@ const NOISE = /* glsl */ `
 `;
 
 /** Draws a surface's colour and height. The height needs more than 8 bits to give smooth bumps. */
-const draw = (layers: string) => /* glsl */ `
+const draw = (layers: string, layer: number) => /* glsl */ `
   precision highp float;
   precision highp int;
-  uniform int layer;
+  // Known before the graphics card's driver sees it, so each surface is a small program of its own. One with all of them takes long to get ready on Windows.
+  const int layer = ${layer};
   in vec2 at;
   out vec4 result;
   ${NOISE}
@@ -131,19 +132,20 @@ export function drawSurfaces(renderer: THREE.WebGLRenderer, size: number, set: S
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms, fragmentShader,
     vertexShader: "out vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
   });
-  const paint = pass(draw(set.layers), { layer: { value: 0 } });
+  const paints = drawing.map((layer) => pass(draw(set.layers, layer), {}));
   const finish = pass(FINISH, {
     drawn: { value: drawn.texture }, shape: { value: false },
     texel: { value: 1 / size }, relief: { value: 1 }, gloss: { value: 1 },
   });
-  const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), paint);
+  const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), finish);
   quad.frustumCulled = false;
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   scene.add(quad);
+  // All of them are handed over before the first is waited for, so the driver can work on several at once.
+  for (const paint of paints) { quad.material = paint; renderer.compile(scene, camera); }
   const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
   for (const [slot, layer] of drawing.entries()) {
-    paint.uniforms.layer.value = layer;
-    quad.material = paint;
+    quad.material = paints[slot];
     renderer.setRenderTarget(drawn);
     renderer.render(scene, camera);
     finish.uniforms.relief.value = set.relief[layer] * size;
@@ -158,7 +160,7 @@ export function drawSurfaces(renderer: THREE.WebGLRenderer, size: number, set: S
   renderer.setRenderTarget(before);
   renderer.shadowMap.needsUpdate = shadows;
   quad.geometry.dispose();
-  paint.dispose();
+  for (const paint of paints) paint.dispose();
   finish.dispose();
   drawn.dispose();
   return {
