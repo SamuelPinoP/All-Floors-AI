@@ -1,0 +1,50 @@
+import type { FoeAttack, FoeMoves, FoePart } from "../engine/parts";
+import { ELEMENTS, type Element } from "../engine/spells";
+import { Select, Switch } from "../ui/Field";
+
+const MOVES: Array<{ value: FoeMoves; label: string }> = [
+  { value: "walk", label: "Walks, or hops without legs" }, { value: "crawl", label: "Crawls" }, { value: "float", label: "Floats over the ground" }, { value: "fly", label: "Flies" },
+];
+type How = FoeAttack["how"];
+const ATTACKS: Array<{ how: How; label: string }> = [
+  { how: "strike", label: "Strikes close by" }, { how: "charge", label: "Runs at you" }, { how: "throw", label: "Throws stones" }, { how: "cast", label: "Casts a spell" },
+];
+const SPELLS = [{ value: "fire", label: "Fire" }, { value: "ice", label: "Ice" }, { value: "lightning", label: "Lightning" }] as const;
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", dark: "Dark glass", ghost: "Ghost ship" };
+/** Dark glass takes no health, so nobody is weak to it. */
+const HURTS = ELEMENTS.filter((element) => element !== "dark");
+type Feels = "usual" | "weak" | "tough";
+
+/** The attacks with one more or one less. Somebody without any would only stand there, so the last one stays. */
+export function withAttack(all: readonly FoeAttack[], how: How, on: boolean): FoeAttack[] {
+  const now = all.length ? all : [{ how: "strike" as const }];
+  if (on) return now.some((each) => each.how === how) ? [...now] : [...now, how === "cast" ? { how, element: "fire" } : { how }];
+  const left = now.filter((each) => each.how !== how);
+  return left.length ? left : [...now];
+}
+
+/** The same enemy, hurt more or less by one kind of spell. */
+export function feeling(foe: FoePart, element: Element, feels: Feels): Pick<FoePart, "weak" | "tough"> {
+  const without = (list?: Element[]) => (list ?? []).filter((each) => each !== element), [weak, tough] = [without(foe.weak), without(foe.tough)];
+  if (feels === "weak") weak.push(element);
+  if (feels === "tough") tough.push(element);
+  return { weak: weak.length ? weak : undefined, tough: tough.length ? tough : undefined };
+}
+
+/** How an enemy gets about, what it does to you, and what hurts it. Its numbers are beside this. */
+export function FoeEditor({ foe, busy, onChange }: { foe: FoePart; busy: boolean; onChange: (change: Partial<FoePart>) => void }) {
+  const attacks = foe.attacks?.length ? foe.attacks : [{ how: "strike" as const }], cast = attacks.find(({ how }) => how === "cast");
+  return <>
+    <Select label="Gets about" value={foe.moves ?? "walk"} options={MOVES} disabled={busy} onChange={(moves) => onChange({ moves })} />
+    <div role="group" aria-label="What it does to you">
+      {ATTACKS.map(({ how, label }) => {
+        const on = attacks.some((each) => each.how === how);
+        return <Switch key={how} label={label} checked={on} disabled={busy || (on && attacks.length === 1)} onChange={(next) => onChange({ attacks: withAttack(attacks, how, next) })} />;
+      })}
+    </div>
+    {cast && <Select label="Its spell" value={cast.element ?? "fire"} options={SPELLS} disabled={busy} onChange={(element) => onChange({ attacks: attacks.map((each) => (each === cast ? { ...each, element } : each)) })} />}
+    {HURTS.map((element) => <Select key={element} label={NAMES[element]} value={foe.weak?.includes(element) ? "weak" : foe.tough?.includes(element) ? "tough" : "usual"} disabled={busy}
+      options={[{ value: "usual", label: "Hurts it as usual" }, { value: "weak", label: "Hurts it twice as much" }, { value: "tough", label: "Hardly hurts it" }]}
+      onChange={(feels: Feels) => onChange(feeling(foe, element, feels))} />)}
+  </>;
+}

@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from app.services.enemy_words import foe_in_words
 from app.services.music import said as music_said
 from app.services.sound_mix import said as sound_said
 from app.services.swimming import said as swimming_said
@@ -158,10 +159,17 @@ def describe(
     for change in changes:
         if change.get("type") == "set_parts" and any(item in new for item in change["object_ids"]):
             name = linked([new[item] for item in change["object_ids"] if item in new])
-            now, before = (next(((where[item].get("parts") or {}).get("ally") for item in change["object_ids"]
-                                 if item in where), None) for where in (new, old))
+            (now, foe), (before, was) = (next((
+                tuple((where[item].get("parts") or {}).get(part) for part in ("ally", "foe"))
+                for item in change["object_ids"] if item in where), (None, None)) for where in (new, old))
             ally = now if now != before else None
-            if ally and not change.get("behaviour"):
+            if foe and foe != was:
+                it = "they all do this" if len(change["object_ids"]) > 1 else "it"
+                does = foe_in_words(foe)
+                parts.append(f"changed how {name} fights: {it} {does}" if was else f"made {name} an enemy: {it} {does}")
+            elif was and not foe and not change.get("behaviour"):
+                parts.append(f"made {name} leave you alone")
+            elif ally and not change.get("behaviour"):
                 stays = "guard their place" if ally.get("stays") == "guard" else "follow you"
                 parts.append(f"put {name} at your side, to {stays} and fight")
             elif before and not now and not change.get("behaviour"):

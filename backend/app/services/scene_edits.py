@@ -1178,6 +1178,10 @@ def _put_parts(obj: dict[str, Any], parts: dict[str, Any] | None) -> None:
         obj.pop("parts", None)
 
 
+# What is part of the land or of a street and can't get up and go.
+ROOTED = ("tree", "building", "wall", "bridge")
+
+
 def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Parts | None) -> dict[str, Any] | None:
     """The parts as they are saved, once it's sure that this object can have them."""
     if parts is None:
@@ -1186,8 +1190,8 @@ def _fitting_parts(obj: dict[str, Any], objects: list[dict[str, Any]], parts: Pa
     if obj.get("kind") in ("tree", "person") and (
             parts.motion or parts.light or parts.item or parts.body):
         raise SceneEditError(f"{label} can speak and set other things off, but it can't move, shine or be picked up.")
-    if parts.foe and obj.get("prop_kind") != "golem":
-        raise SceneEditError(f"{label} can't be an enemy yet. Add a stone golem: it walks up to the player and fights.")
+    if parts.foe and obj.get("kind") in ROOTED:
+        raise SceneEditError(f"{label} can't be an enemy, because it can't leave its place. A thing or a person can.")
     if parts.ally and obj.get("kind") != "person":
         raise SceneEditError(f"{label} can't fight at your side. Only people can.")
     present = {other.get("id") for other in objects}
@@ -1575,8 +1579,9 @@ def apply_object_commands(
                 parts = command.parts if isinstance(command, SetParts) else _behave(
                     command.behaviour, obj, objects, text=command.text, target=command.target)
                 saved = _fitting_parts(obj, objects, parts)
-                # Something to say, or nothing to do, doesn't take anybody from the player's side.
-                if isinstance(command, GiveBehaviour) and (ally := (obj.get("parts") or {}).get("ally")):
+                # Something to say, or nothing to do, doesn't take anybody from the player's side. Being an enemy does.
+                ally = (obj.get("parts") or {}).get("ally")
+                if ally and isinstance(command, GiveBehaviour) and command.behaviour != "enemy":
                     saved = {**(saved or {}), "ally": ally}
                 _put_parts(obj, saved)
                 replay.append({"type": "set_parts", "object_ids": [object_id], "parts": copy.deepcopy(saved)})

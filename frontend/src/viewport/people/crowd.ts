@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { HIT, type Ally } from "../../engine/allies";
+import { LIES } from "../../engine/fight";
+import { ATTACKS, Foe } from "../../engine/foes";
 import { walksAbout } from "../../lib/people";
 import { Person, type Doing, type Motion } from "../character/person";
 import type { Pose } from "../poses";
@@ -74,7 +76,7 @@ export class Crowd {
   private world: (() => Ground) | null = null;
   private paths: Ground | null = null;
   /** Those who fight at the player's side while a world is played. The fight says where they are and what they do. */
-  private allies: ReadonlyMap<string, Ally> = new Map();
+  private allies: ReadonlyMap<string, Ally | Foe> = new Map();
   /** Whoever the player talks to, and whether they are saying something. */
   private talking: { id: string; speaks: boolean } | null = null;
   /** Set when somebody comes, goes or moves, so that talks and seats are looked up again. */
@@ -229,8 +231,9 @@ export class Crowd {
     }
   }
 
-  /** Hands over whoever fights at the player's side, or with null nobody. */
-  side(allies: readonly Ally[] | null) {
+  /** Hands over whoever fights, at the player's side or against them, or with null nobody. */
+  side(allies: readonly (Ally | Foe)[] | null) {
+    for (const id of this.allies.keys()) { const member = this.members.get(id); if (member) member.place.visible = true; }
     this.allies = new Map((allies ?? []).map((ally) => [ally.home.id, ally]));
   }
 
@@ -291,7 +294,7 @@ export class Crowd {
     const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93, ally = this.allies.get(object.id);
     if (ally && (ally.pace > 0.05 || ally.doing !== "rest")) {
       // A blow is one hand that draws back and shoots forward. Whoever is down sits on the ground until they have their breath back.
-      const cast = ally.doing !== "strike" ? undefined : ally.since < HIT.lands ? ally.since / HIT.lands : 1 + (ally.since - HIT.lands) / (HIT.over - HIT.lands);
+      const { lands, over } = ally instanceof Foe ? ATTACKS[ally.attack.how] : HIT, cast = ally.doing !== "strike" ? undefined : ally.since < lands ? ally.since / lands : Math.min(2, 1 + (ally.since - lands) / (over - lands));
       return { speed: ally.pace, height: 0, doing: ally.beaten ? "sit" : "stand", seat: 0.03, cast };
     }
     const does = member.errand ? "walk" : object.person?.doing ?? "stand", listens = this.talking?.id === object.id;
@@ -330,7 +333,10 @@ export class Crowd {
     for (const member of this.members.values()) {
       const { stroll, object, place, target } = member, ally = this.allies.get(object.id);
       if (ally && !(this.talking?.id === object.id && ally.doing === "rest")) {
-        place.position.set(ally.x, this.surface(ally.x, ally.z), ally.z);
+        // An enemy that is beaten sinks away in the end.
+        const gone = ally instanceof Foe && ally.beaten ? Math.max(0, (ally.since - LIES + 2) / 2) : 0;
+        place.visible = gone < 1;
+        place.position.set(ally.x, this.surface(ally.x, ally.z) + (ally instanceof Foe ? ally.lift : 0) - gone * 0.8, ally.z);
         place.rotation.y = ally.turn;
         target.updateMatrixWorld();
         continue;

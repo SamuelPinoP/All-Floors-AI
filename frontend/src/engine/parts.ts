@@ -1,3 +1,4 @@
+import type { Element, Moves } from "./spells";
 /**
  * What an object does in Play. Parts are data, never code: the engine in this folder reads them,
  * in the studio and in a game made with it. `backend/app/services/parts.py` checks them.
@@ -70,8 +71,26 @@ export interface FoePart {
   speed?: number;
   /** What a blow takes from the player, who has 100. */
   strength?: number;
-  /** Metres from which it notices the player. */
+  /** Metres from which it sees the player. At 0 it is blind. */
   notice?: number;
+  /** Metres from which it hears somebody walk. It hears them run from further away, and not at all while they stand still. At 0 it is deaf. */
+  hears?: number;
+  /** How it gets about. Without one it walks. */
+  moves?: FoeMoves;
+  /** What it does to whoever it goes for, the one it likes best first. Without any it strikes. */
+  attacks?: FoeAttack[];
+  /** What hurts it twice as much, and what hardly gets through. */
+  weak?: Element[];
+  tough?: Element[];
+}
+export type FoeMoves = "walk" | "float" | "fly" | "crawl";
+/** Striking close by, running at somebody, throwing a stone from afar, or casting a spell. */
+export interface FoeAttack {
+  how: "strike" | "charge" | "throw" | "cast";
+  /** Only for a spell: what it is made of, how it gets there and how many there are. What all of them take together is the enemy's strength. */
+  element?: "ice" | "fire" | "lightning";
+  moves?: Moves;
+  count?: number;
 }
 
 /** Somebody on the player's side. */

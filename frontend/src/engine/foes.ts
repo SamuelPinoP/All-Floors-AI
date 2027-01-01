@@ -1,6 +1,6 @@
-import type { Spell } from "./spells";
+import type { Element, Spell } from "./spells";
 import type { SceneObject } from "../types";
-import type { FoePart } from "./parts";
+import type { FoeAttack, FoeMoves, FoePart } from "./parts";
 
 /** What an enemy is busy with. */
 export type Doing = "rest" | "walk" | "strike" | "beaten";
@@ -9,6 +9,24 @@ export type Doing = "rest" | "walk" | "strike" | "beaten";
 export const BLOW = { lands: 0.92, over: 2.0 };
 /** How far in front of its middle a blow reaches, next to the enemy's own height, and how much of the way round. */
 export const ARM = 0.95;
+
+/** When each attack lands, and when it is over. A run begins at `lands` and goes on until it hits somebody, for `runs` seconds at most. */
+export const ATTACKS = {
+  strike: { ...BLOW, runs: 0 },
+  charge: { lands: 0.7, over: 1.6, runs: 1.25 },
+  throw: { lands: 0.66, over: 1.5, runs: 0 },
+  cast: { lands: 0.55, over: 1.7, runs: 0 },
+} as const;
+/** From how far away each of them goes, in metres. What isn't here depends on how large the enemy is. */
+export const FROM = { charge: [3.5, 15], throw: [4, 30], cast: [3, 32] } as const;
+/** Seconds of rest after each. */
+export const RESTS = { strike: 0.8, charge: 1.5, throw: 1.3, cast: 2.2 } as const;
+/** How much of a spell's harm comes through to somebody who is weak to it, and to somebody who is tough against it. */
+export const THROUGH = { weak: 2, tough: 0.35 };
+/** How high one that flies stays over the ground, and one that floats. */
+const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
+
+const STRIKE: FoeAttack = { how: "strike" };
 
 /** An enemy while a game runs: where it is, how it feels and what it's doing. */
 export class Foe {
@@ -51,12 +69,37 @@ export class Foe {
   shaken = { x: 0, z: 0 };
   /** Seconds until it may strike again. */
   rests = 0;
+  readonly moves: FoeMoves;
+  readonly hears: number;
+  readonly attacks: readonly FoeAttack[];
+  /** What it is doing when it strikes. */
+  attack: FoeAttack = STRIKE;
+  /** Metres between it and the ground, and how many it likes. */
+  lift = 0;
+  readonly high: number;
+  /** Where it last heard somebody, and seconds since. */
+  heard: { x: number; z: number; ago: number } | null = null;
+  /** Seconds it has run, and whether that's over: it hit somebody, or came to a wall. */
+  ran = 0;
+  spent = false;
+  /** How often it has attacked, so that it doesn't do the same every time. */
+  attacked = 0;
+  /** What it means to do next. */
+  plans: FoeAttack | null = null;
+  private weak: readonly Element[];
+  private tough: readonly Element[];
 
   constructor(part: FoePart, readonly home: SceneObject) {
     this.full = this.health = Math.max(1, part.health ?? 300);
     this.speed = part.speed ?? 1.7;
     this.strength = part.strength ?? 18;
     this.notice = part.notice ?? 22;
+    this.moves = part.moves ?? "walk";
+    this.hears = part.hears ?? 0;
+    this.attacks = part.attacks?.length ? part.attacks : [STRIKE];
+    this.weak = part.weak ?? [];
+    this.tough = part.tough ?? [];
+    this.high = this.lift = HIGH[this.moves];
     [this.x, this.y, this.z] = home.position;
     this.turn = home.rotation_y;
     this.tall = home.size[1];
@@ -65,6 +108,18 @@ export class Foe {
 
   /** It is over for this one. */
   get beaten() { return this.doing === "beaten"; }
+
+  /** Whether nobody made joints or a walk for its body. Then it's moved as one piece. */
+  get stiff() { return this.home.kind !== "person" && this.home.prop_kind !== "golem"; }
+
+  /** How much of what a spell does gets through to it. */
+  through(element: Element | undefined): number {
+    return element === undefined ? 1 : this.weak.includes(element) ? THROUGH.weak : this.tough.includes(element) ? THROUGH.tough : 1;
+  }
+
+  /** How close it has to be for a blow, and how far that reaches, from its middle. A wide one that is low has to get as near as a tall one. */
+  get close() { return Math.max(this.tall * 0.72, this.wide * 0.55 + 0.2); }
+  get arm() { return Math.max(this.tall * ARM, this.wide * 0.55 + 0.7); }
 
   begin(doing: Doing) {
     this.doing = doing;

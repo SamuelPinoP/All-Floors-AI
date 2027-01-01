@@ -12,7 +12,7 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 
-from app.services.parts import Name, PartModel
+from app.services.parts import Element, Moves, Name, PartModel
 
 MAX_SPELLS = 10
 # How many things one press may send out.
@@ -21,14 +21,9 @@ MOST_PARTS = 4
 MOST_EFFECTS = 6
 MOST_AT_ONCE = 60
 
-# How what is sent out gets there: one after the other, winding around one line, in a high arc, in wide curves, from all
-# around the enemy, out of the ground, or side by side. "fan" is the way it goes when nobody says otherwise.
-# `frontend/src/engine/spells.ts` has the same list.
-Moves = Literal["fan", "stream", "drill", "lob", "swarm", "around", "rise", "row"]
 # Those that something falling from the sky can do as well.
 FALLING = ("stream", "drill", "row")
 
-Element = Literal["ice", "fire", "lightning", "dark", "ghost"]
 ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark", "ghost")
 
 

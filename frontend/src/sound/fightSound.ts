@@ -64,7 +64,8 @@ export class FightSound {
         // Panes ring as they rise, one after the other along the line, and all break at the end.
         const { field: { x, z, ahead, shape } } = event;
         for (const far of [2, shape.long * 0.4]) at(event.what === "opens" ? "ice-form" : "ice-burst", x + ahead.x * far, z + ahead.z * far, 0.9, event.what === "opens" ? 0.5 : 0.62);
-      } else if (event.what === "hurt") this.sound.play("hurt", 0.9);
+      } else if ("stone" in event) at("golem-slam", event.stone.at[0], event.stone.at[2], 0.6, 1.5);
+      else if (event.what === "hurt") this.sound.play("hurt", 0.9);
     }
     voice = { loud: 1, pitch: 1 };
     for (const { at: spot, hard } of thuds) at("golem-step", spot.x, spot.z, Math.min(1, 0.3 + hard * 1.2));

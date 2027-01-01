@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonLook, Preview, SceneObject } from "../../types";
 import { EXPLORER } from "../character/look";
 import { surprise } from "../../lib/people";
+import { LIES } from "../../engine/fight";
+import { Foe } from "../../engine/foes";
 import { Ally } from "../../engine/allies";
 import { Crowd } from "./crowd";
 import { Ground } from "./ground";
@@ -62,6 +64,32 @@ describe("crowd", () => {
     crowd.side(null);
     crowd.play(null);
     expect([at().position.x, at().position.z]).toEqual([2, 3]);
+  });
+
+  it("puts an enemy where the fight has them, lets them strike and lets them sink away", async () => {
+    const mara = somebody("mara", { position: [2, 0, 3] }), foe = new Foe({ moves: "float", attacks: [{ how: "cast" }] }, mara), eye = new THREE.Vector3(0, 1.6, 0), at = () => crowd.targets[0].parent!;
+    crowd.show([mara], () => 0.5);
+    await crowd.ready();
+    crowd.play(() => new Ground(LAWN as unknown as Preview));
+    crowd.side([foe]);
+    Object.assign(foe, { x: -4, z: 1, turn: 2, pace: 1.9, doing: "walk" });
+    crowd.update(0.05, eye, eye);
+    expect([at().position.x, at().position.y, at().position.z, at().rotation.y]).toEqual([-4, 0.85, 1, 2]);
+    foe.pace = 0;
+    foe.begin("strike");
+    for (let i = 0; i < 40; i++) { foe.since += 0.05; crowd.update(0.05, eye, eye); }
+    expect(bodies()[0].skeleton.bones.every(({ quaternion }) => quaternion.toArray().every(Number.isFinite))).toBe(true);
+    foe.begin("beaten");
+    foe.since = LIES - 1;
+    crowd.update(0.05, eye, eye);
+    expect(at().visible).toBe(true);
+    foe.since = LIES;
+    crowd.update(0.05, eye, eye);
+    expect(at().visible).toBe(false);
+    // Afterwards everybody is back.
+    crowd.side(null);
+    expect(at().visible).toBe(true);
+    crowd.play(null);
   });
 
   it("shows somebody who isn't in the world, facing forward with their feet on the ground", async () => {

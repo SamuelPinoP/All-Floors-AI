@@ -29,8 +29,10 @@ describe("what an object does in Play", () => {
   it("offers plants and people only what needs no moving", () => {
     const tree = { kind: "tree" } as SceneObject;
     expect(behavioursOf(tree).map(({ value }) => value)).toEqual(["none", "speaks", "button", "finish", "danger", "sounds"]);
-    expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(13);
-    // Only what can walk and strike can be an enemy.
+    // Anything that can get up and go can be an enemy.
+    expect(behavioursOf({ kind: "prop" } as SceneObject)).toHaveLength(14);
+    expect(behavioursOf({ kind: "person" } as SceneObject).at(-1)?.value).toBe("enemy");
+    for (const kind of ["building", "wall", "bridge"]) expect(behavioursOf({ kind } as SceneObject).map(({ value }) => value)).not.toContain("enemy");
     expect(behavioursOf({ kind: "prop", prop_kind: "golem" } as SceneObject).map(({ value }) => value)).toContain("enemy");
     expect(behaviourOf({ foe: {} })).toBe("enemy");
   });

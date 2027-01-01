@@ -41,7 +41,8 @@ export function nearbyObject(objects: SceneObject[], x: number, z: number, under
   let nearest: SceneObject | null = null;
   let distance = 5;
   for (const object of objects) {
-    if (object.kind === "tree" || object.kind === "streetlight" || object.id === under) continue;
+    // Nobody has a word with somebody who comes to fight them.
+    if (object.kind === "tree" || object.kind === "streetlight" || object.id === under || object.parts?.foe) continue;
     const gap = gapTo(object, x, z);
     if (gap < distance) { distance = gap; nearest = object; }
   }

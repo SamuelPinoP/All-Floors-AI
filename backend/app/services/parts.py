@@ -20,6 +20,12 @@ Metres = Annotated[float, Field(ge=-500, le=500, allow_inf_nan=False)]
 Seconds = Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)]
 Distance = Annotated[float, Field(ge=0.2, le=200, allow_inf_nan=False)]
 Name = Annotated[str, Field(min_length=1, max_length=40)]
+# What a spell is made of (`spells.py`).
+Element = Literal["ice", "fire", "lightning", "dark", "ghost"]
+# How what is sent out gets there: one after the other, winding around one line, in a high arc, in wide curves, from all
+# around the enemy, out of the ground, or side by side. "fan" is the way it goes when nobody says otherwise.
+# `frontend/src/engine/spells.ts` has the same list.
+Moves = Literal["fan", "stream", "drill", "lob", "swarm", "around", "rise", "row"]
 
 
 class PartModel(BaseModel):
@@ -92,16 +98,49 @@ class Sound(PartModel):
     on: bool = True
 
 
+class Attack(PartModel):
+    """One thing that an enemy does to whoever it goes for (#441)."""
+
+    # Close by, by running at them, with a stone from afar, or with a spell.
+    how: Literal["strike", "charge", "throw", "cast"] = "strike"
+    # Only for a spell: what it's made of, how it gets there and how many there are. What all of them take together is
+    # the enemy's strength.
+    element: Literal["ice", "fire", "lightning"] | None = None
+    moves: Moves | None = None
+    count: int | None = Field(default=None, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _only_a_spell_has_more(self) -> Attack:
+        if self.how != "cast" and (self.element or self.moves or self.count):
+            raise ValueError("only an attack that casts has an element, a way to move and a count.")
+        return self
+
+
 class Foe(PartModel):
-    """An enemy: it walks up to the player and strikes, and falls when its health is gone (#330)."""
+    """An enemy: it comes for the player and attacks, and falls when its health is gone (#330, #441)."""
 
     health: float = Field(default=300, ge=1, le=100_000, allow_inf_nan=False)
     # Metres per second.
     speed: float = Field(default=1.7, ge=0, le=8, allow_inf_nan=False)
     # What a blow takes from the player, who has 100.
     strength: float = Field(default=18, ge=0, le=1000, allow_inf_nan=False)
-    # Metres from which it notices the player.
+    # Metres from which it sees the player. At 0 it is blind.
     notice: float = Field(default=22, ge=0, le=200, allow_inf_nan=False)
+    # Metres from which it hears somebody walk. A run is heard from further away, and nobody hears who stands still.
+    hears: float | None = Field(default=None, ge=0, le=200, allow_inf_nan=False)
+    # How it gets about. None walks.
+    moves: Literal["walk", "float", "fly", "crawl"] | None = None
+    # What it does, the one it likes best first. None strikes.
+    attacks: list[Attack] | None = Field(default=None, min_length=1, max_length=4)
+    # What hurts it twice as much, and what hardly gets through.
+    weak: list[Element] | None = Field(default=None, max_length=5)
+    tough: list[Element] | None = Field(default=None, max_length=5)
+
+    @model_validator(mode="after")
+    def _not_both(self) -> Foe:
+        if both := set(self.weak or []) & set(self.tough or []):
+            raise ValueError(f"an enemy can't be both weak to {min(both)} and tough against it.")
+        return self
 
 
 class Ally(PartModel):
@@ -203,7 +242,7 @@ def read_parts(saved: dict[str, Any]) -> Parts:
         if not isinstance(value, dict):
             return value
         inner = {"motion": Motion, "light": Light, "item": Item, "body": Body, "sound": Sound,
-                 "foe": Foe, "ally": Ally, "rules": Rule, "do": Action}
+                 "foe": Foe, "attacks": Attack, "ally": Ally, "rules": Rule, "do": Action}
         return {name: [known(inner[name], item) for item in part] if isinstance(part, list) and name in inner
                 else known(inner[name], part) if name in inner else part
                 for name, part in value.items() if name in model.model_fields}
@@ -246,8 +285,11 @@ def behaviour(
     kind: str | None = None
 ) -> Parts | None:
     """A ready-made set of parts, fitted to the size of an object. A button's target opens, or `shines`."""
+    from app.services.enemy_words import foe_of
+
     width, height, depth = size
     across = max(width, depth)
+    foe = foe_of(text) if name == "enemy" else {}
     ready: dict[str, dict] = {
         "door": {
             "motion": {"way": "swing", "angle": 100, "hinge": "left", "seconds": 0.8},
@@ -276,7 +318,7 @@ def behaviour(
         "loose": {"body": {"weight": _weight(size, kind), "bounce": 0.7 if kind == "ball" else 0.05,
                            "shape": ROUND.get(kind or "", "box")}},
         "finish": {"rules": [{"when": "touch", "do": [{"act": "win", "text": text or "You made it!"}]}]},
-        "enemy": {"foe": {}},
+        "enemy": {"foe": foe},
         "danger": {"rules": [{"when": "touch", "do": [
             {"act": "say", "text": text or "Ouch! Back to the start."}, {"act": "send_player"}]}]},
     }

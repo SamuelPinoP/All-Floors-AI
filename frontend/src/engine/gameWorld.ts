@@ -89,6 +89,13 @@ export class Live {
     this.changes++;
   }
 
+  /** It goes about by itself, and leans, hops or falls over as it likes. Others still meet it where it stands. */
+  carry(at: readonly number[], turn: number, pose: Pose) {
+    this.place(at, turn);
+    this.fallen = pose;
+    this.changes++;
+  }
+
   /** It fell, rolled or was pushed. `object` becomes the upright box around it. */
   tumble(pose: Pose) {
     this.fallen = pose;

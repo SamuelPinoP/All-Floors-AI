@@ -5,20 +5,25 @@ import type { Fight } from "../../engine/fight";
 import { openModel } from "../models/library";
 import type { Bodies } from "../magic/magic";
 import { Golem } from "./golem";
+import { Stones } from "./stones";
 
 /** The enemies of a world while it's played. */
 export class Foes extends THREE.Group implements Bodies {
   private golems = new Map<Foe, Golem>();
   private gone = false;
+  private stones = new Stones();
   /** Settles once their models are here, or couldn't come. */
   readonly ready: Promise<void>;
 
   constructor(private fight: Fight, private plain: boolean, private ground: (x: number, z: number) => number, trouble: (text: string) => void) {
     super();
     this.name = "Enemies";
-    this.ready = openModel("props", "stone_golem").then((model) => {
+    this.add(this.stones);
+    // Other enemies are drawn where their kind is: things with the rest of what moves, and people with the people.
+    const golems = fight.foes.filter(({ foe }) => foe.home.prop_kind === "golem");
+    this.ready = !golems.length ? Promise.resolve() : openModel("props", "stone_golem").then((model) => {
       if (this.gone) return;
-      for (const { foe } of fight.foes) {
+      for (const { foe } of golems) {
         const golem = new Golem(model, foe);
         this.golems.set(foe, golem);
         this.add(...golem.all);
@@ -29,7 +34,7 @@ export class Foes extends THREE.Group implements Bodies {
 
   /** Everything where it is now. Gives what came down hard, such as a foot. */
   update(delta: number, eye: THREE.Vector3): Thud[] {
-    const thuds: Thud[] = [];
+    const thuds: Thud[] = this.stones.show(this.fight.stones);
     for (const { live, foe } of this.fight.foes) {
       const golem = this.golems.get(foe);
       if (!golem) continue;
@@ -47,5 +52,6 @@ export class Foes extends THREE.Group implements Bodies {
     this.removeFromParent();
     for (const golem of this.golems.values()) golem.dispose();
     this.golems.clear();
+    this.stones.dispose();
   }
 }

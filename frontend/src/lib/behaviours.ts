@@ -20,14 +20,19 @@ export const BEHAVIOURS: ReadonlyArray<{ value: Behaviour; label: string }> = [
   { value: "sounds", label: "Makes a sound" },
 ];
 
-/** What can walk up to the player and strike. */
+/** What comes for the player and attacks. What is part of the land or of a street can't get up and go. */
 const ENEMY = { value: "enemy", label: "Is an enemy" } as const;
-const fights = ({ prop_kind }: SceneObject) => prop_kind === "golem";
+const ROOTED = ["tree", "building", "wall", "bridge"];
+const fights = ({ kind }: SceneObject) => !ROOTED.includes(kind);
 
 /** Plants and people stay where they are, so they only get what needs no moving. */
 const FIXED: Behaviour[] = ["none", "speaks", "button", "finish", "danger", "sounds"];
 export const stays = ({ kind }: SceneObject) => kind === "tree" || kind === "person";
-export const behavioursOf = (object: SceneObject) => (stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : fights(object) ? [BEHAVIOURS[0], ENEMY, ...BEHAVIOURS.slice(1)] : BEHAVIOURS);
+export function behavioursOf(object: SceneObject): ReadonlyArray<{ value: Behaviour; label: string }> {
+  const all = stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : BEHAVIOURS, enemy = object.prop_kind === "golem";
+  // A golem is there to be fought. For anything else it's the unusual thing, so it comes last.
+  return !fights(object) ? all : enemy ? [all[0], ENEMY, ...all.slice(1)] : [...all, ENEMY];
+}
 
 /** Which of the ready-made sets an object has, or "own" when somebody put its rules together. */
 export function behaviourOf(parts?: Parts): Behaviour {
