@@ -1550,8 +1550,14 @@ def a_game(studio: Studio) -> str:
         once = {f"{entry.get('file', name)}.mp3" for name, entry in listed.items() if "at" in entry}
         sounds = len(once & set(re.findall(r'"([\w-]+\.mp3)"', (folder / "sounds.js").read_text(encoding="ascii"))))
         assert sounds > 10, f"the game took only {sounds} sounds along"
-        page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)"
-                               " && window.testSound.played > 1", arg=sounds, timeout=WAIT_MS)
+        page.wait_for_function("(all) => window.testSound.read.length >= all && window.testSound.read.every((seconds) => seconds > 0.2)",
+                               arg=sounds, timeout=WAIT_MS)
+        # Nothing but the walk is heard in a quiet world. It goes in a circle, so that no wall ends it.
+        page.keyboard.down("w")
+        page.keyboard.down("ArrowLeft")
+        page.wait_for_function("window.testSound.played > 1", timeout=WAIT_MS)
+        page.keyboard.up("ArrowLeft")
+        page.keyboard.up("w")
         save_screenshot(page, studio.out / "game-play.png")
         colours = page.evaluate(PIXEL_STATS, base64.b64encode(page.locator("canvas").screenshot()).decode())["colours"]
         assert colours > 100, f"the game drew only {colours} colours"
