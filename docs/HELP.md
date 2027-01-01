@@ -244,6 +244,18 @@ People can fight at your side. Say `Make Mara my ally`, `Let Mara guard the gate
 
 A spell needs somebody to aim at. When a world has no enemy, a new spell brings a **stone golem**, a little ahead of where Play begins. `Add two enemies` brings more, and so does **Add > For games**. A golem walks up to you when it sees you and strikes the ground, so step back in time. Its health, blow, pace and eyes are in its **In Play** panel. In Play the ring marks who you aim at: the enemy nearest to the middle of the view, or the next one with **Tab**. When your health is gone you're back at the start.
 
+Anything in a world can be an enemy, apart from trees, buildings, walls and bridges. Say what it should do:
+
+- `Make the chest an enemy that flies and throws stones`
+- `Make the vending machine a blind enemy that hears me from 20 meters`
+- `Make Mara attack me`, `Add a floating monster that casts three ice shards in a high arc`
+- `Make the golem also throw stones`, `The golem is weak to fire`, `Make the chest faster`
+- `Stop the chest from attacking me`
+
+Or choose it, open **In Play** and pick **Is an enemy**. There you set how it gets about (it walks, crawls, floats or flies), what it does to you (strike, run at you, throw stones, cast fire, ice or lightning), from how far away it sees and hears you, its health, speed and strength, and which spells hurt it twice as much or hardly at all. Something without legs hops. A run, a stone and a spell go to where you were, so step aside. A blind enemy only finds you by your steps: stand still and it loses you. Somebody who can only fight from afar backs away when you come close.
+
+Enemies strike, throw and cast with the body they have. They hold no weapons, and they don't work together yet.
+
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.
 
 ## Hear a world

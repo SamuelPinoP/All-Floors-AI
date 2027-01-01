@@ -145,8 +145,10 @@ def files_script(
 def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
     """The sounds a game takes along: every one that weather, people or a rule may need, those of a fight only
     where somebody can cast a spell or has an enemy, and the one piece of music that plays."""
-    needless = (() if preview.get("spells") else ("ice-", "fire-", "bolt-")) + (
-        () if any((item.get("parts") or {}).get("foe") is not None for item in preview["objects"]) else ("golem-",))
+    foes = [foe for item in preview["objects"] if (foe := (item.get("parts") or {}).get("foe")) is not None]
+    casts = preview.get("spells") or any(
+        attack["how"] == "cast" for foe in foes for attack in foe.get("attacks") or [])
+    needless = (() if casts else ("ice-", "fire-", "bolt-")) + (() if foes else ("golem-",))
     piece, unheard = (preview.get("music") or {}).get("piece"), left_out(preview.get("sound") or {})
     names = [path.name for path in folder.glob("*.mp3")
              if not path.name.startswith(needless) and path.name not in unheard]

@@ -543,7 +543,10 @@ def read(message: str, project: Object, selected: str | None = None, looking_at:
         if found := _sky(text, seen) or _change(text, seen):
             return found
         if known := deterministic_edit(text, project, selected, sure=True):
-            return Quick([command.model_dump(mode="json", exclude_none=True) for command in known.commands])
+            # No parts at all is something to say, too: nobody fights or does anything any more.
+            return Quick([command.model_dump(mode="json", exclude_none=True)
+                          | ({"parts": None} if command.type == "set_parts" and command.parts is None else {})
+                          for command in known.commands])
         return _add(text, seen)
     except _Missing as missing:
         return Quick([], more=f"There is no {missing} in this world, so nothing changed.")

@@ -223,12 +223,29 @@ def test_a_world_file_with_strange_spells_still_opens():
     assert known_spells("spells") == []
 
 
-def test_only_a_golem_can_be_an_enemy(world):
+def test_what_stands_in_the_ground_cannot_be_an_enemy(world):
     client, project = world
     house = next(item for item in project["preview"]["objects"] if item["kind"] == "building")["id"]
     response = client.post(f"/api/projects/{project['id']}/edits", json={"commands": [
         {"type": "give_behaviour", "object_ids": [house], "behaviour": "enemy"}]})
     assert response.status_code == 422 and "can't be an enemy" in response.json()["detail"]
+
+
+def test_the_chat_makes_an_enemy_of_a_thing_and_says_what_it_does(world):
+    client, project = world
+    say(client, project, "Add a crate")
+    answer = say(client, project, "Make the crate an enemy that floats and throws stones")
+    assert "an enemy: it floats and throws stones" in answer["reply"]
+    (crate,) = [item for item in answer["project"]["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert crate["parts"]["foe"]["moves"] == "float" and crate["prop_kind"] == "crate"
+    answer = say(client, project, "The crate is weak to ice")
+    assert "fights" in answer["reply"] and "weak to ice" in answer["reply"]
+    answer = say(client, project, "Stop the crate from attacking me")
+    assert "leave you alone" in answer["reply"]
+    assert not any((item.get("parts") or {}).get("foe") for item in answer["project"]["preview"]["objects"])
+    answer = say(client, project, "Add a blind monster that hears me and casts fire")
+    (golem,) = [item for item in answer["project"]["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert golem["prop_kind"] == "golem" and golem["parts"]["foe"]["attacks"] == [{"how": "cast", "element": "fire"}]
 
 
 @pytest.mark.parametrize(("message", "count"), [

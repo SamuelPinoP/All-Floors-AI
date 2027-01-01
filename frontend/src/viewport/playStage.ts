@@ -94,7 +94,7 @@ export class PlayStage {
     this.game = new GameWorld(preview.objects, host);
     const moving = changing(preview.objects), all = [...this.game.live.values()], lives = all.filter(({ home }) => moving.has(home.id) && draws(home) && !doorOf(home.id));
     this.apart = new Set(lives.map(({ home }) => home.id));
-    this.objects = new LiveObjects(lives.filter(({ foe }) => !foe), draw, glow());
+    this.objects = new LiveObjects(lives.filter(({ foe }) => !foe || foe.stiff), draw, glow());
     this.doors = new OpenDoors(all.filter(({ home }) => doorOf(home.id)), leaves.draw, (id, hidden) => {
       leaves.hide(id, hidden);
       this.swung?.(this.game.live.get(id)!.object, hidden);

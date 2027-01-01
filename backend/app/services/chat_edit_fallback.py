@@ -10,6 +10,7 @@ from app.services.atmosphere import BUILTIN_PRESETS
 from app.services.music import music_wanted
 from app.services.sound_mix import sound_wanted
 from app.services.swimming import swimming_wanted
+from app.services.enemy_words import Wanted, changed, enemy_added, enemy_wanted
 from app.services.play_words import ally_wanted, does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
@@ -131,6 +132,44 @@ def _target_object(
     return matches[0] if len(matches) == 1 else None
 
 
+def _enemies(wanted: Wanted, objects: list[dict[str, Any]], selected_object_id: str | None) -> SceneEditBatch | None:
+    """Makes enemies of some objects, changes those that are, or lets them be. None when it's about something else."""
+    one = _target_object(wanted.target, objects, selected_object_id)
+    chosen = [one] if one else named(wanted.target, objects)
+    parts = {obj["id"]: obj.get("parts") or {} for obj in chosen}
+    # "Make the crate fly" is about an enemy only where the crate is one. Words that weren't understood go to the AI.
+    if not chosen or len(chosen) > MAX_SELECTED_OBJECTS or wanted.left or (
+            not wanted.becomes and not all("foe" in each for each in parts.values())):
+        return None
+    also = wanted.becomes is False and wanted.also
+    commands = []
+    for each, now in parts.items():
+        # Nobody is an enemy and a friend, and what comes for the player isn't a door or something to pick up as well.
+        rest = {name: part for name, part in now.items() if name not in ("foe", "ally", "motion", "body", "item")} \
+            if wanted.becomes else {name: part for name, part in now.items() if name != "foe"}
+        if wanted.becomes is not None:
+            rest["foe"] = changed(now.get("foe") or {}, wanted.change, also=also)
+        commands.append({"type": "set_parts", "object_ids": [each], "parts": rest or None})
+    return SceneEditBatch.model_validate({"commands": commands})
+
+
+def _added(plain: str, how: str) -> SceneEditBatch | None:
+    """New enemies: what the sentence adds without them being any, and how they attack. None when that isn't known."""
+    wanted, things = pieces_wanted(plain), _ADD_THINGS.fullmatch(plain)
+    if wanted:
+        name, count, _ = wanted
+        entry = piece(name)
+        add = {"type": "add_object", "kind": entry["prop_kind"], "label": entry["label"], "size": entry["size"],
+               "color": entry["recipe"]["materials"]["body"], "position": NOWHERE}
+        commands = [add] * count
+    elif batch := _add_things(things) if things else None:
+        commands = [command.model_dump(mode="json", exclude_none=True) for command in batch.commands]
+    else:
+        return None
+    return SceneEditBatch.model_validate({"commands": [
+        command | {"behaviour": "enemy", "text": how[:240]} for command in commands]})
+
+
 def _in_play(
     text: str, project: dict[str, Any], objects: list[dict[str, Any]], selected_object_id: str | None
 ) -> SceneEditBatch | None:
@@ -155,6 +194,10 @@ def _in_play(
                 "color": entry["recipe"]["materials"]["body"], "text": said, "position": NOWHERE}] * count})
         return SceneEditBatch.model_validate({"commands": [
             {"type": "add_asset_instance", "asset_id": f"piece_{name}", "position": NOWHERE}] * count})
+    if (enemy := enemy_wanted(text)) and (made := _enemies(enemy, objects, selected_object_id)):
+        return made
+    if added := enemy_added(text):
+        return _added(*added)
     if side := ally_wanted(text):
         who = _target_object(side[0], objects, selected_object_id)
         if who and who.get("kind") == "person":

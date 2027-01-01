@@ -1990,7 +1990,7 @@ export class SceneView {
 
   private beginFight(fight: Fight) {
     const ground = (x: number, z: number) => this.walkSurface(x, z);
-    this.crowd.side(fight.allies);
+    this.crowd.side([...fight.allies, ...fight.foes.flatMap(({ foe }) => (foe.home.kind === "person" ? [foe] : []))]);
     this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
     this.magic = new Magic(this.quality, this.camera, this.foes, ground);
     this.scene.add(this.foes);
@@ -2329,7 +2329,7 @@ export class SceneView {
     const wets = this.touchWater(delta, pace);
     this.hear(delta, pace, wets);
     const terrain = this.preview.terrain;
-    this.follow.focus = this.fight?.casts.length ? 1 : this.fight?.target?.awake ? 0.6 : 0;
+    this.follow.focus = this.fight?.casts.some(({ by }) => !by) ? 1 : this.fight?.target?.awake ? 0.6 : 0;
     this.follow.update(this.camera, delta, this.walker.position, this.walkYaw, this.walkPitch, pace, inside,
       (px, pz) => groundHeight(terrain, px, pz), (px, pz) => this.walkSurface(px, pz), { at: (px, pz) => waterOver(this.around, px, pz), under: this.diving });
     if (this.magic) this.camera.position.add(this.magic.jolt);
@@ -2340,8 +2340,8 @@ export class SceneView {
 
   /** The spell the player's hands are busy with, and how far they are: under 1 they gather it, from 1 to 2 they throw. */
   private casting(): { ahead: { x: number; z: number }; share: number } | null {
-    for (const { spell, time, ahead, bolts } of this.fight?.casts ?? []) {
-      if (time < 0) continue;
+    for (const { spell, time, ahead, bolts, by } of this.fight?.casts ?? []) {
+      if (time < 0 || by) continue;
       const { first, forming, grows, holds, leaving } = TIMING[spell.element], throws = first + forming + grows + holds - 0.1, over = throws + (bolts.length > 1 ? leaving : 0.1) + 0.35;
       if (time < over) return { ahead, share: time < throws ? time / throws : 1 + (time - throws) / (over - throws) };
     }
