@@ -88,8 +88,9 @@ const FRAGMENT = `
     float soft = vKind.z, thick, reach = 1.0;
     vec3 colour = vColour.rgb;
     if (vKind.x < 3.5) {
-      // A puff thins out from its edges, in wisps.
-      float body = drawn.r * smoothstep(1.0, 0.55, length(vBody));
+      // A puff thins out from its edges, in wisps. Another puff's drawing, turned and larger, pushes the edge in and out, or every puff would be round.
+      float finer = texture2D(drawings, (vec2(mod(vKind.x + 2.0, 4.0), 0.0) + vec2(-vBody.y, vBody.x) * 0.27 + 0.5) / vec2(4.0, 2.0)).r, hot = min(1.0, vWarm);
+      float body = (drawn.r * 0.78 + finer * 0.24) * smoothstep(1.0, 0.42, length(vBody) + (0.52 - finer) * mix(0.35, 0.85, hot));
       thick = smoothstep(soft, soft + mix(0.55, 0.46, min(1.0, vWarm)), body) * vColour.a;
       vec3 bulge = normalize(vec3(vTurn * ((drawn.gb - 0.5) * 2.4), 0.75)), sun = normalize((viewMatrix * vec4(sunWay, 0.0)).xyz);
       float lit = 0.5 + 0.5 * dot(bulge, sun), through = pow(max(0.0, dot(sun, vec3(0.0, 0.0, -1.0))), 3.0);
@@ -98,9 +99,9 @@ const FRAGMENT = `
         // Fire is hottest in its middle. Where it is hot it shines, and it hides more the colder it gets.
         // The side that is torn open shows more of what burns inside.
         float torn = 0.72 + 0.28 * dot(normalize(bulge.xy + 0.001), vec2(0.6, 0.8));
-        float heat = vWarm * torn * (0.24 + 0.76 * pow(smoothstep(soft, soft + 0.80, body), 1.25));
+        float heat = vWarm * torn * (0.40 + 0.60 * smoothstep(soft, soft + 0.62, body));
         colour = colour * (1.0 - 0.7 * min(1.0, vWarm)) + dyed(burning(heat), vDye);
-        thick = min(1.0, thick * (1.0 + 0.6 * vWarm * thick));
+        thick = min(1.0, thick * (0.62 + 0.38 * hot) * (1.0 + 0.9 * vWarm * thick));
       }
       reach = 0.45;
     } else thick = drawn.r * vColour.a;

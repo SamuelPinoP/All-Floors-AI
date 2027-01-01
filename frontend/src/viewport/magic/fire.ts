@@ -31,7 +31,7 @@ export class Fire {
   private flicker = 0;
 
   constructor(private stage: Stage) {
-    this.flames = new Flames(72, stage.around, stage.pictured, Math.round(10 + 12 * stage.share));
+    this.flames = new Flames(72, stage.around, stage.pictured, Math.round(17 + 7 * stage.share));
     stage.group.add(this.flames);
   }
 
@@ -46,7 +46,7 @@ export class Fire {
   }
 
   /** A puff of flame that cools down to smoke. */
-  private flame(at: THREE.Vector3, speed: THREE.Vector3, size: number, life: number, heat: number, grows = size * 1.6, streak = 0) {
+  private flame(at: THREE.Vector3, speed: THREE.Vector3, size: number, life: number, heat: number, grows = size * 1.6, streak = 0.07) {
     this.stage.motes.put({ at, speed, size, grows, life, heat, colour: SMOKE, thick: 0.62, drag: 2.6, lift: 1.5, turns: roll(-2.2, 2.2), streak, fadeIn: 0.06 });
   }
 
@@ -78,7 +78,7 @@ export class Fire {
     this.flash.at.copy(blast).addScaledVector(back, 0.4);
     this.flash.power = Math.min(3.0, this.flash.power + 1.7 * big);
     this.stage.shake(0.30 * big, at);
-    for (let i = 0; i < 2; i++) this.blasts.push({ ball: { at: blast.clone().add(around(0.25 * big)), reach: 0.1, back: new THREE.Vector3(0, 0.3, 0), seed: Math.random(), power: 1, dye: this.stage.dye }, age: -i * 0.05, life: roll(0.30, 0.42), size: roll(0.62, 0.86) * big });
+    for (let i = 0; i < 2; i++) this.blasts.push({ ball: { at: blast.clone().add(around(0.25 * big)), reach: 0.1, back: new THREE.Vector3(0, 0.3, 0), seed: Math.random(), power: 1, dye: this.stage.dye }, age: -i * 0.05, life: roll(0.42, 0.60), size: roll(0.80, 1.10) * big });
     motes.put({ at: blast.clone(), size: 2.0 * big, life: 0.12, colour: new THREE.Color(1.9, 0.8, 0.22), shines: 1, tile: TILE.glow, fadeIn: 0.05, grows: 10 });
     const many = Math.round((7 + 9 * share) * Math.min(1.2, 0.5 + big * 0.6));
     for (let i = 0; i < many; i++) {
@@ -98,7 +98,7 @@ export class Fire {
     this.flash.at.copy(middle);
     this.flash.power = Math.max(this.flash.power, 3.4 * big);
     this.stage.shake(0.5 * big, middle);
-    for (let i = 0; i < 3; i++) this.blasts.push({ ball: { at: new THREE.Vector3(x + roll(-0.5, 0.5), ground + tall * (0.2 + i * 0.25), z + roll(-0.5, 0.5)), reach: 0.1, back: new THREE.Vector3(0, 0.9, 0), seed: Math.random(), power: 1, dye: this.stage.dye }, age: -i * 0.06, life: roll(0.45, 0.6), size: roll(0.95, 1.25) * (0.6 + 0.4 * big) });
+    for (let i = 0; i < 3; i++) this.blasts.push({ ball: { at: new THREE.Vector3(x + roll(-0.5, 0.5), ground + tall * (0.2 + i * 0.25), z + roll(-0.5, 0.5)), reach: 0.1, back: new THREE.Vector3(0, 0.9, 0), seed: Math.random(), power: 1, dye: this.stage.dye }, age: -i * 0.06, life: roll(0.60, 0.85), size: roll(1.15, 1.50) * (0.6 + 0.4 * big) });
     for (let i = 0; i < many; i++) {
       const turn = i / many * Math.PI * 2 + roll(-0.15, 0.15), fast = roll(3, 6.5) * (0.6 + 0.4 * big);
       this.flame(new THREE.Vector3(x + Math.cos(turn) * wide, ground + roll(0.1, 0.4), z + Math.sin(turn) * wide), new THREE.Vector3(Math.cos(turn) * fast, roll(0.1, 0.9), Math.sin(turn) * fast), roll(0.3, 0.95), roll(0.5, 1.1), roll(0.75, 1.05), roll(1, 2.4));
