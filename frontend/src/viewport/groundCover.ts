@@ -134,13 +134,15 @@ export class GroundCover {
       this.add(plant, { ...rest, reach: reach * stretch, gap: gap / Math.sqrt(density), from: from * stretch, layer: what === "stones" ? 2 : 0, kinds: shares(what) }, shapes, code, extra, both);
     if (plants.grass) {
       const tall = plants.grass * 1.12, thick = Math.min(2.4, 1 / Math.sqrt(density));
+      // Few tufts read as tufts on short turf when their blades stand together. Spread out, they would be single hairs.
+      const loose = { value: fine ? 1 : 0.34 };
       const grass = (spread: Spread, shapes: THREE.BufferGeometry[], width: number, taller = 1) =>
-        add("grass", "grass", { ...spread, tiles: 8 }, shapes, GRASS, { coverTall: { value: tall * taller }, coverWide: { value: width * thick } });
-      grass({ reach: 16, gap: 0.105, amount: 1.35 }, [tuft(5, fine ? 5 : 2), tuft(5, fine ? 3 : 2)], 0.0052);
+        add("grass", "grass", { ...spread, tiles: 8 }, shapes, GRASS, { coverTall: { value: tall * taller }, coverWide: { value: width * thick }, coverLoose: loose });
+      grass({ reach: 16, gap: 0.105, amount: 1.35 }, [tuft(fine ? 5 : 6, fine ? 5 : 2), tuft(fine ? 5 : 6, fine ? 3 : 2)], 0.0052);
       grass({ reach: 48, gap: 0.29, amount: 1.25, from: 8 }, [tuft(5, fine ? 3 : 2), tuft(5, 2)], 0.0095);
       if (fine) grass({ reach: 128, gap: 0.84, amount: 1.15, from: 34 }, [tuft(5, 2), tuft(5, 1)], 0.026, 1.08);
       if (fine) add("thatch", "grass", { reach: 9, gap: 0.10, amount: 1.5 }, [tuft(5, 2), tuft(4, 1)], THATCH);
-      add("stalk", "grass", { reach: 36, gap: 0.40, amount: 0.62 }, [stalk(20, 4), stalk(9, 2)], STALK, { coverTall: { value: tall } });
+      add("stalk", "grass", { reach: 36, gap: 0.40, amount: fine ? 0.62 : 0.22 }, [stalk(20, 4), stalk(9, 2)], STALK, { coverTall: { value: tall } });
       if (fine && clovers) add("clover", "flowers", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER);
     }
     if (plants.flowers.length) {
