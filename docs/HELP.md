@@ -258,6 +258,8 @@ Wind, leaves, water, rain, birds by day, crickets at night and your own steps ar
 **Sound** in the tools says how loud everything is in this world, in Play and in the games you make from it:
 
 - **How loud** has a slider each for **Steps**, **Nature**, **Things** (doors, coins, crates, fires), **Fights** where there are any, and **Music**. Let go, and you hear what it's like now. All the way to the left is silence.
+- **One sound > Running** has three sets under **Which shoes**: **Running shoes**, **Boots** and **Bare feet**. `Use the boots for running` does the same in the chat.
+- **One sound > Wind** has three under **Which wind**: **Soft breeze**, **Open land** and **Gusts around a house**. Say `Use the gusty wind sound` for the last one.
 - **One sound > Wading, swimming and splashes** has three sets under **Which water**: **Clear**, **Soft** and **Deep**. `Use the soft water sounds` does the same in the chat.
 - **Music** gives the world one of five pieces: a calm morning, an old forest, a journey, a city at night or snow. A world has none until you choose one.
 - **One sound** changes a single one, such as steps on grass or doors: its volume, and its pitch, lower for deeper.

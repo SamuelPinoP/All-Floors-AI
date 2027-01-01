@@ -16,7 +16,7 @@ export function piecesOf(of: SoundName, { sound }: Pick<Preview, "sound">): Piec
   const { label, heard } = SOUNDS[of], all = (heard as Array<Shot | Loop>).flatMap((one): Array<Omit<Piece, "name">> => {
     const { loud, pitch, takes, set } = changed(sound, one);
     if (takes.length) return takes.map((take) => ({ file: ownFile(take.file), cut: cutOf(take, loud, pitch) }));
-    const cuts = isShot(one) ? cutsOf(one, set).map(([start, length]) => [start, start + length]) : [roundOf(one)];
+    const cuts = isShot(one) ? cutsOf(one, set).map(([start, length]) => [start, start + length]) : [roundOf(one, set)];
     return cuts.map(([start, end]) => ({ file: fileOf(one, set), cut: { start, end, fadeIn: 0, fadeOut: 0, loud, pitch } }));
   });
   // A recording of one's own stands behind several names, but it's one file.

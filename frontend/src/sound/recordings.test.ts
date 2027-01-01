@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MUSIC as CHOICES } from "../lib/music";
 import { nameOf } from "./mix";
-import { AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SHOTS, WATER_SETS } from "./recordings";
+import { AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SETS, SHOTS, type Loop, type Shot, type SoundSet } from "./recordings";
 
 const { readFile, readdir } = await import("node:fs/promises" as string) as { readFile: (path: string) => Promise<Uint8Array>; readdir: (path: string) => Promise<string[]> };
 const FOLDER = "public/sounds";
@@ -32,7 +32,7 @@ describe("the files of sounds", () => {
   });
 
   it("steps come in many ways, because they are heard all the time", () => {
-    for (const name of SHOTS.filter((shot) => shot.startsWith("step-"))) expect(cutsOf(name).length).toBeGreaterThanOrEqual(8);
+    for (const name of SHOTS.filter((shot) => /^(step|run)-/.test(shot))) expect(cutsOf(name).length).toBeGreaterThanOrEqual(8);
   });
 
   it.each(LOOPS)("%s goes round for a while, with more of it on both sides", async (name) => {
@@ -62,14 +62,27 @@ describe("the files of sounds", () => {
     for (const loop of Object.values(LASTING)) expect(LOOPS).toContain(loop);
   });
 
+  it("three sets of running and of wind have the same sounds in files of their own", () => {
+    for (const [name, all] of [["run-wood", SETS.run], ["run-snow", SETS.run]] as const) {
+      expect(new Set(all.map((set) => fileOf(name, set))).size).toBe(3);
+      for (const set of all) expect(cutsOf(name, set)).toHaveLength(cutsOf(name).length);
+    }
+    expect(SETS.wind.map((set) => fileOf("wind", set))).toEqual(["wind-breeze.mp3", "wind-open.mp3", "wind-gusts.mp3"]);
+    for (const set of SETS.wind) expect(roundOf("wind", set)[1] - roundOf("wind", set)[0]).toBeGreaterThan(45);
+  });
+
   it("are all used, and small enough to take along in every game", async () => {
-    const used = new Set([...[...SHOTS, ...LOOPS].map((name) => fileOf(name)), ...WATER_SETS.map((set) => fileOf("water-fall", set))]), there = (await readdir(FOLDER)).filter((file) => file.endsWith(".mp3"));
+    const sets: Array<[Shot | Loop, readonly SoundSet[]]> = [["water-fall", SETS.swim], ["run-grass", SETS.run], ["wind", SETS.wind]];
+    const used = new Set([...[...SHOTS, ...LOOPS].map((name) => fileOf(name)), ...sets.flatMap(([name, all]) => all.map((set) => fileOf(name, set)))]), there = (await readdir(FOLDER)).filter((file) => file.endsWith(".mp3"));
     expect(there.sort()).toEqual([...used].sort());
     const size = async (files: string[]) => (await Promise.all(files.map(async (file) => (await readFile(`${FOLDER}/${file}`)).length))).reduce((sum, one) => sum + one, 0);
     // Only a game with spells or enemies takes these (`sounds_in` in the backend's game_export.py).
     const fight = there.filter((file) => /^(ice|fire|bolt|golem)-/.test(file));
     expect(fight.length).toBeGreaterThan(10);
-    expect(await size(there.filter((file) => !fight.includes(file)))).toBeLessThan(6_000_000);
+    // A game takes one set of each: the one that its world chose.
+    const other = sets.flatMap(([name, all]) => all.slice(1).map((set) => fileOf(name, set)));
+    expect(await size(there.filter((file) => !fight.includes(file) && !other.includes(file)))).toBeLessThan(6_000_000);
+    expect(await size(other)).toBeLessThan(2_000_000);
     expect(await size(fight)).toBeLessThan(1_500_000);
   });
 });

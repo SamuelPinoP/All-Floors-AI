@@ -25,13 +25,15 @@ export const GOLEM = ["step", "roar", "swing", "slam", "fall"] as const;
 export const DOORS = ["door-open", "door-close", "door-slide", "gate"] as const;
 /** Somebody in water deeper than their knees: they step in, wade, run, fall in, get out, swim and go under. */
 export const WATER = ["enter", "wade", "run", "fall", "leave", "stroke", "dive"] as const;
-/** The sets of these sounds that a world can choose from. The first is the one it starts with. */
-export const WATER_SETS = ["clear", "soft", "deep"] as const;
-export type WaterSet = (typeof WATER_SETS)[number];
+/** What a running foot comes down on. In water it is `water-run`. */
+export const RUN_ON = ["grass", "sand", "stone", "snow", "wood"] as const;
+/** The sounds that come in several sets for a world to choose from. The first set is the one it starts with. */
+export const SETS = { swim: ["clear", "soft", "deep"], run: ["trainers", "boots", "barefoot"], wind: ["breeze", "open", "gusts"] } as const;
+export type SoundSet = (typeof SETS)[keyof typeof SETS][number];
 /** Sounds that are heard once. */
-export type Shot = (typeof DOORS)[number] | `water-${(typeof WATER)[number]}` | `step-${Ground}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
+export type Shot = (typeof DOORS)[number] | `water-${(typeof WATER)[number]}` | `step-${Ground}` | `run-${(typeof RUN_ON)[number]}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
 export const SHOTS: Shot[] = [
-  ...GROUNDS.map((ground) => `step-${ground}` as const), ...GROUNDS.map((ground) => `land-${ground}` as const),
+  ...GROUNDS.map((ground) => `step-${ground}` as const), ...RUN_ON.map((ground) => `run-${ground}` as const), ...GROUNDS.map((ground) => `land-${ground}` as const),
   ...WATER.map((what) => `water-${what}` as const), ...STUFF.map((stuff) => `knock-${stuff}` as const), ...DOORS, ...ICE.map((what) => `ice-${what}` as const),
   ...FIRE.map((what) => `fire-${what}` as const), ...BOLT.map((what) => `bolt-${what}` as const),
   ...GOLEM.map((what) => `golem-${what}` as const), "hurt", "lift-stop", "bell", "coin", "win", "use", "bird", "thunder",
@@ -46,15 +48,17 @@ export const LASTING: Record<Lasting, Loop> = { fire: "fire", fountain: "fountai
 
 /** Where a sound starts in its file, and how long it is, in seconds. */
 type Cut = [start: number, length: number];
-interface Cuts { file?: string; at: Cut[]; sets?: Partial<Record<WaterSet, { file: string; at: Cut[] }>> }
-const LIST = files as unknown as Record<Shot, Cuts> & Record<Loop, { file?: string; loop: [start: number, end: number] }>;
+type Listed<T> = { file?: string } & T & { sets?: Partial<Record<SoundSet, { file: string } & T>> };
+type Cuts = { at: Cut[] };
+type Round = { loop: [start: number, end: number] };
+const LIST = files as unknown as Record<Shot, Listed<Cuts>> & Record<Loop, Listed<Round>>;
 
-const listed = (name: Shot | Loop, set?: WaterSet) => { const item = LIST[name]; return set && "sets" in item && item.sets?.[set] || item; };
-export const fileOf = (name: Shot | Loop, set?: WaterSet) => `${listed(name, set).file ?? name}.mp3`;
+const listed = (name: Shot | Loop, set?: SoundSet) => { const item = LIST[name]; return set && item.sets?.[set] || item; };
+export const fileOf = (name: Shot | Loop, set?: SoundSet) => `${listed(name, set).file ?? name}.mp3`;
 /** The ways a sound comes in, so that the same one isn't heard twice in a row. */
-export const cutsOf = (name: Shot, set?: WaterSet) => (listed(name, set) as Cuts).at;
+export const cutsOf = (name: Shot, set?: SoundSet) => (listed(name, set) as Cuts).at;
 /** The part of a file that goes round. Its end runs into its start. */
-export const roundOf = (name: Loop) => LIST[name].loop;
+export const roundOf = (name: Loop, set?: SoundSet) => (listed(name, set) as Round).loop;
 
 /** The pieces of music, and the part of each file that goes round. `art/music.py` plays and writes them. */
 export const MUSIC = music as unknown as Record<string, [start: number, end: number]>;

@@ -99,7 +99,8 @@ export class Hearing {
     const plants = this.plants.reduce((sum, plant) => sum + (Math.hypot(plant.x - x, plant.z - z) < NEAR ? 1 : 0), 0), green = clamp(plants / 12);
     const height = clamp((groundHeight(this.preview.terrain, x, z) - this.low) / this.relief), open = 1 - green * 0.4;
     return {
-      wind: { volume: clamp((0.1 + 0.6 * wind) * (0.55 + 0.45 * height) * open + height * 0.12), side: 0 },
+      // In calm weather there is next to none of it.
+      wind: { volume: clamp((0.03 + 0.75 * wind) * (0.55 + 0.45 * height) * open + height * (0.02 + 0.2 * wind)), side: 0 },
       // Leaves move in the lightest wind, long before the wind itself is heard.
       leaves: { volume: green * clamp(0.12 + 0.95 * wind) * (0.6 + 0.4 * dry), side: 0 },
       stream: this.water("stream", ear),

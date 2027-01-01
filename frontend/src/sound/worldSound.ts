@@ -325,7 +325,7 @@ export class WorldSound {
     this.foot = foot;
     if (pace <= 0.6) return;
     const on = ground();
-    this.play(on === "water" && pace > RUNS ? "water-run" : `step-${on}`, Math.min(1, 0.28 + pace * 0.07), foot ? 0.12 : -0.12);
+    this.play(`${pace <= RUNS ? "step" : on === "water" ? "water-run" : "run"}${on === "water" && pace > RUNS ? "" : `-${on}`}` as Shot, Math.min(1, 0.28 + pace * 0.07), foot ? 0.12 : -0.12);
   }
 
   private get playsMusic() {
@@ -350,9 +350,9 @@ export class WorldSound {
 
   /** Starts something that goes on, in silence. Its file may still be on its way. */
   private goOn(name: Loop, side: number): Playing | undefined {
-    const { takes: [take], pitch } = changed(this.world!.sound, name), buffer = take ? this.round(take, SEAM) : this.file(name);
+    const { takes: [take], pitch, set } = changed(this.world!.sound, name), buffer = take ? this.round(take, SEAM) : this.file(name);
     if (!buffer) return;
-    const [start, end] = take ? [0, buffer.duration] : roundOf(name), playing = this.send(buffer, 0, side, this.around!);
+    const [start, end] = take ? [0, buffer.duration] : roundOf(name, set), playing = this.send(buffer, 0, side, this.around!);
     Object.assign(playing.source, { loop: true, loopStart: start, loopEnd: end });
     playing.source.playbackRate.value = pitch;
     // Two rivers, or two fires, don't start at the same moment of the recording.

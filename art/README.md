@@ -50,7 +50,7 @@ CI runs `python art/catalog.py --check`, which needs only Python. It prints a ta
 
 ## Sounds
 
-`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, landings, knocks, doors, splashes, the creek, waves, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Wind, rain, crickets, birds and the notes of chimes are made by the script itself.
+`sounds.py` makes every file in `frontend/public/sounds`, and `frontend/src/sound/files.json`, which says where in a file each sound lies. Steps, running, landings, knocks, doors, splashes, the creek, waves, wind, leaves and thunder are built from public-domain (CC0) recordings, which it fetches once and checks ([where they come from](../docs/MODELS.md#free-art)). Rain, crickets, birds and the notes of chimes are made by the script itself.
 
 ```bash
 .venv-art/bin/pip install numpy scipy                         # and FFmpeg on the PATH
@@ -58,6 +58,7 @@ CI runs `python art/catalog.py --check`, which needs only Python. It prints a ta
 ```
 
 - A sound that is heard once has several ways, one after the other in its file, and the player never hears the same one twice in a row. Steps have eight.
+- Running, wind and somebody in water come in three sets each: `RUN_SETS`, `WIND_SETS` and `WATER_SETS`. The first is the one a world starts with. `SETS` in `recordings.ts` and in `backend/app/services/sound_mix.py` has the same names.
 - A sound that goes on is longer than the part that goes round, because a browser may add a few hundredths of a second when it reads an MP3.
 - A new sound is a group in `MAKERS`, its name in `SHOTS` or `LOOPS` in `frontend/src/sound/recordings.ts`, and, when it comes from a new recording, a line in the table of `docs/MODELS.md`. Only public-domain recordings whose author can be named go in.
 

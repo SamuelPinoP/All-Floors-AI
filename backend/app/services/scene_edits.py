@@ -25,7 +25,7 @@ from app.services.grass import GrassChange, ReadyLook, Spot, look_of, with_grass
 from app.services.materials import MaterialSettings
 from app.services.music import Music, Piece, fitting
 from app.services.own_sounds import FileName, Kept, Take
-from app.services.sound_mix import KINDS, NATURE, Heard, Sound, WaterSet, with_nature, with_sound
+from app.services.sound_mix import KINDS, NATURE, SETS, Heard, Sound, SoundSet, with_nature, with_sound
 from app.services import model_versions, sound_versions
 from app.services.sound_versions import NewVersion
 from app.services.swimming import with_swimming
@@ -449,8 +449,8 @@ class SetSound(EditModel):
     pitch: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)
     # Recordings of one's own, heard in turn. An empty list brings the studio's back.
     takes: list[Take] | None = Field(default=None, max_length=64)
-    # Which of the studio's sets is heard. Only what somebody does in water has several.
-    set: WaterSet | None = None
+    # Which of the studio's sets is heard, for the sounds that have several.
+    set: SoundSet | None = None
     # Brings a sound of nature that isn't heard, or all of them. One that is heard stays as loud as it is.
     on: Literal[True] | None = None
 
@@ -462,8 +462,8 @@ class SetSound(EditModel):
             return self
         if self.volume is None and self.by is None and self.pitch is None and self.takes is None and self.set is None:
             raise ValueError("Say how loud or how high the sound should be.")
-        if self.set and self.of != "swim":
-            raise ValueError("Only the sounds of swimming have sets to choose from.")
+        if self.set and self.set not in SETS.get(self.of, ("", ()))[1]:
+            raise ValueError("Swimming, running and the wind have sets to choose from, each its own.")
         if self.takes is not None and self.of in ("music", "everything", *KINDS):
             raise ValueError("Choose a single sound for your recording.")
         if self.pitch is not None and self.of in ("music", "everything"):
