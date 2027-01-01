@@ -168,10 +168,21 @@ def say(client, project, message, **more):
     return response.json()
 
 
+def choose(client, project, message, **more):
+    """Says it, and picks the first of the designs that come."""
+    said = say(client, project, message, **more)["project"]
+    turn = said["chat_messages"][-1]
+    assert (said["preview"].get("spells") or []) == (project["preview"].get("spells") or []), "nothing until the pick"
+    body = {"design": turn["designs"]["rounds"][0]["designs"][0]["id"], **more}
+    response = client.post(f"/api/projects/{project['id']}/designs/{turn['id']}/pick", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_his_sentence_makes_twenty_shards_on_q_and_an_enemy_to_land_them_on(world):
     client, project = world
     start = (10.0, -6.0, 0.7)
-    result = say(client, project, ASKED, play_from=start)
+    result = choose(client, project, ASKED, play_from=start)
     preview = result["project"]["preview"]
     (spell,) = preview["spells"]
     assert (spell["element"], spell["key"], spell["count"], spell["aim"]) == ("ice", "q", 20, "enemy")
@@ -185,13 +196,13 @@ def test_his_sentence_makes_twenty_shards_on_q_and_an_enemy_to_land_them_on(worl
     assert [link["object_ids"] for link in result["links"]] == [[golem["id"]]]
     # The next one has its enemy already.
     count = len(preview["objects"])
-    again = say(client, result["project"], "Add an ice spell on R")["project"]["preview"]
+    again = choose(client, result["project"], "Add an ice spell on R")["project"]["preview"]
     assert len(again["objects"]) == count and [item["key"] for item in again["spells"]] == ["q", "r"]
 
 
 def test_spells_are_undone_rebuilt_and_kept_in_world_files(world):
     client, project = world
-    made = say(client, project, ASKED)["project"]
+    made = choose(client, project, ASKED)["project"]
     spells = made["preview"]["spells"]
     assert client.post(f"/api/projects/{project['id']}/rebuild").json()["preview"]["spells"] == spells
     undone = client.post(f"/api/projects/{project['id']}/edits/history/0").json()["preview"]
@@ -203,7 +214,7 @@ def test_spells_are_undone_rebuilt_and_kept_in_world_files(world):
     changed = say(client, redone, "Make the ice spell stronger")
     assert changed["project"]["preview"]["spells"][0]["damage"] == 9
     gone = say(client, changed["project"], "Remove the ice spell")
-    assert gone["reply"] == "Removed Ice shards on Q." and gone["project"]["preview"]["spells"] == []
+    assert gone["reply"] == "Removed Ice volley on Q." and gone["project"]["preview"]["spells"] == []
 
 
 def test_a_world_file_with_strange_spells_still_opens():

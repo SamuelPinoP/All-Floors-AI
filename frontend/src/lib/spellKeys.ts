@@ -1,4 +1,4 @@
-import type { Spell } from "../engine/spells";
+import { movesOf, type Moves, type Spell } from "../engine/spells";
 
 /** The keys that can cast a spell, as they lie on the keyboard. */
 export const KEY_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"] as const;
@@ -25,9 +25,17 @@ const THINGS: Record<Spell["element"], [one: string, many: string]> = {
   ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"], dark: ["field of dark glass", "fields of dark glass"], ghost: ["ghost ship", "ghost ships"],
 };
 
-/** "20 ice shards from your hands". */
-export const inWords = ({ element, count, way, field, tall }: Pick<Spell, "element" | "count" | "way" | "field" | "tall">) => field ? `Dark glass, ${field.long} m long` : element === "ghost" ? `A ship ${Number((tall ?? 6).toFixed(1))} m tall` :
-  `${count} ${THINGS[element][count === 1 ? 0 : 1]} from ${way === "fall" ? "the sky" : "your hands"}`;
+/** How they get there, after "12 ice shards". */
+const GOING: Record<Moves, string> = {
+  stream: "one after the other", drill: "winding around one line", lob: "in a high arc", swarm: "in wide curves", around: "from all around the enemy", rise: "out of the ground", row: "side by side",
+};
+/** "20 ice shards from your hands", or "12 fireballs out of the ground". */
+export const inWords = ({ element, count, way, moves, field, tall }: Pick<Spell, "element" | "count" | "way" | "moves" | "field" | "tall">) => field ? `Dark glass, ${field.long} m long` : element === "ghost" ? `A ship ${Number((tall ?? 6).toFixed(1))} m tall` :
+  `${count} ${THINGS[element][count === 1 ? 0 : 1]} ${placeOf({ way, moves })}`;
+function placeOf(part: Pick<Spell, "way" | "moves">): string {
+  const moves = movesOf(part), from = `from ${part.way === "fall" ? "the sky" : "your hands"}`;
+  return !moves ? from : moves === "around" || moves === "rise" ? GOING[moves] : `${from}, ${GOING[moves]}`;
+}
 
 /** How many casts bring down somebody with this much health, when every one of them lands. */
 export const castsFor = ({ count, damage }: Pick<Spell, "count" | "damage">, health: number) => (count * damage > 0 ? Math.ceil(health / (count * damage) - 1e-9) : Infinity);

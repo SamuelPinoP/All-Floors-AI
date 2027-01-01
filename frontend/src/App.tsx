@@ -47,7 +47,8 @@ import { ToolStrip, toolLabel } from "./components/ToolStrip";
 import { SlimBar, TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
 import { DesignPicker } from "./components/DesignPicker";
-import { designsOf, shownOf } from "./lib/designs";
+import { designsOf, madeHow, shownOf, spellOf } from "./lib/designs";
+import { playSpell } from "./viewport/magic/reels";
 import { PlaceBar } from "./components/PlaceBar";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
@@ -119,6 +120,8 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
+  // The spell that was just picked, for its panel to open.
+  const [newSpell, setNewSpell] = useState<string | null>(null);
   // The message whose designs are being looked at.
   const [picking, setPicking] = useState<string | null>(null);
   /** A design that was picked, on its way to its place in the world. */
@@ -194,6 +197,14 @@ export default function App() {
   const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
   const designs = designsOf(project, picking);
   // Another world or Play puts it away.
+  // Four golems under fire are enough to draw. The world behind them waits.
+  const casting = designs?.designs?.kind === "spell" && !playing;
+  useEffect(() => {
+    if (!casting) return;
+    let done = () => {};
+    void standStill(() => new Promise<void>((over) => { done = over; }));
+    return () => done();
+  }, [casting]);
   const placing = picked && !playing && designsOf(project, picked.turn) ? picked : null;
 
   const restoreEditHistory = useCallback(async (cursor: number) => {
@@ -606,8 +617,15 @@ export default function App() {
     setBusy(true);
     setDesignProblem("");
     try {
-      const { project: next } = await api.pickDesign(project.id, turn, design, viewportRef.current?.lookedAt(), spot);
-      const ids = next.chat_messages?.find(({ id }) => id === turn)?.changes.map(({ object_id }) => object_id).filter((id): id is string => Boolean(id)) ?? [];
+      const { project: next } = await api.pickDesign(project.id, turn, design, viewportRef.current?.lookedAt(), spot, offer?.spell ? viewportRef.current?.playStart() ?? undefined : undefined);
+      const changes = next.chat_messages?.find(({ id }) => id === turn)?.changes ?? [], spell = changes.find(({ spell_id }) => spell_id)?.spell_id;
+      if (spell) {
+        // A spell has no place in the world. It opens where everything about it can be changed.
+        flushSync(() => { setProject(next); setPicking(null); setNewSpell(spell); });
+        show({ tool: "spells" });
+        return;
+      }
+      const ids = changes.map(({ object_id }) => object_id).filter((id): id is string => Boolean(id));
       flushSync(() => { setProject(next); setPicking(null); setPlacing(null); });
       showMade(next, ids);
       // What was just made is the thing to change next, by hand and with words.
@@ -1148,7 +1166,7 @@ export default function App() {
               asked={asked} onAnswered={() => setAsked(null)} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
-            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} volume={settings.sound} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
+            : panels.tool === "spells" ? <SpellsPanel key={`${project.id}-${newSpell}`} first={newSpell} preview={preview} busy={busy} volume={settings.sound} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
@@ -1244,9 +1262,10 @@ export default function App() {
       {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall={designs.designs.kind === "person"} swap={Boolean(designs.designs.placed && sceneHas(project!, designs.designs.placed))} busy={busy} problem={designProblem}
         rounds={designs.designs.rounds.map(({ title, designs: each }) => ({ title, designs: each.map((design) => ({
           id: design.id, name: design.name, differs: design.differs, state: "ready" as const,
-          preview: { kind: "model" as const, open: () => viewportRef.current?.meet(shownOf(design)) ?? Promise.resolve(null) },
+          preview: design.spell ? { kind: "moving" as const, play: (page: HTMLCanvasElement) => playSpell(spellOf(design)!, page, setDesignProblem) }
+            : { kind: "model" as const, open: () => viewportRef.current?.meet(shownOf(design)) ?? Promise.resolve(null) },
         })) }))}
-        question={designs.designs.question} picked={designs.designs.picked} made="Put together by rules, not drawn by the local AI. Everything can be changed after you pick."
+        question={designs.designs.question} picked={designs.designs.picked} made={madeHow(designs.designs)}
         onPick={(id) => void pickDesign(designs.id, id)} onMoreLike={(like) => void moreDesigns(designs.id, { like })}
         onOthers={() => void moreDesigns(designs.id, {})} onAnswer={(answer) => void moreDesigns(designs.id, { answer })}
         onClose={() => { setPicking(null); setDesignProblem(""); }} />}

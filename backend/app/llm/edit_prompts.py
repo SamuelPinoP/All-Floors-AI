@@ -60,9 +60,11 @@ Allowed command objects:
   loose (it has weight: it falls, rolls, stacks and can be pushed),
   sounds (text says which: fire, fountain, machine, stream, wind, leaves or crickets), none.
 - set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning, dark or ghost,
-  a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), aim
-  (enemy or look), optional name, damage of each one, reach in metres and cooldown in seconds. A ship also has tall in
-  metres, speed in metres a second and color as hex. look has color (hex) and shares of the usual (1) for bright, size,
+  a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), moves
+  (fan, stream for one after the other, drill for a spiral, lob for a high arc, swarm for wide curves, around for a ring
+  that closes in on the enemy, rise for out of the ground, row for side by side), aim (enemy or look), optional name,
+  damage of each one, reach in metres and cooldown in seconds. A ship also has tall in metres, speed in metres a second
+  and color as hex. look has color (hex) and shares of the usual (1) for bright, size,
   speed, trail, light, loud and pitch. More things on the same key go in more, a list of up to 3 parts with element,
   count, way, damage, field, look, and after, seconds until it begins. Only for effects its element doesn't have, does
   is a list of what (damage, burn, slow, freeze, stop, blind, push, heal, shield), whom (enemies, you, everyone), much

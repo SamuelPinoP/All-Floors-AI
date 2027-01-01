@@ -25,7 +25,7 @@ ICE = {"id": "s1", "name": "Ice shards", "key": "q", "element": "ice", "way": "t
     ("Create an ice spell with Q made of stone", "ice", "has no stone", "can't be that yet"),
     ("Create an ice spell that teleports me behind the enemy", "ice", "what you can do yourself", "dark glass"),
     ("Create a fire spell that costs 20 mana", "fire", "paid for", "every 10 seconds"),
-    ("Create an ice spell in a spiral around me", "ice", "take that shape", "fall from the sky"),
+    ("Create an ice spell in a cone in front of me", "ice", "take that shape", "fall from the sky"),
     ("Create a fire spell that chases the enemy and sings a song", "fire", '"sings", "song"', "how hard they hit"),
     ("Create a spell with a ghost ship that shoots cannonballs at the enemy", "ghost", '"cannonballs"',
      "how tall and fast it is"),

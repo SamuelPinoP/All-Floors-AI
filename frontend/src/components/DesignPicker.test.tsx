@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { designsOf, neighbour, roundAfter, shownOf, type Design } from "../lib/designs";
+import { designsOf, madeHow, neighbour, roundAfter, shownOf, spellOf, type Design } from "../lib/designs";
 import type { Project, SceneObject } from "../types";
 import { DesignPicker } from "./DesignPicker";
 
@@ -38,6 +38,18 @@ describe("picking a design", () => {
     expect(html.indexOf("Which style?")).toBeGreaterThan(html.lastIndexOf("More like this"));
     expect(html).toContain("More drawn");
     expect(html).not.toContain("Earlier designs");
+  });
+
+  it("casts a spell on a page of its own for every design, and says who made them", () => {
+    const html = panel({ rounds: [{ title: "First designs", designs: [design("a", { preview: { kind: "moving", play: () => never } }), design("b", { preview: { kind: "moving", play: () => never } })] }] });
+    expect(html.match(/<canvas[^>]*design__moving/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="Lean a, cast again and again"');
+    const spell = { name: "Hail", element: "ice", way: "fall", aim: "enemy", count: 9, damage: 5, reach: 45, cooldown: 5 } as const;
+    expect(spellOf({ id: "x1", name: "Hail", differs: "", spell })).toMatchObject({ id: "design-x1", key: "q", count: 9 });
+    expect(spellOf({ id: "x1", name: "Hail", differs: "" })).toBeNull();
+    const kept = { kind: "spell" as const, rounds: [], question: null, picked: [] };
+    expect(madeHow({ ...kept, by: "ai" })).toContain("The local AI read your words");
+    expect(madeHow({ ...kept, by: "rules" })).toContain("not drawn by the local AI");
   });
 
   it("shows the newest round and keeps the earlier ones in reach", () => {

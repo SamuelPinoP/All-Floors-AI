@@ -44,7 +44,7 @@ def test_a_sentence_becomes_the_field_it_says(message, wanted):
 def test_a_field_changes_with_a_sentence(message, wanted):
     asked = read(message, WITH_DARK)
     assert asked and asked.spell and asked.spell.id == "spell_1" and asked.spell.field
-    assert asked.spell.field.model_dump() == pytest.approx({**DARK["field"], **wanted})
+    assert asked.spell.field.saved() == pytest.approx({**DARK["field"], **wanted})
 
 
 @pytest.mark.parametrize("message", [

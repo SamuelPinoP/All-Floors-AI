@@ -317,7 +317,7 @@ class Wish:
     answer: str | None = None
 
 
-def read(message: str, kept: dict[str, Any]) -> Wish | None:
+def read(message: str, kept: dict[str, Any], wishes: dict[str, str] = _WISHES) -> Wish | None:
     """What "the second one", "others", "more like the lean one" or "more realistic" ask for. None for anything else."""
     words = re.sub(r"\s+", " ", re.sub(r"[^\w\s'.-]", " ", message.casefold())).strip(" .")
     words = re.sub(r"^(?:please|ok|okay|yes|no) |(?: please)$", "", words)
@@ -341,4 +341,4 @@ def read(message: str, kept: dict[str, Any]) -> Wish | None:
     if re.fullmatch(_OTHERS, words):
         return Wish()
     asked = re.sub(r"^(?:(?:make|show|draw)(?: them| me| all of them)?|i want(?: them)?|they should be) ", "", words)
-    return next((Wish(answer=name) for name, said in _WISHES.items() if re.fullmatch(said, asked)), None)
+    return next((Wish(answer=name) for name, said in wishes.items() if re.fullmatch(said, asked)), None)

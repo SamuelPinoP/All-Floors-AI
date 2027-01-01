@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type KeptSpell } from "../../api";
-import { ELEMENTS, partsOf, TIMING, type Element, type Spell, type SpellPart } from "../../engine/spells";
+import { ELEMENTS, FALLING, movesOf, MOVES, partsOf, TIMING, type Element, type Moves, type Spell, type SpellPart } from "../../engine/spells";
 import type { FieldPulled, FieldShape } from "../../engine/fields";
 import type { EditScene } from "../../lib/edits";
 import { castsFor, copiedName, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
@@ -20,13 +20,20 @@ import "./SpellsPanel.css";
 
 const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", dark: "Dark glass", ghost: "Ghost ship" };
 const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", dark: "Blinds enemies", ghost: "Runs an enemy down" };
+const MOVE: Record<Moves, string> = {
+  stream: "One after the other", drill: "In a spiral", lob: "In a high arc", swarm: "In wide curves", around: "From all around the enemy", rise: "Out of the ground", row: "Side by side",
+};
+/** How they can get there, from where they come. The usual way is the first. */
+const waysFor = (way: SpellPart["way"]) => [
+  { value: "fan" as const, label: way === "fall" ? "All over the enemy" : "In a fan" }, ...MOVES.filter((moves) => way !== "fall" || FALLING.includes(moves)).map((value) => ({ value, label: MOVE[value] })),
+];
 const MOST = 10;
 /** What spells are called until somebody gives them a name. `backend/app/services/spells.py` has the same. */
 const USUAL = ["Ice shards", "Fireballs", "Lightning", "Dark glass", "Ghost ship"];
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */
-export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, drawViews }: { preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews }) {
+export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay, onField, drawViews }: { /** The one that is open from the start. */ first?: string | null; preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews }) {
   const [kept, setKept] = useState<KeptSpell[]>([]), [said, setSaid] = useState("");
   useEffect(() => {
     let here = true;
@@ -34,7 +41,7 @@ export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, draw
     api.keptSpells().then((all) => { if (here) setKept(all.spells); }).catch(() => {});
     return () => { here = false; };
   }, []);
-  const spells = preview.spells ?? [], [chosen, setChosen] = useState<string | null>(null), [at, setAt] = useState(0);
+  const spells = preview.spells ?? [], [chosen, setChosen] = useState<string | null>(first), [at, setAt] = useState(0);
   const saved = spells.find(({ id }) => id === chosen) ?? null, foe = preview.objects.find(({ parts }) => parts?.foe);
   const draft = useDraft<Spell | null>(saved, () => {}, async (spell) => spell && edit({ type: "set_spell", spell })), spell = draft.value;
   const change = (part: Partial<Spell>) => { if (spell) draft.change({ ...spell, ...part }); };
@@ -129,9 +136,10 @@ export function SpellsPanel({ preview, busy, volume, edit, onPlay, onField, draw
         </div>}
         <Select label="Kind" value={part.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => turnInto(element)} />
         {!part.field && part.element !== "ghost" && <Select label="Comes" value={part.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choosePart({ way })} />}
+        {!part.field && part.element !== "ghost" && <Select label="Moves" value={movesOf(part) ?? "fan"} options={waysFor(part.way)} onChange={(moves) => choosePart({ moves })} />}
         {several && <Slider label="Begins after" unit="s" min={0} max={10} step={0.1} value={part.after ?? 0} onChange={(after) => changePart({ after })} onCommit={commit} />}
       </FieldGroup>
-      {part.field ? <FieldEditor key={here} shape={part.field} onChange={(field) => changePart({ field })} onCommit={commit} onField={onField} drawViews={drawViews} onBlinds={part.does?.length ? undefined : (blinds) => part.field && choosePart({ field: { ...part.field, blinds } })} />
+      {part.field ? <FieldEditor key={here} shape={part.field} onChange={(field) => changePart({ field })} onCommit={commit} onField={onField} drawViews={drawViews} onBlinds={part.does?.length ? undefined : (blinds) => part.field && choosePart({ field: { ...part.field, blinds } })} onForm={(form) => part.field && choosePart({ field: { ...part.field, form } })} />
       : <FieldGroup title="Power" hint={part.does?.length ? undefined : power(part, foe?.parts?.foe?.health ?? null)}>
         {part.element === "ghost" ? <>
           <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={part.tall ?? 6} onChange={(tall) => changePart({ tall })} onCommit={commit} />

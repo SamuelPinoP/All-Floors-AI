@@ -480,10 +480,11 @@ export interface ChatChange {
   label?: string;
   /** The number of the floor that came in or went. */
   floor?: number;
+  spell_id?: string;
 }
 
 /** One design to pick: somebody, or an object as it will stand in the world. */
-export interface DesignOffer { id: string; name: string; differs: string; person?: PersonLook; height?: number; thing?: SceneObject }
+export interface DesignOffer { id: string; name: string; differs: string; person?: PersonLook; height?: number; thing?: SceneObject; spell?: Omit<Spell, "id" | "key"> & { key?: string } }
 
 export interface ChatTurn {
   id: string;
@@ -499,7 +500,9 @@ export interface ChatTurn {
   error?: boolean;
   /** What the message was answered with, to pick from. Every round stays. */
   designs?: {
-    kind: "person" | "house" | "block" | "wall" | "bridge";
+    kind: "person" | "house" | "block" | "wall" | "bridge" | "spell";
+    /** Who read the words that spells were made from. The designs themselves are put together by rules. */
+    by?: "rules" | "ai";
     rounds: Array<{ title: string; designs: DesignOffer[] }>;
     question: { text: string; answers: Array<{ id: string; label: string }> } | null;
     picked: string[];

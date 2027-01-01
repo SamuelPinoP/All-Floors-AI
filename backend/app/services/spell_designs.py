@@ -1,0 +1,439 @@
+"""Several designs of one spell, for the person to pick from (#483). Nothing is in the world until then.
+
+They differ in how many there are, how large they are and how they get to the enemy, never only in color. What the
+sentence said stays as it was in every one of them: its key, its number, its size, how hard it hits and whom.
+"""
+
+from __future__ import annotations
+
+import random
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
+
+from app.services.designs import MAX_ROUNDS, NoDesign
+from app.services.spell_looks import HAS
+from app.services.spells import (
+    FALLING, FREE, MOST_AT_ONCE, PLAIN, SHIP_SPEED, USUAL, FieldShape, Spell, complete_part, usual_damage,
+)
+
+Design = dict[str, Any]
+COUNT = 4
+
+
+@dataclass
+class Recipe:
+    """What the designs are made from: the spell that the sentence asks for, and which parts of it it named."""
+
+    spell: dict[str, Any]
+    # Of element, count, way, moves, damage, size, speed, name, tall, long, wide and high: what has to stay.
+    said: list[str]
+    notes: list[str] = field(default_factory=list)
+    mood: str | None = None
+    # Designs that were shown already, so that others really are others.
+    seen: list[str] = field(default_factory=list)
+
+
+class Plan(NamedTuple):
+    """One way for a spell to be. What the sentence said goes over it."""
+
+    name: str
+    says: str
+    element: str
+    moves: str = "fan"
+    way: str = "throw"
+    count: int = 12
+    size: float = 1.0
+    speed: float = 1.0
+    look: dict[str, float] = {}
+    # Something else that comes with the same press, and the share of the harm that it does.
+    more: tuple[dict[str, Any], float] | None = None
+
+
+# fmt: off
+_PLANS = (
+    Plan("Ice volley", "{n} from around your shoulders, all in one fan", "ice"),
+    Plan("Hailstorm", "{n} fall from the sky, all over the enemy", "ice", way="fall", count=26, size=0.7, speed=1.15),
+    Plan("Ice fangs", "{n} break out of the ground under the enemy", "ice", "rise", count=9, size=1.35),
+    Plan("Closing ring", "{n} stand all around the enemy, then close in at once", "ice", "around", count=14),
+    Plan("Frost drill", "{n} wind around one line on their way", "ice", "drill", count=18, size=0.8),
+    Plan("Ice needles", "{n} one after the other in a straight line", "ice", "stream", count=26, size=0.55, speed=1.3),
+    Plan("Winter swarm", "{n} come in wide curves from both sides", "ice", "swarm", count=18, size=0.75),
+    Plan("Ice lances", "{n} side by side, all at the same moment", "ice", "row", count=7, size=1.5, speed=0.9),
+    Plan("Ice mortar", "{n} fly up in a high arc and come down on the enemy", "ice", "lob", count=10, size=1.1),
+    Plan("Great spear", "{n}, huge and slow", "ice", count=1, size=2.7, speed=0.75, look={"pitch": 0.7, "loud": 1.3}),
+    Plan("Ice whirl", "{n} turn above the enemy, then wind down on it", "ice", "drill", "fall", 16, 0.85),
+    Plan("Falling curtain", "{n} come down along a line, from one end to the other", "ice", "row", "fall", 12, 1.1),
+    Plan("Ice downpour", "{n} from one spot in the sky, one after the other", "ice", "stream", "fall", 20, 0.8, 1.2),
+
+    Plan("Fireballs", "{n} from around your shoulders, all in one fan", "fire", count=5),
+    Plan("Meteors", "{n} fall from the sky, large and heavy", "fire", way="fall", count=3, size=2.0, speed=0.8,
+         look={"pitch": 0.75, "loud": 1.25}),
+    Plan("Eruption", "{n} burst out of the ground under the enemy", "fire", "rise", count=8, size=1.1),
+    Plan("Ring of fire", "{n} burn all around the enemy, then close in at once", "fire", "around", count=10),
+    Plan("Fire whirl", "{n} wind around one line on their way", "fire", "drill", count=10, size=0.8),
+    Plan("Flame stream", "{n} one after the other, like a jet of fire", "fire", "stream", count=24, size=0.6, speed=1.2,
+         look={"trail": 1.5}),
+    Plan("Firestorm", "{n} come in wide curves from both sides", "fire", "swarm", count=14, size=0.7),
+    Plan("Wall of fire", "{n} side by side, all at the same moment", "fire", "row", count=7, size=1.1),
+    Plan("Firebombs", "{n} fly up in a high arc and come down on the enemy", "fire", "lob", count=6, size=1.3),
+    Plan("Comet", "{n}, huge and slow, with a long tail", "fire", count=1, size=2.8, speed=0.7,
+         look={"trail": 1.9, "pitch": 0.7, "loud": 1.3}),
+    Plan("Burning rain", "{n} from one spot in the sky, one after the other", "fire", "stream", "fall", 12, 0.9, 1.1),
+    Plan("Fire curtain", "{n} come down along a line, from one end to the other", "fire", "row", "fall", 9, 1.1),
+    Plan("Falling whirl", "{n} turn above the enemy, then wind down on it", "fire", "drill", "fall", 10, 0.9),
+
+    Plan("Lightning", "{n} from the sky, one soon after the other", "lightning", way="fall", count=3),
+    Plan("Thunderclap", "{n} from the sky, thick and loud", "lightning", way="fall", count=1, size=2.5,
+         look={"bright": 1.3, "loud": 1.6, "pitch": 0.7}),
+    Plan("Thunderstorm", "{n} from the sky, thin and without a pause", "lightning", "stream", "fall", 12, 0.7),
+    Plan("Lightning hands", "{n} jump from your hands", "lightning", count=5),
+    Plan("Cage of lightning", "{n} jump at the enemy from all around", "lightning", "around", count=12, size=0.8),
+    Plan("Crackling beam", "{n} from one hand, without a pause", "lightning", "stream", count=16, size=0.7),
+    Plan("Ground strike", "{n} shoot up out of the ground", "lightning", "rise", count=6, size=1.2),
+    Plan("Lightning fence", "{n} from the sky along a line, from one end to the other", "lightning", "row", "fall", 7),
+    Plan("Lightning comb", "{n} shoot straight ahead, side by side", "lightning", "row", count=7),
+
+    Plan("Ghost ship", "One ship that rises on your left", "ghost"),
+    Plan("Two ghost ships", "One on your left, and a smaller one on your right a moment later", "ghost",
+         more=({"element": "ghost", "after": 0.9}, 0.4)),
+    Plan("Ship in a storm", "One ship, and lightning that strikes around its target", "ghost",
+         more=({"element": "lightning", "way": "fall", "moves": "stream", "count": 5, "after": 0.5}, 0.3)),
+    Plan("Ship out of the cold", "One ship, and ice that rises where it strikes", "ghost",
+         more=({"element": "ice", "moves": "rise", "count": 9, "after": 2.1}, 0.3)),
+    Plan("Ghostly cutter", "A small ship, twice as fast", "ghost", size=0.6, speed=1.9),
+    Plan("Ghost galleon", "A huge ship, slow and heavy", "ghost", size=1.7, speed=0.65,
+         look={"pitch": 0.8, "loud": 1.25}),
+
+    Plan("Dark wall", "One straight block of glass", "dark", "wall"),
+    Plan("Dark shards", "Single blades of glass, with darkness between them", "dark", "shards"),
+    Plan("Rising dark", "Low before you, and higher towards the far end", "dark", "rising"),
+    Plan("Dark hall", "A high middle with a low side on each hand", "dark", "hall"),
+)
+# What is said of a plan for many when the sentence asks for one.
+_ONE = {
+    ("fan", "throw"): "flies straight from above your shoulder", ("fan", "fall"): "falls from the sky onto the enemy",
+    ("rise", "throw"): "breaks out of the ground under the enemy",
+    ("around", "throw"): "appears behind the enemy, then strikes", ("drill", "throw"): "winds its way to the enemy",
+    ("stream", "throw"): "leaves your hand at once, in a straight line",
+    ("swarm", "throw"): "swings out to the side and comes back in a wide curve",
+    ("row", "throw"): "flies low and straight", ("lob", "throw"): "flies up in a high arc and comes down on the enemy",
+    ("drill", "fall"): "turns above the enemy, then winds down on it",
+    ("row", "fall"): "comes down right above the enemy", ("stream", "fall"): "comes down at once from high above",
+}
+# When a sentence says everything about how they move, designs are lighter or heavier instead.
+_WEIGHTS = (
+    ("Steady", "as large and fast as usual", {}),
+    ("Heavy", "larger and slower, with a deeper sound", {"size": 1.6, "speed": 0.65, "pitch": 0.75, "loud": 1.2}),
+    ("Quick", "smaller and faster, with a thin trail", {"size": 0.65, "speed": 1.6, "trail": 0.6, "pitch": 1.2}),
+    ("Blazing", "with long trails and a strong light around them", {"trail": 2.0, "light": 1.8, "bright": 1.4}),
+)
+# What "more like this" changes.
+_LIKE = (
+    ("more of them, and smaller", "Many", {"count": 1.7, "size": 0.75}),
+    ("fewer and larger", "Few", {"count": 0.5, "size": 1.5}),
+    ("larger and slower", "Heavy", {"size": 1.6, "speed": 0.65, "pitch": 0.8}),
+    ("smaller and faster", "Quick", {"size": 0.65, "speed": 1.5, "pitch": 1.15}),
+    ("brighter, with longer trails", "Bright", {"bright": 1.5, "light": 1.7, "trail": 1.8}),
+    ("with a softer light and less noise", "Soft", {"loud": 0.55, "bright": 0.7, "light": 0.6, "trail": 0.7}),
+)
+# The same for dark glass.
+_MEASURES = (
+    ("Long", "half as long again", {"long": 1.5}), ("Wide", "nearly twice as wide", {"wide": 1.8}),
+    ("High", "nearly twice as high", {"high": 1.8}), ("Narrow", "low and narrow", {"high": 0.6, "wide": 0.6}),
+    ("Pitch", "nearly black inside", {"darkness": 1.35}),
+    ("Faint", "a veil that light comes through", {"darkness": 0.6}),
+)
+_MOODS = {
+    "calm": ("Calmer", {"speed": 0.75, "bright": 0.8, "light": 0.6, "loud": 0.6, "trail": 0.7}),
+    "wild": ("Wilder", {"speed": 1.3, "bright": 1.3, "light": 1.5, "loud": 1.2, "trail": 1.7}),
+    "heavy": ("Heavier", {"size": 1.35, "speed": 0.8, "loud": 1.2, "pitch": 0.75}),
+}
+STYLE = {"text": "Four more", "answers": [{"id": name, "label": label} for name, (label, _) in _MOODS.items()]}
+# The same answers as words in the chat.
+WISHES = {
+    "calm": r"(?:more )?(?:calm(?:er)?|quiet(?:er)?|gentler?|soft(?:er)?|peaceful)(?: ones)?",
+    "wild": r"(?:more )?(?:wild(?:er)?|crazy|crazier|dramatic|spectacular|intense)(?: ones)?",
+    "heavy": r"(?:more )?(?:heavy|heavier|massive|powerful)(?: ones)?",
+}
+# fmt: on
+
+
+def recipe_of(spell: Spell, notes: tuple[str, ...] = (), free: bool = False) -> Recipe:
+    """What a sentence asked for. `free` when it didn't say what the spell is made of."""
+    kept = spell.model_dump(exclude_none=True, exclude={"id"})
+    said = [part for part in ("count", "way", "moves", "damage", "name", "key", "tall") if kept.get(part) is not None]
+    said += [] if free else ["element"]
+    said += [part for part, value in (kept.get("look") or {}).items() if value != PLAIN[part]]
+    if kept.get("speed") not in (None, SHIP_SPEED) and "speed" not in said:
+        said.append("speed")
+    if spell.field:
+        usual = FieldShape()
+        said += [part for part in ("form", "long", "wide", "high", "darkness", "stays")
+                 if getattr(spell.field, part) != getattr(usual, part)]
+    if free and _mine(kept):
+        # What helps somebody comes down as a light, and only how it comes is open.
+        said = [*(part for part in said if part != "way"), "element"]
+    return Recipe(kept, said, list(notes))
+
+
+def _mine(kept: dict[str, Any]) -> bool:
+    """Whether everything that it does is for the player and those at their side."""
+    does = kept.get("does") or []
+    return bool(does) and all(effect["whom"] in ("you", "allies") for effect in does)
+
+
+def _fits(recipe: Recipe, plan: Plan) -> bool:
+    """Whether a plan says nothing else than the sentence did."""
+    kept, said = recipe.spell, recipe.said
+    if "element" in said and plan.element != kept["element"] or plan.element == "dark" and kept["element"] != "dark":
+        return False
+    if plan.element in ("dark", "ghost"):
+        # Something else with it would do more than what was asked for.
+        if plan.more and (kept.get("more") or kept.get("does")):
+            return False
+        return not ("form" in said or plan.size != 1 and {"tall", "speed"} & set(said))
+    return not (
+        "way" in said and plan.way != kept["way"] or "moves" in said and plan.moves != kept["moves"]
+        or "moves" in said and kept["moves"] not in FALLING and plan.way == "fall"
+        or "way" in said and kept["way"] == "throw" and plan.moves in ("around", "rise")
+        # One that is huge because it's alone isn't a design for twenty.
+        or plan.count == 1 and (_count(recipe, 1) != 1 or "size" in said))
+
+
+def _count(recipe: Recipe, wanted: int) -> int:
+    """How many: what was said, or as many as it takes for what each of them does, or what the design has."""
+    kept = recipe.spell
+    if "count" in recipe.said:
+        return kept["count"]
+    if "damage" in recipe.said or kept.get("does"):
+        return USUAL[kept["element"]].count
+    return max(1, min(MOST_AT_ONCE, wanted))
+
+
+def _look(recipe: Recipe, element: str, *changes: dict[str, float]) -> dict[str, Any] | None:
+    """What the sentence said of its look, with what a design changes about the rest."""
+    look = {**PLAIN, **(recipe.spell.get("look") or {})}
+    mood = _MOODS[recipe.mood][1] if recipe.mood else {}
+    for change in (*changes, mood):
+        for part, times in change.items():
+            if part in HAS[element] and part not in recipe.said:
+                least, most = (0.5, 2) if part == "pitch" else (0.3, 2.5)
+                look[part] = round(min(most if part != "size" else 3, max(least, look[part] * times)), 2)
+    return look if look != PLAIN else None
+
+
+def _design(recipe: Recipe, plan: Plan, name: str, says: str, *changes: dict[str, float]) -> Design:
+    kept, element = recipe.spell, plan.element
+    spell: dict[str, Any] = {part: kept[part] for part in ("key", "aim", "reach", "cooldown", "does", "more", "after")
+                             if part in kept}
+    spell |= {"element": element, "name": kept.get("name") or name}
+    if element == "dark":
+        spell["field"] = {**FieldShape().model_dump(), **(kept.get("field") or {})}
+        if "form" not in recipe.said:
+            spell["field"]["form"] = plan.moves
+        look = _look(recipe, element, plan.look, *changes)
+    elif element == "ghost":
+        tall, speed = kept.get("tall") or 6.0, kept.get("speed") or SHIP_SPEED
+        mood = _MOODS[recipe.mood][1] if recipe.mood else {}
+        for change in (*changes, mood):
+            tall *= change.get("size", 1) if "tall" not in recipe.said else 1
+            speed *= change.get("speed", 1) if "speed" not in recipe.said else 1
+        whole = kept.get("damage") or 100.0
+        spell |= {"tall": round(min(30.0, max(1.0, tall * plan.size)), 1),
+                  "speed": round(min(60.0, max(3.0, speed * plan.speed)), 1),
+                  "damage": round(whole * (1 - (plan.more[1] if plan.more else 0)), 1)}
+        spell |= {"color": kept["color"]} if kept.get("color") else {}
+        look = _look(recipe, element, plan.look, *changes)
+        if plan.more and not spell.get("more"):
+            part = {**plan.more[0]}
+            part["damage"] = round(whole * plan.more[1] / part.get("count", 1), 2)
+            if part["element"] == "ghost":
+                part |= {"tall": round(spell["tall"] * 0.7, 1), "speed": spell["speed"]}
+                part |= {"color": spell["color"]} if "color" in spell else {}
+            spell["more"] = [part]
+    else:
+        many = {name: value for change in changes for name, value in change.items() if name == "count"}
+        count = _count(recipe, round(plan.count * many.get("count", 1)))
+        spell |= {"way": plan.way, "moves": plan.moves, "count": count,
+                  "damage": kept["damage"] if "damage" in recipe.said else usual_damage(count)}
+        # Thirty of them leave less room for each than three.
+        size = 1 + (plan.size - 1) * min(1.0, plan.count / count) ** 0.5 if plan.size > 1 else plan.size
+        look = _look(recipe, element, {"size": size, "speed": plan.speed, **plan.look}, *changes)
+        things = USUAL[element].one if count == 1 else USUAL[element].many
+        if count == 1 and plan.count > 1:
+            says = says.replace(plan.says, "{n} " + _ONE[plan.moves, plan.way])
+        says = says.replace("{n}", f"{count} {things}" if count > 1 else f"One {things}")
+        if kept.get("aim") == "look":
+            says = says.replace("the enemy", "the spot you look at")
+    if look:
+        spell["look"] = look
+    made = Spell.model_validate(spell)
+    return {"id": uuid.uuid4().hex[:12], "name": name, "differs": says[0].upper() + says[1:], "plan": plan.name,
+            "spell": {**made.model_dump(exclude_none=True), **_whole(made)}}
+
+
+def _whole(spell: Spell) -> dict[str, Any]:
+    """Everything that the studio needs to draw it, before it's in a world."""
+    more = [complete_part(part, None) for part in spell.more or []]
+    return {**complete_part(spell, None), **({"more": more} if more else {})}
+
+
+def fresh(recipe: Recipe, rng: random.Random) -> list[Design]:
+    """Four ways for the same words to come true. The first round begins with the one that everybody expects."""
+    plans = [plan for plan in _PLANS if _fits(recipe, plan)]
+    new = [plan for plan in plans if plan.name not in recipe.seen] or plans
+    if len(new) < COUNT and len(plans) >= COUNT:
+        new += [plan for plan in plans if plan not in new][:COUNT - len(new)]
+    chosen: list[Plan] = [] if recipe.seen else _expected(recipe, new)
+    for plan in rng.sample(new, len(new)):
+        if len(chosen) >= COUNT:
+            break
+        # Another kind each time, when nobody said which, and never the same way twice.
+        kinds = {each.element for each in chosen}
+        if plan not in chosen and ("element" in recipe.said or plan.element not in kinds or len(kinds) > 3):
+            chosen.append(plan)
+    if len(chosen) < COUNT:
+        out = _weights(recipe, chosen or _own(recipe))
+    else:
+        # One that was shown before comes back with something else about it.
+        other = rng.sample(ways := _ways(recipe, _MEASURES if chosen[0].element == "dark" else _WEIGHTS[1:]), len(ways))
+        out = [_other(recipe, plan, *other[at % len(other)]) if plan.name in recipe.seen and other
+               else _design(recipe, plan, plan.name, plan.says) for at, plan in enumerate(chosen)]
+    recipe.seen = [*recipe.seen, *(design["plan"] for design in out)][-40:]
+    return out
+
+
+def _expected(recipe: Recipe, plans: list[Plan]) -> list[Plan]:
+    """The plan that is closest to what a spell of this kind is when nobody says more."""
+    usual = USUAL[recipe.spell["element"]]
+    return [plan for plan in plans if plan.element == recipe.spell["element"]
+            and (plan.element in ("dark", "ghost") or plan.way == (recipe.spell.get("way") or usual.way))][:1]
+
+
+def _own(recipe: Recipe) -> list[Plan]:
+    """The sentence itself as a plan."""
+    kept, element = recipe.spell, recipe.spell["element"]
+    usual = USUAL[element]
+    moves = (kept.get("field") or {}).get("form", "wall") if element == "dark" else kept.get("moves") or "fan"
+    plan = next((plan for plan in _PLANS if plan.element == element and plan.moves == moves and (
+        element in ("dark", "ghost") or plan.way == (kept.get("way") or usual.way))), None)
+    return [plan or Plan(usual.name, "{n}", element, moves, kept.get("way") or usual.way, usual.count)]
+
+
+def _ways(recipe: Recipe, ways: Any) -> list[tuple[str, str, dict[str, float]]]:
+    """Those of them that change something the sentence left open."""
+    can = _can(recipe.spell["element"]) if "element" in recipe.said else _can("ice") & _can("lightning")
+    return [(name, says, change) for name, says, change in ways
+            if any(part in can and part not in recipe.said for part in change)]
+
+
+def _can(element: str) -> set[str]:
+    if element == "dark":
+        return {"long", "wide", "high", "darkness"}
+    return {*HAS[element], *(("size", "speed") if element == "ghost" else ())}
+
+
+def _other(
+    recipe: Recipe, plan: Plan, name: str, says: str, change: dict[str, float], like: str = "The same"
+) -> Design:
+    """A plan with something else about it."""
+    label = f"{name} {plan.name[0].lower()}{plan.name[1:]}"
+    if plan.element != "dark":
+        return _design(recipe, plan, label, f"{like}, {says}", change)
+    was = {**FieldShape().model_dump(), **(recipe.spell.get("field") or {})}
+    shape = {part: round(min(1.0, was[part] * times), 2) if part == "darkness" else round(was[part] * times, 1)
+             for part, times in change.items() if part not in recipe.said}
+    other = Recipe({**recipe.spell, "field": {**was, **shape}}, recipe.said, recipe.notes, recipe.mood)
+    return _design(other, plan, label, f"{like}, {says}")
+
+
+def _weights(recipe: Recipe, plans: list[Plan]) -> list[Design]:
+    """Every plan that is left, and the same ones lighter and heavier until there are four."""
+    out = [_design(recipe, plan, plan.name, plan.says) for plan in plans]
+    ways = _ways(recipe, _MEASURES if plans[0].element == "dark" else _WEIGHTS[1:])
+    for at in range(COUNT * 2):
+        if len(out) >= COUNT or not ways:
+            break
+        made = _other(recipe, plans[at % len(plans)], *ways[at % len(ways)])
+        if all(design["name"] != made["name"] for design in out):
+            out.append(made)
+    return out
+
+
+def alike(recipe: Recipe, design: Design, rng: random.Random) -> list[Design]:
+    """The one somebody liked, with something else about each."""
+    plan = next((each for each in _PLANS if each.name == design.get("plan")), None) or _own(recipe)[0]
+    if plan.element == "dark":
+        ways = [(name, says, change) for name, says, change in _MEASURES if not set(change) & set(recipe.said)]
+    else:
+        fixed = {*recipe.said, *(("count",) if "damage" in recipe.said or recipe.spell.get("does") else ())}
+        free = (_can(plan.element) | ({"count"} if plan.element != "ghost" else set())) - fixed
+        ways = [(name, says, change) for says, name, change in _LIKE if next(iter(change)) in free]
+    if not ways:
+        raise NoDesign("The sentence fixed everything about it, so there is nothing left to change. Pick it, "
+                       "and change it in Spells.")
+    return [_other(recipe, plan, name, says, change, "Like it")
+            for name, says, change in rng.sample(ways, min(COUNT, len(ways)))]
+
+
+def another(recipe: Recipe, kept: dict[str, Any], liked: Design | None, answer: str | None,
+            rng: random.Random) -> dict[str, Any]:
+    """One more round: like one of them, as the answer says, or just others."""
+    if len(kept["rounds"]) >= MAX_ROUNDS:
+        raise NoDesign("That's a lot of designs. Pick one, or describe another spell.")
+    title = "Others"
+    if answer:
+        if answer not in _MOODS:
+            raise NoDesign("That isn't one of the answers.")
+        recipe.mood, title = answer, _MOODS[answer][0]
+    if liked:
+        title = f"More like {liked['name'][0].lower()}{liked['name'][1:]}"
+        return {"title": title, "designs": alike(recipe, liked, rng)}
+    return {"title": title, "designs": fresh(recipe, rng)}
+
+
+_NAMED = ("key", "name", "count", "way", "moves", "damage", "cooldown", "reach", "aim", "tall", "speed", "color",
+          "does", "more")
+
+
+def changed(
+    recipe: Recipe, kept: dict[str, Any], message: str, change: Callable[[str, dict[str, Any]], Spell | None]
+) -> dict[str, Any] | None:
+    """The designs that were just shown, each with what "make it green" changes about it. None when it says nothing
+    about them. From now on it's part of what was asked for."""
+    out: list[Design] = []
+    for design in kept["rounds"][-1]["designs"]:
+        made = change(message, design["spell"])
+        if made is None:
+            return None
+        new = made.model_dump(exclude_none=True, exclude={"id"})
+        if "key" not in design["spell"] and new["key"] == FREE[0]:
+            new.pop("key")
+        out.append({**design, "id": uuid.uuid4().hex[:12], "spell": {**new, **_whole(made)}})
+    was, now = kept["rounds"][-1]["designs"][0]["spell"], out[0]["spell"]
+    for part in _NAMED:
+        if part in now and now[part] != was.get(part):
+            recipe.spell[part] = now[part]
+            recipe.said = list(dict.fromkeys([*recipe.said, part]))
+    before, after = was.get("look") or PLAIN, now.get("look") or PLAIN
+    for part, value in after.items():
+        if value != before[part]:
+            recipe.spell["look"] = {**PLAIN, **(recipe.spell.get("look") or {}), part: value}
+            recipe.said = list(dict.fromkeys([*recipe.said, part]))
+    if "field" in now and now["field"] != was.get("field"):
+        recipe.spell["field"] = now["field"]
+    words = message.strip().rstrip(".!")
+    return {"title": words[:1].upper() + words[1:40], "designs": out}
+
+
+def offer(recipe: Recipe, made: list[Design]) -> str:
+    """What the chat says beside them."""
+    return " ".join([f"Here are {len(made)} designs of that spell to pick from. "
+                     "Nothing is in your world until you pick one.", *recipe.notes])
+
+
+def picked(design: Design, key: str | None) -> Spell:
+    """The design as a spell for a world. Without a key that somebody named, it gets the first one that is free."""
+    return Spell.model_validate({**design["spell"], "key": key})
