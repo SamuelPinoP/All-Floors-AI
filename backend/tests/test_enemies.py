@@ -6,6 +6,7 @@ import pytest
 from app.engines.game_export import sounds_in
 from app.services.chat_edit_fallback import deterministic_edit
 from app.services.enemy_words import changed, enemy_added, enemy_wanted, foe_in_words, foe_of
+from app.services.pieces import PIECES
 from app.services.parts import Parts, behaviour, read_parts
 from app.services.scene_edits import SceneEditError, _fitting_parts
 from pydantic import ValidationError
@@ -119,6 +120,20 @@ def test_ordinary_sentences_stay_what_they_were() -> None:
                     "Make Mara walk to the gate and wave"):
         wanted = enemy_wanted(message)
         assert wanted is None or wanted.becomes is False and wanted.left
+
+
+def test_a_wraith_keeps_away_and_throws_cold_fire() -> None:
+    (made,) = asked("Add a wraith") or [None]
+    assert made["asset_id"] == "piece_wraith"
+    usual = behaviour("enemy", [1.5, 2.75, 1.4], kind="wraith").saved()["foe"]
+    assert usual["moves"] == "float" and usual["keeps"] == 9 and usual["attacks"][0]["color"] == "#63d2ff"
+    assert PIECES["piece_wraith"]["parts"]["foe"] == usual
+    # What somebody says about it wins, and the rest stays as a wraith has it.
+    (made,) = asked("add a wraith that casts ice and keeps 15 meters away")
+    part = behaviour(made["behaviour"], [1.5, 2.75, 1.4], text=made["text"], kind=made["kind"]).saved()["foe"]
+    assert part["attacks"] == [{"how": "cast", "element": "ice"}] and part["keeps"] == 15 and part["moves"] == "float"
+    assert foe("Make the chest an enemy that circles me and throws stones", CHEST)["keeps"] == 9
+    assert foe_in_words(usual) == "floats, casts fire, circles you and hardly feels ice"
 
 
 def test_trees_and_houses_stay_where_they_are() -> None:

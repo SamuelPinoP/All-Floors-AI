@@ -33,7 +33,7 @@ _PEACE = [re.compile(pattern, re.I) for pattern in (
 # A change to one that is there: read only when what it names is an enemy.
 _CHANGES = [re.compile(pattern, re.I) for pattern in (
     rf"{_MAKE}{_TARGET}\s+(?P<how>(?:stronger|weaker|faster|slower|blind|deaf|weak|tough|immune|resistant|fly|float"
-    r"|hover|crawl|creep|walk|throw|hurl|cast|shoot|strike|charge|run|hear|see|also|more|able|only)\b.*)",
+    r"|hover|crawl|creep|walk|throw|hurl|cast|shoot|strike|charge|run|hear|see|circle|keep|stay|also|more|able|only)\b.*)",
     rf"{_TARGET}\s+(?P<how>(?:is|are|should|must|can|can't|cannot|flies|floats|crawls|walks|throws|casts|shoots|hears"
     r"|sees|charges)\b.+|flies|floats|crawls|walks)",
 )]
@@ -129,6 +129,16 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
                 found := re.search(rf"\b(?:{far})\b(?:\s+(?:{_THEM}|steps|footsteps|well))*", text, re.I)):
             change[name] = 12.0
             text = f"{text[:found.start()]} {text[found.end():]}"
+    found = re.search(rf"\b(?:keeps?|stays?)\s+(?:about\s+)?{_NUMBER}{_METRES}(?:\s+(?:away|off))?"
+                      rf"(?:\s+from\s+{_THEM})?", text, re.I)
+    if found:
+        change["keeps"] = min(40.0, float(found[1]))
+        text = f"{text[:found.start()]} {text[found.end():]}"
+    else:
+        found, text = _take(text, r"(?:circl(?:e|es|ing)|keeps?\s+(?:its|their)\s+distance)"
+                                  rf"(?:\s+(?:around\s+|from\s+)?{_THEM})?")
+        if found:
+            change["keeps"] = 9.0
     for name, pattern in (("health", rf"(?:with\s+|has\s+|have\s+)?{_NUMBER}\s*(?:health|hp|life|hit\s*points?)"),
                           ("speed", rf"(?:with\s+|at\s+)?(?:a\s+speed\s+of\s+)?{_NUMBER}\s*"
                                     r"(?:m/s|met(?:er|re)s?\s+(?:per|a)\s+second)"),
@@ -230,11 +240,17 @@ def enemy_added(text: str) -> tuple[str, str] | None:
         return None
     how = " ".join(part for part in (found["before"].strip(), found["how"]) if part)
     change, left = _read(how, "")
-    is_foe = re.fullmatch(r"(?:stone\s+)?(?:enem(?:y|ies)|monsters?|foes?|golems?)", found["name"], re.I)
+    is_foe = re.fullmatch(r"(?:stone\s+)?(?:enem(?:y|ies)|monsters?|foes?|golems?|wraiths?|ghosts?)",
+                          found["name"], re.I)
     if left or not how or not (is_foe or "attacks" in change or re.search(rf"\b{_AT_ME}", how, re.I)
                                or re.search(r"\benem(?:y|ies)\b", how, re.I)):
         return None
     return f"{re.sub(r'^(please )?(create|make|spawn)( me)?', 'add', found['add'], flags=re.I)}{found['name']}", how
+
+
+def read_about(words: str) -> tuple[dict[str, Any], str]:
+    """Everything that some words say about an enemy, and the words that say nothing known."""
+    return _read(words, "")
 
 
 def foe_of(text: str | None) -> dict[str, Any]:
@@ -256,6 +272,8 @@ def foe_in_words(foe: dict[str, Any]) -> str:
         said.append("can't see")
     if foe.get("hears"):
         said.append("hears you")
+    if foe.get("keeps"):
+        said.append("circles you")
     if weak := foe.get("weak"):
         said.append(f"is weak to {_listed(weak)}")
     if tough := foe.get("tough"):

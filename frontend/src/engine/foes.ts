@@ -26,6 +26,9 @@ export const THROUGH = { weak: 2, tough: 0.35 };
 /** How high one that flies stays over the ground, and one that floats. */
 const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
 
+/** Enemies with a body of their own (`viewport/foes`). Everything else is moved as one piece, and people by their bones. */
+export const MADE = ["golem", "wraith"];
+
 const STRIKE: FoeAttack = { how: "strike" };
 
 /** An enemy while a game runs: where it is, how it feels and what it's doing. */
@@ -72,6 +75,10 @@ export class Foe {
   readonly moves: FoeMoves;
   readonly hears: number;
   readonly attacks: readonly FoeAttack[];
+  readonly keeps: number;
+  /** Which way round it circles, and seconds until it thinks about that again. */
+  round = 1;
+  turns = 0;
   /** What it is doing when it strikes. */
   attack: FoeAttack = STRIKE;
   /** Metres between it and the ground, and how many it likes. */
@@ -97,6 +104,7 @@ export class Foe {
     this.moves = part.moves ?? "walk";
     this.hears = part.hears ?? 0;
     this.attacks = part.attacks?.length ? part.attacks : [STRIKE];
+    this.keeps = part.keeps ?? 0;
     this.weak = part.weak ?? [];
     this.tough = part.tough ?? [];
     this.high = this.lift = HIGH[this.moves];
@@ -110,7 +118,7 @@ export class Foe {
   get beaten() { return this.doing === "beaten"; }
 
   /** Whether nobody made joints or a walk for its body. Then it's moved as one piece. */
-  get stiff() { return this.home.kind !== "person" && this.home.prop_kind !== "golem"; }
+  get stiff() { return this.home.kind !== "person" && !MADE.includes(this.home.prop_kind ?? ""); }
 
   /** How much of what a spell does gets through to it. */
   through(element: Element | undefined): number {

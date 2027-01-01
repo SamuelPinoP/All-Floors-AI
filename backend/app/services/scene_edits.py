@@ -69,12 +69,14 @@ WindowGrid = tuple[WindowCount, WindowCount]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall", "bridge",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
+    "wraith", "wall", "bridge",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
-    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem", "wall", "bridge",
+    "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
+    "wraith", "wall", "bridge",
 ]
 
 

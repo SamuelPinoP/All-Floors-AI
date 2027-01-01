@@ -252,7 +252,9 @@ Anything in a world can be an enemy, apart from trees, buildings, walls and brid
 - `Make the golem also throw stones`, `The golem is weak to fire`, `Make the chest faster`
 - `Stop the chest from attacking me`
 
-Or choose it, open **In Play** and pick **Is an enemy**. There you set how it gets about (it walks, crawls, floats or flies), what it does to you (strike, run at you, throw stones, cast fire, ice or lightning), from how far away it sees and hears you, its health, speed and strength, and which spells hurt it twice as much or hardly at all. Something without legs hops. A run, a stone and a spell go to where you were, so step aside. A blind enemy only finds you by your steps: stand still and it loses you. Somebody who can only fight from afar backs away when you come close.
+A **wraith** (`Add a wraith`, or **Add > For games**) fights from afar. It floats, keeps about 9 metres away, circles you and throws cold fire where you were. Ice hardly touches it. When its health is gone, the iron ring behind its head falls down and its cloak sinks to the ground. `Add a wraith that casts ice and keeps 15 meters away` makes another one.
+
+Or choose something, open **In Play** and pick **Is an enemy**. There you set how it gets about (it walks, crawls, floats or flies), what it does to you (strike, run at you, throw stones, cast fire, ice or lightning), from how far away it sees and hears you, how far away it stays, its health, speed and strength, and which spells hurt it twice as much or hardly at all. Something without legs hops. A run, a stone and a spell go to where you were, so step aside. A blind enemy only finds you by your steps: stand still and it loses you. Somebody who can only fight from afar backs away when you come close.
 
 Enemies strike, throw and cast with the body they have. They hold no weapons, and they don't work together yet.
 

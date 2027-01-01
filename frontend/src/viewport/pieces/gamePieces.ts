@@ -3,6 +3,7 @@ import { LETTERS, wordWidth } from "../buildings/lettering";
 import { DARK } from "../buildings/parts";
 import { paint, sidesOf, type Paint, type Point, type Shape, type Side } from "../buildings/shape";
 import type { Piece } from "../streets/furniture";
+import { wraith } from "./wraith";
 
 const IRON = paint("enamel", "#2b2e33"), mixed = (colour: THREE.Color, other: string, share: number) => colour.clone().lerp(new THREE.Color(other), share);
 const tinted = (wall: Paint["wall"], colour: THREE.Color, light = 1): Paint => ({ wall, colour: colour.clone().multiplyScalar(light) });
@@ -213,4 +214,4 @@ function golem(shape: Shape, { w, h, d, body }: Piece) {
 }
 
 /** What games are made of, by the recipe's name. */
-export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel, golem };
+export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel, golem, wraith };

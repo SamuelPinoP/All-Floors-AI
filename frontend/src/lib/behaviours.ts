@@ -1,3 +1,4 @@
+import { MADE } from "../engine/foes";
 import type { SceneObject } from "../types";
 import type { Act, Action, Lasting, Noise, Parts, Rule, When } from "../engine/parts";
 
@@ -29,8 +30,8 @@ const fights = ({ kind }: SceneObject) => !ROOTED.includes(kind);
 const FIXED: Behaviour[] = ["none", "speaks", "button", "finish", "danger", "sounds"];
 export const stays = ({ kind }: SceneObject) => kind === "tree" || kind === "person";
 export function behavioursOf(object: SceneObject): ReadonlyArray<{ value: Behaviour; label: string }> {
-  const all = stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : BEHAVIOURS, enemy = object.prop_kind === "golem";
-  // A golem is there to be fought. For anything else it's the unusual thing, so it comes last.
+  const all = stays(object) ? BEHAVIOURS.filter(({ value }) => FIXED.includes(value)) : BEHAVIOURS, enemy = MADE.includes(object.prop_kind ?? "");
+  // A golem or a wraith is there to be fought. For anything else it's the unusual thing, so it comes last.
   return !fights(object) ? all : enemy ? [all[0], ENEMY, ...all.slice(1)] : [...all, ENEMY];
 }
 

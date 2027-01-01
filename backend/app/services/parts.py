@@ -108,11 +108,13 @@ class Attack(PartModel):
     element: Literal["ice", "fire", "lightning"] | None = None
     moves: Moves | None = None
     count: int | None = Field(default=None, ge=1, le=20)
+    # What its light is colored in. None has the element's own.
+    color: str | None = Field(default=None, pattern=HEX_COLOR)
 
     @model_validator(mode="after")
     def _only_a_spell_has_more(self) -> Attack:
-        if self.how != "cast" and (self.element or self.moves or self.count):
-            raise ValueError("only an attack that casts has an element, a way to move and a count.")
+        if self.how != "cast" and (self.element or self.moves or self.count or self.color):
+            raise ValueError("only an attack that casts has an element, a way to move, a count and a color.")
         return self
 
 
@@ -132,6 +134,8 @@ class Foe(PartModel):
     moves: Literal["walk", "float", "fly", "crawl"] | None = None
     # What it does, the one it likes best first. None strikes.
     attacks: list[Attack] | None = Field(default=None, min_length=1, max_length=4)
+    # Metres it likes to stay away, and circles there. None comes as close as its attacks need.
+    keeps: float | None = Field(default=None, ge=0, le=40, allow_inf_nan=False)
     # What hurts it twice as much, and what hardly gets through.
     weak: list[Element] | None = Field(default=None, max_length=5)
     tough: list[Element] | None = Field(default=None, max_length=5)
@@ -280,6 +284,12 @@ def _weight(size: list[float], kind: str | None) -> float:
     return round(min(5000, max(0.5, width * height * depth * _DENSITY.get(kind or "", 40))), 1)
 
 
+WRAITH: dict[str, Any] = {
+    "health": 180, "speed": 2.6, "strength": 14, "notice": 30, "moves": "float", "keeps": 9, "tough": ["ice"],
+    "attacks": [{"how": "cast", "element": "fire", "count": 1, "color": "#63d2ff"}],
+}
+
+
 def behaviour(
     name: str, size: list[float], *, text: str | None = None, target: str | None = None, shines: bool = False,
     kind: str | None = None
@@ -289,7 +299,8 @@ def behaviour(
 
     width, height, depth = size
     across = max(width, depth)
-    foe = foe_of(text) if name == "enemy" else {}
+    # A wraith keeps its distance and throws cold fire, unless the words say something else.
+    foe = (WRAITH if kind == "wraith" else {}) | foe_of(text) if name == "enemy" else {}
     ready: dict[str, dict] = {
         "door": {
             "motion": {"way": "swing", "angle": 100, "hinge": "left", "seconds": 0.8},

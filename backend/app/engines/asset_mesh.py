@@ -1241,7 +1241,8 @@ def _build_wall(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: f
             _box(solid, -w / 2 + (index + 0.5) * step, h, 0, step * 0.55, 0.6, d, dark, "trim")
 
 
-GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem")
+GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
+               "wraith")
 
 
 def _build_game_piece(
@@ -1324,6 +1325,20 @@ def _build_game_piece(
         _box(solid, 0, h * 0.5, 0, w * 0.52, h * 0.36, d * 0.72, body, "body")
         _box(solid, 0, h * 0.72, d * 0.3, w * 0.2, h * 0.16, d * 0.4, shade_color(body, 0.85), "body")
         _box(glow, 0, h * 0.58, d * 0.36, w * 0.09, h * 0.09, d * 0.06, c["glow"], "glow")
+    elif archetype == "wraith":
+        radius = min(w, d) / 2
+        for low, high, wide, narrow, color in (
+                (0.05, 0.42, 0.84, 0.44, dark), (0.42, 0.72, 0.44, 0.62, body), (0.62, 0.77, 0.74, 0.20, dark),
+                (0.74, 0.86, 0.26, 0.36, body), (0.86, 0.93, 0.36, 0.06, body)):
+            _cylinder(solid, 0, h * low, 0, radius * wide, radius * narrow, h * (high - low), color, 14, "body")
+        _box(solid, 0, h * 0.77, d * 0.22, w * 0.12, h * 0.12, d * 0.06, "#b9ad95", "trim")
+        for sign in (-1, 1):
+            _box(glow, sign * w * 0.03, h * 0.845, d * 0.25, w * 0.035, h * 0.008, d * 0.02, c["glow"], "glow")
+            _box(solid, sign * w * 0.36, h * 0.42, d * 0.05, w * 0.1, h * 0.28, d * 0.14, dark, "body")
+        for index in range(7):
+            turn = math.radians(-120 + index * 40)
+            _box(solid, math.sin(turn) * w * 0.28, h * 0.845 + math.cos(turn) * h * 0.15, -d * 0.14,
+                 w * 0.035, h * 0.05, d * 0.02, "#4a4d52", "trim")
     else:
         _box(solid, 0, 0, 0, w, h * 0.94, d, body, "body")
         _box(solid, 0, h * 0.94, 0, w * 0.94, h * 0.06, d * 0.94, shade_color(body, 1.1), "body")
