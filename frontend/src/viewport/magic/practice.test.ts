@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLAIN_LOOK, type Element, type Spell } from "../../engine/spells";
-import { farFor, Round, shownHere } from "./practice";
+import { allHere, farFor, Round, shownHere } from "./practice";
 
 const spell = (element: Element, more: Partial<Spell> = {}): Spell => ({ id: "a", name: "x", key: "r", element, way: "throw", aim: "enemy", count: 5, damage: 200, reach: 4, cooldown: 60, ...more });
 /** Lets a round run, and counts what happens. */
@@ -23,6 +23,16 @@ describe("the practice ground of a spell", () => {
       expect(happened.swings).toBeUndefined();
       expect(foe.beaten).toBe(false);
     });
+
+  it("has room for dark glass when all of a spell is shown, and casts it again", () => {
+    const field = { long: 200, wide: 8, high: 5, darkness: 0.7, stays: 60, blinds: true, form: "hall" as const }, shown = allHere(spell("dark", { field, more: [{ element: "ice", way: "throw", count: 3, damage: 1 }] }));
+    expect(shown.field).toMatchObject({ wide: 8, high: 5, form: "hall" });
+    expect(shown.field!.long).toBeLessThan(25);
+    expect(shown.more).toHaveLength(1);
+    const happened = run(new Round(shown), 16);
+    expect(happened.opens).toBeGreaterThanOrEqual(2);
+    expect(happened.blinds).toBeGreaterThanOrEqual(2);
+  });
 
   it("shows a new look at once, also in what flies already, and other numbers in the next cast", () => {
     const round = new Round(spell("ice"));

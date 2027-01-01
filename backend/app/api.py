@@ -1022,6 +1022,8 @@ class PickDesign(BaseModel):
     # Where somebody clicked for it to stand, as x and z, and the way it faces in radians.
     at: tuple[Coordinate, Coordinate] | None = None
     turn: float = Field(default=0.0, ge=-7, le=7, allow_inf_nan=False)
+    # Where Play begins and the way the player looks there. Only a spell asks for it: its enemy stands ahead of that.
+    play_from: tuple[Coordinate, Coordinate, Coordinate] | None = None
 
 
 @router.post("/projects/{project_id}/designs/{turn_id}/more")
@@ -1040,7 +1042,7 @@ async def pick_design(project_id: str, turn_id: str, body: PickDesign, request: 
     """Puts one design in the world. The others stay with the message they were made for."""
     try:
         return await request.app.state.generation.pick_design(
-            project_id, turn_id, body.design, body.looking_at, body.at, body.turn)
+            project_id, turn_id, body.design, body.looking_at, body.at, body.turn, body.play_from)
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (NoDesign, SceneEditError) as exc:

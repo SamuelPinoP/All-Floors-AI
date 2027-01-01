@@ -12,7 +12,10 @@ export interface FieldShape {
   stays: number;
   /** Whether enemies inside can't see. The player and people always can. */
   blinds: boolean;
+  /** How its glass stands: one straight wall without one, single shards, panes that get higher towards the far end, or a hall with low sides and a high middle. */
+  form?: FieldForm;
 }
+export type FieldForm = "wall" | "shards" | "rising" | "hall";
 /** The far end of a field was pulled in the world: how long it is now, and whether that was the end of the pull. */
 export type FieldPulled = (long: number, done: boolean) => void;
 

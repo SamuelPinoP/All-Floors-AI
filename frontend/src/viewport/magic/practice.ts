@@ -25,13 +25,20 @@ const golem = (far: number): SceneObject => ({
   color: "#8d9196", accent: "#ff8a3c", emissive: 0, parts: { foe: { health: 1e9, speed: 0, strength: 0, notice: 0 } },
 });
 
-/** How far away the golem stands: a ship needs room to come up in. */
-export const farFor = ({ element, tall = 6 }: Pick<Spell, "element" | "tall">) => (element === "ghost" ? 8 + tall * 1.5 : 9);
+/** How far away the golem stands: a ship needs room to come up in, and dark glass goes on behind whoever it is for. */
+export const farFor = ({ element, tall = 6, field }: Pick<Spell, "element" | "tall" | "field">) => (element === "ghost" ? 8 + tall * 1.5 : field ? 1.2 + field.long * 0.55 : 9);
 
 /** What of a spell plays here: all but dark glass, which is longer than the ground and stands in the world while it's changed. */
 export function shownHere(spell: Spell): Spell {
   const [first, ...others] = partsOf(spell).filter(({ field }) => !field);
   return first && (others.length || first !== spell || spell.more) ? { ...first, more: others } : spell;
+}
+/** Metres of dark glass that there is room for, when it's shown here as well. */
+const FITS = 21;
+/** All of a spell, with dark glass that is no longer than the ground. The rest of its measures stay. */
+export function allHere(spell: Spell): Spell {
+  const fitted = <T extends Pick<Spell, "field">>(part: T): T => (part.field ? { ...part, field: { ...part.field, long: Math.min(FITS, part.field.long), stays: Math.min(2.6, part.field.stays) } } : part);
+  return { ...fitted(spell), more: spell.more?.map(fitted) };
 }
 /** The room that its largest part needs. */
 const room = (spell: Spell) => Math.max(...partsOf(spell).map(farFor));
@@ -80,7 +87,7 @@ export class Round {
     const { fight, game, player } = this;
     game.update(delta, player);
     fight.update(delta, player, this.look);
-    if (fight.casts.length) return;
+    if (fight.casts.length || fight.fields.length) return;
     if ((this.rest -= delta) > 0) return;
     const [{ foe }] = fight.foes, [x, , z] = foe.home.position;
     // Every cast finds the golem as the first one did, so two looks can be compared.
@@ -145,6 +152,34 @@ function sky(): THREE.Mesh {
 
 const LEFT_BACK = new THREE.Vector3(), AIR = new THREE.Vector2(0.4, 0.2);
 
+/** One spell on the ground, with a golem and effects of its own, and where it is seen from. */
+class Booth {
+  readonly round: Round;
+  readonly foes: Foes;
+  readonly magic: Magic;
+  readonly stands = new THREE.Vector3();
+  readonly aims = new THREE.Vector3();
+
+  constructor(spell: Spell, quality: Quality, camera: THREE.PerspectiveCamera, trouble: (text: string) => void) {
+    const ground = () => 0, round = this.round = new Round(spell), { far } = round, parts = partsOf(spell), high = Math.max(TALL, ...parts.map(({ element, tall = 6, field }) => (element === "ghost" ? tall : field?.high ?? 0)));
+    this.foes = new Foes(round.fight, quality.level === "low", ground, trouble);
+    this.magic = new Magic(quality, camera, this.foes, ground);
+    // From behind the one who casts, a little to the right, so that a trail is seen from its side. All of a field is seen from further up.
+    if (parts.some(({ field }) => field)) {
+      this.stands.set(far * 0.95 + 3, 2.6 + high * 0.9, far * 0.5);
+      this.aims.set(0, high * 0.30, -far * 0.78);
+    } else {
+      this.stands.set(far * 0.62, 1.2 + high * 0.42, far * 0.42);
+      this.aims.set(-far * 0.03, high * 0.46, -far * 0.62);
+    }
+  }
+
+  dispose() {
+    this.magic.dispose();
+    this.foes.dispose();
+  }
+}
+
 /** A practice ground of its own, where a spell is cast at a golem again and again. It draws itself until it is thrown away. */
 export class Practice {
   readonly canvas = document.createElement("canvas");
@@ -157,18 +192,17 @@ export class Practice {
   private camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 400);
   private finish: Finish | null;
   private sun = new THREE.DirectionalLight(new THREE.Color(...EVENING.light), EVENING.lightIntensity);
-  private round: Round | null = null;
-  private foes: Foes | null = null;
-  private magic: Magic | null = null;
-  private stands = new THREE.Vector3();
-  private aims = new THREE.Vector3();
+  private booth: Booth | null = null;
+  /** The one that stands on the ground right now. */
+  private on: Booth | null = null;
   private frame = 0;
   private last = 0;
   private seen = true;
   private sizes: ResizeObserver | null = null;
   private views: IntersectionObserver | null = null;
 
-  constructor(private quality: Quality, private trouble: (text: string) => void) {
+  /** Without `runs`, somebody else says when to draw. */
+  constructor(private quality: Quality, private trouble: (text: string) => void, runs = true) {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality.antialias && !quality.contactSamples });
     const { renderer, scene, sun, camera } = this;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -190,6 +224,7 @@ export class Practice {
     sun.shadow.normalBias = 0.04;
     scene.add(ball, yard(), sun, sun.target);
     this.finish = quality.contactSamples ? new Finish(renderer, scene, camera, quality.contactSamples, null) : null;
+    if (!runs) return;
     if (typeof ResizeObserver === "function") (this.sizes = new ResizeObserver(() => this.fit())).observe(this.canvas);
     if (typeof IntersectionObserver === "function") (this.views = new IntersectionObserver((all) => { this.seen = all[all.length - 1].isIntersecting; })).observe(this.canvas);
     this.frame = requestAnimationFrame(this.run);
@@ -198,29 +233,43 @@ export class Practice {
   /** The spell as it is now, also while a slider moves. */
   show(whole: Spell) {
     const spell = shownHere(whole);
-    if (!this.round?.fits(spell)) this.begin(spell);
-    this.round!.show(spell);
+    if (!this.booth?.round.fits(spell)) {
+      if (this.booth) this.close(this.booth);
+      this.booth = this.open(spell);
+    }
+    this.booth.round.show(spell);
   }
 
-  again() { this.round?.again(); }
+  again() { this.booth?.round.again(); }
 
-  private begin(spell: Spell) {
-    this.clear();
-    const ground = () => 0, round = this.round = new Round(spell), { far } = round, high = Math.max(TALL, ...partsOf(spell).map(({ element, tall = 6 }) => (element === "ghost" ? tall : 0)));
-    this.foes = new Foes(round.fight, this.quality.level === "low", ground, this.trouble);
-    this.magic = new Magic(this.quality, this.camera, this.foes, ground);
-    this.scene.add(this.foes);
-    if (this.magic.pass) this.finish?.show(this.magic.pass); else this.scene.add(this.magic.scene);
-    // From behind the one who casts, a little to the right, so that a trail is seen from its side.
-    this.stands.set(far * 0.62, 1.2 + high * 0.42, far * 0.42);
-    this.aims.set(-far * 0.03, high * 0.46, -far * 0.62);
-    this.sun.target.position.set(0, 0, -far * 0.6);
+  /** A place for one more spell. Whoever opens it closes it. */
+  open(spell: Spell): Booth { return new Booth(spell, this.quality, this.camera, this.trouble); }
+
+  close(booth: Booth) {
+    if (this.on === booth) this.put(null);
+    booth.dispose();
+  }
+
+  /** Puts another golem with its effects on the ground. */
+  private put(booth: Booth | null) {
+    if (this.on === booth) return;
+    this.on?.foes.removeFromParent();
+    this.on?.magic.scene.removeFromParent();
+    this.on = booth;
+    this.finish?.show(booth?.magic.pass ?? null);
+    if (!booth) return;
+    this.scene.add(booth.foes);
+    if (!booth.magic.pass) this.scene.add(booth.magic.scene);
+    this.sun.target.position.set(0, 0, -booth.round.far * 0.6);
     this.sun.position.set(...EVENING.lightDirection).multiplyScalar(40).add(this.sun.target.position);
   }
 
   private fit() {
     const { clientWidth: width, clientHeight: height } = this.canvas;
-    if (!width || !height) return;
+    if (width && height) this.size(width, height);
+  }
+
+  size(width: number, height: number) {
     this.renderer.setSize(width, height, false);
     this.finish?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;
@@ -235,34 +284,30 @@ export class Practice {
   };
 
   /** One picture, `delta` seconds after the last one. */
-  draw(delta: number) {
-    const { round, foes, magic, camera, scene } = this;
-    if (!round || !foes || !magic) return;
+  draw(delta: number, booth = this.booth) {
+    const { camera, scene } = this;
+    if (!booth) return;
+    this.put(booth);
+    const { round, foes, magic } = booth;
     if (delta > 0) round.step(delta);
-    camera.position.copy(this.stands).add(LEFT_BACK.copy(magic.jolt));
-    camera.lookAt(this.aims);
+    camera.position.copy(booth.stands).add(LEFT_BACK.copy(magic.jolt));
+    camera.lookAt(booth.aims);
     camera.updateMatrixWorld();
     const thuds = foes.update(delta, camera.position);
     magic.update(delta, round.fight, thuds, camera, EVENING, scene.environment, AIR);
-    if (delta > 0) this.hear?.(round.fight.happened, thuds, { x: camera.position.x, z: camera.position.z, yaw: Math.atan2(camera.position.x - this.aims.x, camera.position.z - this.aims.z) });
+    if (delta > 0) this.hear?.(round.fight.happened, thuds, { x: camera.position.x, z: camera.position.z, yaw: Math.atan2(camera.position.x - booth.aims.x, camera.position.z - booth.aims.z) });
     if (this.finish) this.finish.render(EVENING.night); else this.renderer.render(scene, camera);
   }
 
   /** The golem is here, or couldn't come. */
-  get ready() { return this.foes?.ready ?? Promise.resolve(); }
-
-  private clear() {
-    this.finish?.show(null);
-    this.magic?.dispose();
-    this.foes?.dispose();
-    this.magic = this.foes = this.round = null;
-  }
+  get ready() { return this.booth?.foes.ready ?? Promise.resolve(); }
 
   dispose() {
     cancelAnimationFrame(this.frame);
     this.sizes?.disconnect();
     this.views?.disconnect();
-    this.clear();
+    if (this.booth) this.close(this.booth);
+    this.booth = null;
     this.finish?.dispose();
     this.scene.environment?.dispose();
     this.scene.traverse((part) => { if (part instanceof THREE.Mesh) { part.geometry.dispose(); (part.material as THREE.Material).dispose(); } });

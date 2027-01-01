@@ -49,6 +49,7 @@ from app.services import (
     people_chat,
     quick_chat,
     spell_chat,
+    spell_designs,
     wall_chat,
     water_chat,
     whereabouts,
@@ -980,7 +981,8 @@ class GenerationService:
         asked = await asyncio.to_thread(spell_chat.read, prompt, project)
         if asked is None or asked.spell is None:
             return project
-        return (await self.chat_edit(project["id"], prompt, emit=emit))["project"]
+        # A new world begins with one. Designs to pick from would stand between somebody and their world.
+        return (await self.chat_edit(project["id"], prompt, emit=emit, at_once=True))["project"]
 
     async def chat_edit(
         self,
@@ -992,8 +994,10 @@ class GenerationService:
         play_from: tuple[float, float, float] | None = None,
         looking_from: tuple[float, float] | None = None,
         emit: EventEmitter | None = None,
+        at_once: bool = False,
     ) -> dict[str, Any]:
-        """Interpret a user message, validate every command, then atomically save its edits."""
+        """Interpret a user message, validate every command, then atomically save its edits. `at_once` makes a spell
+        without offering designs of it."""
         message = message.strip()
         if not message:
             raise GenerationError("Say what to change, like \"Add three streetlights\".")
@@ -1043,8 +1047,27 @@ class GenerationService:
                 return await self._record_chat(
                     project_id, message, self._chat_edit_result(applied, engine, project, reply)
                 )
+            async def spells_offered(asked: spell_chat.Asked, engine: EngineInfo, by: str) -> dict[str, Any]:
+                """Several designs of a spell to pick from. Nothing is in the world yet."""
+                notes = tuple(note for note in asked.notes if not note.startswith(spell_chat.UNSAID))
+                recipe = spell_designs.recipe_of(asked.spell, notes, asked.free)
+                made = await asyncio.to_thread(spell_designs.fresh, recipe, random.Random(uuid.uuid4().hex))
+                kept = {"kind": "spell", "rounds": [{"title": "First designs", "designs": made}],
+                        "question": spell_designs.STYLE, "picked": [], "by": by, "recipe": asdict(recipe)}
+                result = self._chat_edit_result(
+                    {"project": project, "changes": []}, engine, project, spell_designs.offer(recipe, made))
+                return await self._record_chat(project_id, message, result | {"designs": kept})
+
+            # "Make it green" right after designs were shown is about those.
+            if again := await self._designs_changed(project, message):
+                return again
+
             # So are sentences about spells: twenty shards on Q are twenty shards on Q.
             spell = await asyncio.to_thread(spell_chat.read, message, project)
+            if spell is not None and spell.new and not at_once:
+                return await spells_offered(spell, self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about a spell, which needs no local AI."), "rules")
             if spell is not None:
                 applied = {"project": project, "changes": []}
                 try:
@@ -1246,6 +1269,9 @@ class GenerationService:
                                 if done.recipe:
                                     engine = self._chat_model_engine(model_status, model_results, notes)
                                     return await offered(done, engine)
+                            if isinstance(alone, SetSpell) and alone.spell.id is None and not at_once:
+                                engine = self._chat_model_engine(model_status, model_results, notes)
+                                return await spells_offered(spell_chat.Asked(spell=alone.spell, new=True), engine, "ai")
                             batch, reply, placed = await asyncio.to_thread(
                                 people_chat.expand, proposal.commands, project, selected_object_id, looking_at
                             )
@@ -1457,7 +1483,7 @@ class GenerationService:
         if not turn or not turn.get("designs"):
             raise designs.NoDesign("These designs aren't in this world.")
         try:
-            made_from = BUILT.get(turn["designs"]["kind"], designs).Recipe
+            made_from = {**BUILT, "spell": spell_designs}.get(turn["designs"]["kind"], designs).Recipe
             return project, turn, turn["designs"], made_from(**turn["designs"]["recipe"])
         except (TypeError, KeyError) as exc:
             raise designs.NoDesign("These designs can't be read.") from exc
@@ -1487,6 +1513,10 @@ class GenerationService:
         like: str | None,
         answer: str | None,
     ) -> dict[str, Any]:
+        if kept["kind"] == "spell":
+            liked = self._one_of(kept, like) if like else None
+            more = spell_designs.another(recipe, kept, liked, answer, random.Random(uuid.uuid4().hex))
+            return kept | {"rounds": [*kept["rounds"], more], "recipe": asdict(recipe)}
         if maker := BUILT.get(kept["kind"]):
             blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
             more = maker.another(recipe, kept, blueprint, self._one_of(kept, like) if like else None)
@@ -1505,10 +1535,11 @@ class GenerationService:
     async def pick_design(
         self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None = None,
         at: tuple[float, float] | None = None, turn: float = 0.0,
+        play_from: tuple[float, float, float] | None = None,
     ) -> dict[str, Any]:
         """Puts one design in the world, as one step to undo. The others stay with the message."""
         async with self.lock:
-            result, picked = await self._pick_unlocked(project_id, turn_id, design_id, looking_at, at, turn)
+            result, picked = await self._pick_unlocked(project_id, turn_id, design_id, looking_at, at, turn, play_from)
             change = {key: result[key] for key in ("reply", "changes", "links", "edited_at")} | picked
             return {**result, "project": await asyncio.to_thread(self.store.change_chat, project_id, turn_id, change)}
 
@@ -1524,10 +1555,22 @@ class GenerationService:
     async def _pick_unlocked(
         self, project_id: str, turn_id: str, design_id: str, looking_at: tuple[float, float] | None,
         at: tuple[float, float] | None = None, turn_to: float = 0.0,
+        play_from: tuple[float, float, float] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """The edit that a pick comes to, and what to write into the message with the designs."""
         project, turn, kept, recipe = await asyncio.to_thread(self._set_of, project_id, turn_id)
         design = self._one_of(kept, design_id)
+        if kept["kind"] == "spell":
+            try:
+                asked = spell_chat.Asked(spell_designs.picked(design, recipe.spell.get("key")))
+                batch, reply = await asyncio.to_thread(spell_chat.carry_out, asked, project, play_from, looking_at)
+            except (KeyError, ValidationError) as exc:
+                raise designs.NoDesign("This design can't be read.") from exc
+            except ValueError as exc:
+                raise designs.NoDesign(str(exc)) from exc
+            applied = await self._apply_edits_unlocked(project_id, batch, turn["message"])
+            result = self._chat_edit_result(applied, EngineInfo.model_validate(turn["engine"]), project, reply)
+            return result, {"designs": kept | {"picked": [*kept["picked"], design_id]}}
         if kept["kind"] in BUILT:
             return await self._swap(project, turn, kept, design, looking_at, at, turn_to)
         try:
@@ -1541,12 +1584,32 @@ class GenerationService:
         result = self._chat_edit_result(applied, engine, project, reply)
         return result, {"designs": kept | {"picked": [*kept["picked"], design_id]}}
 
+    async def _designs_changed(self, project: dict[str, Any], message: str) -> dict[str, Any] | None:
+        """Another round of the spells that were just shown, each with what a sentence changes. None when it's about
+        something else, or when one of them was picked already: then that one changes."""
+        last = (project.get("chat_messages") or [None])[-1]
+        kept = (last or {}).get("designs")
+        if not kept or kept["kind"] != "spell" or kept["picked"]:
+            return None
+        recipe = spell_designs.Recipe(**kept["recipe"])
+        more = await asyncio.to_thread(
+            spell_designs.changed, recipe, kept, message, spell_chat.read_change)
+        if more is None:
+            return None
+        engine = self._chat_fallback_engine([], duration_ms=0, reason="A change to designs, which needs no local AI.")
+        said = f"Here they are again, with that: {len(more['designs'])} designs to pick from."
+        result = self._chat_edit_result({"project": project, "changes": []}, engine, project, said)
+        now = kept | {"rounds": [*kept["rounds"], more], "recipe": asdict(recipe)}
+        return await self._record_chat(project["id"], message, result | {"designs": now})
+
     async def _about_designs(
         self, project: dict[str, Any], message: str, looking_at: tuple[float, float] | None
     ) -> dict[str, Any] | None:
         """Answers "the second one" or "more realistic" right after designs were shown. None for any other message."""
         last = (project.get("chat_messages") or [None])[-1]
-        wish = designs.read(message, last["designs"]) if last and last.get("designs") else None
+        kept = (last or {}).get("designs")
+        words = {"wishes": spell_designs.WISHES} if kept and kept["kind"] == "spell" else {}
+        wish = designs.read(message, kept, **words) if kept else None
         if wish is None:
             return None
         project_id, turn_id = project["id"], last["id"]

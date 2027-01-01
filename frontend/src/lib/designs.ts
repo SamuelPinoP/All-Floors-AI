@@ -1,3 +1,4 @@
+import type { Spell } from "../engine/spells";
 import type { ChatTurn, DesignOffer, Project, SceneObject } from "../types";
 
 /** One thing on a stand, drawn by the world's own renderer: a browser drops the oldest 3D view when a page opens many. */
@@ -10,6 +11,8 @@ export interface Stand {
 /** How a design is shown before it is picked. */
 export type Preview =
   | { kind: "model"; open: () => Promise<Stand | null> }
+  /** Draws itself on a page until what comes back is called. */
+  | { kind: "moving"; play: (page: HTMLCanvasElement) => () => void }
   | { kind: "picture" | "sound" | "loop"; url: string };
 
 export interface Design {
@@ -36,6 +39,15 @@ export function neighbour(key: string, at: number, count: number, across: number
 /** The message whose designs somebody may still pick from. */
 export const designsOf = (project: Project | null, turn: string | null): ChatTurn | null =>
   project?.chat_messages?.find((each) => each.id === turn && each.designs) ?? null;
+
+/** A design as a spell to cast. It has no place among the world's own spells yet. */
+export const spellOf = ({ id, spell }: DesignOffer): Spell | null => (spell ? { ...spell, id: `design-${id}`, key: spell.key ?? "q" } : null);
+
+/** How the designs of a message were made, as plainly as in the chat. */
+export function madeHow({ kind, by }: NonNullable<ChatTurn["designs"]>): string {
+  if (kind === "spell" && by === "ai") return "The local AI read your words, and rules put the designs together. Everything can be changed after you pick.";
+  return "Put together by rules, not drawn by the local AI. Everything can be changed after you pick.";
+}
 
 /** A design as an object to draw. It isn't in the world. */
 export function shownOf({ id, name, person, height = 1.75, thing }: DesignOffer): SceneObject {

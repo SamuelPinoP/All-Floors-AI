@@ -76,6 +76,13 @@
   object-fit: contain;
 }
 
+.design__moving {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 canvas.design__model {
   cursor: grab;
   touch-action: pan-y;

@@ -2307,14 +2307,29 @@ def a_master_and_its_floor(studio: Studio) -> str:
 
 
 def cast_a_spell(studio: Studio) -> str:
-    """Describe a spell in the chat, then cast it in Play at the enemy that came with it."""
+    """Describe a spell in the chat, pick one of its designs, then cast it in Play at the enemy that came with it."""
     page = studio.page
     project = studio.open_world()
     prompt = page.get_by_label("Change this world")
     prompt.fill("Create an ice spell that with Q lands 20 ice shards on the target enemy")
     prompt.press("Enter")
-    expect(page.locator(".prompt__answer")).to_contain_text("20 ice shards", timeout=GENERATION_TIMEOUT_MS)
-    preview = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
+
+    def now() -> dict:
+        return httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
+
+    # Several designs come first, each cast again and again, and nothing is in the world until one is picked.
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(1500)
+    studio.shot("spell-designs")
+    assert not now().get("spells"), "a spell was made before a design was picked"
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    expect(page.locator(".prompt__answer").last).to_contain_text("20 ice shards", timeout=60_000)
+    # It opens in the panel where everything about it can be changed.
+    expect(page.get_by_role("list", name="Spells in this world").get_by_role("button", pressed=True)).to_have_count(1)
+    expect(page.get_by_role("combobox", name="Moves")).to_be_visible()
+    preview = now()
     assert [(spell["key"], spell["count"]) for spell in preview["spells"]] == [("q", 20)], preview["spells"]
     assert [item["prop_kind"] for item in preview["objects"] if (item.get("parts") or {}).get("foe")] == ["golem"]
 
@@ -2335,7 +2350,7 @@ def cast_a_spell(studio: Studio) -> str:
     left = page.evaluate(health)
     assert left > 0.2, f"one cast left the golem {left:.0%} of its health"
     studio.shot("spell-after")
-    return f"a sentence made the spell and an enemy, and one press of Q left it {left:.0%} of its health"
+    return f"a sentence gave four designs, the picked one came with an enemy, and one press of Q left it {left:.0%} of its health"
 
 
 WINDOWS_APP = """(() => {
@@ -2489,7 +2504,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 140, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "keyboard": 65,
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,

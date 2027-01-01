@@ -21,6 +21,13 @@ MOST_PARTS = 4
 MOST_EFFECTS = 6
 MOST_AT_ONCE = 60
 
+# How what is sent out gets there: one after the other, winding around one line, in a high arc, in wide curves, from all
+# around the enemy, out of the ground, or side by side. "fan" is the way it goes when nobody says otherwise.
+# `frontend/src/engine/spells.ts` has the same list.
+Moves = Literal["fan", "stream", "drill", "lob", "swarm", "around", "rise", "row"]
+# Those that something falling from the sky can do as well.
+FALLING = ("stream", "drill", "row")
+
 Element = Literal["ice", "fire", "lightning", "dark", "ghost"]
 ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark", "ghost")
 
@@ -67,6 +74,13 @@ class FieldShape(PartModel):
     stays: float = Field(default=12, ge=1, le=120, allow_inf_nan=False)
     # Whether enemies inside can't see. The player and people always can.
     blinds: bool = True
+    # How its glass stands: one straight wall, single shards, panes that get higher towards the far end, or a hall with
+    # low sides and a high middle.
+    form: Literal["wall", "shards", "rising", "hall"] = "wall"
+
+    def saved(self) -> dict[str, Any]:
+        """Without a form when it's the usual one, as in worlds from before there were others."""
+        return self.model_dump(exclude={"form"} if self.form == "wall" else None)
 
 
 class SpellLook(PartModel):
@@ -122,6 +136,7 @@ class SpellPart(PartModel):
     element: Element = "ice"
     # Thrown from around the caster, or falling from the sky.
     way: Literal["throw", "fall"] | None = None
+    moves: Moves | None = None
     count: int | None = Field(default=None, ge=1, le=MOST_AT_ONCE)
     # What each shard, ball or bolt takes from an enemy's health.
     damage: float | None = Field(default=None, ge=0, le=10_000, allow_inf_nan=False)
@@ -191,7 +206,7 @@ def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
     usual, was = USUAL[ask.element], old if old and old["element"] == ask.element else {}
     made: dict[str, Any] = {"element": ask.element, "way": "throw", "count": 1, "damage": 0.0}
     if ask.element == "dark":
-        made["field"] = ask.field.model_dump() if ask.field else was.get("field") or FieldShape().model_dump()
+        made["field"] = ask.field.saved() if ask.field else was.get("field") or FieldShape().saved()
     elif ask.element == "ghost":
         made |= {"damage": ask.damage if ask.damage is not None else 100.0, "tall": ask.tall or was.get("tall") or 6.0,
                  "speed": ask.speed or was.get("speed") or SHIP_SPEED,
@@ -200,6 +215,9 @@ def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
         count = ask.count or usual.count
         made |= {"way": ask.way or usual.way, "count": count,
                  "damage": ask.damage if ask.damage is not None else usual_damage(count)}
+        moves = ask.moves or was.get("moves")
+        if moves and moves != "fan" and (made["way"] == "throw" or moves in FALLING):
+            made["moves"] = moves
     # A look and what it does stay with a spell until it becomes one of another kind.
     look = ask.look.model_dump() if ask.look else was.get("look")
     if look and look != PLAIN:

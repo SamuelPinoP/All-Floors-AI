@@ -2,7 +2,7 @@ import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import { fallen, stands, within, type Field } from "./fields";
 import { Ally, GETS_UP, HIT, MINDS, STRAYS } from "./allies";
 import { ARM, BLOW, type Foe } from "./foes";
-import { layOut, moveBolt, moveShip, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
+import { layOut, moveBolt, moveShip, movesOf, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
 
 export type Spot = readonly [x: number, z: number];
 
@@ -246,7 +246,8 @@ export class Fight {
       return [target.x + Math.sin(turn) * wide, target.y + target.tall * up, target.z + Math.cos(turn) * wide];
     }
     const turn = bolt.index * 2.399963, far = 0.35 + Math.sqrt(bolt.index / Math.max(1, cast.bolts.length)) * 1.9, x = goal[0] + Math.cos(turn) * far, z = goal[2] + Math.sin(turn) * far;
-    return [x, this.place.height(x, z), z];
+    // What comes out of the ground stands in it with its tip up.
+    return [x, this.place.height(x, z) + (movesOf(cast.spell) === "rise" ? 0.3 : 0), z];
   }
 
   private fly(cast: Cast, dt: number) {
@@ -259,8 +260,8 @@ export class Fight {
     for (const bolt of bolts) {
       const before = bolt.state;
       if (before === "landed") continue;
-      if (spell.element === "ghost") moveShip(bolt, spell.tall ?? 6, cast.time, caster, cast.goal, spell.speed);
-      else moveBolt(bolt, spell, cast.time, caster, this.hits(cast, bolt));
+      if (spell.element === "ghost") moveShip(bolt, spell.tall ?? 6, cast.time, caster, cast.goal, spell.speed, cast.part % 2 === 1);
+      else moveBolt(bolt, spell, cast.time, caster, this.hits(cast, bolt), cast.goal[1]);
       if (bolt.state === before) continue;
       if (before === "waits") this.happened.push({ what: "forms", cast, bolt });
       if (bolt.state === "flies" || (before === "forms" && bolt.state === "landed")) this.happened.push({ what: "leaves", cast, bolt });
