@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Life } from "./life/life";
+import { gradeOf, sunShare } from "./grade";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
 import { doorOf } from "./buildings/doors";
@@ -2617,6 +2618,8 @@ export class SceneView {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
       this.air?.apply(this.rig.state, settings, this.below.on);
+      this.finish?.grade(gradeOf(this.rig.state, settings.hour));
+      this.finish?.sun(this.rig.state.lightDirection, sunShare(this.rig.state));
       this.bounce?.apply(this.rig.state, groundColour(this.rig.state), gradual);
       this.skyline?.light(this.rig.state);
       if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;

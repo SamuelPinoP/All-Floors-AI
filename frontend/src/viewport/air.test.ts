@@ -1,6 +1,8 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { Preview } from "../types";
-import { mistField, mistiness } from "./air";
+import type { AtmosphereSettings, Preview } from "../types";
+import { Air, mistField, mistiness } from "./air";
+import { skyState } from "./skyModel";
 
 const clear = { fog: 0.2, rain: 0, cloud: 0.2 };
 const world = (preset = "valley", sea: number | null = null) => ({
@@ -34,5 +36,33 @@ describe("mist", () => {
     expect(lake.amount[row + 20]).toBeGreaterThan(lake.amount[row + 80] * 3);
     expect(lake.level[row + 20]).toBeCloseTo(5, 0);
     expect(Math.max(...dry.amount)).toBeLessThan(Math.max(...damp.amount) * 0.2);
+  });
+});
+
+describe("beams of light", () => {
+  const air = new Air(new THREE.PerspectiveCamera(), { sun: [0, 1, 2].map(() => new THREE.DirectionalLight()), lamps: new THREE.SpotLight() }, 16);
+  const { uniforms, fragmentShader, defines } = (air as unknown as { march: THREE.ShaderMaterial }).march;
+  const at = (hour: number, more: Partial<AtmosphereSettings> = {}, sunk = false) => {
+    const settings = { hour, azimuth: 200, elevation: null, sun_intensity: 2.8, sky_intensity: 0.85, exposure: 1, snow: 0, ...clear,
+      sky_top: "#3b82c4", horizon: "#c7dcea", fog_color: "#b7c9d3", sun_color: "#fff1d6", ...more } as AtmosphereSettings, state = skyState(settings, 800);
+    air.apply(state, settings, sunk);
+    return uniforms.beam.value * uniforms.sunLight.value.g;
+  };
+
+  it("have the most body in the misty air of a morning, and little under clouds", () => {
+    expect(at(7)).toBeGreaterThan(at(13) * 2);
+    expect(at(13)).toBeGreaterThan(0);
+    expect(at(7, { cloud: 1 })).toBeLessThan(at(7) * 0.5);
+    expect(at(0)).toBeLessThan(at(7) * 0.2);
+  });
+
+  it("stay out of the water, where the air steps have nothing to light", () => {
+    expect(at(7, {}, true)).toBe(0);
+  });
+
+  it("ask every shadow map, so they move with the leaves that the maps are drawn from", () => {
+    expect(defines?.BEAMS).toBe(12);
+    for (const layer of [0, 1, 2]) expect(fragmentShader).toContain(`texture(shadow${layer}`);
+    expect(fragmentShader.split("sunlit(p)").length - 1).toBe(2);
   });
 });
