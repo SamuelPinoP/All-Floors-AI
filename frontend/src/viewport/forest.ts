@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
+import { trunkOf } from "../lib/trees";
 import { seated } from "./ground/shape";
 import type { Quality } from "./quality";
 import { firNeedles } from "./foliage/needles";
@@ -12,6 +13,7 @@ import { broadLeaves } from "./foliage/sprigs";
 import { pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { GROUND_NOISE } from "./terrainSurface";
 import { BARK_PEAK, barkTiles, NATURAL_BARK, type BarkTiles } from "./treeBark";
+import type { Post } from "./wild/places";
 import { ageOf, AGES, EACH, isNamed, NAMED_TREES } from "./treeHabits";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind, type TreeShape } from "./treeShapes";
 import { Trodden, TRODDEN_GLSL } from "./meadow/trodden";
@@ -334,6 +336,11 @@ export class Forest extends THREE.Object3D {
     this.coming = [...wanted.values()];
     this.closeLeaves?.ready(new Set(this.trees.map(({ kind }) => LEAF_OF[kind]).filter(hasSprigs)));
     return drawn;
+  }
+
+  /** The trunks in the woods around the terrain that stand no further from its middle than somebody can walk. */
+  posts(far: number): Post[] {
+    return this.trees.filter(({ scenery, kind, at }) => scenery && !isLow(kind) && Math.max(Math.abs(at.x), Math.abs(at.z)) < far + 2).map(({ kind, at, width }) => ({ x: at.x, z: at.z, reach: trunkOf({ species: kind, foliage: undefined, size: [width, 0, 0] }), tall: Infinity }));
   }
 
   has(id: string): boolean {

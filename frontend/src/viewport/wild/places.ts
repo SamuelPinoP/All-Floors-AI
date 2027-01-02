@@ -188,14 +188,15 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
   return things;
 }
 
-interface Post { x: number; z: number; reach: number; /** Metres from the ground to its top. */ tall: number }
+export interface Post { x: number; z: number; reach: number; /** Metres from the ground to its top. */ tall: number }
 
-/** Tells where trunks and cacti stand in a walker's way. Low bushes and branches don't. */
+/** Tells where trunks and cacti stand in a walker's way. Low bushes and branches don't. `posts` stand there as well. */
 export class WildBlocks {
   private cells = new Map<string, Post[]>();
   private static CELL = 6;
 
-  constructor(things: WildThing[]) {
+  constructor(things: WildThing[], posts: Post[] = []) {
+    for (const post of posts) this.add(post);
     for (const { kind, x, z, size, turn } of things) {
       if (kind === "bush" || kind === "branch") continue;
       if (kind === "stump") { this.add({ x, z, reach: 0.32, tall: size }); continue; }
@@ -213,7 +214,8 @@ export class WildBlocks {
 
   private add(post: Post) {
     const cell = WildBlocks.CELL, key = `${Math.floor(post.x / cell)},${Math.floor(post.z / cell)}`;
-    this.cells.set(key, [...this.cells.get(key) ?? [], post]);
+    const there = this.cells.get(key);
+    if (there) there.push(post); else this.cells.set(key, [post]);
   }
 
   /** Every post there is. */

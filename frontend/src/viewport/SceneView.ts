@@ -76,6 +76,7 @@ import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wings, type Waiting } from "./wings";
+import { WildBlocks } from "./wild/places";
 import { Wild } from "./wild/wild";
 import { woodPictures } from "./wild/wildModels";
 import type { BarkKind } from "./treeShapes";
@@ -923,8 +924,26 @@ export class SceneView {
   }
 
   /** Whether a trunk or a cactus stands at a spot. */
-  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over),
+  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over) || this.inTheWoods(point),
     { top: (point: { x: number; z: number }) => this.wild.blocks.top(point) });
+  /** The trunks in the woods around the land, looked up once somebody walks out there. */
+  private woods: WildBlocks | null = null;
+  private inTheWoods(point: { x: number; z: number }) {
+    if (Math.max(Math.abs(point.x), Math.abs(point.z)) < this.bounds.size / 2) return false;
+    return (this.woods ??= new WildBlocks([], this.forest.posts(this.worldEnd))).at(point);
+  }
+
+  /** How many metres from the middle the world ends for somebody on their feet. */
+  private get worldEnd() { return this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1; }
+
+  /** Mist stands where the world ends, and is seen by whoever comes near it in Play. */
+  private endOfWorld(at: { x: number; z: number } | null) {
+    const end = this.worldEnd, out = at && Number.isFinite(end) ? THREE.MathUtils.smoothstep(Math.max(Math.abs(at.x), Math.abs(at.z)), end - 170, end - 60) : 0;
+    this.air?.end(end, out);
+    if (!this.air) this.rig.closeIn(out);
+    return end;
+  }
+
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
@@ -2161,6 +2180,8 @@ export class SceneView {
     this.scene.remove(this.wake.group, this.below.mesh);
     this.below.show(null, null);
     this.rig.dive(null, 0);
+    this.endOfWorld(null);
+    this.ended = false;
     this.sound.stop();
     this.endStage();
     this.crowd.play(null);
@@ -2391,8 +2412,8 @@ export class SceneView {
     }
     this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true), down);
     this.jumpAsked = false;
-    // Far out in the hills around it the world does end, and says so.
-    const end = this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1, ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
+    // Far out in the hills around it the world does end, in a bank of mist, and says so.
+    const end = this.endOfWorld(this.walk), ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
     if (ended && !this.ended) this.listener?.say?.("The world ends here.", null);
     this.ended = ended;
     const casts = this.casting();
@@ -2836,6 +2857,7 @@ export class SceneView {
     else this.wild.empty();
     this.objectGroup.add(this.wild);
     const trees = this.forest.plant(objects, preview, this.outsideHeight, this.wild.growing, (x, z) => (this.outsideBanks?.nearest(x, z)?.off ?? Infinity) < 2);
+    this.woods = null;
     if (trees.size || this.wild.growing.length) this.objectGroup.add(this.forest);
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
