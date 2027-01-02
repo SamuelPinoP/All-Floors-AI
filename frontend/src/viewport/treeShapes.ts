@@ -131,9 +131,10 @@ interface Root { angle: number; size: number; reach: number }
 
 /** Roots around a trunk of this thickness, no two alike and none on top of another. */
 function rootsOf(random: () => number, count: number, thick: number): Root[] {
-  const start = random() * TAU;
+  // The roots of a very thick trunk are thicker too, but not as much, or its foot would be a hill.
+  const start = random() * TAU, full = thick * Math.min(1, 0.27 / thick) ** 0.55;
   return Array.from({ length: count }, (_, i) => ({
-    angle: start + (i + (random() - 0.5) * 0.55) / count * TAU, size: thick * (0.42 + random() * 0.34), reach: thick * (3.4 + random() * 3.8),
+    angle: start + (i + (random() - 0.5) * 0.55) / count * TAU, size: full * (0.42 + random() * 0.34), reach: full * (3.4 + random() * 3.8),
   }));
 }
 
@@ -145,7 +146,7 @@ function trunk(
   sheet: Sheet, at: (t: number) => THREE.Vector3, thick: (t: number) => number, roots: Root[], [sides, rings]: [number, number],
   swayAt: (y: number) => number, around: number, random: () => number, joint = 1,
 ) {
-  const [first, second, third] = [random(), random(), random()].map((value) => value * TAU), foot = at(0).y, spread = 0.34 + thick(0) * 0.9;
+  const [first, second, third] = [random(), random(), random()].map((value) => value * TAU), foot = at(0).y, spread = 0.34 + Math.min(0.3, thick(0)) * 0.9 + Math.max(0, thick(0) - 0.3) * 0.25, between = 0.22 * Math.min(1, 6 / roots.length);
   // Rings lie close together at the foot, where the shape changes most.
   const places = Array.from({ length: rings + 1 }, (_, i) => (i / rings) ** 1.7 * joint);
   if (joint < 1) places.push(1);
@@ -156,7 +157,7 @@ function trunk(
     let out = wide * (1 + uneven * (0.045 * Math.sin(3 * angle + first + up * 0.6) + 0.03 * Math.sin(5 * angle + second - up * 0.9) + 0.02 * Math.sin(2 * angle + third + up * 1.7)));
     for (const root of roots) {
       const away = Math.atan2(Math.sin(angle - root.angle), Math.cos(angle - root.angle));
-      out += root.size * (1.5 * Math.exp(-((away / 0.34) ** 2)) + 0.22) * Math.exp(-((up / spread) ** 0.95) * 1.5);
+      out += root.size * (1.5 * Math.exp(-((away / 0.34) ** 2)) + between) * Math.exp(-((up / spread) ** 0.95) * 1.5);
     }
     return middle.add(new THREE.Vector3(Math.cos(angle) * out, 0, Math.sin(angle) * out));
   };
@@ -404,10 +405,11 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
       return lead(new THREE.QuadraticBezierCurve3(root, rise, root.clone().lerp(at, 0.94)));
     });
   }
-  const joints = growCrown(root, leaders, masses, random, { buds: grow.buds, step: grow.step, reach: grow.step * 6.5, close: grow.step * 1.3, stem: grow.stem });
-  const loose = grow.stem[0] * 0.45, hinges: (Hinge | null)[] = [];
+  // Limbs that share a trunk are together as thick as it is, or it would be a bottle with twigs in it.
+  const fine = habit.through === null ? Math.max(grow.stem[0], neck) : grow.stem[0];
+  const joints = growCrown(root, leaders, masses, random, { buds: grow.buds, step: grow.step, reach: grow.step * 6.5, close: grow.step * 1.3, stem: [fine, grow.stem[1]] });
+  const loose = fine * 0.45, hinges: (Hinge | null)[] = [];
   for (const { parent, thick: wide } of joints) hinges.push(parent < 0 ? null : hinges[parent] ?? (wide < loose ? { at: joints[parent].at, beat: random() } : null));
-  const fine = grow.stem[0];
   branchesOf(joints).forEach((branch, first) => {
     const own = joints[branch[1]].thick;
     if (first && own < [0, fine * 0.19, fine * 0.55][detail]) return;
