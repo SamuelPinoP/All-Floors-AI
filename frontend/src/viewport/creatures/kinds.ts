@@ -16,7 +16,7 @@ export interface CreatureLook {
   horns: HornKind; horn_size: number;
   wings: "none" | "skin" | "feathers"; wing_size: number;
   spikes: "none" | "spikes" | "plates";
-  weapon: Weapon; shield: boolean;
+  weapon: Weapon; weapon_size: number; shield: boolean;
   /** How much of it is under plates of metal, from 0 to 1. */
   armor: number;
   /** How much of its metal is rust, from 0 to 1. */
@@ -113,12 +113,13 @@ export type CreatureKind = keyof typeof KINDS;
 const COATS: Record<SkinKind, { rough: number; relief: number; grain: number }> = {
   fur: { rough: 0.8, relief: 1, grain: 0.02 }, hide: { rough: 0.6, relief: 1, grain: 0.018 }, scales: { rough: 0.46, relief: 1, grain: 0.022 }, bone: { rough: 0.72, relief: 1, grain: 0.02 },
   shell: { rough: 0.27, relief: 1, grain: 0.02 }, metal: { rough: 0.42, relief: 0.1, grain: 0.02 }, bark: { rough: 0.9, relief: 1, grain: 0.034 }, jelly: { rough: 0.12, relief: 1, grain: 0.02 }, stone: { rough: 0.92, relief: 1, grain: 0.02 },
+  ice: { rough: 0.13, relief: 1, grain: 0.095 },
 };
 /** What each way of being built can be given. */
 export const CAN: Record<Form, ReadonlyArray<keyof CreatureLook>> = {
   beast: ["bulk", "head", "legs", "neck", "tail", "hair", "horns", "horn_size", "wings", "wing_size", "spikes"],
-  biped: ["bulk", "head", "legs", "arms", "tail", "hair", "horns", "horn_size", "wings", "wing_size", "spikes", "weapon", "shield", "armor", "rust"],
-  bug: ["bulk", "legs", "tail", "hair", "horns", "horn_size"],
+  biped: ["bulk", "head", "legs", "arms", "tail", "hair", "horns", "horn_size", "wings", "wing_size", "spikes", "weapon", "weapon_size", "shield", "armor", "rust"],
+  bug: ["bulk", "legs", "tail", "hair", "horns", "horn_size", "spikes"],
   snake: ["bulk", "head", "neck", "tail", "horns", "horn_size", "spikes"],
   blob: ["bulk"],
 };
@@ -136,7 +137,7 @@ export function lookOf({ params }: Pick<AssetRecipe, "params">): CreatureLook {
     kind, coat: one("coat", SKINS, own.coat), pattern: one("pattern", PATTERNS, "plain"),
     bulk: much("bulk", 0.4, 2.5), head: much("head", 0.4, 2.5), legs: much("legs", 0.4, 2), arms: much("arms", 0.5, 2), neck: much("neck", 0.4, 2.5), tail: much("tail", 0, 2.5), hair: much("hair", 0, 3),
     horns: one("horns", HORNS, "none"), horn_size: much("horn_size", 0.3, 3), wings: one("wings", ["none", "skin", "feathers"], "none"), wing_size: much("wing_size", 0.4, 2.5), spikes: one("spikes", ["none", "spikes", "plates"], "none"),
-    weapon: one("weapon", WEAPONS, "none"), shield: Boolean(params.shield ?? usual.shield ?? false), armor: Math.min(1, Math.max(0, Number(params.armor ?? usual.armor ?? 0) || 0)),
+    weapon: one("weapon", WEAPONS, "none"), weapon_size: much("weapon_size", 0.5, 2), shield: Boolean(params.shield ?? usual.shield ?? false), armor: Math.min(1, Math.max(0, Number(params.armor ?? usual.armor ?? 0) || 0)),
     rust: Math.min(1, Math.max(0, Number(params.rust ?? usual.rust ?? 0.5) || 0)),
     eyes: one("eyes", ["calm", "glow"], "calm"), cloth: tone("cloth", "#6e2a22"), metal: tone("metal", "#8f9297"), horn_color: tone("horn_color", null), wing_color: tone("wing_color", null),
   };
@@ -167,10 +168,10 @@ export function planned(asset: Pick<AssetRecipe, "params" | "materials">): Plann
     const tailed = (own.plan.tail ?? { long: look.tail > 1.01 ? 1 : 0, thick: 1 }) as BipedPlan["tail"], metal = light(look.metal);
     made = biped({
       fat: 0, shoulders: 1, hands: 1, feet: 1, hunch: 0, face: "brute", ears: 1, nose: 1, tusks: 0, made: "flesh", mane: 0.5, claws: 0, ...own.plan, ...coloured, mass: times("mass", look.bulk), head: times("head", look.head), arms: times("arms", look.arms), legs: times("legs", look.legs),
-      tail: { ...tailed, long: tailed.long * look.tail }, horns, wings, ridge, weapon: look.weapon, shield: look.shield, armour: look.armor, metal: own.plan.made === "plates" || own.plan.made === "machine" ? body : metal, cloth: light(look.cloth), rust: rusted(look.rust), light: light(materials.glow).map((v) => v * 2.4) as V3,
+      tail: { ...tailed, long: tailed.long * look.tail }, horns, wings, ridge, weapon: look.weapon, reach: look.weapon_size, shield: look.shield, armour: look.armor, metal: own.plan.made === "plates" || own.plan.made === "machine" ? body : metal, cloth: light(look.cloth), rust: rusted(look.rust), light: light(materials.glow).map((v) => v * 2.4) as V3,
     } as BipedPlan);
   } else if (own.form === "bug") {
-    made = bug({ legs: 8, broad: 1, long: 1, raised: 0.1, pincers: 0, fangs: 1, feelers: 0, eyes: 8, cased: false, ...own.plan, ...coloured, span: times("span", look.legs), stands: times("stands", look.legs ** 0.8), stout: times("stout", look.bulk ** 0.8), front: times("front", look.bulk ** 0.25), rear: times("rear", look.bulk ** 0.35), sting: times("sting", look.tail, 0), horn: look.horns === "none" ? 0 : look.horn_size } as BugPlan);
+    made = bug({ legs: 8, broad: 1, long: 1, raised: 0.1, pincers: 0, fangs: 1, feelers: 0, eyes: 8, cased: false, ...own.plan, ...coloured, span: times("span", look.legs), stands: times("stands", look.legs ** 0.8), stout: times("stout", look.bulk ** 0.8), front: times("front", look.bulk ** 0.25), rear: times("rear", look.bulk ** 0.35), sting: times("sting", look.tail, 0), horn: look.horns === "none" ? 0 : look.horn_size, ridge } as BugPlan);
   } else if (own.form === "snake") {
     made = snake({ face: "snake", hood: 0, rattle: false, mane: 0, ...own.plan, ...coloured, mass: times("mass", look.bulk), long: times("long", Math.max(0.4, look.tail)), raised: times("raised", look.neck), head: times("head", look.head), horns, ridge } as SnakePlan);
   } else made = blob({ eyes: 2, mouth: true, holds: "bones", drips: 1, ...own.plan, ...coloured, flat: Math.min(1, Math.max(0, look.bulk - 1)) } as BlobPlan);

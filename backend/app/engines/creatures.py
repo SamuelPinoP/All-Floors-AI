@@ -11,7 +11,7 @@ from typing import Any, Literal, NamedTuple
 from pydantic import BaseModel, ConfigDict, Field
 
 HEX = r"^#[0-9a-fA-F]{6}$"
-Coat = Literal["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly", "stone"]
+Coat = Literal["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly", "stone", "ice"]
 Horns = Literal["none", "short", "curved", "ram", "long", "antlers", "crown", "nose"]
 Weapon = Literal["none", "club", "sword", "axe", "hammer", "spear", "dagger", "bow", "staff", "scythe"]
 
@@ -188,6 +188,7 @@ class CreatureLook(BaseModel):
     wing_size: float | None = Field(default=None, ge=0.4, le=2.5, allow_inf_nan=False)
     spikes: Literal["none", "spikes", "plates"] | None = None
     weapon: Weapon | None = None
+    weapon_size: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)
     shield: bool | None = None
     # How much of it is under plates of metal, and how much of its metal is rust.
     armor: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)

@@ -39,7 +39,7 @@ _MADE_OF: tuple[tuple[str, dict[str, Any], str | None], ...] = (
     (r"(?:stones?|rocks?|granite|marble|cobblestones?)", {"coat": "stone"}, "#85878a"),
     (r"(?:lava|magma|embers?|burning\s+coal|coal)", {"coat": "stone", "eyes": "glow", "iris": "#ff7a1c"}, "#2b2321"),
     (r"(?:wood|bark|trees?|branches|roots)", {"coat": "bark"}, "#5a4733"), (r"bones?", {"coat": "bone"}, "#c5baa2"),
-    (r"(?:ice|crystals?|glass|diamonds?)", {"coat": "jelly"}, "#8fc4e0"),
+    (r"(?:ice|crystals?|glass|diamonds?)", {"coat": "ice"}, "#a7c4da"),
     (r"(?:slime|jelly|goo|water|acid)", {"coat": "jelly"}, None),
     (r"(?:shadows?|darkness|smoke|night)", {"coat": "hide", "eyes": "glow", "iris": "#c04bff"}, "#141318"),
     (r"(?:mud|clay|dirt|sand)", {"coat": "hide"}, "#7a5f43"), (r"(?:snow|fur)", {"coat": "fur"}, None),
@@ -72,6 +72,12 @@ _PARTS = (  # What can be longer, larger or gone.
     ("wing_size", r"wings?", 1.35, 0.7),
 )
 # fmt: on
+
+
+def full_of(element: str, form: str) -> dict[str, Any]:
+    """How one looks that's full of something. A hard skin is ice all through, where fur and scales only take its color."""
+    look = ELEMENTS[element][1]
+    return {**look, "coat": "ice", "spikes": "spikes"} if element == "ice" and form == "bug" else look
 
 
 class Named(NamedTuple):
@@ -323,8 +329,14 @@ def looks(words: str, form: str = "beast") -> Seen:
                 look["hair"] = 1.6
     # What it wears and carries.
     for kind, said in _WEAPONS:
-        if "weapon" not in look and form == "biped" and take(rf"\b(?:{_BIG}\s+)?(?:\w+\s+)?(?:{said})"):
+        if (
+            "weapon" not in look
+            and form == "biped"
+            and (found := take(rf"\b(?:(?P<big>{_BIG}|bigger|larger|longer)\s+|(?P<small>{_SMALL}|smaller|shorter)\s+)?(?:\w+\s+)?(?:{said})"))
+        ):
             look["weapon"] = kind
+            if found["big"] or found["small"]:
+                look["weapon_size"] = 1.35 if found["big"] else 0.75
             break
     for kind, said in (
         ("bow", r"archers?|bowm[ae]n"),
@@ -369,7 +381,7 @@ def looks(words: str, form: str = "beast") -> Seen:
         if "bulk" not in look and take(rf"\b(?:{said})"):
             look["bulk"] = times
     # Full of ice, fire or shadow.
-    for _, (said, own, tone, fights) in ELEMENTS.items():
+    for element, (said, _, tone, fights) in ELEMENTS.items():
         # "Breathes fire" and "casts ice" say what it does. Only a word by itself says what it is.
         if re.search(
             rf"^\s*(?:(?:\w+)\s+){{0,3}}?(?:{said})\s*(?:$|\b(?!\w*\s*(?:balls?|bolts?|shards?|spells?|rays?)))",
@@ -381,7 +393,7 @@ def looks(words: str, form: str = "beast") -> Seen:
             re.I,
         ):
             take(rf"\b(?:{said})")
-            look = {**own, **look}
+            look = {**full_of(element, form), **look}
             color = color or tone
             foe = {**fights, **foe}
             break

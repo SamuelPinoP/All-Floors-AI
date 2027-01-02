@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Clay, type Hide, type V3 } from "./clay";
 import type { SkinKind } from "./coat";
-import type { Body, Eye, Hard, Ridge, Sail } from "./beast";
+import type { Blade, Body, Eye, Hard, Ridge, Sail } from "./beast";
 
 const PARTS = ["position", "normal", "way", "coatColor", "coat", "coatGlow", "eyeAt", "skinIndex", "skinWeight"] as const;
 const WIDE: Record<(typeof PARTS)[number], number> = { position: 3, normal: 3, way: 3, coatColor: 4, coat: 4, coatGlow: 1, eyeAt: 3, skinIndex: 4, skinWeight: 4 };
@@ -119,6 +119,30 @@ function stretch(pile: Pile, { a, b, color, edge, hollow, sag }: Sail, joint: (n
   }
 }
 
+/** A forged blade: two flat sides that are ground down to an edge. Its corners are sharp, so each face has corners of its own. */
+function forge(pile: Pile, { bone, back, edge, side, thick, ground, flare, color, relief }: Blade, joint: (name: string, x: number) => number, steps: number) {
+  const curved = (line: V3[]) => new THREE.CatmullRomCurve3(line.map((at) => new THREE.Vector3(...at))), from = curved(back), to = curved(edge), out = new THREE.Vector3(...side).normalize(), many = Math.max(3, steps * 2), held = joint(bone, back[0][0]);
+  const rows = Array.from({ length: many + 1 }, (_, k) => ({ a: from.getPoint(k / many), b: to.getPoint(k / many) })), lies = rows[many].a.clone().sub(rows[0].a).normalize();
+  const at = (k: number, v: number): THREE.Vector3 => { const { a, b } = rows[k], way = b.clone().sub(a), along = way.dot(lies); return a.clone().addScaledVector(way.addScaledVector(lies, -along), v).addScaledVector(lies, along * v ** flare); };
+  const deep = (v: number) => v <= ground ? thick * (1 - 0.3 * v / Math.max(0.001, ground)) : 0.0006 + (thick * 0.7 - 0.0006) * (1 - v) / (1 - ground);
+  const face = (corners: THREE.Vector3[][], normal: (k: number) => THREE.Vector3, shown: V3, rough: number, shade: number) => {
+    const first = pile.many, wide = corners[0].length;
+    corners.forEach((row, k) => row.forEach((spot) => { pile.corner(spot, normal(k), lies, shown, shade, rough, held); pile.lists.coat[pile.lists.coat.length - 2] = relief; }));
+    for (let k = 0; k + 1 < corners.length; k++) for (let j = 0; j + 1 < wide; j++) {
+      const p = first + k * wide + j, q = p + wide, turned = corners[k][j + 1].clone().sub(corners[k][j]).cross(corners[k + 1][j].clone().sub(corners[k][j])).dot(normal(k)) < 0;
+      if (turned) pile.index.push(p, q, p + 1, p + 1, q, q + 1); else pile.index.push(p, p + 1, q, p + 1, q + 1, q);
+    }
+  };
+  const flat = [0, 0.25, 0.5, 0.75, 1].map((v) => v * ground), cut = [ground, (1 + ground) / 2, 1], bright = color.map((c) => Math.min(1, c * 1.45 + 0.05)) as V3;
+  for (const flip of [1, -1]) {
+    const put = (k: number, v: number) => at(k, v).addScaledVector(out, flip * deep(v)), slope = (k: number, v: number, w: number) => { const k0 = Math.max(0, k - 1), k1 = Math.min(many, k + 1), n = put(k1, v).sub(put(k0, v)).cross(put(k, w).sub(put(k, v))).normalize(); return n.dot(out) * flip < 0 ? n.negate() : n; };
+    face(rows.map((_, k) => flat.map((v) => put(k, v))), (k) => slope(k, ground * 0.5, ground), color, 0.55, 0.78);
+    face(rows.map((_, k) => cut.map((v) => put(k, v))), (k) => slope(k, (1 + ground) / 2, 1), bright, 0.36, 1);
+  }
+  // Its two ends, from one side to the other.
+  for (const [k, sign] of [[0, -1], [many, 1]] as const) face([1, -1].map((flip) => [...flat, ...cut.slice(1)].map((v) => at(k, v).addScaledVector(out, flip * deep(v)))), () => lies.clone().multiplyScalar(sign), color, 0.34, 0.8);
+}
+
 /** Spikes along its back: each stands on the skin over a bone. */
 function spiked(body: Body, { chain, size, kind, color, tip, along }: Ridge, clay: Clay): Hard[] {
   const at = new Map(body.joints.map((joint) => [joint.name, joint.at])), line = chain.map((name) => ({ name, at: new THREE.Vector3(...at.get(name)!) })), out: Hard[] = [];
@@ -145,8 +169,8 @@ export const modelled = (body: Body, kind: SkinKind, paint?: Parameters<Clay["me
 export const finished = ({ body, parts }: Sculpted): Model => ({ body, parts: parts.map(({ kind, levels }) => ({ kind, levels: levels.map(opened) })) });
 
 export function sculpted(body: Body, kind: SkinKind, paint?: Parameters<Clay["mesh"]>[3]): Sculpted {
-  const plain = (lumps: Body["lumps"], hard: Hard[], sails: Sail[]): Body => ({ ...body, lumps, hard, eyes: [], sails, ridge: null });
-  return { body, parts: [{ kind, levels: meshes(body, paint, true) }, ...(body.layers ?? []).map(({ kind: other, lumps, hard, sails }) => ({ kind: other, levels: meshes(plain(lumps, hard, sails), undefined, false) }))] };
+  const plain = (lumps: Body["lumps"], hard: Hard[], sails: Sail[], blades: Blade[]): Body => ({ ...body, lumps, hard, eyes: [], sails, blades, ridge: null });
+  return { body, parts: [{ kind, levels: meshes(body, paint, true) }, ...(body.layers ?? []).map(({ kind: other, lumps, hard, sails, blades }) => ({ kind: other, levels: meshes(plain(lumps, hard, sails, blades), undefined, false) }))] };
 }
 
 function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean): Raw[] {
@@ -167,6 +191,7 @@ function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean):
       pile.hide(clay.mesh(face * Math.max(1, body.fine ?? 1), [from, to], null, paint));
     } else if (body.lumps.length) pile.hide(clay.mesh(cell * 0.6, [low, high]));
     for (const each of hard) grow(pile, each, joint, sides, steps);
+    for (const each of body.blades ?? []) forge(pile, each, joint, steps);
     for (const each of body.sails) stretch(pile, each, joint, steps + 3);
     for (const each of body.eyes) look(pile, each, joint, round);
     return pile.shape;

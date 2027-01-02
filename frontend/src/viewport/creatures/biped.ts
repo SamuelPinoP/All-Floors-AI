@@ -30,6 +30,8 @@ export interface BipedPlan extends Coloured {
   claws: number;
   weapon: Weapon;
   /** In its other hand. */
+  /** How large its weapon is, next to what suits its hands. */
+  reach: number;
   shield: boolean;
   /** Plates of metal over its shoulders, chest, arms and shins. */
   armour: number;
@@ -209,8 +211,8 @@ function skeleton(make: Maker, { colors }: BipedPlan, { up, low, arm, shoulder, 
     make.add(name, to(mixed(a, b, 0.03)), to(mixed(a, b, 0.07)), heads, heads * 0.8, { soft: 0.018, skin: bone }); make.add(name, to(mixed(a, b, 0.94)), to(mixed(a, b, 0.98)), heads * 0.8, heads, { soft: 0.018, skin: bone });
   };
   // The spine, one vertebra after the other.
-  for (let i = 0; i < 17; i++) {
-    const y = 1.00 + i * 0.0335, z = -0.045 - 0.022 * Math.sin((y - 1.0) * 5.2), name = y < 1.07 ? "hips" : y < 1.22 ? "waist" : y < 1.50 ? "chest" : "neck0", r = y > 1.48 ? 0.0165 : 0.0225;
+  for (let i = 0; i < 20; i++) {
+    const y = 1.00 + i * 0.0335, z = -0.045 - 0.022 * Math.sin((y - 1.0) * 5.2) + 0.40 * Math.max(0, y - 1.50), name = y < 1.07 ? "hips" : y < 1.22 ? "waist" : y < 1.50 ? "chest" : y < 1.54 ? "neck0" : "neck1", r = y > 1.48 ? 0.0165 : 0.0225;
     make.add(name, up([0, y, z]), up([0, y + 0.016, z]), r, r, { wide: 1.15, soft: 0.006, skin: old });
     make.add(name, up([0, y, z - 0.014]), up([0, y - 0.010, z - 0.048]), 0.0085, 0.006, { soft: 0.010, skin: old });
   }
@@ -360,31 +362,38 @@ function crown(make: Maker, plan: BipedPlan, nape: V3): [V3, V3] {
 
 /** What it holds and wears, each in a material of its own. */
 function carried(plan: BipedPlan, { up, low, arm, palm, elbow, wrist, shoulder, k }: Frame & { palm: V3; k: number }): Body["layers"] {
-  const metal = new Maker({ ...plan, hair: 0, relief: plan.rust ?? 0.1 }), wood = new Maker({ ...plan, hair: 0, grain: 0.03 }), hide = new Maker({ ...plan, hair: 0, grain: 0.014 }), { weapon, armour } = plan, oak: V3 = [0.115, 0.062, 0.030], iron = plan.metal, size = plan.hands ** 0.5 * (0.6 + 0.4 * k);
+  const metal = new Maker({ ...plan, hair: 0, relief: plan.rust ?? 0.1 }), wood = new Maker({ ...plan, hair: 0, grain: 0.03 }), hide = new Maker({ ...plan, hair: 0, grain: 0.014 }), { weapon, armour } = plan, oak: V3 = [0.115, 0.062, 0.030], iron = plan.metal, large = plan.hands ** 0.5 * (0.6 + 0.4 * k), size = large * plan.reach;
   // The right hand holds it, upright, a little ahead. Only one side has it.
   const gripAt: V3 = [-(palm[0] - 0.020), palm[1] - 0.030 * plan.hands, palm[2] + 0.006];
   // Along its haft, `y` runs away from the hand and `z` towards its edge.
   const at = (along: number, edge = 0, side = 0): V3 => { const c = Math.cos(0.30), s = Math.sin(0.30); return [gripAt[0] + side * size, gripAt[1] + (along * s - edge * c) * size, gripAt[2] + (along * c + edge * s) * size]; };
   const one = (maker: Maker, line: V3[], ra: number, rb: number, color: V3, tip = color, more: Partial<Hard> = {}) => maker.grow("armCR", line, ra * size, rb * size, color, tip, { both: false, rough: 0.6, ...more });
   const haft = (from: number, to: number, r = 0.0145) => one(wood, [at(from), at((from + to) / 2), at(to)], r, r * 0.94, oak, oak, { rough: 0.7 });
-  const blade = (points: [number, number][], thick: number) => one(metal, points.map(([along, edge]) => at(along, edge)), thick, 0.0012, iron, shaded(iron, 1.25), { rough: 0.3, flat: 0.16 });
+  /** A blade between two lines. `edge` is 1 for the side that looks away from its bearer, and -1 for the other. */
+  const forged = (back: [number, number][], edge: [number, number][], thick: number, ground = 0.7, flare = 1) => metal.blades.push({ bone: "armCR", back: back.map(([along, out]) => at(along, out)), edge: edge.map(([along, out]) => at(along, out)), side: [1, 0, 0], thick: thick * size, ground, flare, color: iron, relief: plan.rust ?? 0.1 });
+  /** A blade with two edges: `wide` is half its width along it. */
+  const double = (line: [number, number][], thick: number, ground = 0.28) => { for (const way of [1, -1]) forged(line.map(([along]) => [along, 0]), line.map(([along, wide]) => [along, wide * way]), thick, ground); };
   if (weapon === "club") {
     one(wood, [at(-0.10), at(0.20), at(0.50), at(0.74)], 0.018, 0.066, oak, shaded(oak, 0.8), { rough: 0.85, rings: 5 }); one(wood, [at(0.70), at(0.78), at(0.83)], 0.066, 0.030, shaded(oak, 0.8), shaded(oak, 0.7), { rough: 0.85 });
     for (let i = 0; i < 9; i++) { const a = 0.42 + 0.045 * i, turn = i * 2.4, r = 0.036 + 0.022 * (a - 0.3); one(metal, [at(a, Math.cos(turn) * r, Math.sin(turn) * r), at(a + 0.004, Math.cos(turn) * (r + 0.030), Math.sin(turn) * (r + 0.030)), at(a + 0.006, Math.cos(turn) * (r + 0.062), Math.sin(turn) * (r + 0.062))], 0.0125, 0.001, iron, shaded(iron, 1.3)); }
   } else if (weapon === "sword" || weapon === "dagger") {
     const long = weapon === "sword" ? 1.02 : 0.34, w = weapon === "sword" ? 0.030 : 0.021;
     one(hide, [at(-0.09), at(0), at(0.075)], 0.0135, 0.0135, [0.05, 0.028, 0.016], [0.05, 0.028, 0.016], { rings: 9 }); one(metal, [at(-0.095), at(-0.108), at(-0.124)], 0.021, 0.012, iron);
-    one(metal, [at(0.085, -0.10), at(0.090, 0), at(0.085, 0.10)], 0.0125, 0.0125, iron); blade([[0.08, 0], [0.08 + long * 0.55, 0], [0.08 + long * 0.86, 0], [0.08 + long, 0]], w);
+    one(metal, [at(0.085, -0.10), at(0.090, 0), at(0.085, 0.10)], 0.0125, 0.0125, iron);
+    double([[0.085, w], [0.08 + long * 0.45, w * 0.94], [0.08 + long * 0.84, w * 0.78], [0.08 + long * 0.94, w * 0.48], [0.08 + long, 0.001]], 0.0058);
   } else if (weapon === "axe" || weapon === "hammer") {
     haft(-0.24, 0.66, 0.0165);
     if (weapon === "axe") {
-      for (const side of [1]) for (const [a, b, c] of [[0.50, 0.52, 0.44], [0.54, 0.56, 0.53], [0.58, 0.60, 0.62], [0.62, 0.64, 0.71]]) one(metal, [at(a, 0.005 * side), at(b, 0.085 * side), at(c, 0.175 * side)], 0.026, 0.018, shaded(iron, 0.8), shaded(iron, 1.35), { flat: 0.34, rough: 0.35 });
-      one(metal, [at(0.57, 0), at(0.58, -0.06), at(0.59, -0.13)], 0.030, 0.002, iron, shaded(iron, 1.3), { flat: 0.5 });
+      // A head that grips the haft, a wide blade, and a second one or a spike at its back.
+      one(metal, [at(0.475), at(0.56), at(0.645)], 0.0250, 0.0250, shaded(iron, 0.8), shaded(iron, 0.8), { rough: 0.4 });
+      for (const way of plan.mass >= 1.5 ? [1, -1] : [1]) forged([[0.505, 0.010 * way], [0.56, 0.010 * way], [0.615, 0.010 * way]], [[0.375, 0.150 * way], [0.445, 0.196 * way], [0.56, 0.214 * way], [0.675, 0.196 * way], [0.745, 0.150 * way]], 0.0125, 0.74, 2.1);
+      if (plan.mass < 1.5) one(metal, [at(0.56, -0.02), at(0.565, -0.075), at(0.555, -0.145)], 0.0200, 0.001, iron, shaded(iron, 1.3), { flat: 0.7 });
+      one(metal, [at(0.645), at(0.70), at(0.775)], 0.0185, 0.001, iron, shaded(iron, 1.3));
     } else { metal.add("armCR", at(0.62, -0.13), at(0.62, 0.13), 0.066 * size, 0.066 * size, { single: true, soft: 0.004, skin: metal.skin(iron) }); for (const e of [-0.13, 0.13]) metal.add("armCR", at(0.62, e), at(0.62, e * 1.25), 0.082 * size, 0.082 * size, { single: true, soft: 0.004, skin: metal.skin(shaded(iron, 0.8)) }); }
   } else if (weapon === "spear" || weapon === "staff" || weapon === "scythe") {
     haft(-0.70, 0.92, 0.0145);
-    if (weapon === "spear") { blade([[0.88, 0], [0.98, 0], [1.08, 0], [1.24, 0]], 0.036); one(metal, [at(0.84), at(0.88), at(0.93)], 0.021, 0.017, iron); }
-    else if (weapon === "scythe") one(metal, [at(0.88, -0.03), at(0.96, 0.18), at(0.92, 0.42), at(0.74, 0.66)], 0.040, 0.002, iron, shaded(iron, 1.3), { flat: 0.2, rough: 0.3 });
+    if (weapon === "spear") { double([[0.90, 0.012], [0.965, 0.040], [1.05, 0.032], [1.15, 0.016], [1.23, 0.001]], 0.0068, 0.2); one(metal, [at(0.84), at(0.88), at(0.93)], 0.021, 0.017, iron); }
+    else if (weapon === "scythe") { one(metal, [at(0.84), at(0.885), at(0.93)], 0.0215, 0.0215, shaded(iron, 0.8), shaded(iron, 0.8), { rough: 0.4 }); forged([[0.925, 0.005], [0.985, 0.18], [0.965, 0.38], [0.875, 0.56], [0.735, 0.70]], [[0.855, 0.010], [0.890, 0.17], [0.865, 0.35], [0.800, 0.52], [0.730, 0.695]], 0.0075, 0.5); }
     else {
       // Roots that hold a light.
       for (const turn of [0, 2.1, 4.2]) one(wood, [at(0.88), at(0.97, Math.cos(turn) * 0.060, Math.sin(turn) * 0.060), at(1.06, Math.cos(turn) * 0.046, Math.sin(turn) * 0.046), at(1.10, Math.cos(turn) * 0.010, Math.sin(turn) * 0.010)], 0.0130, 0.005, oak, shaded(oak, 0.8), { rough: 0.8 });
@@ -399,25 +408,31 @@ function carried(plan: BipedPlan, { up, low, arm, palm, elbow, wrist, shoulder, 
     hide.add("chest", up([0.02, 1.16, -0.165 * k]), up([0.10, 1.46, -0.165 * k]), 0.046, 0.052, { single: true, soft: 0.004, skin: hide.skin([0.075, 0.040, 0.022]) });
     for (let i = 0; i < 6; i++) { const x = 0.085 + (i % 3) * 0.018, z = -0.150 * k - (i >> 1) * 0.014, root = up([x, 1.44, z]), end = up([x + 0.020, 1.60 + 0.012 * (i % 2), z]); wood.grow("chest", [root, mixed(root, end, 0.5), end], 0.0038, 0.0038, oak, oak, { both: false }); wood.grow("chest", [mixed(root, end, 0.66), mixed(root, end, 0.82), end], 0.0155, 0.004, [0.5, 0.06, 0.04], [0.6, 0.5, 0.4], { both: false, flat: 0.14 }); }
   }
-  if (plan.shield) {
-    const c: V3 = [palm[0] + 0.050, arm(mixed(elbow, wrist, 0.62))[1], palm[2] + 0.030], r = 0.285 * size;
+  // A bow takes both hands.
+  if (plan.shield && weapon !== "bow") {
+    const c: V3 = [palm[0] + 0.050, arm(mixed(elbow, wrist, 0.62))[1], palm[2] + 0.030], r = 0.285 * large;
     for (let i = 0; i < 1; i++) wood.add("armBL", [c[0], c[1], c[2]], [c[0] + 0.006, c[1], c[2]], r, r, { single: true, wide: 0.14, soft: 0.004, skin: wood.skin(mixed(oak, plan.cloth, 0.55), { relief: 0.30 }) });
-    metal.add("armBL", [c[0] + 0.030, c[1], c[2]], [c[0] + 0.050, c[1], c[2]], 0.062 * size, 0.040 * size, { single: true, soft: 0.01, skin: metal.skin(iron) });
+    metal.add("armBL", [c[0] + 0.030, c[1], c[2]], [c[0] + 0.050, c[1], c[2]], 0.062 * large, 0.040 * large, { single: true, soft: 0.01, skin: metal.skin(iron) });
     const ring = Array.from({ length: 17 }, (_, i): V3 => { const turn = i / 16 * Math.PI * 2; return [c[0] + 0.004, c[1] + Math.sin(turn) * r, c[2] + Math.cos(turn) * r]; });
-    metal.grow("armBL", ring, 0.0165 * size, 0.0165 * size, iron, iron, { both: false });
+    metal.grow("armBL", ring, 0.0165 * large, 0.0165 * large, iron, iron, { both: false });
   }
   if (armour > 0 && (plan.made === "flesh" || plan.made === "bones")) {
     // Pieces that somebody found and strapped on.
     const steel = metal.skin(iron), worn = metal.skin(shaded(iron, 0.75)), q = plan.made === "bones" ? 0.80 : k * 1.03;
-    for (const [i, r] of [0.092, 0.078].entries()) metal.add("armA", arm([shoulder[0] + 0.010 + i * 0.010, shoulder[1] + 0.024 - i * 0.044, shoulder[2]]), arm([shoulder[0] + 0.030 + i * 0.010, shoulder[1] - 0.006 - i * 0.044, shoulder[2]]), r * q, r * 0.94 * q, { soft: 0.004, skin: i ? worn : steel });
-    metal.grow("armA", [arm([shoulder[0] + 0.05, shoulder[1] + 0.08 * q, 0]), arm([shoulder[0] + 0.085, shoulder[1] + 0.13 * q, 0]), arm([shoulder[0] + 0.105, shoulder[1] + 0.185 * q, 0])], 0.020 * q, 0.001, iron, shaded(iron, 1.3));
+    // Over each shoulder four plates, one under the other, with a rim along the lowest.
+    const on = (x: number, y: number, z: number): V3 => arm([shoulder[0] + x * q, shoulder[1] + y * q, shoulder[2] + z * q]);
+    for (const [i, [x, y, r, z]] of ([[-0.012, 0.034, 0.064, 0.040], [0.018, 0.008, 0.064, 0.044], [0.032, -0.030, 0.059, 0.043], [0.038, -0.068, 0.053, 0.040]] as const).entries()) metal.add("armA", on(x, y, -z), on(x, y, z), r * q, r * q, { soft: 0.003, skin: i % 2 ? worn : steel });
+    metal.grow("armA", [on(0.030, -0.098, 0.082), on(0.082, -0.090, 0.046), on(0.094, -0.088, 0), on(0.082, -0.090, -0.046), on(0.030, -0.098, -0.082)], 0.0085 * q, 0.0085 * q, shaded(iron, 1.15), shaded(iron, 1.15), { rough: 0.3 });
+    if (armour > 0.4) metal.grow("armA", [on(0.010, 0.085, 0), on(0.040, 0.135, 0), on(0.062, 0.190, 0)], 0.018 * q, 0.001, iron, shaded(iron, 1.3));
     if (armour > 0.4) { metal.add("armB", arm(mixed(elbow, wrist, 0.25)), arm(mixed(elbow, wrist, 0.90)), 0.054 * q, 0.042 * q, { soft: 0.004, skin: steel }); metal.add("legB", low([0.113, 0.425, 0.004]), low([0.112, 0.150, 0.002]), 0.066 * q, 0.050 * q, { soft: 0.004, skin: steel }); }
     if (armour > 0.7) metal.add("chest", up([0, 1.27, 0.012]), up([0, 1.40, 0.002]), 0.146 * q, 0.148 * q, { wide: 1.27, soft: 0.004, skin: steel });
   }
   if (plan.made === "flesh" || plan.made === "bones") {
     // A belt and a cloth that hangs from it, in front and behind.
     const q = plan.made === "bones" ? 0.88 : k * 1.05 * (1 + 0.12 * plan.fat), belt = hide.skin([0.060, 0.032, 0.018], { rough: 0.5 });
-    hide.add("hips", low([0, 1.005, 0]), low([0, 0.975, 0]), 0.122 * q, 0.126 * q, { wide: 1.22, soft: 0.004, skin: belt });
+    // Around bones there's nothing for it to lie on, so it's a ring.
+    if (plan.made === "bones") hide.grow("hips", Array.from({ length: 17 }, (_, i): V3 => { const turn = i / 16 * Math.PI * 2; return low([Math.sin(turn) * 0.150, 0.992 - 0.012 * Math.cos(turn), -0.005 + Math.cos(turn) * 0.116]); }), 0.0200, 0.0200, [0.060, 0.032, 0.018], [0.060, 0.032, 0.018], { both: false, rough: 0.5 });
+    else hide.add("hips", low([0, 1.005, 0]), low([0, 0.975, 0]), 0.122 * q, 0.126 * q, { wide: 1.22, soft: 0.004, skin: belt });
     for (const [z, long] of [[0.112, 0.40], [-0.122, 0.46]]) {
       // Two strips that meet in the middle, each held by the leg that's next to it.
       const edge = (x: number) => Array.from({ length: 7 }, (_, i) => { const t = i / 6; return { at: low([x * q * (1 + 0.18 * t), 0.985 - long * t, z * q * (1 + 0.10 * t) + Math.sin(x * 60) * 0.008 * t]), bone: t < 0.45 ? "hips" : x < 0.02 ? "hips" : "legA" }; });
@@ -425,5 +440,5 @@ function carried(plan: BipedPlan, { up, low, arm, palm, elbow, wrist, shoulder, 
     }
     metal.add("hips", low([0, 0.990, 0.125 * q]), low([0, 0.988, 0.130 * q]), 0.030 * q, 0.028 * q, { soft: 0.004, skin: metal.skin(shaded(iron, 0.9)) });
   }
-  return ([["metal", metal], ["bark", wood], ["hide", hide]] as const).filter(([, { lumps, hard, sails }]) => lumps.length + hard.length + sails.length).map(([kind, { lumps, hard, sails }]) => ({ kind, lumps, hard, sails }));
+  return ([["metal", metal], ["bark", wood], ["hide", hide]] as const).filter(([, { lumps, hard, sails, blades }]) => lumps.length + hard.length + sails.length + blades.length).map(([kind, { lumps, hard, sails, blades }]) => ({ kind, lumps, hard, sails, blades }));
 }

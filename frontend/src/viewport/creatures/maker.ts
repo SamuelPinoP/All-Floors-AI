@@ -1,5 +1,5 @@
 import type { Lump, Skin, V3 } from "./clay";
-import type { Body, Coloured, Eye, Hard, Joint, Limb, Sail } from "./beast";
+import type { Blade, Body, Coloured, Eye, Hard, Joint, Limb, Sail } from "./beast";
 
 export interface How { single?: boolean; soft?: number; wide?: number; cut?: boolean; skin?: Skin; way?: V3 }
 
@@ -10,6 +10,7 @@ export class Maker {
   readonly hard: Hard[] = [];
   readonly eyes: Eye[] = [];
   readonly sails: Sail[] = [];
+  readonly blades: Blade[] = [];
   readonly limbs: Limb[] = [];
 
   constructor(readonly plan: Coloured) {}

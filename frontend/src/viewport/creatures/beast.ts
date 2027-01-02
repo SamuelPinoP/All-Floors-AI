@@ -26,6 +26,23 @@ export interface Hard {
   few?: boolean;
 }
 
+/** A blade: a thick back, and an edge that it gets thin towards. */
+export interface Blade {
+  bone: string;
+  back: V3[];
+  edge: V3[];
+  /** Which way its side looks. */
+  side: V3;
+  thick: number;
+  /** From where on it's ground down to its edge, from its back at 0 to its edge at 1. */
+  ground: number;
+  /** How late it gets as long as its edge: 1 is straight from the back to the edge. */
+  flare: number;
+  color: V3;
+  /** How much of it is rust, as the metal's surface takes it. */
+  relief: number;
+}
+
 export interface Eye { bone: string; at: V3; r: number; look: V3; both: boolean }
 
 /** A leg: two bones that bend, what comes after them, and what stands on the ground. */
@@ -43,6 +60,7 @@ export interface Body {
   neck: string[];
   tail: string[];
   sails: Sail[];
+  blades?: Blade[];
   ridge: Ridge | null;
   wings: boolean;
   /** Its wings are made of feathers. */
@@ -59,7 +77,7 @@ export interface Body {
   holds?: string;
   shield?: boolean;
   /** What it wears or carries, in another material. */
-  layers?: { kind: "metal" | "bark" | "bone" | "hide" | "shell"; lumps: Lump[]; hard: Hard[]; sails: Sail[] }[];
+  layers?: { kind: "metal" | "bark" | "bone" | "hide" | "shell"; lumps: Lump[]; hard: Hard[]; sails: Sail[]; blades: Blade[] }[];
   /** How much finer than usual it is made, for bodies with sharp edges. */
   fine?: number;
 }

@@ -44,6 +44,11 @@ _ASKS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
     )
 )
+_ITS = re.compile(
+    rf"({_START}(?:make|paint|colou?r|turn|set|change|remove|delete|take\s+(?:off|away)|let|have)\s+)"
+    r"(its|his|her|their)\s+",
+    re.I,
+)
 _SIZES: tuple[tuple[str, float], ...] = (
     (r"(?:twice|two\s+times|2x|double)\s+(?:as\s+(?:big|large|tall)|the\s+size|its\s+size|bigger|larger)", 2.0),
     (r"(?:three\s+times|3x|triple)\s+(?:as\s+(?:big|large|tall)|the\s+size|its\s+size|bigger|larger)", 3.0),
@@ -106,6 +111,8 @@ def _called(obj: dict[str, Any]) -> str:
 
 def _asked(text: str, creatures: list[dict[str, Any]], selected: str | None) -> tuple[list[dict[str, Any]], str] | None:
     """Who a sentence is about, and how they should be."""
+    # "Its axe" is the axe of it, like "the ogre's axe".
+    text = _ITS.sub(lambda found: f"{found[1]}{'them' if found[2].casefold() == 'their' else 'it'}'s ", text, count=1)
     for pattern, like in _ASKS:
         found = pattern.match(text)
         if not found:
@@ -119,7 +126,7 @@ def _asked(text: str, creatures: list[dict[str, Any]], selected: str | None) -> 
         words = said["who"].split()
         for at in range(min(len(words) - 1, 6), 0, -1):
             if whom := _whom(" ".join(words[:at]), creatures, selected):
-                return whom, " ".join(words[at:])
+                return whom, re.sub(r"^(?:out\s+)?of\s+", "made of ", " ".join(words[at:]))
     return None
 
 

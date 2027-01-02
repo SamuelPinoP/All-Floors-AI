@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { feels } from "../foes/skin";
 
 /** What a creature is covered in. */
-export const SKINS = ["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly", "stone"] as const;
+export const SKINS = ["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly", "stone", "ice"] as const;
 export type SkinKind = (typeof SKINS)[number];
 
 const NOISE = /* glsl */ `
@@ -52,11 +52,12 @@ const FRAGMENT_HEAD = `
   #endif
   ${NOISE}
   float coatTall = 0.0, coatWet = 1.0, coatMetal = 0.0, coatDeep = 1.0, isEye = 0.0;
-  vec3 coatShine = vec3(0.0);
-  vec3 coatBump(vec3 at, vec3 n, float tall, float side) {
+  vec3 coatShine = vec3(0.0), coatLean = vec3(0.0);
+  // Its lean is how the height changes along each way of the body at rest.
+  vec3 coatBump(vec3 at, vec3 n, float tall, vec3 lean, float side) {
     vec3 sx = dFdx(at), sy = dFdy(at), a = cross(sy, n), b = cross(n, sx);
     float det = dot(sx, a) * side;
-    return normalize(abs(det) * n - sign(det) * (dFdx(tall) * a + dFdy(tall) * b));
+    return normalize(abs(det) * n - sign(det) * ((dFdx(tall) + dot(lean, dFdx(vRest))) * a + (dFdy(tall) + dot(lean, dFdy(vRest))) * b));
   }
 `;
 
@@ -111,6 +112,25 @@ const SURFACE: Record<SkinKind, string> = {
     coatTall = vCoat.z * (0.0032 * chips + 0.0010 * grainy - 0.0040 * split);
     coatBase *= (0.62 + 0.42 * broad + 0.24 * grainy) * (1.0 - 0.55 * split);
     coatBase = mix(coatBase, vec3(0.30, 0.31, 0.16), 0.55 * lichen);`,
+  ice: `
+    // Cut by flat faces, each leaning its own way.
+    vec3 at_ = vRest / grain * vec3(1.0, 0.62, 1.0) + 0.9 * vec3(coatNoise(vRest * 21.0), coatNoise(vRest * 21.0 + 9.0), coatNoise(vRest * 21.0 + 17.0)); float near = 9.0, next_ = 9.0, own_ = 0.0;
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+      vec3 g = vec3(x, y, z), c = floor(at_) + g, o = fract(at_) - g - 0.15 - 0.7 * vec3(coatHash(c), coatHash(c + 31.7), coatHash(c + 74.3));
+      float d = dot(o, o);
+      if (d < near) { next_ = near; near = d; own_ = coatHash(c + 11.9); coatLean = vec3(coatHash(c + 3.3), coatHash(c + 5.1), coatHash(c + 8.7)) - 0.5; } else if (d < next_) next_ = d;
+    }
+    float rim = 1.0 - smoothstep(0.0, 0.05, sqrt(next_) - sqrt(near)), broad = coatRough(vRest * 8.0), fog = coatRough(vRest * 19.0 + 4.0), fine = coatNoise(vRest * 330.0);
+    // White planes where it has split inside, and frost on what looks up.
+    float split = smoothstep(0.060, 0.0, abs(coatRough(vRest * vec3(12.0, 7.0, 12.0) + 2.0) - 0.5)) * smoothstep(0.45, 0.70, broad), frost = smoothstep(0.62, 0.92, 0.42 * fog + 0.22 * broad + 0.42 * vRestUp.y + 0.12 * fine);
+    float facing = abs(dot(normalize(vNormal), normalize(vViewPosition))), thin = pow(1.0 - facing, 1.6);
+    coatLean *= vCoat.z * 0.9 * (1.0 - 0.8 * frost);
+    coatTall = 0.0004 * fine * frost;
+    vec3 deep = coatBase * vec3(0.03, 0.15, 0.36), pale = coatBase * vec3(0.36, 0.72, 0.95);
+    coatBase = mix(mix(deep, pale, clamp(-0.06 + 0.07 * own_ + 1.05 * smoothstep(0.30, 0.72, 0.6 * fog + 0.4 * broad) * 0.6 + 0.75 * thin, 0.0, 1.0)), vec3(0.84, 0.92, 0.98), clamp(0.42 * split + 0.05 * rim + 0.85 * frost, 0.0, 0.92));
+    // Light that went in elsewhere comes out at its thin rims.
+    coatShine = vCoatColor.rgb * vec3(0.16, 0.52, 0.95) * (0.02 + 0.20 * thin) * (1.0 - frost);
+    coatWet = mix(0.45 + 0.6 * own_, 5.0, max(frost, 0.35 * split));`,
   jelly: `
     float cloud = coatRough(vRest * 7.0 + vec3(0.0, -0.1, 0.0)), lump = coatNoise(vRest * 26.0);
     vec3 bubble = coatCells(vRest * 15.0);
@@ -195,7 +215,7 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, orbs = false, slit, 
           #else
             // What is smaller than a dot of the picture would only flicker.
             vec3 dot_w = fwidth(vRest);
-            if (isEye < 0.5) normal = coatBump(-vViewPosition, normal, coatTall * (1.0 - smoothstep(0.10, 0.45, max(dot_w.x, max(dot_w.y, dot_w.z)) / max(0.004, grain))), faceDirection);
+            if (isEye < 0.5) normal = coatBump(-vViewPosition, normal, coatTall * (1.0 - smoothstep(0.10, 0.45, max(dot_w.x, max(dot_w.y, dot_w.z)) / max(0.004, grain))), coatLean, faceDirection);
           #endif`)
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance = coatShine + vCoatColor.rgb * vCoatGlow;\n  #include <emissivemap_fragment>");
     };

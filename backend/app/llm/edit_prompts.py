@@ -112,12 +112,12 @@ Rules:
   already do what they are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
 - An animal or a monster is kind creature, an enemy, with creature {kind, and only what was said of these}: coat (fur,
-  hide, scales, bone, shell, metal, bark, jelly, stone), pattern (stripes, spots, patches, saddle, plain), horns (short,
-  curved, ram, long, antlers, crown, nose, none), wings (skin, feathers, none), spikes (spikes, plates, none), weapon,
-  shield, armor and rust from 0 to 1, eyes (calm, glow), shares of the usual (1) for bulk, head, legs, arms, neck, tail,
-  hair, horn_size and wing_size, and hex for belly, marks, iris, cloth, metal, horn_color and wing_color. color is its
-  back, text says how it fights, as for enemy. Give no size unless stated. The closest creature.kind counts: CREATURES.
-  update_object takes creature too, for one in the scene.
+  hide, scales, bone, shell, metal, bark, jelly, stone, ice), pattern (stripes, spots, patches, saddle, plain), horns
+  (short, curved, ram, long, antlers, crown, nose, none), wings (skin, feathers, none), spikes (spikes, plates, none),
+  weapon, shield, armor and rust from 0 to 1, eyes (calm, glow), shares of the usual (1) for bulk, head, legs, arms,
+  neck, tail, hair, horn_size, wing_size and weapon_size, and hex for belly, marks, iris, cloth, metal, horn_color and
+  wing_color. color is its back, text says how it fights, as for enemy. Give no size unless stated. The closest
+  creature.kind counts: CREATURES. update_object takes creature too, for one in the scene.
 - People never use add_object, update_object or move_object. Use add_person and direct_person with
   the user's own words for who, near, wearing and visit. Never work out positions for people.
 - For non-buildings give size as [width, height, depth], including when only height

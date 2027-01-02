@@ -16,7 +16,7 @@ from app.engines.creatures import KINDS, sized, tones
 from app.engines.creatures import changed as look_changed
 from app.schemas import EnvironmentBlueprint
 from app.services.creature_ways import ANY, ARROW, CHARGE, ONLY, STRIKE, TAKES, THROW, UNLIKE_IT, casts
-from app.services.creature_words import ELEMENTS, Seen, looks, named, without_body
+from app.services.creature_words import ELEMENTS, Seen, full_of, looks, named, without_body
 from app.services.designs import MAX_ROUNDS, NoDesign
 from app.services.enemy_words import changed as foe_changed
 from app.services.enemy_words import enemy_wanted, foe_in_words, read_about
@@ -579,7 +579,8 @@ def _takes(recipe: Recipe, usual: Plan) -> list[Plan]:
         for part, value in foe.items():
             ways[part] = round(ways[part] * value, 1) if part in ("health", "speed", "strength") else value
         if full:
-            _, tone, color, fights = ELEMENTS[full]
+            _, _, color, fights = ELEMENTS[full]
+            tone = full_of(full, KINDS[usual.body].form if usual.body in KINDS else "")
             own, glow = {**tone, **own}, tone["iris"]
             attack = fights.get("attack")
             ways |= {part: value for part, value in fights.items() if part != "attack"}

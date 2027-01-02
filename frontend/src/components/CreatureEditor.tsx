@@ -9,7 +9,7 @@ import { ColorField, FieldGroup, Select, Slider, Switch } from "../ui/Field";
 
 type Look = CreatureShape["look"];
 const named = <T extends string>(names: Record<T, string>) => (Object.keys(names) as T[]).map((value) => ({ value, label: names[value] }));
-const COATS = named<Look["coat"]>({ fur: "Fur", hide: "Bare hide", scales: "Scales", shell: "Shell", bone: "Bone", metal: "Metal", stone: "Stone", bark: "Bark", jelly: "Jelly" });
+const COATS = named<Look["coat"]>({ fur: "Fur", hide: "Bare hide", scales: "Scales", shell: "Shell", bone: "Bone", metal: "Metal", stone: "Stone", bark: "Bark", jelly: "Jelly", ice: "Ice or crystal" });
 const PATTERNS = named<Look["pattern"]>({ plain: "None", saddle: "Dark back", stripes: "Stripes", spots: "Spots", patches: "Patches" });
 const HORNS = named<Look["horns"]>({ none: "None", short: "Short", curved: "Curved", long: "Long and straight", ram: "Like a ram's", antlers: "Antlers", crown: "A crown of them", nose: "One on the nose" });
 const WINGS = named<Look["wings"]>({ none: "None", skin: "Skin, like a bat's", feathers: "Feathers" });
@@ -51,7 +51,8 @@ export function CreatureEditor({ object, busy, edit, onTry }: { object: SceneObj
       {has("wings") && look.wings !== "none" && slider("wing_size", "Size of the wings", 0.4, 2.5)}
       {has("spikes") && <Select label="Along its back" value={look.spikes} options={SPIKES} disabled={busy} onChange={(spikes) => choose({ spikes })} />}
       {has("weapon") && <Select label="In its hand" value={look.weapon} options={WEAPONS} disabled={busy} onChange={(weapon) => choose({ weapon })} />}
-      {has("shield") && <Switch label="Carries a shield" checked={look.shield} disabled={busy} onChange={(shield) => choose({ shield })} />}
+      {has("weapon") && look.weapon !== "none" && slider("weapon_size", "Size of what it holds", 0.5, 2)}
+      {has("shield") && look.weapon !== "bow" && <Switch label="Carries a shield" checked={look.shield} disabled={busy} onChange={(shield) => choose({ shield })} />}
       {has("armor") && slider("armor", "Armor", 0, 1)}
       {metal && slider("rust", "Rust", 0, 1)}
     </FieldGroup>

@@ -3,9 +3,9 @@ under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Nobody has
 to be named when a game or a film uses them.
 
 Steps, running, landings, knocks, splashes, the creek, waves, wind, leaves,
-thunder, ice, fire,
-golems, coins, latches, doors, a bell and a motor are built from recordings that
-their authors gave away under CC0:
+thunder, ice, fire, golems, animals and monsters, arrows, coins, latches, doors,
+a bell and a motor are built from recordings that their authors gave away under
+CC0:
 
 - Kenney (https://kenney.nl): "Impact Sounds" and "RPG Audio".
 - Ryding, worthahep88, lolamadeus and Yuval (https://freesound.org, sounds
@@ -17,6 +17,10 @@ their authors gave away under CC0:
 - Ali_6868 (https://freesound.org, pack 21608), as cut for C-Dogs SDL.
 - Wyzowl: "SFX Kit".
 - rubberduck (https://opengameart.org): "100 CC0 SFX".
+- Authors on OpenGameArt (https://opengameart.org) and Freesound
+  (https://freesound.org), in the package game-sound-effects 0.2.6, which
+  names no author for each file: the voices of animals and monsters, and
+  arrows.
 - Versilian Studios (https://github.com/sgossner/VSCO-2-CE): "VSCO 2 Community
   Edition", the instruments that play the music.
 

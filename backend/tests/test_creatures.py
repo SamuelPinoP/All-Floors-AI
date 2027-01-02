@@ -5,9 +5,10 @@ from __future__ import annotations
 import random
 import re
 from pathlib import Path
+from typing import get_args
 
 import pytest
-from app.engines.creatures import KINDS, CreatureLook, changed, made, sized
+from app.engines.creatures import KINDS, Coat, CreatureLook, changed, made, sized
 from app.services.creature_edits import creature_changes
 from app.services.creature_words import looks, named, without_body
 from app.services.enemy_designs import COUNT, alike, command_of, fresh, missing, read
@@ -29,9 +30,9 @@ TEN = [
     ("create a green slime that hops after me", "slime", {}, {"moves": "walk"}, 1),
     ("Add a huge walking tree that throws rocks", "treant", {}, {"attacks": [{"how": "throw"}]}, 1),
     ("five bats", "bat", {}, {"moves": "fly"}, 5),
-    ("Add a minotaur with a huge axe that charges at me", "minotaur", {"weapon": "axe"},
+    ("Add a minotaur with a huge axe that charges at me", "minotaur", {"weapon": "axe", "weapon_size": 1.35},
      {"attacks": [{"how": "charge"}]}, 1),
-    ("an ice scorpion that is weak to fire", "scorpion", {"eyes": "glow"}, {"weak": ["fire"]}, 1),
+    ("an ice scorpion that is weak to fire", "scorpion", {"eyes": "glow", "coat": "ice"}, {"weak": ["fire"]}, 1),
 ]
 
 
@@ -86,6 +87,8 @@ def test_the_studio_models_the_kinds_that_the_chat_knows() -> None:
     for name, maker in bodies.items():
         if maker in forms:
             assert KINDS[name].form == forms[maker], name
+    coats = (FRONTEND / "viewport" / "creatures" / "coat.ts").read_text(encoding="utf-8")
+    assert re.findall(r'"(\w+)"', re.search(r"SKINS = \[(.+?)\]", coats)[1]) == list(get_args(Coat))
     recordings = (FRONTEND / "sound" / "recordings.ts").read_text(encoding="utf-8")
     throats = set(re.findall(r'"(\w+)"', re.search(r"THROATS = \[(.+?)\]", recordings)[1]))
     assert {kind.foe["voice"] for kind in KINDS.values()} <= throats | {"stone"}
@@ -135,8 +138,9 @@ def test_what_was_said_about_the_ten_is_so() -> None:
                                                 "eyes": "glow"}, "#e9e7e1"),
     ("without horns or a tail", {"horns": "none"}, None),
     ("made of stone", {"coat": "stone"}, "#85878a"),
+    ("made of ice", {"coat": "ice"}, "#a7c4da"),
     ("in golden armor, with a red cloak and a big hammer",
-     {"weapon": "hammer", "armor": 1.0, "metal": "#b38a35", "cloth": "#8f2a1f"}, None),
+     {"weapon": "hammer", "weapon_size": 1.35, "armor": 1.0, "metal": "#b38a35", "cloth": "#8f2a1f"}, None),
     # The horns are black, and not all of it.
     ("with huge black horns", {"horns": "curved", "horn_size": 1.6, "horn_color": "#1f1e21"}, None),
     ("fat, with long legs", {"bulk": 1.35, "legs": 1.3}, None),
@@ -177,6 +181,21 @@ def test_several_come_as_a_group_and_another_design_takes_their_place(world) -> 
     assert {each["parts"]["foe"]["keeps"] for each in pack} == {9.0}
     pick(turn, 1)
     assert len(beasts()) == 3 and beasts()[0]["label"] != "Wolf"
+
+
+def test_what_it_holds_gets_larger_and_goes(world) -> None:
+    say, pick, beasts = world
+    pick(say("add an ogre that attacks me with a huge axe"))
+    look = lambda: {name: beasts()[0]["asset"]["params"].get(name) for name in ("weapon", "weapon_size", "coat")}  # noqa: E731
+    assert look() == {"weapon": "axe", "weapon_size": 1.35, "coat": None}
+    say("give it a small sword")
+    assert look()["weapon"] == "sword" and look()["weapon_size"] == 0.75
+    say("make its sword bigger")
+    assert look()["weapon_size"] == 1.35
+    say("make it out of ice")
+    assert look()["coat"] == "ice"
+    say("take away its sword")
+    assert look()["weapon"] == "none"
 
 
 def test_a_creature_changes_by_the_chat(world) -> None:
