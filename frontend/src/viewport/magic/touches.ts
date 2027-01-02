@@ -2,12 +2,15 @@ import * as THREE from "three";
 import type { Ally } from "../../engine/allies";
 import type { Fight, Happening } from "../../engine/fight";
 import { Foe } from "../../engine/foes";
+import type { Spell, V3 } from "../../engine/spells";
 import { AROUND, type Around } from "./light";
 import type { Stage } from "./magic";
 import { TILE } from "./motes";
 import { COIL, GUST, HALO, RING, Ribbons, TETHER, type Band } from "./ribbons";
 
-const LIFE = new THREE.Color(1.1, 3.4, 0.9), GOLD = new THREE.Color(3.6, 2.7, 0.9), AIR = new THREE.Color(1.25, 1.32, 1.38), DUST = new THREE.Color(0.52, 0.45, 0.36), DRAG = new THREE.Color(1.5, 0.75, 2.9), SLEEP = new THREE.Color(0.42, 0.46, 1.5);
+const LIFE = new THREE.Color(1.1, 3.4, 0.9), GOLD = new THREE.Color(3.6, 2.7, 0.9), AIR = new THREE.Color(1.25, 1.32, 1.38), DUST = new THREE.Color(0.52, 0.45, 0.36), DRAG = new THREE.Color(1.5, 0.75, 2.9), SLEEP = new THREE.Color(0.42, 0.46, 1.5), SIDE = new THREE.Color(0.55, 2.1, 1.0);
+/** What somebody comes in, by what the spell that calls them is made of. */
+const COMES: Record<Spell["element"], THREE.Color> = { ice: new THREE.Color(0.9, 2.0, 3.4), fire: new THREE.Color(4.2, 1.5, 0.35), lightning: new THREE.Color(2.0, 1.9, 4.2), stone: new THREE.Color(2.3, 1.55, 0.75), dark: new THREE.Color(1.3, 0.55, 2.6), ghost: new THREE.Color(0.7, 3.0, 2.5) };
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 
 const VERTEX = `
@@ -101,7 +104,11 @@ export class Touches {
   private dreams = new Map<Foe, { due: number; there: number; seeds: number[] }>();
   private bands: Ribbons;
   /** Gusts that run over somebody, and threads that draw them to the player. */
-  private blows: { band: Band; lasts: number; who: Who }[] = [];
+  private blows: { band: Band; lasts: number; who: Who; /** Its ends stay where they are. */ still?: boolean }[] = [];
+  /** How many at the player's side were called, each with a light around its feet. */
+  private helpers = 0;
+  /** Flashes that light up what is around them. */
+  private flashes: { at: THREE.Vector3; colour: THREE.Color; left: number }[] = [];
   /** Whether the world is seen from the player's own eyes. */
   private inside = false;
   private player: Body = { x: 0, y: 0, z: 0, tall: 1.8 };
@@ -112,12 +119,15 @@ export class Touches {
     stage.group.add(this.shells, this.bands);
   }
 
-  get busy() { return this.shielded.size + this.healed.length + this.blows.length + this.dreams.size > 0; }
+  get busy() { return this.shielded.size + this.healed.length + this.helpers + this.flashes.length + this.blows.length + this.dreams.size > 0; }
 
   /** `feet` is where the player stands. */
   happen(event: Happening, feet: Pick<Body, "x" | "y" | "z">) {
-    if (event.what !== "touches") return;
     Object.assign(this.player, feet);
+    if (event.what === "comes") return this.comes(event.ally);
+    if (event.what === "goes") return this.goes(event.ally);
+    if (event.what === "jumps") return this.jumps(event.from, event.to, event.spell);
+    if (event.what !== "touches") return;
     const { effect, who, way } = event, body = who ?? this.player;
     if (effect === "heal") {
       const going = this.healed.find((each) => each.who === who);
@@ -130,6 +140,58 @@ export class Touches {
       }
     } else if (effect === "push") this.gust(body, way);
     else if (effect === "pull") this.drag(who, body, way);
+  }
+
+  /** Light winds up around the place where somebody comes, and a ring of mist and dust runs out from it. */
+  private comes(ally: Ally) {
+    const { x, y, z, tall, home: { size: [wide, , long] }, called } = ally, colour = COMES[called?.spell.element ?? "ghost"], out = Math.max(wide, long) * 0.5 + 0.25, low = y - ally.lift;
+    this.wound(new THREE.Vector3(x, low, z), out, tall + ally.lift, colour);
+    this.spread(new THREE.Vector3(x, low, z), out, colour, 46);
+  }
+
+  /** What was there falls apart into grains of light that rise and go out. */
+  private goes({ x, y, z, turn, tall, home: { size: [wide, , long] }, called }: Ally) {
+    const { motes, share } = this.stage, colour = COMES[called?.spell.element ?? "ghost"], sin = Math.sin(turn), cos = Math.cos(turn);
+    for (let i = 0; i < 90 * (0.35 + 0.65 * share); i++) {
+      const aside = roll(-0.4, 0.4) * wide, ahead = roll(-0.45, 0.45) * long, up = roll(0.1, 0.95) * tall;
+      motes.put({ at: new THREE.Vector3(x + cos * aside + sin * ahead, y + up, z - sin * aside + cos * ahead), speed: new THREE.Vector3(roll(-0.5, 0.5), roll(0.2, 1.4), roll(-0.5, 0.5)), size: roll(0.03, 0.09) * (0.7 + tall * 0.3), life: roll(0.5, 1.6), colour, shines: 1, tile: i % 4 ? TILE.glow : TILE.glint, drag: 1.6, lift: 0.7, turns: roll(-2, 2), fadeIn: 0.1 });
+      if (i % 5 === 0) motes.put({ at: new THREE.Vector3(x + cos * aside + sin * ahead, y + up, z - sin * aside + cos * ahead), size: roll(0.2, 0.4) * tall, grows: 0.5 * tall, life: roll(0.6, 1.2), colour: colour.clone().multiplyScalar(0.10), shines: 1, tile: TILE.smoke, lift: 0.3, fadeIn: 0.25 });
+    }
+    this.flashes.push({ at: new THREE.Vector3(x, y + tall * 0.5, z), colour, left: 0.6 });
+  }
+
+  /** The player is gone here and there at once: threads of light between both places, and a ring where they come down. */
+  private jumps(from: V3, to: V3, spell: Spell) {
+    const colour = COMES[spell.element], a = new THREE.Vector3(...from), b = new THREE.Vector3(...to), way = b.clone().sub(a).setY(0).normalize(), { motes, share } = this.stage;
+    for (let i = 0; i < 7; i++) this.blows.push({ who: null, still: true, lasts: roll(0.4, 0.65), band: { kind: TETHER, from: a.clone().setY(a.y + roll(0.5, 1.5)), to: b.clone().setY(b.y + roll(0.5, 1.5)), age: -0.03 * i, seed: (i + Math.random() * 0.5) / 7, wide: roll(0.2, 0.55), power: 0, colour } });
+    this.wound(a, 0.5, 1.8, colour);
+    this.wound(b, 0.6, 1.8, colour);
+    for (const spot of [a, b]) {
+      this.blows.push({ who: null, lasts: 0.6, band: { kind: RING, from: spot.clone().setY(spot.y + 0.95), to: way.clone(), age: 0, seed: Math.random(), wide: 1.5, power: 0, colour: AIR } });
+      // What was left behind hangs in the air for a moment, in the shape of somebody.
+      for (let i = 0; i < 70 * (0.35 + 0.65 * share); i++) {
+        const up = Math.random(), wide = up > 0.86 ? 0.11 : up > 0.48 ? 0.24 : 0.17, run = spot === a ? roll(0.2, 3.5) : roll(-0.6, 0.6);
+        motes.put({ at: spot.clone().add(new THREE.Vector3(roll(-wide, wide), 0.05 + up * 1.75, roll(-wide, wide))), speed: new THREE.Vector3(way.x * run + roll(-0.2, 0.2), roll(0, 0.7), way.z * run + roll(-0.2, 0.2)), size: roll(0.025, 0.07), life: roll(0.35, 1.1), colour, shines: 1, tile: i % 5 ? TILE.glow : TILE.glint, drag: 2.4, lift: 0.3, fadeIn: 0.06 });
+      }
+    }
+    this.spread(b, 0.6, colour, 30);
+    this.stage.shake(0.25, b);
+  }
+
+  /** Threads of light that wind up around a place. */
+  private wound(at: THREE.Vector3, out: number, tall: number, colour: THREE.Color) {
+    for (const [seed, late, strong] of [[0.02, 0, 1], [0.35, 0.08, 0.8], [0.69, 0.04, 1], [0.2, 0.2, 0.5]]) this.blows.push({ who: null, lasts: 0.85, band: { kind: COIL, from: at.clone(), to: new THREE.Vector3(out * 1.15, tall * 1.1, 0), age: -late, seed, wide: out * 0.55, power: strong, colour } });
+    this.flashes.push({ at: at.clone().setY(at.y + tall * 0.5), colour, left: 0.7 });
+  }
+
+  /** Mist and dust that run out over the ground, and sparks between them. */
+  private spread(at: THREE.Vector3, out: number, colour: THREE.Color, many: number) {
+    const { motes, share, height } = this.stage;
+    for (let i = 0; i < many * (0.35 + 0.65 * share); i++) {
+      const turn = i * 2.4, fast = roll(1.2, 3.2) * (0.6 + out * 0.5), x = at.x + Math.cos(turn) * out * 0.5, z = at.z + Math.sin(turn) * out * 0.5, low = height(x, z), speed = (up: number, by = 1) => new THREE.Vector3(Math.cos(turn) * fast * by, up, Math.sin(turn) * fast * by);
+      motes.put({ at: new THREE.Vector3(x, low + roll(0.05, 0.25), z), speed: speed(roll(0.1, 0.5)), size: roll(0.3, 0.6) * (0.5 + out * 0.5), grows: roll(0.5, 1), life: roll(0.6, 1.3), colour: DUST, thick: 0.16, tile: TILE.smoke, drag: 2.6, fadeIn: 0.1 });
+      if (i % 2) motes.put({ at: new THREE.Vector3(x, low + 0.1, z), speed: speed(roll(0.8, 3), 1.2), size: roll(0.02, 0.06), life: roll(0.5, 1.2), colour, shines: 1, tile: TILE.glow, drag: 1.4, lift: -1.2, streak: 0.04, fadeIn: 0.04, floor: low });
+    }
   }
 
   /** Air that runs over somebody the way they are pushed, and the dust it takes along. */
@@ -199,7 +261,9 @@ export class Touches {
       const { band, lasts, who } = this.blows[i];
       if ((band.age += delta / lasts) >= 1) { this.blows.splice(i, 1); continue; }
       if (band.age < 0) continue;
-      if (band.kind === TETHER) {
+      if (this.blows[i].still) band.power = Math.sin(Math.PI * band.age) ** 0.5;
+      else if (band.kind === COIL) { shown.push({ ...band, power: band.power * Math.min(1, band.age * 8) * Math.min(1, (1 - band.age) * 3) }); continue; }
+      else if (band.kind === TETHER) {
         const body = who ?? player;
         band.from.set(body.x, body.y + body.tall * 0.55, body.z);
         // It ends in the player's hands, and below the eye that looks along it.
@@ -208,6 +272,17 @@ export class Touches {
         lights.set(1, band.from, DRAG, 0.5 * band.power);
       } else band.power = 0.95 * Math.sin(Math.PI * Math.min(1, band.age)) ** 0.7;
       shown.push(band);
+    }
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const flash = this.flashes[i];
+      if ((flash.left -= delta) <= 0) this.flashes.splice(i, 1); else lights.set(1, flash.at, flash.colour, 0.9 * Math.min(1, flash.left * 2.2));
+    }
+    // A golem that helps looks like one that doesn't, so whoever was called stands in a ring of light.
+    this.helpers = 0;
+    for (const ally of fight.allies) if (ally.called) {
+      this.helpers++;
+      const { x, z, home: { size: [wide, , long] } } = ally, out = Math.max(wide, long * 0.8) * 0.5 + 0.3, low = new THREE.Vector3(x, this.stage.height(x, z) + 0.1, z);
+      for (const seed of [0.07, 0.4, 0.73]) shown.push({ kind: HALO, from: low, to: new THREE.Vector3(out, 0.02, 0), age: 0, seed, wide: 1, power: 0.55 * ally.there * (ally.beaten ? 0.3 : 1), colour: SIDE });
     }
     for (const { foe } of fight.foes) {
       const sleeps = foe.sleeps > 0 && !foe.beaten, known = this.dreams.get(foe);

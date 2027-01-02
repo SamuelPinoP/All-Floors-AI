@@ -2403,6 +2403,48 @@ def describe_an_enemy(studio: Studio) -> str:
     return f"three wolves {close:.1f} m apart got horns by a sentence, a minotaur turned to ice by hand, and both came in Play"
 
 
+def call_a_helper(studio: Studio) -> str:
+    """Describe a spell that calls somebody, change who comes by hand, then call them in Play."""
+    page = studio.page
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def helper() -> dict:
+        [spell] = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]["spells"]
+        [effect] = [each for each in spell["does"] if each["what"] == "summon"]
+        return effect["helper"]
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Create a spell on F that summons a wolf for 40 seconds")
+    prompt.press("Enter")
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(1500)
+    studio.shot("helper-designs")
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    assert (helper()["label"], helper()["count"]) == ("Wolf", 1), helper()
+
+    # Who comes is opened under what the spell does, and changes like a creature in the world.
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("combobox", name="Horns").select_option("curved")
+    changed = Studio.command(saved.value, "The horns of a helper")["spell"]["does"][0]["helper"]
+    assert changed["look"]["horns"] == "curved", changed
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    prompt.fill("Make the wolf bigger")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer").last).to_contain_text("wolf", timeout=60_000)
+    assert helper()["size"][1] > 1 and helper()["look"]["horns"] == "curved", helper()
+    studio.shot("helper-panel")
+
+    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    page.get_by_role("list", name="Spells").get_by_role("listitem").wait_for(timeout=60_000)
+    page.keyboard.press("f")
+    page.wait_for_function("document.querySelector('[data-called]')?.hidden === false", timeout=120_000)
+    page.wait_for_timeout(3000)
+    studio.shot("helper-play")
+    return f"a wolf got curved horns by hand, grew to {helper()['size'][1]:g} m by a sentence, and came at the press of F"
+
+
 WINDOWS_APP = """(() => {
     // Plays packaging/windows/installer/StudioWindow.cs: what the page says is kept, and answered as the window would.
     const listeners = new Set(), news = { kind: 'update', state: 'looking', version: '', installed: '0.5.9', share: 0, why: '', automatic: true };
@@ -2494,6 +2536,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "person": ("Somebody from a description", describe_somebody),
     "spell": ("A spell from a sentence", cast_a_spell),
     "creature": ("Animals and monsters from a sentence", describe_an_enemy),
+    "helper": ("Somebody called by a spell", call_a_helper),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
@@ -2555,7 +2598,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "helper": 170, "keyboard": 65,
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,

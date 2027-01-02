@@ -150,6 +150,9 @@ export class GameWorld {
   private signals: { name: string; from: Live }[] = [];
   private told = new Set<string>();
 
+  /** Puts the player somewhere else, such as where a spell took them. */
+  send(to: [number, number, number]) { this.host.sendPlayer(to); }
+
   constructor(objects: SceneObject[], private host: Host) {
     this.everything = objects;
     const moving = changing(objects);

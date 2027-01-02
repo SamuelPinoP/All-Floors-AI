@@ -24,7 +24,7 @@ export const RESTS = { strike: 0.8, charge: 1.5, throw: 1.3, cast: 2.2 } as cons
 /** How much of a spell's harm comes through to somebody who is weak to it, and to somebody who is tough against it. */
 export const THROUGH = { weak: 2, tough: 0.35 };
 /** How high one that flies stays over the ground, and one that floats. */
-const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
+export const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
 
 /** Enemies with a body of their own (`viewport/foes`). Everything else is moved as one piece, and people by their bones. */
 export const MADE = ["golem", "wraith", "creature"];

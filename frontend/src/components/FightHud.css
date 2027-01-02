@@ -179,6 +179,23 @@
   height: 5px;
 }
 
+.fight__side li[hidden] {
+  display: none;
+}
+
+.fight__called {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.fight__stays {
+  color: var(--text-2);
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--shadow-text);
+}
+
 .fight__friend {
   overflow: hidden;
   color: var(--text-1);

@@ -19,12 +19,17 @@ export const EFFECTS: Record<What, { name: string; much?: [label: string, unit: 
   sleep: { name: "Puts to sleep", lasts: true, starts: { what: "sleep", whom: "enemies", much: 0, lasts: SLEEPS } },
   heal: { name: "Heals", much: ["Health", "", 300], starts: { what: "heal", whom: "you", much: 20, lasts: 0 } },
   shield: { name: "Shields", much: ["Health it holds back", "", 300], lasts: true, starts: { what: "shield", whom: "you", much: 40, lasts: 8 } },
+  summon: { name: "Calls a helper", much: ["Health of each", "", 2000], lasts: true, starts: { what: "summon", whom: "you", much: 0, lasts: 20 } },
+  jump: { name: "Takes you there", much: ["How far at most", "m", 100], starts: { what: "jump", whom: "you", much: 15, lasts: 0 } },
 };
 
 /** Whom an effect can touch. A player can't be slowed or blinded yet, and nobody shields an enemy. */
-export const whomFor = (what: What): Effect["whom"][] => [
+export const whomFor = (what: What): Effect["whom"][] => what === "summon" || what === "jump" ? ["you"] : [
   ...(what === "shield" ? [] : ["enemies" as const]), ...(["damage", "push", "heal", "shield"].includes(what) ? ["you" as const] : []), "everyone", "allies",
 ];
+
+/** Dark glass goes on for a long way, so there is no one place in it where somebody could come or go. */
+export const canDo = (what: What, { field }: Pick<SpellPart, "field">) => !(field && (what === "summon" || what === "jump"));
 
 /** An effect that does something else now. It keeps whom it touches where that still goes. */
 export const doing = (old: Effect, what: What): Effect => ({ ...EFFECTS[what].starts, whom: whomFor(what).includes(old.whom) ? old.whom : EFFECTS[what].starts.whom });

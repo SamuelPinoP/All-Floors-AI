@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { Spell } from "../engine/spells";
+import { partsOf, type Spell } from "../engine/spells";
 import type { Preview } from "../types";
 import type { SceneView } from "../viewport/SceneView";
 import { SpellPicture } from "./SpellPicture";
@@ -8,6 +8,8 @@ import "./FightHud.css";
 const EMBER = "linear-gradient(90deg, #d8452b, #ff9a4d)", FROST = "linear-gradient(90deg, #4aa6dd, #c9f2ff)", LIFE = "linear-gradient(90deg, #b8322f, #f06a5d)";
 /** What a shield still holds back lies over the health as a bright line. */
 const SHIELD = "linear-gradient(90deg, #8fd3ff, #e9fbff)";
+/** How many lines there are for whoever spells call. */
+const MOST_CALLED = 8;
 const SIDE = "linear-gradient(90deg, #3f9f6b, #9be3b4)";
 const HURT = "inset 0 0 22vmin 5vmin rgba(150, 12, 8, 0.85)";
 
@@ -40,6 +42,8 @@ export const fightKeys = (preview: Preview): [string, string][] => [
 /** Health, spells and the enemy that is aimed at. It follows every frame by itself, without React. */
 export function FightHud({ view, preview, touch = false }: { view: () => SceneView | null; preview: Preview; touch?: boolean }) {
   const root = useRef<HTMLDivElement>(null), spells = preview.spells ?? [], fights = enemies(preview) > 0, friends = preview.objects.filter(({ parts }) => parts?.ally);
+  // Somebody that a spell calls isn't in the world yet, so there is a free line for each that can be there at once.
+  const calls = Math.min(MOST_CALLED, spells.flatMap(partsOf).flatMap(({ does }) => does ?? []).reduce((sum, { helper }) => sum + (helper?.count ?? 0), 0));
 
   useEffect(() => {
     const find = <T extends globalThis.Element>(name: string, from: ParentNode | null = root.current) => from?.querySelector<T & { style: CSSStyleDeclaration }>(`[data-${name}]`) ?? null;
@@ -47,6 +51,7 @@ export function FightHud({ view, preview, touch = false }: { view: () => SceneVi
     const mine = find("mine"), after = find("after"), hurt = find("hurt"), life = find("life"), shield = find("shield");
     const slots = [...(root.current?.querySelectorAll<HTMLElement>("[data-slot]") ?? [])].map((slot) => ({ slot, wait: find("wait", slot), left: find("left", slot), id: slot.dataset.slot!, was: true }));
     const sides = [...(root.current?.querySelectorAll<HTMLElement>("[data-ally]") ?? [])].map((row) => ({ row, left: find("left", row), id: row.dataset.ally! }));
+    const called = [...(root.current?.querySelectorAll<HTMLElement>("[data-called]") ?? [])].map((row) => ({ row, left: find("left", row), who: find("who", row), stays: find("stays", row) }));
     /** Where the pale bars are, which follow the real ones slowly, and the harm that one cast did. */
     let shown = 1, mineShown = 1, before: { foe: unknown; health: number } | null = null, harm = 0, quiet = 9, flash = 0, last = performance.now(), frame = 0, health0 = 100, calm = Infinity, locked = 0;
     const draw = (time: number) => {
@@ -102,12 +107,23 @@ export function FightHud({ view, preview, touch = false }: { view: () => SceneVi
         if (left) left.style.transform = `scaleX(${ally.health / ally.full})`;
         row.style.opacity = ally.beaten ? "0.5" : "1";
       }
+      const here = called.length ? now.allies.filter((ally) => ally.called && ally.gone < 0) : [];
+      called.forEach(({ row, left, who, stays }, i) => {
+        const ally = here[i];
+        row.hidden = !ally;
+        if (!ally) return;
+        if (left) left.style.transform = `scaleX(${ally.health / ally.full})`;
+        if (who && who.textContent !== ally.home.label) who.textContent = ally.home.label;
+        const seconds = `${Math.ceil(ally.left)} s`;
+        if (stays && stays.textContent !== seconds) stays.textContent = seconds;
+        row.style.opacity = ally.beaten ? "0.5" : "1";
+      });
       if (life) life.style.opacity = share < 1 || now.foes.some(({ foe: other }) => other.awake && !other.beaten) ? "1" : "0.55";
       if (hurt) hurt.style.opacity = String(Math.min(1, flash + Math.max(0, 0.35 - share) * 1.6));
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [view, spells.length, fights, friends.length]);
+  }, [view, spells.length, fights, friends.length, calls]);
 
   if (!fights && !spells.length && !friends.length) return null;
   return (
@@ -126,8 +142,9 @@ export function FightHud({ view, preview, touch = false }: { view: () => SceneVi
           <span className="fight__sum" data-sum />
         </div>
       </>}
-      {friends.length > 0 && <ul className="fight__side" aria-label="At your side">
+      {friends.length + calls > 0 && <ul className="fight__side" aria-label="At your side">
         {friends.slice(0, 6).map(({ id, label }) => <li key={id} data-ally={id}><span className="fight__friend">{label}</span><span className="fight__bar"><span className="fight__fill" data-left style={{ background: SIDE }} /></span></li>)}
+        {Array.from({ length: calls }, (_, i) => <li key={i} data-called hidden><span className="fight__called"><span className="fight__friend" data-who /><span className="fight__stays" data-stays /></span><span className="fight__bar"><span className="fight__fill" data-left style={{ background: SIDE }} /></span></li>)}
       </ul>}
       <div className={`fight__low${touch ? " fight__low--touch" : ""}`}>
         {spells.length > 0 && <ul className="fight__slots" aria-label="Spells">

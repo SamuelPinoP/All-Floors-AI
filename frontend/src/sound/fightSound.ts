@@ -64,6 +64,17 @@ export class FightSound {
         else if (element === "stone") at("golem-fall", goal[0], goal[2], 0.55 * much, 1.3);
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
+      } else if (event.what === "jumps") {
+        // A rush where they go, and a ring where they come down.
+        at("golem-swing", event.from[0], event.from[2], 0.8, 1.5);
+        at("ice-form", event.to[0], event.to[2], 0.7, 0.75); at("golem-swing", event.to[0], event.to[2], 0.6, 0.8);
+      } else if (event.what === "comes" || event.what === "goes") {
+        const { x, z, tall, called } = event.ally, voice_ = called?.helper.voice ?? "none";
+        at("ice-form", x, z, 0.6, event.what === "comes" ? 0.6 : 0.9); at("golem-swing", x, z, 0.5, event.what === "comes" ? 0.7 : 1.3);
+        if (event.what === "comes" && isThroat(voice_)) at(`${voice_}-call`, x, z, 0.9, Math.min(1.45, Math.max(0.5, (TALL[voice_] / tall) ** 0.45)));
+      } else if ("ally" in event && event.ally.called) {
+        const { x, z, tall, called: { helper: { voice: own } } } = event.ally;
+        if (isThroat(own)) { if (event.what === "strikes") at(`${own}-bite`, x, z, 0.8, Math.min(1.45, Math.max(0.5, (TALL[own] / tall) ** 0.45))); else if (event.what === "hits") at("knock-soft", x, z, 0.5); }
       } else if (event.what === "touches") {
         // Light things ring, and what moves somebody rushes.
         const { x, z } = event.who ?? ear;
