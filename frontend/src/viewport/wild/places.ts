@@ -4,6 +4,7 @@ import { landsOf, type Land } from "../lands";
 import { groundHeight } from "../playWorld";
 import { BANK_REACH } from "../groundUse";
 import type { TreeKind } from "../treeShapes";
+import { NAMED_TREES } from "../treeHabits";
 
 export type WildKind = "log" | "stump" | "driftwood" | "cactus" | "bush" | "branch";
 
@@ -65,6 +66,7 @@ function patch(x: number, z: number, scale: number, salt: number) {
 }
 
 const TREES: Record<string, TreeKind> = { palm_tree: "palm", broadleaf_tree: "broadleaf", dead_tree: "dead", palm: "palm", broadleaf: "broadleaf", dead: "dead" };
+for (const kind of NAMED_TREES) TREES[kind] = TREES[`${kind}_tree`] = kind;
 
 /**
  * Where fallen trunks, stumps, bushes, driftwood and cacti belong in this world.

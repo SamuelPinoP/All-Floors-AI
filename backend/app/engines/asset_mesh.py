@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.engines.creatures import KINDS, kind_of
+from app.engines.tree_kinds import KINDS as TREE_KINDS
+
+BROAD_LEAVED = ("broadleaf_tree", *(f"{kind}_tree" for kind in TREE_KINDS))
 
 Vec3 = tuple[float, float, float]
 TAU = math.tau
@@ -1498,7 +1501,7 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_pavilion(solid, glow, params, colors, w, h, d)
     elif archetype == "pine_tree":
         _build_pine(solid, params, colors, w, h)
-    elif archetype == "broadleaf_tree":
+    elif archetype in BROAD_LEAVED:
         _build_broadleaf(solid, params, colors, w, h)
     elif archetype == "palm_tree":
         _build_palm(solid, params, colors, w, h)

@@ -117,7 +117,7 @@ export interface PersonLook extends Look {
 }
 
 export interface FoliageSettings {
-  species: "pine" | "broadleaf" | "shrub" | "grass" | "moss";
+  species: "pine" | "broadleaf" | "shrub" | "grass" | "moss" | "oak" | "birch" | "willow" | "poplar" | "apple";
   seed: number;
   detail: number;
 }

@@ -24,7 +24,7 @@ URBAN_BUILDINGS = (
 )
 TREES = (
     r"trees?|forests?|woods|woodlands?|vegetation|plants?|palms?|pines?|oaks?|jungles?|greenery|foliage"
-    r"|shrubs?|bush(?:es)?|scrub|groves?|orchards?|conifers?|firs?|spruces?|birch(?:es)?|maples?"
+    r"|shrubs?|bush(?:es)?|scrub|groves?|orchards?|conifers?|firs?|spruces?|birch(?:es)?|maples?|willows?|poplars?"
 )
 PROPS = {
     "streetlight": r"street\s?-?lights?|street\s?-?lamps?|lamp\s?-?posts?|lamps?|lanterns?",
@@ -363,8 +363,7 @@ A_FOREST = 480
 
 _SPECIES = (
     ("palm", r"palms?(?: trees?)?|coconut"),
-    ("broadleaf", r"broadleaf|broadleaved|deciduous|leafy|oaks?|maples?|birch(?:es)?|beech(?:es)?|elms?|willows?"
-                  r"|orchards?"),
+    ("broadleaf", r"broadleaf|broadleaved|deciduous|leafy|maples?|beech(?:es)?|elms?|oak|birch|willow|poplar"),
     ("pine", r"pines?|firs?|spruces?|conifers?|coniferous|evergreens?|redwoods?|larch(?:es)?"),
     ("dead", r"dead trees?|bare trees?|burnt|burned|withered|leafless"),
     ("dry", r"dry (?:vegetation|plants?|shrubs?|scrub|bush(?:es)?|brush|grass(?:es)?)|cact(?:us|i|uses)"
@@ -372,9 +371,27 @@ _SPECIES = (
 )
 
 
+_WOOD = r"(?:trees|forests?|woods?|woodlands?|groves?|rows?|alleys?|avenues?)"
+# Words that make a whole wood of one kind. "An old oak" is one tree, and others stand around it.
+_ONE_KIND = (
+    ("oak", rf"oaks|oak {_WOOD}"), ("birch", rf"birches|birch {_WOOD}"), ("willow", rf"willows|willow {_WOOD}"),
+    ("poplar", rf"poplars|poplar {_WOOD}"), ("apple", r"(?:apple|fruit|cherry|pear) trees|orchards?"),
+)
+_OTHER_LEAVES = r"broadleaf|broadleaved|deciduous|leafy|maples?|beech(?:es)?|elms?"
+
+
+def _species_named(text: str) -> list[str]:
+    """The trees that a prompt names. Several broad-leaved ones are a wood of all that grow there."""
+    kinds = [kind for kind, words in _ONE_KIND if mentions(text, words)]
+    named = [species for species, words in _SPECIES if mentions(text, words) and not (species == "broadleaf" and kinds)]
+    if len(kinds) == 1 and not mentions(text, _OTHER_LEAVES):
+        return [*named, *kinds]
+    return ["broadleaf", *named] if kinds else named
+
+
 def tree_species(request: Request, theme: str) -> str | None:
     """The kind of tree a prompt names, or the one its climate calls for. None when it doesn't say."""
-    named = [species for species, words in _SPECIES if mentions(request.text, words)]
+    named = _species_named(request.text)
     if len(named) == 1:
         return named[0]
     if named:
@@ -457,7 +474,7 @@ def hold_plan_to(plan: dict[str, Any], wish: Request) -> list[str]:
             # The model thinks of a usual world, and that many are lost on a big one.
             more = on_land(trees["count"], size)
             change(trees, "count", more, f"vegetation: {more} for a land this big")
-        named = [species for species, words in _SPECIES if mentions(wish.text, words)]
+        named = _species_named(wish.text)
         if len(named) == 1:
             change(trees, "species", named[0], f"vegetation: {named[0]}")
 

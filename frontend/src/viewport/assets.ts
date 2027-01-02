@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { AssetRecipe, SceneObject } from "../types";
+import { isNamed, NAMED_TREES } from "./treeHabits";
 
 /**
  * Procedural asset meshes (Milestone 3).
@@ -15,6 +16,7 @@ type Vec3 = [number, number, number];
 type Params = Record<string, number | string | boolean>;
 
 const TAU = Math.PI * 2;
+const BROAD_LEAVED: ReadonlySet<string> = new Set(["broadleaf_tree", ...NAMED_TREES.map((kind) => `${kind}_tree`)]);
 
 const num = (params: Params, key: string, fallback: number): number => {
   const value = params[key];
@@ -250,7 +252,7 @@ function fallbackAsset(object: SceneObject): AssetRecipe {
   }
   if (object.kind === "tree") {
     const species = object.species ?? "mixed";
-    const archetype = species === "palm" ? "palm_tree" : species === "broadleaf" ? "broadleaf_tree" : species === "dead" ? "dead_tree" : "pine_tree";
+    const archetype = species === "palm" ? "palm_tree" : species === "broadleaf" || isNamed(species) ? "broadleaf_tree" : species === "dead" ? "dead_tree" : "pine_tree";
     return {
       engine: "fallback",
       archetype,
@@ -1131,7 +1133,7 @@ export function buildAssetGeometry(object: SceneObject): BuiltAsset {
   else if (archetype === "hall_industrial") buildHallIndustrial(solid, glow, params, w, h, d, colors);
   else if (archetype === "pavilion") buildPavilion(solid, glow, params, w, h, d, colors);
   else if (archetype === "pine_tree") buildPine(solid, params, w, h, colors);
-  else if (archetype === "broadleaf_tree") buildBroadleaf(solid, params, w, h, colors);
+  else if (BROAD_LEAVED.has(archetype)) buildBroadleaf(solid, params, w, h, colors);
   else if (archetype === "palm_tree") buildPalm(solid, params, w, h, colors);
   else if (archetype === "dead_tree") buildDeadTree(solid, params, w, h, colors);
   else if (archetype === "streetlight") buildStreetlight(solid, glow, params, w, h, colors);

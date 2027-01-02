@@ -208,7 +208,7 @@ def heuristic_blueprint(prompt: str) -> dict[str, Any]:
             "sidewalks": True,
         },
         "props": props,
-        "vegetation": {"species": species, "count": min(MAX_TREES, vegetation)},
+        "vegetation": {"species": species, "count": min(MAX_TREES, vegetation), "kinds": True},
         "people": {"count": people},
         "water": {"sea": sea, "river": river, "river_count": request.river_count(wish) or 1, "lake": lake},
         "lighting": {

@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
-from app.services import whereabouts
+from app.engines.tree_kinds import KINDS as NAMED_TREES
+from app.services import tree_rows, whereabouts
 from app.services.chat_edit_fallback import _COUNTS, _THINGS, COLORS, NOWHERE, deterministic_edit
 from app.services.placing import Place, along_a_road, find_spot
 from app.services.play_words import pieces_wanted
@@ -30,6 +31,8 @@ class Quick:
     commands: list[dict[str, Any]]
     at: Point | None = None
     more: str = ""
+    # Whether all that is added stands where it should already.
+    placed: bool = False
 
 
 # --- The things a world has, by the words people use for them ---------------------------------------------------
@@ -44,10 +47,12 @@ _KINDS = {
     "door": "door", "lift": "lift", "elevator": "lift", "block": "block", "sign": "signpost", "button": "button",
 }
 _SPECIES = {"pine": "pine", "pine tree": "pine", "fir": "pine", "fir tree": "pine", "palm": "palm",
-            "palm tree": "palm", "dead tree": "dead", "bare tree": "dead", "oak": "broadleaf", "oak tree": "broadleaf",
-            "leafy tree": "broadleaf", "broadleaf tree": "broadleaf", "bush": "shrub", "shrub": "shrub"}
+            "palm tree": "palm", "dead tree": "dead", "bare tree": "dead",
+            "leafy tree": "broadleaf", "broadleaf tree": "broadleaf", "bush": "shrub", "shrub": "shrub",
+            "weeping willow": "willow", "weeping willow tree": "willow", "fruit tree": "apple",
+            **{f"{kind}{tree}": kind for kind in NAMED_TREES for tree in ("", " tree") if kind != "apple" or tree}}
 # The ones that come one by one. Bushes are scattered over a patch of land, which the local AI does.
-_PLANTED = ("pine", "palm", "dead", "broadleaf")
+_PLANTED = ("pine", "palm", "dead", "broadleaf", *NAMED_TREES)
 _THIS = {"it", "this", "that", "him", "her", "them", "these", "those", "the selected object", "the selected one",
          "this one", "that one", "selected object", "this object", "that object", "this thing", "that thing"}
 _PICKED = re.compile(r"(?:the |this |that |my )?(?:selected|chosen|highlighted) (?P<noun>[a-z ]+)")
@@ -56,7 +61,7 @@ _THE = re.compile(r"(?:the|my|this|that|these|those|a|an)\s+", re.I)
 
 
 def _singular(word: str) -> str:
-    for ending, instead in (("benches", "bench"), ("boxes", "box"), ("bushes", "bush"), ("ies", "y"), ("s", "")):
+    for ending, instead in (("ches", "ch"), ("boxes", "box"), ("bushes", "bush"), ("ies", "y"), ("s", "")):
         if word.endswith(ending) and not word.endswith("ss"):
             return word[: -len(ending)] + instead
     return word
@@ -64,8 +69,10 @@ def _singular(word: str) -> str:
 
 def _is_a(obj: Object, noun: str) -> bool:
     if noun in _SPECIES:
-        return obj.get("kind") == "tree" and (
-            (obj.get("foliage") or {}).get("species") or obj.get("species")) == _SPECIES[noun]
+        grown = (obj.get("foliage") or {}).get("species") or obj.get("species")
+        # Oaks and birches are leafy trees too.
+        return obj.get("kind") == "tree" and (grown == _SPECIES[noun] or _SPECIES[noun] == "broadleaf"
+                                              and grown in NAMED_TREES)
     called = re.sub(r"\s*\d+$", "", str(obj.get("label") or "")).casefold()
     if called == noun:
         return True
@@ -113,6 +120,9 @@ class _Seen:
         noun = said[everything.end():] if everything else _THE.sub("", said, 1) if _THE.match(said) else said
         one = _singular(noun)
         found = [obj for obj in self.objects if _is_a(obj, one) or _is_a(obj, noun)]
+        if not found and _SPECIES.get(one) in NAMED_TREES:
+            # Worlds from before trees had kinds: any leafy tree is what somebody means there.
+            found = [obj for obj in self.objects if _is_a(obj, "leafy tree") and obj.get("species") == "broadleaf"]
         if not found and (one in _KINDS or one in _SPECIES):
             raise _Missing(one)
         if everything or one != noun:
@@ -151,10 +161,19 @@ _MANY = _COUNTS | {"some": 4, "a few": 3, "several": 5, "a couple of": 2, "a cou
 _ITEM = re.compile(
     rf"(?:(?P<count>\d+|{'|'.join(sorted(_MANY, key=len, reverse=True))})\s+)?(?:(?P<more>more)\s+)?"
     r"(?:(?P<how>big|large|huge|giant|small|little|tiny|tall)\s+)?"
+    r"(?:(?P<age>old|ancient|very old|young|new|grown)\s+)?"
     rf"(?:(?P<color>{'|'.join(COLORS)})\s+)?(?P<name>[a-z][a-z -]*?)", re.I)
 _HOW = {"big": (1.4, 1.4), "large": (1.4, 1.4), "huge": (2.0, 2.0), "giant": (3.0, 3.0), "small": (0.7, 0.7),
         "little": (0.7, 0.7), "tiny": (0.45, 0.45), "tall": (1.0, 1.5)}
 _MOST = 40
+_AGES = {"old": "old", "ancient": "old", "very old": "old", "young": "young", "new": "young"}
+# How much larger or smaller another tree is at that age.
+_AGED = {"old": 1.3, "young": 0.5, "grown": 1.0}
+_ROW = re.compile(r"(?:(?:a|an|one|the)\s+)?(?:(?:long|short|straight|neat)\s+)?(?:row|line|avenue|alley)\s+of\s+"
+                  r"(?P<item>.+)", re.I)
+_ORCHARD = re.compile(r"(?:(?:a|an|one|the)\s+)?(?:(?:small|little|apple|fruit)\s+)*orchard(?:\s+of\s+apple\s+trees)?",
+                      re.I)
+_IN_A_ROW = 6
 _NEW: dict[str, tuple[str, tuple[float, float, float], str]] = {
     **_THINGS,
     "street light": _THINGS["streetlight"], "street lamp": _THINGS["streetlight"], "lamp": _THINGS["streetlight"],
@@ -182,14 +201,20 @@ def _new(item: str) -> list[dict[str, Any]] | None:
         return None
     wide, tall = _HOW.get((found["how"] or "").casefold(), (1.0, 1.0))
     color = COLORS.get((found["color"] or "").casefold())
+    age = _AGES.get((found["age"] or "").casefold(), "grown")
     if one in _PLAIN_TREES or one in _SPECIES:
         species = _SPECIES.get(one, "broadleaf")
         if color or species not in _PLANTED:
             return None
         across, high, leaves, _ = TREES[species]
-        label = {"broadleaf": "Tree", "dead": "Bare tree"}.get(species, species.capitalize())
+        label = {"broadleaf": "Tree", "dead": "Bare tree", "apple": "Apple tree"}.get(species, species.capitalize())
+        across, high = tree_rows.size_of(species, age) or (across * _AGED[age], high * _AGED[age])
+        if age != "grown":
+            label = f"{age.capitalize()} {label.casefold()}"
         return [{"type": "add_object", "kind": "tree", "label": label, "color": leaves, "species": species,
                  "position": NOWHERE, "size": (across * wide, high * tall, across * wide)}] * count
+    if found["age"]:
+        return None
     if one in _NEW:
         kind, size, usual = _NEW[one]
         return [{"type": "add_object", "kind": kind, "label": one.removeprefix("wooden ").capitalize(),
@@ -234,23 +259,75 @@ def _beside(obj: Object, side: str, seen: _Seen) -> Point | None:
     return round(x + way[0] * away, 2), round(z + way[1] * away, 2)
 
 
-def _add(text: str, seen: _Seen) -> Quick | None:
-    found = _ADD.fullmatch(text)
-    if not found:
-        return None
-    what, at = found["what"], None
+def _clause(what: str, text: str, seen: _Seen) -> tuple[list[str], Point | None] | None:
+    """The things in some words and the spot they name. None when the words for the place aren't understood."""
+    at = None
     if where := _WHERE.search(what):
         known, at = _spot(where["where"], text, seen)
         if not known:
             return None
         what = what[: where.start()]
+    return re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", what), at
+
+
+def _in_order(item: str) -> tuple[list[dict[str, Any]], str] | None:
+    """The trees of "a row of birches" or "an orchard", and which of the two it is."""
+    if _ORCHARD.fullmatch(item.strip()):
+        rows, columns = tree_rows.ORCHARD
+        return _new(f"{rows * columns} apple trees") or [], "orchard"
+    found = _ROW.fullmatch(item.strip())
+    made = _new(found["item"]) if found else None
+    if not found or not made or made[0]["type"] != "add_object" or made[0]["kind"] != "tree":
+        return None
+    said = bool(re.match(rf"(?:\d+|{'|'.join(sorted(_MANY, key=len, reverse=True))})\b", found["item"].strip(), re.I))
+    return made if said else made[:1] * _IN_A_ROW, "row"
+
+
+def _add(text: str, seen: _Seen) -> Quick | None:
+    found = _ADD.fullmatch(text)
+    if not found:
+        return None
+    clauses = [_clause(found["what"], text, seen)]
+    if clauses[0] is None:
+        # "An old oak by the lake and a row of birches": each has a place of its own.
+        clauses = [_clause(part, part, seen) for part in re.split(r"\s+and\s+", found["what"])]
     commands: list[dict[str, Any]] = []
-    for item in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", what):
-        made = _new(item)
-        if made is None:
+    groups: list[tuple[list[dict[str, Any]], str, Point | None]] = []
+    for clause in clauses:
+        if clause is None:
             return None
-        commands += made
-    return Quick(commands, at) if len(commands) <= _MOST else None
+        for item in clause[0]:
+            ordered = _in_order(item)
+            made, how = ordered or (_new(item), "")
+            if made is None:
+                return None
+            groups.append((made, how, clause[1]))
+            commands += made
+    if len(commands) > _MOST:
+        return None
+    if len(clauses) == 1 and not any(how for _, how, _ in groups):
+        return Quick(commands, clauses[0][1] if clauses[0] else None)
+    if any(command["type"] != "add_object" for command in commands):
+        return None
+    return _each_in_its_place(groups, text, seen)
+
+
+def _each_in_its_place(
+    groups: list[tuple[list[dict[str, Any]], str, Point | None]], text: str, seen: _Seen
+) -> Quick:
+    place, commands = Place(seen.project["preview"]), []
+    for made, how, at in groups:
+        near, size = at or seen.near, made[0]["size"]
+        spots: list[Point | None] = []
+        if how == "row":
+            spots += tree_rows.row(place, size, len(made), near, _ahead(seen), bool(along_a_road(text)))
+        elif how == "orchard":
+            spots += tree_rows.orchard(place, size, near, _ahead(seen))
+        # The ones that find no room in their row stand as near to it as they can.
+        spots += [None] * (len(made) - len(spots))
+        commands += [tree_rows.stand(place, command, spot, near, exact=not how and len(made) == 1)
+                     for command, spot in zip(made, spots, strict=True)]
+    return Quick(commands, placed=True)
 
 
 # --- Changing what is there ----------------------------------------------------------------------------------------

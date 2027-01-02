@@ -1,5 +1,6 @@
 import type { Preview, SceneObject } from "../types";
 import { walksAbout } from "../lib/people";
+import { trunkOf } from "../lib/trees";
 import { BUILDING_DOOR } from "./buildings/doors";
 import { blocksAt, hollowOf, insideOf, openUp, type Block } from "./buildings/rooms";
 import { gridHeight, shapeOf } from "./ground/shape";
@@ -58,8 +59,7 @@ export function hitsObject(point: Point, object: SceneObject, radius = 0.38, fee
   const dx = point.x - object.position[0], dz = point.z - object.position[2];
   if (object.kind === "tree") {
     if (object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species)) return false;
-    const trunk = Math.min(1.1, Math.max(0.25, object.size[0] * 0.1));
-    return Math.hypot(dx, dz) < trunk + radius;
+    return Math.hypot(dx, dz) < trunkOf(object) + radius;
   }
   if (object.category === BUILDING_DOOR) radius = Math.min(radius, SLIM);
   const { x, z } = within(point, object);

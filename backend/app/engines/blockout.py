@@ -22,6 +22,7 @@ from app.engines import layout, people
 from app.engines.assets import ASSET_ENGINE, art_of, decorate_assets, prop_trim
 from app.engines.noise import clamp, smoothstep
 from app.engines.terrain import RIVER_REACH_M, Heightfield, build_terrain
+from app.engines import tree_kinds
 from app.schemas import EnvironmentBlueprint
 from app.services import sound_mix
 
@@ -50,6 +51,7 @@ TREES: dict[str, tuple[float, float, str, str]] = {
     "dead": (4.0, 8.0, "#5a4a3a", "#3c3228"),
     "mixed": (5.5, 11.5, "#3a6138", "#274327"),
     "shrub": (2.2, 1.5, "#7d7a4a", "#65683f"),
+    **{name: (*kind.grown, kind.green, kind.dark) for name, kind in tree_kinds.KINDS.items()},
 }
 # What a named mix is made of. Palms and pines don't share a climate.
 WARM_THEMES = ("coastal",)
@@ -892,11 +894,21 @@ def _vegetation(
         # Nothing grows above the tree line.
         return bp.terrain.snow == "covered" or hf.mask_at("snow", x, z) <= 127
 
-    def plant(x: float, z: float, scale: float, species: str | None = None, label: str | None = None) -> dict[str, Any]:
+    # Another dice, so that the trees of a world stand where they would without kinds.
+    kinds = _rng(bp.terrain.seed, "tree kinds")
+
+    def plant(
+        x: float, z: float, scale: float, species: str | None = None, label: str | None = None, depth: float = 0.5,
+    ) -> dict[str, Any]:
         kind = species or rng.choice(mix)
+        if kind == "broadleaf" and spec.kinds and not species:
+            kind = tree_kinds.grows_here(hf, x, z, depth, kinds)
         base_w, base_h, green, dark = TREES[kind]
         number = len(objects) + 1
         spread = scale * rng.uniform(0.92, 1.1)
+        width, height = base_w * spread, base_h * scale
+        if kind in tree_kinds.KINDS:
+            width, height = tree_kinds.grown_to(kind, scale, depth)
         tree = {
             "id": f"tree_{number:03d}",
             "label": label or f"{kind.title()} {number:03d}",
@@ -904,7 +916,7 @@ def _vegetation(
             "species": kind,
             "category": "Vegetation",
             "position": [round(x, 2), round(hf.height_at(x, z) - 0.2, 2), round(z, 2)],
-            "size": [round(base_w * spread, 2), round(base_h * scale, 2), round(base_w * spread, 2)],
+            "size": [round(width, 2), round(height, 2), round(width, 2)],
             "rotation_y": round(rng.uniform(0, math.tau), 3),
             "color": green if rng.random() < 0.7 else dark,
             "accent": "#26331f",
@@ -929,7 +941,10 @@ def _vegetation(
             hf, lambda x, z: grows(x, z, 8.0) and all(hf.is_land(*at, 1.0) for at in layout.ring(x, z, room))
         )
     if great_at is not None and grows(*great_at, 0.5):
-        landmark = plant(*great_at, great, tallest, f"Great {tallest if tallest != 'dead' else 'old'} tree")
+        # Where no kind was asked for, the one that gets old and wide.
+        named = "oak" if tallest == "broadleaf" and spec.kinds else tallest
+        called = "Great oak" if named == "oak" else f"Great {named if named != 'dead' else 'old'} tree"
+        landmark = plant(*great_at, great, named, called, 0.0)
         clearing = 0.0 if town.green else 24.0
 
     def in_town(x: float, z: float, margin: float) -> bool:
@@ -946,11 +961,14 @@ def _vegetation(
                 plant(x, z, scale)
     else:
         small = "broadleaf" if "broadleaf" in mix else mix[0]
+        orchard = small == "broadleaf" and spec.kinds
         for plot in town.plots:
             if plot.garden and len(objects) < count // 3:
                 x, z = plot.ground.at(plot.ground.w / 2 - 2.2, -plot.ground.d / 2 + 2.6)
                 if grows(x, z):
-                    plant(x, z, rng.uniform(0.42, 0.55), small)
+                    size = rng.uniform(0.42, 0.55)
+                    # People plant what they can eat.
+                    plant(x, z, size + 0.3 if orchard else size, "apple" if orchard else small, None, 0.0)
 
     # Streets, not woods, fill a city.
     open_from = town.site.reach * 1.1 if town.kind == "city" else 0.0
@@ -977,7 +995,7 @@ def _vegetation(
 
     for tree in layout.groves(hf, count - len(objects), spacing, bp.terrain.seed, middle, allowed, liking):
         size = 0.62 + 0.62 * tree.depth if tall_wood else 0.85
-        plant(tree.x, tree.z, clamp(size * rng.uniform(0.84, 1.16), 0.45, 1.45))
+        plant(tree.x, tree.z, clamp(size * rng.uniform(0.84, 1.16), 0.45, 1.45), depth=tree.depth)
     return Woods(objects, landmark)
 
 

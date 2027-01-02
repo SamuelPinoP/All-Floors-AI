@@ -1,6 +1,7 @@
 import type * as Library from "@dimforge/rapier3d-deterministic-compat";
 import type { SceneObject } from "../types";
 import { walksAbout } from "../lib/people";
+import { trunkOf } from "../lib/trees";
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import type { BodyPart } from "./parts";
 import type { Rapier } from "./rapier";
@@ -99,7 +100,7 @@ export class Physics {
     if (round === "ball") return ColliderDesc.ball(Math.min(w, h, d) / 2);
     if (round === "barrel") return ColliderDesc.cylinder(h / 2, Math.min(w, d) / 2);
     // A tree is its trunk: the same one the player walks into.
-    if (object.kind === "tree") return ColliderDesc.cylinder(h / 2, Math.min(1.1, Math.max(0.25, w * 0.1)));
+    if (object.kind === "tree") return ColliderDesc.cylinder(h / 2, trunkOf(object));
     return ColliderDesc.cuboid(w / 2, h / 2, d / 2);
   }
 
