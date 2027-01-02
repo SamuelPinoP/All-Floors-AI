@@ -6,7 +6,7 @@ import { AROUND, type Around } from "./light";
 import type { Stage } from "./magic";
 import { TILE } from "./motes";
 
-const LIFE = new THREE.Color(0.62, 1.55, 0.50), GOLD = new THREE.Color(1.7, 1.25, 0.42), AIR = new THREE.Color(0.80, 0.86, 0.92), DUST = new THREE.Color(0.46, 0.40, 0.33), DRAG = new THREE.Color(0.95, 0.62, 1.6), SLEEP = new THREE.Color(0.50, 0.66, 1.35);
+const LIFE = new THREE.Color(1.1, 3.4, 0.9), GOLD = new THREE.Color(3.6, 2.7, 0.9), AIR = new THREE.Color(0.80, 0.86, 0.92), DUST = new THREE.Color(0.46, 0.40, 0.33), DRAG = new THREE.Color(0.95, 0.62, 1.6), SLEEP = new THREE.Color(0.50, 0.66, 1.35);
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 
 const VERTEX = `
@@ -15,9 +15,9 @@ const VERTEX = `
   varying vec4 vIs;
   varying float vAway;
   void main() {
-    vec3 out_ = normal / vec3(1.0, 1.25, 1.0);
+    vec3 out_ = normal / vec3(1.0, 1.14, 1.0);
     vAt = position; vIs = is; vOut = normalize(normalMatrix * out_);
-    vec4 seen = viewMatrix * vec4(place.xyz + position * place.w * vec3(0.46, 0.60, 0.46), 1.0);
+    vec4 seen = viewMatrix * vec4(place.xyz + position * place.w * vec3(0.50, 0.57, 0.50), 1.0);
     vAway = -seen.z;
     gl_Position = projectionMatrix * seen;
   }`;
@@ -28,15 +28,21 @@ const FRAGMENT = `
   varying float vAway;
   void main() {
     // How much of it is there, how brightly a blow lights it up, where that came from, and its own number.
-    float there = vIs.x, struck = vIs.y, own = vIs.w, facing = abs(normalize(vOut).z), rim = pow(1.0 - facing, 2.6);
-    vec3 p = vAt * 3.4 + own * 9.0;
-    // Panes that drift slowly, with light along their edges.
-    vec3 cell = p + 0.55 * vec3(noise(p * 0.7 + time * 0.10), noise(p * 0.7 + 7.0 - time * 0.08), noise(p * 0.7 + 13.0));
-    float line = 1.0 - smoothstep(0.0, 0.055, abs(noise(cell * 1.15) - 0.5)), fine = 1.0 - smoothstep(0.0, 0.05, abs(noise(cell * 2.6 + 30.0) - 0.5));
+    float there = vIs.x, struck = vIs.y, own = vIs.w, facing = abs(normalize(vOut).z), rim = pow(1.0 - facing, 3.6);
+    vec3 p = vAt * 2.7 + own * 9.0, i = floor(p), f = p - i;
+    // Flat panes of their own brightness, with light along the seams between them.
+    vec2 near = vec2(9.0);
+    float pane = 0.0;
+    for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec3 g = vec3(x, y, z), o = vec3(hash(i + g), hash(i + g + 17.0), hash(i + g + 41.0));
+      float d = length(g + 0.5 + 0.42 * sin(time * 0.25 + 6.2831853 * o) - f);
+      if (d < near.x) { near = vec2(d, near.x); pane = o.x; } else near.y = min(near.y, d);
+    }
+    float line = 1.0 - smoothstep(0.0, 0.035, near.y - near.x), fine = pane * pane;
     float sweep = smoothstep(0.16, 0.0, abs(fract(vAt.y * 0.35 - time * 0.22 + own) - 0.5));
     // It grows from the ground up, and what is left of it thins out from the top.
     float grown = smoothstep(there * 2.3 - 1.15, there * 2.3 - 1.45, vAt.y), edge = grown * smoothstep(there * 2.3 - 1.55, there * 2.3 - 1.30, vAt.y) * step(there, 0.98);
-    float light = rim * 0.62 + (line * 0.30 + fine * 0.10) * (0.25 + rim + 0.5 * sweep) + struck * (0.30 + line * 1.4 + rim) + edge * 1.2;
+    float light = rim * 0.50 + line * (0.09 + 0.45 * rim + 0.30 * sweep) + fine * (0.02 + 0.16 * rim + 0.10 * sweep) + struck * (0.16 + line * 1.5 + 0.5 * fine + rim) + edge * 1.2;
     light *= grown * smoothstep(-1.0, -0.72, vAt.y) * smoothstep(0.25, 0.9, vAway);
     #ifdef PICTURE
       light *= clamp((farAt(gl_FragCoord.xy / screen) - vAway) / 0.12, 0.0, 1.0);
@@ -90,8 +96,10 @@ export class Touches {
   private shells: Shells;
   /** Everybody whose shell is there or just goes. Null is the player. */
   private shielded = new Map<Who, { there: number; struck: number; left: number; own: number }>();
-  private healed: { who: Who; age: number; due: number; much: number }[] = [];
+  private healed: { who: Who; age: number; due: number }[] = [];
   private dreams = new Map<Foe, number>();
+  /** Whether the world is seen from the player's own eyes. */
+  private inside = false;
   private player: Body = { x: 0, y: 0, z: 0, tall: 1.8 };
 
   constructor(private stage: Stage) {
@@ -106,7 +114,13 @@ export class Touches {
     const { effect, who, way } = event, body = who ?? this.player;
     if (effect === "heal") {
       const going = this.healed.find((each) => each.who === who);
-      if (going) going.age = Math.min(going.age, 0.35); else this.healed.push({ who, age: 0, due: 0, much: this.stage.share });
+      if (going) going.age = Math.min(going.age, 0.35);
+      else {
+        this.healed.push({ who, age: 0, due: 0 });
+        // A breath of light from the middle of the body.
+        const { x, y, z, tall } = body;
+        if (who || !this.inside) this.stage.motes.put({ at: new THREE.Vector3(x, y + tall * 0.5, z), size: tall * 0.5, grows: tall * 0.7, life: 0.9, colour: LIFE.clone().multiplyScalar(0.16), shines: 1, tile: TILE.glow, fadeIn: 0.35 });
+      }
     } else if (effect === "push") this.gust(body, way);
     else if (effect === "pull") this.drag(body, way);
   }
@@ -137,16 +151,16 @@ export class Touches {
     const { motes, lights, share } = this.stage, { player } = this;
     Object.assign(player, fight.feet);
     // Seen from their own eyes, a shell or a spark right before them would hide everything.
-    const inside = Math.hypot(eye.x - player.x, eye.z - player.z) < 0.5;
+    const inside = this.inside = Math.hypot(eye.x - player.x, eye.z - player.z) < 0.5;
     for (let i = this.healed.length - 1; i >= 0; i--) {
       const item = this.healed[i], { x, y, z, tall } = item.who ?? player, wide = tall * 0.24 + 0.12;
       if ((item.age += delta) > 1.25) { this.healed.splice(i, 1); continue; }
-      item.due += delta * 62 * (0.35 + 0.65 * share) * Math.min(1, (1.25 - item.age) * 2);
+      item.due += delta * 110 * (0.35 + 0.65 * share) * Math.min(1, (1.25 - item.age) * 2);
       for (; item.due > 1; item.due--) {
         // Two threads of light that wind up around the body.
         const turn = item.age * 7 + (Math.random() < 0.5 ? 0 : Math.PI) + roll(-0.35, 0.35), up = Math.min(1, item.age / 0.9) * tall * 0.85 + roll(-0.1, 0.1), out = wide * roll(0.85, 1.15) * (inside && !item.who ? 2.4 : 1), around = roll(1.2, 2.2);
         motes.put({ at: new THREE.Vector3(x + Math.cos(turn) * out, y + Math.max(0.05, up), z + Math.sin(turn) * out), speed: new THREE.Vector3(-Math.sin(turn) * around, roll(0.5, 1.5), Math.cos(turn) * around),
-          size: roll(0.02, 0.06), life: roll(0.5, 1.1), colour: Math.random() < 0.7 ? LIFE : GOLD, shines: 1, tile: Math.random() < 0.25 ? TILE.glint : TILE.glow, drag: 2.2, lift: 0.5, turns: roll(-2, 2), fadeIn: 0.12 });
+          size: roll(0.035, 0.1), life: roll(0.5, 1.1), colour: Math.random() < 0.7 ? LIFE : GOLD, shines: 1, tile: Math.random() < 0.25 ? TILE.glint : TILE.glow, drag: 2.2, lift: 0.5, turns: roll(-2, 2), fadeIn: 0.12 });
       }
       lights.set(0, new THREE.Vector3(x, y + tall * 0.5, z), LIFE, 0.55 * Math.sin(Math.PI * Math.min(1, item.age / 1.25)));
     }

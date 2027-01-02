@@ -33,7 +33,8 @@ def test_a_sentence_makes_six_rocks_on_t(sentence: str) -> None:
     spell = made(sentence)
     assert (spell["element"], spell["count"], spell["key"], spell["way"]) == ("stone", 6, "t", "throw")
     assert "moves" not in spell, "rocks come out of the ground without being told to"
-    assert "6 rocks fly at the enemy you aim at" in told(spell, new=True)
+    says = told(spell, new=True)
+    assert "6 rocks fly at the enemy you aim at" in says and says.endswith("Each hit makes it stagger back.")
 
 
 def test_a_rock_spell_has_as_many_rocks_as_usual_and_one_boulder_is_one() -> None:

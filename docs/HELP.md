@@ -219,7 +219,7 @@ Say what a spell should do, and several designs of it come up side by side, each
 - `A spell on G that sends a ghost ship 20 feet tall at the enemy`, then `Make the ghost ship 40 feet tall`, `Make the ghost ship red` or `Make the ship faster`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Copy the ice spell`, `Remove the ice spell`
 - `Create an ice and fire spell with Q`, `An ice spell on Q, then 5 fireballs fall from the sky`, `Make the ice spell also raise a field of dark glass`, `Take the fire out of the ice spell`
-- `Create a fire spell that heals me 30 when it hits`, `Make it push enemies away`, `Create a lightning spell that stuns the enemy for 4 seconds`, `Remove the healing from the fire spell`
+- `Create a fire spell that heals me 30 when it hits`, `Make it push enemies away`, `Create a lightning spell that stuns the enemy for 4 seconds`, `An ice spell that pulls the enemy closer`, `A fire spell that puts enemies to sleep for 8 seconds`, `Remove the healing from the fire spell`
 - `Create a fire spell that bursts out of the ground`, `An ice spell from all around the enemy`, `Make it go in a spiral`, `Make them fly in a high arc`, `Let them come one after the other`
 - `Make it green`, `Make it slower and heavier`, `Give it a longer trail`, `Make the fire spell quieter`, `Set the brightness of the ice spell to 150%`
 
@@ -229,7 +229,7 @@ The designs differ in how many there are, how large they are and how they get to
 
 What a spell can't do yet is named in the answer, with the nearest thing that works. Ask for ice shards that make you invincible, and you get the shards and a word about the rest.
 
-One press can send out up to four things, at once or one after the other: ice shards, and a field of dark glass two seconds later. Each of them can take health, burn, slow, freeze, stop, blind, push, heal or shield, and you say whom: enemies, you or everyone. A field does it to whoever stands inside, again every second. A shield holds back the next harm for some seconds, and shows as a bright line over your health.
+One press can send out up to four things, at once or one after the other: ice shards, and a field of dark glass two seconds later. Each of them can take health, burn, slow, freeze, stop, blind, push, pull, put to sleep, heal or shield, and you say whom: enemies, you or everyone. Each can be seen on whoever it touches: health winds up around them as light, a shield stands around them as a shell and flashes when it holds a blow back, a push is a gust, and a pull is threads of light. An enemy that sleeps hangs its head under slow lights until a blow wakes it. A field does it to whoever stands inside, again every second. A shield holds back the next harm for some seconds, and shows as a bright line over your health.
 
 **Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. **Comes** and **Moves** say where its shards, balls, bolts or rocks come from and how they get there, and **Glass** how a field of dark glass stands: one straight wall, single shards, higher towards the end, or a hall with a high middle. Keys that already do something are struck through. **What it sends out** adds a second, third and fourth thing to the same press, and everything under it changes the one you chose there. **What it does, and to whom** takes the effects over from its kind, one by one.
 

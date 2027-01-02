@@ -346,7 +346,9 @@ export class Fight {
       // Towards whoever cast it, and not into them.
       const x = this.at.x - foe.x, z = this.at.z - foe.z, away = Math.hypot(x, z);
       way = away > 0.01 ? [x / away, 0, z / away] : way;
-      if (away < foe.wide * 0.5 + 1.6) much = 0;
+      // What it slides is a seventh of how fast it goes, and that ends before them.
+      const room = Math.max(0, (away - foe.wide * 0.5 - 1.6) * 7 - foe.push.x * way[0] - foe.push.z * way[2]);
+      much = Math.min(much, inside ? room / Math.max(1e-6, share * 7) : room);
     }
     this.tell(what, foe, way);
     if (what === "damage") this.hurt(foe, much * share * foe.through(spell?.element), way, spell ? this.force(spell) : 0);
