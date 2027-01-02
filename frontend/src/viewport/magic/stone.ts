@@ -8,7 +8,7 @@ import type { Stage } from "./magic";
 import { TRACE } from "./marks";
 import { TILE } from "./motes";
 
-const ROCK = new THREE.Color(0.30, 0.285, 0.265), SOIL = new THREE.Color(0.105, 0.072, 0.046), DUST = new THREE.Color(0.46, 0.40, 0.33), GRIT = new THREE.Color(0.15, 0.115, 0.085), UP = new THREE.Vector3(0, 1, 0);
+const ROCK = new THREE.Color(0.225, 0.22, 0.21), SOIL = new THREE.Color(0.066, 0.050, 0.037), DUST = new THREE.Color(0.46, 0.40, 0.33), GRIT = new THREE.Color(0.15, 0.115, 0.085), UP = new THREE.Vector3(0, 1, 0);
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 const around = (radius: number) => new THREE.Vector3().randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()));
 const ease = (low: number, high: number, value: number) => THREE.MathUtils.smoothstep(value, low, high);
@@ -73,27 +73,27 @@ function surface(): THREE.MeshStandardMaterial {
       varying vec2 vRockIs;
       varying mat3 vRockTurn;
       ${STONE_NOISE}
-      float rockHigh(vec3 p) { return stoneNoise(p * 9.0) * 0.55 + stoneNoise(p * 23.0 + 7.0) * 0.28 + stoneNoise(p * 61.0 + 3.0) * 0.17; }
+      float rockHigh(vec3 p) { return stoneNoise(p * 7.0) * 0.50 + stoneNoise(p * 19.0 + 7.0) * 0.30 + stoneNoise(p * 47.0 + 3.0) * 0.20; }
       float rockEarth = 0.0;\n${shader.fragmentShader}`
       .replace("#include <color_fragment>", `#include <color_fragment>
         // Turned, or the squares that the noise is made of would show.
         vec3 rockAt = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60) * vRock;
         float rockBroad = stoneNoise(rockAt * 2.6), rockMid = stoneNoise(rockAt * 8.0 + 5.0), rockFine = stoneNoise(rockAt * 34.0), rockGrain = stoneNoise(rockAt * 120.0);
-        float rockLayer = stoneNoise(vec3(rockAt.y * 16.0 + rockBroad * 3.0, rockAt.xz * 1.3));
+        float rockLayer = stoneNoise(vec3(rockAt.y * 7.0 + rockBroad * 4.0, rockAt.xz * 2.4));
         float rockCrack = 1.0 - smoothstep(0.0, 0.035, abs(stoneNoise(rockAt * 4.2 + 0.5 * rockMid + 40.0) - 0.5));
         diffuseColor.rgb *= (0.62 + 0.42 * rockBroad + 0.26 * (rockMid - 0.5) + 0.22 * (rockLayer - 0.5)) * (0.86 + 0.28 * rockFine) * (0.88 + 0.24 * rockGrain);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.16, 1.02, 0.84), smoothstep(0.55, 0.85, rockLayer) * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.0, 0.91), smoothstep(0.5, 0.85, rockLayer) * 0.6);
         diffuseColor.rgb *= 1.0 + 0.42 * vRockIs.x * smoothstep(0.3, 0.7, rockMid);
         diffuseColor.rgb *= 1.0 - 0.62 * rockCrack * smoothstep(0.35, 0.6, rockBroad);
         // More of it under the rock and in its hollows.
-        rockEarth = smoothstep(0.42, 0.62, vRockIs.y * 1.15 - 0.55 + 0.42 * rockMid + 0.34 * rockBroad - 0.22 * vRockUp.y - 0.22 * vRockIs.x + 0.12 * rockFine);
+        rockEarth = smoothstep(0.34, 0.78, vRockIs.y * 1.15 - 0.62 + 0.30 * rockMid + 0.20 * rockBroad + 0.34 * rockFine + 0.16 * rockGrain - 0.34 * vRockUp.y - 0.25 * vRockIs.x) * 0.92;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.r}, ${SOIL.g}, ${SOIL.b}) * (0.55 + 0.7 * rockFine + 0.35 * rockGrain), rockEarth);`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor - 0.12 * rockGrain, 1.0, rockEarth);")
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         vec3 rockOut = normalize(vRockUp);
         float rockHere = rockHigh(rockAt), rockStep = 0.006;
         vec3 rockGrade = vec3(rockHigh(rockAt + vec3(rockStep, 0, 0)), rockHigh(rockAt + vec3(0, rockStep, 0)), rockHigh(rockAt + vec3(0, 0, rockStep))) - rockHere;
-        rockGrade = (rockGrade * mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60)) / rockStep * mix(0.085, 0.14, rockEarth);
+        rockGrade = (rockGrade * mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60)) / rockStep * mix(0.045, 0.085, rockEarth);
         // Further away than it can be seen, it would only flicker.
         rockGrade *= smoothstep(26.0, 6.0, length(vViewPosition));
         normal = normalize(vRockTurn * normalize(rockOut - (rockGrade - dot(rockGrade, rockOut) * rockOut)));`);
@@ -142,7 +142,7 @@ const FREE = 0.34;
 function tint(colour: string | null | undefined): THREE.Color {
   if (!colour) return ROCK.clone();
   const wanted = new THREE.Color(colour);
-  return wanted.multiplyScalar(0.62).lerp(ROCK, 0.22);
+  return wanted.multiplyScalar(0.46).lerp(ROCK, 0.22);
 }
 
 /** How stone looks: rocks that tear out of the ground, hang in the air while earth falls from them, fly, and break into pieces that stay where they fall. */
@@ -177,7 +177,7 @@ export class Stone {
     // Many share the room that a few large ones would take.
     const size = (0.56 + 0.36 * bolt.seed) * Math.min(1.2, Math.max(0.5, (6 / spell.count) ** 0.32)) * (spell.look?.size ?? 1), falls = spell.way === "fall", spike = movesOf(spell) === "rise";
     const piece: Piece = {
-      at: new THREE.Vector3(...bolt.at), turn: new THREE.Quaternion().setFromAxisAngle(around(1).normalize(), bolt.seed * 6.28), size, tall: 1, seed: bolt.seed, earth: falls ? 0.15 : 0.62, colour: tint(spell.look?.color),
+      at: new THREE.Vector3(...bolt.at), turn: new THREE.Quaternion().setFromAxisAngle(around(1).normalize(), bolt.seed * 6.28), size, tall: 1, seed: bolt.seed, earth: falls ? 0.1 : 0.66, colour: tint(spell.look?.color),
     };
     if (spike) { piece.tall = 2.3; piece.turn.setFromAxisAngle(new THREE.Vector3(roll(-1, 1), 0, roll(-1, 1)).normalize(), 0.16).multiply(spun.setFromAxisAngle(UP, bolt.seed * 6.28)); }
     this.flying.set(bolt, { piece, axis: around(1).normalize(), loose: false, falls, spike, crumbs: 0, trail: 0 });

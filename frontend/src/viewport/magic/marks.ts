@@ -66,14 +66,14 @@ const FRAGMENT = `
     vec3 under = texture2D(picture, uv).rgb;
     if (vKind.x > 2.5) {
       // Bare earth in clods, dark in the middle, with cracks that run outwards from it.
-      vec2 clods = spots(q * 5.5 + seed * 17.0), cells = spots(q * 1.9 + swirl * 1.6 + seed * 23.0);
+      vec2 clods = spots(q * 4.2 + seed * 17.0), cells = spots(q * 1.9 + swirl * 1.6 + seed * 23.0);
       float rough = noise(vec3(q * 3.0, seed)) * 0.6 + noise(vec3(q * 13.0, seed)) * 0.4, reach = far / max(0.05, grown) + (rough - 0.5) * 0.55;
       float bare = smoothstep(0.66, 0.46, reach), crack = (1.0 - smoothstep(0.0, 0.05 + 0.05 * rough, cells.y - cells.x)) * smoothstep(1.0, 0.6, reach);
       float thick = max(bare, crack * 0.85) * smoothstep(1.0, 0.55, abs(up)) * smoothstep(going * 1.4 - 0.4, going * 1.4, rough);
       if (thick < 0.004) discard;
       float light = dot(under, vec3(0.30, 0.50, 0.20)), round = smoothstep(0.55, 0.05, clods.x);
       // Never brighter than earth is, on snow either.
-      vec3 soil = vec3(0.86, 0.60, 0.40) * min(light, 0.16 * dot(sunLight + skyLight, vec3(0.3333))) * (0.30 + 0.75 * round) * mix(0.45, 1.0, smoothstep(0.0, 0.5, reach));
+      vec3 soil = vec3(0.92, 0.72, 0.55) * min(light * 1.5, 0.16 * dot(sunLight + skyLight, vec3(0.3333))) * (0.42 + 0.72 * round) * (0.75 + 0.5 * rough) * mix(0.5, 1.0, smoothstep(0.05, 0.45, reach));
       gl_FragColor = vec4(mix(soil, under * 0.18, crack * (1.0 - bare)), min(0.95, thick));
       return;
     }
