@@ -3,6 +3,7 @@ import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js"
 import { strToU8, zipSync } from "three/examples/jsm/libs/fflate.module.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { SceneObject } from "../types";
+import { WIND_FILES } from "./packWind";
 import { sharePictures } from "./sharedPictures";
 
 /** One model of a pack, from the finest level to the lightest. Each level is a list of parts with a surface each. */
@@ -33,11 +34,11 @@ export class PackNames {
 
 /** All parts of one level as one mesh, with a surface for each kind of part. */
 function oneMesh(name: string, parts: THREE.Mesh[]): THREE.Mesh {
-  const surfaces: THREE.Material[] = [], bySurface = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const surfaces: THREE.Material[] = [], bySurface = new Map<THREE.Material, THREE.BufferGeometry[]>(), windy = parts.some(({ geometry }) => geometry.hasAttribute("uv1"));
   for (const part of parts) {
     part.updateMatrix();
     const source = part.geometry, count = source.getAttribute("position").count, geometry = new THREE.BufferGeometry(), material = part.material as THREE.Material;
-    for (const [attribute, size, empty] of [["position", 3, 0], ["normal", 3, 0], ["uv", 2, 0], ["color", 3, 1]] as const) {
+    for (const [attribute, size, empty] of [["position", 3, 0], ["normal", 3, 0], ["uv", 2, 0], ["color", 3, 1], ...windy ? [["uv1", 2, 0], ["uv2", 2, 0]] as const : []] as const) {
       const from = source.getAttribute(attribute), values = new Float32Array(count * size).fill(empty);
       if (from) for (let i = 0; i < count; i++) for (let k = 0; k < size; k++) values[i * size + k] = from.getComponent(i, k);
       geometry.setAttribute(attribute, new THREE.BufferAttribute(values, size));
@@ -115,13 +116,14 @@ export function packScene({ name, levels, solids }: PackModel): THREE.Group {
 export const trianglesOf = (group: THREE.Group) => group.children.filter((child) => /_LOD\d$/.test(child.name))
   .map((child) => [child, ...child.children].reduce((sum, part) => sum + (part as THREE.Mesh).geometry.index!.count / 3, 0));
 
-const README = (world: string, lines: string[], textures: number) => `${world}: models for games
+const README = (world: string, lines: string[], textures: number, windy: boolean) => `${world}: models for games
 Made with All Floors AI. The models are yours to use in any game, sold or free.
 
 What is in this ZIP
   Models/          one GLB file for each model${textures ? `
   Models/Textures/ pictures that several models share. Keep this folder next to the models` : ""}
-  Previews/        what each one looks like
+  Previews/        what each one looks like${windy ? `
+  Wind/            what makes trees and grass move, for Unreal, Unity and Godot` : ""}
   placements.json  where every copy stands in the world
 
 Every model
@@ -132,7 +134,10 @@ Every model
   - A car is one node for each level, and in it a node for every part that moves, with its origin where it turns: wheels at their hubs, doors, bonnet and boot at their hinges, and the steering wheel. Its paint, trim and glass are three materials: change the colour of M_Car_Paint to paint it.
   - SK_ models are animals and monsters. Each has its skeleton, its skin and a clip for every movement: Stand, Walk, Run, its attacks, Hit, Sleep, Fall and more. It has one level, and no UCX_ shape: give it a capsule.
   - Hair is eight layers around the body, each with its picture cut off at another height, so every program shows it. For hair of its own, hide them and grow fur in your program from the BaseColor.
-  - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
+${windy ? `  - Trees have a last level for far away: two crossed cards with pictures of the tree from four sides.
+  - Trees, bushes, grass and flowers carry weights for the wind in two more UV sets. TEXCOORD_1: how far the whole plant carries this corner, and how loosely it hangs, from 0 to 1. TEXCOORD_2: how far out on its limb it is, where 1 is 5 metres, and the limb's own beat.
+  - SM_Grass and SM_Flower models are bunches to scatter with your program's foliage tools. placements.json doesn't list them, because a meadow has millions.
+` : ""}  - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
   - Colours at the corners (vertex colours) paint walls: multiply BaseColor by them if your engine doesn't by itself.
 
 Unreal Engine 5
@@ -152,10 +157,11 @@ ${lines.join("\n")}
 
 /** Everything in one ZIP file. */
 export function packZip(world: string, files: PackFile[], lines: string[], placements: Placement[]): Blob {
-  const shared = sharePictures(files);
-  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = { "README.txt": [strToU8(README(world, lines, shared.textures.size)), { level: 6 }], "placements.json": [strToU8(JSON.stringify({ units: "metres", up: "y", rotation: "quaternion x y z w", placements }, null, 1)), { level: 6 }] };
+  const shared = sharePictures(files), windy = files.some(({ name }) => /^SM_(Tree|Grass)_/.test(name));
+  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = { "README.txt": [strToU8(README(world, lines, shared.textures.size, windy)), { level: 6 }], "placements.json": [strToU8(JSON.stringify({ units: "metres", up: "y", rotation: "quaternion x y z w", placements }, null, 1)), { level: 6 }] };
   // These hold packed pictures already, so packing them again only takes time.
   for (const [name, bytes] of shared.textures) entries[`Models/Textures/${name}`] = [bytes, { level: 0 }];
+  if (windy) for (const [name, text] of Object.entries(WIND_FILES)) entries[`Wind/${name}`] = [strToU8(text), { level: 6 }];
   for (const { name, bytes, picture } of shared.files) {
     entries[`Models/${name}.glb`] = [bytes, { level: 0 }];
     if (picture) entries[`Previews/${name}.png`] = [picture, { level: 0 }];

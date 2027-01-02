@@ -66,7 +66,7 @@ const marcher = (layers: number) => `
   uniform vec3 sunWay, sunLight, skyLight;
   uniform float haze, mist, beam, skyPart, lampShine, drift;
   uniform vec2 wind;
-  uniform float mistSize;
+  uniform float mistSize, worldEnd, closing;
   uniform sampler2D mistMap, lampMap;
   uniform mat4 lampPlace;
   ${Array.from({ length: layers }, (_, i) => `uniform sampler2DShadow shadow${i}; uniform mat4 shadowPlace${i};`).join("\n")}
@@ -96,6 +96,7 @@ const marcher = (layers: number) => `
     float forward = dot(ray, sunWay), clear = 1.0, before = 0.0;
     float sharp = onward(forward, 0.6) * 0.7 + 0.3 / 12.566, soft = onward(forward, 0.4) * 0.5 + 0.5 / 12.566;
     vec3 light = vec3(0.0);
+    float open = 1.0;
     for (int i = 0; i < STEPS; i++) {
       float share = (float(i) + start) / float(STEPS), t = far * share * sqrt(share), next = float(i + 1) / float(STEPS);
       float end = far * next * sqrt(next), run = end - before;
@@ -107,6 +108,10 @@ const marcher = (layers: number) => `
       float thick = mist * lies.g * patches * exp(-max(0.0, p.y - lies.r) / ${MIST_HEIGHT.toFixed(1)}) * smoothstep(1.0, 0.8, 2.0 * max(abs(p.x), abs(p.z)) / mistSize);
       // Mist is seen as it gathers further off; the ground at your feet stays clear.
       thick *= 0.25 + 0.75 * smoothstep(5.0, 70.0, t);
+      // Where the land ends a bank of mist stands, for whoever comes near it.
+      float bank = closing * 0.075 * smoothstep(-16.0, 26.0, max(abs(p.x), abs(p.z)) - worldEnd) * (0.55 + 0.45 * patches) * exp(-max(0.0, p.y - eye.y - 9.0 - patches * 9.0) / 11.0);
+      thick += bank;
+      open *= exp(-bank * run);
       float reached = sunlit(p);
       vec3 sent = sunLight * reached * (haze * sharp + thick * soft) + skyLight * thick;
       #ifdef LAMPS
@@ -123,7 +128,7 @@ const marcher = (layers: number) => `
       clear *= passes;
     }
     // The sky was painted with its own haze already, so it gets less of this.
-    if (texture2D(depthMap, spot).x >= 0.99999) light *= skyPart;
+    if (texture2D(depthMap, spot).x >= 0.99999) light *= mix(1.0, skyPart, open);
     // Beams: what the sun sends between leaves and trunks, close enough to see the edges. They are seen looking towards it.
     float sentOn = beam * onward(forward, 0.72);
     if (sentOn > 0.0002) {
@@ -195,7 +200,7 @@ export class Air extends Pass {
     const uniforms: Record<string, THREE.IUniform> = {
       ...shared(), cameraWorld: { value: new THREE.Matrix4() }, sunWay: { value: new THREE.Vector3(0, 1, 0) }, sunLight: { value: new THREE.Color() },
       skyLight: { value: new THREE.Color() }, haze: { value: 0 }, mist: { value: 0 }, beam: { value: 0 }, skyPart: { value: 0.3 }, lampShine: { value: 0 }, drift: { value: 0 }, wind: { value: new THREE.Vector2() },
-      mistSize: { value: 1 }, mistMap: { value: null }, lampMap: { value: null }, lampPlace: { value: new THREE.Matrix4() },
+      mistSize: { value: 1 }, worldEnd: { value: 1e6 }, closing: { value: 0 }, mistMap: { value: null }, lampMap: { value: null }, lampPlace: { value: new THREE.Matrix4() },
     };
     lights.sun.forEach((_, i) => { uniforms[`shadow${i}`] = { value: null }; uniforms[`shadowPlace${i}`] = { value: new THREE.Matrix4() }; });
     this.march = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: marcher(lights.sun.length), defines: { STEPS: steps, BEAMS: Math.round(steps * 0.75), FAR: "600.0", NEAR: "46.0", LAMPS: "" }, depthTest: false, depthWrite: false });
@@ -229,6 +234,12 @@ export class Air extends Pass {
     uniforms.lampShine.value = state.lamps;
     // Under water there is no air to light.
     if (sunk) uniforms.haze.value = uniforms.mist.value = uniforms.beam.value = uniforms.lampShine.value = 0;
+  }
+
+  /** How many metres from the middle the world ends, and how near to that somebody is: 0 far from it, 1 when they stand before the bank of mist that lies there. */
+  end(far: number, closing: number) {
+    Object.assign(this.march.uniforms.worldEnd, { value: far });
+    Object.assign(this.march.uniforms.closing, { value: closing });
   }
 
   /** Once a frame: how far the mist has drifted. */

@@ -76,6 +76,8 @@ import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wings, type Waiting } from "./wings";
+import { meadowModels } from "./meadow/leave";
+import { WildBlocks } from "./wild/places";
 import { Wild } from "./wild/wild";
 import { woodPictures } from "./wild/wildModels";
 import type { BarkKind } from "./treeShapes";
@@ -87,7 +89,7 @@ import { clutterOf } from "./streets/clutter";
 import { meetingView, openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
-import { advance, feetOf, paceOf, standing, type Walker } from "./walker";
+import { advance, feetOf, paceOf, standing, tooSteep, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
@@ -404,6 +406,8 @@ export class SceneView {
   private wetness = { value: 0 };
   /** Whether the player stands where the land around the world ends. */
   private ended = false;
+  /** How long the player has been walking at a slope that is too steep. Below 0 it was said already, and isn't said again yet. */
+  private climbs = 0;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private outsideGround: ((x: number, z: number) => number) | null = null;
   /** The rivers that go on past the edge of the world, and the land beside them. */
@@ -594,8 +598,8 @@ export class SceneView {
     return this.arrival.active || this.wings.opening || this.loadsModels();
   }
 
-  /** Models of rocks, animals and things are still being read. */
-  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting);
+  /** Models of rocks, animals and things are still being read, or trees still get their pictures. */
+  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting || this.forest.waiting);
 
   /** The world with the light of its own sky, where it has one. */
   private resolved(preview: Preview): Preview {
@@ -923,8 +927,26 @@ export class SceneView {
   }
 
   /** Whether a trunk or a cactus stands at a spot. */
-  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over),
+  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over) || this.inTheWoods(point),
     { top: (point: { x: number; z: number }) => this.wild.blocks.top(point) });
+  /** The trunks in the woods around the land, looked up once somebody walks out there. */
+  private woods: WildBlocks | null = null;
+  private inTheWoods(point: { x: number; z: number }) {
+    if (Math.max(Math.abs(point.x), Math.abs(point.z)) < this.bounds.size / 2) return false;
+    return (this.woods ??= new WildBlocks([], this.forest.posts(this.worldEnd))).at(point);
+  }
+
+  /** How many metres from the middle the world ends for somebody on their feet. */
+  private get worldEnd() { return this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1; }
+
+  /** Mist stands where the world ends, and is seen by whoever comes near it in Play. */
+  private endOfWorld(at: { x: number; z: number } | null) {
+    const end = this.worldEnd, out = at && Number.isFinite(end) ? THREE.MathUtils.smoothstep(Math.max(Math.abs(at.x), Math.abs(at.z)), end - 170, end - 60) : 0;
+    this.air?.end(end, out);
+    if (!this.air) this.rig.closeIn(out);
+    return end;
+  }
+
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
@@ -1392,8 +1414,9 @@ export class SceneView {
 
   /** Put the player down at a place, on the ground or on what is under a height. */
   private stand(x: number, z: number, y?: number): boolean {
-    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity);
-    if (!canWalk({ x, z }, this.around, this.inTheWay, object ? height : undefined)) return false;
+    // Somebody who saved far out in the hills comes back there.
+    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity), out = Math.max(Math.abs(x), Math.abs(z)) > this.bounds.size / 2 - 1;
+    if (!canWalk({ x, z }, this.around, this.inTheWay, object || out ? height : undefined)) return false;
     this.walk = { ...standing(x, z), ...(object ? { floor: height, on: object.id } : {}) };
     return true;
   }
@@ -1543,7 +1566,7 @@ export class SceneView {
     const leavers = new Leavers(this.renderer, Math.max(2048, side));
     return worldPack(title, {
       objects, creature: (object) => leavers.bring(object), buildings, side, bark, surfaces: this.ownSurfaces(),
-      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)),
+      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)), meadow: only || !this.preview ? [] : meadowModels(this.preview),
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
@@ -2173,6 +2196,8 @@ export class SceneView {
     this.scene.remove(this.wake.group, this.below.mesh);
     this.below.show(null, null);
     this.rig.dive(null, 0);
+    this.endOfWorld(null);
+    this.ended = false;
     this.sound.stop();
     this.endStage();
     this.crowd.play(null);
@@ -2403,10 +2428,13 @@ export class SceneView {
     }
     this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true), down);
     this.jumpAsked = false;
-    // Far out in the hills around it the world does end, and says so.
-    const end = this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1, ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
+    // Far out in the hills around it the world does end, in a bank of mist, and says so.
+    const end = this.endOfWorld(this.walk), ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
     if (ended && !this.ended) this.listener?.say?.("The world ends here.", null);
     this.ended = ended;
+    // Whoever keeps walking at a slope hears why it doesn't let them up, once in a while.
+    this.climbs = this.climbs < 0 ? Math.min(0, this.climbs + delta) : tooSteep(this.walk, wish.x, wish.z, this.around) ? this.climbs + delta : 0;
+    if (this.climbs > 0.6) { this.listener?.say?.("It's too steep to climb here.", null); this.climbs = -25; }
     const casts = this.casting();
     if (casts) {
       const turn = Math.atan2(-casts.ahead.x, -casts.ahead.z) - this.walker.rotation.y;
@@ -2704,7 +2732,7 @@ export class SceneView {
     this.groundCover = null;
     const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
     if (!plants.some(Boolean)) return;
-    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
+    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, (x, z) => this.outsideGround?.(x, z) ?? 0, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
     this.groundCover.group.visible = !preview.terrain_material && !this.tinted;
     this.terrainGroup.add(this.groundCover.group);
   }
@@ -2848,6 +2876,7 @@ export class SceneView {
     else this.wild.empty();
     this.objectGroup.add(this.wild);
     const trees = this.forest.plant(objects, preview, this.outsideHeight, this.wild.growing, (x, z) => (this.outsideBanks?.nearest(x, z)?.off ?? Infinity) < 2);
+    this.woods = null;
     if (trees.size || this.wild.growing.length) this.objectGroup.add(this.forest);
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
@@ -3175,7 +3204,7 @@ export class SceneView {
     const { position } = this.camera, player = this.walker?.position ?? null;
     const moved = [
       this.land?.update(position),
-      this.forest.update(position),
+      this.forest.update(position, this.wings.opening),
       this.wild.update(position),
       this.rocks?.update(position),
       this.buildings.props.update(position),

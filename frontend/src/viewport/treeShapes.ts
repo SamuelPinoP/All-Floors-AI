@@ -313,7 +313,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
     const wide = (i: number) => Math.min(thick, joints[path[i]].thick) + (first ? 0 : Math.max(0, 0.19 - thick) * Math.max(0, 1 - i * (detail ? 0.7 : 0.2)));
     limb(wood, path.map((i) => joints[i].at), (t) => wide(Math.round(t * (path.length - 1))), [!first ? 9 : thick > 0.07 ? 7 : thick > 0.03 ? 5 : 3, first ? 3 : 4, 3][detail], swayAt, first ? barkRound(thick) : 4, (i) => { wood.hinge = hinges[path[i]]; });
   });
-  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: [0.62, 0.30], open: 0.7, hang: 0.12, most: 6, boughs: [1, 4, 22], bough: [0, 1.6, 2.9] });
+  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: [0.62, 0.30], open: 0.7, hang: 0.12, most: 6, boughs: [1, 4, 8], bough: [0, 1.6, 2.2] });
   return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf), sprigs: sprigsOf(leaves, NATURAL_SIZE.broadleaf) };
 }
 
@@ -328,7 +328,7 @@ interface Dress {
 }
 
 /** At each detail, how many sprigs of a hanging shoot one card stands for, how long it is next to a bough, and how wide next to its length. */
-const SLIM = [{ bunch: 1, long: 1, wide: 1 }, { bunch: 4, long: 1.15, wide: 0.36 }, { bunch: 11, long: 1.1, wide: 0.5 }];
+const SLIM = [{ bunch: 1, long: 1, wide: 1 }, { bunch: 4, long: 1.15, wide: 0.36 }, { bunch: 14, long: 1.1, wide: 0.6 }];
 
 /** Hangs a grown crown with leaves. */
 function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size, open, hang, most, boughs, bough, more = [] }: Dress) {
@@ -373,6 +373,13 @@ function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random,
     way.normalize();
     face.addScaledVector(way, -face.dot(way));
     if (face.lengthSq() < 0.01) face.copy(group[0].face).addScaledVector(way, -group[0].face.dot(way));
+    // So few boughs are left far away that each has to turn its flat side outwards, or the crown is empty seen from the side.
+    if (detail === 2 && !slim) {
+      const out = normalAt(middle);
+      out.y *= 0.4;
+      out.addScaledVector(way, -out.dot(way));
+      if (out.lengthSq() > 0.04) face.normalize().multiplyScalar(0.25).add(out.normalize());
+    }
     face.normalize();
     const long = (slim ? SLIM[detail].long : 1) * (detail ? bough[detail] * (0.85 + random() * 0.3) * (0.7 + 0.3 * group.length / bunch) : group[0].size), base = middle.clone().addScaledVector(way, -long / 2);
     const warm = random(), light = look(middle) * lerp(0.88, 1.08, random());
@@ -459,7 +466,7 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
     wood.hinge = null;
   }
   const scale = (sprig.size[0] + sprig.size[1] / 2) / 0.77;
-  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: sprig.size, open: sprig.open, hang: sprig.hang, most: sprig.most, boughs: [1, 4, 22], bough: [0, 1.6 * scale, 2.9 * scale * Math.min(1, R / 2.4)], more });
+  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: sprig.size, open: sprig.open, hang: sprig.hang, most: sprig.most, boughs: [1, 4, 10], bough: [0, 1.6 * scale, 2.2 * scale * Math.min(1, R / 1.3)], more });
   return { wood: wood.finish(habit), leaves: leaves.finish(habit), sprigs: sprigsOf(leaves, habit), ...(habit.fruit && detail < 2 ? { fruit: apples(habit, joints, hinges, crown, random, detail) } : {}) };
 }
 

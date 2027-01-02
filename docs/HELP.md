@@ -282,6 +282,8 @@ Change one the same way, whenever you like: `Give the wolves curved horns`, `Mak
 
 Ask for something that has no body yet, such as a kraken, and the answer says so, names the two closest, and says how to bring a model of your own instead. They don't look as good as the ones in a large studio's game yet.
 
+**Trees, grass and flowers** go into **Game-ready models** too. Each tree has three levels of detail, a picture of itself for far away and a trunk to bump into. Grass comes in three sorts and flowers in their colours, as bunches to scatter with your program's foliage tools. The `Wind` folder in the ZIP says how to make them move in Unreal, Unity and Godot, with the weights that the models carry.
+
 An animal or a monster leaves the studio ready for a game: a GLB with its skeleton, its skin as pictures and a clip for every movement, which are Stand, Walk, Run, Wait, Roar, each of its attacks, Hit, Sleep and Fall, and Hover, Fly and the attacks in the air for one with wings. Its hair goes along as eight layers around the body, which every program can show. Right-click one, choose **Look at the model** and pick a **Movement** to see it as the file has it. It faces the same way in every clip and stays in its place, so your game moves it; the file says how fast each walk goes. Take it with **Save for a game**, with the world as GLB or a Godot project, or with **Game-ready models**. In a world with more than six creatures the world's own file gives each one only Stand and Walk and smaller pictures, so that it stays small enough to open.
 
 Anything in a world can be an enemy, apart from trees, buildings, walls and bridges. Say what it should do:
