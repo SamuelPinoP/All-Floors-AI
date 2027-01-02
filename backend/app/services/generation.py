@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable, Sequence
 
 from pydantic import ValidationError
 
+from app.clearing import clearing_as_it_began, is_clearing
 from app.config import Settings
 from app.engines import people
 from app.engines.blockout import build_preview, relit
@@ -658,7 +659,10 @@ class GenerationService:
         return (project.get("engine") or {}).get("provider") in (OPENED, CUT)
 
     async def _first_scene(self, project: dict[str, Any], blueprint: EnvironmentBlueprint) -> dict[str, Any]:
-        """The world before anyone changed it: made from its plan, or the one that was in its file."""
+        """The world before anyone changed it: made from its plan, in its file, or laid out by hand."""
+        if is_clearing(project):
+            base = await asyncio.to_thread(self.store.base, project["id"])
+            return await asyncio.to_thread(clearing_as_it_began, base, blueprint)
         if self._from_a_file(project):
             base = await asyncio.to_thread(self.store.base, project["id"])
             if base:
@@ -745,7 +749,11 @@ class GenerationService:
                 where = "a file" if project["engine"]["provider"] == OPENED else "the land of its master"
                 raise SceneEditError(f"This world came from {where}, so its land and time of day can't be made again. "
                                      "The Sky, Water and Ground tools can change it.")
-            if project.get("preview") and all(change["type"] == "set_lighting" for change in setting_changes):
+            only_light = all(change["type"] == "set_lighting" for change in setting_changes)
+            if is_clearing(project) and not only_light:
+                raise SceneEditError("This place was laid out by hand, so its land can't be made again. "
+                                     "The Ground tools can change it.")
+            if project.get("preview") and only_light:
                 preview = relit(project["preview"], planned, blueprint)
             else:
                 self._check_size(project, blueprint)
