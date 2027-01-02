@@ -73,9 +73,11 @@ def test_a_field_is_kept_and_told_in_full():
     assert "200 meters long" in said and "Enemies inside can't see" in said and "70%" in said
 
 
-def test_only_dark_spells_have_a_field():
-    fire = complete(Spell(element="fire", field=FieldShape()), [])
-    assert "field" not in fire
+def test_only_what_can_fill_a_space_has_a_field():
+    for element in ("stone", "ghost", "thing"):
+        assert "field" not in complete(Spell(element=element, field=FieldShape()), [])
+    assert complete(Spell(element="fire", field=FieldShape()), [])["field"] == FieldShape().saved()
+    assert "field" not in complete(Spell(element="fire"), []), "it's thrown unless somebody asks for a field"
     assert complete(Spell(id="spell_1", element="dark"), [DARK])["field"] == DARK["field"]
     with pytest.raises(ValidationError):
         FieldShape(long=2000)

@@ -38,7 +38,7 @@ export const doing = (old: Effect, what: What): Effect => ({ ...EFFECTS[what].st
 /** What a kind does by itself, as effects that can be changed one by one. `usual_effects` in `backend/app/services/spells.py` does the same. */
 export function usualEffects({ element: kind, damage, field, thing }: Pick<SpellPart, "element" | "damage" | "field" | "thing">): Effect[] {
   const element = kind === "thing" && thing ? actsAs(thing) : kind;
-  if (element === "dark") return field?.blinds === false ? [] : [{ ...EFFECTS.blind.starts, lasts: 0 }];
+  if (element === "dark" || element === "mist") return field?.blinds === false ? [] : [{ ...EFFECTS.blind.starts, lasts: 0 }];
   const hits: Effect = { ...EFFECTS.damage.starts, much: damage };
   if (element === "ice") return [hits, { ...EFFECTS.slow.starts }];
   if (element === "fire") return [hits, { ...EFFECTS.burn.starts, much: Number((damage * BURN).toFixed(2)) }];

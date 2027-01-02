@@ -1,3 +1,4 @@
+import { spotIn, stands, type Field } from "../engine/fields";
 import type { Happening } from "../engine/fight";
 import { sideOf, stuffOf, type Ear } from "./hearing";
 import type { SceneObject } from "../types";
@@ -36,12 +37,23 @@ function hearThing(what: "forms" | "leaves" | "lands" | "rams", thing: Thing, sh
   if (shown === "fire") play("fire-hit", 0.8 * light, deep);
 }
 
+/** What a field sounds like as it comes, as it goes, and now and then while it stands: which recording, how loud and how high. Mist makes no sound but a breath of wind. */
+const SPACES: Partial<Record<NonNullable<Field["of"]>, { opens: [Shot, number, number][]; closes: [Shot, number, number][]; stands?: [Shot, number, number, every: number] }>> = {
+  dark: { opens: [["ice-form", 0.9, 0.5]], closes: [["ice-burst", 0.9, 0.62]] },
+  ice: { opens: [["ice-form", 0.9, 0.7], ["ice-frost", 0.9, 0.7]], closes: [["ice-burst", 1, 0.8]] },
+  fire: { opens: [["fire-hit", 0.8, 0.7], ["fire-fly", 0.9, 0.6]], closes: [["fire-fly", 0.5, 0.5]], stands: ["fire-burn", 0.8, 0.8, 1.1] },
+  lightning: { opens: [["bolt-hit", 0.8, 1.2]], closes: [["bolt-charge", 0.5, 0.8]], stands: ["bolt-charge", 0.6, 1.25, 0.8] },
+  mist: { opens: [["golem-swing", 0.5, 0.45]], closes: [] },
+};
+
 /** What a fight sounds like. */
 export class FightSound {
   constructor(private sound: Pick<WorldSound, "play">) {}
+  /** How old each field is when it's heard again. */
+  private again = new Map<number, number>();
 
   /** What happened in one frame, heard from where the player is. */
-  hear(happened: readonly Happening[], thuds: readonly Thud[], ear: Pick<Ear, "x" | "z" | "yaw">) {
+  hear(happened: readonly Happening[], thuds: readonly Thud[], ear: Pick<Ear, "x" | "z" | "yaw">, fields: readonly Field[] = []) {
     const count = new Map<Shot, number>();
     /** How loud and how high the spell is that is heard now. */
     let voice = { loud: 1, pitch: 1 };
@@ -57,7 +69,7 @@ export class FightSound {
         const { bolt, cast: { bolts, spell } } = event, [x, , z] = bolt.at;
         // Many small ones share the room that a single large one would take, and each has a voice of its own.
         const share = 1 / Math.max(1, bolts.length / 4) ** 0.62, own = 0.9 + bolt.seed * 0.22, { element } = spell;
-        if (element === "dark") continue;
+        if (element === "dark" || element === "mist") continue;
         // An old hull groans as it comes, and everything breaks where it hits.
         if (element === "ghost") {
           if (event.what === "forms") at("ice-frost", x, z, 1, 0.42);
@@ -79,7 +91,8 @@ export class FightSound {
         else at(`${element}-hit`, x, z, 1.1 * share, own);
       } else if ("cast" in event) {
         const { cast: { bolts, goal, spell: { element } } } = event, much = Math.min(1.1, 0.5 + bolts.length / 34);
-        if (element === "ghost" || element === "thing") continue;
+        if (element === "ghost" || element === "thing" || element === "mist") continue;
+        if (event.cast.spell.field && element !== "dark") continue;
         if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6 * voice.loud, 0, 0.55 * voice.pitch); }
         else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55 * voice.loud, 0, 1.2 * voice.pitch); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
         else if (element === "stone") at("golem-fall", goal[0], goal[2], 0.55 * much, 1.3);
@@ -96,6 +109,9 @@ export class FightSound {
       } else if ("ally" in event && event.ally.called) {
         const { x, z, tall, called: { helper: { voice: own } } } = event.ally;
         if (isThroat(own)) { if (event.what === "strikes") at(`${own}-bite`, x, z, 0.8, Math.min(1.45, Math.max(0.5, (TALL[own] / tall) ** 0.45))); else if (event.what === "hits") at("knock-soft", x, z, 0.5); }
+      } else if (event.what === "zaps") {
+        voice = event.field.look ?? voice;
+        at("bolt-hit", event.foe.x, event.foe.z, 0.6, 1.35 + 0.2 * chance(event.foe.x, event.field.age));
       } else if (event.what === "touches") {
         // Light things ring, and what moves somebody rushes.
         const { x, z } = event.who ?? ear;
@@ -127,12 +143,22 @@ export class FightSound {
         } else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
       } else if ("field" in event) {
         // Panes ring as they rise, one after the other along the line, and all break at the end.
-        const { field: { x, z, ahead, shape } } = event;
-        for (const far of [2, shape.long * 0.4]) at(event.what === "opens" ? "ice-form" : "ice-burst", x + ahead.x * far, z + ahead.z * far, 0.9, event.what === "opens" ? 0.5 : 0.62);
+        voice = event.field.look ?? voice;
+        for (const [name, loud, pitch] of SPACES[event.field.of ?? "dark"]?.[event.what] ?? []) for (const t of [0.1, 0.5]) { const { x, z } = spotIn(event.field, t, 0); at(name, x, z, loud, pitch); }
       } else if ("stone" in event && event.stone.arrow) at(event.what === "flies" ? "arrow-fly" : "arrow-hit", event.stone.at[0], event.stone.at[2], 0.9, 0.9 + event.stone.seed * 0.25);
       else if ("stone" in event) at("golem-slam", event.stone.at[0], event.stone.at[2], 0.6, 1.5);
       else if (event.what === "hurt") this.sound.play("hurt", 0.9);
     }
+    // Fire crackles and lightning hums where the field is nearest.
+    for (const field of fields) {
+      const own = SPACES[field.of ?? "dark"]?.stands;
+      if (!own || !stands(field) || field.age < (this.again.get(field.id) ?? 0)) continue;
+      const [name, loud, pitch, every] = own, near = Array.from({ length: 9 }, (_, i) => spotIn(field, (i + 0.5) / 9, 0)).reduce((a, b) => (Math.hypot(a.x - ear.x, a.z - ear.z) <= Math.hypot(b.x - ear.x, b.z - ear.z) ? a : b)), own_ = chance(field.id, field.age);
+      this.again.set(field.id, field.age + every * (0.7 + 0.6 * own_));
+      voice = field.look ?? { loud: 1, pitch: 1 };
+      at(name, near.x, near.z, loud, pitch * (0.9 + 0.2 * own_));
+    }
+    for (const id of this.again.keys()) if (!fields.some((field) => field.id === id)) this.again.delete(id);
     voice = { loud: 1, pitch: 1 };
     for (const { at: spot, hard } of thuds) at("golem-step", spot.x, spot.z, Math.min(1, 0.3 + hard * 1.2));
   }

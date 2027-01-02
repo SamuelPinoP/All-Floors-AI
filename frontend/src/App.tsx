@@ -59,7 +59,7 @@ import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { SoundPanel } from "./components/panels/SoundPanel";
 import { TakeModelFurther } from "./components/TakeModelFurther";
-import type { FieldPulled, FieldShape } from "./engine/fields";
+import type { FieldPulled, FieldShown } from "./engine/fields";
 import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
@@ -271,7 +271,7 @@ export default function App() {
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
-  const showField = useCallback((shape: FieldShape | null, pulled?: FieldPulled) => viewportRef.current?.showField(shape, pulled), []);
+  const showField = useCallback((shown: FieldShown | null, pulled?: FieldPulled) => viewportRef.current?.showField(shown, pulled), []);
   const fieldViews = useCallback((enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => viewportRef.current?.fieldViews(enemy, friend), []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 

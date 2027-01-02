@@ -65,7 +65,7 @@ import { FieldPreview } from "./magic/fieldPreview";
 import { FieldPull } from "./magic/fieldPull";
 import { Magic } from "./magic/magic";
 import { Models } from "./magic/models";
-import type { FieldShape } from "../engine/fields";
+import type { FieldPulled, FieldShown } from "../engine/fields";
 import { TIMING } from "../engine/spells";
 import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
@@ -501,7 +501,7 @@ export class SceneView {
       (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held), (at) => this.moveCarried(at));
     this.fieldPull = new FieldPull(this.renderer.domElement, this.camera, {
       field: () => (this.field?.pulled && !this.walker ? this.field : null),
-      pull: (long, done) => this.field?.pulled?.(long, done),
+      pull: (side, size, done) => this.field?.pulled?.({ [side]: size }, done),
       hold: (on) => { this.controls.enabled = !on; },
       note: (note) => this.callbacks.onNote(note),
     });
@@ -1540,24 +1540,28 @@ export class SceneView {
     return treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
   }
 
-  /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. With `pulled` its far end can be pulled, which says how long it is then. */
-  showField(shape: FieldShape | null, pulled: ((long: number, done: boolean) => void) | null = null) {
+  /** Shows how large a field spell is and what it looks like, where Play begins. Null takes it away. With `pulled` it can be pulled longer, wider and higher, which says how large it is then. */
+  showField(shown: FieldShown | null, pulled: FieldPulled | null = null) {
     if (this.disposed) return;
-    if (!shape || this.walker || !this.preview) {
+    if (!shown || this.walker || !this.preview) {
       if (this.field) { if (this.field.pass) this.finish?.show(null); this.field.dispose(); this.field = null; }
       return;
     }
-    if (this.field) { this.field.shape = shape; this.field.pulled = pulled; return; }
-    const start = this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }, x = (start?.x ?? target.x) + ahead.x * 1.2, z = (start?.z ?? target.z) + ahead.z * 1.2;
-    const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
+    const before = this.field;
+    if (before) {
+      const was = before.shape.outline;
+      before.show(shown);
+      before.pulled = pulled;
+      // Another outline stands in another place. One that is pulled leaves the view where it is.
+      if (was === shown.shape.outline) return;
+    }
+    const start = before ? null : this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+    const field = this.field ??= new FieldPreview(this.quality, this.camera, shown, { x: start?.x ?? target.x, z: start?.z ?? target.z, ahead }, (x, z) => this.walkSurface(x, z));
     field.pulled = pulled;
-    if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
-    // From above and beside it, so that its whole length can be seen.
-    const long = Math.min(shape.long, 220), middle = new THREE.Vector3(x + ahead.x * long * 0.46, 0, z + ahead.z * long * 0.46), away = long * Math.max(0.62, 0.9 / this.camera.aspect) + 9;
-    middle.y = this.walkSurface(middle.x, middle.z) + shape.high * 0.4;
-    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.9 - ahead.x * away * 0.35, middle.y + away * 0.4 + 3, middle.z + ahead.x * away * 0.9 - ahead.z * away * 0.35);
+    if (!before) { if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene); }
+    const { from, to } = field.view(this.camera.aspect);
     from.y = Math.max(from.y, this.lowest(from.x, from.z));
-    this.steering.go([from.toArray(), middle.toArray()]);
+    this.steering.go([from.toArray(), to.toArray()]);
   }
 
   /** Draws what an enemy and what a friend sees who stands in the field that is shown. */
@@ -3112,7 +3116,7 @@ export class SceneView {
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
-      if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw });
+      if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw }, this.fight.fields);
     }
     if (this.field && this.rig.state) this.field.update(delta, this.rig.state, this.scene.environment);
     if (this.groundCover && this.preview) {
