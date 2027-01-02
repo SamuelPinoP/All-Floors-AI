@@ -43,8 +43,8 @@ export function awake({ sun, rain, snow, cloud, white, wind }: Day, dry = false)
 
 /** The trees of a world that leaves fall from and birds rest in. Bushes and palms are left out. */
 export function treesOf(preview: Pick<Preview, "objects">, ground: (x: number, z: number) => number): Tree[] {
-  return preview.objects.filter(({ kind, size, foliage }) => kind === "tree" && size[1] > 3 && !["shrub", "grass", "moss"].includes(foliage?.species ?? "")).map(({ position: [x, , z], size, species }) =>
-    ({ x, z, foot: ground(x, z), high: size[1], wide: Math.max(size[0], size[2]), leafy: !/pine|fir|palm|cactus|spruce/.test(species ?? "") }));
+  return preview.objects.filter(({ kind, size, foliage }) => kind === "tree" && size[1] > 3 && !["shrub", "grass", "moss"].includes(foliage?.species ?? "")).map(({ position: [x, , z], size, species, asset }) =>
+    ({ x, z, foot: ground(x, z), high: size[1], wide: Math.max(size[0], size[2]), leafy: !/pine|fir|palm|cactus|spruce|dead/.test(`${species} ${asset?.archetype}`) }));
 }
 
 /** How hard it gusts at a moment, from 0 to 1: long calm stretches, and a front every ten seconds or so. */

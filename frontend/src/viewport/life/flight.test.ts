@@ -33,8 +33,8 @@ describe("who is about", () => {
 
   it("knows which trees have leaves to lose", () => {
     const object = (species: string, high: number, kind = "tree") => ({ kind, species, position: [3, 0, 4], size: [6, high, 7] }) as unknown as SceneObject;
-    const trees = treesOf({ objects: [object("broadleaf", 9), object("pine", 14), object("palm", 8), object("broadleaf", 1.2), object("house", 8, "building")] }, ground);
-    expect(trees.map(({ leafy }) => leafy)).toEqual([true, false, false]);
+    const trees = treesOf({ objects: [object("broadleaf", 9), object("pine", 14), object("palm", 8), object("dead", 8), object("broadleaf", 1.2), object("house", 8, "building")] }, ground);
+    expect(trees.map(({ leafy }) => leafy)).toEqual([true, false, false, false]);
     expect(trees[0]).toMatchObject({ x: 3, z: 4, high: 9, wide: 7, foot: ground(3, 4) });
   });
 });
