@@ -1045,12 +1045,16 @@ export default function App() {
     setNaming(id);
   }
 
-  function togglePlay() {
-    if (playing) {
-      viewportRef.current?.stopPlay();
-      setPlaying(false);
-    } else if (viewportRef.current?.startPlay()) setPlaying(true);
+  /** Begins to play, in front of an enemy when somebody wants to meet it. */
+  function startPlay(meet?: string) {
+    if (viewportRef.current?.startPlay(meet)) setPlaying(true);
     else setError("There's nowhere to stand in this world. Try one with some dry, level ground.");
+  }
+
+  function togglePlay() {
+    if (!playing) return startPlay();
+    viewportRef.current?.stopPlay();
+    setPlaying(false);
   }
 
   const refreshSystem = useCallback(() => {
@@ -1252,7 +1256,7 @@ export default function App() {
               onRegard={(part) => viewportRef.current?.regard(selectedObject.id, part)} onSay={handleChat}
               onEdit={() => setEditing({ thing: selectedObject, placed: true })}
               onBringBack={(file, every) => bringBack(selectedObject.id, file, every)} onFurther={() => setSending(selectedObject)}
-              trial={{ preview, volume: settings.sound, file: modelFile }}
+              trial={{ preview, volume: settings.sound, file: modelFile, meet: startPlay }}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}

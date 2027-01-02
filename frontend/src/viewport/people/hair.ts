@@ -46,8 +46,8 @@ void RE_Direct_Hair( const in IncidentLight directLight, const in vec3 geometryP
   float outer = hairBand( normalize( hairAlong + geometryNormal * ( shift - 0.07 ) * hairTip + 1e-5 ), between, 170.0 );
   float inner = hairBand( normalize( hairAlong + geometryNormal * ( shift + 0.13 ) * hairTip + 1e-5 ), between, 26.0 );
   float through = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 5.0 ) * 0.35;
-  reflectedLight.directDiffuse += directLight.color * ( wrapped + through ) * BRDF_Lambert( material.diffuseColor );
-  reflectedLight.directSpecular += directLight.color * lit * RECIPROCAL_PI * ( vec3( 0.16 ) * outer * ( 0.15 + 1.6 * hairGrain * hairGrain ) + ( sqrt( material.diffuseColor ) * 0.42 + 0.01 ) * inner * ( 0.35 + hairGrain ) );
+  reflectedLight.directDiffuse += directLight.color * ( wrapped + through ) * BRDF_Lambert( material.diffuseContribution );
+  reflectedLight.directSpecular += directLight.color * lit * RECIPROCAL_PI * ( vec3( 0.16 ) * outer * ( 0.15 + 1.6 * hairGrain * hairGrain ) + ( sqrt( material.diffuseContribution ) * 0.42 + 0.01 ) * inner * ( 0.35 + hairGrain ) );
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Hair
@@ -66,6 +66,7 @@ export function strands(material: THREE.MeshStandardMaterial, flow: THREE.Textur
         hairGrain = saturate( texture2D( map, vMapUv ).g * 1.35 - 0.2 );
         combHair( - vViewPosition, normal, vMapUv );
         material.specularColor *= 0.45;
+        material.specularColorBlended *= 0.45;
 `);
   };
   material.customProgramCacheKey = () => "strands";

@@ -153,7 +153,7 @@ describe("lamp light", () => {
   it("is brightest under the lamp, ends at its reach and knows where it comes from", () => {
     const lamps = new LampLight(), cells = 100;
     lamps.set([{ at: [10, 7, -20], colour: new THREE.Color(1, 0.5, 0.25), power: 50, reach: 12 }], size, () => 0, cells);
-    const data = lamps.light.map!.image.data as unknown as Uint16Array, read = THREE.DataUtils.fromHalfFloat;
+    const data = (lamps.light.map!.image as { data: Uint16Array }).data, read = THREE.DataUtils.fromHalfFloat;
     const at = (x: number, z: number, side = 0) => { const i = (Math.floor((z / size + 0.5) * cells) * cells * 2 + Math.floor((x / size + 0.5) * cells) + side * cells) * 4; return [...data.slice(i, i + 4)].map(read); };
     expect(at(10, -20)[0]).toBeGreaterThan(at(16, -20)[0]);
     expect(at(16, -20)[0]).toBeGreaterThan(0);

@@ -2396,7 +2396,8 @@ def describe_an_enemy(studio: Studio) -> str:
     page.wait_for_timeout(3000)
     studio.shot("creature-panel")
 
-    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    # The place where Play usually begins can be far from where somebody put an enemy, so it can begin in front of one.
+    panel.get_by_role("button", name="Meet it in Play").click(timeout=GENERATION_TIMEOUT_MS)
     page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
     page.wait_for_timeout(4000)
     studio.shot("creature-play")
@@ -2432,7 +2433,8 @@ def call_a_helper(studio: Studio) -> str:
     expect(prompt).to_be_enabled(timeout=WAIT_MS)
     prompt.fill("Make the wolf bigger")
     prompt.press("Enter")
-    expect(page.locator(".prompt__answer").last).to_contain_text("wolf", timeout=60_000)
+    # The answer before this one names the wolf as well.
+    expect(page.locator(".prompt__answer").last).to_contain_text("Changed.", timeout=60_000)
     assert helper()["size"][1] > 1 and helper()["look"]["horns"] == "curved", helper()
     studio.shot("helper-panel")
 
@@ -2683,12 +2685,23 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     page = context.new_page()
     page_errors: list[str] = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
+    # Errors the studio caught and logged itself, said only when the test fails.
+    logged: list[str] = []
+    page.on("console", lambda line: logged.append(line.text) if line.type == "error" else None)
     failure, detail = None, ""
     try:
         detail = TESTS[name][1](Studio(page, base, out))
         assert not page_errors, f"uncaught errors in the page: {page_errors}"
+        # What the graphics card can't build isn't drawn: whole worlds went missing that way, with every other check passing.
+        unbuilt = [line for line in logged if "Shader Error" in line]
+        assert not unbuilt, f"{len(unbuilt)} surfaces can't be drawn, the first: {unbuilt[0][:1500]}"
     except Exception as exc:  # report every failure the same way, with the evidence saved
         failure = f"{type(exc).__name__}: {exc}"
+        # A test that ran out of time often did so because the page broke first: say how.
+        if page_errors and "uncaught errors in the page" not in failure:
+            failure += f"\nUncaught errors in the page before that: {page_errors[:5]}"
+        if logged:
+            failure += f"\nErrors the page logged: {[line[:300] for line in logged[-5:]]}"
         save_screenshot(page, out / f"failed-{name}.png")
     finally:
         context.tracing.stop(path=str(out / f"trace-{name}.zip") if failure else None)

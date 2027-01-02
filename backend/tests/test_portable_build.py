@@ -1,6 +1,7 @@
 """Exercise portable layout assembly without downloading a runtime."""
 
 import importlib.util
+import json
 import zipfile
 from pathlib import Path
 
@@ -51,3 +52,12 @@ def test_application_copy_omits_caches_and_project_data(tmp_path: Path) -> None:
     assert (destination / "licenses/frontend/three/LICENSE").is_file()
     assert not (destination / "backend/data").exists()
     assert not (destination / "backend/app/__pycache__").exists()
+
+
+def test_license_notices_match_the_packages_the_studio_ships() -> None:
+    # Every package that isn't only for building is in the studio's files, so its notice goes along.
+    # React 19 dropped two that React 18 needed, and the list still named them (#491).
+    lock = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
+    shipped = {name.split("node_modules/")[-1] for name, package in lock["packages"].items()
+               if name and not package.get("dev") and not package.get("devOptional")}
+    assert set(portable.FRONTEND_LICENSES) == shipped

@@ -61,8 +61,17 @@ export const AROUND = `
   float farAt(vec2 uv) { vec4 p = unproject * vec4(vec3(uv, texture2D(depth, uv).x) * 2.0 - 1.0, 1.0); return -p.z / p.w; }
 `;
 
-/** Numbers that the sky's own picture needs to be read, from its size. */
+/** How many levels the sky's own picture has, from sharp to soft. Since three.js 0.188 the sky is a cube with a level for each roughness. */
 export function skyDefines(sky: THREE.Texture | null): Record<string, string> {
-  const height = (sky?.image as { height?: number } | undefined)?.height ?? 256, most = Math.log2(height) - 2;
-  return { ENVMAP_TYPE_CUBE_UV: "", CUBEUV_TEXEL_WIDTH: `${1 / (3 * Math.max(2 ** most, 7 * 16))}`, CUBEUV_TEXEL_HEIGHT: `${1 / height}`, CUBEUV_MAX_MIP: `${most.toFixed(1)}` };
+  const levels = sky?.mipmaps?.length || 8;
+  return { SKY_MAX_LOD: `${(levels - 1).toFixed(1)}` };
 }
+
+/** Reads the sky along a way, as sharp as glass of this roughness sees it: three.js's own roughnessToMip. */
+export const SKY_LOOKUP = /* glsl */ `
+  uniform samplerCube envMap;
+  vec4 textureCubeUV(samplerCube sky, vec3 way, float rough) {
+    float r = clamp(rough, 0.0, 1.0);
+    return textureLod(sky, way, SKY_MAX_LOD * r * (2.0 - r));
+  }
+`;

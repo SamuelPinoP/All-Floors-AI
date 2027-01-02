@@ -42,7 +42,7 @@ export function useUpdates(): UpdateNews | null {
 }
 
 /** The bar at the top of the page is the window's title bar too. Its right end is left free for the window's own buttons. */
-export function useTitleBar(): RefObject<HTMLElement> {
+export function useTitleBar(): RefObject<HTMLElement | null> {
   const bar = useRef<HTMLElement>(null);
   useEffect(() => {
     const element = bar.current;

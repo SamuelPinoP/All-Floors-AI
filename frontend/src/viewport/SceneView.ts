@@ -80,7 +80,7 @@ import { PackMaker, solidsOf, worldPack } from "./worldPack";
 import { Workbench } from "./editor/workbench";
 import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
-import { openingView } from "./playStart";
+import { meetingView, openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
 import { advance, feetOf, paceOf, standing, type Walker } from "./walker";
@@ -320,7 +320,7 @@ export class SceneView {
   private weather: Weather;
   /** Light that bounces around the viewer, from high quality up. */
   private bounce: Bounce | null = null;
-  private clock = new THREE.Clock();
+  private clock = new THREE.Timer();
 
   private frames = 0;
   private lastStats = performance.now();
@@ -433,7 +433,7 @@ export class SceneView {
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.className = "viewport-canvas";
     container.appendChild(this.renderer.domElement);
@@ -1935,7 +1935,8 @@ export class SceneView {
     return Boolean(still && goal && spawn && canReach(still, spawn, goal, FOUND_AT, this.inTheWay));
   }
 
-  startPlay(): boolean {
+  /** Begins to play, or to play in front of an enemy that somebody wants to meet. */
+  startPlay(meet?: string): boolean {
     this.settle();
     this.test?.cancel();
     this.probe?.cancel();
@@ -1943,7 +1944,8 @@ export class SceneView {
     this.lookFromOutside(false);
     this.showField(null);
     this.steering.settle();
-    const spawn = this.opening(this.preview);
+    const enemy = meet ? this.objectsById.get(meet) : undefined;
+    const spawn = enemy && meetingView(this.preview, enemy, this.outsideHeight, this.inTheWay) || this.opening(this.preview);
     if (!spawn) return false;
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     this.editorCamera = {
@@ -3030,14 +3032,14 @@ export class SceneView {
     if (on === this.held) return;
     this.held = on;
     this.wiped = false;
-    this.clock.getDelta();
+    this.clock.update();
     // A test of the speed would measure the wait.
     if (on) { this.test?.cancel(); this.probe?.cancel(); }
   }
 
   private animate = () => {
     if (this.disposed || this.lending) return;
-    const delta = Math.min(0.05, this.clock.getDelta());
+    const delta = Math.min(0.05, this.clock.update().getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
     if (document.querySelector("dialog[open]:not([data-live])")) return;
     if (this.held && !this.wiped) return;

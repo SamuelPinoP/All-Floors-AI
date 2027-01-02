@@ -336,7 +336,7 @@ export class Practice {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = EVENING.exposure;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatio, 1.5));
     const ball = sky(), maker = new THREE.PMREMGenerator(renderer), above = new THREE.Scene();
     above.add(ball);

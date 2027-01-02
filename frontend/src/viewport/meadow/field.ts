@@ -58,6 +58,8 @@ interface Tile {
   count: Uint16Array | null;
 }
 
+const UNUSED = new THREE.BufferAttribute(new Float32Array(3), 3);
+
 /**
  * One kind of plant on the ground around the camera.
  *
@@ -103,6 +105,8 @@ export class Field {
         const geometry = new THREE.InstancedBufferGeometry();
         geometry.setIndex(shape.index);
         for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
+        // Plants work out which way they face as they are drawn. Without a normal, three.js would take them for flat.
+        if (!shape.attributes.normal) geometry.setAttribute("normal", UNUSED);
         return geometry.setAttribute("slot", slots) as THREE.InstancedBufferGeometry;
       });
       const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(ready[0], this.material), round = new THREE.Sphere();

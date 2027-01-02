@@ -57,7 +57,7 @@ const COAT = `
       // Mostly the shape's own direction: snow evens out the small relief of bark and brick.
       vec3 coatUp = transpose( mat3( viewMatrix ) ) * normalize( mix( nonPerturbedNormal, geometryNormal, 0.2 ) ), coatAt = cameraPosition + vFogRay;
       #ifndef OWN_WET
-        material.diffuseColor *= mix( 1.0, 0.60, lying.y * ( 0.45 + 0.55 * max( coatUp.y, 0.0 ) ) * smoothstep( 0.25, 0.65, material.roughness ) );
+        material.diffuseContribution *= mix( 1.0, 0.60, lying.y * ( 0.45 + 0.55 * max( coatUp.y, 0.0 ) ) * smoothstep( 0.25, 0.65, material.roughness ) );
         #ifdef LEAF_THROUGH
           // A crown of leaves that all mirrored the sky would look frosted.
           float wetShine = 0.7;
@@ -78,8 +78,10 @@ const COAT = `
         // Wheels and feet have been here.
         white *= 1.0 - SNOW_WORN;
       #endif
-      material.diffuseColor = mix( material.diffuseColor, vec3( 0.89, 0.88, 0.89 ), white * 0.96 );
+      material.diffuseContribution = mix( material.diffuseContribution, vec3( 0.89, 0.88, 0.89 ), white * 0.96 );
       material.roughness = mix( material.roughness, 0.82, white );
+      // What a surface mirrors was looked up for the roughness it had without them.
+      material.dfg = textureLod( dfgLUT, vec2( material.roughness, dotNVms ), 0.0 ).rg;
     }
   }
 #endif`;
@@ -104,6 +106,26 @@ ${mapLights(`if ( ${isLamps("spotLights[ i ]")} ) {
   }`)}
 #endif`;
 
+/**
+ * How much of the sun reaches a place past the edge of a shadow: three by three shadow pixels, each
+ * blended with its neighbours. three.js's own soft edge is a few scattered looks, which leave grain.
+ */
+const SOFT_SHADOW = `
+#if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS > 0 )
+float sunReaches( sampler2DShadow depths, vec2 size, float bias, vec4 coord ) {
+  vec3 place = coord.xyz / coord.w + vec3( 0.0, 0.0, bias );
+  if ( any( lessThan( place.xy, vec2( 0.0 ) ) ) || any( greaterThan( place, vec3( 1.0 ) ) ) ) return 1.0;
+  // The graphics card blends four pixels in one look, so four looks are enough for all nine.
+  vec2 cell = place.xy * size + 0.5, part = fract( cell ), middle = floor( cell ) - 0.5;
+  vec2 low = ( middle - ( 1.0 - part ) / ( 2.0 - part ) ) / size, high = ( middle + ( 1.0 + 2.0 * part ) / ( 1.0 + part ) ) / size;
+  vec2 lowShare = 2.0 - part, highShare = 1.0 + part;
+  return ( texture( depths, vec3( low, place.z ) ) * lowShare.x * lowShare.y
+    + texture( depths, vec3( high.x, low.y, place.z ) ) * highShare.x * lowShare.y
+    + texture( depths, vec3( low.x, high.y, place.z ) ) * lowShare.x * highShare.y
+    + texture( depths, vec3( high, place.z ) ) * highShare.x * highShare.y ) / 9.0;
+}
+#endif`;
+
 /** Close to the viewer, what bounces around takes the place of the sky's even light, and reflections fade where little light comes. */
 const BOUNCE = `
 #if defined( STANDARD ) && defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse ) && ( NUM_SPOT_LIGHT_MAPS > 0 )
@@ -114,12 +136,12 @@ const BOUNCE = `
       if ( max( bouncePlace.x, max( bouncePlace.y, bouncePlace.z ) ) < 0.5 ) {
         vec4 bounced = bounceAt( spotLightMap[ i ], vSpotLightCoord[ i ].xyz, bounceUp );
         // Never quite dark: what the box is too coarse to see lets some light in too.
-        vec3 bounceLight = max( bounced.rgb * spotLights[ i ].color.g * PI, iblIrradiance * 0.22 ), skyShare = vec3( 0.2126, 0.7152, 0.0722 );
+        vec3 bounceLight = max( bounced.rgb * spotLights[ i ].color.g * PI, irradiance * 0.22 ), skyShare = vec3( 0.2126, 0.7152, 0.0722 );
         #ifdef RE_IndirectSpecular
-          radiance *= mix( 1.0, clamp( dot( bounceLight, skyShare ) / max( dot( iblIrradiance, skyShare ), 0.0001 ), 0.12, 1.1 ), bounced.a * 0.8 );
+          radiance *= mix( 1.0, clamp( dot( bounceLight, skyShare ) / max( dot( irradiance, skyShare ), 0.0001 ), 0.12, 1.1 ), bounced.a * 0.8 );
         #endif
         // An eye gets used to shade, and a camera doesn't: keep a share of the even light.
-        iblIrradiance = mix( iblIrradiance, bounceLight, bounced.a * 0.74 );
+        irradiance = mix( irradiance, bounceLight, bounced.a * 0.74 );
       }
     }
   }
@@ -184,6 +206,7 @@ export function installWorldShading() {
 #if defined( STANDARD ) && defined( USE_ENVMAP ) && ( NUM_SPOT_LIGHT_MAPS > 0 )
 ${BOUNCE_GLSL}
 #endif`;
+  chunks.shadowmap_pars_fragment += SOFT_SHADOW;
   chunks.lights_fragment_maps += BOUNCE;
   const lights = chunks.lights_fragment_begin;
   const start = lights.indexOf("#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )");
@@ -201,9 +224,8 @@ ${COAT}
       vec3 place = abs( vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w - 0.5 ) * 2.0;
       float inside = ( 1.0 - smoothstep( 0.84, 0.98, max( place.x, place.y ) ) ) * step( place.z, 1.0 );
       if ( receiveShadow && sunLeft > 0.001 && inside > 0.0 ) {
-        sunShade -= sunLeft * inside * ( 1.0 - getShadow( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize,
-          directionalLightShadows[ i ].shadowIntensity, directionalLightShadows[ i ].shadowBias,
-          directionalLightShadows[ i ].shadowRadius, vDirectionalShadowCoord[ i ] ) );
+        sunShade -= sunLeft * inside * ( 1.0 - sunReaches( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize, directionalLightShadows[ i ].shadowBias, vDirectionalShadowCoord[ i ] ) )
+          * directionalLightShadows[ i ].shadowIntensity;
         sunLeft *= 1.0 - inside;
       }
     }
@@ -230,7 +252,7 @@ ${CLOUD_SHADE}
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   #ifdef LEAF_THROUGH
     // Sun on a leaf's other side shines through it, yellower than what a leaf throws back, and most when looking into the sun.
-    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * vec3( 1.30, 1.16, 0.52 ) * RECIPROCAL_PI * float( LEAF_THROUGH )
+    reflectedLight.directDiffuse += directLight.color * material.diffuseContribution * vec3( 1.30, 1.16, 0.52 ) * RECIPROCAL_PI * float( LEAF_THROUGH )
       * ( 0.75 * saturate( - dot( LEAF_SIDE, directLight.direction ) ) + leafShade * 0.95 * pow( saturate( dot( -geometryViewDir, directLight.direction ) * 0.5 + 0.5 ), 3.0 ) );
   #endif
 #endif

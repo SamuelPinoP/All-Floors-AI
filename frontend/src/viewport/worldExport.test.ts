@@ -4,7 +4,7 @@ import type { SceneObject } from "../types";
 import { buildAssetGeometry } from "./assets";
 import { lanesOf } from "./streets/roads";
 import { TreeLooks } from "./forest";
-import { worldScene, type WorldParts } from "./worldExport";
+import { fileBumpScale, worldScene, type WorldParts } from "./worldExport";
 
 function thing(id: string, x: number, archetype = "crate", more: Partial<SceneObject> = {}): SceneObject {
   return {
@@ -124,5 +124,20 @@ describe("the exported world", () => {
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(sun.quaternion);
     expect(back.y).toBeCloseTo(Math.SQRT1_2);
     expect(back.z).toBeCloseTo(Math.SQRT1_2);
+  });
+});
+
+describe("bumps in a file", () => {
+  // three.js 0.188's exporter redraws a normal map whose green it thinks is the wrong way round, and it can't redraw every kind of picture.
+  const exporterTurnsGreen = (scale: THREE.Vector2, tangents: boolean) => tangents ? scale.y < 0 : scale.y > 0;
+  const exporterTurnsRed = (scale: THREE.Vector2) => scale.x < 0;
+
+  it("leaves the exporter nothing to turn, with tangents or without, and keeps the strength", () => {
+    for (const tangents of [false, true]) for (const [x, y] of [[1, 1], [0.6, 0.6], [1, -1], [-1, 1]]) {
+      const scale = fileBumpScale(new THREE.Vector2(x, y), tangents);
+      expect(exporterTurnsGreen(scale, tangents)).toBe(false);
+      expect(exporterTurnsRed(scale)).toBe(false);
+      expect(Math.abs(scale.x)).toBe(Math.abs(x));
+    }
   });
 });

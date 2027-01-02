@@ -96,12 +96,12 @@ export const BODY = {
 /** One floor of the light that everything in the box sends out: from the sun, the lamps, and what bounced before. */
 export const GLOW = /* glsl */ `
   ${SPACE}
-  #include <packing>
   ${BOUNCE_GLSL}
   in vec2 at;
   out vec4 result;
   uniform sampler3D matter;
-  uniform sampler2D before, lampMap, wideShadow;
+  uniform sampler2D before, lampMap;
+  uniform sampler2DShadow wideShadow;
   uniform vec3 beforeCorner, beforeExtent, sunWay, sunLight, skyMean;
   uniform mat4 lampPlace, shadowPlace;
   uniform float level, lampShine, started, shadowed;
@@ -132,7 +132,7 @@ export const GLOW = /* glsl */ `
       // Hills and towers outside the box, from the widest shadow map of the frame.
       vec4 c = shadowPlace * vec4(from + sunWay * cell.x * 2.0, 1.0);
       c.xyz /= c.w;
-      if (shadowed > 0.5 && max(abs(c.x - 0.5), abs(c.y - 0.5)) < 0.49 && c.z < 1.0) clear = min(clear, step(c.z - 0.002, unpackRGBAToDepth(texture(wideShadow, c.xy))));
+      if (shadowed > 0.5 && max(abs(c.x - 0.5), abs(c.y - 0.5)) < 0.49 && c.z < 1.0) clear = min(clear, texture(wideShadow, vec3(c.xy, c.z - 0.002)));
     }
     vec3 light = sunLight * facing * clear;
     if (lampShine > 0.02) {
