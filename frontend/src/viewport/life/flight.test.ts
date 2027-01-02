@@ -61,9 +61,15 @@ describe("leaves that come loose", () => {
     }
   });
 
+  it("are in the air at any time, and more of them in a gust", () => {
+    const up = (gust: number) => blown(gust, 60).leaves.all.filter(({ state }) => state === "falls").length;
+    expect(up(0)).toBeGreaterThan(5);
+    expect(up(0.8)).toBeGreaterThan(up(0) * 1.3);
+  });
+
   it("swing down, come to lie on the ground or the water, and go again", () => {
     const { leaves } = blown(0.4, 30), lying = leaves.all.filter(({ state }) => state === "lies");
-    expect(lying.length).toBeGreaterThan(15);
+    expect(lying.length).toBeGreaterThan(8);
     for (const leaf of lying) { expect(leaf.y).toBeCloseTo(ground(leaf.x, leaf.z) + 0.012, 1); expect(Math.hypot(leaf.x, leaf.z)).toBeLessThan(LEAF_REACH * 1.9); }
     const wet = new Leaves(20, dice(4)), lake = { ...nature, water: () => 2 };
     for (let t = 0; t < 30; t += 1 / 30) wet.step(1 / 30, lake, eye, 1, 0.5, way);

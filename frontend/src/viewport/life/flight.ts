@@ -99,7 +99,7 @@ export class Leaves {
         leaf.roll = Math.sin(swing * 0.61 + leaf.seed) * 0.7;
         leaf.turn += delta * (0.5 + gust) * Math.sin(leaf.seed * 7);
         const wet = nature.water(leaf.x, leaf.z), low = Math.max(nature.ground(leaf.x, leaf.z), wet) + 0.012;
-        if (leaf.y <= low) Object.assign(leaf, { state: "lies", y: low, age: 0, ends: between(dice, 14, 40), lean: wet > low - 0.02 ? 0 : between(dice, -0.22, 0.22), roll: wet > low - 0.02 ? 0 : between(dice, -0.22, 0.22) });
+        if (leaf.y <= low) Object.assign(leaf, { state: "lies", y: low, age: 0, ends: between(dice, 6, 16), lean: wet > low - 0.02 ? 0 : between(dice, -0.22, 0.22), roll: wet > low - 0.02 ? 0 : between(dice, -0.22, 0.22) });
         else if (away(leaf, eye) > LEAF_REACH * 1.7) Object.assign(leaf, { state: "holds", age: 0, ends: between(dice, 2, 14) });
       } else if (leaf.age > leaf.ends) Object.assign(leaf, { state: "holds", age: 0, ends: between(dice, 2, 14) });
     }
