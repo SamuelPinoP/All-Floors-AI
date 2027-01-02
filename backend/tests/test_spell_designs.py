@@ -17,7 +17,7 @@ EMPTY = {"preview": {"spells": [], "objects": []}}
 def recipe(message: str) -> spell_designs.Recipe:
     asked = spell_chat.read(message, EMPTY)
     assert asked and asked.spell and asked.new, message
-    return spell_designs.recipe_of(asked.spell, (), asked.free)
+    return spell_designs.recipe_of(asked.spell, (), asked.free, about=asked.about)
 
 
 def shape(design: dict) -> tuple:
@@ -35,7 +35,11 @@ def shape(design: dict) -> tuple:
     "Create a spell that sends a ghost ship 6 meters tall at the enemy", "a spell that heals me 20",
     "Create a spell that throws one huge fireball", "Create an ice spell in a spiral with 12 shards",
     "Create a spell: ice and then lightning", "Create a spell that freezes enemies for 3 seconds",
-    "Make a lightning spell from the sky on R", "create a spell with ice shards out of the ground"])
+    "Make a lightning spell from the sky on R", "create a spell with ice shards out of the ground",
+    "Create a ring of fire around the enemy on R", "Create a mist spell that hides me", "a dome of ice around me on Q",
+    "Create a spell with a wall of lightning 20 meters long and 6 meters high", "Create a spell: a dome that heals me 20",
+    "Create a spell that leaves a path of fire where I walk", "Create a spell that breathes fire",
+    "Create a spell with a field of ice", "Create a spell: a ring of dark glass 30 meters across"])
 @pytest.mark.parametrize("seed", [1, 2])
 def test_four_designs_differ_in_shape_or_movement_and_keep_what_was_said(message, seed):
     asked = recipe(message)

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { FieldShape } from "../../engine/fields";
 import { Fight, type Happening, type Look } from "../../engine/fight";
 import { madeOf } from "../../engine/foes";
 import { GameWorld, type PlayerState } from "../../engine/gameWorld";
@@ -31,26 +32,35 @@ const golem = (far: number): SceneObject => ({
   color: "#8d9196", accent: "#ff8a3c", emissive: 0, parts: { foe: { health: 1e9, speed: 0, strength: 0, notice: 0 } },
 });
 
-/** How far away the golem stands: a ship needs room to come up in, and dark glass goes on behind whoever it is for. */
-export const farFor = ({ element, tall = 6, field, thing }: Pick<Spell, "element" | "tall" | "field" | "thing">) => (element === "ghost" ? 8 + tall * 1.5 : field ? 1.2 + field.long * 0.55 : thing ? 8 + reachOf(thing) * (thing.goes === "drive" ? 1.6 : 1) + thing.size[1] * 0.25 : 9);
-
-/** What of a spell plays here: all but dark glass, which is longer than the ground and stands in the world while it's changed. */
-export function shownHere(spell: Spell): Spell {
-  const [first, ...others] = partsOf(spell).filter(({ field }) => !field);
-  return first && (others.length || first !== spell || spell.more) ? { ...first, more: others } : spell;
-}
-/** Metres of dark glass that there is room for, when it's shown here as well. */
+/** Metres of a field that there is room for here. */
 const FITS = 21;
-/** All of a spell, with dark glass that is no longer than the ground. The rest of its measures stay. */
-export function allHere(spell: Spell): Spell {
-  const fitted = <T extends Pick<Spell, "field">>(part: T): T => (part.field ? { ...part, field: { ...part.field, long: Math.min(FITS, part.field.long), stays: Math.min(2.6, part.field.stays) } } : part);
-  return { ...fitted(spell), more: spell.more?.map(fitted) };
+/** Where the golem stands so that it's caught in a field. */
+function fieldFar({ long, wide, outline = "line", at }: FieldShape): number {
+  const stood = outline === "wall" || outline === "ring" || outline === "dome", far = stood && at === "aim" ? long * 0.5 + 4
+    : outline === "wall" ? 5 + wide : outline === "ring" ? (long - wide) / 2 : outline === "dome" ? long * 0.3 : outline === "cone" ? long * 0.62 : outline === "path" ? Math.min(FITS, long) * 0.5 : 1.2 + long * 0.55;
+  return Math.max(3.6, far);
 }
+/** How far away the golem stands: a ship needs room to come up in, and dark glass goes on behind whoever it is for. */
+export const farFor = ({ element, tall = 6, field, thing }: Pick<Spell, "element" | "tall" | "field" | "thing">) => (element === "ghost" ? 8 + tall * 1.5 : field ? fieldFar(field) : thing ? 8 + reachOf(thing) * (thing.goes === "drive" ? 1.6 : 1) + thing.size[1] * 0.25 : 9);
+
+/** A field that is no longer than the ground, and doesn't stand for long. The rest of its measures stay. */
+function fitted<T extends Pick<Spell, "field">>(part: T): T {
+  if (!part.field) return part;
+  const { field } = part, { outline = "line" } = field, long = Math.min(outline === "line" || outline === "path" ? FITS : 2 * FITS, field.long);
+  return { ...part, field: { ...field, long, stays: Math.min(outline === "path" ? 5 : 3.4, field.stays) } };
+}
+/** What of a spell plays here: all but dark glass, which stands in the world while it's changed. */
+export function shownHere(spell: Spell): Spell {
+  const [first, ...others] = partsOf(spell).filter(({ element, field }) => !field || element !== "dark");
+  return first ? { ...fitted(first), more: others.length || spell.more ? others.map(fitted) : undefined } : spell;
+}
+/** All of a spell, with fields that are no longer than the ground. */
+export const allHere = (spell: Spell): Spell => ({ ...fitted(spell), more: spell.more?.map(fitted) });
 /** Whether it takes the player somewhere. Then it lands nearer, so that both ends can be seen. */
 const hops = (spell: Spell) => partsOf(spell).some(({ does }) => does?.some(({ what }) => what === "jump"));
 /** The room that its largest part needs. */
 const room = (spell: Spell) => Math.max(...partsOf(spell).map(farFor));
-const kinds = (spell: Spell) => partsOf(spell).map(({ element, thing }) => element + (thing ? JSON.stringify([thing.body, thing.shown]) : "")).join() + hops(spell);
+const kinds = (spell: Spell) => partsOf(spell).map(({ element, thing, field }) => element + (field ? field.outline ?? "line" : "") + (thing ? JSON.stringify([thing.body, thing.shown]) : "")).join() + hops(spell);
 
 /** Casts one spell again and again, without drawing anything. A change shows at once, also in what flies already. */
 export class Round {
@@ -62,10 +72,14 @@ export class Round {
   private rest = SOON;
   private player: PlayerState = { x: 0, y: 0, z: 0, on: null };
   private look: Look;
+  private walks: boolean;
+  /** Metres since the cast. */
+  private went = 0;
 
   constructor(private spell: Spell) {
     const quiet = () => {};
     this.far = room(spell);
+    this.walks = partsOf(spell).some(({ field }) => field?.outline === "path");
     this.game = new GameWorld([golem(this.far)], { say: quiet, items: quiet, win: quiet, sendPlayer: quiet, trouble: quiet });
     this.mine = [this.copy()];
     this.fight = new Fight(this.game, this.mine, { height: () => 0, open: () => true, way: () => null }, quiet);
@@ -94,8 +108,18 @@ export class Round {
   /** Begins again now, or as soon as the last one is over. */
   again() { this.rest = 0; }
 
+  /** Whoever leaves a path behind walks past the golem, a little to the left and to the right. */
+  private walk(delta: number) {
+    const { player, fight: { fields: [field] }, far } = this;
+    if (!this.walks || !field) { player.x = player.z = 0; return; }
+    this.went = Math.min(far * 2, this.went + delta * 4.2);
+    player.z = -this.went;
+    player.x = Math.sin(this.went / far * Math.PI) * 1.9;
+  }
+
   step(delta: number) {
     const { fight, game, player } = this;
+    this.walk(delta);
     game.update(delta, player);
     fight.update(delta, player, this.look);
     if (fight.casts.length || fight.fields.length || fight.allies.length) return;
@@ -108,6 +132,7 @@ export class Round {
     this.mine[0] = this.copy();
     fight.waits.clear();
     this.rest = RESTS;
+    this.went = 0;
     fight.cast("q", this.look);
   }
 }
@@ -248,9 +273,11 @@ class Booth {
     this.waits = parts.some(({ thing }) => thing);
     this.ready = Promise.all([this.foes.ready, this.magic.expect([spell]).then(() => { this.waits = false; })]).then(() => undefined);
     // From behind the one who casts, a little to the right, so that a trail is seen from its side. All of a field is seen from further up.
-    if (parts.some(({ field }) => field)) {
-      this.stands.set(far * 0.95 + 3, 2.6 + high * 0.9, far * 0.5);
-      this.aims.set(0, high * 0.30, -far * 0.78);
+    const space = parts.find(({ field }) => field)?.field;
+    if (space) {
+      const { long, outline = "line", at } = space, runs = outline === "line" || outline === "cone" || outline === "path", size = Math.max(runs ? Math.min(FITS, long) : long, high), middle = runs ? size * 0.5 : at === "aim" ? far : outline === "wall" ? 5 : 0;
+      this.stands.set(size * 0.58 + 3.5, 2.4 + high * 0.55 + size * 0.24, size * 0.58 + 4 - middle);
+      this.aims.set(0, high * 0.32, -middle);
     } else {
       this.stands.set(far * 0.62, 1.2 + high * 0.42, far * 0.42);
       this.aims.set(-far * 0.03, high * 0.46, -far * 0.62);

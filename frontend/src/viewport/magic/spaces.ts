@@ -2,13 +2,13 @@ import * as THREE from "three";
 import { come, covers, fallen, RISES, spotIn, stands, turnOf, type Field } from "../../engine/fields";
 import type { Happening } from "../../engine/fight";
 import type { Foe } from "../../engine/foes";
-import { chance } from "../../engine/spells";
+import { chance, type SpellLook } from "../../engine/spells";
 import { Arcs, crooked, fork, type Arc } from "./arcs";
 import { chipSides, shardSides } from "./crystal";
 import { Glass, type Piece } from "./glass";
 import type { SpellLights, Stage } from "./magic";
 import { TILE, type Motes } from "./motes";
-import { Vapour, type Hangs } from "./vapour";
+import { tintOf, Vapour, type Hangs } from "./vapour";
 
 const UP = new THREE.Vector3(0, 1, 0), EMBER = new THREE.Color(3.8, 1.15, 0.2), SMOKE = new THREE.Color(0.085, 0.075, 0.07), FLAME = new THREE.Color(3.4, 1.25, 0.30), COLD = new THREE.Color(0.42, 0.80, 1.0), BOLT = new THREE.Color(0.9, 1.1, 3.0), SPARK = new THREE.Color(1.6, 2.1, 5.0);
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
@@ -64,11 +64,27 @@ export function crystalsOf(field: Field, height: (x: number, z: number) => numbe
     }
     return all.slice(0, MOST_ICE);
   }
-  // Sharp crystals all over it that lean away from whoever cast it, and the closer to its edge the smaller. On a path they leave the middle free.
-  const size = covers(field), many = Math.round(Math.min(MOST_ICE * 0.8, Math.max(8, size * (outline === "path" ? 1.1 : 1.15))) * (0.45 + 0.55 * share)), grand = Math.max(1, (size / many) ** 0.5 / 1.3);
+  if (outline === "path") {
+    // On both sides of every step, with the middle left free. Chance goes by the place, so what stands stays as it is while the path goes on.
+    const { trail = [] } = field, every = Math.max(1, Math.ceil(trail.length * 4 / MOST_ICE));
+    let behind = 0;
+    for (let i = trail.length - 1; i > 0; i--) {
+      const a = trail[i - 1], b = trail[i], far = Math.hypot(b.x - a.x, b.z - a.z) || 1e-6, way = { x: (b.x - a.x) / far, z: (b.z - a.z) / far }, own = a.x * 7.31 + a.z * 3.17;
+      for (let k = 0; k < 4 && i % every === 0; k++) {
+        const roll = (n: number) => chance(own + k * 3.1, n + 0.5), side = k % 2 ? 1 : -1, across = side * wide / 2 * (0.50 + 0.52 * roll(1)), x = a.x + way.x * far * roll(2) - way.z * across, z = a.z + way.z * far * roll(2) + way.x * across, tall = high * (k < 2 ? 0.34 + 0.62 * roll(3) ** 1.4 : 0.14 + 0.24 * roll(3));
+        put(x, z, new THREE.Vector3(-way.z * side, 0, way.x * side), 0.10 + 0.45 * roll(4), tall, tall * (1.15 + 0.6 * roll(5)), Math.floor(roll(6) * 999));
+        // How many metres ago somebody was here.
+        all[all.length - 1].comes = behind + far * (1 - roll(2));
+      }
+      behind += far;
+    }
+    return all;
+  }
+  // Sharp crystals all over it that lean away from whoever cast it, and the closer to its edge the smaller.
+  const size = covers(field), many = Math.round(Math.min(MOST_ICE * 0.8, Math.max(8, size * 1.15)) * (0.45 + 0.55 * share)), grand = Math.max(1, (size / many) ** 0.5 / 1.3);
   for (let i = 0; i < many; i++) {
-    const t = outline === "cone" ? Math.sqrt((i + of(i, 1)) / many) : (i + of(i, 1)) / many, free = outline === "path", side = free ? (i % 2 ? 1 : -1) * (0.62 + 0.42 * of(i, 2)) : (of(i, 2) * 2 - 1) * 0.96;
-    const { x, z, way } = spotIn(field, t, side), inner = free ? 0.5 : 1 - 0.45 * Math.abs(side) ** 2, tall = Math.min(high, high * inner * (0.30 + 0.75 * of(i, 3) ** 1.3) * (outline === "cone" ? 0.40 + 0.85 * t : 1));
+    const t = outline === "cone" ? Math.sqrt((i + of(i, 1)) / many) : (i + of(i, 1)) / many, side = (of(i, 2) * 2 - 1) * 0.96;
+    const { x, z, way } = spotIn(field, t, side), inner = 1 - 0.45 * Math.abs(side) ** 2, tall = Math.min(high, high * inner * (0.30 + 0.75 * of(i, 3) ** 1.3) * (outline === "cone" ? 0.40 + 0.85 * t : 1));
     const lean = new THREE.Vector3(way.x - way.z * side * 0.8, 0, way.z + way.x * side * 0.8);
     put(x, z, lean, 0.12 + 0.5 * of(i, 4), tall, tall * (1.05 + 0.6 * of(i, 5)) * Math.min(1.8, grand), i);
   }
@@ -140,15 +156,18 @@ export class Spaces {
   }
 
   /** Before it comes, its own element is drawn together at the feet of whoever cast it. */
-  private gathers({ x, z, of }: Field, delta: number) {
+  private gathers({ x, z, of, look }: Field, delta: number) {
     const { motes, height } = this.stage;
     for (let i = 0; i < 60 * delta; i++) {
       const turn = roll(0, 6.28), far = roll(0.7, 1.9), at = new THREE.Vector3(x + Math.cos(turn) * far, height(x, z) + roll(0.05, 0.4), z + Math.sin(turn) * far), speed = new THREE.Vector3(-Math.cos(turn) * far * 2.6, roll(0.1, 0.8), -Math.sin(turn) * far * 2.6);
-      motes.put(of === "mist" ? { at, speed, size: 0.4, grows: 0.9, life: roll(0.4, 0.8), colour: this.pale(), thick: 0.2, drag: 1.5, turns: roll(-1, 1), fadeIn: 0.2 }
+      motes.put(of === "mist" ? { at, speed, size: 0.4, grows: 0.9, life: roll(0.4, 0.8), colour: this.pale(look), thick: 0.2, drag: 1.5, turns: roll(-1, 1), fadeIn: 0.2 }
         : { at, speed, size: roll(0.02, 0.05), life: roll(0.25, 0.5), colour: (of === "fire" ? EMBER : of === "ice" ? COLD.clone().multiplyScalar(3) : SPARK).clone(), shines: 1, tile: TILE.glow, streak: 0.03 });
     }
   }
-  private pale() { const { skyLight: { value: s }, sunLight: { value: l } } = this.stage.around; return new THREE.Color(s.r * 0.8 + l.r * 0.05, s.g * 0.8 + l.g * 0.05, s.b * 0.8 + l.b * 0.05); }
+  private pale(look?: SpellLook) {
+    const tint = tintOf(look);
+    const { skyLight: { value: s }, sunLight: { value: l } } = this.stage.around; return new THREE.Color(s.r * 0.8 + l.r * 0.05, s.g * 0.8 + l.g * 0.05, s.b * 0.8 + l.b * 0.05).multiply(tint);
+  }
 
   private freeze(one: Shown, pieces: Piece[][]) {
     const { field, crystals } = one, { trail } = field, mark = trail ? Math.round(covers(field) * 2) : 1;
@@ -157,7 +176,7 @@ export class Spaces {
     if (one.burst || fallen(field) > 0) return;
     const now = come(field), since = field.age - RISES;
     for (const { at, turn, wide, long, seed, cut, comes } of one.crystals.length ? one.crystals : crystals) {
-      const t = trail ? Math.min(1, since * 2) : Math.min(1, Math.max(0, (now - comes) * 5)), grown = over(t);
+      const t = trail ? Math.min(1, comes * 0.8, since * 2) : Math.min(1, Math.max(0, (now - comes) * 5)), grown = over(t);
       if (t <= 0) continue;
       pieces[cut].push({ at: at.clone().addScaledVector(UP, -long * 0.5 * (1 - grown)), turn, wide: wide * (0.4 + 0.6 * grown), long: long * grown, seed, there: 1, glow: 0.13 + 0.7 * (1 - t), frost: 0.16 + 0.2 * seed, dye: this.stage.dye });
     }

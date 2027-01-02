@@ -54,11 +54,17 @@ export function stepsOf(field: Pick<Field, "shape" | "x" | "z" | "ahead" | "trai
       return { x: x + out.x * middle * Math.cos(half), z: z + out.z * middle * Math.cos(half), way: { x: out.z, z: -out.x }, wide, long: 2 * middle * Math.sin(half), ends: -Math.tan(half), sides: 0, first: false, last: false };
     });
   }
-  if (outline === "path") return trail.slice(1).flatMap((b, i) => {
-    const a = trail[i], far = Math.hypot(b.x - a.x, b.z - a.z);
-    // They lie over each other a little where it turns.
-    return far < 1e-3 ? [] : [{ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, way: { x: (b.x - a.x) / far, z: (b.z - a.z) / far }, wide, long: far + 0.02, ends: 0, sides: 0, first: i === 0, last: i === trail.length - 2 }];
-  });
+  if (outline === "path") {
+    // Steps of somebody's feet are short, so a few of them share a pane. The newest one grows with each step.
+    const at: Spot[] = trail.slice(0, 1);
+    for (const spot of trail.slice(1, -1)) if (Math.hypot(spot.x - at[at.length - 1].x, spot.z - at[at.length - 1].z) >= PANE * 0.72) at.push(spot);
+    if (trail.length > 1) at.push(trail[trail.length - 1]);
+    return at.slice(1).flatMap((b, i) => {
+      const a = at[i], far = Math.hypot(b.x - a.x, b.z - a.z);
+      // They lie over each other a little where it turns.
+      return far < 1e-3 ? [] : [{ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, way: { x: (b.x - a.x) / far, z: (b.z - a.z) / far }, wide, long: far + 0.02, ends: 0, sides: 0, first: i === 0, last: i === at.length - 2 }];
+    });
+  }
   const count = Math.max(1, Math.min(MOST, Math.round(long / Math.max(PANE, long / 90)))), each = long / count, way = outline === "wall" ? right : ahead, off = outline === "wall" ? -long / 2 : 0, slope = outline === "cone" ? Math.tan(opens(shape)) : 0;
   return Array.from({ length: count }, (_, i) => {
     const middle = off + (i + 0.5) * each;

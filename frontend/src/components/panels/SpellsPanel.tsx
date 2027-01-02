@@ -34,6 +34,8 @@ const waysFor = (way: SpellPart["way"]) => [
 const MOST = 10;
 /** What spells are called until somebody gives them a name. `backend/app/services/spells.py` has the same. */
 const USUAL = ["Ice shards", "Fireballs", "Lightning", "Rocks", "Dark glass", "Mist", "Ghost ship"];
+/** What a spell that fills a space is called until somebody gives it a name: "Ring of fire". */
+const usualName = (name: string) => USUAL.includes(name) || /^(Line|Wall|Ring|Dome|Cone|Path) of (dark glass|ice|fire|lightning|mist)$/.test(name);
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */
@@ -64,7 +66,7 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
     if (!spell || busy) return;
     const { id, key, aim, reach, cooldown, name, more = [] } = spell;
     if (here > 0) void edit({ type: "set_spell", spell: { ...spell, more: more.map((each, i) => (i === here - 1 ? { element, after: each.after } : each)) } });
-    else void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(more.length ? { more } : {}), ...(USUAL.includes(name) ? {} : { name }) } });
+    else void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(more.length ? { more } : {}), ...(usualName(name) ? {} : { name }) } });
   }
 
   /** It's thrown, falls, or fills a space for a while. */

@@ -20,6 +20,10 @@ class Wish(NamedTuple):
     does: tuple[str, ...] = ()
 
 
+# What a spell that fills a space can be anyway.
+FILLS_IT = ("build something that stays", "take that shape")
+_SPACES = ("A wall, a ring, a dome, a cone or a path can be of dark glass, ice, fire, lightning or mist: say \"a wall of "
+           "ice\".")
 _BLINDS = "A field of dark glass is the nearest: enemies inside it can't see you."
 _THEM = r"(?:him|her|it|them|(?:the |an |all |every |each |any )?(?:enem(?:y|ies)|targets?|golems?|foes?|monsters?))"
 WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *rest in (
@@ -73,25 +77,25 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      "The wait between two casts is what holds it back, such as \"every 10 seconds\"."),
     (r"(?:in\s+)?(?:purple|pink|green|violet|golden|gold|rainbow|silver|turquoise|teal|crimson|multi[\s-]?colou?red"
      r"|colou?r(?:s|ed|ful)?)", "take another color with dark glass",
-     "Ice, fire, lightning, rocks and a ghost ship can take any color.",
-     ("ice", "fire", "lightning", "stone", "ghost")),
+     "Ice, fire, lightning, rocks, mist and a ghost ship can take any color.",
+     ("ice", "fire", "lightning", "stone", "mist", "ghost")),
     (r"walls?|bridges?|platforms?|domes?|cages?|pillars?|barriers?", "build something that stays",
-     "A field of dark glass is the one thing that stands for a while.", ("dark",)),
+     _SPACES, ("dark", "mist")),
     (r"beams?|lasers?|rays?|spirals?|circl(?:e|es|ing)(?:\s+(?:around|of)\s+\w+)?"
      r"|orbit\w*(?:\s+(?:around\s+)?\w+)?|waves?|cones?"
      r"|rings?|vortex|whirlpools?|tornado(?:es|s)?", "take that shape",
-     "Pieces can fly from around you or fall from the sky."),
+     _SPACES, ("mist",)),
     (r"automatic\w*|by itself|on its own|passive\w*|only at (?:night|day)|when(?:ever)?\s+(?:an?\s+"
      r"|the\s+)?enem\w+\s+(?:is|are|comes?"
      r"|gets?|attacks?)(?:\s+(?:near\w*|close|me))?", "start by itself", "It starts when you press its key."),
 )]
-NAMED = {"ice": "ice", "fire": "fire", "lightning": "lightning", "dark": "dark glass", "ghost": "a ghost ship",
+NAMED = {"ice": "ice", "fire": "fire", "lightning": "lightning", "dark": "dark glass", "mist": "mist", "ghost": "a ghost ship",
          "stone": "stone", "thing": "a model", "water": "water", "wind": "wind", "poison": "poison",
          "arcane": "arcane", "light": "light"}
 # Words that also say how something else looks or where it is, so alone they don't ask for a second element.
 ALSO = re.compile(r"\b(?:light|air|sun|earth|cold|dark(?!\s+(?:magic|glass|energy))\w*|shadow\w*|water|storm"
              r"|shock|burn\w*|freez\w*"
-                   r"|frozen|rocks?|boulders?|sparks?|snow)\b", re.I)
+                   r"|frozen|rocks?|boulders?|sparks?|snow|mist\w*|fog\w*|haz[ey]|smoke)\b", re.I)
 # What each kind of spell does by itself, so nobody has to be told that it can't.
 DOES = {
     "ice": r"freez\w*|frozen|cold|chill\w*|slow\w*|sharp|pierc\w*|stab\w*|impal\w*",
@@ -112,6 +116,13 @@ DOES = {
              r"|smash\w*|charg\w*|goes|through|glow\w*|colou?r\w*|red|crimson|orange|yellow|gold(?:en)?|green|turquoise|teal"
              r"|blue|purple|violet|pink|white|silver|gr[ae]y|black|swift\w*|speedy|knots?|mph|kmh|kph|hour|pirate\w*|old|height|size|sea|sinks?|disappear\w*|vanish\w*|rise\w*",
 }
+DOES["mist"] = DOES["dark"] + r"|hid(?:e|es|den|ing)|thick|thin|dense|heavy|light|soft|roll\w*|drift\w*|gather\w*|hang\w*"
+# What is said of any space that is filled, whatever it's filled with.
+DOES_A_SPACE = (
+    r"around|inside|within|cover\w*|surround\w*|enclos\w*|encircl\w*|trap\w*|cag\w*|lock\w*|block\w*|protect\w*|keep\w*"
+    r"|out|away|through|last\w*|stay\w*|remain\w*|length|width|height|diameter|radius|thick\w*|wide|across|rais\w*"
+    r"|ris\w*|grow\w*|open\w*|fill\w*|creat\w*|stand\w*|form\w*|whole|ground|floor|walk\w*|step\w*|run\w*|leav\w*"
+    r"|breath\w*|enter\w*|anyone|anybody|zones?|areas?|fields?|rings?|domes?|walls?|cones?|paths?|lines?|circles?|glass")
 DOES["thing"] = (
     r"crush\w*|smash\w*|flatten\w*|squash\w*|drop\w*|plummet\w*|plung\w*|crash\w*|charg\w*|driv\w*|run\w*|rush\w*"
     r"|rac\w*|roll\w*|ram\w*|slid\w*|ris\w*|rais\w*|burst\w*|emerg\w*|erupt\w*|sprout\w*|grow\w*|tumbl\w*|spin\w*"
@@ -144,10 +155,13 @@ TALK = re.compile(
 
 # What can be set about each kind, for the answer to words that nothing here knows.
 SETS = {
-    "dark": "I can set its size, how dark it is, how long it stays, the key and the wait between two casts.",
+    "dark": "I can set its shape and size, how dark it is, how long it stays, the key and the wait between two casts.",
     "ghost": "I can set how tall and fast it is, its color, how bright and loud it is, how hard it hits, how far it "
              "sails, the key and the wait between two casts.",
 }
+SETS["mist"] = "I can set its shape and size, how thick it is, how long it stays, the key and the wait between two casts."
+SETS_SPACE = ("I can set its shape and size, where it stands, how long it stays, what it takes each second, the key and "
+              "the wait between two casts.")
 SETS["thing"] = ("I can set which model it is, its size, how it comes, what it's made of, how many there are, how hard "
                  "they hit, their speed and sound, the key and the wait between two casts.")
 SETS_USUAL = ("I can set how many there are, how hard they hit, how far they go, the key, the wait between two casts, "

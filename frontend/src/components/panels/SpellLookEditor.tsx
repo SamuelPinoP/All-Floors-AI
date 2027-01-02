@@ -12,9 +12,11 @@ const HAS: Record<Element, readonly Share[]> = {
   stone: ["size", "speed", "trail", "loud", "pitch"],
   ghost: ["bright", "light", "loud", "pitch"],
   dark: ["loud", "pitch"],
-  mist: ["loud", "pitch"],
+  mist: ["bright", "loud", "pitch"],
   thing: ["speed", "loud", "pitch"],
 };
+/** How large something is that fills a space, its shape says, and it goes nowhere. */
+const NOT_A_SPACE: readonly Share[] = ["size", "speed", "trail"];
 /** `SpellLook` in `backend/app/services/spells.py` has the same limits. */
 const SHARES: Record<Share, [label: string, least: number, most: number]> = {
   bright: ["Brightness", 0.2, 3], size: ["Size of each one", 0.3, 3], speed: ["Speed in the air", 0.3, 3], trail: ["Trail", 0, 2.5],
@@ -30,7 +32,7 @@ export function SpellLookEditor({ spell, busy, onChange, onCommit, onChoose }: {
   const set = (part: Partial<SpellLook>) => onChange({ look: { ...look, ...part } });
   return <FieldGroup title={spell.element === "dark" ? "Sound" : spell.element === "thing" ? "Speed and sound" : "Look and sound"} hint={spell.element === "dark" ? undefined : "100% is how it comes. None of this changes how hard it hits."}>
     {spell.element !== "dark" && spell.element !== "thing" && <ColorField label="Color" value={ship ? spell.color ?? SHIP_COLOR : look.color ?? ownColour(spell.element)} onChange={(color) => (ship ? onChange({ color }) : set({ color }))} onCommit={onCommit} />}
-    {HAS[spell.element].map((part) => {
+    {HAS[spell.element].filter((part) => !spell.field || !NOT_A_SPACE.includes(part)).map((part) => {
       const [label, least, most] = SHARES[part];
       return <Slider key={part} label={label} unit="%" min={least * 100} max={most * 100} step={5} value={Math.round(look[part] * 100)} onChange={(value) => set({ [part]: value / 100 })} onCommit={onCommit} />;
     })}

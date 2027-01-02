@@ -21,7 +21,7 @@ Seconds = Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)]
 Distance = Annotated[float, Field(ge=0.2, le=200, allow_inf_nan=False)]
 Name = Annotated[str, Field(min_length=1, max_length=40)]
 # What a spell is made of (`spells.py`).
-Element = Literal["ice", "fire", "lightning", "stone", "dark", "ghost", "thing"]
+Element = Literal["ice", "fire", "lightning", "stone", "dark", "mist", "ghost", "thing"]
 # How what is sent out gets there: one after the other, winding around one line, in a high arc, in wide curves, from all
 # around the enemy, out of the ground, or side by side. "fan" is the way it goes when nobody says otherwise.
 # `frontend/src/engine/spells.ts` has the same list.

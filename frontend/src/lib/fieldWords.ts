@@ -31,7 +31,7 @@ export function usualField(element: Element, outline: Outline, old?: FieldShape)
   const { long: [, , long], wide: [, , wide], high: [, , high] } = SIZES[outline], stood = outline === "wall" || outline === "ring" || outline === "dome";
   return {
     // A line of dark glass is a hall to walk through. Of anything else it's a strip on the ground.
-    ...(outline === "line" && element !== "dark" && element !== "mist" ? { long: 18, wide: 2.5, high: 3 } : { long, wide, high }),
+    ...(outline === "line" && !onlyFills(element) ? { long: 18, wide: 2.5, high: 3 } : outline === "dome" && element === "mist" ? { long: 16, wide, high: 5 } : { long, wide, high }),
     darkness: old?.darkness ?? 0.7, stays: old?.stays ?? 12, blinds: old?.blinds ?? true,
     ...(old?.form && (outline === "line" || outline === "wall") ? { form: old.form } : {}), ...(outline === "line" ? {} : { outline }), ...(stood && old?.at ? { at: old.at } : {}),
   };

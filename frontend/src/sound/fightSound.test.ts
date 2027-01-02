@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { Field } from "../engine/fields";
 import type { Happening } from "../engine/fight";
+import { PLAIN_LOOK } from "../engine/spells";
 import { FightSound } from "./fightSound";
 
 describe("what a fight lets you hear", () => {
@@ -35,6 +37,25 @@ describe("what a fight lets you hear", () => {
     for (const event of [{ what: "cast", cast }, { what: "forms", cast, bolt }, { what: "leaves", cast, bolt }, { what: "lands", cast, bolt }, { what: on, foe: foe(0, -9) }, { what: "end", cast }, { what: after, foe: foe(0, -9) }])
       sound.hear([event] as unknown as Happening[], [], me);
     expect(heard.map(({ name }) => name)).toEqual(names);
+  });
+
+  it("hears a field come, stand and go, from where it's nearest, and as loud as its spell says", () => {
+    const { heard, sound } = listen(), shape = { long: 20, wide: 2, high: 3, darkness: 0.7, stays: 9, blinds: true, outline: "ring" };
+    const field = (of: string, age: number, more = {}) => ({ id: 1, of, shape, x: 0, z: 0, ahead: { x: 0, z: -1 }, age, ...more }) as unknown as Field;
+    for (const of of ["ice", "fire", "lightning", "mist", "dark"]) for (const what of ["opens", "closes"]) {
+      heard.length = 0;
+      sound.hear([{ what, field: field(of, 1) }] as unknown as Happening[], [], me);
+      expect(heard.length > 0, `${of} ${what}`).toBe(of !== "mist" || what === "opens");
+    }
+    heard.length = 0;
+    for (let age = 3; age < 7; age += 1 / 60) sound.hear([], [], { ...me, x: 9 }, [field("fire", age)]);
+    expect(heard.length).toBeGreaterThan(2);
+    expect(heard.length).toBeLessThan(9);
+    expect(new Set(heard.map(({ name }) => name))).toEqual(new Set(["fire-burn"]));
+    const loud = heard[0].volume;
+    heard.length = 0;
+    sound.hear([], [], { ...me, x: 9 }, [field("fire", 30.5, { id: 2, shape: { ...shape, stays: 99 }, look: { ...PLAIN_LOOK, loud: 0.5 } })]);
+    expect(heard[0].volume).toBeCloseTo(loud / 2);
   });
 
   it("hears heavy steps and stones that fall", () => {

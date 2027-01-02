@@ -26,7 +26,7 @@ MOST_AT_ONCE = 60
 # Those that something falling from the sky can do as well.
 FALLING = ("stream", "drill", "row")
 
-ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "stone", "dark", "ghost", "thing")
+ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "stone", "dark", "mist", "ghost", "thing")
 
 
 class Usual(NamedTuple):
@@ -47,6 +47,8 @@ USUAL: dict[str, Usual] = {
     "stone": Usual(6, "throw", "Rocks", "rock", "rocks"),
     # Not thrown at anybody: it fills a space, which `FieldShape` describes.
     "dark": Usual(1, "throw", "Dark glass", "field of dark glass", "fields of dark glass"),
+    # The same, but soft: it hides whoever is in it from enemies (#439).
+    "mist": Usual(1, "throw", "Mist", "bank of mist", "banks of mist"),
     # A pale ship that sails at an enemy and runs through it (#433). `Spell` says how tall and fast it is, and its
     # color.
     "ghost": Usual(1, "throw", "Ghost ship", "ghost ship", "ghost ships"),
@@ -63,26 +65,86 @@ TAKEN = {"w": "walks forward", "a": "walks to the left", "s": "walks back", "d":
 FREE = "qrfcxzgt123456789"
 
 
-class FieldShape(PartModel):
-    """A space that a spell fills for a while (#431): walls of dark glass that run ahead in a straight line."""
+# What can fill a space, and what it's called there. Dark glass and mist do nothing else.
+FILLS = {"dark": "dark glass", "ice": "ice", "fire": "fire", "lightning": "lightning", "mist": "mist"}
+ONLY_FILLS = ("dark", "mist")
+Outline = Literal["line", "wall", "ring", "dome", "cone", "path"]
+# The least and the most that each can measure, in metres, and what it has by itself. `SIZES` in
+# `frontend/src/engine/fields.ts` has the same.
+SIZES: dict[str, dict[str, tuple[float, float, float]]] = {
+    "line": {"long": (3, 300, 30), "wide": (2, 60, 8), "high": (2, 40, 5)},
+    "wall": {"long": (3, 120, 12), "wide": (0.5, 20, 1.5), "high": (1, 40, 4)},
+    "ring": {"long": (4, 120, 12), "wide": (0.5, 30, 2), "high": (1, 40, 3)},
+    # As wide as it's long.
+    "dome": {"long": (3, 120, 12), "wide": (0.5, 60, 2), "high": (1.5, 60, 6)},
+    "cone": {"long": (3, 80, 14), "wide": (2, 120, 12), "high": (1, 40, 4)},
+    "path": {"long": (4, 120, 30), "wide": (1, 12, 3), "high": (1, 12, 2)},
+}
+# Those that stand around a place, which can be where the spell is aimed.
+STANDS = ("wall", "ring", "dome")
+# Health that a field of ice, fire or lightning takes each second when nobody says otherwise.
+A_SECOND = 15.0
 
-    # Metres ahead of the player, from side to side, and up.
+
+class FieldShape(PartModel):
+    """A space that a spell fills for a while (#431, #439): a line of it ahead, a wall, a ring, a dome, a cone, or a
+    path wherever the player walks."""
+
+    outline: Outline = "line"
+    # Metres ahead of the player, from side to side, and up. A wall is as long as it is from end to end, and a ring and
+    # a dome as they are across. A wall, a ring and a path are as thick as `wide`, and a cone is as wide at its far end.
     long: float = Field(default=30, ge=3, le=300, allow_inf_nan=False)
-    wide: float = Field(default=8, ge=2, le=60, allow_inf_nan=False)
-    high: float = Field(default=5, ge=2, le=40, allow_inf_nan=False)
-    # How much light it takes away: 0 is clear glass, 1 is nearly black.
+    wide: float = Field(default=8, ge=0.5, le=120, allow_inf_nan=False)
+    high: float = Field(default=5, ge=1, le=60, allow_inf_nan=False)
+    # How much light it takes away: 0 is clear glass, 1 is nearly black. For mist, how thick it is.
     darkness: float = Field(default=0.7, ge=0, le=1, allow_inf_nan=False)
     # Seconds until it falls.
     stays: float = Field(default=12, ge=1, le=120, allow_inf_nan=False)
-    # Whether enemies inside can't see. The player and people always can.
+    # Whether enemies inside can't see, in dark glass and in mist. The player and people always can.
     blinds: bool = True
     # How its glass stands: one straight wall, single shards, panes that get higher towards the far end, or a hall with
     # low sides and a high middle.
     form: Literal["wall", "shards", "rising", "hall"] = "wall"
+    # It stands where the spell is aimed, instead of by the player.
+    at: Literal["aim"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _usual(cls, given: Any) -> Any:
+        """Each outline has measures of its own."""
+        sizes = SIZES.get(given.get("outline") or "line") if isinstance(given, dict) else None
+        return {**{part: usual for part, (_, _, usual) in sizes.items()}, **given} if sizes else given
+
+    @model_validator(mode="after")
+    def _fits(self) -> FieldShape:
+        for part, (least, most, _) in SIZES[self.outline].items():
+            if not least <= getattr(self, part) <= most:
+                raise ValueError(f"a {self.outline} is {least:g} to {most:g} metres {part}.")
+        if self.outline == "ring":
+            # No thicker than it is from its edge to its middle.
+            self.wide = min(self.wide, round(self.long / 2, 2))
+        return self
 
     def saved(self) -> dict[str, Any]:
-        """Without a form when it's the usual one, as in worlds from before there were others."""
-        return self.model_dump(exclude={"form"} if self.form == "wall" else None)
+        """Without what is as usual, as in worlds from before there were other forms and outlines."""
+        glass = self.form != "wall" and self.outline in ("line", "wall")
+        left = {*(() if glass else ("form",)), *(("outline",) if self.outline == "line" else ()),
+                *(() if self.at and self.outline in STANDS else ("at",))}
+        return self.model_dump(exclude=left)
+
+
+def usual_field(element: str, outline: str | None = None) -> dict[str, Any]:
+    """The field of an element as it is until somebody changes it. `usualField` in `lib/fieldWords.ts` does the same."""
+    if outline is None:
+        # Mist hangs all around whoever calls it.
+        outline = "dome" if element == "mist" else "line"
+    shape: dict[str, Any] = {"outline": outline}
+    if outline == "line" and element not in ONLY_FILLS:
+        # A line of dark glass is a hall to walk through. Of anything else it's a strip on the ground.
+        shape |= {"long": 18, "wide": 2.5, "high": 3}
+    elif outline == "dome" and element == "mist":
+        shape |= {"long": 16, "high": 5}
+    return FieldShape.model_validate(shape).saved()
 
 
 class SpellLook(PartModel):
@@ -227,7 +289,17 @@ def _usual_name(ask: Spell) -> str:
     if does and all(effect.what in ONLY_YOU for effect in does):
         calls = next((effect for effect in does if effect.what == "summon"), None)
         return f"Call {called(whole(calls.helper)[0])}"[:60] if calls else "Leap"
+    if ask.element in FILLS and (ask.field or ask.element in ONLY_FILLS):
+        return field_called(ask.element, ask.field.saved() if ask.field else usual_field(ask.element))
     return named_for(whole_thing(ask.thing), ask.count or 1) if ask.element == "thing" else USUAL[ask.element].name
+
+
+def field_called(element: str, field: dict[str, Any]) -> str:
+    """"Ring of fire", "Dark glass" or "Mist"."""
+    outline = field.get("outline", "line")
+    if element in ONLY_FILLS and outline == usual_field(element).get("outline", "line"):
+        return USUAL[element].name
+    return f"{outline.capitalize()} of {FILLS[element]}"
 
 
 def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
@@ -237,9 +309,13 @@ def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
     key = ask.key or next((key for key in FREE if key not in held), None)
     if key is None:
         raise ValueError("Every key that a spell can use is taken. Remove a spell first.")
+    name = ask.name or _usual_name(ask)
+    if old and old.get("field") and name == field_called(old["element"], old["field"]):
+        # A ring of fire that became a dome, or of ice, is called what it is now, unless somebody gave it a name.
+        name = _usual_name(ask)
     more = [complete_part(part, None) for part in ask.more] if ask.more is not None else (old or {}).get("more")
     return {
-        "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or _usual_name(ask), "key": key,
+        "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": name, "key": key,
         "aim": ask.aim, "reach": ask.reach, "cooldown": ask.cooldown, **complete_part(ask, old),
         **({"more": more} if more else {}),
     }
@@ -249,8 +325,15 @@ def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
     """One part with everything it needs. `old` is what it was before, if it was there."""
     usual, was = USUAL[ask.element], old if old and old["element"] == ask.element else {}
     made: dict[str, Any] = {"element": ask.element, "way": "throw", "count": 1, "damage": 0.0}
-    if ask.element == "dark":
-        made["field"] = ask.field.saved() if ask.field else was.get("field") or FieldShape().saved()
+    field = ask.field.saved() if ask.field else was.get("field")
+    if field and not ask.field and ask.element not in ONLY_FILLS and {"way", "moves", "count"} & ask.model_fields_set:
+        # It's thrown from now on.
+        field = None
+    if ask.element in ONLY_FILLS:
+        made["field"] = field or usual_field(ask.element)
+    elif field and ask.element in FILLS:
+        made |= {"field": field, "damage": ask.damage if ask.damage is not None else was.get("damage", A_SECOND)
+                 if was.get("field") else A_SECOND}
     elif ask.element == "ghost":
         made |= {"damage": ask.damage if ask.damage is not None else 100.0, "tall": ask.tall or was.get("tall") or 6.0,
                  "speed": ask.speed or was.get("speed") or SHIP_SPEED,
@@ -272,8 +355,8 @@ def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
     if look and look != PLAIN:
         made["look"] = {**look, "color": look["color"].lower()} if look["color"] else look
     does = [effect.complete() for effect in ask.does] if ask.does is not None else was.get("does")
-    if does and ask.element == "dark":
-        # Glass goes on for a long way, so there is no one place where somebody could come or go.
+    if does and "field" in made:
+        # It fills a whole space, so there is no one place where somebody could come or go.
         does = [effect for effect in does if effect["what"] not in ONLY_YOU]
     if does:
         made["does"] = does

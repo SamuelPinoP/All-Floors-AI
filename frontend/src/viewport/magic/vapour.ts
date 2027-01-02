@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { come, edge, fallen, turnOf, type Field } from "../../engine/fields";
+import type { SpellLook } from "../../engine/spells";
 import { DYED, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
@@ -44,6 +45,8 @@ const FRAGMENT = `
   uniform vec4 state;
   /** For a dome: half of how far it is across. 0 for the others. */
   uniform float dome, seed, clear;
+  /** What mist is coloured in. */
+  uniform vec3 tint;
   varying vec3 vWorld;
   varying float vAway;
   float roll(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return texture(rolls, (i + f + 0.5) / 32.0).r; }
@@ -144,7 +147,7 @@ const FRAGMENT = `
             vec3 to = toOwn(sunWay);
             float above = mist(p + to * 0.9, foot(p + to * 0.9), h + to.y * 0.9, state.x), takes = 1.0 - exp(-thick * stride * mix(0.6, 6.5, state.w * state.w) * (1.0 - clear));
             vec3 light = skyLight * vec3(0.94, 1.0, 1.05) * 1.3 * (0.55 + 0.75 * clamp(h / state.x, 0.0, 1.0)) * (0.50 + 0.62 * exp(-above * 1.9)) + sunLight * vec3(0.86, 0.96, 1.06) * 0.17 * lit * (0.10 + 1.1 * exp(-above * 2.6));
-            glow += clear_ * takes * light;
+            glow += clear_ * takes * light * tint;
             clear_ *= 1.0 - takes;
           }
         #elif KIND == 3
@@ -183,6 +186,18 @@ const FRAGMENT = `
       gl_FragColor = vec4(gl_FragColor.rgb * part, gone);
     #endif
   }`;
+
+const WHITE = new THREE.Color(1, 1, 1), TINTS = new WeakMap<SpellLook, THREE.Color>();
+/** What mist takes of the light: all colours alike, or more of some where it was given one. */
+export function tintOf(look: SpellLook | undefined): THREE.Color {
+  if (!look?.color && (look?.bright ?? 1) === 1) return WHITE;
+  const known = TINTS.get(look!);
+  if (known) return known;
+  const colour = new THREE.Color(look!.color ?? "#ffffff"), most = Math.max(colour.r, colour.g, colour.b, 0.01), dark = 0.25 + 0.75 * most;
+  for (const part of ["r", "g", "b"] as const) colour[part] = (0.12 + 0.88 * colour[part] / most) * dark * look!.bright;
+  TINTS.set(look!, colour);
+  return colour;
+}
 
 let chances: THREE.Data3DTexture | null = null;
 /** Chance, once and for all: 32 by 32 by 32 numbers that the shader smooths into clouds and flames. */
@@ -223,7 +238,7 @@ export class Vapour extends THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial> 
       vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { KIND: KINDS[hangs], STEPS: steps, ...(pictured ? { PICTURE: "" } : {}) },
       uniforms: {
         ...around, ground: { value: null }, rolls: { value: rolls() }, least: { value: new THREE.Vector3() }, most: { value: new THREE.Vector3() }, middle: { value: new THREE.Vector3() }, ahead: { value: new THREE.Vector2(0, 1) },
-        state: { value: new THREE.Vector4() }, dome: { value: 0 }, clear: { value: 0 }, room: { value: ROOM[hangs] - SPREADS[hangs] }, seed: { value: seed }, dye: { value: new THREE.Vector3(0, 1, 1) },
+        state: { value: new THREE.Vector4() }, dome: { value: 0 }, clear: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, room: { value: ROOM[hangs] - SPREADS[hangs] }, seed: { value: seed }, dye: { value: new THREE.Vector3(0, 1, 1) },
       },
       // Its own axes are mirrored, so these are its far sides: the eye may stand in it.
       side: THREE.FrontSide, transparent: true, depthWrite: false, depthTest: !pictured,
@@ -272,6 +287,8 @@ export class Vapour extends THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial> 
     uniforms.clear.value = whose === "friend" ? into * 0.82 : -into * 1.5;
     uniforms.dome.value = shape.outline === "dome" ? shape.long / 2 : 0;
     uniforms.dye.value.set(dye.turn, dye.full, dye.bright);
+    const colour = field.of === "mist" ? tintOf(field.look) : WHITE;
+    uniforms.tint.value.set(colour.r, colour.g, colour.b);
     this.visible = true;
     if (this.pictured) return;
     // Without a picture to look at, the world hides it as it hides anything. From inside, its far side is what counts.

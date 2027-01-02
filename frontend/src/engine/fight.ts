@@ -227,7 +227,14 @@ export class Fight {
         continue;
       }
       this.hurt(foe, much * dt, [0, 0, 0], 0);
-      if (of === "ice") { foe.chill = Math.min(1, foe.chill + dt * 0.42 * through); foe.iced = cast.spell; foe.burning = 0; }
+      if (of === "ice") {
+        foe.iced = cast.spell;
+        foe.burning = 0;
+        if (foe.frozen) continue;
+        foe.chill = Math.min(1, foe.chill + dt * (0.34 * through + 1 / WARMS));
+        // It holds them for a while, and then it begins again.
+        if (foe.chill >= 1) this.affect(foe, { what: "freeze", whom: "enemies", much: 0, lasts: FROZEN }, 1, [0, 0, 0], cast.spell);
+      }
       else if (of === "fire") { foe.frozen = Math.min(foe.frozen, 1e-6); foe.chill = 0; this.affect(foe, { what: "burn", whom: "enemies", much: Math.max(1, much * 0.35), lasts: BURNS }, dt, [0, 1, 0], cast.spell); }
     }
   }
