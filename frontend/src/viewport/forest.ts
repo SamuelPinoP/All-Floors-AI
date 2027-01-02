@@ -23,6 +23,9 @@ for (const kind of NAMED_TREES) KINDS[`${kind}_tree`] = SPECIES[kind] = kind;
 /** Different trees of each kind, the same ones close by and far away. */
 const SHAPES = 5;
 
+/** Metres along one side of a square of trees that are looked at together. */
+const PLOT = 48;
+
 /** The kind of tree to draw, or null for objects that are not trees or have a material of their own. */
 export function treeKind(object: Pick<SceneObject, "kind" | "asset" | "material" | "species">): TreeKind | null {
   if (object.kind !== "tree" || object.material) return null;
@@ -369,13 +372,13 @@ export class Forest extends THREE.Object3D {
       const broad = groundNoise(x * 0.011, z * 0.011) * 0.6 + groundNoise(x * 0.034 + 7, z * 0.034 + 7) * 0.4;
       const wooded = groundNoise(x * 0.0052 + 31, z * 0.0052 + 31) * 0.6 + broad * 0.4, woods = THREE.MathUtils.smoothstep(wooded, 0.40, 0.56);
       // Next to the terrain they stand as far apart as in it. Further out they gather in woods, with a few by themselves between them.
-      const out = THREE.MathUtils.smoothstep(beyond * size, 8, Math.max(130, size * 0.16)), chance = THREE.MathUtils.lerp(along, dry ? 0.04 : Math.max(woods, along * 0.05), out), luck = (i * 0.6180339887) % 1;
+      const out = THREE.MathUtils.smoothstep(beyond * size, 8, Math.max(130, size * 0.16)), chance = THREE.MathUtils.lerp(along, dry ? 0.04 : Math.max(woods, along * 0.14), out), luck = (i * 0.6180339887) % 1;
       if (luck > chance) continue;
       const y = outside(x, z);
       if (y < sea || y > treeline * (0.85 + broad * 0.3) || wet(x, z)) continue;
       if (Math.hypot(outside(x + 4, z) - y, outside(x, z + 4) - y) / 4 > 0.75) continue;
       // Those by themselves and next to the terrain always count.
-      found.push({ i, x, y, z, out, edge: 1 - woods, worth: !this.far ? (i * 0.2360679775) % 1 : luck < along * (1 - out * 0.95) ? 2 : wooded - Math.abs(beyond - 0.25) * 0.12 - ((i * 0.2360679775) % 1) * 0.04 });
+      found.push({ i, x, y, z, out, edge: 1 - woods, worth: !this.far ? (i * 0.2360679775) % 1 : luck < along * (1 - out * 0.86) ? 2 : wooded - Math.abs(beyond - 0.25) * 0.12 - ((i * 0.2360679775) % 1) * 0.04 });
     }
     // Where there is room for more trees than may be drawn, there are fewer woods, not thinner ones. Without pictures they are so few that they stand by themselves.
     return found.sort((one, other) => other.worth - one.worth).slice(0, this.quality.sceneryTrees).map(({ i, x, y, z, out, edge }) => {
@@ -572,12 +575,49 @@ export class Forest extends THREE.Object3D {
     return batch;
   }
 
+  /** The trees that aren't objects, by squares of land, each with how far from it one of them is still a model. */
+  private plots: { x: number; z: number; reach: number; trees: Tree[] }[] = [];
+
+  /** Sorts them into their squares, whenever there are others or more of them have pictures. */
+  private plot() {
+    const plots = new Map<string, Forest["plots"][number]>(), { treeReach: [, middle] } = this.quality;
+    for (const tree of this.trees) {
+      if (tree.id) continue;
+      const x = Math.floor(tree.at.x / PLOT), z = Math.floor(tree.at.z / PLOT), key = `${x},${z}`, pictured = this.far && (tree.scenery || this.cards.has(tree));
+      let plot = plots.get(key);
+      if (!plot) plots.set(key, plot = { x: x * PLOT, z: z * PLOT, reach: 0, trees: [] });
+      plot.trees.push(tree);
+      plot.reach = Math.max(plot.reach, isLow(tree.kind) ? middle * 4 / 2.2 + tree.height : pictured ? this.edge(tree, 1)[1] + LOOK_AGAIN : Infinity);
+    }
+    this.plots = [...plots.values()];
+  }
+
+  /** Every tree that may be a model from here. Most trees of a wide world are nothing but a card, and looking at each would take long. */
+  private *nearby(): Generator<Tree> {
+    const { x, z } = this.seenFrom;
+    for (const tree of this.trees) if (tree.id) yield tree;
+    for (const plot of this.plots) {
+      if (Math.hypot(Math.max(plot.x - x, 0, x - plot.x - PLOT), Math.max(plot.z - z, 0, z - plot.z - PLOT)) <= plot.reach) yield* plot.trees;
+    }
+  }
+
   /** Choose each tree's detail for where the camera is now. */
   private fill() {
     const groups = new Map<string, { kind: TreeKind; shape: number; detail: TreeDetail; close: boolean; trees: { tree: Tree; fades: Look["fades"] }[] }>(), reach = this.quality.closeLeaves[0] + 4;
     this.around = [];
     this.changed = true;
-    for (const tree of this.trees) {
+    if (this.moved) {
+      this.moved = false;
+      if (this.far) {
+        // All of them, whatever is near now: each one's card comes when its model goes.
+        if (this.far.mesh.parent !== this) this.add(this.far.mesh);
+        const pictured = this.trees.filter((tree) => !isLow(tree.kind) && this.far!.has(treeKey(tree)));
+        this.cards = new Map(pictured.map((tree, i) => [tree, i]));
+        this.far.show(pictured.map((tree) => this.card(tree)));
+      }
+      this.plot();
+    }
+    for (const tree of this.nearby()) {
       // Most trees of a wide world are nothing but a card from here.
       if (this.cards.has(tree) && tree.at.distanceTo(this.seenFrom) > (this.quality.treeReach[1] * this.share(tree, 1) + tree.height * 0.5) * (1 + FADE_SHARE) + LOOK_AGAIN) continue;
       for (const { key, shape, detail, close, fades } of this.looks(tree)) {
@@ -590,14 +630,6 @@ export class Forest extends THREE.Object3D {
     }
     for (const [key, batch] of this.batches) if (!groups.has(key)) for (const mesh of [batch.wood, batch.leaves, batch.fruit]) if (mesh) mesh.visible = false;
     const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), scale = new THREE.Vector3();
-    if (this.far && this.moved) {
-      // All of them, whatever is near now: each one's card comes when its model goes.
-      this.moved = false;
-      if (this.far.mesh.parent !== this) this.add(this.far.mesh);
-      const pictured = this.trees.filter((tree) => !isLow(tree.kind) && this.far!.has(treeKey(tree)));
-      this.cards = new Map(pictured.map((tree, i) => [tree, i]));
-      this.far.show(pictured.map((tree) => this.card(tree)));
-    }
     for (const [key, { kind, shape, detail, close, trees }] of groups) {
       const { wood, leaves, fruit } = this.batch(key, kind, shape, detail, close, trees.length);
       trees.forEach(({ tree, fades }, i) => {
