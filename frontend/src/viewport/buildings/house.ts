@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { chimney, DARK, doorIn, dormer, gableRoof, hipRoof, homeRoom, lantern, leaves, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
+import { airBrick, bell, flue, free, letterBox, mat, meterBox, numberPlate, scraper, spot, tap } from "./fittings";
+import { cornerBricks, dressed, jambBricks, quoins, soldiers, stoneFrame } from "./masonry";
+import { chimney, DARK, doorIn, dormer, downpipe, gableRoof, gutter, hipRoof, homeRoom, lantern, leaves, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
 import { houseKind, type houseFrame } from "./frames";
 import { dice, type Plan } from "./plan";
 import { groundFloor } from "./rooms";
@@ -49,16 +51,25 @@ function styleOf(plan: Plan): Style {
 }
 
 /** Dark beams over plaster: posts, rails and braces. */
-function timber(side: Side, v0: number, v1: number, holes: Hole[], look: Paint) {
+function timber(side: Side, v0: number, v1: number, holes: Hole[], look: Paint, close: boolean) {
   const out = 0.05, wide = 0.17;
-  side.box(0, v0, 0, side.width, v0 + wide, out + 0.02, look);
-  side.box(0, v1 - wide, 0, side.width, v1, out + 0.02, look);
-  const free = (u: number) => holes.every((hole) => u + wide < hole.u0 - 0.02 || u > hole.u1 + 0.02), count = Math.max(2, Math.round(side.width / 1.25));
+  const beam = (a: number, b: number, c: number, d: number, far: number, post = false) => {
+    if (close) side.soft(a, b, 0, c, d, far, look, 0.016, post ? "v" : "u");
+    else side.box(a, b, 0, c, d, far, look, { top: !post, bottom: !post });
+  };
+  // Those that lie go around the corners of the house.
+  beam(-out - 0.02, v0, side.width + out + 0.02, v0 + wide, out + 0.02);
+  beam(-out - 0.02, v1 - wide, side.width + out + 0.02, v1, out + 0.02);
+  const open = (u: number) => holes.every((hole) => u + wide < hole.u0 - 0.02 || u > hole.u1 + 0.02), count = Math.max(2, Math.round(side.width / 1.25));
   for (let i = 0; i <= count; i++) {
     const u = (side.width - wide) * i / count;
-    if (free(u)) side.box(u, v0 + wide, 0, u + wide, v1 - wide, out, look, { top: false, bottom: false });
+    if (open(u)) beam(u, v0 + wide, u + wide, v1 - wide, out, true);
   }
-  for (const hole of holes) for (const u of [hole.u0 - wide, hole.u1]) side.box(u, v0 + wide, 0, u + wide, v1 - wide, out, look, { top: false, bottom: false });
+  for (const hole of holes) for (const u of [hole.u0 - wide, hole.u1]) {
+    beam(u, v0 + wide, u + wide, v1 - wide, out, true);
+    // Pegs of oak hold the joints.
+    side.shape.near(() => { for (const v of [v0 + wide / 2, v1 - wide / 2]) for (const way of [-1, 1]) side.boss(u + wide / 2 + way * 0.035, v + way * 0.03, out + 0.018, out + 0.028, 0.011, { ...look, colour: look.colour.clone().multiplyScalar(1.25) }, 8); });
+  }
 }
 
 export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
@@ -66,24 +77,38 @@ export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
   const { over, w, d, z, alongX, span, rise, eave, step, storeys, tall, high } = ground;
   const sides = sidesOf(shape, 0, 0, z, w, d), frame = plan.spooky ? paint("plain", "#4a453d") : style.beams ? paint("plain", "#efe9dc") : WHITE;
 
+  const cut = dressed(plan.spooky ? "#7d786e" : "#cfc6b2"), number = 1 + plan.seed % 98;
+  if (fine > 1) for (const side of sides) side.round = 0.03;
+
   sides.forEach((side, face) => {
-    // A foot below ground too, so a house on a slope never floats.
-    side.quad(0, -3, side.width, step, style.foot, 0.06);
-    side.shape.face([side.at(0, step, 0.06), side.at(side.width, step, 0.06), side.at(side.width, step, 0), side.at(0, step, 0)], style.foot);
+    // A foot below ground too, so a house on a slope never floats. It goes around the corners.
+    side.quad(-0.06, -3, side.width + 0.06, step, style.foot, 0.06);
+    if (fine > 1) side.soft(-0.075, step - 0.055, -0.02, side.width + 0.075, step + 0.012, 0.075, cut, 0.02);
+    else side.shape.face([side.at(-0.06, step, 0.06), side.at(side.width + 0.06, step, 0.06), side.at(side.width, step, 0), side.at(0, step, 0)], style.foot);
     for (let storey = 0; storey < storeys; storey++) {
       const floor = step + storey * tall, holes: Hole[] = [], [entrance] = face === 0 && storey === 0 ? ground.doors : [];
       if (storey === 0) holes.push(...(entrance ? [entrance] : []), ...ground.windows[face]);
       else holes.push(...ground.up[storey - 1].windows[face]);
-      const stony = style.footHigh === "storey" && storey === 0, skin = stony ? style.foot : style.main;
-      wall(side, 0, floor, side.width, floor + tall, holes, skin, 0.2, stony ? style.trim : skin);
-      if (style.beams) timber(side, floor, Math.min(floor + tall, eave - 0.12), holes, style.beams);
+      const stony = style.footHigh === "storey" && storey === 0, skin = stony ? style.foot : style.main, close = storey === 0 && fine > 1, top = Math.min(floor + tall, eave - 0.02);
+      wall(side, 0, floor, side.width, floor + tall, holes, skin, 0.2, stony && skin.wall !== "brick" ? cut : skin);
+      if (style.beams) timber(side, floor, Math.min(floor + tall, eave - 0.12), holes, style.beams, close);
+      // Masons end their walls with something stronger than the rest: whole bricks, cut stone, or a board on each side.
+      const masonry = skin.wall === "brick" ? "brick" : skin.wall === "stone" ? "stone" : null;
+      if (close) cornerBricks(side, floor, top, skin);
+      if (masonry === "stone" && fine > 0) quoins(side, floor + (close ? 0.012 : 0), top, cut);
+      if (skin.wall === "siding" && fine > 0) side.soft(-0.024, floor + 0.01, -0.1, 0.1, top, 0.024, style.trim, 0.008, "v", true);
       const look: WindowLook = {
-        frame, panes: high > 1.1 ? [2, 3] : [2, 2], sill: style.beams ?? (stony ? paint("plain", "#d8d0c0") : style.trim), deep: 0.2,
-        surround: style.beams ? undefined : stony ? paint("plain", "#d8d0c0") : style.trim, shutters: face === 0 && !style.beams ? style.shutters ?? undefined : undefined,
+        frame, panes: high > 1.1 ? [2, 3] : [2, 2], sill: style.beams ?? (masonry ? cut : style.trim), deep: 0.2, close,
+        surround: style.beams || masonry && fine > 0 ? undefined : masonry ? cut : style.trim, shutters: face === 0 && !style.beams ? style.shutters ?? undefined : undefined,
       };
-      for (const hole of holes) if (hole !== entrance) windowIn(side, hole, look, homeRoom(hole, floor, tall - 0.2, roll), fine);
+      for (const hole of holes) {
+        if (masonry === "brick" && fine > 0) { soldiers(side, hole, skin); if (close) jambBricks(side, hole, skin); }
+        if (masonry === "stone" && fine > 0) stoneFrame(side, hole, cut, false);
+        if (hole !== entrance) windowIn(side, hole, look, homeRoom(hole, floor, tall - 0.2, roll), fine);
+      }
       if (plan.spooky && fine > 0) for (const hole of holes) if (hole !== entrance) { if (roll.chance(0.4)) boardUp(side, hole, roll); else if (face === 0) looseShutters(side, hole, roll); }
-      if (entrance) porchAt(shape, side, entrance, style, step, fine);
+      if (entrance) porchAt(shape, side, entrance, style, step, fine, cut);
+      if (storey === 0) shape.near(() => atTheWall(side, face, holes, entrance, style, step, number, style.shutters !== null && !style.beams));
       if (fine > 0 && face === 0 && style.shutters && storey > 0) for (const hole of holes) flowerBox(side, hole, roll);
     }
     if (rise && plan.roof === "gable" && (face % 2 === 1) === alongX) {
@@ -100,9 +125,9 @@ export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
   const pitch = { x: 0, z, w, d, eave, rise, over };
   const low = plan.roof === "hip" ? hipRoof(shape, pitch, style.tiles, style.trim) : gableRoof(shape, pitch, alongX, style.tiles, style.trim);
   if (fine > 0 && (alongX || plan.roof === "hip")) for (const side of [sides[0], sides[2]]) {
-    const gutter = plan.spooky ? DARK : STEEL;
-    side.box(-over, low - 0.13, over - 0.01, side.width + over, low, over + 0.11, gutter, { back: true });
-    side.box(0.12, 0.2, 0, 0.21, low - 0.1, 0.09, gutter, { top: false });
+    const metal = plan.spooky || style.beams ? DARK : STEEL, r = 0.058, v = low - 0.045, o = over + r - 0.004;
+    gutter(side, -over, side.width + over, v, o, r, metal, fine > 1 ? 7 : 4);
+    downpipe(side, 0.24, v - r + 0.01, o, metal, fine, 0.075, step + tall);
   }
   if (plan.spooky && rise > 1.8 && w > 9 && (alongX || plan.roof === "hip")) {
     const tower = plan.roof === "gable";
@@ -194,25 +219,96 @@ function flowerBox(side: Side, hole: Hole, roll: ReturnType<typeof dice>) {
   leaves(side.shape, 15, spot(0.2), 0.042, petals, roll);
 }
 
-function porchAt(shape: Shape, side: Side, hole: Hole, style: Style, step: number, fine: number) {
-  const { u0, u1, v0, v1 } = hole, mid = (u0 + u1) / 2, stone = paint("stone", "#b3a994");
-  doorIn(side, hole, style.door, style.trim, fine, { deep: 0.2 });
-  side.box(u0 - 0.35, -1.5, 0, u1 + 0.35, v0, 0.85, stone);
-  if (step > 0.2) side.box(u0 - 0.2, -1.5, 0.85, u1 + 0.2, v0 - step * 0.5, 1.15, stone);
+/** What people use on the walls of their street floor: by the door, and around the corner. */
+function atTheWall(side: Side, face: number, holes: Hole[], entrance: Hole | undefined, style: Style, step: number, number: number, shutters: boolean) {
+  const beside = shutters && face === 0 ? 0.7 : style.beams ? 0.25 : 0.24, v = step + 1.05;
+  if (entrance) {
+    const left = entrance.u0 - 0.5, right = entrance.u1 + 0.17;
+    if (free(side, holes.filter((hole) => hole !== entrance), left - 0.22, v, left + 0.22, v + 0.7, beside)) {
+      letterBox(side, left, v, { ...style.door, wall: "enamel", colour: style.door.colour.clone().multiplyScalar(0.8) });
+      numberPlate(side, left, v + 0.5, number);
+    } else numberPlate(side, (entrance.u0 + entrance.u1) / 2, entrance.v1 - 0.16, number, 0.08);
+    bell(side, right, step + 1.18);
+    scraper(side, entrance.u0 - 0.55, 0, 0.5);
+  }
+  const at = (places: number[], wide: number, low: number, high: number) => spot(side, holes, places.map((share) => share * side.width), wide, step + low, step + high, beside);
+  for (const places of [[0.22, 0.3, 0.14], [0.76, 0.68, 0.86]]) {
+    const u = at(places, 0.24, 0.1, 0.3);
+    if (u !== null && !(entrance && u > entrance.u0 - 1.1 && u < entrance.u1 + 0.5)) airBrick(side, u, step + 0.2);
+  }
+  if (face === 1) {
+    const u = at([0.12, 0.2, 0.5], 0.9, 0.3, 0.7), box = at([0.38, 0.5, 0.62, 0.86], 0.5, 0.35, 0.98);
+    if (u !== null) tap(side, u, step + 0.55);
+    if (box !== null && box !== u) meterBox(side, box, step + 0.66);
+  }
+  if (face === 2) { const u = at([0.35, 0.5, 0.65], 0.25, 1.75, 2.05); if (u !== null) flue(side, u, step + 1.9); }
+}
+
+/** A board that leans from `from` to `to`, both along and up the wall at its top edge, `deep` high and between two distances out of it. */
+function slant(side: Side, from: [number, number], to: [number, number], deep: number, o0: number, o1: number, look: Paint) {
+  const [[a, b], [c, d]] = from[0] < to[0] ? [from, to] : [to, from], long = Math.hypot(c - a, d - b), at = (right: boolean, low: number, o: number) => side.at(right ? c : a, (right ? d : b) - low, o), { shape } = side;
+  shape.face([at(false, deep, o1), at(true, deep, o1), at(true, 0, o1), at(false, 0, o1)], look, [[0, 0], [long, 0], [long, deep], [0, deep]]);
+  shape.face([at(true, deep, o0), at(false, deep, o0), at(false, 0, o0), at(true, 0, o0)], look, [[0, 0], [long, 0], [long, deep], [0, deep]]);
+  shape.face([at(false, deep, o0), at(true, deep, o0), at(true, deep, o1), at(false, deep, o1)], look);
+  shape.face([at(false, 0, o1), at(true, 0, o1), at(true, 0, o0), at(false, 0, o0)], look);
+  shape.face([at(false, deep, o0), at(false, deep, o1), at(false, 0, o1), at(false, 0, o0)], look);
+  shape.face([at(true, deep, o1), at(true, deep, o0), at(true, 0, o0), at(true, 0, o1)], look);
+}
+
+function porchAt(shape: Shape, side: Side, hole: Hole, style: Style, step: number, fine: number, cut: Paint) {
+  const { u0, u1, v0, v1 } = hole, mid = (u0 + u1) / 2, close = fine > 1;
+  doorIn(side, hole, style.door, style.trim, fine, { deep: 0.2, close });
+  // Each step is a slab of stone that stands out a little over what carries it.
+  const tread = (out: number, wide: number, top: number) => {
+    if (!close) { side.box(u0 - wide, -1.5, out - 0.85, u1 + wide, top, out, cut); return; }
+    side.box(u0 - wide, -1.5, 0, u1 + wide, top - 0.055, out - 0.03, style.foot, { top: false });
+    side.soft(u0 - wide - 0.02, top - 0.06, 0, u1 + wide + 0.02, top, out, cut, 0.018);
+  };
+  tread(0.85, 0.35, v0);
+  if (step > 0.2) tread(1.15, 0.2, v0 - step * 0.5);
   // A small roof over the door, on two brackets.
   const w = u1 - u0 + 0.7, out = 0.95, eave = v1 + 0.16, rise = 0.5, a = mid - w / 2, b = mid + w / 2, { at } = { at: side.at.bind(side) }, thick = 0.09;
   for (const [low, sign] of [[a, 1], [b, -1]] as const) {
     const eaveOut = at(low, eave, out), eaveIn = at(low, eave, 0), topOut = at(mid, eave + rise, out), topIn = at(mid, eave + rise, 0), down = (p: Point): Point => [p[0], p[1] - thick, p[2]];
-    const slopeUv: [number, number][] = [[0, 0], [out, 0], [out, w * 0.6], [0, w * 0.6]];
-    if (sign > 0) { shape.face([eaveIn, eaveOut, topOut, topIn], style.tiles, slopeUv); shape.face([down(eaveOut), down(eaveIn), down(topIn), down(topOut)], style.trim); shape.face([down(eaveIn), down(eaveOut), eaveOut, eaveIn], style.trim); shape.face([down(eaveOut), down(topOut), topOut, eaveOut], style.trim); }
-    else { shape.face([eaveOut, eaveIn, topIn, topOut], style.tiles, slopeUv); shape.face([down(eaveIn), down(eaveOut), down(topOut), down(topIn)], style.trim); shape.face([down(eaveOut), down(eaveIn), eaveIn, eaveOut], style.trim); shape.face([down(topOut), down(eaveOut), eaveOut, topOut], style.trim); }
+    const long = Math.hypot(w / 2, rise), slopeUv: [number, number][] = [[0, 0], [out, 0], [out, long], [0, long]];
+    // Its lining is made of boards that run out from the wall.
+    const lining: Paint = close ? { wall: "planks", colour: style.trim.colour } : style.trim, boards: [number, number][] = [[0, out], [0, 0], [long, 0], [long, out]];
+    if (sign > 0) {
+      shape.face([eaveIn, eaveOut, topOut, topIn], style.tiles, slopeUv);
+      shape.face([down(eaveOut), down(eaveIn), down(topIn), down(topOut)], lining, boards);
+      shape.face([down(eaveIn), down(eaveOut), eaveOut, eaveIn], style.trim);
+      shape.face([down(eaveOut), down(topOut), topOut, eaveOut], style.trim);
+    } else {
+      shape.face([eaveOut, eaveIn, topIn, topOut], style.tiles, slopeUv);
+      shape.face([down(eaveIn), down(eaveOut), down(topOut), down(topIn)], lining, [boards[1], boards[0], boards[3], boards[2]]);
+      shape.face([down(eaveOut), down(eaveIn), eaveIn, eaveOut], style.trim);
+      shape.face([down(topOut), down(eaveOut), eaveOut, topOut], style.trim);
+    }
+    if (!close) continue;
+    // A board along its front edge, and rafters under it.
+    slant(side, [low - sign * 0.03, eave - 0.02], [mid, eave + rise + 0.015], 0.15, out - 0.012, out + 0.022, style.trim);
+    for (const o of [0.02, out * 0.5]) slant(side, [low + sign * 0.06, eave - thick + 0.03], [mid, eave + rise - thick - 0.008], 0.06, o, o + 0.05, style.trim);
+  }
+  if (close) {
+    side.soft(mid - 0.06, eave + rise - 0.035, 0, mid + 0.06, eave + rise + 0.035, out + 0.03, { wall: "plain", colour: style.tiles.colour.clone().multiplyScalar(0.8) }, 0.03, "o");
+    side.soft(mid - 0.03, eave + rise - 0.3, out + 0.016, mid + 0.03, eave + rise + 0.02, out + 0.045, style.trim, 0.01, "v");
   }
   const oak = style.beams ?? style.trim;
   for (const u of [a + 0.12, b - 0.22]) {
-    side.box(u, eave - 0.14, 0, u + 0.1, eave - 0.04, out - 0.06, oak);
-    side.box(u, eave - 0.75, 0, u + 0.1, eave - 0.14, 0.1, oak);
-    shape.face([at(u, eave - 0.62, 0.1), at(u + 0.1, eave - 0.62, 0.1), at(u + 0.1, eave - 0.14, 0.62), at(u, eave - 0.14, 0.62)], oak);
+    if (close) {
+      side.soft(u, eave - 0.14, 0, u + 0.1, eave - 0.04, out - 0.06, oak, 0.012, "o");
+      side.soft(u, eave - 0.78, 0, u + 0.1, eave - 0.14, 0.1, oak, 0.012, "v");
+    } else {
+      side.box(u, eave - 0.14, 0, u + 0.1, eave - 0.04, out - 0.06, oak);
+      side.box(u, eave - 0.75, 0, u + 0.1, eave - 0.14, 0.1, oak);
+    }
+    // The brace between them is a piece of wood too, with a side to look at.
+    const [b0, b1] = [u + 0.012, u + 0.088], foot = eave - 0.68, head = 0.68, thickness = 0.085;
+    shape.face([at(b0, foot, 0.1), at(b1, foot, 0.1), at(b1, eave - 0.14, head), at(b0, eave - 0.14, head)], oak);
+    shape.face([at(b1, foot + thickness * 1.4, 0.1), at(b0, foot + thickness * 1.4, 0.1), at(b0, eave - 0.14, head - thickness * 1.4), at(b1, eave - 0.14, head - thickness * 1.4)], oak);
+    shape.face([at(b1, foot, 0.1), at(b1, foot + thickness * 1.4, 0.1), at(b1, eave - 0.14, head - thickness * 1.4), at(b1, eave - 0.14, head)], oak);
+    shape.face([at(b0, foot + thickness * 1.4, 0.1), at(b0, foot, 0.1), at(b0, eave - 0.14, head), at(b0, eave - 0.14, head - thickness * 1.4)], oak);
   }
-  lantern(side, u1 + 0.32, v0 + 1.55);
-  if (fine > 1) side.box(u0 + 0.1, v0, 0.05, u1 - 0.1, v0 + 0.02, 0.6, DARK);
+  lantern(side, u1 + 0.34, v0 + 1.55);
+  if (fine > 1) mat(side, u0 + 0.14, u1 - 0.14, v0, 0.06, 0.6);
 }

@@ -31,24 +31,6 @@ export interface Piece {
   modelled: boolean;
 }
 
-/** A round tube through points, such as a lamp's arm. */
-function tube(shape: Shape, path: Point[], radius: number, look: Paint, sides: number) {
-  const rings = path.map((point, i) => {
-    const from = new THREE.Vector3(...path[Math.max(0, i - 1)]), to = new THREE.Vector3(...path[Math.min(path.length - 1, i + 1)]);
-    const way = to.sub(from).normalize(), across = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3().crossVectors(across, way).normalize();
-    return Array.from({ length: sides }, (_, k): Point => {
-      const a = k / sides * Math.PI * 2, x = Math.cos(a) * radius, y = Math.sin(a) * radius;
-      return [point[0] + across.x * x + up.x * y, point[1] + across.y * x + up.y * y, point[2] + across.z * x + up.z * y];
-    });
-  });
-  const faces: { corners: [Point, Point, Point, Point]; look: Paint }[] = [];
-  for (let i = 1; i < rings.length; i++) for (let k = 0; k < sides; k++) {
-    const n = (k + 1) % sides;
-    faces.push({ corners: [rings[i - 1][k], rings[i][k], rings[i][n], rings[i - 1][n]].reverse() as [Point, Point, Point, Point], look });
-  }
-  shape.curved(faces, 1.3);
-}
-
 const WARM = new THREE.Color(1.0, 0.66, 0.34), COOL = new THREE.Color(0.80, 0.90, 1.0);
 
 function streetlight(shape: Shape, { h, body, trim, fine, old, params, modelled }: Piece) {
@@ -68,7 +50,7 @@ function streetlight(shape: Shape, { h, body, trim, fine, old, params, modelled 
         const a = i / bends * Math.PI;
         return [0, top + Math.sin(a) * reach * 0.62, reach / 2 - Math.cos(a) * reach / 2];
       });
-      tube(shape, neck, 0.036, iron, Math.max(5, sides - 4));
+      shape.tube(neck, 0.036, iron, Math.max(5, sides - 4));
       shape.post(0, y - 0.10, y + 0.02, z, 0.07, iron, sides, 0.05);
       shape.post(0, y - 0.22, y - 0.10, z, 0.27, iron, sides, 0.07);
       shape.post(0, y - 0.25, y - 0.22, z, 0.275, iron, sides);
@@ -86,7 +68,7 @@ function streetlight(shape: Shape, { h, body, trim, fine, old, params, modelled 
         const a = i / bends * Math.PI / 2;
         return [0, h * 0.80 + Math.sin(a) * (top - h * 0.80), reach * 0.62 * (1 - Math.cos(a))];
       });
-      tube(shape, [...arm, [0, top + 0.03, reach * 0.8]], 0.045, iron, Math.max(5, sides - 4));
+      shape.tube([...arm, [0, top + 0.03, reach * 0.8]], 0.045, iron, Math.max(5, sides - 4));
       // A flat lamp head, brightest underneath.
       shape.box(-0.16, top - 0.02, reach * 0.70, 0.16, top + 0.07, reach * 0.70 + 0.62, iron, { bottom: true });
     }

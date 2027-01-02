@@ -178,7 +178,7 @@ function wallMaterial(textures: SurfaceTextures, room: Record<string, THREE.IUni
       diffuseColor.rgb = tint * wallTone.rgb;
       // How much of the wall one dot of the picture covers. Worked out here, because every dot has to take part in it.
       float wallDot = max(length(dFdx(vWallAt)), length(dFdy(vWallAt)));
-      if (wall >= 1 && wall <= 5${room ? " && false" : ""}) {
+      if ((wall >= 1 && wall <= 5 || wall == ${WALLS.indexOf("dressed")})${room ? " && false" : ""}) {
         // Weather: uneven patches, and splashes of soil along the foot of the wall.
         float patches = texture(wallColour, vec3(vWallAt * 0.043, 1.0)).r + texture(wallColour, vec3(vWallAt * vec2(0.17, 0.05) + 0.3, 1.0)).r - 1.92;
         diffuseColor.rgb *= 1.0 + patches * 1.5;

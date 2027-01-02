@@ -29,7 +29,7 @@ export function wallPictures(renderer: THREE.WebGLRenderer, wall: Wall, side: nu
 const NAMES: Record<Wall, string> = {
   plain: "Paint", plaster: "Plaster", brick: "Brick", siding: "Siding", stone: "Stone", concrete: "Concrete",
   tiles: "Roof tiles", slate: "Slate", seam: "Metal sheets", planks: "Planks", gravel: "Gravel",
-  enamel: "Enamel", asphalt: "Asphalt", slabs: "Paving slabs", parquet: "Parquet", cloth: "Cloth", tile: "Tiles", wood: "Wood",
+  enamel: "Enamel", asphalt: "Asphalt", slabs: "Paving slabs", parquet: "Parquet", cloth: "Cloth", tile: "Tiles", wood: "Wood", dressed: "Cut stone",
 };
 const ROUGH: Partial<Record<Wall, number>> = { plain: 0.6, tiles: 0.8, slate: 0.65, seam: 0.45, enamel: 0.3, parquet: 0.4, tile: 0.25, wood: 0.5 };
 

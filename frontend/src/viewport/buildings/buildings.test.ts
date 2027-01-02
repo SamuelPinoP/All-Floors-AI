@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../../types";
-import { chosen, dress, raise } from "./buildings";
+import { chosen, dress, raise, raiseDetails } from "./buildings";
+import { spot } from "./fittings";
 import { planOf } from "./plan";
-import { Shape } from "./shape";
+import { BRICK, paint, Shape, sidesOf } from "./shape";
 import { WALLS } from "./wallSurfaces";
 
 function building(archetype: string, size: [number, number, number], params: Record<string, number | string | boolean>, body = "#e9e5dc"): SceneObject {
@@ -118,6 +119,53 @@ describe("buildings", () => {
 
   it("draws far fewer parts on slow computers", () => {
     for (const [, object] of EVERY.slice(0, 3)) expect(drawn(object, 0).walls!.index!.count).toBeLessThan(drawn(object, 2).walls!.index!.count * 0.65);
+  });
+});
+
+describe("a street floor up close", () => {
+  const triangles = (shape: Shape) => (shape.build().walls?.index!.count ?? 0) / 3;
+  const seen = (object: SceneObject, empty: boolean) => { const shape = new Shape(); raise(shape, object, 2, false, undefined, { empty }); return shape; };
+
+  it.each(EVERY)("of the %s has small things that wait until somebody is near, and keeps to the budget", (_, object) => {
+    const far = triangles(seen(object, true)), details = triangles(raiseDetails(object, 2));
+    // What docs/QUALITY.md allows a building at ten metres and at one.
+    expect(far).toBeLessThan(40_000);
+    expect(far + details).toBeLessThan(120_000);
+    // A file for another program has both.
+    expect(triangles(seen(object, false))).toBe(far + details);
+  });
+
+  it("has a bell, a number and somewhere for letters at every house", () => {
+    for (const [name, object] of EVERY.slice(0, 11)) expect(triangles(raiseDetails(object, 2)), name).toBeGreaterThan(1500);
+  });
+
+  it("is made of single bricks where a brick wall ends, unless the wall wears a surface of somebody's own", () => {
+    const [, object] = EVERY.find(([name]) => name === "brick house")!, look = { base_color: "#ffffff", roughness: 1, metalness: 0, opacity: 1, uv_scale: [1, 1] as [number, number], uv_offset: [0, 0] as [number, number], uv_rotation: 0, maps: {} };
+    const bricks = (thing: SceneObject) => { const layer = raiseDetails(thing, 2).build().walls!.getAttribute("paint"); return Array.from({ length: layer.count }, (_, i) => layer.getW(i)).filter((wall) => wall === WALLS.indexOf("brick")).length; };
+    expect(bricks(object)).toBeGreaterThan(20_000);
+    expect(bricks({ ...object, material: look })).toBe(0);
+  });
+
+  it("lets the rows of a brick wall go on around its corners", () => {
+    for (const width of [4.1, 7.77, 12.3]) {
+      const [side] = sidesOf(new Shape(), 0, 0, 0, width, 6), ends = side.on(width, paint("brick", "#a65b42")) / BRICK[0];
+      expect(ends - Math.floor(ends)).toBeCloseTo(0.5);
+      expect(Math.abs(side.on(1, paint("brick", "#a65b42")) - 1)).toBeLessThan(0.03);
+      expect(side.on(1, paint("plaster", "#ffffff"))).toBe(1);
+    }
+  });
+
+  it("closes the corners of plaster that are rounded off", () => {
+    const { walls } = drawn(EVERY[3][1]), at = walls!.getAttribute("position"), way = walls!.getAttribute("normal"), look = walls!.getAttribute("paint");
+    const corner = Array.from({ length: at.count }, (_, i) => i).filter((i) => WALLS[look.getW(i)] === "plaster" && Math.abs(way.getY(i)) < 0.01 && Math.abs(way.getX(i)) > 0.1 && Math.abs(way.getZ(i)) > 0.1);
+    expect(corner.length).toBeGreaterThan(15);
+  });
+
+  it("puts nothing over a window, and leaves out what has no room", () => {
+    const [side] = sidesOf(new Shape(), 0, 0, 0, 6, 6), window = { u0: 1, u1: 3, v0: 1, v1: 2 };
+    expect(spot(side, [window], [2, 4.5], 0.5, 1, 1.5)).toBe(4.5);
+    expect(spot(side, [window], [2, 2.5], 0.5, 0.2, 0.6)).toBe(2);
+    expect(spot(side, [window], [2, 0.2, 5.9], 0.5, 1, 1.5)).toBeNull();
   });
 });
 

@@ -4,30 +4,37 @@ import { HOME_MARGIN, ROOM } from "./materials";
 import type { Hole } from "./frames";
 import { dice, type Dice } from "./plan";
 import { paint, Shape, type Paint, type Point, type Room, type Side } from "./shape";
+import type { Wall } from "./wallSurfaces";
 
 export type { Hole } from "./frames";
 
 export const WHITE = paint("plain", "#f1eee6");
 export const DARK = paint("plain", "#2b2d30");
 export const STEEL = paint("plain", "#767b80");
+export const BRASSWORK = paint("enamel", "#a5823c");
 const LAMP = new THREE.Color("#ffd9a0");
 /** How wide the frame of a door is. */
 export const JAMB = 0.07;
 const NO_COAT = new THREE.Color("#ffffff");
 
+/** Walls that are smeared on or poured, so their corners are round. */
+const ROUNDED = new Set<Wall>(["plaster", "concrete"]);
+
 /** A wall with holes in it, and the sides of those holes. */
 export function wall(side: Side, u0: number, v0: number, u1: number, v1: number, holes: Hole[], look: Paint, deep = 0.18, jamb: Paint = look) {
   const cut = (low: number, high: number, values: number[]) => [...new Set([low, ...values.filter((value) => value > low && value < high), high])].sort((a, b) => a - b);
+  const round = ROUNDED.has(look.wall) ? side.round : 0, begins = u0 < 0.001 ? round : 0, ends = u1 > side.width - 0.001 ? round : 0;
   const rows = cut(v0, v1, holes.flatMap((hole) => [hole.v0, hole.v1]));
   for (let row = 0; row < rows.length - 1; row++) {
     const low = rows[row], high = rows[row + 1], mid = (low + high) / 2;
-    let from = u0;
+    let from = u0 + begins;
     for (const hole of holes.filter((item) => item.v0 < mid && item.v1 > mid).sort((a, b) => a.u0 - b.u0)) {
       side.quad(from, low, hole.u0, high, look);
       from = hole.u1;
     }
-    side.quad(from, low, u1, high, look);
+    side.quad(from, low, u1 - ends, high, look);
   }
+  if (ends) side.turn(v0, v1, look);
   // With nothing behind it, as at the back of a wall whose front is cut right through, a hole has no sides of its own.
   if (deep > 0) for (const { u0: a, v0: low, u1: b, v1: high } of holes) {
     const { at } = { at: side.at.bind(side) }, shape = side.shape;
@@ -49,6 +56,8 @@ export interface WindowLook {
   deep?: number;
   /** Width of the frame. */
   bar?: number;
+  /** People walk past it, so nothing on it has a sharp edge. */
+  close?: boolean;
 }
 
 /** The room behind a home's window. */
@@ -63,8 +72,13 @@ export function windowIn(side: Side, hole: Hole, look: WindowLook, room: Room, f
   const middle = glass + 0.02;
   if (hole.real) side.screen(u0, v0, u1, v1, middle, true);
   else side.pane(u0, v0, u1, v1, glass, room, coat, strength);
+  const { close } = look, board = (a: number, b: number, from: number, c: number, d: number, to: number, paint: Paint, faces?: Parameters<Side["box"]>[7]) => {
+    if (close) side.soft(a, b, from, c, d, to, paint, Math.min(0.012, to * 0.4), c - a > d - b ? "u" : "v");
+    else side.box(a, b, from, c, d, to, paint, faces);
+  };
   const piece = (a: number, b: number, c: number, d: number) => {
-    if (fine > 0) side.box(a, b, hole.real ? middle : glass, c, d, front, look.frame);
+    if (close) side.soft(a, b, hole.real ? middle : glass, c, d, front, look.frame, 0.007, c - a > d - b ? "u" : "v");
+    else if (fine > 0) side.box(a, b, hole.real ? middle : glass, c, d, front, look.frame);
     else side.quad(a, b, c, d, look.frame, middle);
     if (hole.real) side.shape.into("inside", () => side.box(a, b, glass - 0.02, c, d, middle, look.frame, { back: true, sides: fine > 0, top: fine > 0, bottom: fine > 0 }));
   };
@@ -75,29 +89,59 @@ export function windowIn(side: Side, hole: Hole, look: WindowLook, room: Room, f
   const [across, up] = look.panes, thin = bar * 0.55;
   for (let i = 1; i < across; i++) { const u = u0 + (u1 - u0) * i / across; piece(u - thin / 2, v0 + bar, u + thin / 2, v1 - bar); }
   for (let i = 1; i < up; i++) { const v = v0 + (v1 - v0) * i / up; piece(u0 + bar, v - thin / 2, u1 - bar, v + thin / 2); }
-  if (look.sill) side.box(u0 - 0.09, v0 - 0.075, -deep, u1 + 0.09, v0, 0.10, look.sill);
+  if (look.sill && close) side.soft(u0 - 0.09, v0 - 0.075, 0.02 - deep, u1 + 0.09, v0, 0.10, look.sill, 0.02);
+  else if (look.sill) side.box(u0 - 0.09, v0 - 0.075, -deep, u1 + 0.09, v0, 0.10, look.sill);
   if (look.surround) {
-    side.box(u0 - 0.13, v1, 0, u1 + 0.13, v1 + 0.16, 0.045, look.surround);
-    if (fine > 0) for (const [a, b] of [[u0 - 0.13, u0], [u1, u1 + 0.13]]) side.box(a, v0, 0, b, v1, 0.035, look.surround, { bottom: false, top: false });
+    board(u0 - 0.13, v1, 0, u1 + 0.13, v1 + 0.16, 0.045, look.surround);
+    // A ledge over it, which keeps the rain off the window.
+    if (close) side.soft(u0 - 0.17, v1 + 0.16, 0, u1 + 0.17, v1 + 0.195, 0.085, look.surround, 0.012);
+    if (fine > 0) for (const [a, b] of [[u0 - 0.13, u0], [u1, u1 + 0.13]]) board(a, v0, 0, b, v1, 0.035, look.surround, { bottom: false, top: false });
   }
   if (look.shutters && fine > 0) {
     const wide = Math.min(0.5, (u1 - u0) * 0.5);
     for (const [a, b] of [[u0 - wide - 0.14, u0 - 0.14], [u1 + 0.14, u1 + wide + 0.14]]) {
-      side.box(a, v0 - 0.02, 0, b, v1 + 0.02, 0.045, look.shutters);
-      if (fine > 1) for (const v of [v0 + 0.16, v1 - 0.2]) side.box(a + 0.03, v, 0.045, b - 0.03, v + 0.08, 0.065, look.shutters);
+      if (close) shutter(side, a, b, v0 - 0.02, v1 + 0.02, look.shutters, a > u1);
+      else side.box(a, v0 - 0.02, 0, b, v1 + 0.02, 0.045, look.shutters);
+      if (fine > 1 && !close) for (const v of [v0 + 0.16, v1 - 0.2]) side.box(a + 0.03, v, 0.045, b - 0.03, v + 0.08, 0.065, look.shutters);
     }
   }
 }
 
+/** A shutter that stands open: planks on two ledges, straps of iron to its hinges, and a catch that holds it to the wall. */
+function shutter(side: Side, a: number, b: number, v0: number, v1: number, look: Paint, right: boolean) {
+  const count = Math.max(3, Math.round((b - a) / 0.115)), step = (b - a) / count, hinge = right ? a : b, tip = right ? b : a, way = right ? 1 : -1;
+  for (let i = 0; i < count; i++) side.soft(a + step * i + 0.001, v0, 0.012, a + step * (i + 1) - 0.001, v1, 0.042, { ...look, colour: look.colour.clone().multiplyScalar(0.95 + (i * 7 % 4) * 0.03) }, 0.006, "v");
+  for (const v of [v0 + 0.17, v1 - 0.27]) {
+    side.soft(a + 0.02, v, 0.04, b - 0.02, v + 0.1, 0.064, look, 0.008);
+    side.shape.near(() => {
+      side.soft(Math.min(hinge - way * 0.03, hinge + way * 0.26), v + 0.036, 0.062, Math.max(hinge - way * 0.03, hinge + way * 0.26), v + 0.064, 0.069, DARK, 0.003);
+      for (const at of [0.06, 0.15, 0.23]) side.boss(hinge + way * at, v + 0.05, 0.069, 0.074, 0.007, DARK, 6);
+      side.shape.post(...upright(side, hinge - way * 0.03, v + 0.02, v + 0.08, 0.05), 0.011, DARK, 8);
+    });
+  }
+  side.shape.near(() => {
+    const u = tip - way * 0.06, v = v0 - 0.035;
+    side.boss(u, v, 0, 0.055, 0.008, DARK, 8);
+    side.soft(u - 0.011, v - 0.05, 0.048, u + 0.011, v + 0.06, 0.056, DARK, 0.004, "v");
+  });
+}
+/** An upright round thing in front of a wall, the way `post` takes it. */
+export const upright = (side: Side, u: number, v0: number, v1: number, o: number): [number, number, number, number] => { const [x, y, z] = side.at(u, v0, o); return [x, y, y + v1 - v0, z]; };
+
 /** A door in a hole, with its frame and handle. One that leads into a real room gets leaves that open (doors.ts). */
-export function doorIn(side: Side, hole: Hole, leaf: Paint, frame: Paint, fine: number, { deep = 0.18, glazed = false, room }: { deep?: number; glazed?: boolean; room?: Room } = {}) {
+export function doorIn(side: Side, hole: Hole, leaf: Paint, frame: Paint, fine: number, { deep = 0.18, glazed = false, room, close = false }: { deep?: number; glazed?: boolean; room?: Room; close?: boolean } = {}) {
   const { u0, v0, u1, v1 } = hole, bar = JAMB, back = -deep + 0.01;
   const jambs = (from: number, to: number, faces?: { back: boolean }) => {
     side.box(u0, v0, from, u0 + bar, v1, to, frame, faces);
     side.box(u1 - bar, v0, from, u1, v1, to, frame, faces);
     side.box(u0 + bar, v1 - bar, from, u1 - bar, v1, to, frame, faces);
   };
-  jambs(hole.real ? back + 0.05 : back, back + 0.09);
+  if (close) {
+    const from = hole.real ? back + 0.06 : back;
+    for (const [a, b, c, d] of [[u0, v0, u0 + bar, v1], [u1 - bar, v0, u1, v1], [u0 + bar, v1 - bar, u1 - bar, v1]]) side.soft(a, b, from, c, d, back + 0.1, frame, 0.01, c - a > d - b ? "u" : "v");
+    // A bar of brass to step over, worn in the middle.
+    side.shape.near(() => side.soft(u0 + bar, v0, back + 0.02, u1 - bar, v0 + 0.018, back + 0.1, BRASSWORK, 0.008));
+  } else jambs(hole.real ? back + 0.05 : back, back + 0.09);
   if (hole.real) { side.shape.into("inside", () => jambs(back - 0.02, back + 0.05, { back: true })); side.shape.hang({ leaf, metal: STEEL, fine }); return; }
   const wide = u1 - u0 - bar * 2, leaves = wide > 1.35 ? 2 : 1;
   for (let i = 0; i < leaves; i++) {
@@ -117,15 +161,61 @@ export function doorIn(side: Side, hole: Hole, leaf: Paint, frame: Paint, fine: 
   }
 }
 
+/** A lamp on the wall: glass between four bars of iron, under a hipped cap, on an arm from a plate. */
 export function lantern(side: Side, u: number, v: number, colour = LAMP) {
-  side.box(u - 0.05, v + 0.24, 0, u + 0.05, v + 0.28, 0.17, DARK);
-  side.box(u - 0.07, v - 0.03, 0.05, u + 0.07, v, 0.19, DARK);
-  side.box(u - 0.06, v + 0.2, 0.06, u + 0.06, v + 0.24, 0.18, DARK);
-  side.light(u - 0.05, v, u + 0.05, v + 0.2, 0.17, colour);
-  const { at } = { at: side.at.bind(side) };
-  side.shape.glow(at(u, v + 0.1, 0.5), colour, 3.2, 6);
-  side.shape.light([at(u + 0.05, v, 0.17), at(u + 0.05, v, 0.07), at(u + 0.05, v + 0.2, 0.07), at(u + 0.05, v + 0.2, 0.17)], colour);
-  side.shape.light([at(u - 0.05, v, 0.07), at(u - 0.05, v, 0.17), at(u - 0.05, v + 0.2, 0.17), at(u - 0.05, v + 0.2, 0.07)], colour);
+  const { shape } = side, at = side.at.bind(side), mid = 0.12, r = 0.05, low = v, high = v + 0.2;
+  side.soft(u - 0.035, v + 0.1, 0, u + 0.035, v + 0.34, 0.016, DARK, 0.005, "v");
+  side.box(u - 0.01, v + 0.285, 0.01, u + 0.01, v + 0.305, mid + 0.01, DARK);
+  side.box(u - 0.007, v + 0.24, mid - 0.007, u + 0.007, v + 0.29, mid + 0.007, DARK, { back: true });
+  // The glass is narrower at its foot.
+  const glass = (i: number, top: boolean): Point => { const s = top ? r : r * 0.68; return at(u + ([-1, 1, 1, -1][i] * s), top ? high : low, mid + [1, 1, -1, -1][i] * s); };
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    shape.light([glass(i, false), glass(j, false), glass(j, true), glass(i, true)], colour);
+    const out = (top: boolean, k: number): Point => { const s = (top ? r : r * 0.68) + 0.004; return at(u + [-1, 1, 1, -1][k] * s, top ? high : low, mid + [1, 1, -1, -1][k] * s); };
+    const [a, b] = [out(false, i), out(true, i)], toward = (p: Point, q: Point, far: number): Point => { const long = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); return [0, 1, 2].map((n) => p[n] + (q[n] - p[n]) / long * far) as Point; };
+    const [c, d] = [out(false, j), out(true, j)];
+    shape.face([a, toward(a, c, 0.011), toward(b, d, 0.011), b], DARK);
+    shape.face([toward(c, a, 0.011), c, d, toward(d, b, 0.011)], DARK);
+    const eave = (k: number, s: number, y: number): Point => at(u + [-1, 1, 1, -1][k] * s, y, mid + [1, 1, -1, -1][k] * s);
+    shape.face([eave(i, 0.068, high + 0.004), eave(j, 0.068, high + 0.004), eave(j, 0.018, high + 0.05), eave(i, 0.018, high + 0.05)], DARK);
+    shape.face([eave(j, 0.068, high + 0.004), eave(i, 0.068, high + 0.004), eave(i, 0.02, high), eave(j, 0.02, high)], DARK);
+  }
+  side.box(u - 0.042, low - 0.018, mid - 0.042, u + 0.042, low, mid + 0.042, DARK, { back: true });
+  shape.glow(at(u, v + 0.1, 0.5), colour, 3.2, 6);
+}
+
+/** A gutter along an eave: half a pipe, open at the top. */
+export function gutter(side: Side, u0: number, u1: number, v: number, o: number, radius: number, look: Paint, steps = 6) {
+  const { shape } = side, n = side.normal, lip = 0.005;
+  const at = (u: number, i: number, r: number) => { const a = Math.PI * (1 + i / steps); return side.at(u, v + Math.sin(a) * r, o + Math.cos(a) * r); };
+  const way = (i: number, sign: number): Point => { const a = Math.PI * (1 + i / steps); return [n[0] * Math.cos(a) * sign, Math.sin(a) * sign, n[2] * Math.cos(a) * sign]; };
+  for (let i = 0; i < steps; i++) {
+    shape.face([at(u0, i, radius), at(u1, i, radius), at(u1, i + 1, radius), at(u0, i + 1, radius)], look, undefined, undefined, [way(i, 1), way(i, 1), way(i + 1, 1), way(i + 1, 1)]);
+    shape.face([at(u1, i, radius - lip), at(u0, i, radius - lip), at(u0, i + 1, radius - lip), at(u1, i + 1, radius - lip)], look, undefined, undefined, [way(i, -1), way(i, -1), way(i + 1, -1), way(i + 1, -1)]);
+    shape.face([at(u0, i + 1, radius), at(u0, i, radius), side.at(u0, v, o), side.at(u0, v, o)], look);
+    shape.face([at(u1, i, radius), at(u1, i + 1, radius), side.at(u1, v, o), side.at(u1, v, o)], look);
+  }
+  // Its rim is rolled over on the outside.
+  side.box(u0, v - 0.008, o + radius - lip, u1, v + 0.008, o + radius + 0.008, look, { back: true });
+  side.quad(u0, v - 0.02, u1, v, look, o - radius);
+}
+
+/** A round pipe that brings rain down from a gutter at `from` metres out, with a shoe that throws it clear of the wall. */
+export function downpipe(side: Side, u: number, top: number, from: number, look: Paint, fine: number, foot = 0.07, close = 3) {
+  const out = foot + 0.055, r = 0.038, at = (v: number, o: number) => side.at(u, v, o), drop = top - 0.07 - Math.max(0, from - out) * 0.7;
+  const neck = from - out > 0.05 ? [at(top, from), at(top - 0.05, from), at(top - 0.09, from - 0.03), at(drop, out + 0.03), at(drop - 0.05, out)] : [at(top, out)];
+  side.shape.tube([...neck, at(0.24, out), at(0.17, out + 0.02), at(0.10, out + 0.1)], r, look, fine > 1 ? 10 : 6);
+  side.shape.near(() => {
+    for (let v = 0.5; v < Math.min(close, drop - 0.2); v += 1.1) {
+      side.shape.tube([at(v, out), at(v + 0.035, out)], r + 0.006, look, 12);
+      for (const way of [-1, 1]) side.soft(u + way * 0.052 - 0.012, v, 0, u + way * 0.052 + 0.012, v + 0.035, out + 0.006, look, 0.004);
+      side.soft(u - 0.062, v, out - 0.01, u - 0.036, v + 0.035, out + 0.012, look, 0.004, "u", true);
+      side.soft(u + 0.036, v, out - 0.01, u + 0.062, v + 0.035, out + 0.012, look, 0.004, "u", true);
+    }
+    // Two lengths of pipe meet in a collar.
+    side.shape.tube([at(1.9, out), at(1.99, out)], r + 0.007, look, 12);
+  });
 }
 
 /** A balcony with a railing of glass or bars. */

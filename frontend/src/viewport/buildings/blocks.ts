@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import type { Rect } from "./cuts";
 import { opensAt, shopHoles, type flatsFrame, type villaFrame } from "./frames";
+import { airBrick, bell, bigNumber, camera, entryPanel, flue, free, letterBox, letterBoxes, louvre, mat, meterBox, spot, tap } from "./fittings";
 import { write } from "./lettering";
+import { cornerBricks, dressed, jambBricks, quoins, skirting, soldiers, stoneFrame, stretches } from "./masonry";
 import { HOME_MARGIN, ROOM } from "./materials";
-import { around, balcony, coolers, DARK, doorIn, flatRoof, hipRoof, homeRoom, lantern, roofGear, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
+import { around, balcony, coolers, DARK, doorIn, downpipe, flatRoof, hipRoof, homeRoom, lantern, roofGear, STEEL, wall, windowIn, WHITE, type Hole, type WindowLook } from "./parts";
 import { dice, type Dice, type Plan } from "./plan";
 import { groundFloor, type Storey } from "./rooms";
-import { paint, sidesOf, type Paint, type Room, type Shape, type Side } from "./shape";
+import { paint, Side, sidesOf, type Paint, type Room, type Shape } from "./shape";
 
 const TIMBER = paint("planks", "#9a6a43");
 const BRASS = new THREE.Color("#ffcf8f");
@@ -23,8 +25,8 @@ function shopFront(side: Side, hole: Hole, tall: number, look: { frame: Paint; s
   // A low wall under the glass, and a post between it and the door.
   side.box(glass.u0, hole.v0, -0.2, u1, glass.v0, -0.03, look.stall, { back: true });
   if (door) side.box(door.u1, hole.v0, -0.2, glass.u0, top, -0.04, look.frame, { back: true });
-  windowIn(side, glass, { frame: look.frame, panes: [Math.max(1, Math.round((glass.u1 - glass.u0) / 1.6)), 1], deep: 0.14, bar: 0.07 }, room, fine);
-  if (door) doorIn(side, door, look.frame, look.frame, fine, { deep: 0.14, glazed: true, room });
+  windowIn(side, glass, { frame: look.frame, panes: [Math.max(1, Math.round((glass.u1 - glass.u0) / 1.6)), 1], deep: 0.14, bar: 0.07, close: fine > 1 }, room, fine);
+  if (door) doorIn(side, door, look.frame, look.frame, fine, { deep: 0.14, glazed: true, room, close: fine > 1 });
   // The sign, lit from below.
   side.box(u0 - 0.1, top + 0.08, 0, u1 + 0.1, tall - 0.12, 0.12, look.frame);
   if (name) write(side, name, (u0 + u1) / 2, top + 0.19, 0.3, 0.125, look.glow);
@@ -37,6 +39,16 @@ function shopFront(side: Side, hole: Hole, tall: number, look: { frame: Paint; s
     side.shape.face([at(b, low, out), at(a, low, out), at(a, high, 0.12), at(b, high, 0.12)], colour);
     side.shape.face([at(a, low - 0.16, out), at(b, low - 0.16, out), at(b, low, out), at(a, low, out)], colour);
   }
+  side.shape.near(() => {
+    // The arms that hold the awning, and a board with opening hours beside the door.
+    for (const u of [u0 + 0.02, u1 - 0.02]) side.shape.tube([at(u, top - 0.55, 0.02), at(u, top - 0.5, 0.05), at(u, low - 0.02, out - 0.03)], 0.011, DARK, 8);
+    side.shape.tube([at(u0 - 0.04, low - 0.01, out - 0.02), at(u1 + 0.04, low - 0.01, out - 0.02)], 0.014, DARK, 8);
+    if (door) {
+      const u = (door.u1 + glass.u0) / 2, slim = Math.max(0.05, (glass.u0 - door.u1) / 2 - 0.005);
+      side.soft(u - slim, 1.35, -0.06, u + slim, 1.62, -0.034, paint("enamel", "#26282b"), 0.003);
+      for (let i = 0; i < 7; i++) side.quad(u - slim * 0.75, 1.4 + i * 0.027, u + slim * (i % 3 ? 0.7 : 0.4), 1.408 + i * 0.027, WHITE, -0.0335);
+    }
+  });
 }
 
 /** Homes stacked four floors and higher: a street floor, balconies, and a roof you can use. */
@@ -48,11 +60,14 @@ export function raiseApartments(shape: Shape, plan: Plan, fine: number) {
   const accent = plan.wall ? main : roll.pick([TIMBER, paint("concrete", "#aaa69d"), paint("plaster", plan.trim), paint("brick", "#9c5c46")]);
   const frame = classic ? WHITE : roll.pick([DARK, paint("plain", "#4a4238"), WHITE]), rail = classic ? DARK : frame === WHITE ? STEEL : DARK, glassRail = !classic && roll.chance(0.7);
   const cloth = new THREE.Color(roll.pick(["#8f2f2b", "#2f5d50", "#2c4a6b", "#b07b2c"])), sides = sidesOf(shape, 0, 0, z, w, d);
-  const pattern = roll.pick([0, 1, 2]), stairs = inside?.stairs ?? null;
+  const pattern = roll.pick([0, 1, 2]), stairs = inside?.stairs ?? null, number = 1 + plan.seed % 98, cut = dressed(base.wall === "brick" ? "#c9bfab" : "#d3cbb9"), granite = dressed("#6f6b66");
+  // Round corners only where all the walls of a floor have them.
+  const poured = (look: Paint) => look.wall === "plaster" || look.wall === "concrete";
+  if (fine > 1 && (classic || pattern === 1 || poured(accent) === poured(main))) for (const side of sides) side.round = 0.025;
 
   sides.forEach((side, face) => {
     const front = face === 0, bays = front || face === 2 ? plan.columns : Math.max(2, Math.round(side.width / 3.6)), bay = side.width / bays, middle = Math.floor(bays / 2);
-    side.quad(0, -3, side.width, 0, base, 0.04);
+    side.quad(-0.04, -3, side.width + 0.04, 0, base, 0.04);
     // The street floor.
     const holes: Hole[] = [], lobby = front ? ground.lobby : -1, real = ground.doors.some((door) => door.real);
     for (let i = 0; i < bays; i++) {
@@ -62,17 +77,50 @@ export function raiseApartments(shape: Shape, plan: Plan, fine: number) {
       else holes.push({ u0: u + bay / 2 - 0.7, v0: 1.05, u1: u + bay / 2 + 0.7, v1: street - 0.75 });
     }
     wall(side, 0, 0, side.width, street, holes, base, 0.22);
+    const close = fine > 1;
+    if (close) {
+      skirting(side, holes, granite);
+      cornerBricks(side, 0.35, street - 0.1, base);
+    }
+    if (base.wall === "stone" && fine > 0) quoins(side, close ? 0.35 : 0, street - 0.1, cut, 0.36);
     holes.forEach((hole, i) => {
       if (i === lobby) {
         const room = openRoom(hole.u0 - 1, 0, hole.u1 - hole.u0 + 2, street - 0.2, 5, ROOM.shop, roll);
-        doorIn(side, hole, frame, frame, fine, { deep: 0.22, glazed: true, room });
-        side.box(hole.u0 - 0.5, street - 0.52, 0, hole.u1 + 0.5, street - 0.36, 1.5, classic ? pale : accent.wall === "planks" ? accent : DARK);
+        doorIn(side, hole, frame, frame, fine, { deep: 0.22, glazed: true, room, close });
+        const roof = classic ? pale : accent.wall === "planks" ? accent : DARK;
+        if (close) {
+          // The way in has a frame of its own that stands out of the wall.
+          for (const [a, b, c, d] of [[hole.u0 - 0.13, 0, hole.u0 + 0.01, hole.v1 - 0.01], [hole.u1 - 0.01, 0, hole.u1 + 0.13, hole.v1 - 0.01], [hole.u0 - 0.13, hole.v1 - 0.01, hole.u1 + 0.13, hole.v1 + 0.13]]) side.soft(a, b, -0.16, c, d, 0.06, cut, 0.014, "v");
+          side.soft(hole.u0 - 0.5, street - 0.52, 0, hole.u1 + 0.5, street - 0.36, 1.5, roof, 0.02);
+          mat(side, hole.u0 + 0.25, hole.u1 - 0.25, 0.015, 0.1, 0.75);
+        } else side.box(hole.u0 - 0.5, street - 0.52, 0, hole.u1 + 0.5, street - 0.36, 1.5, roof);
         side.light(hole.u0, street - 0.53, hole.u1, street - 0.52, 1.0, BRASS);
         const { at } = { at: side.at.bind(side) };
         shape.light([at(hole.u0, street - 0.525, 0.4), at(hole.u1, street - 0.525, 0.4), at(hole.u1, street - 0.525, 1.1), at(hole.u0, street - 0.525, 1.1)], BRASS);
         shape.glow(at((hole.u0 + hole.u1) / 2, street - 0.55, 0.9), BRASS, 7, 8);
       } else if (front && shops) shopFront(side, hole, street, { frame: DARK, stall: base, cloth, glow: BRASS }, ground.trade.find((shop) => shop.door === i)?.name ?? null, roll, fine);
-      else windowIn(side, hole, { frame, panes: [2, 1], sill: pale, deep: 0.22 }, homeRoom(hole, 0, street - 0.3, roll), fine);
+      else {
+        if (base.wall === "brick" && fine > 0) { soldiers(side, hole, base); if (close) jambBricks(side, hole, base); }
+        if (base.wall === "stone" && fine > 0) stoneFrame(side, hole, cut, false);
+        windowIn(side, hole, { frame, panes: [2, 1], sill: close ? cut : pale, deep: 0.22, close }, homeRoom(hole, 0, street - 0.3, roll), fine);
+      }
+    });
+    if (face % 2 && fine > 0) downpipe(side, bay, eave - 0.1, 0.1, rail, fine, 0.06, street);
+    shape.near(() => {
+      if (front && lobby >= 0) {
+        const way = holes[lobby], left = Math.min(way.u0 - 0.13 - bay * lobby + 0.25, 1.1), flats = (plan.floors - 1) * plan.columns, across = Math.max(1, Math.min(3, Math.floor((left - 0.1) / 0.27))), down = Math.min(6, Math.max(2, Math.ceil(flats / across)));
+        entryPanel(side, way.u1 + 0.45, 1.36, flats);
+        if (left > 0.4) letterBoxes(side, way.u0 - 0.13 - left / 2, 1.2, across, down);
+        bigNumber(side, way.u0 - 0.13 - Math.max(0.25, left / 2), Math.min(1.75, street - 0.95), number, 0.22, base.colour.getHSL({ h: 0, s: 0, l: 0 }).l > 0.16 ? DARK : undefined);
+        camera(side, way.u1 + 0.45, Math.min(2.5, street - 0.62));
+      }
+      if (front) return;
+      const at = (places: number[], wide: number, low: number, high: number) => spot(side, [...holes, { u0: bay - 0.1, u1: bay + 0.1, v0: 0, v1: street }], places.map((share) => share * side.width), wide, low, high);
+      const grille = at([0.5, 0.25, 0.75, 0.66], 0.75, 1.3, 2.1), box = at([0.33, 0.6, 0.15, 0.85], 0.5, 0.5, 1.2), water = at([0.08, 0.92, 0.45, 0.7], 0.9, 0.4, 0.85);
+      if (grille !== null) louvre(side, grille - 0.35, 1.35, grille + 0.35, 2.05);
+      if (box !== null && box !== grille) for (const step of [0, 0.44]) if (free(side, holes, box + step - 0.22, 0.55, box + step + 0.22, 1.15)) meterBox(side, box + step, 0.85);
+      if (face === 1 && water !== null) tap(side, water, 0.62);
+      for (const [a, b] of stretches(side, holes, 0.5, 0.7)) if (b - a > 1.4) airBrick(side, a + 0.5, 0.5);
     });
     side.box(-0.02, street - 0.1, 0, side.width + 0.02, street + 0.08, classic ? 0.16 : 0.08, pale);
 
@@ -141,16 +189,17 @@ export function raiseVilla(shape: Shape, plan: Plan, fine: number) {
   for (let floor = 0; floor < floors; floor++) {
     const top = floor === floors - 1, upper = floor > 0, { x: fx, z: fz, w: fw, d: fd, windows, doors } = upper ? ground.up[floor - 1] : ground, v = floor * tall;
     const skin = !upper && floors > 1 && !plan.wall ? roll.pick([stone, wood, main]) : main, sides = sidesOf(shape, fx, 0, fz, fw, fd);
+    if (fine > 1) for (const side of sides) side.round = 0.02;
     sides.forEach((side, face) => {
-      const front = face === 0, [entrance] = doors.filter((door) => (door.wall ?? 0) === face), holes: Hole[] = [...(entrance ? [entrance] : []), ...windows[face]];
-      if (!upper) side.quad(0, -3, side.width, 0, paint("concrete", "#8f8c85"), 0.02);
+      const front = face === 0, close = !upper && fine > 1, [entrance] = doors.filter((door) => (door.wall ?? 0) === face), holes: Hole[] = [...(entrance ? [entrance] : []), ...windows[face]];
+      if (!upper) side.quad(-0.02, -3, side.width + 0.02, 0, paint("concrete", "#8f8c85"), 0.02);
       wall(side, 0, v, side.width, v + tall, holes, skin, 0.26, upper ? wood : skin);
       const room = openRoom(0, v, side.width, tall - 0.15, 6, ROOM.home, roll);
       holes.forEach((hole) => {
         if (hole === entrance) {
-          doorIn(side, hole, paint("planks", "#8a5a36"), frame, fine, { deep: 0.26 });
+          doorIn(side, hole, paint("planks", "#8a5a36"), frame, fine, { deep: 0.26, close });
           lantern(side, hole.u1 + 0.25, v + 1.6);
-        } else windowIn(side, hole, { frame, panes: [Math.max(1, Math.round((hole.u1 - hole.u0) / 1.5)), 1], deep: 0.26, bar: 0.055 }, front ? { ...room, u: hole.u0 - HOME_MARGIN, size: [hole.u1 - hole.u0 + HOME_MARGIN * 2, tall - 0.15, 6], mark: roll.roll() * 0.998 + 0.001 } : homeRoom(hole, v, tall - 0.15, roll), fine);
+        } else windowIn(side, hole, { frame, panes: [Math.max(1, Math.round((hole.u1 - hole.u0) / 1.5)), 1], deep: 0.26, bar: 0.055, close }, front ? { ...room, u: hole.u0 - HOME_MARGIN, size: [hole.u1 - hole.u0 + HOME_MARGIN * 2, tall - 0.15, 6], mark: roll.roll() * 0.998 + 0.001 } : homeRoom(hole, v, tall - 0.15, roll), fine);
       });
       // Slats beside the big windows give the front some depth.
       if (front && upper && fine > 0) for (let u = 0.1; u < Math.min(1.2, side.width * 0.1); u += 0.16) side.box(u, v + 0.1, 0, u + 0.07, v + tall - 0.1, 0.1, wood);
@@ -179,8 +228,35 @@ export function raiseVilla(shape: Shape, plan: Plan, fine: number) {
   }
   if (plan.door) {
     const front = sidesOf(shape, 0, 0, z, w, d)[0], bay = w / plan.columns, u = bay * (Math.floor(plan.columns / 2) + 0.5), high = Math.min(2.62, tall - 0.08);
-    front.box(u - 1.3, high, 0, u + 1.3, high + 0.12, porch, wood);
-    front.box(u + 1.18, 0, porch - 0.1, u + 1.26, high, porch - 0.02, DARK);
-    front.box(u - 1.1, -1.5, 0, u + 1.1, 0.02, porch, paint("concrete", "#a9a69e"));
+    if (fine > 1) {
+      front.soft(u - 1.3, high, 0, u + 1.3, high + 0.12, porch, wood, 0.01);
+      front.soft(u + 1.18, 0, porch - 0.1, u + 1.26, high, porch - 0.02, DARK, 0.01, "v", true);
+      front.soft(u - 1.1, -0.3, 0, u + 1.1, 0.02, porch, dressed("#b5b2aa"), 0.015);
+      const way = ground.doors[0], glass = ground.windows[0];
+      mat(front, way.u0 + 0.1, way.u1 - 0.1, 0.02, 0.06, 0.66);
+      shape.near(() => {
+        // The glass often comes close to the door, so each thing goes where there is wall, or on the post of the porch.
+        const left = way.u0 - 0.32, room = free(front, glass, left - 0.19, 1, left + 0.19, 1.6, 0.06);
+        if (room) { letterBox(front, left, 1.05, paint("enamel", "#3b3f43")); bell(front, way.u1 + 0.1, 1.2); }
+        const [x, y, z0] = front.at(u + 1.22, 0, porch - 0.02), post = new Side(shape, [x - 0.04, y, z0], [1, 0], 0.08);
+        if (!room) bell(post, 0.04, 1.25);
+        bigNumber(front, u - 1.05, high + 0.15, 1 + plan.seed % 98, 0.2, DARK, porch - 0.06);
+      });
+    } else {
+      front.box(u - 1.3, high, 0, u + 1.3, high + 0.12, porch, wood);
+      front.box(u + 1.18, 0, porch - 0.1, u + 1.26, high, porch - 0.02, DARK);
+      front.box(u - 1.1, -1.5, 0, u + 1.1, 0.02, porch, paint("concrete", "#a9a69e"));
+    }
   }
+  sidesOf(shape, 0, 0, z, w, d).forEach((side, face) => {
+    if (!face) return;
+    shape.near(() => {
+      const at = (places: number[], wide: number, low: number, high: number) => spot(side, ground.windows[face], places.map((share) => share * side.width), wide, low, high);
+      const box = at([0.1, 0.5, 0.9, 0.3], 0.5, 0.45, 1.05), water = face === 1 ? at([0.3, 0.7, 0.5], 0.9, 0.3, 0.75) : null, air = at([0.5, 0.25, 0.75], 0.3, 0.1, 0.3), hot = face === 2 ? null : at([0.9, 0.5, 0.08], 0.25, 1.9, 2.2);
+      if (face === 1 && box !== null) meterBox(side, box, 0.75);
+      if (water !== null) tap(side, water, 0.55);
+      if (air !== null) airBrick(side, air, 0.2, 0, DARK);
+      if (face === 3 && hot !== null) flue(side, hot, 2.05);
+    });
+  });
 }

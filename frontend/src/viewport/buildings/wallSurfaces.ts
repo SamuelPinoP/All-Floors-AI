@@ -2,16 +2,18 @@ import type * as THREE from "three";
 import { drawSurfaces, type SurfaceTextures } from "../surfaceTextures";
 
 /** What buildings are made of, in the order the pictures are stored. */
-export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel", "enamel", "asphalt", "slabs", "parquet", "cloth", "tile", "wood"] as const;
+export const WALLS = ["plain", "plaster", "brick", "siding", "stone", "concrete", "tiles", "slate", "seam", "planks", "gravel", "enamel", "asphalt", "slabs", "parquet", "cloth", "tile", "wood", "dressed"] as const;
 export type Wall = (typeof WALLS)[number];
 /** Metres one tile of each covers. */
-export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6, 2, 2.6, 3.2, 1.6, 0.4, 1.2, 1.4] as const;
+export const WALL_METRES = [2, 3.2, 1.8, 2.4, 2.6, 3.6, 1.6, 2, 2, 1.2, 1.6, 2, 2.6, 3.2, 1.6, 0.4, 1.2, 1.4, 1.6] as const;
 /** How much of a wall's shine is metal. The others have none. */
 export const WALL_METAL: Partial<Record<Wall, number>> = { seam: 0.45, enamel: 0.35 };
 
 // Colours are next to 1: the building's own colour is multiplied in later. A height under 0.2
 // is a joint, which keeps the colour of mortar.
 const LAYERS = /* glsl */ `
+  // There and back along a tile. Grain that is drawn out along it has to come back to where it began, or every tile ends in a line.
+  float back(float along) { return abs(along * 2.0 - 1.0) * 0.5; }
   vec4 plain(vec2 uv) {
     float grain = fbm(uv, 90, 3, 3);
     return vec4(vec3(0.985 + grain * 0.03), 0.6 + grain * 0.05);
@@ -39,7 +41,7 @@ const LAYERS = /* glsl */ `
     float row = uv.y * 15.0, f = fract(row);
     vec2 h = hash2(ivec2(0, int(floor(row))), 15, 41);
     float seam = smoothstep(0.0, 0.0015, abs(fract(uv.x + h.x) - 0.5));
-    float grain = fbm(vec2(uv.x * 0.25, uv.y) + h.y, 60, 4, 43);
+    float grain = fbm(vec2(back(uv.x) * 0.25, uv.y) + h.y, 60, 4, 43);
     // Each board leans out over the one below it.
     float lap = smoothstep(0.0, 0.10, f);
     return vec4(vec3((0.93 + h.y * 0.08 + (grain - 0.5) * 0.10) * mix(0.62, 1.0, lap) * mix(0.8, 1.0, seam)), 0.25 + (1.0 - f) * 0.6 * lap + grain * 0.05);
@@ -62,7 +64,7 @@ const LAYERS = /* glsl */ `
     vec2 hole = (abs(f - 0.5) - vec2(0.28)) * 1.8;
     float tie = smoothstep(0.012, 0.020, length(hole));
     float cloud = fbm(uv, 5, 5, 73), pore = smoothstep(0.16, 0.08, cells(uv, 70, 79).x) * step(0.72, cells(uv, 70, 79).z);
-    float run = fbm(vec2(uv.x, uv.y * 0.12), 40, 3, 83);
+    float run = fbm(vec2(uv.x, back(uv.y) * 0.12), 40, 3, 83);
     float tone = 0.84 + cloud * 0.22 + (h.x - 0.5) * 0.06 - smoothstep(0.55, 0.8, run) * 0.06 - pore * 0.18;
     return vec4(vec3(tone) * mix(0.7, 1.0, joint * tie), 0.25 + 0.4 * joint * tie - pore * 0.25 + cloud * 0.08);
   }
@@ -92,13 +94,13 @@ const LAYERS = /* glsl */ `
   }
   vec4 seam(vec2 uv) {
     float f = fract(uv.x * 5.0), rib = smoothstep(0.055, 0.03, abs(f - 0.5));
-    float panel = hash2(ivec2(int(floor(uv.x * 5.0 + 0.5)), 0), 5, 113).x, streak = fbm(vec2(uv.x, uv.y * 0.1), 30, 3, 127);
+    float panel = hash2(ivec2(int(floor(uv.x * 5.0 + 0.5)), 0), 5, 113).x, streak = fbm(vec2(uv.x, back(uv.y) * 0.1), 30, 3, 127);
     return vec4(vec3(0.93 + panel * 0.06 + streak * 0.05), 0.22 + rib * 0.7 + fbm(uv, 7, 3, 131) * 0.06);
   }
   vec4 planks(vec2 uv) {
     float col = uv.x * 8.0, f = fract(col);
     vec2 h = hash2(ivec2(int(floor(col)), 0), 8, 137);
-    float grain = fbm(vec2(uv.x, uv.y * 0.12) + h.x, 70, 4, 139), knot = smoothstep(0.14, 0.05, cells(uv * vec2(1.0, 0.5) + h, 9, 149).x) * step(0.8, cells(uv * vec2(1.0, 0.5) + h, 9, 149).z);
+    float grain = fbm(vec2(uv.x, back(uv.y) * 0.12) + h.x, 70, 4, 139), knot = smoothstep(0.14, 0.05, cells(vec2(uv.x, back(uv.y) * 0.5) + h, 9, 149).x) * step(0.8, cells(vec2(uv.x, back(uv.y) * 0.5) + h, 9, 149).z);
     float gap = smoothstep(0.0, 0.06, min(f, 1.0 - f));
     return vec4(vec3((0.78 + h.y * 0.22) * (0.80 + grain * 0.4) * mix(0.4, 1.0, gap) * (1.0 - knot * 0.35)), 0.2 + gap * 0.45 + grain * 0.2);
   }
@@ -156,9 +158,18 @@ const LAYERS = /* glsl */ `
   // Planed wood in one piece, for furniture.
   vec4 wood(vec2 uv) {
     float bend = fbm(vec2(uv.x, uv.y), 3, 3, 269) * 0.05, rings = fbm(vec2(uv.x + bend, uv.y * 0.0 + floor(uv.y) + bend * 0.6), 26, 4, 271);
-    float grain = fbm(vec2(uv.x * 3.0 + bend, uv.y * 0.25), 36, 4, 277), pore = fbm(vec2(uv.x * 4.0, uv.y * 0.5), 64, 2, 281);
+    float grain = fbm(vec2(uv.x * 3.0 + bend, back(uv.y) * 0.25), 36, 4, 277), pore = fbm(vec2(uv.x * 4.0, back(uv.y) * 0.5), 64, 2, 281);
     float tone = 0.80 + rings * 0.22 + grain * 0.20 - smoothstep(0.62, 0.80, pore) * 0.10;
     return vec4(tone, tone * 0.985, tone * 0.96, 0.6 + grain * 0.1);
+  }
+  // Limestone that was cut and tooled by hand: fine grain, small pits, and traces of the chisel.
+  vec4 dressed(vec2 uv) {
+    float broad = fbm(uv, 4, 5, 283), grain = fbm(uv, 110, 3, 293), lean = uv.x * 0.6 + uv.y + fbm(uv, 7, 3, 307) * 0.05;
+    float chisel = sin(lean * 6.28318 * 90.0) * smoothstep(0.42, 0.62, fbm(uv, 9, 3, 311));
+    vec3 hollow = cells(uv, 64, 313);
+    float pit = smoothstep(0.22, 0.10, hollow.x) * step(0.80, hollow.z);
+    float tone = 0.86 + broad * 0.16 + (grain - 0.5) * 0.12 + chisel * 0.018 - pit * 0.22;
+    return vec4(tone, tone * mix(0.985, 1.0, broad), tone * mix(0.95, 1.0, broad), 0.55 + (grain - 0.5) * 0.22 + chisel * 0.06 - pit * 0.35);
   }
   vec4 surface(int layer, vec2 uv) {
     if (layer == 0) return plain(uv);
@@ -178,12 +189,13 @@ const LAYERS = /* glsl */ `
     if (layer == 14) return parquet(uv);
     if (layer == 15) return cloth(uv);
     if (layer == 16) return tile(uv);
-    return wood(uv);
+    if (layer == 17) return wood(uv);
+    return dressed(uv);
   }
 `;
 
-const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05, 0.0, 0.004, 0.014, 0.003, 0.0016, 0.003, 0.0012];
-const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98, 0.24, 0.93, 0.86, 0.42, 0.96, 0.22, 0.50];
+const RELIEF = [0.004, 0.012, 0.022, 0.028, 0.05, 0.010, 0.075, 0.035, 0.022, 0.022, 0.05, 0.0, 0.004, 0.014, 0.003, 0.0016, 0.003, 0.0012, 0.005];
+const ROUGHNESS = [0.62, 0.95, 0.95, 0.72, 0.97, 0.90, 0.86, 0.80, 0.48, 0.84, 0.98, 0.24, 0.93, 0.86, 0.42, 0.96, 0.22, 0.50, 0.88];
 
 export function createWallTextures(renderer: THREE.WebGLRenderer, size: number, only?: Wall): SurfaceTextures {
   return drawSurfaces(renderer, size, { layers: LAYERS, relief: RELIEF, roughness: ROUGHNESS }, only && WALLS.indexOf(only));
