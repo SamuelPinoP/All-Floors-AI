@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
 import { shapeGround } from "./ground/shape";
 import { groundHeight } from "./playWorld";
-import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
+import { advance, JOG, SPRINT, standing, tooSteep, type Walker } from "./walker";
 
 const SIDE = 81;
 const world = (height: (x: number) => number, objects: SceneObject[] = []) => ({
@@ -60,6 +60,15 @@ describe("walking", () => {
     const hill = world((x) => Math.max(0, x) * 0.6), cliff = world((x) => Math.max(0, x - 5) * 2.5);
     expect(run(standing(0, 0), 4, JOG, 0, hill).x).toBeGreaterThan(12);
     expect(run(standing(0, 0), 4, JOG, 0, cliff).x).toBeLessThan(5.1);
+  });
+
+  it("knows when a slope is what stops somebody, and not a wall or nothing at all", () => {
+    const hill = world((x) => Math.max(0, x) * 0.6), cliff = world((x) => Math.max(0, x - 5) * 2.5), below = run(standing(0, 0), 4, JOG, 0, cliff);
+    expect(tooSteep(below, JOG, 0, cliff)).toBe(true);
+    expect(tooSteep(below, -JOG, 0, cliff)).toBe(false);
+    expect(tooSteep(below, 0, 0, cliff)).toBe(false);
+    expect(tooSteep(run(standing(0, 0), 4, JOG, 0, hill), JOG, 0, hill)).toBe(false);
+    expect(tooSteep(standing(0, 0), JOG, 0, world(() => 0))).toBe(false);
   });
 
   it("falls off an edge instead of snapping down", () => {

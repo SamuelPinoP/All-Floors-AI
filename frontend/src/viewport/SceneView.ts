@@ -88,7 +88,7 @@ import { clutterOf } from "./streets/clutter";
 import { meetingView, openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
-import { advance, feetOf, paceOf, standing, type Walker } from "./walker";
+import { advance, feetOf, paceOf, standing, tooSteep, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
@@ -405,6 +405,8 @@ export class SceneView {
   private wetness = { value: 0 };
   /** Whether the player stands where the land around the world ends. */
   private ended = false;
+  /** How long the player has been walking at a slope that is too steep. Below 0 it was said already, and isn't said again yet. */
+  private climbs = 0;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private outsideGround: ((x: number, z: number) => number) | null = null;
   /** The rivers that go on past the edge of the world, and the land beside them. */
@@ -2416,6 +2418,9 @@ export class SceneView {
     const end = this.endOfWorld(this.walk), ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
     if (ended && !this.ended) this.listener?.say?.("The world ends here.", null);
     this.ended = ended;
+    // Whoever keeps walking at a slope hears why it doesn't let them up, once in a while.
+    this.climbs = this.climbs < 0 ? Math.min(0, this.climbs + delta) : tooSteep(this.walk, wish.x, wish.z, this.around) ? this.climbs + delta : 0;
+    if (this.climbs > 0.6) { this.listener?.say?.("It's too steep to climb here.", null); this.climbs = -25; }
     const casts = this.casting();
     if (casts) {
       const turn = Math.atan2(-casts.ahead.x, -casts.ahead.z) - this.walker.rotation.y;
