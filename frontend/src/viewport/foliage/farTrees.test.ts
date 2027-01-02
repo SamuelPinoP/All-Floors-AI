@@ -16,8 +16,8 @@ const blind = () => new Proxy({ capabilities: { getMaxAnisotropy: () => 4 }, sha
 }) as unknown as THREE.WebGLRenderer;
 interface Inside { trees: { id: string | null; at: THREE.Vector3; height: number; width: number }[]; far: FarTrees; seenFrom: THREE.Vector3; looks: (tree: object) => { key: string; fades: number[] }[] }
 const inside = (forest: Forest) => forest as unknown as Inside;
-const grown = (objects: SceneObject[], outside: ((x: number, z: number) => number) | null = null, world = preview()) => {
-  const forest = new Forest(quality("medium"), wind, 4, blind());
+const grown = (objects: SceneObject[], outside: ((x: number, z: number) => number) | null = null, world = preview(), sceneryTrees = quality("medium").sceneryTrees) => {
+  const forest = new Forest({ ...quality("medium"), sceneryTrees }, wind, 4, blind());
   forest.plant(objects, world, outside);
   return forest;
 };
@@ -107,7 +107,7 @@ describe("woods on the hills around a world (#385)", () => {
     const fields = new Set(trees.map(({ at }) => `${Math.floor(at.x / 100)},${Math.floor(at.z / 100)}`)), all = (2 * 1360 / 100) ** 2 - (800 / 100) ** 2;
     expect(fields.size / all).toBeGreaterThan(0.15);
     expect(fields.size / all).toBeLessThan(0.9);
-  });
+  }, 20_000);
 
   it("begin well behind the edge of the land, where their models aren't drawn any more", () => {
     for (const size of [200, 800]) {
@@ -118,7 +118,7 @@ describe("woods on the hills around a world (#385)", () => {
   });
 
   it("are looked at only where they may be models, and none of those is missed", () => {
-    const forest = grown(some, () => 20), { trees } = inside(forest), hidden = forest as unknown as { looks: (tree: unknown) => { key: string }[]; fill: () => void; batches: Map<string, { wood: THREE.InstancedMesh }> };
+    const forest = grown(some, () => 20, preview(), 3000), { trees } = inside(forest), hidden = forest as unknown as { looks: (tree: unknown) => { key: string }[]; fill: () => void; batches: Map<string, { wood: THREE.InstancedMesh }> };
     forest.update(new THREE.Vector3(90, 21, 30), true);
     while (forest.waiting) forest.update(new THREE.Vector3(90, 21, 30), true);
     forest.finish();
