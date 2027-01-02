@@ -296,7 +296,7 @@ def test_enemies_without_a_name_come_as_designs_of_so_many(world, message, count
     offered = turn["designs"]["rounds"][-1]["designs"]
     assert len(offered) == 4 and f"{count} of them" in turn["reply"]
     answer = client.post(f"/api/projects/{project['id']}/designs/{turn['id']}/pick", json={"design": offered[0]["id"]})
-    foes = [item for item in answer.json()["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    foes = [item for item in answer.json()["project"]["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
     assert len(foes) == count and len({item["label"] for item in foes}) == 1
 
 
