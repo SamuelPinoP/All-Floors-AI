@@ -126,7 +126,7 @@ export interface Butterfly {
 }
 
 /** How far from the viewer they are, at most. */
-export const FLUTTER = 17;
+export const FLUTTER = 12;
 
 export class Butterflies {
   readonly all: Butterfly[];

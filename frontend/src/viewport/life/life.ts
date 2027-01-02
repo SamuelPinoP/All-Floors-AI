@@ -10,13 +10,13 @@ import { birdShape, butterflyShape, leafShape } from "./shapes";
 
 /** How many of each there are at most. */
 const MOST: Record<QualityLevel, { leaves: number; seeds: number; butterflies: number; flocks: number[] }> = {
-  low: { leaves: 24, seeds: 0, butterflies: 4, flocks: [5] },
-  medium: { leaves: 60, seeds: 500, butterflies: 8, flocks: [7, 4] },
-  high: { leaves: 110, seeds: 1100, butterflies: 12, flocks: [9, 6, 4] },
-  ultra: { leaves: 160, seeds: 1800, butterflies: 16, flocks: [11, 7, 5] },
+  low: { leaves: 24, seeds: 0, butterflies: 5, flocks: [5] },
+  medium: { leaves: 60, seeds: 500, butterflies: 10, flocks: [7, 4] },
+  high: { leaves: 110, seeds: 1100, butterflies: 16, flocks: [9, 6, 4] },
+  ultra: { leaves: 160, seeds: 1800, butterflies: 22, flocks: [11, 7, 5] },
 };
 /** Metres around the viewer in which seeds and dust float, and how high above the camera's target the small ones are still drawn. */
-const SEED_BOX = [26, 11, 26] as const, NEAR_ENOUGH = 70;
+const SEED_BOX = [19, 8, 19] as const, NEAR_ENOUGH = 70;
 /** From summer green to the brown of last year. */
 const LEAF_TONES = ["#5d7a2c", "#7d8a2e", "#a9952f", "#b57a2a", "#8a5a2c"].map((tone) => new THREE.Color(tone));
 /** A white, a brimstone, a tortoiseshell and a blue. */
@@ -46,9 +46,9 @@ const SEEDS = (layers: number) => /* glsl */ `
   }
   void main() {
     vec4 d = dice(float(gl_InstanceID) + 1.0), e = dice(float(gl_InstanceID) * 1.31 + 7.0);
-    vec3 box = vec3(${SEED_BOX.map((value) => value.toFixed(1)).join(", ")}), centre = eye + look * 7.0 + vec3(0.0, 1.5, 0.0);
-    // One in fourteen is the seed of a dandelion under its parachute. The rest is dust and pollen.
-    vFluff = step(0.93, e.w);
+    vec3 box = vec3(${SEED_BOX.map((value) => value.toFixed(1)).join(", ")}), centre = eye + look * 6.0 + vec3(0.0, 1.2, 0.0);
+    // One in ten is the seed of a dandelion under its parachute. The rest is dust and pollen.
+    vFluff = step(0.90, e.w);
     // Warm air lifts them and lets them go again, and every one has its own way through it.
     float rise = sin(clock * mix(0.10, 0.23, e.x) + d.w * 40.0) * 0.16 - vFluff * 0.03;
     vec3 at = d.xyz * box + vec3(blow.x, 0.0, blow.y) * clock * mix(0.10, 0.22, e.y);
@@ -57,12 +57,12 @@ const SEEDS = (layers: number) => /* glsl */ `
     float away = distance(at, eye), edge = 1.0 - smoothstep(box.x * 0.34, box.x * 0.5, distance(at.xz, centre.xz));
     float shown = step(d.w, amount) * smoothstep(0.35, 1.2, away) * edge;
     // They are seen because the sun shines through them: brightest when somebody looks towards it.
-    float towards = max(0.0, dot(normalize(at - eye), sunWay)), glow = 0.10 + 1.5 * pow(towards, 5.0);
+    float towards = max(0.0, dot(normalize(at - eye), sunWay)), glow = 0.22 + 4.5 * pow(towards, 4.0);
     // Dust turns, and flashes when it does.
     glow *= mix(0.45 + 0.55 * sin(clock * mix(0.8, 2.4, e.z) + d.x * 30.0), 1.0, vFluff);
-    float size = mix(mix(0.0022, 0.0050, e.x), 0.019, vFluff), least = away * pixel * 1.05, drawn = max(size, least);
+    float size = mix(mix(0.0030, 0.0075, e.x * e.x), 0.022, vFluff), least = away * pixel * 1.5, drawn = max(size, least);
     // What is smaller than a pixel is drawn as large as one, and fainter.
-    vTone = (sunLight * (shown > 0.0 ? sunlit(at) : 0.0) * glow + skyLight * 0.05 * vFluff) * shown * min(1.0, pow(size / drawn, 1.4)) * mix(0.55, 0.34, vFluff);
+    vTone = (sunLight * (shown > 0.0 ? sunlit(at) : 0.0) * glow + skyLight * 0.05 * vFluff) * shown * min(1.0, pow(size / drawn, 0.7)) * mix(0.55, 0.34, vFluff);
     vec4 seen = viewMatrix * vec4(at, 1.0);
     float tip = sin(clock * 0.7 + d.w * 20.0) * 0.5;
     vec2 corner = (uv - 0.5) * 2.0;
