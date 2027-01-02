@@ -740,6 +740,11 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     return Asked(spell=one.spell.model_copy(update={**shared, "more": parts}), notes=(*one.notes, *notes))
 
 
+# "Sends a wraith at the enemy": then they come up beside whoever the player aims at.
+_AT_ONE = re.compile(r"\b(?:at|on|onto|beside|next\s+to|near)\s+(?:the|my|an)\s+(?:target(?:ed)?\s+)?"
+                     r"(?:enemy|target|foe)\b", re.I)
+
+
 def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     """A new spell with the one thing it sends out, and what that does and to whom."""
     bare, hidden = _hide(text)
@@ -782,6 +787,8 @@ def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         if spell.element == "dark":
             notes = (*notes, "Dark glass can't call anybody or take you anywhere, so I left that out.")
         # Somebody comes, and you go, where you look, unless the sentence sends them to an enemy.
+        elif _AT_ONE.search(bare):
+            spell = spell.model_copy(update={"aim": "enemy"})
         elif not _ENEMY.search(rest):
             spell = spell.model_copy(update={"aim": "look"})
         elif "jump" in does_what and re.search(r"\bbehind\b", bare, re.I):
