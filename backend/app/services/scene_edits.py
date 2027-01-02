@@ -1150,7 +1150,10 @@ def _apply_update(
         if "color" in changes:
             _set_object_color(obj, color)
         if "creature" in changes:
+            was, foe = obj["asset"]["params"].get("kind"), (obj.get("parts") or {}).get("foe")
             creatures.changed(obj["asset"], changes["creature"])
+            if foe and "kind" in (changes["creature"] or {}):
+                obj["parts"] = obj["parts"] | {"foe": creatures.fights_as(foe, was, changes["creature"]["kind"])}
             if "kind" in (changes["creature"] or {}) and not size_change:
                 obj["size"] = creatures.sized(changes["creature"]["kind"], obj["size"][1])
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":

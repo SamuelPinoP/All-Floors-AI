@@ -21,6 +21,10 @@ export const FIRE = ["form", "fly", "hit", "burn"] as const;
 export const BOLT = ["charge", "hit"] as const;
 /** A golem walks, roars, swings its arms, strikes the ground and falls apart. */
 export const GOLEM = ["step", "roar", "swing", "slam", "fall"] as const;
+/** What each kind of creature sounds like when it notices somebody, strikes, and goes down. `FoeVoice` has the same names. */
+export const THROATS = ["beast", "hiss", "dead", "slime", "metal", "wood", "bird"] as const;
+export const CRIES = ["call", "bite", "fall"] as const;
+export const ARROW = ["fly", "hit"] as const;
 /** The doors of buildings: of wood, of glass that slides, and a gate that rolls up. */
 export const DOORS = ["door-open", "door-close", "door-slide", "gate"] as const;
 /** Somebody in water deeper than their knees: they step in, wade, run, fall in, get out, swim and go under. */
@@ -31,12 +35,12 @@ export const RUN_ON = ["grass", "sand", "stone", "snow", "wood"] as const;
 export const SETS = { swim: ["clear", "soft", "deep"], run: ["trainers", "boots", "barefoot"], wind: ["breeze", "open", "gusts"] } as const;
 export type SoundSet = (typeof SETS)[keyof typeof SETS][number];
 /** Sounds that are heard once. */
-export type Shot = (typeof DOORS)[number] | `water-${(typeof WATER)[number]}` | `step-${Ground}` | `run-${(typeof RUN_ON)[number]}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
+export type Shot = (typeof DOORS)[number] | `water-${(typeof WATER)[number]}` | `step-${Ground}` | `run-${(typeof RUN_ON)[number]}` | `land-${Ground}` | `knock-${Stuff}` | `ice-${(typeof ICE)[number]}` | `fire-${(typeof FIRE)[number]}` | `bolt-${(typeof BOLT)[number]}` | `golem-${(typeof GOLEM)[number]}` | `${(typeof THROATS)[number]}-${(typeof CRIES)[number]}` | `arrow-${(typeof ARROW)[number]}` | "hurt" | "lift-stop" | "bell" | "bird" | "thunder" | "coin" | "win" | "use";
 export const SHOTS: Shot[] = [
   ...GROUNDS.map((ground) => `step-${ground}` as const), ...RUN_ON.map((ground) => `run-${ground}` as const), ...GROUNDS.map((ground) => `land-${ground}` as const),
   ...WATER.map((what) => `water-${what}` as const), ...STUFF.map((stuff) => `knock-${stuff}` as const), ...DOORS, ...ICE.map((what) => `ice-${what}` as const),
   ...FIRE.map((what) => `fire-${what}` as const), ...BOLT.map((what) => `bolt-${what}` as const),
-  ...GOLEM.map((what) => `golem-${what}` as const), "hurt", "lift-stop", "bell", "coin", "win", "use", "bird", "thunder",
+  ...GOLEM.map((what) => `golem-${what}` as const), ...THROATS.flatMap((throat) => CRIES.map((cry) => `${throat}-${cry}` as const)), ...ARROW.map((what) => `arrow-${what}` as const), "hurt", "lift-stop", "bell", "coin", "win", "use", "bird", "thunder",
 ];
 
 /** The recordings behind the names that rules and parts use. Worlds are saved with those names, so they stay. */

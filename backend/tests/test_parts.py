@@ -193,10 +193,13 @@ def test_a_button_works_the_nearest_thing_that_can_do_something(world):
 
 def test_every_piece_can_be_seen_and_placed(world):
     client, project = world
-    pieces = [item for item in client.get("/api/starters").json()["starters"] if item["group"] == "For games"]
+    pieces = [item for item in client.get("/api/starters").json()["starters"]
+              if item["group"] in ("For games", "Creatures")]
     assert {item["id"] for item in pieces} == set(PIECES)
-    made = edit(client, project, *({"type": "add_asset_instance", "asset_id": item["id"], "position": [0, 0, 0]}
-                                   for item in pieces))
+    # One message takes 50 commands.
+    for some in (pieces[:40], pieces[40:]):
+        made = edit(client, project, *({"type": "add_asset_instance", "asset_id": item["id"], "position": [0, 0, 0]}
+                                       for item in some))
     rebuilt = client.post(f"/api/projects/{project['id']}/rebuild").json()
     keep = lambda item: {obj["id"]: obj.get("parts") for obj in item["preview"]["objects"]}  # noqa: E731
     assert keep(rebuilt) == keep(made)

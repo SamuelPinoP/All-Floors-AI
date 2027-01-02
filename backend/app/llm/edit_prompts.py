@@ -8,6 +8,7 @@ import re
 from copy import deepcopy
 from typing import Any
 
+from app.engines.creatures import KINDS as CREATURES
 from app.llm import room as space
 from app.services.pieces import SIZES as PIECE_SIZES
 from app.services.scene_edits import ChatEditProposal
@@ -36,7 +37,8 @@ Allowed command objects:
 - set_sound: type and of: steps, nature, things, fights, music, everything, or one sound (step-grass, step-sand,
   step-stone, step-snow, step-wood, step-water, swim, landing,
   wind, leaves, stream, shore, rain, crickets, bird, thunder,
-  door, lift, coin, bell, fire, fountain, machine, ice, golem). With volume from 0 to 2 (1 is how it came), or by,
+  door, lift, coin, bell, fire, fountain, machine, ice, golem, creature, arrow).
+  With volume from 0 to 2 (1 is how it came), or by,
   which multiplies how loud it is now (0.7 is quieter, 1.35 louder), or pitch from 0.5 (deeper) to 2.
   For swim, the sounds of somebody in deep water, also set: clear, soft or deep.
 - set_swimming: type and any of speed (times the usual, 0.25 to 4), by (times what it is now), depth
@@ -109,6 +111,13 @@ Rules:
   wraith (enemies). They
   already do what they are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
+- An animal or a monster is kind creature, an enemy, with creature {kind, and only what was said of these}: coat (fur,
+  hide, scales, bone, shell, metal, bark, jelly, stone), pattern (stripes, spots, patches, saddle, plain), horns (short,
+  curved, ram, long, antlers, crown, nose, none), wings (skin, feathers, none), spikes (spikes, plates, none), weapon,
+  shield, armor and rust from 0 to 1, eyes (calm, glow), shares of the usual (1) for bulk, head, legs, arms, neck, tail,
+  hair, horn_size and wing_size, and hex for belly, marks, iris, cloth, metal, horn_color and wing_color. color is its
+  back, text says how it fights, as for enemy. Give no size unless stated. The closest creature.kind counts: CREATURES.
+  update_object takes creature too, for one in the scene.
 - People never use add_object, update_object or move_object. Use add_person and direct_person with
   the user's own words for who, near, wearing and visit. Never work out positions for people.
 - For non-buildings give size as [width, height, depth], including when only height
@@ -160,9 +169,12 @@ Message: I want a tired old sailor with a white beard and a scar by the boat, an
 Output: {"commands":[{"type":"add_person","who":"sailor","looks":"tired old, a white beard and a scar",
 "near":"the boat"},
 {"type":"direct_person","who":"Mara","looks":"a smaller nose"}]}
+Message: I want a mangy old hound the color of ash with one bone plate down its spine that lunges at me
+Output: {"commands":[{"type":"add_object","kind":"creature","label":"Ash hound","position":[0,0,0],"color":"#77746f",
+"creature":{"kind":"hellhound","spikes":"plates","hair":0.6},"text":"charges"}]}
 Message: set the time of day to night
 Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
-"""
+""".replace("CREATURES", ", ".join(CREATURES))
 
 
 def inline_schema(value: Any, definitions: dict[str, Any]) -> Any:
@@ -207,6 +219,8 @@ def edit_response_schema() -> dict[str, Any]:
     # Nor does it see what only a picked design fills in.
     for part in ("parts", "glow"):
         definitions.get("AddObject", {}).get("properties", {}).pop(part, None)
+    # One that the studio has a body for.
+    definitions.get("CreatureLook", {}).get("properties", {})["kind"] = {"enum": list(CREATURES)}
     return inline_schema(schema, definitions)
 
 

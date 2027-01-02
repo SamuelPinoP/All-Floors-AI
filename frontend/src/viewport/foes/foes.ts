@@ -9,7 +9,7 @@ import { Creature } from "../creatures/creature";
 import { coatsOf, creatureModel } from "../creatures/den";
 import { creatureKey } from "../creatures/recipe";
 import { Golem } from "./golem";
-import { Stones } from "./stones";
+import { Arrows, Stones } from "./stones";
 import { Wraith } from "./wraith";
 
 /** The enemies of a world while it's played. */
@@ -17,13 +17,14 @@ export class Foes extends THREE.Group implements Bodies {
   private golems = new Map<Foe, Golem | Wraith | Creature>();
   private gone = false;
   private stones = new Stones();
+  private arrows = new Arrows();
   /** Settles once their models are here, or couldn't come. */
   readonly ready: Promise<void>;
 
   constructor(private fight: Fight, private plain: boolean, private ground: (x: number, z: number) => number, trouble: (text: string) => void) {
     super();
     this.name = "Enemies";
-    this.add(this.stones);
+    this.add(this.stones, this.arrows);
     for (const { foe } of fight.foes) if (madeOf(foe.home) === "wraith") this.bring(new Wraith(foe));
     // Other enemies are drawn where their kind is: things with the rest of what moves, and people with the people.
     const golems = fight.foes.filter(({ foe }) => madeOf(foe.home) === "golem");
@@ -49,6 +50,7 @@ export class Foes extends THREE.Group implements Bodies {
   /** Everything where it is now. Gives what came down hard, such as a foot. */
   update(delta: number, eye: THREE.Vector3): Thud[] {
     const thuds: Thud[] = this.stones.show(this.fight.stones);
+    this.arrows.show(this.fight.stones, delta);
     for (const { live, foe } of this.fight.foes) {
       const golem = this.golems.get(foe);
       if (!golem) continue;
@@ -67,5 +69,6 @@ export class Foes extends THREE.Group implements Bodies {
     for (const golem of this.golems.values()) golem.dispose();
     this.golems.clear();
     this.stones.dispose();
+    this.arrows.dispose();
   }
 }

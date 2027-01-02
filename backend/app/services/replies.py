@@ -29,7 +29,8 @@ def plural(name: str) -> str:
     if name.endswith("s"):
         return name
     for ending, many in (
-        (r"(?<=wol|hie|cal|lea|hal|she|kni)fe?", "ves"), (r"(?<!sha)(?<!hu)(?<!ger)man", "men"), (r"(?<=[^aeiou])y", "ies"),
+        (r"(?<=wol|hie|cal|lea|hal|she|kni)fe?", "ves"), (r"(?<!sha)(?<!hu)(?<!ger)man", "men"),
+        (r"(?<=[^aeiou])y", "ies"),
     ):
         if found := re.search(rf"{ending}$", name):
             return name[:found.start()] + many

@@ -68,7 +68,7 @@ export function snake(plan: SnakePlan): Body {
     make.grow("tongue", [tip(0, -0.06), tip(0, 0), tip(0.002, 0.03), tip(0.012, 0.062)], 0.0042 * plan.head, 0.001, [0.16, 0.012, 0.016], [0.05, 0.005, 0.008]);
   }
   const ridge = plan.ridge ? { chain: ["head", ...[...neck].reverse(), ...tail], size: plan.ridge.size, kind: plan.ridge.kind, color: mixed(colors.dark, colors.claw, 0.5), tip: colors.claw, along: [0.5, 1, 0.25] as V3 } : null;
-  return make.body({ head, neck: [...neck, "head"], tail, ridge, tall: from[1] + 0.07 * plan.head, belly: R * 1.6, stance: "snake" });
+  return make.body({ head, neck: [...neck, "head"], tail, ridge, tall: from[1] + 0.07 * plan.head, belly: R * 1.6, stance: "snake", fine: plan.mass > 1.6 ? 1.5 : 1 });
 }
 
 /** A body that is soft all through: a slime, a blob. */

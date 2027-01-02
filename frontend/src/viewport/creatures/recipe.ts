@@ -7,8 +7,7 @@ export type CreatureRecipe = Pick<AssetRecipe, "params" | "materials">;
 
 /** The same words for the same creature. */
 export function creatureKey({ params, materials }: CreatureRecipe): string {
-  const { seed: _seed, detail_version: _version, ...own } = params;
-  return JSON.stringify([Object.entries(own).sort(([a], [b]) => (a < b ? -1 : 1)), materials.body, materials.trim, materials.glass, materials.glow]);
+  return JSON.stringify([Object.entries(params).filter(([name]) => name !== "seed" && name !== "detail_version").sort(([a], [b]) => (a < b ? -1 : 1)), materials.body, materials.trim, materials.glass, materials.glow]);
 }
 export const recipeOf = (key: string): CreatureRecipe => { const [params, body, trim, glass, glow] = JSON.parse(key); return { params: Object.fromEntries(params), materials: { body, trim, glass, glow } }; };
 

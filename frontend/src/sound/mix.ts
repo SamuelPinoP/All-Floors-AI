@@ -1,5 +1,5 @@
 import type { Preview, Take } from "../types";
-import type { Loop, SETS, Shot, SoundSet } from "./recordings";
+import { CRIES, THROATS, type Loop, type SETS, type Shot, type SoundSet } from "./recordings";
 
 /** Kinds of sounds that can be turned up or down together. `backend/app/services/sound_mix.py` knows the same names. */
 export const KINDS = ["steps", "nature", "things", "fights"] as const;
@@ -43,6 +43,8 @@ export const SOUNDS = {
   fireball: { label: "Fire spells", kind: "fights", heard: ["fire-form", "fire-fly", "fire-hit", "fire-burn"] },
   lightning: { label: "Lightning spells", kind: "fights", heard: ["bolt-charge", "bolt-hit"] },
   golem: { label: "Golems", kind: "fights", heard: ["golem-step", "golem-roar", "golem-swing", "golem-slam", "golem-fall"] },
+  creature: { label: "Animals and monsters", kind: "fights", heard: THROATS.flatMap((throat) => CRIES.map((cry) => `${throat}-${cry}` as const)) },
+  arrow: { label: "Arrows", kind: "fights", heard: ["arrow-fly", "arrow-hit"] },
   hurt: { label: "Being hit", kind: "fights", heard: ["hurt"] },
 } satisfies Record<string, Entry>;
 export type SoundName = keyof typeof SOUNDS;

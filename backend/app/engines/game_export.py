@@ -19,6 +19,7 @@ from typing import Any, get_args
 
 from app.services.music import Piece
 from app.services.own_sounds import heard_in
+from app.services.parts import Voice
 from app.services.sound_mix import left_out
 
 FORMAT = "all-floors-game"
@@ -151,7 +152,12 @@ def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
     # Rocks and a ghost ship sound like the steps and blows of a golem.
     heavy = any(part.get("element") in ("stone", "ghost") for spell in preview.get("spells") or []
                 for part in (spell, *(spell.get("more") or [])))
-    needless = (() if casts else ("ice-", "fire-", "bolt-")) + (() if foes or heavy else ("golem-",))
+    # Every kind of creature has a voice of its own.
+    voices = {foe.get("voice") for foe in foes}
+    silent = tuple(f"{voice}-" for voice in get_args(Voice) if voice not in voices | {"stone", "glass", "none"})
+    shoots = any(attack.get("thrown") == "arrow" for foe in foes for attack in foe.get("attacks") or [])
+    needless = silent + (() if shoots else ("arrow-",)) + (() if casts else ("ice-", "fire-", "bolt-"))
+    needless += () if foes or heavy else ("golem-",)
     piece, unheard = (preview.get("music") or {}).get("piece"), left_out(preview.get("sound") or {})
     names = [path.name for path in folder.glob("*.mp3")
              if not path.name.startswith(needless) and path.name not in unheard]

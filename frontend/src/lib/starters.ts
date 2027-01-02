@@ -18,7 +18,7 @@ export const PERSON = "person";
 export const CREATED = "Created";
 const HERE = "In this world";
 /** People come after the trees. */
-const GROUPS = ["Homes", "Walls", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
+const GROUPS = ["Homes", "Walls", "City", "Trees and plants", "People", "Creatures", "For games", "Cars", "Street"];
 
 /** How many things in a world show the same brought model as this one, itself included. */
 export function copiesOf(thing: SceneObject, objects: SceneObject[]): number {

@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { Action, Parts, Rule } from "../engine/parts";
 import type { EditScene } from "../lib/edits";
 import type { Preview, SceneObject } from "../types";
-import { madeOf } from "../engine/foes";
+import { soundsLike } from "../engine/foes";
 import { listen } from "../sound/listen";
 import { FoeEditor } from "./FoeEditor";
 import { PracticeGround, type Shows } from "./PracticeGround";
@@ -121,7 +121,7 @@ export function BehaviourEditor({ object, objects, busy, edit, trial }: { object
       </div>
       <Amount label="Stays this far away (0 comes close)" unit="m" value={foe.keeps ?? 0} max={40} disabled={busy} onSave={(keeps) => setFoe({ keeps })} />
       <Amount label="Hears you walk from" unit="m" value={foe.hears ?? 0} max={200} disabled={busy} onSave={(hears) => setFoe({ hears })} />
-      <FoeEditor foe={foe} glass={madeOf(object) === "wraith"} busy={busy} onChange={setFoe} />
+      <FoeEditor foe={foe} sounds={soundsLike(object)} busy={busy} onChange={setFoe} />
     </>}
     {item && (
       <div className="rule__pair">

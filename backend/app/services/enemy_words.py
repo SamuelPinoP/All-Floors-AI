@@ -72,6 +72,14 @@ _COUNTS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5
 # How it sounds, and how high that is.
 _VOICES = (("none", r"silent(?:ly)?|quiet|mute|(?:mak(?:e|es|ing)|with)\s+no\s+(?:sounds?|noise)"),
            ("glass", r"sounds?\s+(?:more\s+)?like\s+(?:(?:cold|breaking|an?|the)\s+)*(?:glass|ice|ghosts?|wraiths?)"),
+           ("beast", r"growls?|roars?|snarls?|sounds?\s+(?:more\s+)?like\s+(?:an?\s+)?"
+                     r"(?:beast|lion|wolf|bear|animal|dragon)"),
+           ("hiss", r"hisses|hiss|sounds?\s+(?:more\s+)?like\s+(?:an?\s+)?(?:snake|insect|lizard)"),
+           ("dead", r"groans?|moans?|sounds?\s+(?:more\s+)?like\s+(?:an?\s+|the\s+)?(?:zombie|dead|skeleton)"),
+           ("slime", r"gurgles?|bubbles|sounds?\s+(?:more\s+)?like\s+(?:slime|water|mud)"),
+           ("metal", r"clanks?|rattles?|sounds?\s+(?:more\s+)?like\s+(?:metal|armor|iron|a\s+machine|a\s+robot)"),
+           ("wood", r"creaks?|sounds?\s+(?:more\s+)?like\s+(?:wood|an?\s+(?:old\s+)?tree)"),
+           ("bird", r"screech(?:es)?|shrieks?|sounds?\s+(?:more\s+)?like\s+(?:an?\s+)?(?:bird|eagle|bat)"),
            ("stone", r"sounds?\s+(?:more\s+)?like\s+(?:(?:grinding|falling|an?|the)\s+)*(?:stones?|rocks?|golems?)"))
 _PITCHES = ((0.6, r"(?:very|much)\s+(?:deep(?:er)?|low(?:er)?)"), (0.8, r"deep(?:er)?|low(?:er)?"),
             (1.7, r"(?:very|much)\s+high(?:er)?|squeaky"), (1.3, r"high(?:er)?"))
@@ -312,8 +320,8 @@ def foe_in_words(foe: dict[str, Any]) -> str:
     does = {"strike": "strikes", "charge": "runs at you", "throw": "throws stones"}
     attacks = foe.get("attacks") or [{"how": "strike"}]
     said = [moves, *dict.fromkeys(
-        "shoots arrows" if each.get("thrown") == "arrow" else does.get(each["how"], f"casts {each.get('element') or 'fire'}")
-        for each in attacks)]
+        "shoots arrows" if each.get("thrown") == "arrow" else
+        does.get(each["how"], f"casts {each.get('element') or 'fire'}") for each in attacks)]
     if not foe.get("notice", 22):
         said.append("can't see")
     if foe.get("hears"):

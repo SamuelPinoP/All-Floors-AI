@@ -35,7 +35,8 @@ RATE = 44100
 
 # Archive: address, checksum, and the folder in it that the names below start from.
 SOURCES = {
-    # Kenney's "Impact Sounds" and "RPG Audio" (kenney.nl, CC0), as collected in an npm package.
+    # Kenney's "Impact Sounds" and "RPG Audio" (kenney.nl, CC0), and throats, wings, water and metal by authors of
+    # OpenGameArt and Freesound (CC0), as collected in an npm package.
     "kenney": ("https://registry.npmjs.org/game-sound-effects/-/game-sound-effects-0.2.6.tgz",
                "92ac6b3f6a5920d030edf433f6a0f6b46afc01260b56679ff591ac66a5e46020", "package/public/sounds/"),
     # Steps in snow by Ryding, in sand by worthahep88, a creek by Yuval and gravel by lolamadeus
@@ -1218,6 +1219,76 @@ def fights() -> dict:
     return listed
 
 
+# ---- Creatures -----------------------------------------------------------------------------------
+# What animals and monsters sound like when they see somebody, when they strike, and when they go down. Every voice is
+# built from recordings of throats, wings, water, wood and metal, played slower for something larger.
+
+def bent(sound: np.ndarray, start: float, stop: float) -> np.ndarray:
+    """Played at a speed that glides from one to another, as a voice sinks when its breath runs out."""
+    steps = np.linspace(start, stop, int(len(sound) / ((start + stop) / 2)))
+    return np.interp(np.cumsum(steps), np.arange(len(sound)), sound)
+
+
+def creatures() -> dict:
+    def heard(name: str) -> np.ndarray:
+        return recorded("kenney", f"{name}.mp3")
+
+    roars = [heard(f"opengameart/roar-{n}") for n in range(1, 6)]
+    barks, hisses = [heard(f"opengameart/dog-{n}") for n in (1, 3, 4)], [heard(f"opengameart/hiss-{n}") for n in range(1, 5)]
+    groans, crow = [heard(f"opengameart/zombie-{n}") for n in range(1, 6)], heard("opengameart/crow-1")
+    gull, flap = heard("opengameart/seagull-2")[int(0.14 * RATE):int(1.05 * RATE)], heard("opengameart/wing_flap-2")
+    bubbles, belch, splashes = heard("opengameart/bubbles-2"), heard("freesound/burp-1"), [heard(f"opengameart/splash-{n}") for n in (1, 2, 3)]
+    clangs, creaks = [heard(f"opengameart/clang-{n}") for n in (1, 2)], [heard(f"rpg-audio/creak{n}") for n in (1, 2, 3)]
+    soft, wood = pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactWood_heavy")
+    plates, sticks = pick("kenney", "impact-sounds/impactPlate_medium"), pick("kenney", "impact-sounds/impactWood_light")
+    bow = heard("opengameart/arrow-2")[int(0.6 * RATE):int(1.02 * RATE)]
+    listed = {}
+
+    def save(name: str, ways: int, length: float, level: float, made) -> None:
+        cuts = [ends(held(loud(lay(made(np.random.default_rng([97, n, len(name), ord(name[0])]), n), length), level), 0.85), 0.004, length * 0.25) for n in range(ways)]
+        listed[name] = shelfful(name, cuts, 96)
+
+    def clatter(roll: np.random.Generator, of: list[np.ndarray], count: int, spread: float, start: float, level: float) -> list:
+        """Loose things that knock against each other, fewer and softer."""
+        return [(start + at, loud(faster(of[roll.integers(len(of))], roll.uniform(0.7, 1.5)), level - at * 12 + roll.uniform(-8, 1))) for at in np.sort(roll.exponential(spread, count))]
+
+    def thump(roll: np.random.Generator, at: float, level: float) -> list:
+        return [(at, loud(band(faster(soft[roll.integers(5)], 0.6), 50, 420), level))]
+
+    # A beast growls from its chest and snaps. Going down, its breath leaves it.
+    save("beast-call", 3, 2.3, -11, lambda roll, n: [(0, loud(band(roars[n], 60, 6500), 0)), (0.02, loud(band(faster(roars[n], 0.62), 50, 500), -6))])
+    save("beast-bite", 3, 0.8, -13, lambda roll, n: [(0, loud(faster(roars[3 + n % 2], roll.uniform(0.95, 1.12)), 0)), (0.02, loud(faster(barks[n], 0.66), -4)), (0.2, loud(band(sticks[n % len(sticks)], 900, None), -9))])
+    save("beast-fall", 2, 1.9, -12, lambda roll, n: [(0, loud(bent(band(roars[3 + n], 60, 5000), 0.95, 0.5), 0)), (0.5, loud(bent(band(groans[3], 90, 3000), 0.9, 0.55), -9)), *thump(roll, 0.85, -3)])
+    # Snakes, lizards and insects have no voice. Air goes through a narrow gap, and hard parts click.
+    save("hiss-call", 3, 1.6, -17, lambda roll, n: [(0, loud(faster(hisses[n], 0.72), 0)), (0.42, loud(faster(hisses[n + 1], 0.66), -3)), *clatter(roll, sticks, 9, 0.16, 0.05, -12)])
+    save("hiss-bite", 3, 0.6, -16, lambda roll, n: [(0, loud(faster(hisses[n], 1.25), 0)), (0.16, loud(band(sticks[(n + 1) % len(sticks)], 700, None), -2)), (0.19, loud(faster(sticks[n % len(sticks)], 1.5), -6))])
+    save("hiss-fall", 2, 1.7, -16, lambda roll, n: [(0, loud(bent(hisses[n], 0.9, 0.4), 0)), *clatter(roll, sticks, 16, 0.3, 0.1, -5), *thump(roll, 0.35, -6)])
+    # What was dead already groans, and its bones knock.
+    save("dead-call", 3, 2.1, -13, lambda roll, n: [(0, loud(faster(groans[(1, 3, 0)[n]], (0.84, 0.72, 0.9)[n]), 0)), *clatter(roll, sticks, 5, 0.3, 0.2, -15)])
+    save("dead-bite", 3, 0.8, -13, lambda roll, n: [(0, loud(faster(groans[(2, 4, 2)[n]], (0.95, 0.9, 0.8)[n]), 0)), *clatter(roll, sticks, 4, 0.1, 0.1, -10)])
+    save("dead-fall", 2, 2.0, -12, lambda roll, n: [(0, loud(bent(groans[(1, 3)[n]], 0.9, 0.45), -2)), *clatter(roll, sticks + wood, 22, 0.28, 0.25, -2), *thump(roll, 0.3, -5)])
+    # Slime gulps and slaps.
+    save("slime-call", 3, 1.2, -13, lambda roll, n: [(0, loud(faster(bubbles, (0.5, 0.62, 0.44)[n]), 0)), (0.1, loud(band(faster(belch, (0.7, 0.85, 0.6)[n]), 60, 900), -6))])
+    save("slime-bite", 3, 0.7, -13, lambda roll, n: [(0, loud(faster(bubbles, 0.9), -5)), (0.12, loud(band(faster(splashes[n], 0.8), 120, 5000)[:int(0.5 * RATE)], 0)), *thump(roll, 0.12, -3)])
+    save("slime-fall", 2, 1.8, -12, lambda roll, n: [(0, loud(band(faster(splashes[n], 0.55), 80, 4000)[:int(1.5 * RATE)], 0)), (0.05, loud(faster(bubbles, 0.4), -3)), (0.9, loud(faster(bubbles, 0.6), -8)), *thump(roll, 0.02, -3)])
+    # Armor and machines ring and scrape.
+    save("metal-call", 3, 1.6, -14, lambda roll, n: [(0, loud(faster(clangs[n % 2], (0.5, 0.42, 0.6)[n]), 0)), (0.1, loud(band(faster(creaks[n], 0.5), 200, 5000), -5)), *clatter(roll, plates, 5, 0.2, 0.1, -12)])
+    save("metal-bite", 3, 0.8, -14, lambda roll, n: [(0, loud(band(roll.standard_normal(int(0.5 * RATE)), 300, 2600) * hill(int(0.5 * RATE), 0.55), -3)), *clatter(roll, plates, 4, 0.07, 0.05, -6), (0.24, loud(faster(clangs[n % 2], 0.9), -4))])
+    save("metal-fall", 2, 2.2, -11, lambda roll, n: [(0, loud(faster(clangs[n], 0.6), -2)), *clatter(roll, plates, 26, 0.36, 0.06, 0), *thump(roll, 0.1, -3), *thump(roll, 0.5, -6)])
+    # A tree creaks, slowly, and its branches crack.
+    save("wood-call", 3, 2.0, -12, lambda roll, n: [(0, loud(faster(creaks[n], 0.3), 0)), (0.35, loud(faster(creaks[(n + 1) % 3], 0.36), -3)), (0, loud(band(faster(roars[2], 0.55), 45, 260), -5))])
+    save("wood-bite", 3, 0.9, -13, lambda roll, n: [(0, loud(faster(creaks[n], 0.6), -3)), *clatter(roll, wood, 4, 0.06, 0.25, 0), *clatter(roll, sticks, 6, 0.1, 0.1, -9)])
+    save("wood-fall", 2, 2.4, -10, lambda roll, n: [(0, loud(faster(creaks[n + 1], 0.25), 0)), *clatter(roll, wood, 18, 0.4, 0.3, 0), *clatter(roll, sticks, 20, 0.5, 0.2, -7), *thump(roll, 0.9, 0)])
+    # Birds and bats scream, over the beat of their wings.
+    save("bird-call", 3, 1.3, -14, lambda roll, n: [(0, loud((faster(crow, 0.62), faster(gull, 0.5), faster(crow, 0.78))[n], 0)), (0.3, loud(faster(flap, 0.7), -7))])
+    save("bird-bite", 3, 0.6, -15, lambda roll, n: [(0, loud(faster(crow, (1.1, 0.9, 1.3)[n])[:int(0.35 * RATE)], 0)), (0.05, loud(faster(flap, 0.85), -3))])
+    save("bird-fall", 2, 1.5, -14, lambda roll, n: [(0, loud(bent(crow, (0.8, 1.0)[n], 0.42), 0)), (0.25, loud(faster(flap, 0.8), -5)), (0.5, loud(faster(flap, 0.95), -8)), *thump(roll, 0.9, -4)])
+    # An arrow leaves the string, and sticks where it lands.
+    save("arrow-fly", 3, 0.5, -17, lambda roll, n: [(0, loud(faster(bow, roll.uniform(0.9, 1.15)), 0)), (0, loud(band(sticks[n % len(sticks)], 200, 2500), -7))])
+    save("arrow-hit", 3, 0.5, -16, lambda roll, n: [(0, loud(band(faster(wood[n % len(wood)], 1.35), 120, 5000), 0)), (0.01, loud(faster(creaks[2], 1.6), -15))])
+    return listed
+
+
 # ---- Chimes --------------------------------------------------------------------------------------
 
 def bell(pitch: float, last: float) -> np.ndarray:
@@ -1243,7 +1314,7 @@ def chimes() -> dict:
 
 
 MAKERS = {"steps": steps, "runs": runs, "knocks": knocks, "doors": doors, "bells": bells, "things": things, "stream": stream, "wind": wind, "leaves": leaves,
-          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes, "swims": swims}
+          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "creatures": creatures, "chimes": chimes, "swims": swims}
 
 
 def main() -> None:

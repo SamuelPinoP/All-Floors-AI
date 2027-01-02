@@ -164,7 +164,7 @@ function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean):
     const pile = new Pile(), [from, to] = body.head, reach = cell * 2;
     if (faced) {
       pile.hide(clay.mesh(cell * (body.fine ?? 1), [low, high], [from.map((v) => v + reach) as V3, to.map((v) => v - reach) as V3], paint));
-      pile.hide(clay.mesh(face, [from, to], null, paint));
+      pile.hide(clay.mesh(face * Math.max(1, body.fine ?? 1), [from, to], null, paint));
     } else if (body.lumps.length) pile.hide(clay.mesh(cell * 0.6, [low, high]));
     for (const each of hard) grow(pile, each, joint, sides, steps);
     for (const each of body.sails) stretch(pile, each, joint, steps + 3);

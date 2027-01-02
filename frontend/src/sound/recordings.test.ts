@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MUSIC as CHOICES } from "../lib/music";
 import { nameOf } from "./mix";
-import { AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SETS, SHOTS, type Loop, type Shot, type SoundSet } from "./recordings";
+import { CRIES, THROATS, AMBIENCE, cutsOf, fileOf, LASTING, LOOPS, MUSIC, musicFile, NOISES, roundOf, SETS, SHOTS, type Loop, type Shot, type SoundSet } from "./recordings";
 
 const { readFile, readdir } = await import("node:fs/promises" as string) as { readFile: (path: string) => Promise<Uint8Array>; readdir: (path: string) => Promise<string[]> };
 const FOLDER = "public/sounds";
@@ -79,9 +79,13 @@ describe("the files of sounds", () => {
     // Only a game with spells or enemies takes these (`sounds_in` in the backend's game_export.py).
     const fight = there.filter((file) => /^(ice|fire|bolt|golem)-/.test(file));
     expect(fight.length).toBeGreaterThan(10);
+    // And of the creatures' voices only those of the kinds that are in it.
+    const voices = there.filter((file) => THROATS.some((throat) => file.startsWith(`${throat}-`)) || file.startsWith("arrow-"));
+    expect(voices).toHaveLength(THROATS.length * CRIES.length + 2);
+    expect(await size(voices)).toBeLessThan(1_200_000);
     // A game takes one set of each: the one that its world chose.
     const other = sets.flatMap(([name, all]) => all.slice(1).map((set) => fileOf(name, set)));
-    expect(await size(there.filter((file) => !fight.includes(file) && !other.includes(file)))).toBeLessThan(6_000_000);
+    expect(await size(there.filter((file) => !fight.includes(file) && !voices.includes(file) && !other.includes(file)))).toBeLessThan(6_000_000);
     expect(await size(other)).toBeLessThan(2_000_000);
     expect(await size(fight)).toBeLessThan(1_500_000);
   });

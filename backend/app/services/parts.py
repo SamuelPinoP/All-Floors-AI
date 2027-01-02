@@ -122,6 +122,10 @@ class Attack(PartModel):
         return self
 
 
+# Grinding stone, cold glass, a beast, a snake or an insect, somebody dead, slime, armor, a tree, a bird, or nothing.
+Voice = Literal["stone", "glass", "beast", "hiss", "dead", "slime", "metal", "wood", "bird", "none"]
+
+
 class Foe(PartModel):
     """An enemy: it comes for the player and attacks, and falls when its health is gone (#330, #441)."""
 
@@ -143,8 +147,8 @@ class Foe(PartModel):
     # What hurts it twice as much, and what hardly gets through.
     weak: list[Element] | None = Field(default=None, max_length=6)
     tough: list[Element] | None = Field(default=None, max_length=6)
-    # What it sounds like: grinding stone, cold glass, or nothing. None is how its body sounds.
-    voice: Literal["stone", "glass", "none"] | None = None
+    # What it sounds like. None is how its body sounds.
+    voice: Voice | None = None
     # How high that is. 1 is as it was recorded, lower numbers are deeper.
     pitch: float | None = Field(default=None, ge=0.4, le=2.5, allow_inf_nan=False)
 

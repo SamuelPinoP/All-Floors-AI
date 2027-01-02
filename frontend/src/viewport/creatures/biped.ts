@@ -42,7 +42,7 @@ export interface BipedPlan extends Coloured {
 }
 
 export function biped(plan: BipedPlan): Body {
-  const make = new Maker(plan), { colors, hair } = plan, m = plan.mass, k = m ** 0.5, legs = plan.legs, bent = plan.hunch * 0.62, W = plan.shoulders;
+  const make = new Maker(plan), { colors } = plan, m = plan.mass, k = m ** 0.5, legs = plan.legs, bent = plan.hunch * 0.62, W = plan.shoulders;
   const hipY = 0.93 * legs;
   /** The upper body bends over in front of the hips. Places are given as on a man who stands straight. */
   const up = ([x, y, z]: V3): V3 => {

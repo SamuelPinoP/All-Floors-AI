@@ -259,6 +259,8 @@ export class SceneView {
   private preview: Preview | null = null;
   private saved: Preview | null = null;
   /** An object that is being tried out: its meshes, and the surfaces chosen for them. */
+  /** A creature that is being modelled, to be shown once it's here. */
+  private awaits: SceneObject | null = null;
   private trial: { id: string; meshes: THREE.Mesh[]; own: Own<LiveMaterial>; pose: string } | null = null;
   private brush: Brush;
   private land: GroundTiles | null = null;
@@ -628,6 +630,20 @@ export class SceneView {
     }
     if (saved && this.crowd.preview(object ?? saved)) {
       this.trail.show(object ?? saved, this.streets);
+      return;
+    }
+    const { props, old } = this.buildings;
+    this.awaits = object && saved && props.modelOf(object, old)?.startsWith("creature/") ? object : null;
+    if (this.awaits) {
+      const meshes = props.dressed(this.awaits, old);
+      // Modelling another one takes a moment. Until then it stays as it is.
+      if (!meshes) return void props.bring(this.awaits, old).then((here) => { if (here && this.awaits === object) this.tryObject(object); });
+      this.dropTrial();
+      props.reset();
+      props.hide(id);
+      this.trial = { id, meshes, own: {}, pose: "" };
+      this.scene.add(...meshes);
+      this.rig.invalidate();
       return;
     }
     const pose = object ? JSON.stringify(poseOf(object)) : "";
@@ -1513,6 +1529,8 @@ export class SceneView {
     this.pictured ??= {
       models: new ObjectModels(new PlainWalls(this.buildings.pictures(256)), undefined, 2, old, (thing) => props.alone(thing, this.buildings.old)), trees: this.treeLooks(256),
     };
+    const creature = props.dressed({ ...object, position: [0, 0, 0], rotation_y: 0 }, old);
+    if (creature) return new THREE.Group().add(...creature);
     return treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
   }
 

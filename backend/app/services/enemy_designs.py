@@ -206,9 +206,17 @@ _ON = (
     r"(?:that|which|who|whose|with|without|and|but|to|made|built|wearing|holding|carrying|wielding|in|on|near|by|beside|behind|from|at|for|armed"
     r"|covered|of|attacking|hunting|guarding|next|around|inside|under|over|it|they|he|she)\b"
 )
+_MANY = (
+    rf"an?\s+(?:{'|'.join(_GROUPS)})\s+of\s+(?:(?:{'|'.join(list(_NUMBERS)[:9])}|\d{{1,2}})\s+)?"
+    rf"|(?:{'|'.join(_NUMBERS)})\s+|\d{{1,2}}\s+(?!(?:m|met(?:er|re)s?|feet|foot|ft)\b)"
+)
 _CREATURE = re.compile(
-    rf"(?:(?P<asks>{_ASKS}))?(?P<how_many>an?\s+(?:{'|'.join(_GROUPS)})\s+of\s+(?:(?:{'|'.join(list(_NUMBERS)[:9])}|\d{{1,2}})\s+)?"
-    rf"|(?:{'|'.join(_NUMBERS)})\s+|\d{{1,2}}\s+|another\s+|an?\s+|one\s+|my\s+own\s+)?(?P<what>.+)",
+    rf"(?:(?P<asks>{_ASKS}))?(?P<how_many>{_MANY}|another\s+|an?\s+|one\s+|my\s+own\s+)?(?P<what>.+)", re.I
+)
+# "Three enemies that fly", where nobody says what they are.
+_SEVERAL = re.compile(
+    rf"(?P<asks>{_ASKS})(?P<how_many>{_MANY})(?P<before>(?:(?!(?:that|with|for|the)\b)[\w'-]+\s+){{0,5}}?)"
+    r"(?P<name>enem|monster|foe|villain|creature)(?:ies|s)\b(?P<rest>.*)",
     re.I,
 )
 # Where it goes. The place is found from the whole message (placing.py).
@@ -220,12 +228,26 @@ _WHERE = re.compile(
 )
 
 
+def _count(how_many: str, many: bool) -> int:
+    """How many "a pack of six", "three" and "a few" are. Without a number, several are three."""
+    said = how_many.casefold().strip()
+    if digits := re.search(r"\d+", said):
+        count = int(digits[0])
+    elif group := next((word for word in _GROUPS if re.search(rf"\b{word}\b", said)), None):
+        count = next(
+            (number for word, number in _NUMBERS.items() if re.search(rf"\bof {word}\b", said)), _GROUPS[group]
+        )
+    else:
+        count = _NUMBERS.get(said, 3 if many and not said else 1)
+    return max(1, min(MOST, count))
+
+
 def _creature(text: str) -> Recipe | None:
     """One or more creatures in a sentence: "three wolves that circle me"."""
     found, one = _CREATURE.fullmatch(text), named(text)
     if not found or not one or not (found["asks"] or found["how_many"]):
         return None
-    how_many, what = (found["how_many"] or "").casefold().strip(), found["what"]
+    what = found["what"]
     at = found.start("what")
     if one.start < at:
         return None
@@ -245,18 +267,7 @@ def _creature(text: str) -> Recipe | None:
         or (after.strip(" ,") and not re.match(rf"\s*,?\s*{_ON}", after, re.I))
     ):
         return None
-    made = Recipe(creature=one.kind, called=one.name)
-    if group := next((word for word in _GROUPS if re.search(rf"\b{word}\b", how_many)), None):
-        made.count = next(
-            (number for word, number in _NUMBERS.items() if re.search(rf"\bof {word}\b", how_many)), _GROUPS[group]
-        )
-        if digits := re.search(r"\d+", how_many):
-            made.count = int(digits[0])
-    elif how_many.isdigit():
-        made.count = int(how_many)
-    else:
-        made.count = _NUMBERS.get(how_many, 3 if one.many and not how_many else 1)
-    made.count = max(1, min(MOST, made.count))
+    made = Recipe(creature=one.kind, called=one.name, count=_count(found["how_many"] or "", one.many))
     words = _WHERE.sub("", f"{before.strip()} | {after.strip()}")
     _described(made, words, KINDS[one.kind].form)
     if re.fullmatch(r"(?:king|queen|lord|boss)", before.strip(), re.I):
@@ -310,10 +321,19 @@ def read(message: str) -> Recipe | None:
         return None
     if made := _creature(text):
         return made
+    if missing(text):
+        return None
+    count = 1
+    if several := _SEVERAL.fullmatch(text):
+        count, one = (
+            _count(several["how_many"], True),
+            "enemy" if several["name"].casefold() == "enem" else several["name"],
+        )
+        text = f"add an {several['before']}{one}{several['rest']}"
     found = _NEW.fullmatch(text)
     if not found:
         return None
-    made, words = Recipe(), " | ".join(part for part in (found["before"].strip(), found["how"]) if part)
+    made, words = Recipe(count=count), " | ".join(part for part in (found["before"].strip(), found["how"]) if part)
     made.body = next((body for body, said in _BODIES.items() if re.fullmatch(said, found["name"], re.I)), None)
     if found["name"].casefold() == "boss":
         made.foe = {"health": 900.0}
@@ -335,7 +355,8 @@ def missing(message: str) -> tuple[str, tuple[str, ...]] | None:
     found = _CREATURE.fullmatch(text)
     if not found or not found["asks"] or len(text) > 300:
         return None
-    if not (none := without_body(text)):
+    # What it does may have a plant or a horse in it.
+    if not (none := without_body(re.split(r"\b(?:that|which|who|with|and|near|by|in|on|at)\b", text, maxsplit=1)[0])):
         return None
     # A fish pond and a plant by the door are nobody's enemy.
     fights = re.search(
@@ -345,7 +366,8 @@ def missing(message: str) -> tuple[str, tuple[str, ...]] | None:
         re.I,
     )
     sure = re.search(
-        r"\b(?:krakens?|t[- ]?rex|cerberus|chimera|medusa|centaur|beholder|mimic|dinosaur|raptor|alien|unicorn|pegasus)",
+        r"\b(?:krakens?|t[- ]?rex|cerberus|chimera|medusa|centaur|beholder|mimic|dinosaur|raptor|alien|unicorn"
+        r"|pegasus)",
         text,
         re.I,
     )
@@ -575,6 +597,9 @@ def _bodies_for(recipe: Recipe) -> list[str]:
     ]
     if recipe.foe.get("moves") == "fly":
         able = [kind for kind in able if KINDS[kind].foe.get("moves") == "fly" or kind == "demon"] or able
+    # A wolf has nothing to throw with.
+    if any(attack["how"] == "throw" for attack in recipe.foe.get("attacks") or []):
+        able = [kind for kind in able if KINDS[kind].form == "biped"] or able
     return able
 
 
@@ -591,6 +616,8 @@ def fresh(recipe: Recipe, rng: random.Random) -> list[dict[str, Any]]:
             if recipe.body in (None, plan.body)
             and (not recipe.mood or recipe.mood in plan.moods)
             and not (recipe.look or recipe.attack)
+            # Of all that fly, a heap of stone comes last to mind.
+            and not (recipe.body is None and plan.body == "golem" and recipe.foe.get("moves") == "fly")
         ]
         if recipe.body is None:
             usual = [_as_usual(kind, None, recipe) for kind in _bodies_for(recipe)]

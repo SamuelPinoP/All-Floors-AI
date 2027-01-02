@@ -115,6 +115,9 @@ function carMaterial(source: THREE.MeshStandardMaterial, fine: boolean): THREE.M
   return new THREE.MeshStandardMaterial({ name: source.name, color: source.color, vertexColors: true, roughness: 0.24, metalness: 0.2 });
 }
 
+/** How many creatures stay modelled that the world doesn't have, for pictures of designs. */
+const IDLE = 10;
+
 /** Street and yard things drawn as copies of finished models. */
 export class Props extends THREE.Group {
   /** Settles once the models have arrived, or couldn't. */
@@ -129,6 +132,8 @@ export class Props extends THREE.Group {
   private failed = new Set<PropModel>();
   private copies = new Map<PropModel, Copy[]>();
   private home = new Map<string, { name: PropModel; copy: Copy; saved: THREE.Matrix4 }>();
+  /** What a creature looked like before, drawn until the new one is modelled. */
+  private before = new Map<PropModel, Array<{ name: PropModel; copy: Copy }>>();
   private eye = new THREE.Vector3();
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
   private gone = false;
@@ -149,8 +154,10 @@ export class Props extends THREE.Group {
 
   /** Takes the things of a world, and the small ones around them. `y` is the height each one stands at. */
   place(things: { object: SceneObject; name: PropModel; y: number; up?: Point }[], clutter: (Clutter & { y: number })[] = []) {
+    const last = new Map(this.home);
     this.copies.clear();
     this.home.clear();
+    this.before.clear();
     for (const { model, x, y, z, up, turn, tint } of clutter) {
       if (this.failed.has(model)) continue;
       const copy: Copy = { matrix: new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + up, z), size: Math.max(...sizeOf(model)), tint: tint ? overPaint(new THREE.Color(tint)) : undefined };
@@ -163,6 +170,12 @@ export class Props extends THREE.Group {
       if (!this.copies.has(name)) this.copies.set(name, []);
       this.copies.get(name)!.push(copy);
       this.home.set(object.id, { name, copy, saved: matrix.clone() });
+      const was = last.get(object.id);
+      if (isCreature(name) && !this.open.has(name) && was && isCreature(was.name) && this.open.has(was.name)) {
+        if (!this.copies.has(was.name)) this.copies.set(was.name, []);
+        this.copies.get(was.name)!.push(was.copy);
+        this.before.set(name, [...this.before.get(name) ?? [], was]);
+      }
     }
     const missing = [...this.copies.keys()].filter((name) => !this.asked.has(name));
     if (missing.length) {
@@ -176,6 +189,42 @@ export class Props extends THREE.Group {
       });
     }
     this.fill();
+    this.tidy();
+  }
+
+  /** Creatures come in endless versions, each with a model of its own. The few that were looked at last stay, beside those of the world. */
+  private tidy() {
+    const unused = [...this.open.keys()].filter((name) => isCreature(name) && !this.copies.get(name)?.length);
+    for (const name of unused.slice(0, Math.max(0, unused.length - IDLE))) {
+      for (const copies of this.open.get(name)!) { copies.dispose(); copies.material.dispose(); for (const level of copies.model.levels) level.dispose(); }
+      this.open.delete(name);
+      this.asked.delete(name);
+    }
+  }
+
+  /** Brings the model of something that isn't in the world like this yet. */
+  async bring(object: SceneObject, old: boolean): Promise<boolean> {
+    const name = this.modelOf(object, old);
+    if (!name) return false;
+    if (!this.asked.has(name)) await this.fetch(name); else while (!this.gone && !this.open.has(name) && !this.failed.has(name)) await new Promise((done) => setTimeout(done, 60));
+    return !this.gone && this.open.has(name);
+  }
+
+  /** A creature by itself with its coat, hair and all, as it stands in the world. Null while its model isn't here. */
+  dressed(object: SceneObject, old: boolean): THREE.Mesh[] | null {
+    const name = this.modelOf(object, old), all = name && isCreature(name) && this.open.get(name);
+    if (!name || !all) return null;
+    return all.map(({ model, material }) => {
+      const many = model.layers ?? 1, geometry = model.levels[0].clone(), mesh = new THREE.InstancedMesh(geometry, material, many), here = new THREE.Matrix4();
+      for (let i = 0; i < many; i++) mesh.setMatrixAt(i, here);
+      mesh.name = model.name;
+      mesh.position.set(...object.position);
+      mesh.rotation.y = object.rotation_y;
+      mesh.scale.copy(propScale(name, object.size));
+      mesh.castShadow = !model.layers;
+      mesh.receiveShadow = true;
+      return mesh;
+    });
   }
 
   /** Whether the model that draws a thing is here. Asks for it when it isn't, for a thing that isn't in the world. */
@@ -192,6 +241,9 @@ export class Props extends THREE.Group {
       const own = isOwn(name), model = await (isCreature(name) ? standing(name.slice("creature/".length)) : own ? openModel("own", name.slice(4)) : openModel(isCar(name) ? "cars" : "props", name)), before = model.levels.length;
       if (this.gone) return;
       this.draw(name, model);
+      for (const { name: was, copy } of this.before.get(name) ?? []) { const list = this.copies.get(was); list?.splice(list.indexOf(copy), 1); }
+      this.before.delete(name);
+      if (isCreature(name)) this.tidy();
       if (own) this.lighter = Promise.all([this.lighter, lighten(model).then(() => {
         if (this.gone || model.levels.length === before) return;
         for (const part of [model, ...model.also ?? []]) looks.delete(part);

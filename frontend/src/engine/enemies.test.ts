@@ -81,6 +81,33 @@ describe("an enemy made of anything", () => {
     expect(steps.hurt()).toBe(0);
   });
 
+  it("shoots arrows that fly flat, and stick in the ground behind whoever they miss", () => {
+    const archer: FoePart = { attacks: [{ how: "throw", thrown: "arrow" }] }, stays = begin([chest("a", 0, -14, archer)]);
+    let high = 0;
+    stays.run(2.2, () => { for (const { at, arrow } of stays.fight.stones) { expect(arrow).toBe(true); high = Math.max(high, at[1]); } });
+    expect(stays.count("flies")).toBe(1);
+    expect(stays.hurt()).toBeCloseTo(18);
+    expect(high).toBeLessThan(2);
+    const moves = begin([chest("a", 0, -14, archer)]);
+    moves.run(2.2, () => { if (moves.fight.stones.length) moves.player.x += 0.09; });
+    expect(moves.hurt()).toBe(0);
+    const [crash] = moves.happened.filter((event) => event.what === "crashes");
+    expect("stone" in crash && crash.stone.at[1]).toBeCloseTo(0, 1);
+    expect("stone" in crash && crash.stone.at[2]).toBeGreaterThan(1);
+  });
+
+  it("comes in a pack that circles whoever it hunts, and nobody walks into another", () => {
+    const wolf: FoePart = { health: 110, speed: 4.6, keeps: 7, attacks: [{ how: "strike" }] }, pack = begin([[-2, -12], [0, -13], [2, -12]].map(([x, z], i) => chest(`w${i}`, x, z, wolf, { size: [0.45, 0.95, 1.6], prop_kind: "creature" })));
+    let closest = Infinity;
+    const sides = new Set<number>();
+    pack.run(14, (time) => {
+      for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) closest = Math.min(closest, Math.hypot(pack.foe(a).x - pack.foe(b).x, pack.foe(a).z - pack.foe(b).z));
+      if (time > 4) for (const i of [0, 1, 2]) sides.add(Math.round(Math.atan2(pack.foe(i).x, pack.foe(i).z) / (Math.PI / 4)));
+    });
+    expect(closest).toBeGreaterThan(0.78);
+    expect(sides.size).toBeGreaterThan(4);
+  });
+
   it("throws stones from afar, where the player was", () => {
     const thrower: FoePart = { attacks: [{ how: "throw" }] }, stays = begin([chest("a", 0, -12, thrower)]);
     let stones = 0;

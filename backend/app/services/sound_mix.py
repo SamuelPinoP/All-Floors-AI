@@ -17,7 +17,8 @@ Sound = Literal[
     "step-grass", "step-sand", "step-stone", "step-snow", "step-wood", "step-water", "run", "swim", "landing",
     "wind", "leaves", "stream", "shore", "rain", "crickets", "bird", "thunder",
     "door", "lift", "coin", "win", "use", "bell", "fire", "fountain", "machine",
-    "knock-wood", "knock-metal", "knock-stone", "knock-soft", "ice", "fireball", "lightning", "golem", "hurt",
+    "knock-wood", "knock-metal", "knock-stone", "knock-soft", "ice", "fireball", "lightning", "golem", "creature",
+    "arrow", "hurt",
 ]
 Heard = Kind | Sound
 # What goes on by itself in a world. A new one is quiet until somebody asks for it (#522).
@@ -53,7 +54,9 @@ _CALLED: tuple[tuple[str, str, str], ...] = (
     ("thunder", r"thunder", "thunder"), ("door", r"doors?", "doors"), ("lift", r"lifts?|elevators?", "lifts"),
     ("coin", r"coins?", "coins"), ("bell", r"bells?", "bells"), ("fire", r"fires?", "fires"),
     ("fountain", r"fountains?", "fountains"), ("machine", r"machines?|motors?|engines?", "machines"),
-    ("golem", r"golems?", "golems"), ("ice", r"ice", "ice"),
+    ("golem", r"golems?", "golems"), ("arrow", r"arrows?|bows?", "arrows"),
+    ("creature", r"creatures?|monsters?|animals?|beasts?|growls?|growling|roars?|roaring", "animals and monsters"),
+    ("ice", r"ice", "ice"),
     ("fights", r"fights?|battles?|fighting|spells?", "fights"), ("things", r"things|objects", "things"),
 )
 _NAME = {of: name for of, _, name in _CALLED} | {

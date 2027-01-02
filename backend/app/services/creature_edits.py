@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from app.engines.creatures import KINDS, kind_of, sized
+from app.engines.creatures import KINDS, fights_as, kind_of, sized
 from app.services.creature_words import COLORS, looks, single
 from app.services.enemy_words import changed, read_about
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, SceneEditBatch
@@ -191,6 +191,8 @@ def creature_changes(message: str, objects: list[dict[str, Any]], selected: str 
             commands.append(own)
         foe = (obj.get("parts") or {}).get("foe")
         if foe and (change or attack):
+            if kind:
+                foe = fights_as(foe, was, kind[0])
             new = changed(
                 foe,
                 {**change, **({"attacks": [attack]} if attack and "attacks" not in change else {})},

@@ -210,7 +210,10 @@ def looks(words: str, form: str = "beast") -> Seen:
     for name, said in (
         ("horn_color", r"horns?|antlers?|claws?|talons?"),
         ("wing_color", r"wings?"),
-        ("", r"tails?|manes?|hair|teeth|fangs?|heads?|legs?|arms?|feet|paws?|ears?|spikes?|spines?|plates|noses?|tusks?"),
+        (
+            "",
+            r"tails?|manes?|hair|teeth|fangs?|heads?|legs?|arms?|feet|paws?|ears?|spikes?|spines?|plates|noses?|tusks?",
+        ),
     ):
         if found := re.search(rf"\b{paint}\s+(?=(?:\w+\s+)?(?P<part>{said})\b)", text, re.I):
             text = f"{text[: found.start()]} {text[found.end() :]}"
@@ -301,6 +304,11 @@ def looks(words: str, form: str = "beast") -> Seen:
         look["rust"] = 1.0
         if form == "biped" and "coat" not in look:
             look.setdefault("metal", "#84776c")
+    # How long its fur is, before fur is what it's covered in.
+    if "hair" not in look and (
+        found := take(r"\b(?:(?P<more>long(?:er)?|thick(?:er)?)|(?:short(?:er)?|thin(?:ner)?))\s+(?:hair|fur|manes?)")
+    ):
+        look["hair"] = 1.7 if found["more"] else 0.45
     for coat, said in (
         ("scales", r"scal(?:es|y|ed)"),
         ("fur", r"furr?y|fur|hairy|shaggy|wooll?y|fluffy"),
@@ -387,7 +395,8 @@ def looks(words: str, form: str = "beast") -> Seen:
     ):
         color = _painted(found)
     for each in unsaid:
-        text = f"{re.sub(rf'(?<![-]){chr(92)}b{each.split('-')[1]}{chr(92)}b', ' ', text)}, {each}"
+        part = each.partition("-")[2]
+        text = re.sub(rf"(?<!-)\b{part}\b", " ", text) + f", {each}"
     return Seen(look, color, foe, re.sub(r"\s+", " ", text).strip())
 
 

@@ -158,7 +158,7 @@ export class Creature {
 
   private pose(delta: number, ground: (x: number, z: number) => number) {
     const { foe, bones, rest, scale, model: { body } } = this, { limbs, neck, tail, belly } = body, follow = (rate: number) => 1 - Math.exp(-delta * rate);
-    const { dozes, time, hangs, goes, runs, trots, moves, still, round, lands, over, t, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, belly);
+    const { dozes, time, hangs, goes, runs, trots, moves, still, round, lands, t, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, belly);
     const sin = Math.sin(foe.turn), cos = Math.cos(foe.turn);
     // The land under its front and its back feet.
     const from = limbs.filter(({ fore }) => !fore), fores = limbs.filter(({ fore }) => fore), z = (legs: Limb[]) => legs.reduce((sum, { foot }) => sum + rest[foot].z, 0) / Math.max(1, legs.length);
@@ -234,7 +234,7 @@ export class Creature {
     for (const [side, sign] of [["L", 1], ["R", -1]] as const) {
       // `forward` lifts the whole arm ahead, `out` to its side, and `fold` bends the elbow.
       const armed = side === "R" ? holds !== "none" && holds !== "bow" : body.shield || holds === "bow", beat = swing * sign * moves * (armed ? 0.35 : 1), strikes = side === "R" || holds === "none" ? 1 : 0.25, guard = body.shield && side === "L" ? 1 : 0;
-      let forward = beat * mix(0.45, 0.85, runs) + 0.03 * breath + (armed ? 0.22 : 0.05) + guard * (0.20 + 0.25 * this.awake), out = 0.03 + 0.02 * breath * still + 0.06 * this.awake + howl * 0.65 + Math.abs(pushed.ahead) * 0.3, fold = 0.16 + 0.10 * moves + runs * 1.15 + (armed ? 0.75 + 0.2 * this.awake : 0.12 * this.awake) + guard * 0.55 + howl * 0.55 + Math.abs(pushed.ahead) * 0.5, turn = guard * -0.55;
+      let forward = beat * mix(0.45, 0.85, runs) + 0.03 * breath + (armed ? 0.22 : 0.05) + guard * (0.20 + 0.25 * this.awake), out = 0.03 + 0.02 * breath * still + 0.06 * this.awake + howl * 0.65 + Math.abs(pushed.ahead) * 0.3, fold = 0.16 + 0.10 * moves + runs * 1.15 + (armed ? 0.75 + 0.2 * this.awake : 0.12 * this.awake) + guard * 0.55 + howl * 0.55 + Math.abs(pushed.ahead) * 0.5; const turn = guard * -0.55;
       if (casts) { forward += (draws * 1.5 + blow * 1.35) * (holds === "staff" && side === "L" ? 0.4 : 1); out += draws * 0.45 - blow * 0.10; fold += draws * 0.9 - blow * 0.35; }
       else if (shoots) {
         const aims = Math.max(draws, blow, ease(0, lands * 0.35, t) * (1 - ease(lands + 0.35, lands + 0.8, t))), pulls = ease(lands * 0.3, lands * 0.85, t) * (1 - ease(lands * 0.98, lands, t));
@@ -258,7 +258,7 @@ export class Creature {
   /** A body on many legs: it lies low, lifts its front legs to threaten, and darts at whoever it bites. */
   private scuttle(delta: number, ground: (x: number, z: number) => number) {
     const { foe, bones, rest, scale, model: { body } } = this, { limbs, tail, belly } = body, follow = (rate: number) => 1 - Math.exp(-delta * rate);
-    const { dozes, time, hangs, goes, moves, round, t, lands, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, belly);
+    const { dozes, time, hangs, goes, moves, round, t, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, belly);
     const rise = (x: number, z: number) => (hangs ? 0 : clamp((ground(foe.x + (Math.cos(foe.turn) * x + Math.sin(foe.turn) * z) * scale, foe.z + (Math.cos(foe.turn) * z - Math.sin(foe.turn) * x) * scale) - foe.y) / scale, -0.4, 0.4)), front = rise(0, 0.35), rear = rise(0, -0.35);
     this.low += ((front + rear) / 2 - this.low) * follow(12);
     this.slope += (Math.atan2(front - rear, 0.7) - this.slope) * follow(12);

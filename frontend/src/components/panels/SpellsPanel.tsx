@@ -159,7 +159,7 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
         <Button kind="danger" disabled={busy} onClick={() => void edit({ type: "remove_spell", spell_id: spell.id }).then((ok) => { if (ok) setChosen(null); })}><Trash size={14} /> Remove</Button>
       </div>
       {said && <p className="editor__note" role="status">{said}</p>}
-      {!foe && <p className="editor__note">Nobody in this world can be fought yet. Add a stone golem or a wraith from Add, under For games.</p>}
+      {!foe && <p className="editor__note">Nobody in this world can be fought yet. Add a creature from Add, or describe one in the chat, such as “three wolves that circle me”.</p>}
     </>}
 
     <FieldGroup title={spells.length ? "Add another" : "Add a spell"} hint={spells.length ? undefined : "Or say it in the chat: an ice spell that lands 20 shards on the enemy with Q."}>

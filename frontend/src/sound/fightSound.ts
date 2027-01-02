@@ -1,10 +1,15 @@
 import type { Happening } from "../engine/fight";
 import { sideOf, type Ear } from "./hearing";
-import type { Shot } from "./recordings";
+import type { FoeVoice } from "../engine/parts";
+import { chance } from "../engine/spells";
+import type { Shot, THROATS } from "./recordings";
 import type { WorldSound } from "./worldSound";
 
 /** Metres at which something is half as loud as close by. What isn't here carries 18. */
-const CARRIES: Partial<Record<Shot, number>> = { "ice-burst": 30, "fire-hit": 32, "bolt-hit": 60, "golem-slam": 32, "golem-roar": 34, "golem-fall": 28, "golem-step": 15 };
+const CARRIES: Partial<Record<Shot, number>> = { "ice-burst": 30, "fire-hit": 32, "bolt-hit": 60, "golem-slam": 32, "golem-roar": 34, "golem-fall": 28, "golem-step": 15, "beast-call": 30, "wood-call": 30, "bird-call": 30, "arrow-hit": 10 };
+/** How tall one is that sounds as it was recorded, in metres. */
+const TALL: Record<(typeof THROATS)[number], number> = { beast: 1.5, hiss: 0.9, dead: 1.8, slime: 1.2, metal: 1.95, wood: 4.2, bird: 1 };
+const isThroat = (voice: FoeVoice): voice is keyof typeof TALL => voice in TALL;
 /** This many of a kind in one frame are enough for an ear. */
 const AT_ONCE = 3;
 
@@ -74,6 +79,14 @@ export class FightSound {
         else if (event.what === "stuns") at("bolt-charge", x, z, 0.7, 1.15);
         else if (event.what === "blinds") at("ice-frost", x, z, 0.7, 0.5);
         else if (event.foe.voice === "none") continue;
+        else if (isThroat(event.foe.voice)) {
+          // The voice of a creature. The larger it is, the deeper.
+          const throat = event.foe.voice, deep = Math.min(1.45, Math.max(0.5, (TALL[throat] / tall) ** 0.45)) * own * (0.94 + 0.12 * chance(x, z + event.foe.attacked));
+          if (event.what === "notices" || event.what === "sees") at(`${throat}-call`, x, z, event.what === "sees" ? 0.7 : 1, deep);
+          else if (event.what === "swings") at(`${throat}-bite`, x, z, 0.85, deep);
+          else if (event.what === "falls") at(`${throat}-fall`, x, z, 1, deep);
+          else at("knock-soft", x, z, Math.min(1, 0.35 + tall * 0.2), deep);
+        }
         else if (event.what === "sees") at("golem-roar", x, z, 0.6, size * 1.1);
         else if (event.foe.voice === "glass" && event.what !== "slams") {
           // Nothing of a wraith is heavy. It rings like cold glass far away, and its cloak rushes.
@@ -84,7 +97,8 @@ export class FightSound {
         // Panes ring as they rise, one after the other along the line, and all break at the end.
         const { field: { x, z, ahead, shape } } = event;
         for (const far of [2, shape.long * 0.4]) at(event.what === "opens" ? "ice-form" : "ice-burst", x + ahead.x * far, z + ahead.z * far, 0.9, event.what === "opens" ? 0.5 : 0.62);
-      } else if ("stone" in event) at("golem-slam", event.stone.at[0], event.stone.at[2], 0.6, 1.5);
+      } else if ("stone" in event && event.stone.arrow) at(event.what === "flies" ? "arrow-fly" : "arrow-hit", event.stone.at[0], event.stone.at[2], 0.9, 0.9 + event.stone.seed * 0.25);
+      else if ("stone" in event) at("golem-slam", event.stone.at[0], event.stone.at[2], 0.6, 1.5);
       else if (event.what === "hurt") this.sound.play("hurt", 0.9);
     }
     voice = { loud: 1, pitch: 1 };
