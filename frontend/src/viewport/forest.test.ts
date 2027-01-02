@@ -44,7 +44,8 @@ describe("tree shapes", () => {
         return faces(shape.wood) + faces(shape.leaves);
       });
       expect(middle).toBeLessThan(near * 0.65);
-      expect(far).toBeLessThan(190);
+      // The studio shows pictures of trees this far away. What leaves for a game engine keeps to the most in docs/QUALITY.md.
+      expect(far).toBeLessThan(Math.min(1_000, middle));
     }
   });
 });

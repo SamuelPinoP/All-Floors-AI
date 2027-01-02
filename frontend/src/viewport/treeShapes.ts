@@ -328,7 +328,7 @@ interface Dress {
 }
 
 /** At each detail, how many sprigs of a hanging shoot one card stands for, how long it is next to a bough, and how wide next to its length. */
-const SLIM = [{ bunch: 1, long: 1, wide: 1 }, { bunch: 4, long: 1.15, wide: 0.36 }, { bunch: 11, long: 1.1, wide: 0.5 }];
+const SLIM = [{ bunch: 1, long: 1, wide: 1 }, { bunch: 4, long: 1.15, wide: 0.36 }, { bunch: 14, long: 1.1, wide: 0.6 }];
 
 /** Hangs a grown crown with leaves. */
 function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size, open, hang, most, boughs, bough, more = [] }: Dress) {
@@ -466,7 +466,7 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
     wood.hinge = null;
   }
   const scale = (sprig.size[0] + sprig.size[1] / 2) / 0.77;
-  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: sprig.size, open: sprig.open, hang: sprig.hang, most: sprig.most, boughs: [1, 4, 8], bough: [0, 1.6 * scale, 2.2 * scale * Math.min(1, R / 1.3)], more });
+  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: sprig.size, open: sprig.open, hang: sprig.hang, most: sprig.most, boughs: [1, 4, 10], bough: [0, 1.6 * scale, 2.2 * scale * Math.min(1, R / 1.3)], more });
   return { wood: wood.finish(habit), leaves: leaves.finish(habit), sprigs: sprigsOf(leaves, habit), ...(habit.fruit && detail < 2 ? { fruit: apples(habit, joints, hinges, crown, random, detail) } : {}) };
 }
 
