@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
 import type { QualityLevel } from "../quality";
+import type { Blossom } from "../meadow/blossoms";
 import type { SkyState } from "../skyModel";
-import type { Wind } from "../wind";
+import { GROUND_NOISE } from "../terrainSurface";
+import { WIND_GLSL, type Wind } from "../wind";
 import { awake, Butterflies, Flock, gustAt, Leaves, treesOf, type Nature } from "./flight";
 import { birdShape, butterflyShape, leafShape } from "./shapes";
 
@@ -88,8 +90,9 @@ const SEEDS_INK = /* glsl */ `
   }`;
 
 /** Wings turn about the body they are joined to. `bend` gives a corner's new place from its `part`. */
-function winged(material: THREE.MeshStandardMaterial, attributes: string, bend: string, ink: string, name: string): THREE.MeshStandardMaterial {
+function winged(material: THREE.MeshStandardMaterial, attributes: string, bend: string, ink: string, name: string, uniforms: Record<string, THREE.IUniform> = {}): THREE.MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute vec2 part;\n${attributes}\nvarying vec2 vPart;\nvarying vec3 vOwn;\n${shader.vertexShader}`
       .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
         vec3 bent = position, bentNormal = objectNormal;
@@ -142,6 +145,8 @@ export interface Moment {
   /** What the camera looks at. */
   focus: THREE.Vector3;
   wind: Wind;
+  /** The flowers near here. */
+  flowers: readonly Blossom[];
   state: SkyState;
   snow: number;
   /** How much snow lies. */
@@ -166,6 +171,7 @@ export class Life {
   private flocks: Flock[];
   private drawn: { leaves: THREE.InstancedMesh; butterflies: THREE.InstancedMesh; birds: THREE.InstancedMesh };
   private wings: THREE.InstancedBufferAttribute;
+  private perches: THREE.InstancedBufferAttribute;
   private strokes: THREE.InstancedBufferAttribute;
   private seeds: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> | null = null;
   private place = new THREE.Matrix4();
@@ -174,8 +180,9 @@ export class Life {
   private spot = new THREE.Vector3();
   private scale = new THREE.Vector3();
 
-  constructor(level: QualityLevel, private suns: THREE.DirectionalLight[]) {
-    const most = MOST[level];
+  constructor(level: QualityLevel, private suns: THREE.DirectionalLight[], wind: Wind) {
+    // Little of it moves for people who ask their system for less motion.
+    const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, most = calm ? { ...MOST.low, leaves: 8 } : MOST[level];
     this.leaves = new Leaves(most.leaves);
     this.butterflies = new Butterflies(most.butterflies);
     this.flocks = most.flocks.map((count) => new Flock(count));
@@ -189,13 +196,22 @@ export class Life {
     };
     const leaf = thin(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.72 }), 0.7);
     leaf.customProgramCacheKey = () => "loose leaf";
-    const butterfly = thin(winged(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 }), "attribute float raised;", `
+    const butterfly = thin(winged(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 }), `attribute float raised;
+      // The foot of the flower it sits on, and how far that swings.
+      attribute vec3 perch;
+      uniform float windTime, windStrength;
+      uniform vec2 windDirection;
+      ${GROUND_NOISE}
+      ${WIND_GLSL}`, `
         if (abs(part.x) > 0.5) {
           // The back wing follows a little later.
           float lift = mix(-0.32, 1.5, raised) * (position.z < 0.0 ? 0.93 : 1.0), out_ = abs(position.x);
           bent = vec3(part.x * out_ * cos(lift), position.y + out_ * sin(lift), position.z);
           bentNormal = vec3(-part.x * sin(lift), cos(lift), 0.0);
-        }`, PATTERN, "butterfly"), 0.55);
+        }
+        // It swings with the flower it sits on (coverSway in plants.ts).
+        vec2 sway = windDirection * windStrength * perch.z * (0.10 + windGust(perch.xy, windTime, windDirection));
+        bent += transpose(mat3(instanceMatrix)) * vec3(sway.x, -dot(sway, sway), sway.y) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);`, PATTERN, "butterfly", { windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction }), 0.55);
     const bird = winged(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.58 }), "attribute vec3 stroke;", `
         if (abs(part.x) > 0.0) {
           // An arm that swings, and a hand that follows it. Folded, both lie along the body.
@@ -210,7 +226,9 @@ export class Life {
     this.drawn = { leaves: make(leafShape(), leaf, most.leaves, "loose leaves"), butterflies: make(butterflyShape(), butterfly, most.butterflies, "butterflies"), birds: make(birdShape(), bird, birds, "birds") };
     this.wings = new THREE.InstancedBufferAttribute(new Float32Array(most.butterflies), 1).setUsage(THREE.DynamicDrawUsage);
     this.strokes = new THREE.InstancedBufferAttribute(new Float32Array(birds * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.perches = new THREE.InstancedBufferAttribute(new Float32Array(most.butterflies * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.drawn.butterflies.geometry.setAttribute("raised", this.wings);
+    this.drawn.butterflies.geometry.setAttribute("perch", this.perches);
     this.drawn.birds.geometry.setAttribute("stroke", this.strokes);
     this.leaves.all.forEach(({ tone }, i) => { const at = tone ** 1.5 * (LEAF_TONES.length - 1.001); this.drawn.leaves.setColorAt(i, LEAF_TONES[Math.floor(at)].clone().lerp(LEAF_TONES[Math.floor(at) + 1], at % 1)); });
     this.butterflies.all.forEach(({ kind }, i) => this.drawn.butterflies.setColorAt(i, WINGS[kind]));
@@ -244,7 +262,7 @@ export class Life {
   /** Nobody lives here any more. */
   leave() { this.nature = null; this.group.visible = false; }
 
-  update(delta: number, { camera, you, focus, wind, state, snow, white, indoors, rows }: Moment) {
+  update(delta: number, { camera, you, focus, wind, flowers, state, snow, white, indoors, rows }: Moment) {
     const { nature } = this;
     this.group.visible = nature !== null;
     if (!nature) return;
@@ -259,7 +277,7 @@ export class Life {
       const gust = gustAt(this.clock + i * each, wind.strength.value);
       if (close) {
         this.leaves.step(each, nature, around, much.leaves, gust, way);
-        this.butterflies.step(each, nature, around, you, much.butterflies, wind.strength.value);
+        this.butterflies.step(each, nature, around, you, much.butterflies, wind.strength.value, flowers);
       }
       birds = 0;
       for (const [k, flock] of this.flocks.entries()) if (flock.step(each, nature, around, you, k < Math.ceil(much.birds * this.flocks.length))) for (const bird of flock.birds) this.show(birds++, bird);
@@ -280,9 +298,11 @@ export class Life {
       this.butterflies.all.forEach((one, i) => {
         this.set(butterflies, i, Number.isFinite(one.x) ? one : { x: 0, y: -1e4, z: 0 }, 0.036 * one.size * one.shown, one.turn, one.state === "rests" ? -0.15 : 0.12, 0);
         this.wings.setX(i, one.wings);
+        const { foot, swing = 0 } = one.goal;
+        this.perches.setXYZ(i, foot?.[0] ?? 0, foot?.[1] ?? 0, swing * one.held);
       });
       butterflies.count = this.butterflies.all.length;
-      butterflies.instanceMatrix.needsUpdate = this.wings.needsUpdate = true;
+      butterflies.instanceMatrix.needsUpdate = this.wings.needsUpdate = this.perches.needsUpdate = true;
     }
     this.light(delta, camera, wind, state, close && !indoors ? much.seeds : 0, rows);
   }

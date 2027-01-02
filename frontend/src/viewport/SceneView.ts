@@ -456,7 +456,7 @@ export class SceneView {
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
     this.weather.onStrike = (storm) => this.sound.thunder(storm);
-    this.life = new Life(this.quality.level, this.rig.suns);
+    this.life = new Life(this.quality.level, this.rig.suns, this.foliageWind);
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.stale());
@@ -2314,7 +2314,7 @@ export class SceneView {
     const { state } = this.rig;
     if (!this.preview || !state) return;
     this.life.update(delta, {
-      camera: this.camera, you: this.walker?.position ?? null, focus: this.controls.target, wind: this.foliageWind, state,
+      camera: this.camera, you: this.walker?.position ?? null, focus: this.controls.target, wind: this.foliageWind, flowers: this.groundCover?.blossoms ?? [], state,
       snow: this.weather.falling.snow, white: this.weather.lying.snow, indoors, rows: this.renderer.domElement.height,
     });
   }

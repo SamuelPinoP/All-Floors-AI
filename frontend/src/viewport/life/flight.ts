@@ -1,4 +1,5 @@
 import type { Preview } from "../../types";
+import type { Blossom } from "../meadow/blossoms";
 
 /**
  * Small life in the air of a world: leaves that come loose, butterflies and birds. Here is where each of them is and what
@@ -115,7 +116,10 @@ export interface Butterfly {
   x: number; y: number; z: number; turn: number;
   /** How far its wings are up, from 0 flat to 1 closed over its back. */
   wings: number;
-  goal: { x: number; y: number; z: number };
+  /** Where it's going, or sits. A flower there has a foot and swings in the wind, and whoever sits on it swings along. */
+  goal: { x: number; y: number; z: number } & Partial<Blossom>;
+  /** How much it holds on to that flower, from 0 to 1. */
+  held: number;
   age: number; ends: number; beat: number; kind: number; size: number;
   /** 0 while it's gone for the night, 1 when it's about. */
   shown: number;
@@ -127,11 +131,11 @@ export const FLUTTER = 17;
 export class Butterflies {
   readonly all: Butterfly[];
   constructor(count: number, private dice: Dice = Math.random) {
-    this.all = Array.from({ length: count }, (_, i) => ({ state: "flies", x: Infinity, y: 0, z: 0, turn: 0, wings: 0, goal: { x: 0, y: 0, z: 0 }, age: 0, ends: 0, beat: dice() * 6, kind: i % 4, size: between(dice, 0.85, 1.2), shown: 0 }) as Butterfly);
+    this.all = Array.from({ length: count }, (_, i) => ({ state: "flies", x: Infinity, y: 0, z: 0, turn: 0, wings: 0, goal: { x: 0, y: 0, z: 0 }, held: 0, age: 0, ends: 0, beat: dice() * 6, kind: i % 4, size: between(dice, 0.85, 1.2), shown: 0 }) as Butterfly);
   }
 
   /** A flower to go to: somewhere grass grows, no further than a few metres on. Null where there is none. */
-  private flower(nature: Nature, from: { x: number; z: number }, near: number, far: number, flowers: readonly { x: number; y: number; z: number }[]): Butterfly["goal"] | null {
+  private flower(nature: Nature, from: { x: number; z: number }, near: number, far: number, flowers: readonly Blossom[]): Butterfly["goal"] | null {
     const { dice } = this, close = flowers.filter((one) => { const d = away(one, from); return d > near && d < far; });
     if (close.length) return close[Math.floor(dice() * close.length)];
     for (let tries = 0; tries < 6; tries++) {
@@ -142,7 +146,7 @@ export class Butterflies {
   }
 
   /** `you` is somebody they keep away from, and `flowers` are blossoms that are known to stand near here. */
-  step(delta: number, nature: Nature, eye: { x: number; z: number }, you: { x: number; z: number } | null, much: number, wind: number, flowers: readonly { x: number; y: number; z: number }[] = []) {
+  step(delta: number, nature: Nature, eye: { x: number; z: number }, you: { x: number; z: number } | null, much: number, wind: number, flowers: readonly Blossom[] = []) {
     const { dice } = this;
     this.all.forEach((one, i) => {
       const wanted = i < Math.round(much * this.all.length);
@@ -158,6 +162,7 @@ export class Butterflies {
       if (one.state === "rests") {
         // Slowly open, slowly shut.
         one.wings = 0.52 + 0.46 * Math.sin(one.age * 1.5 + one.beat);
+        one.held = 1;
         if (one.age < one.ends && !scared) return;
         const next = this.flower(nature, one, 0.8, scared ? 9 : 5, flowers) ?? one.goal;
         Object.assign(one, { state: "flies", goal: next, age: 0 });
@@ -165,6 +170,7 @@ export class Butterflies {
       one.beat += delta * 2 * Math.PI * (8.5 + Math.sin(one.age * 3.1 + i) * 2);
       one.wings = 0.5 + 0.5 * Math.sin(one.beat);
       const { goal } = one, far = away(one, goal), landing = smooth(1.1, 0, far);
+      one.held = Math.max(one.held - delta * 3, 1 - smooth(0.05, 0.4, far));
       // Never straight on: it wavers from side to side, drops and catches itself.
       const waver = Math.sin(one.age * 4.3 + i * 2.1) * 0.9 + Math.sin(one.age * 1.9 + i) * 0.7;
       one.turn += turnTo(one.turn, Math.atan2(goal.x - one.x, goal.z - one.z) + waver * (1 - landing)) * Math.min(1, delta * 7);

@@ -98,10 +98,10 @@ describe("butterflies", () => {
   });
 
   it("choose blossoms that are known to stand there", () => {
-    const flowers = [{ x: 4, y: ground(4, 3) + 0.4, z: 3 }, { x: 6, y: ground(6, 1) + 0.3, z: 1 }, { x: 3, y: ground(3, 6) + 0.35, z: 6 }], all = new Butterflies(3, dice(7)), at = new Set<string>();
+    const flowers = [[4, 3, 0.4], [6, 1, 0.3], [3, 6, 0.35]].map(([x, z, high]) => ({ x, y: ground(x, z) + high, z, foot: [x, z] as [number, number], swing: high })), all = new Butterflies(3, dice(7)), at = new Set<string>();
     for (let t = 0; t < 60; t += 1 / 30) {
       all.step(1 / 30, nature, eye, null, 1, 0.2, flowers);
-      for (const one of all.all) if (one.state === "rests") at.add(`${one.x},${one.z}`);
+      for (const one of all.all) if (one.state === "rests" && one.age > 0) { at.add(`${one.x},${one.z}`); expect(one.held).toBe(1); }
     }
     expect(at.size).toBeGreaterThan(1);
     for (const one of at) expect(flowers.map(({ x, z }) => `${x},${z}`)).toContain(one);
