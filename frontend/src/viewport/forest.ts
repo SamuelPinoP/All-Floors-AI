@@ -11,6 +11,7 @@ import { broadLeaves } from "./foliage/sprigs";
 import { pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { GROUND_NOISE } from "./terrainSurface";
 import { BARK_PEAK, barkTiles, NATURAL_BARK, type BarkTiles } from "./treeBark";
+import { markOf, shapeOf, SHAPES } from "./treeChoice";
 import { ageOf, AGES, EACH, isNamed, NAMED_TREES } from "./treeHabits";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind, type TreeShape } from "./treeShapes";
 import { Trodden, TRODDEN_GLSL } from "./meadow/trodden";
@@ -19,8 +20,6 @@ import { WIND_GLSL, type Wind } from "./wind";
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead", shrub: "bush", moss_patch: "bush" };
 const SPECIES: Record<string, TreeKind> = { palm: "palm", broadleaf: "broadleaf", dead: "dead" };
 for (const kind of NAMED_TREES) KINDS[`${kind}_tree`] = SPECIES[kind] = kind;
-/** Different trees of each kind, the same ones close by and far away. */
-const SHAPES = 5;
 
 /** The kind of tree to draw, or null for objects that are not trees or have a material of their own. */
 export function treeKind(object: Pick<SceneObject, "kind" | "asset" | "material" | "species">): TreeKind | null {
@@ -72,23 +71,17 @@ interface Look { key: string; shape: number; detail: TreeDetail; close: boolean;
 
 interface Batch { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh | null; fruit: THREE.InstancedMesh | null }
 
-function hash(text: string) {
-  let value = 2166136261;
-  for (let i = 0; i < text.length; i++) value = Math.imul(value ^ text.charCodeAt(i), 16777619);
-  return (value ^ (value >>> 15)) >>> 0;
-}
-
 /** What the planner calls every tree's bark. It means that nobody chose a colour, so each kind has its own. */
 const PLAIN_BARK = "#4a3628";
 
 function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain"]): Tree {
   const object = terrain ? seated(planted, terrain) : planted;
-  const mark = hash(object.id), vary = (shift: number, by: number) => 1 + (((mark >>> shift) & 255) / 255 - 0.5) * by;
+  const mark = markOf(object.id), vary = (shift: number, by: number) => 1 + (((mark >>> shift) & 255) / 255 - 0.5) * by;
   const leaf = new THREE.Color(object.asset?.materials.trim ?? object.accent), body = object.asset?.materials.body ?? PLAIN_BARK;
   const bark = new THREE.Color(body === PLAIN_BARK ? BARK_TONE[kind] ?? NATURAL_BARK[BARK_OF[kind]] : body).multiplyScalar(vary(14, 0.24));
   leaf.setRGB(leaf.r * vary(2, 0.34), leaf.g * vary(6, 0.16), leaf.b * vary(10, 0.30));
   return {
-    id: object.id, kind, shape: mark % 60, at: new THREE.Vector3(...object.position),
+    id: object.id, kind, shape: shapeOf(object), at: new THREE.Vector3(...object.position),
     height: object.size[1], width: Math.max(object.size[0], object.size[2]), turn: object.rotation_y, leaf, bark,
   };
 }

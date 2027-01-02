@@ -47,6 +47,7 @@ from app.services import (
     grass_chat,
     block_chat,
     houses,
+    more_designs,
     oceans,
     people_chat,
     quick_chat,
@@ -122,7 +123,7 @@ log = logging.getLogger("prompt2world.generation")
 # What the chat makes designs of from its words, by rules.
 BUILT = {"house": houses, "block": block_chat, "wall": wall_chat, "bridge": bridge_chat}
 # What has a place in the world, so the next design can take it.
-PLACED = {**BUILT, "enemy": enemy_designs}
+PLACED = {**BUILT, "enemy": enemy_designs, "more": more_designs}
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -1264,11 +1265,14 @@ class GenerationService:
                 engine = self._chat_fallback_engine(
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
                     reason="An everyday sentence, which needs no local AI.")
-                if reply is None and quick.more:
+                more, kept = quick.more, None
+                if reply is None and not at_once and (kept := await asyncio.to_thread(self._others, applied, quick)):
+                    more = f"{more} {more_designs.OFFER}".strip()
+                if reply is None and more:
                     said = self._chat_edit_result(applied, engine, project)["reply"] if quick.commands else ""
-                    reply = f"{said} {quick.more}".strip()
-                return await self._record_chat(
-                    project_id, message, self._chat_edit_result(applied, engine, project, reply))
+                    reply = f"{said} {more}".strip()
+                result = self._chat_edit_result(applied, engine, project, reply)
+                return await self._record_chat(project_id, message, result | ({"designs": kept} if kept else {}))
 
             if self.settings.model_configured:
                 try:
@@ -1486,6 +1490,17 @@ class GenerationService:
         near = asked.looking_at or (0.0, 0.0)
         at = whereabouts.find(words, project, near, asked.selected_object_id) if words else None
         return (words, [*at]) if at else (None, None)
+
+    def _others(self, applied: dict[str, Any], quick: quick_chat.Quick) -> dict[str, Any] | None:
+        """What a message keeps of the designs beside the one tree or car that it put in the world."""
+        recipe = more_designs.recipe_of(quick.commands[0]) if len(quick.commands) == 1 else None
+        added = [change["object_id"] for change in applied["changes"] if change["type"] == "add_object"]
+        if recipe is None or len(added) != 1:
+            return None
+        project = applied["project"]
+        standing = next(obj for obj in project["preview"]["objects"] if obj["id"] == added[0])
+        made = more_designs.beside(recipe, EnvironmentBlueprint.model_validate(project["blueprint"]), standing)
+        return self._kept("more", recipe, made, None) | {"picked": [made[0]["id"]], "placed": added[0]}
 
     async def _swap(
         self, project: dict[str, Any], turn: dict[str, Any], kept: dict[str, Any], design: dict[str, Any],

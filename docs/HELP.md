@@ -47,6 +47,7 @@ Everyday changes happen at once, and the local AI isn't asked:
 
 - `Add three benches by the road.` `Add a small red car here.` `Put a car and two crates in front of the house.`
 - `Add an old oak by the lake and a row of birches.` `Plant a row of ten poplars along the road.` `Add an orchard.` `Add three young willows here.`
+- `Add a red car.` `Add a van by the house.` `Turn the car into an off-roader.` `Give the oak another shape.`
 - `Make it bigger.` `Make the house twice as tall.` `Make the bench 3 m wide.` `Make all the cars blue.`
 - `Move it 10 meters north.` `Move the bench a bit to the left.` `Move the car to the lake.` `Turn it around.`
 - `Delete the bench.` `Remove all the trees.` `Undo that.`
@@ -61,6 +62,8 @@ Ask for a house and it stands there at once, with or without the local AI:
 - `Add a small red wooden cabin.` or `Make a bigger house.`
 
 **Conversation > See the designs** shows it beside three others that differ in shape, walls and roof. **Pick** puts another one in its place, and one **Ctrl Z** brings the first one back. **More like this** and **Others** make four more. Select a house to change it by hand: under **Building**, **Mood** makes it friendly or scary, and **In the front room** sets what waits there: a treasure chest, a glowing crystal, a telescope, a gramophone or an old book. Press **E** beside it in Play.
+
+**A tree or a car** stands at once too, and **Conversation > See the designs** has three others: other kinds of tree, or an old, a young and an autumn one of the kind you named, and for a car a sedan, a small car, an off-roader, a sports car or a van. **Pick** puts another one in its place. By hand, select a tree and change its **Age** and **Shape**, or a car and change its **Kind**.
 
 Walls work the same way, as long, high and thick as you like:
 

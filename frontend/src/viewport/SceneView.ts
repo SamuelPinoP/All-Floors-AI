@@ -1518,6 +1518,8 @@ export class SceneView {
 
   /** Somebody or something that isn't in the world, to look at before it is picked. */
   async meet(object: SceneObject): Promise<Stand | null> {
+    // Another car than the ones of this world has its model still to come.
+    if (object.kind === "vehicle") await this.buildings.props.bring(object, this.buildings.old);
     if (object.kind !== "person") return this.disposed ? null : new ThingStand(this.renderer, this.modelAlone({ ...object, position: [0, 0, 0], rotation_y: 0 }));
     const model = await this.crowd.alone(object);
     if (!this.disposed) return new PersonStand(this.renderer, model, object.size[1]);
