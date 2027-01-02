@@ -328,10 +328,16 @@ internal sealed class StudioWindow : Form
                     {
                         buttons.Check();
                         // The page knows where the window's buttons are, and leaves them room.
-                        string room = await view.ExecuteScriptAsync("(() => { const bar = document.querySelector('.topbar');" +
-                            "return Math.round(parseFloat(getComputedStyle(bar).paddingRight) * devicePixelRatio) >= " + buttons.Width +
-                            " && Math.abs(bar.getBoundingClientRect().height * devicePixelRatio - " + buttons.Height + ") < 2 ? 'ok'" +
-                            ": getComputedStyle(bar).paddingRight + ' ' + bar.getBoundingClientRect().height + ' at ' + devicePixelRatio })()");
+                        // It tells the window how high its bar is, so right after another screen came up the two need a moment to agree.
+                        string room = "";
+                        for (int tries = 0; tries < 20 && room != "\"ok\""; tries++)
+                        {
+                            if (tries > 0) await Task.Delay(250, stopping.Token);
+                            room = await view.ExecuteScriptAsync("(() => { const bar = document.querySelector('.topbar');" +
+                                "return Math.round(parseFloat(getComputedStyle(bar).paddingRight) * devicePixelRatio) >= " + buttons.Width +
+                                " && Math.abs(bar.getBoundingClientRect().height * devicePixelRatio - " + buttons.Height + ") < 2 ? 'ok'" +
+                                ": getComputedStyle(bar).paddingRight + ' ' + bar.getBoundingClientRect().height + ' at ' + devicePixelRatio })()");
+                        }
                         if (room != "\"ok\"") throw new InvalidOperationException("The window's buttons (" + buttons.Size + ") cover the studio's bar: " + room);
                         if (screenshot != null)
                         {
