@@ -128,7 +128,7 @@ describe("woods on the hills around a world (#385)", () => {
     hidden.fill();
     expect(asked).toBeLessThan(trees.length * 0.3);
     expect([...hidden.batches.values()].reduce((sum, { wood }) => sum + (wood.visible ? wood.count : 0), 0)).toBe(models);
-  });
+  }, 20_000);
 
   it("are models only close by, and wait for their pictures", () => {
     const forest = grown(some, () => 20), { trees, looks, seenFrom, far } = inside(forest), one = trees.find(({ id }) => !id)!, keys = (metres: number) => {

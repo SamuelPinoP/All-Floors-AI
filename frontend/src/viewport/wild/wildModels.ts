@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { barkGrain, exportGrowing, growingShape, type Growing, type GrownShapes, type TreeLooks } from "../forest";
+import { barkGrain, exportGrowing, growingShape, isLow, type Growing, type GrownShapes, type TreeLooks } from "../forest";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
 import type { BarkKind, TreeDetail } from "../treeShapes";
 import { RIBS, wildShape } from "./shapes";
@@ -14,8 +14,8 @@ export interface WildModel {
   scale: THREE.Vector3;
   /** Its parts at one level of detail, before `scale`. Copies share their shapes and surfaces. */
   parts: (detail: TreeDetail) => THREE.Mesh[];
-  /** Whether it stops who walks into it. */
-  solid: boolean;
+  /** Whether it stops who walks into it: all of it, or only its stem. */
+  solid: boolean | "stem";
 }
 
 /** A thing as `Wild` draws it. */
@@ -172,18 +172,22 @@ export class WildModels {
     };
   }
 
-  /** A bush, which the forest draws. */
+  /** A bush or a young tree, which the forest draws. */
   bush(bush: Growing): WildModel {
+    const name = isLow(bush.kind) ? "Bush" : "Young tree";
     return {
-      key: `${bush.kind}-${growingShape(bush)}`, name: "Bush", at: bush.at, turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bush.turn),
-      scale: new THREE.Vector3(bush.width, bush.height, bush.width), solid: false,
-      parts: (detail) => (exportGrowing([{ ...bush, name: "Bush" }], this.looks, detail, this.grown)[0].children as THREE.Mesh[]).slice(),
+      key: `${bush.kind}-${growingShape(bush)}`, name, at: bush.at, turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bush.turn),
+      scale: new THREE.Vector3(bush.width, bush.height, bush.width), solid: isLow(bush.kind) ? false : "stem",
+      parts: (detail) => (exportGrowing([{ ...bush, name }], this.looks, detail, this.grown)[0].children as THREE.Mesh[]).slice(),
     };
   }
 }
 
+/** The stem of a young tree `tall` metres high, as a shape to collide with. Play stops a walker just as close to it (WildBlocks). */
+export const stemOf = (tall: number) => new THREE.CylinderGeometry(0.05, 0.05, tall, 8).translate(0, tall / 2, 0);
+
 /** Wild things as nodes of one file, each with a name of its own. */
-export function wildNodes(models: WildModel[], detail: (model: WildModel) => TreeDetail = ({ solid }) => (solid ? 0 : 1)): THREE.Group[] {
+export function wildNodes(models: WildModel[], detail: (model: WildModel) => TreeDetail = ({ solid }) => (solid === true ? 0 : 1)): THREE.Group[] {
   const counts = new Map<string, number>();
   return models.map((model) => {
     const group = new THREE.Group(), count = (counts.get(model.name) ?? 0) + 1;
