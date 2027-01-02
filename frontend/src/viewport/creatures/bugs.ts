@@ -83,7 +83,7 @@ export function bug(plan: BugPlan): Body {
   // Legs, in pairs from front to back, which step two by two.
   const pairs = plan.legs / 2, reach = 0.56 * plan.span;
   for (let i = 0; i < pairs; i++) {
-    const t = pairs === 1 ? 0.5 : i / (pairs - 1), turn = (pairs === 3 ? [0.62, 1.52, 2.42] : [0.55, 1.15, 1.85, 2.55, 2.8])[i], out = Math.sin(turn), ahead = Math.cos(turn), size = (pairs === 3 ? [0.9, 0.92, 1.18] : [1.08, 0.96, 0.92, 1.16, 1])[i] * reach, r = 0.021 * stout * (1.06 - 0.1 * t);
+    const t = pairs === 1 ? 0.5 : i / (pairs - 1), turn = (pairs === 3 ? [0.62, 1.52, 2.42] : plan.pincers ? [0.98, 1.42, 1.95, 2.50, 2.8] : [0.55, 1.15, 1.85, 2.55, 2.8])[i], out = Math.sin(turn), ahead = Math.cos(turn), size = (pairs === 3 ? [0.9, 0.92, 1.18] : [1.08, 0.96, 0.92, 1.16, 1])[i] * reach, r = 0.021 * stout * (1.06 - 0.1 * t);
     const root: V3 = [0.088 * F * W, H - 0.008, (0.125 - 0.215 * t) * F], hip: V3 = [root[0] + out * 0.045 * F, H + 0.012, root[2] + ahead * 0.045 * F];
     const knee: V3 = [hip[0] + out * size * 0.44, H + size * (plan.sting ? 0.30 : 0.42), hip[2] + ahead * size * 0.44], ankle: V3 = [hip[0] + out * size * 1.04, 0.105 * plan.stands + 0.02, hip[2] + ahead * size * 1.04], foot: V3 = [ankle[0] + out * size * 0.10, 0.008, ankle[2] + ahead * size * 0.10];
     const limb = `leg${i}`;
