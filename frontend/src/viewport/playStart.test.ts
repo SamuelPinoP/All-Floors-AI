@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
-import { openingView } from "./playStart";
+import { meetingView, openingView } from "./playStart";
 import { canWalk, groundHeight } from "./playWorld";
 import { hitsRock, rocksOf } from "./scenery/rockPlaces";
 
@@ -79,5 +79,32 @@ describe("the first view of Play", () => {
     });
     expect(shown.length).toBeGreaterThan(0);
     expect(hitsRock({ x: view.x - way.x * 4.6, z: view.z - way.z * 4.6 }, preview, 0.5)).toBe(false);
+  });
+});
+
+describe("the first view of an enemy that somebody wants to meet", () => {
+  const wolf = (x: number, z: number, turn = 0): SceneObject => ({ ...thing("wolf", "prop", x, z, [0.45, 0.95, 1.6]), prop_kind: "creature", rotation_y: turn, parts: { foe: { health: 90 } } });
+  const sees = (view: { x: number; z: number; yaw: number }, { position: [x, , z] }: SceneObject) => { const way = ahead(view), away = Math.hypot(x - view.x, z - view.z); return [away, ((x - view.x) * way.x + (z - view.z) * way.z) / away]; };
+
+  it("is in front of it, a few steps away, and looks at it, wherever it stands", () => {
+    for (const enemy of [wolf(0, 0), wolf(-120, 90, 2), wolf(60, -150, -1.1)]) {
+      const view = meetingView(world(() => 0, [enemy]), enemy)!, [away, straight] = sees(view, enemy);
+      expect(away).toBeGreaterThan(8);
+      expect(away).toBeLessThan(22);
+      expect(straight).toBeCloseTo(1, 5);
+      expect(Math.sin(enemy.rotation_y) * (view.x - enemy.position[0]) + Math.cos(enemy.rotation_y) * (view.z - enemy.position[2])).toBeCloseTo(away, 3);
+    }
+  });
+
+  it("goes round to another side when a house stands in front of it", () => {
+    const enemy = wolf(0, 0), house = thing("house", "building", 0, 9, [14, 8, 10]), preview = world(() => 0, [enemy, house]), view = meetingView(preview, enemy)!;
+    expect(canWalk(view, preview)).toBe(true);
+    expect(view.z).toBeLessThan(9);
+    expect(sees(view, enemy)[1]).toBeCloseTo(1, 5);
+  });
+
+  it("is nowhere when it stands in the sea, and Play begins where it always does", () => {
+    const enemy = wolf(0, 0);
+    expect(meetingView(world((x, z) => (Math.hypot(x, z) < 90 ? -9 : 4), [enemy], 0), enemy)).toBeNull();
   });
 });
