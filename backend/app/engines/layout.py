@@ -13,7 +13,7 @@ import math
 import random
 from dataclasses import dataclass
 from functools import partial
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
@@ -26,6 +26,10 @@ Point = tuple[float, float]
 ROAD_LIFT_M = 0.25
 DECK_M = 1.2
 ROAD_STEP_M = 8.0
+# How much a road may climb for each metre, so that somebody can walk it. Ways are looked for with a little to spare,
+# because corners are rounded and the ground is fitted to the road afterwards.
+STEEPEST = 0.35
+CLIMB = 0.29
 
 
 @dataclass(frozen=True)
@@ -168,6 +172,9 @@ class Routes:
         self.used: set[int] = set()
         # Places a road would rather go round, and how many times more they cost.
         self.dear: dict[int, float] = {}
+        # A road along the very edge of the world would have half of its width outside. It only ends there.
+        brink = self.half - max(14.0, hf.size_m * 0.02)
+        self.rim = [max(abs(x), abs(z)) > brink for x, z in spots]
 
     def index(self, x: float, z: float) -> int:
         column = round(clamp((x + self.half) / self.cell, 0, self.n - 1))
@@ -214,6 +221,8 @@ class Routes:
                     step *= reuse
                 if to in self.dear:
                     step *= self.dear[to]
+                if self.rim[to]:
+                    step *= 4
                 if spent + step < cost.get(to, math.inf):
                     cost[to] = spent + step
                     came[to] = at
@@ -254,28 +263,239 @@ class Routes:
                 break
             ends.append((end, away))
         ways: list[list[Point]] = []
+        climbs, through = None, True
         for number, (end, _) in enumerate(ends):
             # The main road doesn't double back on itself. Branches share it as far as they can.
             _, came = self.spread(start, 6.0 if number < 2 else 0.45)
             path = [end]
             while path[-1] in came:
                 path.append(came[path[-1]])
-            self.used.update(path)
-            ways.append([self.spot(i) for i in reversed(path)])
-        if len(ways) >= 2:
+            way = [self.spot(i) for i in reversed(path)]
+            if digging(self.hf, self._rounded(way, ROUND)) > DIG_M:
+                # Too steep to walk. Somebody who builds a road there goes up across the slope, and turns back on it.
+                climbs = climbs or Climbs(self.hf)
+                up = climbs.way(way[0], way[-1], *((ways, []) if number < 2 else ([], ways)))
+                if number == 1 and close_by(up, ways[0]):
+                    up = climbs.way(way[0], way[-1], [], ways)
+                # It has wider bends, which is worth some digging.
+                if digging(self.hf, self.smooth(up)) < digging(self.hf, self.smooth(way)) + DIG_M * 2:
+                    way = up
+            if number == 1 and close_by(way, ways[0]):
+                # One way up is enough. The second road leaves the first where the easy ground begins.
+                through = False
+            self.used.update(self.index(*spot) for spot in resample(way, self.cell))
+            ways.append(way)
+        if len(ways) >= 2 and through:
             ways = [ways[0][::-1] + ways[1][1:], *ways[2:]]
-        return [self.smooth(way) for way in ways if len(way) >= 2]
+        lines: list[list[Point]] = []
+        for number, way in enumerate(way for way in ways if len(way) >= 2):
+            # Where two roads go the same way there is one road, and the other begins where it leaves.
+            beside = [i for i, spot in enumerate(way) if gap_to(spot, ways[:number])[0] < self.cell * 0.75]
+            last = max(beside, default=-1)
+            if last >= 0:
+                way = [gap_to(way[last], lines)[1], *way[last + 1:]]
+            if number == 0 or sum(math.dist(a, b) for a, b in pairwise(way)) > ROAD_STEP_M * 4:
+                lines.append(self.smooth(way))
+        return lines[:count]
 
     def smooth(self, way: list[Point]) -> list[Point]:
-        """Round the corners of a way, keeping to dry ground, with a point every few metres."""
+        """Round the corners of a way, keeping to dry ground, with a point every few metres.
+
+        Rounding makes a way shorter. One that winds up a hill keeps as much of its length as it needs.
+        """
+        found = self._rounded(way, ROUND)
+        for passes in (12, 6, 3):
+            if digging(self.hf, found) <= DIG_M:
+                break
+            found = min(found, self._rounded(way, passes), key=partial(digging, self.hf))
+        return found
+
+    def _rounded(self, way: list[Point], passes: int) -> list[Point]:
         line = resample(way, ROAD_STEP_M)
-        for _ in range(26):
-            line = [line[0]] + [
-                bent if self.hf.is_land(*bent, 1.0, over_rivers=True) else here
-                for before, here, after in zip(line, line[1:], line[2:], strict=False)
-                for bent in [((before[0] + 2 * here[0] + after[0]) / 4, (before[1] + 2 * here[1] + after[1]) / 4)]
-            ] + [line[-1]]
-        return resample(line, ROAD_STEP_M)
+        for _ in range(passes):
+            line = self._relaxed(line, 0.0)
+        line = resample(line, ROAD_STEP_M)
+        # A hairpin is as wide as a road needs to turn round in it.
+        for _ in range(3):
+            for _ in range(40):
+                line = self._relaxed(line, ROAD_STEP_M / BEND_M)
+            line = resample(line, ROAD_STEP_M)
+        return line
+
+    def _relaxed(self, line: list[Point], most: float) -> list[Point]:
+        """The same line with every corner drawn in a little that turns more than ``most``, where the ground is dry."""
+        turns = turns_of(line)
+        return [line[0]] + [
+            bent if turns[i] > most and self.hf.is_land(*bent, 1.0, over_rivers=True) else here
+            for i, (before, here, after) in enumerate(zip(line, line[1:], line[2:], strict=False), 1)
+            for bent in [((before[0] + 2 * here[0] + after[0]) / 4, (before[1] + 2 * here[1] + after[1]) / 4)]
+        ] + [line[-1]]
+
+
+class Climbs:
+    """Ways up what is too steep to go straight up: across the slope, with a bend where it has to turn back."""
+
+    # Every direction that leads from one place to another without passing a third.
+    STEPS = [(dx, dy) for dx in range(-4, 5) for dy in range(-4, 5) if math.gcd(dx, dy) == 1]
+
+    def __init__(self, hf: Heightfield) -> None:
+        self.grid = Routes(hf, min(129, max(65, round(hf.size_m / 9) | 1)))
+        grid, n = self.grid, self.grid.n
+        # A road evens out the small humps, so it doesn't have to go round them.
+        high = grid.heights
+        grid.heights = [
+            sum(high[iy * n + ix] for iy in range(max(0, i // n - 1), min(n, i // n + 2))
+                for ix in range(max(0, i % n - 1), min(n, i % n + 2)))
+            / ((min(n, i // n + 2) - max(0, i // n - 1)) * (min(n, i % n + 2) - max(0, i % n - 1)))
+            for i in range(n * n)
+        ]
+        self.steps = [(dx, dy, math.hypot(dx, dy) * grid.cell, math.atan2(dy, dx)) for dx, dy in self.STEPS]
+
+    def way(self, start: Point, end: Point, others: list[list[Point]], shared: list[list[Point]]) -> list[Point]:
+        """The best way from ``start`` to ``end`` that keeps clear of ``others`` and goes along ``shared`` for as long
+        as it can. A straight line where there is none."""
+        grid, n, heights = self.grid, self.grid.n, self.grid.heights
+        first, last = grid.nearest_dry(*start), grid.nearest_dry(*end)
+        if first is None or last is None:
+            return [start, end]
+        taken = {index for other in others for spot in other for index in grid.around(*spot, grid.cell * 1.5)
+                 if math.dist(spot, start) > grid.cell * 4}
+        goal = grid.spot(last)
+        along = {grid.index(*spot) for way in shared for spot in resample(way, grid.cell)}
+        # Beside a road that it doesn't take, a way keeps its distance.
+        taken |= {index for way in shared for spot in resample(way, grid.cell)
+                  for index in grid.around(*spot, grid.cell * 1.5)} - along
+        cost, came, heading = {first: 0.0}, dict[int, int](), dict[int, tuple[float, float]]()
+        done = set[int]()
+        queue = [(math.dist(grid.spot(first), goal), first)]
+        while queue:
+            at = heapq.heappop(queue)[1]
+            if at == last:
+                break
+            if at in done:
+                continue
+            done.add(at)
+            x, y, high, spent, came_by = at % n, at // n, heights[at], cost[at], heading.get(at)
+            for dx, dy, length, way in self.steps:
+                if not (0 <= x + dx < n and 0 <= y + dy < n):
+                    continue
+                to = at + dy * n + dx
+                if to in done or not grid.dry[to]:
+                    continue
+                climb = (heights[to] - high) / length
+                steep = abs(climb)
+                if steep > 0.6:
+                    continue
+                step = length * (1.0 + (steep / 0.14) ** 2)
+                if steep > CLIMB:
+                    step *= 40 * (steep / CLIMB) ** 2
+                # How far the ground between lies above or below the road.
+                most = max(abs(dx), abs(dy))
+                for k in range(1, most):
+                    px, py = x + dx * k / most, y + dy * k / most
+                    ix, iy = int(px), int(py)
+                    a = heights[iy * n + ix]
+                    b = heights[min(n - 1, iy + (py > iy)) * n + min(n - 1, ix + (px > ix))]
+                    off = abs(a + (b - a) * (px - ix + py - iy) - high - (heights[to] - high) * k / most)
+                    if off > 2.0:
+                        step += (off - 2.0) ** 2 * 6
+                    if not grid.dry[iy * n + ix]:
+                        step += 500
+                if came_by is not None:
+                    turned = abs(math.remainder(way - came_by[0], math.tau))
+                    # A bend needs room, and nobody builds one that isn't needed.
+                    if turned > min(1.4, (length + came_by[1]) / 2 / BEND_M):
+                        continue
+                    step += 34.0 * turned * turned
+                if grid.river[to]:
+                    step += grid.cell * 5
+                if grid.rim[to]:
+                    step *= 4
+                if to in taken:
+                    step *= 4
+                elif at in along and to in along:
+                    step *= 0.1
+                if spent + step < cost.get(to, math.inf):
+                    cost[to], came[to], heading[to] = spent + step, at, (way, length)
+                    heapq.heappush(queue, (spent + step + (0 if along else math.dist(grid.spot(to), goal)), to))
+        if last not in came:
+            return [start, end]
+        path = [last]
+        while path[-1] in came:
+            path.append(came[path[-1]])
+        return [start, *(grid.spot(i) for i in path[-2:0:-1]), end]
+
+
+def close_by(one: list[Point], other: list[Point], apart: float = 16.0, start: float = 60.0) -> bool:
+    """Whether two ways from one place come near each other again after they have left it."""
+    far = [[spot for spot in resample(way, ROAD_STEP_M) if math.dist(spot, way[0]) > start] for way in (one, other)]
+    return any(math.dist(a, b) < apart for a in far[0] for b in far[1])
+
+
+def even(hf: Heightfield, line: list[Point], heights: list[float], decks: list[float] | None = None) -> list[float]:
+    """The heights along a line, cut into the ground and piled up on it as little as it takes to climb no more than
+    somebody can walk. The line never goes under its ``decks``."""
+    # Where a road turns back on itself it is nearly flat, or its two arms would meet in a step.
+    bends = [max(0.0, turn - 0.35) for turn in turns_of(line)]
+    steps = [math.dist(a, b) * CLIMB * max(0.15, 1 - (bends[i] + bends[i + 1]) / 0.8)
+             for i, (a, b) in enumerate(pairwise(line))]
+
+    def spread(values: list[float], sign: int) -> list[float]:
+        # How low or how high the line may lie, seen from every other place on it.
+        out = list(values)
+        for order in (range(1, len(out)), range(len(out) - 2, -1, -1)):
+            for i in order:
+                before = i - order.step
+                out[i] = sign * max(sign * out[i], sign * out[before] - steps[min(i, before)])
+        return out
+
+    level = [(low + high) / 2 for low, high in zip(spread(heights, 1), spread(heights, -1), strict=True)]
+    if decks and max(decks) > -math.inf:
+        level = [max(a, b) for a, b in zip(level, spread(decks, 1), strict=True)]
+    return level
+
+
+def ramped(points: list[list[float]]) -> bool:
+    """Lift what lies below a stretch of a road that is too steep to walk. True when something had to be lifted."""
+    lifted = False
+    for order in (pairwise(points), pairwise(points[::-1])):
+        for high, low in order:
+            least = high[1] - math.dist((high[0], high[2]), (low[0], low[2])) * STEEPEST * 0.97
+            if low[1] < least - 0.02:
+                low[1], lifted = round(least, 2), True
+    return lifted
+
+
+# How often the corners of a way are rounded, where the ground lets it.
+ROUND = 26
+# How tight a bend may be, from its middle.
+BEND_M = 9.0
+# How deep a road may be cut into a hill, or how high piled up, before another way is looked for.
+DIG_M = 3.0
+
+
+def digging(hf: Heightfield, line: list[Point]) -> float:
+    """How far the ground has to go up or down at most, for somebody to walk along this line."""
+    heights = [hf.height_at(x, z) for x, z in line]
+    return max((abs(a - b) for a, b in zip(even(hf, line, heights), heights, strict=True)), default=0.0)
+
+
+def turns_of(line: list[Point]) -> list[float]:
+    """How much a line turns at each of its points, in radians."""
+    ways = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in pairwise(line)]
+    return [0.0, *(abs(math.remainder(b - a, math.tau)) for a, b in pairwise(ways)), 0.0][:len(line)]
+
+
+def gap_to(spot: Point, lines: list[list[Point]]) -> tuple[float, Point]:
+    """How far the nearest of some lines is from a spot, and where on it that is."""
+    best = (math.inf, spot)
+    for line in lines:
+        for (ax, az), (bx, bz) in pairwise(line):
+            dx, dz = bx - ax, bz - az
+            t = clamp(((spot[0] - ax) * dx + (spot[1] - az) * dz) / max(1e-9, dx * dx + dz * dz), 0.0, 1.0)
+            near = (ax + dx * t, az + dz * t)
+            best = min(best, (math.dist(spot, near), near))
+    return best
 
 
 def resample(line: list[Point], step: float) -> list[Point]:
@@ -295,8 +515,9 @@ def resample(line: list[Point], step: float) -> list[Point]:
     return [*out, line[-1]]
 
 
-def level_profile(hf: Heightfield, line: list[Point]) -> list[float]:
-    """How high the road lies along ``line``: evened out, and on a bridge over each river."""
+def level_profile(hf: Heightfield, line: list[Point], lanes: Lanes | None = None) -> list[float]:
+    """How high the road lies along ``line``: evened out, on a bridge over each river, never steeper than somebody
+    can walk, and as high as the ``lanes`` that it crosses."""
     heights = [hf.height_at(x, z) for x, z in line]
     decks = []
     for x, z in line:
@@ -307,7 +528,17 @@ def level_profile(hf: Heightfield, line: list[Point]) -> list[float]:
             max(deck, sum(heights[max(0, i - 1):i + 2]) / len(heights[max(0, i - 1):i + 2]))
             for i, deck in enumerate(decks)
         ]
-    return [height + ROAD_LIFT_M for height in heights]
+    level = even(hf, line, heights, decks)
+    if lanes:
+        near = [lanes.nearest(x, z) for x, z in line]
+        meets = {i: high - ROAD_LIFT_M for i, (gap, high) in enumerate(near) if gap < 2.0 and high > decks[i]}
+        walked = [0.0, *accumulate(math.dist(a, b) for a, b in pairwise(line))]
+        for i, height in enumerate(level):
+            away = [(high, abs(walked[i] - walked[j]) * CLIMB) for j, high in meets.items()]
+            least = max((high - room for high, room in away), default=height)
+            most = min((high + room for high, room in away), default=height)
+            level[i] = (least + most) / 2 if least > most else clamp(height, least, most)
+    return [height + ROAD_LIFT_M for height in level]
 
 
 def reshape(hf: Heightfield, wanted: dict[int, tuple[float, float]]) -> list[int]:

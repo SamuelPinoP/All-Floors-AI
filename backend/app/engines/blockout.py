@@ -110,9 +110,12 @@ def _road_runs(
     road_id: str,
     label: str,
     width: float,
+    others: list[dict[str, Any]],
     max_runs: int = 4,
 ) -> list[dict[str, Any]]:
-    """The parts of a line that lie on dry land or a bridge, as roads. Scraps are left out."""
+    """The parts of a line that lie on dry land or a bridge, as roads that meet the ``others`` at the same height.
+    Scraps are left out."""
+    lanes = layout.Lanes(others)
     runs: list[list[layout.Point]] = [[]]
     for x, z in raw:
         if hf.is_land(x, z, 0.4, over_rivers=True):
@@ -130,7 +133,7 @@ def _road_runs(
             "width_m": round(width, 1),
             "points": [
                 [round(x, 2), round(y, 2), round(z, 2)]
-                for (x, z), y in zip(run, layout.level_profile(hf, run), strict=True)
+                for (x, z), y in zip(run, layout.level_profile(hf, run, lanes), strict=True)
             ],
         }
         for idx, run in enumerate(runs[:max_runs])
@@ -204,9 +207,9 @@ def _build_roads(
     if spec.network != "grid":
         wanted = spec.main_roads if spec.network != "minimal" else 1
         name = "Radial" if spec.network == "radial" else "Trail"
-        for i, line in enumerate(layout.Routes(hf).roads(site.x, site.z, wanted)[:wanted]):
+        for i, line in enumerate(layout.Routes(hf).roads(site.x, site.z, wanted)):
             roads.extend(_road_runs(line, hf, f"rd_{'r' if name == 'Radial' else 'o'}{i}", f"{name} {i + 1}",
-                                    spec.width_m))
+                                    spec.width_m, roads))
         return _with_circles(roads, hf)
 
     # Streets cross at right angles. The main ones run on to the edge of the land.
@@ -235,7 +238,7 @@ def _build_roads(
             key = f"rd_{'v' if turned else 'h'}{number}"
             label = f"{'Boulevard' if turned else 'Arterial'} {number + 1}" if artery else f"Street {len(roads) + 1}"
             width = spec.width_m * (1.1 if turned else 1.0) if artery else max(5.0, spec.width_m * 0.7)
-            roads.extend(_road_runs(raw, hf, key, label, width, max_runs=4 if artery else 1))
+            roads.extend(_road_runs(raw, hf, key, label, width, roads, max_runs=4 if artery else 1))
     return _with_circles(roads, hf)
 
 
@@ -284,7 +287,10 @@ def _circle_at_end(
         heights = [hf.height_at(*spot) for spot in around]
         if (all(hf.is_land(*spot, 0.4) for spot in around) and max(heights) - min(heights) < radius * 0.8
                 and min(others.gap(*spot) for spot in ring) > width):
-            level = round(sum(heights) / len(heights) + layout.ROAD_LIFT_M, 2)
+            # As high as its ground, and no steeper to get to than the rest of the road.
+            (bx, before, bz) = kept[-1]
+            room = math.dist((bx, bz), ring[0]) * layout.CLIMB
+            level = round(clamp(sum(heights) / len(heights) + layout.ROAD_LIFT_M, before - room, before + room), 2)
             meet = [round(ring[0][0], 2), level, round(ring[0][1], 2)]
             return [*kept, meet], [[round(px, 2), level, round(pz, 2)] for px, pz in ring], width
     return None
@@ -295,14 +301,15 @@ def _street_end(hf: Heightfield, frame: layout.Rect, line: float, start: float, 
     half = hf.size_m / 2
     at, step = start, layout.ROAD_STEP_M
     before = hf.height_at(*(frame.at(line, at) if turned else frame.at(at, line)))
-    afloat = 0
+    afloat, street = 0, [frame.at(line, at) if turned else frame.at(at, line)]
     while abs(at) < hf.size_m * 1.5:
         x, z = frame.at(line, at + way * step) if turned else frame.at(at + way * step, line)
         if max(abs(x), abs(z)) > half or not hf.is_land(x, z, 1.0, over_rivers=True):
             break
         height = hf.height_at(x, z)
         afloat = afloat + 1 if hf.nearest_river(x, z)[0] < 2 else 0
-        if abs(height - before) / step > 0.42 or afloat > 6:
+        street.append((x, z))
+        if abs(height - before) / step > 0.42 or afloat > 6 or layout.digging(hf, street) > layout.DIG_M:
             break  # a hill, or a river it would run along instead of across
         at, before = at + way * step, height
     return at
@@ -535,10 +542,14 @@ def _fit_ground(hf: Heightfield, roads: list[dict[str, Any]], lanes: layout.Lane
         pads.append((layout.Rect(x, z, reach * 1.5, reach * 1.5, town.site.yaw), sum(rim) / len(rim)))
     if not pads and not roads:
         return
-    layout.grade(hf, [(road["points"], road["width_m"]) for road in roads], pads)
-    for road in roads:
-        for point in road["points"]:
-            point[1] = round(max(point[1], hf.height_at(point[0], point[2]) + 0.15), 2)
+    for _ in range(3):
+        layout.grade(hf, [(road["points"], road["width_m"]) for road in roads], pads)
+        for road in roads:
+            for point in road["points"]:
+                point[1] = round(max(point[1], hf.height_at(point[0], point[2]) + 0.15), 2)
+        # Where two roads ask for the same ground, one of them may get a step in it. Pile up the lower side.
+        if not any([layout.ramped(road["points"]) for road in roads]):
+            break
 
 
 def _buildings(bp: EnvironmentBlueprint, hf: Heightfield, town: Town) -> list[dict[str, Any]]:
