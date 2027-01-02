@@ -1,5 +1,5 @@
 import type { Skin, V3 } from "./clay";
-import { crowned, headOn, HEADS, mixed, shaded, type BeastPlan, type Body, type Coloured, type Hard, type HeadShape, type Ridge } from "./beast";
+import { crowned, headOn, HEADS, wing, mixed, shaded, type BeastPlan, type Body, type Coloured, type Hard, type HeadShape, type Ridge } from "./beast";
 import { Maker, type How } from "./maker";
 
 export type Weapon = "none" | "club" | "sword" | "axe" | "hammer" | "spear" | "dagger" | "bow" | "staff" | "scythe";
@@ -26,6 +26,7 @@ export interface BipedPlan extends Coloured {
   mane: number;
   tail: { long: number; thick: number };
   ridge: BeastPlan["ridge"];
+  wings: BeastPlan["wings"];
   claws: number;
   weapon: Weapon;
   /** In its other hand. */
@@ -66,13 +67,14 @@ export function biped(plan: BipedPlan): Body {
   const trunk = (bone: string, a: V3, b: V3, ra: number, rb: number, how: How = {}) => make.add(bone, up(a), up(b), ra, rb, { way: [0, -1, -0.15], ...how });
   const limb = (bone: string, a: V3, b: V3, ra: number, rb: number, how: How = {}) => make.add(bone, bone.startsWith("arm") ? arm(a) : low(a), bone.startsWith("arm") ? arm(b) : low(b), ra, rb, how);
   const F = plan.fat;
-  if (flesh || wood) {
-    const s = wood ? 0.07 : 0.05, soft = { soft: s };
+  if (wood) timber(make, plan, { up, low, arm, shoulder, elbow, wrist, k });
+  else if (flesh) {
+    const soft = { soft: 0.05 };
     limb("hips", [0.050, 0.97, 0.005], [0.085, 0.93, -0.02], 0.105 * k, 0.098 * k, { ...soft, skin: dim });
     limb("hips", [0.085, 0.955, -0.060], [0.085, 0.89, -0.050], 0.082 * k, 0.070 * k, { ...soft, skin: dim });
     trunk("waist", [0, 1.04, 0.005], [0, 1.20, 0.0], 0.112 * k * (1 + 0.25 * F), 0.108 * k * (1 + 0.1 * F), { ...soft, wide: 1.22 });
     if (F > 0) trunk("waist", [0, 1.12, 0.045 + 0.055 * F], [0, 1.06, 0.050 + 0.06 * F], 0.125 * k * F ** 0.5, 0.115 * k * F ** 0.5, { wide: 1.15, soft: 0.07, skin: pale });
-    if (F < 0.5 && flesh) for (const y of [1.20, 1.13, 1.06]) trunk("waist", [0.032, y, 0.088 * k], [0.034, y - 0.025, 0.088 * k], 0.030 * k, 0.028 * k, { soft: 0.022, skin: pale });
+    if (F < 0.5) for (const y of [1.20, 1.13, 1.06]) trunk("waist", [0.032, y, 0.088 * k], [0.034, y - 0.025, 0.088 * k], 0.030 * k, 0.028 * k, { soft: 0.022, skin: pale });
     trunk("chest", [0, 1.23, -0.005], [0, 1.395, -0.015], 0.126 * k, 0.132 * k, { ...soft, wide: 1.28 });
     trunk("chest", [0.066, 1.375, 0.070 * k], [0.130, 1.405, 0.045 * k], 0.066 * k, 0.050 * k, { soft: 0.03, skin: pale });
     trunk("chest", [0.118, 1.35, -0.050], [0.085, 1.16, -0.030], 0.076 * k, 0.048 * k, soft);
@@ -113,13 +115,20 @@ export function biped(plan: BipedPlan): Body {
 
   // Feet.
   const f = plan.feet;
-  if (!plates && !machine) {
+  if (wood) {
+    // Roots that grip the ground.
+    make.add("legC", low([0.112, 0.100, -0.012]), [0.112, 0.040 * f, 0], 0.058 * k ** 0.7, 0.062 * f, { soft: 0.04 });
+    for (const [i, turn] of [-2.3, -1.1, -0.35, 0.35, 1.1, 2.2].entries()) {
+      const long = (0.15 + 0.035 * ((i * 7) % 3)) * f, root = (t: number, y: number, bend = 0): V3 => [0.112 + Math.sin(turn + bend) * long * t, y, Math.cos(turn + bend) * long * t], bone = Math.cos(turn) > 0.4 ? "legD" : "legC";
+      make.add(bone, root(0.15, 0.050 * f), root(0.60, 0.022 * f, 0.12), 0.030 * f, 0.020 * f, { soft: 0.025 }); make.add(bone, root(0.60, 0.022 * f, 0.12), root(1.15, 0.004, -0.08), 0.020 * f, 0.006, { soft: 0.010 });
+    }
+  } else if (!plates && !machine) {
     const sole = bones ? skin() : dim, q = bones ? 0.62 : 1;
     make.add("legC", low([0.112, 0.085, -0.014]), [0.112, 0.036 * f, -0.050 * f], 0.032 * k ** 0.5 * q, 0.031 * f * q, { soft: 0.03, skin: sole });
     make.add("legC", [0.112, 0.060 * f, 0.0], [0.119, 0.034 * f, 0.085 * f], 0.035 * f * q, 0.029 * f * q, { wide: 1.25, soft: 0.03, skin: sole });
-    const toes = wood ? 3 : 4;
+    const toes = 4;
     for (let i = 0; i < toes; i++) {
-      const x = 0.119 + (i - (toes - 1) / 2) * 0.023 * f, r = (i === 0 ? 0.0165 : 0.0138) * f * (bones ? 0.72 : 1), to: V3 = [x + (i - 1.5) * 0.004, 0.014 * f, (0.142 - 0.010 * i) * f + (wood ? 0.05 : 0)];
+      const x = 0.119 + (i - (toes - 1) / 2) * 0.023 * f, r = (i === 0 ? 0.0165 : 0.0138) * f * (bones ? 0.72 : 1), to: V3 = [x + (i - 1.5) * 0.004, 0.014 * f, (0.142 - 0.010 * i) * f];
       make.add("legD", [x, 0.026 * f, 0.090 * f], to, r * 1.06, r, { soft: 0.008, skin: sole });
       if (plan.claws) make.grow("legD", [to, [to[0], 0.016 * f, to[2] + 0.016 * f], [to[0], 0.003, to[2] + 0.030 * f * plan.claws]], r * 0.6, 0.0008, colors.claw, shaded(colors.claw, 1.5));
     }
@@ -127,6 +136,7 @@ export function biped(plan: BipedPlan): Body {
   for (const [side, sign] of [["L", 1], ["R", -1]] as const) make.limbs.push({ upper: `legA${side}`, lower: `legB${side}`, end: `legC${side}`, foot: `legD${side}`, side: sign, fore: false, steps: sign > 0 ? [0, 0, 0] : [0.5, 0.5, 0.5] });
 
   const head = crown(make, plan, nape);
+  if (wood) branches(make, plan, { up, arm, shoulder });
   const tail: string[] = [];
   if (plan.tail.long) {
     const links = 6, long = 0.9 * plan.tail.long;
@@ -138,8 +148,52 @@ export function biped(plan: BipedPlan): Body {
       tail.push(name); from = to; parent = name;
     }
   }
+  const tips = plan.wings.kind === "none" ? undefined : wing(plan, up([0.075, 1.40, -0.105 * k]), up([0.060, 1.08, -0.085 * k]), { add: (bone, a, b, ra, rb, more) => make.add(bone, a, b, ra, rb, more), pair: (name, parent, place, own) => make.pair(name, parent, place, own), skin: (color, more) => make.skin(color, more), hard: make.hard, sails: make.sails }, true);
   const ridge: Ridge | null = plan.ridge ? { chain: ["head", "neck1", "neck0", "chest", "waist", "hips", ...tail], size: plan.ridge.size * 1.3, kind: plan.ridge.kind, color: mixed(colors.dark, colors.claw, 0.5), tip: colors.claw, along: [0.5, 1, 0.4] } : null;
-  return make.body({ head, neck: ["neck0", "neck1", "head"], tail, ridge, tall: head[1][1] - 0.02, belly: hipY * 0.95, stance: "biped", fine: plates || machine ? 0.68 : bones ? 0.85 : 1, holds: plan.weapon, shield: plan.shield, layers: carried(plan, { up, low, arm, palm, elbow, wrist, shoulder, k }) });
+  return make.body({ head, neck: ["neck0", "neck1", "head"], tail, ridge, tips, wings: Boolean(tips), tall: head[1][1] - 0.02, belly: hipY * 0.95, stance: "biped", fine: plates || machine ? 0.68 : bones ? 0.85 : 1, holds: plan.weapon, shield: plan.shield, layers: carried(plan, { up, low, arm, palm, elbow, wrist, shoulder, k }) });
+}
+
+/** A body of twisted trunks. */
+function timber(make: Maker, { colors }: BipedPlan, { up, low, arm, shoulder, elbow, wrist, k }: Frame & { k: number }) {
+  const dark = make.skin(mixed(colors.body, colors.dark, 0.5)), { sin, cos } = Math;
+  // Strands that wind around a line from one place to the other.
+  const twist = (bone: string, place: At, a: V3, b: V3, ra: number, rb: number, strands: number, turns: number, from = 0) => {
+    make.add(bone, place(a), place(b), ra * 0.80, rb * 0.80, { soft: 0.03, skin: dark });
+    for (let s = 0; s < strands; s++) for (let i = 0; i < 3; i++) {
+      const at = (t: number): V3 => { const turn = from + s / strands * Math.PI * 2 + t * turns, r = (ra + (rb - ra) * t) * 0.58, p = mixed(a, b, t); return place([p[0] + cos(turn) * r, p[1], p[2] + sin(turn) * r]); }, thick = (t: number) => (ra + (rb - ra) * t) * (0.50 + 0.06 * sin(s * 2.4 + t * 5));
+      make.add(bone, at(i / 3), at((i + 1) / 3), thick(i / 3), thick((i + 1) / 3), { soft: 0.014 });
+    }
+  };
+  twist("hips", up, [0, 0.90, -0.005], [0, 1.06, 0], 0.150 * k, 0.132 * k, 6, 0.5);
+  twist("waist", up, [0, 1.02, 0], [0, 1.25, 0], 0.132 * k, 0.150 * k, 6, 0.7, 0.5);
+  twist("chest", up, [0, 1.20, -0.005], [0, 1.50, -0.02], 0.155 * k, 0.140 * k, 7, 0.6, 1.2);
+  make.add("chest", up([0.07, 1.34, 0]), up([0.185, 1.46, -0.01]), 0.085 * k, 0.082 * k, { soft: 0.05 }); make.add("chest", up([0.05, 1.20, 0.03 * k]), up([0.15, 1.43, 0.045 * k]), 0.040 * k, 0.046 * k, { soft: 0.02 });
+  twist("neck0", up, [0, 1.46, -0.015], [0, 1.64, 0.012], 0.092 * k ** 0.7, 0.070 * k ** 0.7, 5, 0.8);
+  make.add("armA", arm([shoulder[0] + 0.012, shoulder[1] + 0.012, shoulder[2]]), arm(shoulder), 0.088 * k, 0.070 * k, { soft: 0.03 });
+  twist("armA", arm, shoulder, elbow, 0.068 * k, 0.046 * k, 4, 1.6); make.add("armB", arm(elbow), arm([elbow[0] + 0.014, elbow[1] - 0.01, elbow[2] - 0.012]), 0.052 * k, 0.040 * k, { soft: 0.02 }); twist("armB", arm, elbow, wrist, 0.046 * k, 0.042 * k, 4, 1.8, 0.7);
+  twist("legA", low, [0.092, 0.93, 0], [0.112, 0.52, 0.012], 0.110 * k, 0.074 * k, 5, 1.1); make.add("legB", low([0.112, 0.515, 0.030]), low([0.112, 0.49, 0.026]), 0.062 * k, 0.050 * k, { soft: 0.03 }); twist("legB", low, [0.112, 0.52, 0.012], [0.112, 0.09, -0.012], 0.072 * k, 0.058 * k, 5, 1.1, 0.4);
+  // A hollow in its chest, and knots.
+  make.add("chest", up([0.012, 1.285, 0.158 * k]), up([0, 1.325, 0.165 * k]), 0.030 * k, 0.036 * k, { cut: true, soft: 0.02 });
+  for (const [x, y] of [[0.085, 1.16], [0.050, 1.05]]) make.add("waist", up([x, y, 0.112 * k]), up([x, y + 0.01, 0.128 * k]), 0.030 * k, 0.020 * k, { soft: 0.014, skin: dark });
+}
+
+/** Branches that grow from its shoulders and its head, with leaves at their ends. */
+function branches(make: Maker, { colors }: BipedPlan, { up, arm, shoulder }: Pick<Frame, "up" | "arm" | "shoulder">) {
+  let seed = 7;
+  const roll = (from: number, to: number) => { seed = (seed * 16807) % 2147483647; return from + (to - from) * (seed / 2147483647); };
+  const grow = (bone: string, at: V3, way: V3, long: number, r: number, left: number) => {
+    const bent: V3 = [way[0] + roll(-0.3, 0.3), way[1] + roll(0, 0.3), way[2] + roll(-0.3, 0.3)], far = Math.hypot(...bent), to: V3 = [at[0] + bent[0] / far * long, at[1] + bent[1] / far * long, at[2] + bent[2] / far * long], half: V3 = [(at[0] + to[0]) / 2 + roll(-0.1, 0.1) * long, (at[1] + to[1]) / 2, (at[2] + to[2]) / 2 + roll(-0.1, 0.1) * long];
+    make.grow(bone, [at, half, to], r, r * 0.55, colors.body, mixed(colors.body, colors.dark, 0.3), { rough: 0.9 });
+    if (left) for (let i = 0; i < 2; i++) grow(bone, i ? half : to, [bent[0] / far + roll(-0.7, 0.7), bent[1] / far + roll(-0.1, 0.5), bent[2] / far + roll(-0.7, 0.7)], long * roll(0.55, 0.75), r * 0.55, left - 1);
+    if (left < 2) for (let i = 0; i < 7; i++) {
+      const from = mixed(half, to, roll(0.2, 1)), w: V3 = [roll(-1, 1), roll(-0.35, 0.9), roll(-1, 1)], l = roll(0.075, 0.120) / Math.hypot(...w), tip: V3 = [from[0] + w[0] * l, from[1] + w[1] * l, from[2] + w[2] * l], green = mixed(shaded(colors.second, 1.5), shaded(colors.second, 0.6), roll(0, 1));
+      make.grow(bone, [from, mixed(from, tip, 0.5), tip], roll(0.022, 0.032), 0.004, green, shaded(green, 1.5), { rough: 0.55, flat: 0.08, lies: true, few: true });
+    }
+  };
+  // A beard of roots and moss.
+  for (let i = 0; i < 7; i++) { const x = 0.008 + i * 0.011, long = 0.20 - i * 0.018 + roll(-0.02, 0.02), from = up([x, 1.625, 0.075 - i * 0.008]), to = up([x + roll(-0.01, 0.02), 1.625 - long, 0.105 - i * 0.006]); make.grow("head", [from, [from[0] + roll(-0.01, 0.01), (from[1] + to[1]) / 2, to[2] + 0.012], to], 0.0085, 0.0015, mixed(colors.body, colors.second, 0.3 * (i % 3)), mixed(colors.body, colors.second, 0.6), { rough: 0.9, few: true }); }
+  for (const [x, y, z] of [[0.05, 0.9, -0.5], [0.5, 0.8, -0.2], [0.35, 1, 0.1]] as V3[]) grow("head", up([x * 0.13, 1.80, -0.03 + z * 0.1]), [x, y, z], 0.16, 0.018, 2);
+  for (const [x, y, z] of [[0.3, 1, -0.3], [0.8, 0.8, 0.2]] as V3[]) grow("armA", arm([shoulder[0] + x * 0.04, shoulder[1] + 0.05, shoulder[2] + z * 0.05]), [x, y, z], 0.15, 0.020, 2);
 }
 
 type At = (at: V3) => V3;
@@ -291,7 +345,8 @@ function crown(make: Maker, plan: BipedPlan, nape: V3): [V3, V3] {
       const e = plan.ears, root = at(0.080, 1.722, -0.008), tip: V3 = [root[0] + r(0.060 * e), root[1] + r(0.040 * e), root[2] - r(0.030 * e)];
       add("head", root, tip, r(0.0235), r(0.0060), { soft: 0.012, skin }); add("head", [root[0] + r(0.016), root[1] + r(0.004), root[2] + r(0.018)], [tip[0], tip[1], tip[2] + r(0.006)], r(0.0150), r(0.0032), { cut: true, soft: 0.006 });
     }
-    const eye = at(0.0335, 1.7200, 0.0800), size = r(0.0125);
+    const eye = at(0.0335, 1.7200, bark ? 0.0700 : 0.0800), size = r(bark ? 0.0150 : 0.0125);
+    if (bark) { add("head", at(0.036, 1.722, 0.096), at(0.034, 1.719, 0.066), r(0.0250), r(0.0200), { cut: true, soft: 0.012 }); for (const [a, b] of [[[0.012, 1.738, 0.088], [0.075, 1.768, 0.050]], [[0.058, 1.700, 0.060], [0.066, 1.640, 0.044]], [[0.018, 1.790, 0.062], [0.014, 1.742, 0.090]]] as V3[][]) add("head", at(...a), at(...b), r(0.0165), r(0.0110), { soft: 0.014, skin: brow }); }
     add("head", [eye[0] + size * 0.3, eye[1], eye[2] + size * 0.9], [eye[0] + size * 0.4, eye[1], eye[2] + size * 1.6], size * 1.05, size * 1.1, { cut: true, soft: 0.006 });
     const lid = make.skin(mixed(colors.body, colors.dark, 0.55), { hair: 0 });
     for (const [y, w] of [[0.74, 0.34], [-0.78, 0.30]]) add("head", [eye[0] - size * 0.75, eye[1] + size * y * 0.75, eye[2] + size * 0.62], [eye[0] + size * 0.85, eye[1] + size * y, eye[2] + size * 0.42], size * w, size * w, { soft: size * 0.3, skin: lid });

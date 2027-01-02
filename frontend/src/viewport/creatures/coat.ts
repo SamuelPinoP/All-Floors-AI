@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { feels } from "../foes/skin";
 
 /** What a creature is covered in. */
-export const SKINS = ["fur", "hide", "scales", "bone", "shell", "metal", "bark"] as const;
+export const SKINS = ["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly"] as const;
 export type SkinKind = (typeof SKINS)[number];
 
 const NOISE = /* glsl */ `
@@ -50,7 +50,7 @@ const FRAGMENT_HEAD = `
     varying float vShell;
   #endif
   ${NOISE}
-  float coatTall = 0.0, coatWet = 1.0, coatMetal = 0.0, isEye = 0.0;
+  float coatTall = 0.0, coatWet = 1.0, coatMetal = 0.0, coatDeep = 1.0, isEye = 0.0;
   vec3 coatShine = vec3(0.0);
   vec3 coatBump(vec3 at, vec3 n, float tall, float side) {
     vec3 sx = dFdx(at), sy = dFdy(at), a = cross(sy, n), b = cross(n, sx);
@@ -100,18 +100,28 @@ const SURFACE: Record<SkinKind, string> = {
   bark: `
     vec3 long_ = vRest / grain;
     float warp = coatNoise(long_ * 0.8) * 1.6, ridge = abs(coatRough(vec3(long_.x * 1.5 + warp, long_.y * 0.34, long_.z * 1.5 - warp)) * 2.0 - 1.0), grainy = coatRough(vRest * 120.0);
-    float gap = smoothstep(0.26, 0.02, ridge), moss = smoothstep(0.52, 0.70, coatRough(vRest * 6.0) + 0.22 * vRestUp.y - 0.05) * smoothstep(0.5, 1.0, vCoat.z);
+    float gap = smoothstep(0.26, 0.02, ridge), moss = smoothstep(0.52, 0.70, coatRough(vRest * 6.0) + 0.26 * vRestUp.y - 0.10) * smoothstep(0.5, 1.0, vCoat.z);
     coatTall = vCoat.z * grain * (0.55 * smoothstep(0.0, 0.4, ridge) + 0.05 * grainy);
     coatBase *= (1.0 - 0.72 * gap * clamp(vCoat.z, 0.0, 1.0)) * (0.70 + 0.5 * grainy);
     coatBase = mix(coatBase, vec3(0.060, 0.105, 0.022) * (0.6 + 0.9 * grainy), moss * 0.85);`,
+  jelly: `
+    float cloud = coatRough(vRest * 7.0 + vec3(0.0, -0.1, 0.0)), lump = coatNoise(vRest * 26.0);
+    vec3 bubble = coatCells(vRest * 15.0);
+    float ring = smoothstep(0.10, 0.03, abs(bubble.x - 0.16 - 0.12 * bubble.z)) * step(0.55, bubble.z);
+    coatTall = vCoat.z * (0.0030 * lump + 0.0012 * ring);
+    // Thin at its rim, where light comes through, and deep in the middle.
+    float facing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    coatDeep = mix(0.90, 0.50, smoothstep(0.15, 0.95, facing)) + 0.12 * cloud;
+    coatShine = coatBase * (0.10 + 0.55 * pow(1.0 - facing, 2.0) + 0.25 * ring);
+    coatBase *= 0.55 + 0.6 * cloud + 0.5 * ring;`,
 };
 
 export interface Coat { base: THREE.MeshStandardMaterial; shells: THREE.MeshStandardMaterial | null; look: ReturnType<typeof feels>; eyes: { value: THREE.Vector4 }; sway: { value: THREE.Vector3 } }
 
 /** The skin of one creature: what lies on its body, and for hair the strands over it. */
-export function coatOf(kind: SkinKind, { grain, iris, glow, slit, strand = 0.0042 }: { grain: number; iris: THREE.Color; glow: THREE.Color | null; slit: boolean; strand?: number }): Coat {
+export function coatOf(kind: SkinKind, { grain, iris, glow, orbs = false, slit, strand = 0.0042 }: { grain: number; iris: THREE.Color; glow: THREE.Color | null; orbs?: boolean; slit: boolean; strand?: number }): Coat {
   const look = feels(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })), frozen = look.material.onBeforeCompile, sway = { value: new THREE.Vector3() };
-  const eyes = { value: glow ? new THREE.Vector4(glow.r, glow.g, glow.b, 1) : new THREE.Vector4() };
+  const eyes = { value: glow ? new THREE.Vector4(glow.r, glow.g, glow.b, orbs ? 2 : 1) : new THREE.Vector4() };
   const own = { iris: { value: iris }, eyeLight: eyes, pupil: { value: slit ? 1 : 0 }, grain: { value: grain }, strand: { value: strand }, sway };
   const dress = (material: THREE.MeshStandardMaterial, hair: boolean) => {
     material.onBeforeCompile = (shader, renderer) => {
@@ -157,9 +167,10 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, slit, strand = 0.004
             vec3 ring = iris * (0.35 + 0.95 * ray) * (1.25 - 0.9 * smoothstep(0.30, 0.66, out_));
             coatBase = mix(ring, vec3(0.030, 0.018, 0.014), smoothstep(0.62, 0.70, out_));
             coatBase = mix(vec3(0.004), coatBase, smoothstep(0.24, 0.29, round_));
-            coatShine = eyeLight.rgb * eyeLight.a * smoothstep(0.24, 0.32, round_) * (1.0 - smoothstep(0.60, 0.72, out_)) * (0.5 + ray);
-            coatTall = 0.0; coatWet = 1.0; coatMetal = 0.0;
+            coatShine = eyeLight.rgb * (eyeLight.a > 1.5 ? 1.6 - out_ : eyeLight.a * smoothstep(0.24, 0.32, round_) * (1.0 - smoothstep(0.60, 0.72, out_)) * (0.5 + ray));
+            coatTall = 0.0; coatWet = 1.0; coatMetal = 0.0; coatDeep = 1.0;
           }
+          diffuseColor.a *= mix(coatDeep, 1.0, isEye);
           diffuseColor.rgb = coatBase * mix(0.38 + 0.62 * vCoatColor.a, 1.0, isEye);
           #include <color_fragment>`)
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
@@ -183,6 +194,7 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, slit, strand = 0.004
     material.customProgramCacheKey = () => `creature-${kind}-${hair ? SHELL_COUNT : 0}`;
   };
   const base = look.material;
+  if (kind === "jelly") base.transparent = true;
   dress(base, false);
   let shells: THREE.MeshStandardMaterial | null = null;
   if (kind === "fur") {

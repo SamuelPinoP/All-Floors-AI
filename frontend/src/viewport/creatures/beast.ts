@@ -18,8 +18,12 @@ export interface Hard {
   rings: number;
   /** On both sides of the body. */
   both: boolean;
-  /** How flat it is from side to side. */
+  /** How flat it is, from side to side. */
   flat?: number;
+  /** It lies flat like a feather, and doesn't stand like a fin. */
+  lies?: boolean;
+  /** One of very many: it gets few corners. */
+  few?: boolean;
 }
 
 export interface Eye { bone: string; at: V3; r: number; look: V3; both: boolean }
@@ -41,6 +45,8 @@ export interface Body {
   sails: Sail[];
   ridge: Ridge | null;
   wings: boolean;
+  /** Its wings are made of feathers. */
+  feathered?: boolean;
   /** Where the fingers of a wing end. */
   tips?: V3[];
   /** How high it stands, without ears and horns. */
@@ -80,6 +86,8 @@ export interface HeadShape {
   /** Large teeth at the corners, and how large. */
   fangs: number;
   tusks: number;
+  /** A beak in place of a muzzle, and how far it hooks over. */
+  beak: number;
   /** How large the pads are that its whiskers grow from, and its nose. */
   pads: number;
   nose: number;
@@ -110,15 +118,17 @@ export interface BeastPlan extends Coloured {
   neck: number;
   /** How high it carries its head: 0 is level with its back. */
   rise: number;
-  tail: { long: number; thick: number; up: number };
+  tail: { long: number; thick: number; up: number; bare?: boolean };
   /** How large the head is. */
   head: number;
   face: HeadShape;
   /** How much more hair its neck has. */
   mane: number;
   paws: number;
+  /** Whether it has front legs. */
+  fores: boolean;
   horns: { kind: HornKind; size: number };
-  wings: { kind: "none" | "skin"; size: number; color: V3 };
+  wings: { kind: "none" | "skin" | "feathers"; size: number; color: V3 };
   ridge: { kind: Ridge["kind"]; size: number } | null;
 }
 
@@ -160,13 +170,18 @@ export function marked({ colors, pattern, marks }: Coloured, head: readonly [V3,
   };
 }
 
-const WOLF: HeadShape = { skull: [1, 1, 1], muzzle: [1, 1, 1], taper: 1, stop: 1, cheek: 1, jaw: 1, ear: { kind: "point", size: 1 }, eye: { size: 1, ahead: 1 }, fangs: 1, tusks: 0, pads: 0, nose: 1 };
+const WOLF: HeadShape = { skull: [1, 1, 1], muzzle: [1, 1, 1], taper: 1, stop: 1, cheek: 1, jaw: 1, ear: { kind: "point", size: 1 }, eye: { size: 1, ahead: 1 }, fangs: 1, tusks: 0, beak: 0, pads: 0, nose: 1 };
 export const HEADS: Record<string, HeadShape> = {
   wolf: WOLF,
-  cat: { skull: [1.12, 1.10, 0.92], muzzle: [1.22, 1.12, 0.46], taper: 1.25, stop: 0.9, cheek: 1.15, jaw: 1.15, ear: { kind: "round", size: 0.86 }, eye: { size: 1.25, ahead: 1.5 }, fangs: 1.5, tusks: 0, pads: 1, nose: 0.62 },
-  bear: { skull: [1.25, 1.22, 1.05], muzzle: [1.25, 1.25, 0.78], taper: 1.25, stop: 1.5, cheek: 1.1, jaw: 1.25, ear: { kind: "round", size: 0.92 }, eye: { size: 0.82, ahead: 1.2 }, fangs: 1.2, tusks: 0, pads: 0, nose: 1.1 },
-  dragon: { skull: [1.02, 0.92, 1.25], muzzle: [1.18, 1.12, 1.22], taper: 1.12, stop: 0.55, cheek: 1.05, jaw: 1.12, ear: { kind: "none", size: 1 }, eye: { size: 1.1, ahead: 0.8 }, fangs: 1.7, tusks: 0, pads: 0, nose: 0.9 },
-  boar: { skull: [0.98, 1.12, 1.25], muzzle: [1.05, 1.28, 1.35], taper: 1.45, stop: 0.2, cheek: 1.1, jaw: 1.2, ear: { kind: "point", size: 0.95 }, eye: { size: 0.75, ahead: 0.7 }, fangs: 0.6, tusks: 1, pads: 0, nose: 1.5 },
+  cat: { skull: [1.12, 1.10, 0.92], muzzle: [1.22, 1.12, 0.46], taper: 1.25, stop: 0.9, cheek: 1.15, jaw: 1.15, ear: { kind: "round", size: 0.86 }, eye: { size: 1.25, ahead: 1.5 }, fangs: 1.5, tusks: 0, beak: 0, pads: 1, nose: 0.62 },
+  bear: { skull: [1.25, 1.22, 1.05], muzzle: [1.25, 1.25, 0.78], taper: 1.25, stop: 1.5, cheek: 1.1, jaw: 1.25, ear: { kind: "round", size: 0.92 }, eye: { size: 0.82, ahead: 1.2 }, fangs: 1.2, tusks: 0, beak: 0, pads: 0, nose: 1.1 },
+  dragon: { skull: [1.02, 0.92, 1.25], muzzle: [1.18, 1.12, 1.22], taper: 1.12, stop: 0.55, cheek: 1.05, jaw: 1.12, ear: { kind: "none", size: 1 }, eye: { size: 1.1, ahead: 0.8 }, fangs: 1.7, tusks: 0, beak: 0, pads: 0, nose: 0.9 },
+  bat: { skull: [1.15, 1.10, 0.86], muzzle: [1.05, 1.05, 0.42], taper: 1.1, stop: 0.9, cheek: 1, jaw: 0.95, ear: { kind: "point", size: 1.75 }, eye: { size: 0.9, ahead: 1.3 }, fangs: 1.6, tusks: 0, beak: 0, pads: 0, nose: 1.25 },
+  rat: { skull: [0.90, 0.92, 1.02], muzzle: [0.86, 0.90, 1.05], taper: 0.72, stop: 0.4, cheek: 0.95, jaw: 0.8, ear: { kind: "round", size: 1.25 }, eye: { size: 1.0, ahead: 0.7 }, fangs: 0.8, tusks: 0, beak: 0, pads: 0.7, nose: 0.9 },
+  bird: { skull: [0.98, 1.02, 0.95], muzzle: [0.80, 0.86, 0.34], taper: 0.9, stop: 0.6, cheek: 0.9, jaw: 0.75, ear: { kind: "none", size: 1 }, eye: { size: 1.35, ahead: 0.9 }, fangs: 0, tusks: 0, beak: 1, pads: 0, nose: 0.55 },
+  snake: { skull: [1.20, 0.74, 1.22], muzzle: [1.55, 0.86, 1.05], taper: 1.45, stop: 0.25, cheek: 1.1, jaw: 1.05, ear: { kind: "none", size: 1 }, eye: { size: 1.1, ahead: 0.6 }, fangs: 2.0, tusks: 0, beak: 0, pads: 0, nose: 0.7 },
+  bull: { skull: [1.15, 1.12, 1.25], muzzle: [1.32, 1.42, 1.12], taper: 1.55, stop: 0.2, cheek: 1, jaw: 1.25, ear: { kind: "flop", size: 1.1 }, eye: { size: 0.95, ahead: 0.6 }, fangs: 0, tusks: 0, beak: 0, pads: 0, nose: 1.25 },
+  boar: { skull: [0.98, 1.12, 1.25], muzzle: [1.05, 1.28, 1.35], taper: 1.45, stop: 0.2, cheek: 1.1, jaw: 1.2, ear: { kind: "point", size: 0.95 }, eye: { size: 0.75, ahead: 0.7 }, fangs: 0.6, tusks: 1, beak: 0, pads: 0, nose: 1.5 },
 };
 
 /** A body on four legs: a wolf, a bear, a boar, a big cat, and everything between. */
@@ -244,7 +259,17 @@ export function beast(plan: BeastPlan): Body {
     }
   };
   paw("paw", [0.112, 0, 0.262], 1.04);
-  paw("toes", [0.100, 0, -0.440], 0.96);
+  if (plan.fores) paw("toes", [0.100, 0, -0.440], 0.96);
+  else {
+    // The foot of a bird: three long toes ahead and one behind, each with a talon.
+    const s = 0.96 * P, [px, , pz] = at([0.100, 0, -0.440]);
+    for (const [dx, dz] of [[-0.045, 0.085], [0, 0.105], [0.045, 0.085], [0, -0.075]]) {
+      const to = (t: number, y: number): V3 => [px + dx * t * s, y * s, pz + dz * t * s];
+      add("toes", to(0, 0.050), to(0.45, 0.034), 0.0190 * s, 0.0150 * s, { soft: 0.02, skin: { ...foot, hair: 0, relief: 1 } });
+      add("toes", to(0.45, 0.034), to(1, 0.015), 0.0150 * s, 0.0120 * s, { soft: 0.006, skin: { ...foot, hair: 0, relief: 1 } });
+      hard.push({ bone: "toes", line: [to(0.96, 0.020), to(1.30, 0.030), to(1.58, 0.003)], ra: 0.0088 * s, rb: 0.0006, color: shaded(colors.dark, 0.7), tip: shaded(colors.dark, 1.4), rough: 0.25, rings: 0, both: true });
+    }
+  }
 
   // The tail.
   const T = plan.tail, links = Math.min(9, Math.max(4, Math.round(3.4 + T.long * 1.9))), long = 0.60 * T.long;
@@ -254,7 +279,12 @@ export function beast(plan: BeastPlan): Body {
     parent = `tail${i}`;
     const t = (i + 0.5) / links, turn = (-0.62 - 0.55 * t) / Math.max(1, T.long * 0.75) + T.up * 1.5 - (T.long > 1.8 ? 0.35 * Math.sin(Math.PI * t) - 0.55 * ease(0.5, 1, t) : 0), to: V3 = [0, from[1] + Math.sin(turn) * long / links, from[2] - Math.cos(turn) * long / links];
     const thick = (u: number) => (T.long > 1.8 ? 0.060 * (1 - u) ** 0.9 + 0.008 : (0.030 + 0.012 * Math.sin(Math.PI * u)) * (1 - 0.62 * u ** 3)) * T.thick * m ** 0.4;
-    add(parent, from, to, thick(i / links), thick((i + 1) / links), { soft: i ? 0.010 : 0.05, skin: skin(mixed(colors.body, colors.dark, 0.25 + 0.6 * t), { hair: hair * (1.5 + 0.5 * Math.sin(Math.PI * t)) }) });
+    add(parent, from, to, thick(i / links), thick((i + 1) / links), { soft: i ? 0.010 : 0.05, skin: T.bare ? skin(mixed(colors.nose, colors.dark, 0.3 * t), { hair: i ? 0 : hair * 0.4 }) : skin(mixed(colors.body, colors.dark, 0.25 + 0.6 * t), { hair: hair * (1.5 + 0.5 * Math.sin(Math.PI * t)) }) });
+    // A bird spreads a fan of feathers behind it.
+    if (plan.wings.kind === "feathers" && !plan.fores && i === 1) for (let k = 0; k < 6; k++) {
+      const out = (k + 0.5) * 0.085, far = 0.44 * plan.wings.size * (1 - 0.02 * k), at_ = (u: number): V3 => [Math.sin(out) * far * u + 0.006, from[1] + 0.012 + k * 0.004 - 0.20 * far * u, from[2] - Math.cos(out) * far * u];
+      hard.push({ bone: parent, line: [at_(0), at_(0.35), at_(0.7), at_(1)], ra: 0.050 * plan.wings.size, rb: 0.026 * plan.wings.size, color: shaded(plan.wings.color, 1 + 0.08 * (k % 2)), tip: mixed(plan.wings.color, colors.dark, 0.7), rough: 0.7, rings: 0, both: true, flat: 0.07, lies: true });
+    }
     from = to;
   }
 
@@ -275,31 +305,50 @@ export function beast(plan: BeastPlan): Body {
   const head = headOn(plan, face, nape, neck[bones_ - 1], { add, joint, skin, hard, eyes, S });
   const sails: Sail[] = [];
   let tips: V3[] | undefined;
-  if (plan.wings.kind === "skin") tips = wing(plan, at([0.055, 0.80, 0.13]), at([0.075, 0.72, -0.36]), { add, pair, skin, hard, sails });
+  if (plan.wings.kind !== "none") tips = wing(plan, at([0.055, 0.80, 0.13]), at([0.075, 0.72, -0.36]), { add, pair, skin, hard, sails });
   const ridge: Ridge | null = plan.ridge ? { chain: ["head", ...[...neck].reverse(), "chest", "waist", "hips", ...Array.from({ length: links }, (_, i) => `tail${i}`)], size: plan.ridge.size, kind: plan.ridge.kind, color: mixed(colors.dark, colors.claw, 0.5), tip: colors.claw, along: [0.55, 1, 0.25] } : null;
+  if (!plan.fores) for (let i = lumps.length - 1; i >= 0; i--) if (FORES.test(lumps[i].bone)) lumps.splice(i, 1);
+  const claws = plan.fores ? hard : hard.filter(({ bone }) => !FORES.test(bone));
   const limbs: Limb[] = ([["L", 1], ["R", -1]] as const).flatMap(([side, sign]): Limb[] => [
     { upper: `thigh${side}`, lower: `shin${side}`, end: `hock${side}`, foot: `toes${side}`, side: sign, fore: false, steps: sign > 0 ? [0, 0, 0] : [0.5, 0.5, 0.12] },
     { upper: `arm${side}`, lower: `fore${side}`, end: `wrist${side}`, foot: `paw${side}`, side: sign, fore: true, steps: sign > 0 ? [0.25, 0.5, 0.52] : [0.75, 1, 0.64] },
   ]);
-  return { joints, lumps, hard, eyes, head, limbs, neck: [...neck, "head"], sails, ridge, tips, wings: plan.wings.kind !== "none", tail: Array.from({ length: links }, (_, i) => `tail${i}`), tall: Math.max(at([0, 0.86, 0])[1], nape[1] + 0.06 * S), belly: at([0, 0.47, 0])[1], stance: "beast" };
+  return { joints, lumps, hard: claws, eyes, head, limbs: limbs.filter(({ fore }) => plan.fores || !fore), neck: [...neck, "head"], sails, ridge, tips, wings: plan.wings.kind !== "none", feathered: plan.wings.kind === "feathers", tail: Array.from({ length: links }, (_, i) => `tail${i}`), tall: Math.max(at([0, 0.86, 0])[1], nape[1] + 0.06 * S), belly: at([0, 0.47, 0])[1], stance: "beast" };
 }
 
+/** The joints of its front legs. */
+const FORES = /^(blade|arm|fore|wrist|paw)$/;
+
 /** A wing of skin: an arm, and fingers that hold the skin out. It's made spread, and folds in the pose. */
-function wing(plan: BeastPlan, root: V3, side: V3, { add, pair, skin, hard, sails }: Pick<Hands, "add" | "skin" | "hard"> & { pair: (name: string, parent: string, place: V3, sided?: boolean) => V3; sails: Sail[] }): V3[] {
-  const { size, color } = plan.wings, { colors } = plan, w = (x: number, y: number, z: number): V3 => [root[0] + x * size, root[1] + y * size, root[2] + z * size];
+export function wing(plan: Coloured & Pick<BeastPlan, "wings" | "mass">, root: V3, side: V3, { add, pair, skin, hard, sails }: Pick<Hands, "add" | "skin" | "hard"> & { pair: (name: string, parent: string, place: V3, sided?: boolean) => V3; sails: Sail[] }, upright = false): V3[] {
+  // On somebody who stands upright they hang down behind the back.
+  const { size, color } = plan.wings, { colors } = plan, w = (x: number, y: number, z: number): V3 => (upright ? [root[0] + x * size * 0.9, root[1] + (y * 0.9 + z * 0.92 + 0.12) * size, root[2] + (-0.10 - y * 0.35 + z * 0.10) * size] : [root[0] + x * size, root[1] + y * size, root[2] + z * size]);
   const elbow = w(0.34, 0.20, -0.20), wrist = w(0.74, 0.36, 0.10), arm = skin(colors.body, { mark: 0.3 });
   pair("wing", "chest", root, false); pair("wingArm", "wing", elbow); pair("wingHand", "wingArm", wrist);
   const r = 0.030 * Math.sqrt(size) * plan.mass ** 0.5;
   add("wing", root, elbow, r * 1.9, r * 1.05, { soft: 0.05, skin: arm });
   add("wingArm", elbow, wrist, r * 1.15, r * 0.72, { soft: 0.02, skin: arm });
-  hard.push({ bone: "wingHand", line: [wrist, w(0.78, 0.42, 0.20), w(0.76, 0.40, 0.29)], ra: r * 0.55, rb: 0.001, color: colors.claw, tip: shaded(colors.claw, 1.6), rough: 0.35, rings: 0, both: true });
-  const ends: V3[] = [w(1.72, 0.36, -0.12), w(1.52, 0.22, -0.66), w(1.12, 0.13, -0.96), w(0.66, 0.06, -1.02)], rays = ends.map((end, i) => {
+  if (plan.wings.kind === "skin") hard.push({ bone: "wingHand", line: [wrist, w(0.78, 0.42, 0.20), w(0.76, 0.40, 0.29)], ra: r * 0.55, rb: 0.001, color: colors.claw, tip: shaded(colors.claw, 1.6), rough: 0.35, rings: 0, both: true });
+  const ends: V3[] = plan.wings.kind === "feathers" ? [w(1.80, 0.36, -0.10), w(1.66, 0.28, -0.46), w(1.26, 0.20, -0.66), w(0.70, 0.12, -0.66)] : [w(1.72, 0.36, -0.12), w(1.52, 0.22, -0.66), w(1.12, 0.13, -0.96), w(0.66, 0.06, -1.02)], rays = ends.map((end, i) => {
     pair(`finger${i}`, "wingHand", wrist);
+    if (plan.wings.kind === "feathers") return [];
     const line = Array.from({ length: 9 }, (_, k): V3 => { const t = k / 8, bowed = Math.sin(Math.PI * t) * 0.075 * size; return [wrist[0] + (end[0] - wrist[0]) * t, wrist[1] + (end[1] - wrist[1]) * t + bowed, wrist[2] + (end[2] - wrist[2]) * t]; });
     hard.push({ bone: `finger${i}`, line: [wrist, line[2], line[4], line[6], end], ra: r * 0.46, rb: r * 0.07, color: mixed(colors.body, color, 0.4), tip: colors.claw, rough: 0.6, rings: 0, both: true });
     return line.map((at) => ({ at, bone: `finger${i}` }));
   });
   const edge = mixed(color, colors.dark, 0.65);
+  if (plan.wings.kind === "feathers") {
+    // Long ones at the hand, shorter ones along the arm, and small ones over their roots.
+    const flank = mixed(ends[3], side, 0.5), fan = [...ends, flank], row = (many: number, long: number, wide: number, lift: number, tone: number) => {
+      for (let i = 0; i < many; i++) {
+        const u = i / (many - 1) * 4, n = Math.min(3, Math.floor(u)), to = mixed(fan[n], fan[n + 1], u - n), t = Math.min(1, Math.max(0, (u - 2.2) / 1.8)), from = mixed(wrist, mixed(elbow, root, Math.max(0, t * 2 - 1)), Math.min(1, t * 2)), bone = u < 3.2 ? `finger${Math.min(3, Math.round(u))}` : t < 0.5 ? "wingArm" : "wing";
+        const end = mixed(from, to, long * (1 - 0.06 * (i % 2))), up: V3 = [0, lift * size + (i % 2) * 0.004, 0], put = (q: number, bow: number): V3 => { const at = mixed(from, end, q); return [at[0] + up[0], at[1] + up[1] + bow * size, at[2] + up[2]]; };
+        hard.push({ bone, line: [put(0.02, 0), put(0.35, 0.03), put(0.72, 0.03), put(1, 0)], ra: wide * size, rb: wide * size * 0.30, color: shaded(color, tone), tip: mixed(shaded(color, tone), colors.dark, 0.7), rough: 0.7, rings: 0, both: true, flat: 0.07, lies: true, few: wide < 0.07 });
+      }
+    };
+    row(21, 0.98, 0.080, 0, 1); row(17, 0.58, 0.066, 0.016, 1.15); row(14, 0.32, 0.055, 0.030, 1.3);
+    return ends;
+  }
   for (let i = 0; i < 3; i++) sails.push({ a: rays[i], b: rays[i + 1], color, edge, hollow: 0.20, sag: 0.05 * size });
   // From the last finger to the body, and in front of the elbow.
   const flank = Array.from({ length: 9 }, (_, k) => { const t = k / 8, along = mixed(elbow, side, Math.min(1, t * 1.25)); return { at: along, bone: t < 0.25 ? "wing" : t < 0.5 ? "chest" : t < 0.75 ? "waist" : "hips" }; });
@@ -400,6 +449,12 @@ export function headOn(plan: Headed, face: HeadShape, nape: V3, holds: string, {
     add("head", at(0.046 * sw, 0.992, 0.615), at(0.046 * sw + 0.014 * E, 0.992 + up * E, 0.608), r(0.031 * E), r((round ? 0.024 : 0.0095) * E), { soft: soft(0.014), skin: ear, way: [0, 1, 0] });
     add("head", at(0.050 * sw, 1.004, 0.642), at(0.049 * sw + 0.014 * E, 0.998 + up * 0.94 * E, 0.626), r(0.0235 * E), r((round ? 0.018 : 0.0040) * E), { cut: true, soft: soft(0.006) });
     add("head", at(0.047 * sw, 0.996, 0.617), at(0.046 * sw + 0.0135 * E, 0.992 + up * 0.75 * E, 0.610), r(0.0100 * E), r(0.0050 * E), { soft: soft(0.004), skin: within, way: [0, 1, 0] });
+  }
+  if (face.ear.kind === "flop") add("head", at(0.058 * sw, 0.985, 0.628), at(0.058 * sw + 0.075 * E, 0.962, 0.606), r(0.0200 * E), r(0.0085 * E), { soft: soft(0.014), skin: ear, way: [1, -0.2, 0] });
+  if (face.beak) {
+    const q = face.beak, horn = mixed(colors.claw, colors.second, 0.35), z = muzzle(0.80);
+    hard.push({ bone: "head", line: [at(0, 0.922, z - 0.030), at(0, 0.927, z + 0.030 * q), at(0, 0.910, z + 0.088 * q), at(0, 0.868, z + 0.108 * q)], ra: r(0.0265), rb: r(0.0022), color: horn, tip: shaded(horn, 0.35), rough: 0.3, rings: 0, both: false, flat: 0.72 });
+    hard.push({ bone: "jaw", line: [low(0, 0.886, 0.770), low(0, 0.886, 0.840), low(0, 0.890, 0.770 + (0.145 * q) / ml)], ra: r(0.0190), rb: r(0.0022), color: shaded(horn, 0.8), tip: shaded(horn, 0.35), rough: 0.3, rings: 0, both: false, flat: 0.8 });
   }
   crowned(plan, at, face.skull, S, hard, at(0, ny, nz));
   if (face.tusks) hard.push({ bone: "jaw", line: [low(0.018 * mw, 0.880, 0.815), low(0.030 * mw, 0.896, 0.832), low(0.031 * mw, 0.930 + 0.02 * face.tusks, 0.834)], ra: r(0.0066 * face.tusks), rb: r(0.0008), color: ivory, tip: white, rough: 0.3, rings: 0, both: true });

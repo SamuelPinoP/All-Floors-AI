@@ -36,19 +36,22 @@ class Pile {
   }
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 /** A claw, a tooth or a horn: round, along its line, thinner towards its tip. */
-function grow(pile: Pile, { line, ra, rb, color, tip, rough, rings, bone, both, flat = 1 }: Hard, joint: (name: string, x: number) => number, sides: number, steps: number) {
+function grow(pile: Pile, { line, ra, rb, color, tip, rough, rings, bone, both, flat = 1, lies = false, few = false }: Hard, joint: (name: string, x: number) => number, sides: number, steps: number) {
   // A winding horn needs more rings than a straight claw.
   steps = Math.max(steps, Math.ceil((line.length - 1) * steps / 3));
+  if (few) { sides = Math.min(sides, 4); steps = Math.min(steps, 3); }
   const curve = new THREE.CatmullRomCurve3(line.map((at) => new THREE.Vector3(...at))), at = new THREE.Vector3(), along = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), normal = new THREE.Vector3(), { normals } = curve.computeFrenetFrames(steps), flatwise = flat !== 1;
   for (const flip of both ? [1, -1] : [1]) {
     const from = pile.many, held = joint(bone, line[0][0] * flip);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       curve.getPointAt(t, at); curve.getTangentAt(t, along);
-      if (flatwise) side.set(1, 0, 0); else side.copy(normals[i]);
+      if (lies) side.crossVectors(along, UP).normalize().cross(along).normalize(); else if (flatwise) side.set(1, 0, 0); else side.copy(normals[i]);
       up.crossVectors(along, side).normalize();
-      const ring = rings ? 1 + 0.07 * Math.sin(t * rings * Math.PI * 2) * (1 - t) : 1, r = (ra + (rb - ra) * t ** 0.85) * ring, shown = color.map((c, k) => c + (tip[k] - c) * t ** 1.5) as V3;
+      const ring = lies ? 0.30 + 0.70 * Math.sin(Math.PI * Math.min(1, 0.10 + t * 0.90)) ** 0.5 : rings ? 1 + 0.07 * Math.sin(t * rings * Math.PI * 2) * (1 - t) : 1, r = (ra + (rb - ra) * t ** 0.85) * ring, shown = color.map((c, k) => c + (tip[k] - c) * t ** 1.5) as V3;
       for (let j = 0; j < sides; j++) {
         const turn = j / sides * Math.PI * 2;
         normal.copy(side).multiplyScalar(Math.cos(turn) * flat).addScaledVector(up, Math.sin(turn));

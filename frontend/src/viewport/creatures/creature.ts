@@ -41,6 +41,9 @@ export class Creature {
   private beat = Math.random() * 6;
   private low = 0;
   private slope = 0;
+  /** How far it has come, and how its soft body still swings. */
+  private came = 0;
+  private jelly = { at: new THREE.Vector3(), speed: new THREE.Vector3(), tall: 0, rate: 0 };
   /** What came down in this frame. */
   thuds: Thud[] = [];
 
@@ -123,7 +126,7 @@ export class Creature {
     // Frozen, it holds the pose it was caught in, and shakes before it breaks free.
     if (foe.frozen > 0) { this.bones.hips.rotation.z = foe.frozen < 0.7 ? Math.sin(this.time * 60 + foe.frozen * 90) * 0.012 * (1 - foe.frozen / 0.7) : 0; return group.updateMatrixWorld(true); }
     const { stance } = this.model.body;
-    if (stance === "bug") this.scuttle(delta, ground); else if (stance === "biped") this.stride(delta, ground); else this.pose(delta, ground);
+    if (stance === "bug") this.scuttle(delta, ground); else if (stance === "biped") this.stride(delta, ground); else if (stance === "snake") this.slither(delta, ground); else if (stance === "blob") this.wobble(delta); else this.pose(delta, ground);
     if (foe.stunned > 0) {
       const hard = 0.05 * Math.min(1, foe.stunned * 2);
       for (const [i, name] of ["chest", "neck", "hips", "head"].entries()) { const bone = this.bones[name]; if (bone) { bone.rotation.z += Math.sin(look.time.value * (67 + i * 11)) * hard; bone.rotation.x += Math.sin(look.time.value * (53 + i * 17) + 1) * hard; } }
@@ -168,9 +171,11 @@ export class Creature {
     hips.y += this.low - crouch * belly * 0.55 - lies - 0.022 * moves + trot * belly * mix(0.012, 0.035, trots) * moves + gallop * belly * 0.10 + breath * 0.003 - Math.abs(pushed.side) * 0.08 + blow * (leaps ? 0.10 : 0) * belly;
     hips.z += -draws * 0.07 + blow * (leaps ? 0.06 : spits ? 0.02 : 0.15) + pushed.ahead * 0.12;
     hips.x += Math.sin(round) * 0.014 * moves * (1 - runs);
+    // On two feet it stands over them.
+    if (!fores.length && !hangs) hips.z -= 0.10;
     if (hangs) hips.y += body.wings ? -Math.sin(this.beat - 0.5) * 0.06 : Math.sin(time * 2.2) * 0.03;
     bones.hips.position.copy(hips);
-    const pitch = -this.slope + gallop * 0.10 + crouch * 0.5 - blow * (leaps ? 0.16 : 0.05) - howl * 0.05;
+    const pitch = -this.slope - (fores.length || hangs ? 0 : 0.42 * (1 - dozes)) + gallop * 0.10 + crouch * 0.5 - blow * (leaps ? 0.16 : 0.05) - howl * 0.05;
     bones.hips.quaternion.copy(tilt(pitch + bow * 0.10, Math.cos(round) * 0.05 * moves * (1 - runs), Math.sin(round) * 0.04 * moves * (1 - runs) - pushed.side * 0.5));
     bones.waist.quaternion.copy(tilt(-bow * 0.16 - crouch * 0.25 + dozes * 0.02, Math.cos(round) * -0.05 * moves * (1 - runs) + dozes * 0.10 * this.falls, 0));
     bones.chest.quaternion.copy(tilt(-bow * 0.14 + crouch * 0.05 + pushed.ahead * 0.25 - draws * (spits ? 0.16 : 0) + breath * 0.006, Math.cos(round) * -0.07 * moves * (1 - runs), -pushed.side * 0.5 + Math.sin(round) * -0.03 * moves));
@@ -242,6 +247,7 @@ export class Creature {
       bones[`armB${side}`].quaternion.copy(around(X, -fold)).multiply(around(Z, -sign * (0.06 + guard * 0.35 + draws * 0.1)));
       bones[`armC${side}`].quaternion.copy(armed ? around(X, 0.30 * (1 - blow) - draws * 0.35 + blow * 0.45) : around(X, 0.10 + 0.25 * howl));
     }
+    if (body.wings) this.flap(delta, hangs, Math.max(howl * 0.8, leaps ? 0.85 : 0, draws * 0.5), pushed.side);
     tail.forEach((name, i) => bones[name].quaternion.copy(tilt(0.10 * runs + Math.sin(time * 1.3 - i * 0.5) * 0.03, Math.sin(time * 1.5 - i * 0.6) * 0.09 * (1 - sits) + Math.sin(round - i * 0.5) * 0.08 * moves, 0)));
     this.group.updateMatrixWorld(true);
     for (const limb of limbs) this.step(limb, { goes: hangs ? { ...goes, moves: 0 } : goes, ground, hangs, draws: 0, blow: 0, leaps: false, spits: false, howl: 0, lies: 0, flat: false, human: true, reaches: sits * 0.52 + smash * (limb.side === this.falls ? 0.20 : -0.10), pulls: 0, spread: 0.02 + 0.03 * this.awake * still + 0.03 * sits });
@@ -279,15 +285,105 @@ export class Creature {
     this.group.updateMatrixWorld(true);
   }
 
+  /** A body without legs: each part of it goes where the part before it went. */
+  private slither(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, rest, scale, model: { body: { neck, tail } } } = this;
+    const { dozes, time, moves, runs, t, lands, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, 0.35);
+    this.came += delta * this.pace * (foe.reels > 0 ? -0.5 : 1);
+    const wound = (1 - moves) * mix(0.55, 1, dozes), links = tail.length, long = rest.hips.z - rest[tail[1]].z, sin = Math.sin(foe.turn), cos = Math.cos(foe.turn);
+    const high = (x: number, z: number) => clamp((ground(foe.x + (cos * x + sin * z) * scale, foe.z + (cos * z - sin * x) * scale) - foe.y) / scale, -0.5, 0.5);
+    bones.hips.position.set(pushed.side * 0.10, rest.hips.y + high(0, 0), blow * (leaps ? 0.10 : spits ? 0.04 : 0.30) - draws * 0.12 + pushed.ahead * 0.16);
+    bones.hips.quaternion.identity();
+    // It lies in waves, and winds itself up where it stays.
+    let before = 0, slopes = 0, x = 0, z = 0, from = high(0, 0);
+    tail.forEach((name, i) => {
+      const wave = (0.30 + 0.26 * moves + 0.10 * runs) * Math.sin(3.6 * (this.came / 1 - i * long) + 0.9) * Math.min(1, (i + 1) / 3), coil = this.falls * (i + 1) * 0.60, way = mix(wave + this.wag.at * i * 0.1, coil, wound) + Math.sin(time * 0.6 - i * 0.5) * 0.03;
+      x -= Math.sin(way) * long; z -= Math.cos(way) * long;
+      const next = high(x, z), slope = Math.atan2(next - from, long) * 0.9;
+      bones[name].quaternion.copy(around(Y, way - before)).multiply(around(X, slope - slopes));
+      before = way; slopes = slope; from = next;
+    });
+    if (tail.length && this.awake > 0.3) { const last = bones[tail[links - 1]]; last.rotation.y += Math.sin(time * 38) * 0.10 * this.awake * (1 - moves); last.rotation.x += 0.35 * this.awake * (1 - moves); }
+    // Its front stands up when it has seen somebody, draws back, and shoots forward.
+    const calm = (1 - this.awake) * (1 - howl) * (1 - dozes), turns = [0.10 * calm - 0.25 * draws + 0.62 * blow, 0.42 * calm - 0.24 * draws + 0.58 * blow + 0.10 * runs, 0.42 * calm + 0.06 * draws - 0.02 * blow + 0.12 * runs, 0.05 * calm + 0.30 * draws - 0.45 * blow, -0.35 * calm + 0.20 * draws - 0.40 * blow];
+    const down = [0.33, 0.70, 0.57, -0.12, -0.76], looks = Math.sin(time * 0.43) * 0.5 * (1 - moves) * (1 - this.awake);
+    let sum = 0;
+    neck.forEach((name, i) => {
+      const last = i === neck.length - 1;
+      const bends = last ? -sum + 0.10 * dozes - howl * 0.2 - draws * 0.25 : mix(spits ? turns[i] * 0.5 : turns[i] ?? 0, down[i] ?? 0, dozes) + pushed.ahead * 0.35 + breath * 0.006 + Math.sin(time * 0.9 - i * 0.7) * 0.03;
+      sum += bends;
+      bones[name].quaternion.copy(tilt(bends, looks * (last ? 0.4 : 0.15) + Math.sin(time * 0.8 - i * 0.5) * 0.06 * (1 - dozes) + (last ? 0 : Math.sin(3.6 * this.came + i * 0.5) * 0.10 * moves) + dozes * 0.35 * this.falls + pushed.side * 0.2, pushed.side * 0.15));
+    });
+    const gape = clamp(Math.max(howl * 0.9, draws * 0.6, t >= 0 ? ease(lands * 0.5, lands * 0.8, t) * (1 - ease(lands, lands + 0.12, t)) * 1.35 : 0, leaps ? 1.1 : 0, spits ? blow * 1.1 : 0), 0, 1.5);
+    if (bones.jaw) bones.jaw.quaternion.copy(around(X, OPEN * (gape - 1)));
+    // Its tongue tastes the air.
+    if (bones.tongue) { const out = Math.max(0, Math.sin(time * 1.1) * 3 - 2) * (1 - dozes) * (gape > 0.3 ? 0 : 1); bones.tongue.scale.set(1, 1, Math.max(0.05, out)); bones.tongue.rotation.x = Math.sin(time * 26) * 0.25 * out; }
+    this.group.updateMatrixWorld(true);
+  }
+
+  /** A soft body: it hops, and everything in it swings on. */
+  private wobble(delta: number) {
+    const { foe, bones, rest, jelly } = this;
+    const { dozes, time, moves, round, leaps, draws, blow, howl, pushed } = this.beats(delta, 0.30);
+    const hop = Math.max(0, Math.sin(round)) * moves, lands = Math.max(0, -Math.sin(round)) * moves, falls = Math.sin(round) < 0, was = this.down.get("body");
+    if (falls && was === false && moves > 0.4) this.thuds.push({ at: new THREE.Vector3(foe.x, foe.y, foe.z), hard: clamp(0.04 * this.scale, 0.02, 0.2) });
+    this.down.set("body", falls);
+    // How tall it wants to be: flat when it lands or gathers itself, long when it flies or strikes.
+    const want = 0.20 * hop - 0.26 * lands - 0.34 * draws + 0.30 * blow + 0.22 * howl - 0.34 * dozes + 0.030 * Math.sin(time * 1.9) * (1 - moves), ahead = blow * 0.55 - draws * 0.20 + hop * 0.12 - lands * 0.05 + pushed.ahead * 1.2, side = pushed.side * 1.2 + Math.sin(time * 1.3) * 0.02;
+    const steps = Math.max(1, Math.ceil(delta / 0.012)), dt = delta / steps;
+    for (let i = 0; i < steps; i++) {
+      jelly.rate += ((want - jelly.tall) * 260 - jelly.rate * 11) * dt; jelly.tall += jelly.rate * dt;
+      jelly.speed.x += ((side - jelly.at.x) * 190 - jelly.speed.x * 8) * dt; jelly.speed.z += ((ahead - jelly.at.z) * 190 - jelly.speed.z * 8) * dt;
+      jelly.at.addScaledVector(jelly.speed, dt);
+    }
+    jelly.tall = clamp(jelly.tall, -0.55, 0.6);
+    const tall = 1 + jelly.tall, wide = 1 / Math.sqrt(tall), lean = jelly.at.clone().clampLength(0, 0.7);
+    bones.hips.position.set(0, rest.hips.y + hop * 0.16 + (leaps ? 0.22 : 0) + (foe.lift > 0.1 ? 0.1 : 0), blow * 0.12);
+    bones.hips.scale.set(wide, tall, wide);
+    bones.chest.quaternion.copy(tilt(lean.z * 0.45, 0, -lean.x * 0.45)); bones.head.quaternion.copy(tilt(lean.z * 0.60, Math.sin(time * 0.5) * 0.3 * (1 - this.awake) * (1 - dozes), -lean.x * 0.60));
+    const swell = 1 + 0.02 * Math.sin(time * 2.3);
+    bones.chest.scale.set(swell, 1, swell); bones.head.scale.setScalar(1 + 0.15 * blow + 0.06 * howl - 0.02 * Math.sin(time * 2.3));
+    this.group.updateMatrixWorld(true);
+  }
+
+  /** It loses its hold and runs out over the ground. */
+  private melt(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, group, scale } = this, t = foe.since, follow = 1 - Math.exp(-delta * 8), flat = ease(0.05, 1.1, t), sinks = ease(4.8, 7, t), bursts = Math.sin(Math.PI * Math.min(1, t / 0.28)) * 0.25;
+    if (t > 0.5 && !this.down.get("melted")) { this.down.set("melted", true); this.thuds.push({ at: new THREE.Vector3(foe.x, foe.y, foe.z), hard: clamp(0.15 * scale, 0.05, 0.4) }); }
+    bones.hips.scale.lerp(new THREE.Vector3(mix(1, 1.85, flat) + bursts, mix(1, 0.14, flat) + bursts, mix(1, 1.85, flat) + bursts), follow);
+    bones.hips.position.lerp(new THREE.Vector3(0, 0, 0), follow);
+    bones.chest.quaternion.slerp(tilt(0.1, 0, 0.1 * this.falls), follow); bones.head.quaternion.slerp(tilt(0.35, 0, 0.3 * this.falls), follow);
+    bones.chest.scale.setScalar(1); bones.head.scale.setScalar(1);
+    group.position.y = foe.y + ((ground(foe.x, foe.z) - foe.y) / scale - sinks * 0.25) * scale;
+    group.updateMatrixWorld(true);
+  }
+
+  /** Its raised front drops, and it rolls over. */
+  private slump(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, group, scale, model: { body: { neck, tail } }, rest } = this, t = foe.since, side = this.falls, follow = 1 - Math.exp(-delta * 6), sinks = ease(4.8, 7, t), rolls = ease(0.25, 1.1, t), writhes = Math.exp(-t * 1.6) * 0.5;
+    if (t > 0.55 && !this.down.get("body")) { this.down.set("body", true); this.thuds.push({ at: new THREE.Vector3(foe.x, foe.y, foe.z), hard: clamp(0.18 * scale, 0.05, 0.5) }); }
+    bones.hips.position.y += (rest.hips.y + (ground(foe.x, foe.z) - foe.y) / scale - bones.hips.position.y) * follow;
+    bones.hips.quaternion.slerp(new THREE.Quaternion(), follow);
+    const down = [0.33, 0.70, 0.57, -0.12, -0.70];
+    neck.forEach((name, i) => bones[name].quaternion.slerp(tilt((down[i] ?? 0) * ease(0.05, 0.55, t) - 0.2 * writhes * Math.sin(t * 13 + i), side * (0.16 + writhes * Math.sin(t * 11 - i)), side * 0.28 * rolls), Math.min(1, follow * 1.8)));
+    tail.forEach((name, i) => { const turn = new THREE.Euler().setFromQuaternion(bones[name].quaternion, "YXZ"); bones[name].quaternion.slerp(tilt(0, turn.y * 0.9 + writhes * Math.sin(t * 12 - i * 0.9) * 0.3), follow); });
+    if (bones.jaw) bones.jaw.quaternion.slerp(around(X, -OPEN * 0.35), follow);
+    group.position.y = foe.y - sinks * 0.35 * scale;
+    group.updateMatrixWorld(true);
+  }
+
   /** Its wings beat in the air, and lie folded along its back on the ground. */
   private flap(delta: number, hangs: boolean, opens: number, side: number) {
     const { bones, rest, foe } = this, slow = Math.sqrt(Math.max(0.3, this.scale)), want = hangs ? 1 : opens;
     this.spread += (want - this.spread) * (1 - Math.exp(-delta * (hangs ? 4 : 5)));
     this.beat += delta * (6.4 + 2.2 * Math.min(1, foe.pace / 6)) / slow * (hangs ? 1 : 0.4);
-    const open = ease(0, 1, this.spread), beats = Math.sin(this.beat) * (hangs ? 1 : 0.15), late = Math.sin(this.beat - 0.75) * (hangs ? 1 : 0.1);
+    const open = ease(0, 1, this.spread), upright = this.model.body.stance === "biped", bird = Boolean(this.model.body.feathered), beats = Math.sin(this.beat) * (hangs ? 1 : 0.15), late = Math.sin(this.beat - 0.75) * (hangs ? 1 : 0.1);
     for (const [hand, sign] of [["L", 1], ["R", -1]] as const) {
-      const to = (from: string, until: THREE.Vector3, x: number, y: number, z: number) => new THREE.Quaternion().setFromUnitVectors(until.clone().sub(rest[from]).normalize(), new THREE.Vector3(x * sign, y, z).normalize()).slerp(new THREE.Quaternion(), open);
-      const upper = to(`wing${hand}`, rest[`wingArm${hand}`], 0.30, 0.52, -0.62), lower = to(`wingArm${hand}`, rest[`wingHand${hand}`], 0.05, 0.10, 0.80);
+      // A bird turns its wing on edge, so that its feathers lie against its side.
+      const edge = around(Z, -sign * (bird ? 1.35 : 0)), flat = edge.clone().invert();
+      const aimed = (from: string, until: THREE.Vector3, way: THREE.Vector3) => edge.clone().multiply(new THREE.Quaternion().setFromUnitVectors(until.clone().sub(rest[from]).normalize(), way.normalize().applyQuaternion(flat))).slerp(new THREE.Quaternion(), open);
+      const to = (from: string, until: THREE.Vector3, x: number, y: number, z: number) => aimed(from, until, new THREE.Vector3(x * sign, y, z));
+      const upper = upright ? to(`wing${hand}`, rest[`wingArm${hand}`], 0.42, 0.40, -0.50) : bird ? to(`wing${hand}`, rest[`wingArm${hand}`], 0.16, -0.25, -0.85) : to(`wing${hand}`, rest[`wingArm${hand}`], 0.30, 0.52, -0.62), lower = upright ? to(`wingArm${hand}`, rest[`wingHand${hand}`], 0.14, 0.85, -0.16) : bird ? to(`wingArm${hand}`, rest[`wingHand${hand}`], 0.04, 0.10, 0.9) : to(`wingArm${hand}`, rest[`wingHand${hand}`], 0.05, 0.10, 0.80);
       const swing = around(Z, sign * ((beats * 0.62 + 0.10) * open + side * 0.4)), tips = around(Z, sign * late * 0.30 * open);
       bones[`wing${hand}`].quaternion.copy(swing).multiply(upper);
       bones[`wingArm${hand}`].quaternion.copy(upper).invert().multiply(tips).multiply(lower);
@@ -295,7 +391,7 @@ export class Creature {
       for (let i = 0; i < 4; i++) {
         const tip = this.model.body.tips?.[i];
         if (!tip) continue;
-        const shut = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(tip[0] * sign, tip[1], tip[2]).sub(rest[`finger${i}${hand}`]).normalize(), new THREE.Vector3((0.03 + i * 0.01) * sign, -0.16 - i * 0.05, -0.95).normalize()).slerp(new THREE.Quaternion(), open);
+        const shut = aimed(`finger${i}${hand}`, new THREE.Vector3(tip[0] * sign, tip[1], tip[2]), upright ? new THREE.Vector3((0.16 - i * 0.05) * sign, -0.95, -0.12 - i * 0.05) : bird ? new THREE.Vector3((-0.02 - i * 0.01) * sign, -0.10 - i * 0.07, -0.95) : new THREE.Vector3((0.03 + i * 0.01) * sign, -0.16 - i * 0.05, -0.95));
         bones[`finger${i}${hand}`].quaternion.copy(lower).invert().multiply(shut).multiply(around(X, -late * 0.10 * open * (1 + i * 0.3)));
       }
     }
@@ -342,6 +438,8 @@ export class Creature {
   private fall(delta: number, ground: (x: number, z: number) => number) {
     if (this.model.body.stance === "bug") return this.curl(delta, ground);
     if (this.model.body.stance === "biped") return this.drop(delta, ground);
+    if (this.model.body.stance === "snake") return this.slump(delta, ground);
+    if (this.model.body.stance === "blob") return this.melt(delta, ground);
     const { foe, bones, group, scale, model: { body: { limbs, neck, tail, belly } }, rest } = this, t = foe.since, side = this.falls, follow = 1 - Math.exp(-delta * 7);
     const sags = ease(0, 0.45, t), rolls = Math.min(1, Math.max(0, t - 0.16) / 0.62) ** 2, settles = t > 0.78 ? Math.exp(-(t - 0.78) * 7) * Math.sin((t - 0.78) * 19) * 0.07 : 0, sinks = ease(4.8, 7, t);
     const height = rest.hips.y, over = (rolls * 1.50 + settles) * side, wide = belly * 0.36;
