@@ -2494,6 +2494,54 @@ def send_a_model(studio: Studio) -> str:
     return f"a missing piano was said, an anvil became a bell of ice by hand, and it left the enemy {left:.0%} of its health"
 
 
+def fill_a_space(studio: Studio) -> str:
+    """Name a shape in a spell, change it by a sentence and by hand, then cast it in Play."""
+    page = studio.page
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def spell() -> dict:
+        now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
+        [only] = now["spells"]
+        return only
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Create a ring of fire around the enemy on F, 20 meters across")
+    prompt.press("Enter")
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(1500)
+    studio.shot("field-designs")
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    made = spell()
+    assert (made["element"], made["key"]) == ("fire", "f"), made
+    assert (made["field"]["outline"], made["field"]["long"], made["field"]["at"]) == ("ring", 20, "aim"), made
+
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    prompt.fill("Make the ring twice as high")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer").last).to_contain_text("Changed", timeout=60_000)
+    high = spell()["field"]["high"]
+    assert high == 2 * made["field"]["high"], (made["field"], high)
+    # By hand: another shape, as far across as it was. It stands in the world meanwhile.
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("combobox", name="Shape").select_option("dome", timeout=60_000)
+    field = Studio.command(saved.value, "The shape of a field")["spell"]["field"]
+    assert (field["outline"], field["long"], field["at"]) == ("dome", 20, "aim"), field
+    page.wait_for_timeout(2500)
+    studio.shot("field-panel")
+
+    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
+    page.keyboard.press("f")
+    health = "Number(document.querySelector('[data-health]').style.transform.match(/scaleX\\((.*)\\)/)?.[1] ?? 1)"
+    page.wait_for_function(f"{health} < 0.95", timeout=120_000)
+    left = page.evaluate(health)
+    studio.shot("field-play")
+    return f"a ring of fire grew to {high:g} m by a sentence, became a dome by hand, and burned an enemy in it down to {left:.0%}"
+
+
 WINDOWS_APP = """(() => {
     // Plays packaging/windows/installer/StudioWindow.cs: what the page says is kept, and answered as the window would.
     const listeners = new Set(), news = { kind: 'update', state: 'looking', version: '', installed: '0.5.9', share: 0, why: '', automatic: true };
@@ -2587,6 +2635,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "creature": ("Animals and monsters from a sentence", describe_an_enemy),
     "helper": ("Somebody called by a spell", call_a_helper),
     "thing": ("A model sent by a spell", send_a_model),
+    "field": ("A spell that fills a space", fill_a_space),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
@@ -2648,7 +2697,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "helper": 170, "thing": 190, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "helper": 170, "thing": 190, "field": 180, "keyboard": 65,
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,

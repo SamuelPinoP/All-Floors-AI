@@ -394,7 +394,8 @@ def _spaces(recipe: Recipe) -> tuple[Plan, ...]:
     element, outline = recipe.spell["element"], recipe.spell["field"].get("outline", "line")
     if "element" not in recipe.said:
         kinds = [element, *(fill for fill in _MADE_OF if fill != element)]
-        return tuple(Plan(f"{outline.capitalize()} of {FILLS[fill]}", _MADE_OF[fill], fill, outline, space=True) for fill in kinds)
+        return tuple(Plan(f"{outline.capitalize()} of {FILLS[fill]}", _MADE_OF[fill], fill, outline, space=True)
+                     for fill in kinds)
     if "outline" not in recipe.said:
         # One of each outline, the usual one first.
         each = [outline, *(other for other in _SPACES if other != outline)]
@@ -402,7 +403,8 @@ def _spaces(recipe: Recipe) -> tuple[Plan, ...]:
                      for other in each)
     return tuple(
         Plan(name.replace("{Of}", _OF[element].capitalize()).replace("{of}", _OF[element]), says, element, outline,
-             sizes=sizes, more=(more, 0.5) if more else None, space=True) for name, says, sizes, more in _SPACES[outline])
+             sizes=sizes, more=(more, 0.5) if more else None, space=True)
+        for name, says, sizes, more in _SPACES[outline])
 
 
 def _space(
@@ -553,8 +555,8 @@ def _design(recipe: Recipe, plan: Plan, name: str, says: str, *changes: dict[str
                 part["damage"] = harm
         stays = spell["field"]["stays"]
         says = f"{says}: {measures(spell['field'])}" + (f", for {stays:g} seconds" if stays != 12 else "")
-        look = _look(recipe, element, plan.look, *({part: times for part, times in change.items() if part in HAS_A_SPACE}
-                                                   for change in changes))
+        kept = ({part: times for part, times in change.items() if part in HAS_A_SPACE} for change in changes)
+        look = _look(recipe, element, plan.look, *kept)
         look = {**look, "size": 1.0, "speed": 1.0, "trail": 1.0} if look else None
         look = None if look == PLAIN else look
     elif element == "dark":

@@ -37,7 +37,8 @@ def shape(design: dict) -> tuple:
     "Create a spell: ice and then lightning", "Create a spell that freezes enemies for 3 seconds",
     "Make a lightning spell from the sky on R", "create a spell with ice shards out of the ground",
     "Create a ring of fire around the enemy on R", "Create a mist spell that hides me", "a dome of ice around me on Q",
-    "Create a spell with a wall of lightning 20 meters long and 6 meters high", "Create a spell: a dome that heals me 20",
+    "Create a spell with a wall of lightning 20 meters long and 6 meters high",
+    "Create a spell: a dome that heals me 20",
     "Create a spell that leaves a path of fire where I walk", "Create a spell that breathes fire",
     "Create a spell with a field of ice", "Create a spell: a ring of dark glass 30 meters across"])
 @pytest.mark.parametrize("seed", [1, 2])

@@ -133,8 +133,9 @@ class FieldShape(PartModel):
         return self.model_dump(exclude=left)
 
 
-def usual_field(element: str, outline: str | None = None) -> dict[str, Any]:
-    """The field of an element as it is until somebody changes it. `usualField` in `lib/fieldWords.ts` does the same."""
+def usual_field(element: str, outline: str | None = None, old: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The field of an element as it is until somebody changes it. What was another outline before keeps how long it
+    stays, how dark it is and where it stands. `usualField` in `lib/fieldWords.ts` does the same."""
     if outline is None:
         # Mist hangs all around whoever calls it.
         outline = "dome" if element == "mist" else "line"
@@ -144,6 +145,15 @@ def usual_field(element: str, outline: str | None = None) -> dict[str, Any]:
         shape |= {"long": 18, "wide": 2.5, "high": 3}
     elif outline == "dome" and element == "mist":
         shape |= {"long": 16, "high": 5}
+    if old:
+        shape |= {part: old[part] for part in ("darkness", "stays", "blinds", "form", "at") if part in old}
+        if {outline, old.get("outline", "line")} == {"ring", "dome"}:
+            # As far across as it was, and a dome as high as one of that size is.
+            long, usual = old["long"], SIZES["dome"]
+            shape["long"] = long
+            if outline == "dome":
+                least, most, high = usual["high"]
+                shape["high"] = round(min(most, max(least, high * long / usual["long"][2])), 1)
     return FieldShape.model_validate(shape).saved()
 
 

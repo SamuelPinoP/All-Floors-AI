@@ -26,7 +26,8 @@ MIST = r"mist\w*|fogs?|foggy|haze|hazy|smoke(?:\s?screens?)?"
 _FILL = "|".join(_OF.values())
 # And each outline.
 _OUTLINE = {
-    "ring": r"rings?|circles?|hoops?", "dome": r"domes?|bubbles?|igloos?|cages?|half[\s-]?spheres?|hemispheres?|cupolas?",
+    "ring": r"rings?|circles?|hoops?",
+    "dome": r"domes?|bubbles?|igloos?|cages?|half[\s-]?spheres?|hemispheres?|cupolas?",
     "wall": r"walls?|barriers?|barricades?|fences?|curtains?|screens?", "cone": r"cones?|wedges?|breaths?",
     "path": r"paths?|trails?|tracks?|roads?", "line": r"lines?|strips?|lanes?|corridors?|tunnels?|streaks?",
     # A space whose outline nobody said.
@@ -47,7 +48,8 @@ _WALKS = (r"(?:where(?:ver)?|as|when(?:ever)?|while)\s+(?:i|you|the\s+player)\s+
           r"|(?:in\s+)?(?:behind|under|at)\s+(?:me|you|my\s+feet|my\s+(?:foot)?steps)|in\s+my\s+(?:foot)?steps")
 _WALK = re.compile(rf"\b(?:{_WALKS})\b", re.I)
 # "In a cone in front of me" says how an ice spell spreads, whatever it throws.
-_SPREADS = re.compile(r"\b(?:in|as|like)\s+(?:a|an|one)\s+(?:(?:wide|big|large|long|narrow)\s+)?(?P<noun>cone|dome)\b", re.I)
+_SPREADS = re.compile(
+    r"\b(?:in|as|like)\s+(?:a|an|one)\s+(?:(?:wide|big|large|long|narrow)\s+)?(?P<noun>cone|dome)\b", re.I)
 
 _THEM = (r"(?:(?:the|an|my|every|each|all|any)\s+)*(?:target(?:ed)?\s+)?"
          r"(?:enem(?:y|ies)|targets?|golems?|foes?|monsters?|opponents?)")
@@ -57,8 +59,9 @@ _AT_THEM = re.compile(
 _AT_SPOT = re.compile(
     r"\b(?:where(?:ver)?|(?:at|on)\s+the\s+(?:spot|place|ground)(?:\s+(?:where|that))?)\s+(?:i|you|the\s+player)"
     r"(?:'m|'re|\s+am|\s+are)?\s+(?:look|aim|point)\w*(?:\s+(?:at|to))?", re.I)
-_AT_YOU = re.compile(r"\b(?:(?:all\s+)?a?round|over|between|about)\s+(?:me|myself|us|you|the\s+player)\b"
-                     r"|\b(?:protect|cover|guard|hid)(?:s|es|ing|e)?\s+(?:me|us|you)\b(?:\s+from\s+(?:the\s+)?\w+)?", re.I)
+_AT_YOU = re.compile(
+    r"\b(?:(?:all\s+)?a?round|over|between|about)\s+(?:me|myself|us|you|the\s+player)\b"
+    r"|\b(?:protect|cover|guard|hid)(?:s|es|ing|e)?\s+(?:me|us|you)\b(?:\s+from\s+(?:the\s+)?\w+)?", re.I)
 
 
 class Filled(NamedTuple):
@@ -117,8 +120,8 @@ def read_filled(text: str) -> Filled | None:
 def read_outline(text: str) -> tuple[str | None, str]:
     """Any outline that a sentence about a space names, and the sentence without it."""
     for outline, words in _OUTLINE.items():
-        if outline and (found := re.search(rf"\b(?:(?:in(?:to)?|as|be|like)\s+)?(?:(?:an?|the|one)\s+)?(?:{words})\b", text,
-                                           re.I)):
+        named = rf"\b(?:(?:in(?:to)?|as|be|like)\s+)?(?:(?:an?|the|one)\s+)?(?:{words})\b"
+        if outline and (found := re.search(named, text, re.I)):
             return outline, f"{text[:found.start()]} {text[found.end():]}"
     return None, text
 
@@ -136,24 +139,33 @@ def read_place(text: str, outline: str) -> tuple[dict[str, str], str]:
 # --- How large ------------------------------------------------------------------------------------------------
 
 _N = r"(?P<n>\d{1,4}(?:\.\d+)?)"
+# "20 meters across, 3 thick and 5 high" says its unit once.
+_SAID = rf"{_N}\s*(?:{UNIT}\s*)?"
 _LONG = [re.compile(pattern, re.I) for pattern in (
-    rf"{_N}\s*{UNIT}\s*(?:long|length|in (?:a |one )?(?:straight )?line|ahead|forward|deep)",
+    rf"{_SAID}(?:long|length|in (?:a |one )?(?:straight )?line|ahead|forward|deep)",
     rf"(?:length|long|covers?|reach(?:es)?|line)\s+(?:is\s+|of\s+|to\s+)?{_N}\s*{UNIT}(?!\s*(?:wide|tall|high|thick))",
     rf"{_N}\s*{UNIT}(?!\s*(?:wide|tall|high|across|thick))")]
 _THEN_SIZE = (r"\s+(?:is\s+|of\s+|to\s+)?(?P<m>\d{1,4}(?:\.\d+)?)\s*(?:" + UNIT.replace("<unit>", "<also>") + ")?")
-_WIDE = re.compile(rf"{_N}\s*{UNIT}\s*(?:wide|across|in width|broad)|(?:width|wide){_THEN_SIZE}", re.I)
-_HIGH = re.compile(rf"{_N}\s*{UNIT}\s*(?:tall|high|in height)|(?:height|high|tall){_THEN_SIZE}", re.I)
-_THICK = re.compile(rf"{_N}\s*{UNIT}\s*(?:thick|in thickness)|(?:thickness|thick){_THEN_SIZE}", re.I)
+_WIDE = re.compile(rf"{_SAID}(?:wide|across|in width|broad)|(?:width|wide){_THEN_SIZE}", re.I)
+_HIGH = re.compile(rf"{_SAID}(?:tall|high|in height)|(?:height|high|tall){_THEN_SIZE}", re.I)
+_THICK = re.compile(rf"{_SAID}(?:thick|in thickness)|(?:thickness|thick){_THEN_SIZE}", re.I)
 _ACROSS = re.compile(
-    rf"{_N}\s*{UNIT}\s*(?:wide|across|in width|broad|in diameter|diameter|from side to side)"
+    rf"{_SAID}(?:wide|across|in width|broad|in diameter|diameter|from side to side)"
     rf"|(?:diameter|width|wide|across){_THEN_SIZE}", re.I)
 _RADIUS = re.compile(rf"{_N}\s*{UNIT}\s*(?:in\s+)?radius|radius{_THEN_SIZE}", re.I)
 _DARKNESS = re.compile(
     r"\b(?:dark(?:ness)?(?:\s+intensity)?|intensity)\s+(?:is\s+|of\s+|to\s+|at\s+|=\s*)*(?P<n>\d{1,3}(?:\.\d+)?)"
     r"\s*(?P<of>%|percent)?|(?P<m>\d{1,3})\s*(?:%|percent)\s+dark", re.I)
 _STAYS = re.compile(rf"\b(?:for|lasts?|stays?(?:\s+for)?|during|remains?(?:\s+for)?)\s+{SECONDS}", re.I)
+_DARKER = re.compile(
+    r"\b(?P<less>less (?:dark|dense)|lighter|brighter|clearer)\b|\b(?:darker|more dark\w*|denser)\b", re.I)
+_STAYS_LONGER = re.compile(
+    r"\b(?:(?P<up>(?:stays?|lasts?)\s+longer)|(?:stays?|lasts?)\s+(?:shorter|less))\b", re.I)
+# A size on its own, which says how large something is and not that it grows.
+_PLAIN = re.compile(r"long|thick|thin|wide|narrow|high|tall|low|big|large|small|length|width|height|size", re.I)
 # "Bigger", and every side of it by itself.
-_TIMES = r"(?P<times>twice|two times|double|three times|half)?(?:\s+as|\s+the)?\s*(?P<much>much\s+|a (?:bit|little)\s+)?"
+_TIMES = (r"(?P<times>twice|two times|double|three times|half)?(?:\s+as|\s+the)?\s*"
+          r"(?P<much>much\s+|a (?:bit|little)\s+)?")
 _GROWS = [(parts, grows, re.compile(rf"\b{_TIMES}(?:{words})\b", re.I)) for parts, grows, words in (
     (("long",), True, r"longer|long|length|goes? (?:on )?(?:further|farther)"), (("long",), False, "shorter"),
     (("wide",), True, r"thicker|thick"), (("wide",), False, r"thinner|thin"),
@@ -201,13 +213,11 @@ def read_shape(
     elif re.search(r"\b(?:darkish|slightly dark|a (?:bit|little) dark(?!er)|dim)\b", text, re.I) or (
             element == "mist" and re.search(r"\b(?:light|thin|faint)\b", text, re.I) and not old):
         said["darkness"] = 0.55
-    elif old and element in ONLY_FILLS and (found := re.search(
-            r"\b(?P<less>less (?:dark|dense)|lighter|brighter|clearer)\b|\b(?:darker|more dark\w*|denser)\b", text, re.I)):
+    elif old and element in ONLY_FILLS and (found := _DARKER.search(text)):
         said["darkness"] = was - 0.15 if found["less"] else was + 0.15
     if found := _STAYS.search(text):
         said["stays"] = seconds(found["n"])
-    elif old and (found := re.search(r"\b(?:(?P<up>(?:stays?|lasts?)\s+longer)|(?:stays?|lasts?)\s+(?:shorter|less))\b", text,
-                                     re.I)):
+    elif old and (found := _STAYS_LONGER.search(text)):
         said["stays"] = round(old["stays"] * (1.5 if found["up"] else 1 / 1.5), 1)
         text = f"{text[:found.start()]} {text[found.end():]}"
     if old and not {"long", "wide", "high"} & set(said):
@@ -224,9 +234,7 @@ def _grown(text: str, outline: str, element: str, old: dict[str, Any]) -> tuple[
         found = pattern.search(text)
         if not found or element == "mist" and parts == ("wide",):
             continue
-        plain = re.fullmatch(r"(?:long|thick|thin|wide|narrow|high|tall|low|big|large|small|length|width|height|size)", re.split(
-            r"\s+", found[0])[-1], re.I)
-        if plain and not found["times"]:
+        if _PLAIN.fullmatch(found[0].split()[-1]) and not found["times"]:
             continue
         times = {"half": 0.5, "three times": 3.0}.get((found["times"] or "").casefold(), 2.0) if found["times"] else (
             1.2 if (found["much"] or "").startswith("a") else 2.0 if found["much"] else 1.5)
@@ -279,8 +287,8 @@ def measures(field: dict[str, Any]) -> str:
         return f"{long} meters across and {high} high"
     if outline == "ring":
         return f"{long} meters across, {wide} thick and {high} high"
-    return f"{long} meters long, {wide} {'thick' if outline == 'wall' else 'wide at its end' if outline == 'cone' else 'wide'} " \
-           f"and {high} high"
+    across = {"wall": "thick", "cone": "wide at its end"}.get(outline, "wide")
+    return f"{long} meters long, {wide} {across} and {high} high"
 
 
 def rises(element: str, field: dict[str, Any], aim: str) -> str:

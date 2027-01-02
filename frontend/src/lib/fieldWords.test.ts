@@ -28,6 +28,10 @@ describe("fields in words", () => {
     const dome = usualField("dark", "dome", { ...usualField("dark", "ring"), at: "aim", stays: 40, darkness: 0.2, form: "hall" });
     expect(dome).toMatchObject({ outline: "dome", at: "aim", stays: 40, darkness: 0.2 });
     expect(dome.form).toBeUndefined();
+    // As far across as it was.
+    expect(usualField("fire", "dome", { ...usualField("fire", "ring"), long: 20 })).toMatchObject({ long: 20, high: 10 });
+    expect(usualField("fire", "ring", { ...usualField("fire", "dome"), long: 120 })).toMatchObject({ long: 120, high: 3 });
+    expect(usualField("fire", "wall", { ...usualField("fire", "ring"), long: 20 })).toMatchObject({ long: 12 });
     expect(usualField("dark", "cone", dome).at).toBeUndefined();
   });
 

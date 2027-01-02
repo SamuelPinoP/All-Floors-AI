@@ -31,8 +31,8 @@ from app.services.spell_thing_words import STAND_INS, change_thing, nothing_like
 from app.services.spell_things import alive, MOST_THINGS, Thing, named_for, sends
 from app.services.spells import (
     A_SECOND, ELEMENTS, FILLS, FREE, MAX_SPELLS, MOST_AT_ONCE, MOST_PARTS, ONLY_FILLS, ONLY_YOU, PLAIN,
-    SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, Effect, Spell, SpellPart, complete, complete_part, copied_name, field_called, usual_damage,
-    usual_field, with_spell,
+    SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, Effect, Spell, SpellPart, complete, complete_part, copied_name, field_called,
+    usual_damage, usual_field, with_spell,
 )
 from app.services.spell_wishes import (
     ALSO, DOES, DOES_A_SPACE, FILLS_IT, NAMED, SETS, SETS_SPACE, SETS_USUAL, TALK, WISHES,
@@ -474,9 +474,7 @@ def _change_field(how: str, old: dict[str, Any], spells: list[dict[str, Any]]) -
     outline = outline or was
     place, rest = read_place(rest, outline)
     if outline != was:
-        # It keeps how long it stays and how dark it is.
-        kept = {part: field[part] for part in ("darkness", "stays", "blinds", "at") if part in field}
-        base = {**usual_field(element, outline), **kept}
+        base = usual_field(element, outline, field)
     else:
         base = field
     shape, notes, rest = read_shape(rest, outline, element, base)
@@ -922,7 +920,8 @@ def _create_one(text: str, spells: list[dict[str, Any]], things: dict[str, Thing
                 full or "", ("stone", 6, "rocks break"))
             spell = spell.model_copy(update={"element": kind, "way": "throw", "moves": "rise", "count": count})
             notes = (f"{UNSAID}, so {things} out of the ground where they come up.",)
-    return Asked(spell=spell, notes=(*notes, *asked.notes), anybody=any(said.open for said in wanted), about=asked.about)
+    anybody = any(said.open for said in wanted)
+    return Asked(spell=spell, notes=(*notes, *asked.notes), anybody=anybody, about=asked.about)
 
 
 _TOWARDS = (r"\b(?:at|on|onto|into|to|towards?|through|under|over|above|against|around|beside|in|hits?|hitting"
@@ -1043,8 +1042,8 @@ def _create_plain(text: str, spells: list[dict[str, Any]], things: dict[str, Thi
         # Making ice of it would be an answer to another question.
         return Asked(answer=f"{CANT} ({unknown}), so I changed nothing. So far a spell can "
                             "throw ice, fire, lightning or rocks, send a ghost ship, fill a space with dark glass, "
-                            "mist, ice, fire or lightning, or drop something you have a model of, such as an anvil. Name one of those, or say it "
-                            "another way.")
+                            "mist, ice, fire or lightning, or drop something you have a model of, such as an anvil. "
+                            "Name one of those, or say it another way.")
     if element == "ghost" and not _SHIP.search(plain):
         return Asked(answer="The only ghost a spell can send so far is a ship, so I changed nothing. Say \"a spell "
                             "that sends a ghost ship 6 meters tall at the enemy\".")

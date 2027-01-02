@@ -29,9 +29,12 @@ export const A_SECOND = 15;
 /** A field as it is until somebody changes it. Another outline keeps what isn't its size. */
 export function usualField(element: Element, outline: Outline, old?: FieldShape): FieldShape {
   const { long: [, , long], wide: [, , wide], high: [, , high] } = SIZES[outline], stood = outline === "wall" || outline === "ring" || outline === "dome";
+  // A ring that becomes a dome, or the other way, is as far across as it was, and a dome as high as one of that size is.
+  const round = old && (outline === "dome" ? old.outline === "ring" : outline === "ring" && old.outline === "dome"), [least, most] = SIZES[outline].high;
   return {
     // A line of dark glass is a hall to walk through. Of anything else it's a strip on the ground.
-    ...(outline === "line" && !onlyFills(element) ? { long: 18, wide: 2.5, high: 3 } : outline === "dome" && element === "mist" ? { long: 16, wide, high: 5 } : { long, wide, high }),
+    ...(round ? { long: old.long, wide, high: outline === "dome" ? Math.round(Math.min(most, Math.max(least, high * old.long / long)) * 10) / 10 : high }
+      : outline === "line" && !onlyFills(element) ? { long: 18, wide: 2.5, high: 3 } : outline === "dome" && element === "mist" ? { long: 16, wide, high: 5 } : { long, wide, high }),
     darkness: old?.darkness ?? 0.7, stays: old?.stays ?? 12, blinds: old?.blinds ?? true,
     ...(old?.form && (outline === "line" || outline === "wall") ? { form: old.form } : {}), ...(outline === "line" ? {} : { outline }), ...(stood && old?.at ? { at: old.at } : {}),
   };

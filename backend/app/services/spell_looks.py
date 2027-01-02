@@ -26,7 +26,8 @@ HAS: dict[str, tuple[str, ...]] = {
     "ice": tuple(SpellLook.model_fields), "fire": tuple(SpellLook.model_fields),
     "lightning": ("color", "bright", "size", "light", "loud", "pitch"),
     "stone": ("color", "size", "speed", "trail", "loud", "pitch"),
-    "ghost": ("bright", "light", "loud", "pitch"), "dark": ("loud", "pitch"), "mist": ("color", "bright", "loud", "pitch"), "thing": ("speed", "loud", "pitch"),
+    "ghost": ("bright", "light", "loud", "pitch"), "dark": ("loud", "pitch"),
+    "mist": ("color", "bright", "loud", "pitch"), "thing": ("speed", "loud", "pitch"),
 }
 # And for one that fills a space: how large that is, `FieldShape` says.
 HAS_A_SPACE = ("color", "bright", "light", "loud", "pitch")
