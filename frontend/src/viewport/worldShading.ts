@@ -149,6 +149,18 @@ const BOUNCE = `
 #endif`;
 
 /**
+ * The sun from behind: whatever is thin at its edge lets some of it through there, and glows when somebody looks towards
+ * the sun past it. Goes after the lights of a standard material. `tint` is what the light becomes on its way.
+ */
+export const sunThrough = (tint: string, much: number) => `
+#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+  {
+    float thinEdge = pow( 1.0 - saturate( abs( dot( geometryNormal, geometryViewDir ) ) ), 2.5 ), towardsSun = pow( saturate( dot( - geometryViewDir, directionalLights[ 0 ].direction ) ), 3.0 );
+    reflectedLight.directDiffuse += directionalLights[ 0 ].color * sunShade * material.diffuseContribution * ${tint} * RECIPROCAL_PI * ${much.toFixed(2)} * thinEdge * towardsSun;
+  }
+#endif`;
+
+/**
  * Teach every built-in material the world's haze and its layered sun shadows.
  *
  * Haze is thickest near the ground and glows towards the sun, and it ends in the same colour

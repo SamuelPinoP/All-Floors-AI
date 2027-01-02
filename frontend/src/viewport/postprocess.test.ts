@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wholePixels } from "./postprocess";
+import { glowAt, wholePixels } from "./postprocess";
 
 /** The row of the depth picture that a step gets for each row it counts, when it counts `counted` of them and there are `rows` (#552). */
 const rowsRead = (counted: number, rows: number) => Array.from({ length: rows }, (_, row) => Math.floor((row + 0.5) / counted * rows));
@@ -19,5 +19,14 @@ describe("the size of the drawn picture", () => {
       const [, rows] = wholePixels(900, height, ratio);
       expect(twice(rowsRead(rows, Math.floor(height * ratio))), `${height} at ${ratio}`).toBe(0);
     }
+  });
+});
+
+describe("the glow around bright things", () => {
+  it("is as bright as it was before three.js's blur kept all of the light", () => {
+    // What was added then: 0.14 by day and 0.32 at night, times what was left of it after both ways of the blur, times its own opacity.
+    const before = (strength: number) => strength * 0.41 * strength * 3;
+    expect(glowAt(0)).toBeCloseTo(before(0.14), 3);
+    expect(glowAt(1)).toBeCloseTo(before(0.32), 3);
   });
 });
