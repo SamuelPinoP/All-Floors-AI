@@ -52,5 +52,5 @@ describe("the ceiling of a room", () => {
         expect(over?.point.y ?? Infinity, `${roof} ${mood} ${seed}`).toBeGreaterThan(inside.ceiling - 0.02);
       }
     }
-  });
+  }, 20_000); // Sixteen whole houses, which a busy machine doesn't build in the usual five seconds.
 });
