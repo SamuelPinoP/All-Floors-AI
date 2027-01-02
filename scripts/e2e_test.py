@@ -2399,9 +2399,9 @@ def describe_an_enemy(studio: Studio) -> str:
     # By itself it shows its movements, and leaves with them, its bones and its skin.
     studio.button("Add").click()
     page.get_by_label("Search things to add").fill("Wolf")
-    card = page.get_by_role("button", name="Add Wolf", exact=True)
-    card.hover()
-    page.get_by_role("button", name="Look closer at Wolf").click()
+    shelf = page.get_by_role("region", name="Creatures", exact=True)
+    shelf.get_by_role("button", name="Add Wolf", exact=True).hover()
+    shelf.get_by_role("button", name="Look closer at Wolf").click()
     alone = page.get_by_role("dialog", name="Wolf")
     movement = alone.get_by_label("Movement")
     movement.select_option("Run", timeout=180_000)
