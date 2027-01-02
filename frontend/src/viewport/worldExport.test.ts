@@ -43,6 +43,15 @@ describe("the exported world", () => {
     expect(meshes(c).map((mesh) => mesh.name)).toEqual(["Thing c"]);
   });
 
+  it("takes an animal with its bones and movements in place of its still shape", () => {
+    const wolf = new THREE.Group(), clip = new THREE.AnimationClip("Wolf Walk", 1, []);
+    wolf.name = "Thing wolf";
+    const scene = worldScene({ ...nothing(), objects: [thing("wolf", 0, "creature", { prop_kind: "creature" }), thing("box", 9)], creatures: new Map([["wolf", { group: wolf, clips: [clip] }]]) });
+    expect(scene.children.filter(({ name }) => name === "Thing wolf")).toEqual([wolf]);
+    expect(scene.getObjectByName("Thing box")).toBeDefined();
+    expect(scene.animations).toEqual([clip]);
+  });
+
   it("puts a car on the road it leans with, and a bench upright beside it", () => {
     const sloping = { points: [[-40, 0, 0], [40, 8, 0]], width_m: 8, label: "Street 1", id: "s" } as unknown as Parameters<typeof lanesOf>[0][number];
     const flat = { size_m: 100, resolution: 2, heights: [0, 8, 0, 8] } as unknown as Parameters<typeof lanesOf>[1];

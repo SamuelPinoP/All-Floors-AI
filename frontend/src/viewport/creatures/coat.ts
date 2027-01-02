@@ -143,6 +143,20 @@ const SURFACE: Record<SkinKind, string> = {
     coatBase *= 0.55 + 0.6 * cloud + 0.5 * ring;`,
 };
 
+/** An eye, looked at from where it looks to. */
+const EYE = `
+    vec3 e = normalize(vEyeAt);
+    float out_ = length(e.xy), round_ = mix(out_, length(e.xy * vec2(3.4, 0.92)), pupil), turn = atan(e.y, e.x);
+    // The rim of the lids is dark and wet.
+    float ray = coatNoise(vec3(cos(turn) * 7.0, sin(turn) * 7.0, out_ * 3.0)) * 0.6 + coatNoise(vec3(cos(turn) * 19.0, sin(turn) * 19.0, 2.0)) * 0.4;
+    vec3 ring = iris * (0.35 + 0.95 * ray) * (1.25 - 0.9 * smoothstep(0.30, 0.66, out_));
+    coatBase = mix(ring, vec3(0.030, 0.018, 0.014), smoothstep(0.62, 0.70, out_));
+    coatBase = mix(vec3(0.004), coatBase, smoothstep(0.24, 0.29, round_));
+    coatShine = eyeLight.rgb * (eyeLight.a > 1.5 ? 1.6 - out_ : eyeLight.a * smoothstep(0.24, 0.32, round_) * (1.0 - smoothstep(0.60, 0.72, out_)) * (0.5 + ray));`;
+
+/** What draws a coat, for whoever draws it flat on a picture instead of on the body. */
+export const COAT_GLSL = { head: FRAGMENT_HEAD, surface: SURFACE, eye: EYE };
+
 export interface Coat { base: THREE.MeshStandardMaterial; shells: THREE.MeshStandardMaterial | null; look: ReturnType<typeof feels>; eyes: { value: THREE.Vector4 }; sway: { value: THREE.Vector3 } }
 
 /** The skin of one creature: what lies on its body, and for hair the strands over it. */
@@ -188,14 +202,7 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, orbs = false, slit, 
           #endif
           isEye = step(0.5, dot(vEyeAt, vEyeAt));
           if (isEye > 0.5) {
-            vec3 e = normalize(vEyeAt);
-            float out_ = length(e.xy), round_ = mix(out_, length(e.xy * vec2(3.4, 0.92)), pupil), turn = atan(e.y, e.x);
-            // The rim of the lids is dark and wet.
-            float ray = coatNoise(vec3(cos(turn) * 7.0, sin(turn) * 7.0, out_ * 3.0)) * 0.6 + coatNoise(vec3(cos(turn) * 19.0, sin(turn) * 19.0, 2.0)) * 0.4;
-            vec3 ring = iris * (0.35 + 0.95 * ray) * (1.25 - 0.9 * smoothstep(0.30, 0.66, out_));
-            coatBase = mix(ring, vec3(0.030, 0.018, 0.014), smoothstep(0.62, 0.70, out_));
-            coatBase = mix(vec3(0.004), coatBase, smoothstep(0.24, 0.29, round_));
-            coatShine = eyeLight.rgb * (eyeLight.a > 1.5 ? 1.6 - out_ : eyeLight.a * smoothstep(0.24, 0.32, round_) * (1.0 - smoothstep(0.60, 0.72, out_)) * (0.5 + ray));
+            ${EYE}
             coatTall = 0.0; coatWet = 1.0; coatMetal = 0.0; coatDeep = 1.0;
           }
           diffuseColor.a *= mix(coatDeep, 1.0, isEye);

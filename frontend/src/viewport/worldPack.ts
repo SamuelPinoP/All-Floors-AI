@@ -2,6 +2,9 @@ import * as THREE from "three";
 import type { SceneObject } from "../types";
 import type { Buildings, Own } from "./buildings/buildings";
 import { insideOf } from "./buildings/rooms";
+import { resolveAsset } from "./assets";
+import { isBeast, type Leaver } from "./creatures/leave";
+import { creatureKey } from "./creatures/recipe";
 import { PlainWalls } from "./buildings/models";
 import { exportTrees, treeKind, treeModel, type TreeLooks } from "./forest";
 import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, type PackFile, type Placement } from "./gamePack";
@@ -13,6 +16,8 @@ import { ObjectModels, toGlb } from "./worldExport";
 
 export interface PackSource {
   objects: SceneObject[];
+  /** An animal or a monster with its bones and movements. */
+  creature?: (object: SceneObject) => Promise<Leaver>;
   buildings: Buildings;
   /** Pixels along one side of the pictures on walls. */
   side: number;
@@ -67,7 +72,7 @@ export class PackMaker {
 }
 
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
-export async function worldPack(world: string, { objects, buildings, side, bark, surfaces, small, rocks, wild, height, picture }: PackSource): Promise<Blob> {
+export async function worldPack(world: string, { objects, creature, buildings, side, bark, surfaces, small, rocks, wild, height, picture }: PackSource): Promise<Blob> {
   const { props, old } = buildings, maker = new PackMaker(buildings, side, bark), names = new PackNames();
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
   const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][], solids?: THREE.BufferGeometry[]) => {
@@ -79,6 +84,22 @@ export async function worldPack(world: string, { objects, buildings, side, bark,
   };
   for (const object of objects) {
     if (object.kind === "person") continue; // A person moves with a skeleton, which this pack doesn't hold.
+    if (creature && isBeast(object)) {
+      const key = `beast ${creatureKey(resolveAsset(object))} ${object.size[1]} ${JSON.stringify(object.parts?.foe?.attacks?.map(({ how }) => how) ?? [])}`;
+      let model = known.get(key);
+      if (!model) {
+        const { group, clips } = await creature({ ...object, position: [0, 0, 0], rotation_y: 0 });
+        model = { name: names.take(object.label.replace(/[ _-]*\d+$/, ""), "SK"), size: object.size };
+        group.name = model.name;
+        group.animations = clips;
+        files.push({ name: model.name, bytes: new Uint8Array(await (await toGlb(group)).arrayBuffer()), picture: await picture(group) });
+        lines.push(`  ${model.name}: ${group.children.reduce((sum, part) => sum + (part instanceof THREE.SkinnedMesh ? part.geometry.index!.count / 3 : 0), 0)} triangles, ${clips.length} clips (${clips.map(({ name }) => name).join(", ")})`);
+        known.set(key, model);
+      }
+      const [x, y, z] = object.position;
+      placements.push(placementOf(model.name, object.label, new THREE.Matrix4().makeRotationY(object.rotation_y).setPosition(x, y, z)));
+      continue;
+    }
     const car = props.carOf(object, old);
     if (car) {
       const file = `SM_${car.name}`, key = `${file} ${car.paint.getHexString()}`, [x, y, z] = object.position;

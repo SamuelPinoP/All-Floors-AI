@@ -11,11 +11,12 @@ export const depthIn = (masses: Mass[], at: THREE.Vector3) => Math.min(...masses
 /**
  * Grows branches from `root` until they reach all of the crown.
  *
- * The leaders come first: the few main limbs, as places they lead through. Buds are scattered through the masses. Each step every bud pulls the nearest branch a little
+ * The leaders come first: the few main limbs, as places they lead through. `leaves` says after how many places of the first one
+ * each of them leaves it, or they all start at the root. Buds are scattered through the masses. Each step every bud pulls the nearest branch a little
  * closer and is used up when it's reached, so branches fork where there is room for two and never
  * cross where there is none, as on a real tree.
  */
-export function growCrown(root: THREE.Vector3, leaders: THREE.Vector3[][], masses: Mass[], random: () => number, { buds, step, reach, close, stem }: { buds: number; step: number; reach: number; close: number; stem: [number, number] }): Joint[] {
+export function growCrown(root: THREE.Vector3, leaders: THREE.Vector3[][], masses: Mass[], random: () => number, { buds, step, reach, close, stem }: { buds: number; step: number; reach: number; close: number; stem: [number, number] }, leaves: number[] = []): Joint[] {
   const joints: Joint[] = [{ at: root.clone(), parent: -1, children: [], tips: 0, thick: 0 }], room = masses.reduce((sum, mass) => sum + mass.size ** 3, 0);
   const left = masses.flatMap((mass) => Array.from({ length: Math.max(3, Math.round(buds * mass.size ** 3 / room)) }, () => {
     const y = random() * 2 - 1, turn = random() * Math.PI * 2, flat = Math.sqrt(1 - y * y), out = mass.size * random() ** 0.42;
@@ -33,7 +34,7 @@ export function growCrown(root: THREE.Vector3, leaders: THREE.Vector3[][], masse
     }
     return index;
   };
-  for (const leader of leaders) leader.reduce(add, 0);
+  leaders.forEach((leader, i) => leader.reduce(add, leaves[i] ?? 0));
   for (let round = 0; round < 60 && left.length; round++) {
     const pulls = new Map<number, THREE.Vector3>();
     for (const bud of left) if (bud.away < reach) {

@@ -48,6 +48,28 @@ describe("tree shapes", () => {
   });
 });
 
+describe("a tree as you walk up to it", () => {
+  /** Which parts of a picture of it from the front and from the side it fills, in squares of a twelfth of its size. */
+  const outline = (kind: TreeKind, variant: number, detail: TreeDetail) => {
+    const { wood, leaves } = treeShape(kind, variant, detail), filled = new Set<string>();
+    for (const part of [wood, leaves]) if (part) {
+      const at = part.getAttribute("position"), index = part.index!, corner = (i: number) => new THREE.Vector3().fromBufferAttribute(at, index.getX(i));
+      for (let i = 0; i < index.count; i += 3) {
+        const spot = corner(i).add(corner(i + 1)).add(corner(i + 2)).divideScalar(3);
+        filled.add(`x${Math.floor(spot.x * 12)},${Math.floor(spot.y * 12)}`).add(`z${Math.floor(spot.z * 12)},${Math.floor(spot.y * 12)}`);
+      }
+    }
+    return filled;
+  };
+
+  it("keeps its limbs and its crown, so nothing jumps where a lighter shape takes over", () => {
+    for (const [kind, variant] of [["broadleaf", 1], ["broadleaf", 3], ["dead", 2], ["oak", 2 * EACH], ["birch", EACH], ["willow", EACH], ["poplar", EACH], ["apple", EACH]] as [TreeKind, number][]) {
+      const [near, middle] = [outline(kind, variant, 0), outline(kind, variant, 1)], both = [...near].filter((square) => middle.has(square)).length;
+      expect(both / new Set([...near, ...middle]).size, kind).toBeGreaterThan(kind === "dead" ? 0.7 : 0.84);
+    }
+  });
+});
+
 describe("trunks close by", () => {
   /** How far the trunk reaches from the middle between two heights, in shares of the tree's own size. Wood that swings in the wind is a branch. */
   const reach = (kind: TreeKind, variant: number, from: number, to: number) => {
