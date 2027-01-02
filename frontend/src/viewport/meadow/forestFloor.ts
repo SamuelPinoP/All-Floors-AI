@@ -23,12 +23,17 @@ function net(across: number, along: number, pieces = 1, round = false): THREE.Bu
   return geometry;
 }
 
+/** How many shoots stand on a cushion of moss. */
+const SHOOTS = 150;
+
 export const FLOOR = {
   leaf: (fine: boolean) => net(2, fine ? 5 : 2),
   needles: () => net(1, 1, 9),
   twig: () => net(4, 5, 2, true),
   cone: () => net(12, 14, 1, true),
   moss: () => new THREE.IcosahedronGeometry(1, 1).deleteAttribute("uv").deleteAttribute("normal"),
+  /** The single shoots of a cushion, that you only see from close by. */
+  shoots: () => net(1, 2, SHOOTS),
   seedling: (fine: boolean) => net(2, fine ? 4 : 2, fine ? 10 : 7),
 };
 
@@ -152,24 +157,73 @@ export const CONE = /* glsl */ `
   }
 `;
 
-/** A cushion of moss: a low lump with a soft, uneven top. */
-export const MOSS = /* glsl */ `
+/** What a cushion of moss and the shoots on it share: its size, its shape and how it grows. */
+const CUSHION = /* glsl */ `
   ${LIE}
-  float mossBump(vec3 way, vec2 seed) { return groundNoise(way.xz * 2.3 + seed) * 0.65 + groundNoise(way.xz * 6.0 + way.y * 3.0 + seed.yx) * 0.35 - 0.5; }
+  float mossBump(vec3 way, vec2 seed) { return groundNoise(way.xz * 2.3 + seed) * 0.55 + groundNoise(way.xz * 5.5 + way.y * 3.0 + seed.yx) * 0.45 - 0.5; }
+  // Low and wide, and its rim runs out into the carpet around it.
+  vec3 mossShape(vec3 way, vec4 dice, vec2 seed, out float bump) {
+    bump = mossBump(way, seed);
+    vec3 shape = vec3(1.0, mix(0.26, 0.44, dice.z), mix(0.62, 1.0, dice.w));
+    return way * (1.0 + bump * 0.62) * shape - vec3(0.0, 0.10, 0.0);
+  }
+  float mossSize(vec4 dice, float grow) { return mix(0.030, 0.13, dice.x * dice.x) * grow; }
+`;
+
+/** A cushion of moss: a low lump with a soft, uneven top, dark where its shoots stand together. */
+export const MOSS = /* glsl */ `
+  ${CUSHION}
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
     float grow = coverGrow();
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
     vec4 dice = coverRandom(coverId * 4.1 + coverSalt);
-    float size = mix(0.035, 0.15, dice.x * dice.x) * grow, turn = dice.y * 6.2831;
+    float size = mossSize(dice, grow), turn = dice.y * 6.2831, bump;
     vec2 seed = dice.zw * 30.0;
-    vec3 way = normalize(position), shape = vec3(1.0, mix(0.34, 0.56, dice.z), mix(0.62, 1.0, dice.w));
-    float bump = mossBump(way, seed);
-    vec3 body = way * (1.0 + bump * 0.42) * shape, slope = vec3(mossBump(way + vec3(0.12, 0.0, 0.0), seed) - bump, 0.0, mossBump(way + vec3(0.0, 0.0, 0.12), seed) - bump);
+    vec3 way = normalize(position), body = mossShape(way, dice, seed, bump), slope = vec3(mossBump(way + vec3(0.12, 0.0, 0.0), seed) - bump, 0.0, mossBump(way + vec3(0.0, 0.0, 0.12), seed) - bump);
     point = coverRoot + floorLie(floorTurn(body, turn)) * size;
-    facing = normalize(floorLie(floorTurn(normalize(way / shape) - slope * 2.2, turn)));
-    vec3 tone = mix(vec3(0.20, 0.29, 0.08), vec3(0.44, 0.53, 0.17), clamp(0.45 + bump * 1.3 + coverKind.x * 0.25, 0.0, 1.0)) * mix(0.55, 1.0, smoothstep(-0.2, 0.7, way.y));
+    facing = normalize(floorLie(floorTurn(normalize(way * vec3(1.0, 2.6, 1.3)) - slope * 2.6, turn)));
+    vec3 tone = mix(vec3(0.17, 0.22, 0.07), vec3(0.36, 0.42, 0.15), clamp(0.45 + bump * 1.5 + (coverKind.x - 0.5) * 0.4, 0.0, 1.0)) * mix(0.50, 1.0, smoothstep(-0.1, 0.8, way.y));
+    // Under its shoots it is darker than from further off, where they are its colour.
+    vCover = tone * tone * mix(0.55, 1.0, smoothstep(2.0, 4.5, coverAway));
+    // Where on the cushion this is, in centimetres, for the grain of its shoots.
+    vBlade = vec4(body * size * 100.0 + dice.y * 50.0, 0.0);
+  }
+`;
+
+/** The grain of a cushion's shoots, as light and dark spots a few millimetres wide. */
+export const MOSS_GRAIN = /* glsl */ `
+  float mossDice(vec3 at) { return fract(sin(dot(at, vec3(12.99, 78.23, 37.72))) * 43758.5); }
+  float mossGrain(vec3 at) {
+    vec3 cell = floor(at), part = fract(at); part *= part * (3.0 - 2.0 * part);
+    vec4 low = vec4(mossDice(cell), mossDice(cell + vec3(1, 0, 0)), mossDice(cell + vec3(0, 1, 0)), mossDice(cell + vec3(1, 1, 0)));
+    vec4 high = vec4(mossDice(cell + vec3(0, 0, 1)), mossDice(cell + vec3(1, 0, 1)), mossDice(cell + vec3(0, 1, 1)), mossDice(cell + 1.0));
+    vec4 both = mix(low, high, part.z); vec2 flat2 = mix(both.xz, both.yw, part.x);
+    return mix(flat2.x, flat2.y, part.y);
+  }
+`;
+
+/** Its shoots: short green spikes that stand out all over it, with a lighter tip. */
+export const SHOOT = /* glsl */ `
+  ${CUSHION}
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 4.1 + coverSalt), roll = coverRandom(coverId * 9.7 + position.z * 1.7 + coverSalt);
+    float size = mossSize(dice, grow), turn = dice.y * 6.2831, bump, t = position.y;
+    // Evenly round the upper half, each a little off its place.
+    float y = 1.0 - (position.z + roll.x) / ${SHOOTS}.0 * 0.95, round = position.z * 2.39996 + roll.y * 0.6, out2 = sqrt(max(0.0, 1.0 - y * y));
+    vec3 way = vec3(cos(round) * out2, y, sin(round) * out2), body = mossShape(way, dice, dice.zw * 30.0, bump);
+    vec3 stands = normalize(way * vec3(0.8, 1.0, 0.8) + vec3(roll.z - 0.5, 0.55, roll.w - 0.5) * 0.8), side = normalize(cross(stands, vec3(roll.w - 0.5, 0.3, roll.z - 0.5)));
+    // They stay a few millimetres long, however large the cushion is, and there are no gaps on a small one.
+    float tall = mix(0.007, 0.015, roll.x) * mix(0.75, 1.0, smoothstep(0.03, 0.10, size)) * (1.0 - smoothstep(0.7, 1.0, coverAway / coverReach)), wide = max(0.0011, size * 0.022);
+    vec3 at = body * size + stands * (tall * t - 0.002) + side * position.x * wide * (1.0 - t * 0.85);
+    point = coverRoot + floorLie(floorTurn(at, turn));
+    facing = normalize(floorLie(floorTurn(normalize(way + stands * 0.6), turn)));
+    vec3 tone = mix(vec3(0.17, 0.24, 0.06), mix(vec3(0.40, 0.49, 0.14), vec3(0.56, 0.58, 0.22), roll.z * 0.7 + coverKind.x * 0.3), t) * mix(0.60, 1.0, smoothstep(0.0, 0.7, y));
     vCover = tone * tone;
     vBlade = vec4(1.0, 0.0, 0.0, 0.0);
   }

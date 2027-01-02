@@ -515,7 +515,9 @@ async def open_clearing(request: Request) -> dict[str, Any]:
     def make() -> dict[str, Any]:
         world = build_clearing()
         project = store.create(name=world["name"], prompt=world["prompt"])
-        return store.save_generation(project["id"], **world)
+        made = store.save_generation(project["id"], **world)
+        store.keep_beginning(project["id"])
+        return made
 
     return await asyncio.to_thread(make)
 

@@ -14,7 +14,7 @@ import { NAMED_TREES } from "./treeHabits";
 import type { TreeKind } from "./treeShapes";
 import { LandAhead } from "./meadow/landAhead";
 import type { Trodden } from "./meadow/trodden";
-import { CONE, FLOOR, LEAF, MOSS, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
+import { CONE, FLOOR, LEAF, MOSS, MOSS_GRAIN, NEEDLES, SEEDLING, SHOOT, TWIG } from "./meadow/forestFloor";
 import type { Wind } from "./wind";
 
 interface Planting {
@@ -182,7 +182,10 @@ export class GroundCover {
         add("cone", "all", { reach: 14, gap: 0.62, amount: 0.5 }, [FLOOR.cone()], CONE, {}, false);
       }
       add("twig", "all", { reach: 15, gap: 0.52, amount: 0.55 }, [FLOOR.twig()], TWIG, {}, false);
-      add("moss", "all", { reach: 13, gap: 0.17, amount: 0.75 }, [FLOOR.moss()], MOSS, {}, false);
+      // A cushion and its shoots share their number, and with it their place.
+      const cushions = { gap: 0.17, amount: 0.75, salt: 733.1 };
+      add("moss", "all", { ...cushions, reach: 13 }, [FLOOR.moss()], MOSS, {}, false);
+      add("moss", "all", { ...cushions, reach: 4.5 }, [FLOOR.shoots()], SHOOT);
     }
     if (plants.mushrooms && fine) add("mushroom", "mushrooms", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM);
     if (plants.shells && fine) add("shell", "shells", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL);
@@ -205,16 +208,17 @@ export class GroundCover {
           // Plants know their place in the world, and a tile stands somewhere in it.
           .replace("#include <begin_vertex>", "vec3 transformed = coverPoint - modelMatrix[3].xyz;");
         // Blades are too thin to mirror water: wet grass is only darker.
-        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}#define SUN_LEFT vSunlit\nvarying float vSunlit;\nvarying vec3 vCover;\nvarying vec4 vBlade;\n` + shader.fragmentShader
+        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}#define SUN_LEFT vSunlit\nvarying float vSunlit;\nvarying vec3 vCover;\nvarying vec4 vBlade;\n${code === MOSS ? MOSS_GRAIN : ""}` + shader.fragmentShader
           // Close by, a blade has a fold along its middle and fine veins beside it.
-          .replace("#include <map_fragment>", "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
+          .replace("#include <map_fragment>", code === MOSS ? "diffuseColor.rgb = vCover * (0.45 + 1.1 * mossGrain(vBlade.xyz * 2.6));"
+            : "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, 0.44, vBlade.z * vBlade.w);")
           // Thin leaves catch the light from both sides.
           .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;")
           // The plants around a blade hide the horizon, which it would mirror most of all.
           .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectSpecular *= 0.25;");
       };
-      material.customProgramCacheKey = () => `meadow-${code === BLOOM ? "bloom" : plant}`;
+      material.customProgramCacheKey = () => `meadow-${code === BLOOM ? "bloom" : code === SHOOT ? "shoot" : plant}`;
       return material;
     }, (x, z, wide) => this.range(x, z, wide)));
   }
