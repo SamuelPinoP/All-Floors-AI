@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { SprigPlace } from "../treeShapes";
+import { LEAVES, outlineGlsl, type BroadLeaf } from "./leafPlans";
 import { firSpray } from "./needles";
 import { LOOKS } from "./photograph";
 import { sprigShape } from "./sprigs";
@@ -13,12 +14,12 @@ import { sprigShape } from "./sprigs";
  */
 
 /** The kinds that are hung with sprigs. A palm's leaflets have a shape everywhere. */
-export type SprigKind = "broadleaf" | "pine";
-const SHAPE: Record<SprigKind, (look: number, spare: boolean) => THREE.BufferGeometry> = { broadleaf: sprigShape, pine: firSpray };
+export type SprigKind = BroadLeaf | "pine";
+const shapeOf = (kind: SprigKind, look: number) => kind === "pine" ? firSpray(look, true) : sprigShape(look, true, kind);
 /** How far back and forward a sprig's leaves reach, to shade the ones behind, as in its photograph. */
-const DEPTHS: Record<SprigKind, string> = { broadleaf: "-0.16, 0.10", pine: "-0.09, 0.03" };
+const depths = (kind: SprigKind) => kind === "pine" ? "-0.09, 0.03" : "-0.16, 0.10";
 /** How much of its colour a card keeps where its leaves are a few points small, as measured beside these leaves. */
-const SMALL: Record<SprigKind, string> = { broadleaf: "0.76, 0.76, 0.70", pine: "0.58, 0.70, 0.98" };
+const small = (kind: SprigKind) => kind === "pine" ? "0.58, 0.70, 0.98" : "0.76, 0.76, 0.70";
 /** Half the width of a needle with three corners. */
 const NEEDLE = 0.0045;
 /** How far somebody walks before the nearest sprigs are looked for again, in metres. */
@@ -71,7 +72,7 @@ const BEGIN = (kind: SprigKind) => /* glsl */ `
   vGrain = grain;
   vSprig = position.xy;
   vDeep = sprigBase.w;
-  vShadeOf = smoothstep(${DEPTHS[kind]}, position.z);
+  vShadeOf = smoothstep(${depths(kind)}, position.z);
 `;
 
 /** The colour and the outline of a leaf, as in `photograph`, for leaves with few corners. */
@@ -85,8 +86,8 @@ const LEAF = (kind: SprigKind, side: number) => /* glsl */ `
   if (isLeaf) {
     ${kind === "pine" ? `leafTint = vGrain.z * mix(0.82, 1.18, vGrain.y) * vec3(0.92 + vGrain.w * 0.34, 1.02, 0.80 - vGrain.w * 0.26);` : `
     // As wide as a leaf is there, with a finely toothed edge.
-    float wide = pow(sin(3.14159 * pow(min(1.0, vGrain.y * 0.985 + 0.015), 0.78)), 0.85), across = vGrain.x / max(0.02, wide);
-    float edge = (0.985 - 0.10 * fract(vGrain.y * 17.0) * (1.0 - smoothstep(1.0, 3.0, leafBlur))) * wide;
+    float wide = leafWide(vGrain.y), across = vGrain.x / max(0.02, wide);
+    float edge = (0.985 - ${LEAVES[kind].teeth[0].toFixed(3)} * fract(vGrain.y * ${LEAVES[kind].teeth[1].toFixed(1)}) * (1.0 - smoothstep(1.0, 3.0, leafBlur))) * wide;
     leafCover = clamp((edge - abs(vGrain.x)) / max(1e-4, fwidth(vGrain.x)) + 0.5, 0.0, 1.0);
     vec2 leafSpot = vec2(clamp(across, -1.0, 1.0), vGrain.y);
     float rib = leafRibs(leafSpot), light = vGrain.z * mix(1.0, 1.18, rib) * mix(0.90, 1.08, abs(leafSpot.x)), warm = vGrain.w;
@@ -97,7 +98,7 @@ const LEAF = (kind: SprigKind, side: number) => /* glsl */ `
     leafTint = light * vec3(1.04 + warm * 0.30, 1.06, 0.70 - warm * 0.24);`}
   }
   // The smaller copies of a picture are darker than the leaves in it. So are these where they are as small, or a tree would light up as one walks to it.
-  leafTint *= mix(vec3(1.0), vec3(${SMALL[kind]}), smoothstep(${kind === "pine" ? "2.1, 3.7" : "1.6, 3.2"}, leafBlur));
+  leafTint *= mix(vec3(1.0), vec3(${small(kind)}), smoothstep(${kind === "pine" ? "2.1, 3.7" : "1.6, 3.2"}, leafBlur));
   diffuseColor *= vec4(leafTint * mix(0.52, 1.36, vShadeOf), leafCover);
 `;
 
@@ -145,7 +146,7 @@ export class CloseLeaves extends THREE.Object3D {
         // Both sides of a leaf are lit as the crown is.
         .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\nobjectNormal = crown;`)
         .replace("#include <begin_vertex>", BEGIN(kind))}`;
-      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n#define LEAF_SIDE leafSide\n#define LEAF_OPEN vDeep\nvarying vec4 vGrain;\nvarying vec3 vLeafFace, vLeafRun;\nvarying vec2 vSprig;\nvarying float vDeep, vShadeOf;\n${RIBS}${shader.fragmentShader
+      shader.fragmentShader = `#define LEAF_THROUGH ${kind === "pine" ? "0.35" : "0.75"}\n#define LEAF_SIDE leafSide\n#define LEAF_OPEN vDeep\nvarying vec4 vGrain;\nvarying vec3 vLeafFace, vLeafRun;\nvarying vec2 vSprig;\nvarying float vDeep, vShadeOf;\n${RIBS}${kind === "pine" ? "" : outlineGlsl(LEAVES[kind])}${shader.fragmentShader
         .replace("#include <map_fragment>", LEAF(kind, this.picture))
         .replace("#include <normal_fragment_begin>", FACES)
         .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(0.42, 1.0, vDeep);\n reflectedLight.indirectSpecular *= 0.6 * vDeep * vDeep;")}`;
@@ -158,7 +159,7 @@ export class CloseLeaves extends THREE.Object3D {
   private mesh(kind: SprigKind, look: number): THREE.InstancedMesh {
     const key = `${kind}-${look}`, existing = this.meshes.get(key);
     if (existing) return existing;
-    const geometry = SHAPE[kind](look, true), mesh = new THREE.InstancedMesh(geometry, this.material(kind), this.most);
+    const geometry = shapeOf(kind, look), mesh = new THREE.InstancedMesh(geometry, this.material(kind), this.most);
     mesh.name = `close-${key}`;
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3), 3);
     for (const [name, size] of ATTRIBUTES) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(this.most * size), size).setUsage(THREE.DynamicDrawUsage));

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { NATURAL_SIZE, type BarkKind, type TreeKind } from "./treeShapes";
+import { naturalSize, type BarkKind, type TreeKind } from "./treeShapes";
 
 /** How far the ridges of a kind's bark stand over its furrows, in metres. */
-const HIGH: Record<BarkKind, number> = { pine: 0.042, broadleaf: 0.032, palm: 0.03, dead: 0.024 };
+const HIGH: Record<BarkKind, number> = { pine: 0.042, broadleaf: 0.032, palm: 0.03, dead: 0.024, oak: 0.046, birch: 0.010 };
 /** Metres over the ground up to which bark stands out, and where it starts to lie flat again. */
 const TOP = 3.2, FADE = 2.2;
 /** The longest side a triangle keeps, in metres: on the trunk, and on roots and low branches. */
@@ -13,8 +13,8 @@ const TRUNK = 0.028, REST = 0.09;
  * the triangles of its foot are divided and rounded here, and each corner says how far bark lifts it:
  * `bulge` is that way for the highest ridge, and the shader takes as much of it as the bark is high there.
  */
-export function closeBark(wood: THREE.BufferGeometry, kind: TreeKind, bark: BarkKind): THREE.BufferGeometry {
-  const { width, height } = NATURAL_SIZE[kind], scale = [width, height, width], first = wood.getAttribute("position").count;
+export function closeBark(wood: THREE.BufferGeometry, kind: TreeKind, bark: BarkKind, variant = 0): THREE.BufferGeometry {
+  const { width, height } = naturalSize(kind, variant), scale = [width, height, width], first = wood.getAttribute("position").count;
   const at = Array.from(wood.getAttribute("position").array, (value, i) => value * scale[i % 3]), out: number[] = [], stored = wood.getAttribute("normal");
   const facing = (x: number, y: number, z: number) => { const long = Math.sqrt(x * x + y * y + z * z) || 1; out.push(x / long, y / long, z / long); };
   // The normals of a shape are stretched as it was squeezed, so the same factors take that back.

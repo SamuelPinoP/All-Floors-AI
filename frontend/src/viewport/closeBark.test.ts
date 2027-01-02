@@ -6,10 +6,10 @@ import { Forest } from "./forest";
 import { quality } from "./quality";
 import { NATURAL_SIZE, treeShape, type BarkKind } from "./treeShapes";
 
-const KINDS: BarkKind[] = ["pine", "broadleaf", "palm", "dead"];
+const KINDS: Exclude<BarkKind, "oak" | "birch">[] = ["pine", "broadleaf", "palm", "dead"];
 
 /** A shape's corners in metres, and its triangles' sides with how many triangles have each. */
-function measured(wood: THREE.BufferGeometry, kind: BarkKind) {
+function measured(wood: THREE.BufferGeometry, kind: (typeof KINDS)[number]) {
   const { width, height } = NATURAL_SIZE[kind], at = wood.getAttribute("position"), index = wood.index!, sides = new Map<string, [number, number, number]>();
   const spot = (i: number) => new THREE.Vector3(at.getX(i) * width, at.getY(i) * height, at.getZ(i) * width);
   for (let i = 0; i < index.count; i += 3) for (let k = 0; k < 3; k++) {

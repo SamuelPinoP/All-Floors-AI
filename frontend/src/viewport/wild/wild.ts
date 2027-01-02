@@ -16,7 +16,7 @@ import { LOG, RIBS, wildShape } from "./shapes";
 type Body = Parameters<typeof wildShape>[0];
 /** Different shapes of each kind, close by and far away. */
 const SHAPES: Record<Body, [number, number, number]> = { log: [4, 4, 2], palm: [2, 2, 1], stump: [4, 4, 2], driftwood: [4, 4, 2], cactus: [5, 5, 3], barrel: [2, 2, 1] };
-const BARK: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead" };
+const BARK: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead", oak: "oak", birch: "birch", willow: "oak", poplar: "broadleaf", apple: "broadleaf" };
 
 interface Item { sculpted?: { model: FallenModel; copy: Copy }; body: Body; skin: string; shape: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; wide: number }
 
@@ -260,7 +260,7 @@ export class Wild extends THREE.Object3D {
   }
 }
 
-const TINTS: Record<BarkKind, string> = { pine: "#66503f", broadleaf: "#655749", palm: "#6b5c4b", dead: "#6d6358" };
+const TINTS: Record<BarkKind, string> = { pine: "#66503f", broadleaf: "#655749", palm: "#6b5c4b", dead: "#6d6358", oak: "#5f5347", birch: "#6a655b" };
 const Y = new THREE.Vector3(0, 1, 0);
 
 function itemOf(thing: WildThing): Item {

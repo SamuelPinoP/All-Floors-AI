@@ -3,10 +3,10 @@ import { drawPictures } from "./surfacePictures";
 import type { BarkKind } from "./treeShapes";
 
 /** The bark a tree has when nobody chose a colour for it. */
-export const NATURAL_BARK: Record<BarkKind, string> = { pine: "#8a7363", broadleaf: "#81766a", palm: "#7f6f5e", dead: "#9c9388" };
+export const NATURAL_BARK: Record<BarkKind, string> = { pine: "#8a7363", broadleaf: "#81766a", palm: "#7f6f5e", dead: "#9c9388", oak: "#7b7166", birch: "#d8d3c6" };
 
 /** How far a kind's bark stands out, in shares of its picture's width, and how bright its brightest part is. */
-const DEEP: Record<BarkKind, number> = { pine: 0.030, broadleaf: 0.038, palm: 0.016, dead: 0.018 }, PEAK = 1.8;
+const DEEP: Record<BarkKind, number> = { pine: 0.030, broadleaf: 0.038, palm: 0.016, dead: 0.018, oak: 0.046, birch: 0.010 }, PEAK = 1.8;
 
 /** Bark in tiles that fit next to and on top of each other: `bark(at, tone)` is how high it is at `at`, and its colour next to the tree's own. */
 const TILES: Record<BarkKind, string> = {
@@ -32,6 +32,32 @@ const TILES: Record<BarkKind, string> = {
     float lichen = smoothstep(0.55, 0.72, clouds(at + 0.71, vec2(4.0, 3.0)) * 0.62 + crumbs * 0.38) * deep;
     tone = mix(vec3(0.50, 0.42, 0.35), mix(vec3(0.94, 0.86, 0.78), vec3(1.16, 1.13, 1.09), split.z * 0.6 + ridge.z * 0.4), deep * (0.70 + 0.30 * fine)) * (0.56 + 0.42 * grain + 0.42 * crumbs);
     tone = mix(tone, vec3(1.02, 1.16, 0.88) * (0.62 + 0.72 * crumbs), lichen * 0.55);`,
+  // Deep furrows between blocks that are longer than wide, each cracked across.
+  oak: `
+    vec2 sway = vec2(clouds(at, vec2(2.0, 2.0)) - 0.5, clouds(at + 0.4, vec2(2.0, 2.0)) - 0.5), stir = vec2(clouds(at, vec2(8.0, 6.0)) - 0.5, clouds(at + 0.6, vec2(8.0, 6.0)) - 0.5);
+    vec3 block = cells(at * vec2(9.0, 3.0) + sway * vec2(1.5, 0.7) + stir * vec2(1.1, 0.7), vec2(9.0, 3.0));
+    vec3 crack = cells(at * vec2(13.0, 11.0) + sway * vec2(1.6, 1.2) + stir * vec2(1.8, 2.2), vec2(13.0, 11.0));
+    float torn = clouds(at, vec2(26.0, 16.0)) - 0.5, deep = smoothstep(0.0, 0.40, block.x + torn * 0.24), fine = smoothstep(-0.03, 0.16, crack.x + torn * 0.16);
+    float grain = clouds(at, vec2(48.0, 22.0)), crumbs = clouds(at, vec2(36.0, 36.0));
+    float high = deep * (0.46 + 0.24 * fine + 0.14 * crack.z) + 0.14 * grain * (0.3 + 0.7 * deep) + 0.10 * crumbs;
+    float lichen = smoothstep(0.58, 0.74, clouds(at + 0.31, vec2(3.0, 3.0)) * 0.62 + crumbs * 0.38) * deep;
+    tone = mix(vec3(0.36, 0.30, 0.25), mix(vec3(0.90, 0.84, 0.77), vec3(1.18, 1.16, 1.12), crack.z * 0.6 + block.z * 0.4), deep * (0.62 + 0.38 * fine)) * (0.54 + 0.44 * grain + 0.44 * crumbs);
+    tone = mix(tone, vec3(1.05, 1.18, 0.98) * (0.64 + 0.74 * crumbs), lichen * 0.5);`,
+  // White paper with short dark lines across it, loose curls, and black rough scars.
+  birch: `
+    float torn = clouds(at, vec2(22.0, 18.0)) - 0.5, silk = clouds(at, vec2(5.0, 40.0)), wide = clouds(at + 0.2, vec2(2.0, 3.0));
+    vec2 rows = at * vec2(5.0, 26.0) + vec2(0.0, (clouds(at, vec2(4.0, 3.0)) - 0.5) * 1.6), cell = floor(rows), spot = fract(rows);
+    cell = mod(cell, vec2(5.0, 26.0));
+    float luck = hash(cell + 3.0), long2 = 0.10 + 0.36 * hash(cell + 9.0), middle = 0.5 + (hash(cell + 21.0) - 0.5) * 0.5;
+    float line = step(0.56, luck) * smoothstep(long2, long2 * 0.7, abs(spot.x - middle)) * smoothstep(0.26, 0.10, abs(spot.y - 0.5) + torn * 0.10);
+    vec2 wave = at + vec2(0.0, 0.10 * (abs(fract(at.x * 2.0) - 0.5) - 0.25));
+    float scar = smoothstep(0.60, 0.68, clouds(wave + 0.57, vec2(2.0, 3.0)) * 0.72 + clouds(at, vec2(9.0, 14.0)) * 0.28 + torn * 0.10);
+    float curl = smoothstep(0.60, 0.66, clouds(at + 0.83, vec2(4.0, 9.0)) + torn * 0.06) * (1.0 - scar), lip = curl * (1.0 - smoothstep(0.66, 0.72, clouds(at + 0.83, vec2(4.0, 9.0)) + torn * 0.06));
+    float high = 0.50 + 0.10 * silk - 0.30 * line + 0.16 * curl + scar * (0.5 * clouds(at, vec2(18.0, 24.0)) - 0.16);
+    tone = mix(vec3(0.94, 0.92, 0.88), vec3(1.16, 1.15, 1.13), silk * 0.7 + wide * 0.3) * mix(vec3(1.0), vec3(1.0, 0.90, 0.80), smoothstep(0.55, 0.75, wide) * 0.5);
+    tone = mix(tone, vec3(0.84, 0.66, 0.52), curl * 0.35 + lip * 0.3);
+    tone = mix(tone, vec3(0.20, 0.17, 0.15), line * 0.85);
+    tone = mix(tone, vec3(0.13, 0.115, 0.10) * (0.6 + 0.9 * clouds(at, vec2(20.0, 26.0))), scar * 0.92);`,
   // The scars of old fronds, one ring above the other, with fibres hanging between them.
   palm: `
     float wavy = (clouds(at, vec2(3.0, 5.0)) - 0.5) * 0.9 + (clouds(at, vec2(16.0, 9.0)) - 0.5) * 0.35;

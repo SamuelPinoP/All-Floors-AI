@@ -26,7 +26,7 @@ const NAMES: Record<WildItem["body"], string> = { log: "Log", palm: "Palm log", 
 const ROWS = 4, SPINES = 26, WOOD_PEAK = 2.6;
 
 /** Metres of wood that one picture covers, how bright a kind's brightest wood is, and how far its bumps stand out. */
-const LONG = 2, PEAK: Record<BarkKind, number> = { pine: 1.4, broadleaf: 1.58, palm: 2.15, dead: 2.6 }, DEEP = 0.03;
+const LONG = 2, PEAK: Record<BarkKind, number> = { pine: 1.4, broadleaf: 1.58, palm: 2.15, dead: 2.6, oak: 1.5, birch: 2.35 }, DEEP = 0.03;
 
 /** The skin of lying wood as the studio draws it, in pictures that fit round any piece and on top of each other. */
 export const woodPictures = (renderer: THREE.WebGLRenderer, kind: BarkKind, side: number) => drawPictures(renderer, side, `
