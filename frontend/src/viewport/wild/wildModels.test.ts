@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TreeLooks, type Growing } from "../forest";
-import { WildModels, wildNodes, type WildItem } from "./wildModels";
+import { stemOf, WildModels, wildNodes, type WildItem } from "./wildModels";
 
 const item = (body: WildItem["body"], skin: string, shape: number, x = 0): WildItem => ({
   body, skin, shape, tint: new THREE.Color("#6d7f4e"),
@@ -53,6 +53,10 @@ describe("wild things in a model file", () => {
 
   it("say which of them a player walks through", () => {
     const made = new WildModels(new TreeLooks());
-    expect([made.thing(item("stump", "palm", 0)).solid, made.bush(bush(0)).solid]).toEqual([true, false]);
+    expect([made.thing(item("stump", "palm", 0)).solid, made.bush(bush(0)).solid, made.bush({ ...bush(0), kind: "birch" }).solid]).toEqual([true, false, "stem"]);
+    // A young tree is as thin to a game as it is in Play, whatever its crown does.
+    const stem = stemOf(3);
+    stem.computeBoundingBox();
+    expect(stem.boundingBox!.max.toArray().map((value) => Math.round(value * 100) / 100)).toEqual([0.05, 3, 0.05]);
   });
 });
