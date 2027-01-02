@@ -159,7 +159,7 @@ export class Wild extends THREE.Object3D {
       Object.assign(shader.uniforms, surface?.uniforms, { wildMoss: skin === "drift" ? { value: 0 } : moss });
       shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `${PLACE} vSkin = uv;`);
       shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + GROUND_SURFACES + code + shader.fragmentShader
-        .replace("#include <map_fragment>", "diffuseColor.rgb = wildSurface(length(vViewPosition), vColor);")
+        .replace("#include <map_fragment>", "diffuseColor.rgb = wildSurface(length(vViewPosition), vColor.rgb);")
         .replace("#include <color_fragment>", "")
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
         .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")

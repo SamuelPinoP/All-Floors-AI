@@ -26,7 +26,7 @@ function softenSkin(material: THREE.MeshStandardMaterial, relief: THREE.Texture,
         roughnessFactor *= 0.72 + 0.42 * texture2D(bumpMap, vMapUv * 5.0).b + 0.16 * (1.0 - pore);`)
       .replace("#include <lights_physical_pars_fragment>", THREE.ShaderChunk.lights_physical_pars_fragment.replace("vec3 irradiance = dotNL * directLight.color;", `vec3 irradiance = dotNL * directLight.color;
         vec3 deep = vec3(0.26, 0.09, 0.05);
-        vec3 through = saturate((dot(geometryNormal, directLight.direction) + deep) / (1.0 + deep)) * directLight.color;`).replace("reflectedLight.directDiffuse += irradiance * BRDF_Lambert", "reflectedLight.directDiffuse += through * BRDF_Lambert"))
+        vec3 through = saturate((dot(geometryNormal, directLight.direction) + deep) / (1.0 + deep)) * directLight.color;`).replace("reflectedLight.directDiffuse += irradiance * diffuseBRDF", "reflectedLight.directDiffuse += through * diffuseBRDF"))
       .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         float grazing = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
         reflectedLight.indirectDiffuse *= vec3(1.14, 0.98, 0.93) * (1.0 + grazing * 0.35);`);

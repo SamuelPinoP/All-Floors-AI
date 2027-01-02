@@ -238,7 +238,7 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
       totalEmissiveRadiance = room(vPane, vRoom.xyz, vec3(dot(wayIn, across), wayIn.y, facing), vRoom.w)
         * mix(vec3(0.92, 0.95, 0.94), vCoat.rgb, vCoat.a * 0.8) * (1.0 - mirror);`)
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
-      material.specularColor = mix(vec3(0.07), vCoat.rgb * 0.62, vCoat.a);`);
+      material.specularColor = material.specularColorBlended = mix(vec3(0.07), vCoat.rgb * 0.62, vCoat.a);`);
   };
   panes.customProgramCacheKey = () => "building-panes";
 

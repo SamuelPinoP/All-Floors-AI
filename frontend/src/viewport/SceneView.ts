@@ -320,7 +320,7 @@ export class SceneView {
   private weather: Weather;
   /** Light that bounces around the viewer, from high quality up. */
   private bounce: Bounce | null = null;
-  private clock = new THREE.Clock();
+  private clock = new THREE.Timer();
 
   private frames = 0;
   private lastStats = performance.now();
@@ -433,7 +433,7 @@ export class SceneView {
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.className = "viewport-canvas";
     container.appendChild(this.renderer.domElement);
@@ -3028,14 +3028,14 @@ export class SceneView {
     if (on === this.held) return;
     this.held = on;
     this.wiped = false;
-    this.clock.getDelta();
+    this.clock.update();
     // A test of the speed would measure the wait.
     if (on) { this.test?.cancel(); this.probe?.cancel(); }
   }
 
   private animate = () => {
     if (this.disposed || this.lending) return;
-    const delta = Math.min(0.05, this.clock.getDelta());
+    const delta = Math.min(0.05, this.clock.update().getDelta());
     // Modal editors cover the viewport. Release the GPU while their controls are in use.
     if (document.querySelector("dialog[open]:not([data-live])")) return;
     if (this.held && !this.wiped) return;

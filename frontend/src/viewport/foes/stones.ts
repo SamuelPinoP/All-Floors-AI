@@ -81,10 +81,10 @@ export class Arrows extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.Mesh
     this.visible = all.length > 0;
   }
 
-  dispose(): this {
+  dispose() {
     this.geometry.dispose();
     this.material.dispose();
-    return super.dispose();
+    super.dispose();
   }
 }
 
@@ -112,9 +112,9 @@ export class Stones extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.Mesh
     return stones.filter(({ landed, arrow }) => landed && !arrow).map(({ at, size }) => ({ at: new THREE.Vector3(...at), hard: Math.min(0.6, 0.15 + size) }));
   }
 
-  dispose(): this {
+  dispose() {
     this.geometry.dispose();
     this.material.dispose();
-    return super.dispose();
+    super.dispose();
   }
 }
