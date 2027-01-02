@@ -308,9 +308,17 @@ export interface SoundVersion {
 }
 export interface SoundFile { name: string; seconds: number; license?: string; source?: string; made_by?: "person" | "ai" }
 
+export interface SavedView {
+  name: string;
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
 export interface Preview {
   atmosphere?: AtmosphereTrack;
   atmosphere_presets?: Record<string, AtmosphereSettings>;
+  /** Places to look from that people gave a name, in their order. */
+  views?: SavedView[];
   wind?: WindSettings;
   /** How people swim: times the usual speed, how many metres they dive, and how many seconds a breath lasts. */
   swimming?: { speed: number; depth: number; breath: number };

@@ -1094,7 +1094,7 @@ export default function App() {
       hidden: hidden.size, selection: shownProject && selectedObjects.length ? thingActions().flat() : [],
       openWorld: (id) => go({ view: "world", id }), goHome: () => go({ view: "home" }), settings: setSettingsTab, play: togglePlay,
       exportWorld: () => setExporting(true), history: (step) => void restoreEditHistory((project?.edit_history?.cursor ?? 0) + step),
-      tool: (tool) => show({ tool }), details: (detailsTab) => show({ details: true, detailsTab }), look: (side) => viewportRef.current?.look(side),
+      tool: (tool) => show({ tool }), details: (detailsTab) => show({ details: true, detailsTab }), look: (side) => viewportRef.current?.look(side), showView: (view) => viewportRef.current?.showView(view),
       sky: (sky) => {
         if (!project?.preview) return;
         const track = skyOf(project.preview);

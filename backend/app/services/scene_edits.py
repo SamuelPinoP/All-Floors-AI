@@ -44,6 +44,7 @@ MAX_SCENE_OBJECTS = 1500
 MAX_MASTER_OBJECTS = 6000
 MAX_BRUSH_TOUCHES = 40
 MAX_PEOPLE = 120
+MAX_VIEWS = 24
 PLAIN_COLOR = "#d8d6d1"
 
 def _unit_input(value: Any) -> Any:
@@ -535,6 +536,41 @@ class ApplyAtmospherePreset(EditModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+ViewPoint = tuple[Coordinate, Coordinate, Coordinate]
+
+
+class SavedView(EditModel):
+    """A place to look from, with a name of its own."""
+
+    name: str = Field(min_length=1, max_length=60)
+    position: ViewPoint
+    target: ViewPoint
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, value: str) -> str:
+        return _clean_text(value, "The view's name", 60) or ""
+
+    @model_validator(mode="after")
+    def _looks_somewhere(self) -> SavedView:
+        if math.dist(self.position, self.target) < 0.01:
+            raise ValueError("A view has to look at something.")
+        return self
+
+
+class SetViews(EditModel):
+    """All the views of a world, in their order."""
+
+    type: Literal["set_views"]
+    views: list[SavedView] = Field(max_length=MAX_VIEWS)
+
+    @model_validator(mode="after")
+    def _own_names(self) -> SetViews:
+        if len({view.name.casefold() for view in self.views}) < len(self.views):
+            raise ValueError("Every view needs a name of its own.")
+        return self
+
+
 class SetSpell(EditModel):
     """A spell for the player: a new one, or the one with this ID changed."""
 
@@ -632,7 +668,7 @@ _Edit = (
     | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
     | UpsertWater | RemoveWater | SetOcean | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
-    | SetSpell | RemoveSpell
+    | SetSpell | RemoveSpell | SetViews
 )
 SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
 
@@ -1239,6 +1275,13 @@ def _put_swimming(result: dict[str, Any], swimming: dict[str, Any] | None) -> No
         result.pop("swimming", None)
 
 
+def _put_views(result: dict[str, Any], views: list[dict[str, Any]]) -> None:
+    if views:
+        result["views"] = copy.deepcopy(views)
+    else:
+        result.pop("views", None)
+
+
 def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
     for part in ("sound", "music", "sound_files", "sound_versions"):
         if edit.get(part):
@@ -1356,6 +1399,8 @@ def apply_scene_edit_log(
         elif edit_type == "set_water_features":
             result["water_features"] = copy.deepcopy(edit["features"])
             result["hidden_water_ids"] = list(edit["hidden"])
+        elif edit_type == "set_views":
+            _put_views(result, edit["views"])
         elif edit_type == "set_spells":
             result["spells"] = copy.deepcopy(edit["spells"])
         else:
@@ -1546,6 +1591,12 @@ def apply_object_commands(
             asked = [name for name in ("speed", "depth", "breath") if getattr(command, name) is not None
                      or name == "speed" and command.by is not None]
             changes.append({"type": command.type, "swimming": swimming, "asked": asked})
+        elif isinstance(command, SetViews):
+            views = [view.model_dump(mode="json") for view in command.views]
+            kept, now = ({view["name"] for view in some} for some in (result.get("views") or [], views))
+            _put_views(result, views)
+            replay.append({"type": command.type, "views": views})
+            changes.append({"type": command.type, "added": sorted(now - kept), "removed": sorted(kept - now)})
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind

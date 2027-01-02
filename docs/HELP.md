@@ -149,6 +149,8 @@ The first time a world opens, a small card shows how to get around. **Settings >
 
 The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
+**Views**, the eye under the ball, keeps places to look from: type a name, press **Keep this view**, and click the name later to fly back. A name that is taken already gets the view you see now. Views are saved with the world, and Ctrl+K finds them too. The clearing comes with six.
+
 ## Build a big world from floors
 
 A **master** is a world with other worlds under it. Each of those is a **floor**: a map with a place of its own on the master's land. You work on one floor at a time, as on any world, and bring it into the master when you like it.

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { holdPointer } from "./holdPointer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Preview, Road, SceneObject } from "../types";
+import type { Preview, Road, SavedView, SceneObject } from "../types";
 import { Air } from "./air";
 import { Trodden, type Tread } from "./meadow/trodden";
 import { Life } from "./life/life";
@@ -1005,6 +1005,18 @@ export class SceneView {
     const camera = new THREE.Vector3(...way).setLength(far).add(target);
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), target.toArray()]);
+  }
+
+  /** Where the camera is and what it looks at, to keep it as a view of this world. */
+  hereNow(): Omit<SavedView, "name"> {
+    const near = (at: THREE.Vector3) => at.toArray().map((value) => Math.round(value * 100) / 100) as [number, number, number];
+    return { position: near(this.camera.position), target: near(this.controls.target) };
+  }
+
+  /** Goes over to a view that was kept. */
+  showView({ position, target }: Omit<SavedView, "name">) {
+    this.controls.minDistance = Math.min(1, Math.hypot(...position.map((value, i) => value - target[i])));
+    this.steering.go([position, target]);
   }
 
   /** Asks for the menu of what is at a point of the window. */

@@ -97,6 +97,7 @@ from app.services.scene_edits import (
     SetGrass,
     SetSwimming,
     SetTerrainMaterial,
+    SetViews,
     SetAtmosphere,
     SetLighting,
     SetSpell,
@@ -798,7 +799,7 @@ class GenerationService:
                              RemoveSoundFile, AddSoundVersion, UseSoundVersion, RemoveSoundVersion,
                              UpsertWater, RemoveWater, SetAtmosphere,
                              SaveAtmospherePreset, ApplyAtmospherePreset, SetLighting,
-                             SetSpell, RemoveSpell)) for cmd in object_commands
+                             SetSpell, RemoveSpell, SetViews)) for cmd in object_commands
         )
         delta = None if rebuild_history else await asyncio.to_thread(object_delta, project["preview"], preview)
         steps = [f"Brought {change['name']} in" if change["type"] == "bring_floor" else f"Took {change['name']} out"

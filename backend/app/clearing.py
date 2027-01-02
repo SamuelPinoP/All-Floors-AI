@@ -48,6 +48,16 @@ WOOD = [
 # From the front of the place to the cottage's door.
 PATH = [(6.5, 14.5), (4.4, 9.8), (1.6, 6.0), (-1.8, 2.8), (-4.6, 0.3), (-6.2, -1.6)]
 
+# Where to look at it from, and at what: x, how high over the ground, z. scripts/capture_look.py draws each of them.
+VIEWS: dict[str, tuple[tuple[float, float, float], tuple[float, float, float]]] = {
+    "The whole place": ((9.5, 3.4, 20), (-1.5, 2.2, -3)),
+    "The old tree": ((5.0, 1.6, -1.7), (3.5, 1.7, -3.2)),
+    "The ground at your feet": ((2.2, 1.6, 3.4), (2.0, 0, 1.9)),
+    "The path": ((6.9, 0.9, 15.6), (-0.4, 0.3, 4.2)),
+    "The wall and the door": ((-4.4, 1.6, 0.8), (-7.1, 1.5, -3.4)),
+    "Under the tree": ((8.6, 1.5, 3.2), (1.5, 2.6, -5)),
+}
+
 
 def _ground(terrain: dict[str, Any], x: float, z: float) -> float:
     side, size, heights = terrain["resolution"], terrain["size_m"], terrain["heights"]
@@ -87,10 +97,18 @@ def _path(terrain: dict[str, Any]) -> dict[str, Any]:
     return {"id": "path_001", "kind": "path", "width_m": 1.3, "points": points}
 
 
+def _views(terrain: dict[str, Any]) -> list[dict[str, Any]]:
+    def over(x: float, high: float, z: float) -> list[float]:
+        return [x, round(_ground(terrain, x, z) + high, 2), z]
+
+    return [{"name": name, "position": over(*eye), "target": over(*aim)} for name, (eye, aim) in VIEWS.items()]
+
+
 def build_clearing() -> dict[str, Any]:
     blueprint = EnvironmentBlueprint.model_validate(BLUEPRINT)
     preview = build_preview(blueprint)
     preview["paths"] = [_path(preview["terrain"])]
+    preview["views"] = _views(preview["terrain"])
     things = _things(preview["terrain"])
     preview, _, _ = apply_object_commands(blueprint, preview, things)
     # A thing's id decides its shape, so with ids of their own everybody opens the very same place.
