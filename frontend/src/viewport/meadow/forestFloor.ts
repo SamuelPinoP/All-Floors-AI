@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LITTER } from "../groundUse";
 
 /*
  * What lies under trees: fallen leaves that curl as they dry, needles, twigs and cones.
@@ -27,6 +28,7 @@ export const FLOOR = {
   needles: () => net(1, 1, 9),
   twig: () => net(4, 5, 2, true),
   cone: () => net(12, 14, 1, true),
+  moss: () => new THREE.IcosahedronGeometry(1, 1).deleteAttribute("uv").deleteAttribute("normal"),
   seedling: (fine: boolean) => net(2, fine ? 4 : 2, fine ? 10 : 7),
 };
 
@@ -41,9 +43,17 @@ const LIE = /* glsl */ `
 
 export const LEAF = /* glsl */ `
   ${LIE}
-  // An oval leaf with a stalk: its halves fold up, and its tip and edges curl more the drier it is.
-  vec3 floorLeaf(float across, float along, float curl, float fold, float slim) {
-    float wide = pow(max(0.0, sin(3.1416 * pow(along, 0.80))), 0.75) * slim + 0.012, x = across * wide;
+  // How wide a leaf is along its middle: a beech's is oval, an oak's has lobes, a birch's and a poplar's are broad at the stalk, and a willow's is a narrow blade.
+  float floorWide(float along, int whose, float slim) {
+    float t = clamp(along, 0.0, 1.0);
+    if (whose == ${LITTER.oak}) return sin(3.1416 * pow(t, 1.35)) * (abs(t - 0.6) < 0.09 ? 0.55 : 1.0) * slim * 1.15 + 0.012;
+    if (whose == ${LITTER.birch} || whose == ${LITTER.poplar}) return smoothstep(0.02, 0.26, t) * pow(1.0 - t, 0.85) * slim * 1.75 + 0.012;
+    if (whose == ${LITTER.willow}) return pow(max(0.0, sin(3.1416 * pow(t, 0.85))), 0.8) * slim * 0.42 + 0.010;
+    return pow(max(0.0, sin(3.1416 * pow(t, 0.80))), 0.75) * slim * (whose == ${LITTER.apple} ? 1.2 : 1.0) + 0.012;
+  }
+  // A leaf with a stalk: its halves fold up, and its tip and edges curl more the drier it is.
+  vec3 floorLeaf(float across, float along, float curl, float fold, float slim, int whose) {
+    float wide = floorWide(along, whose, slim), x = across * wide;
     float lift = abs(x) * fold + x * x * curl * 2.2 + pow(max(0.0, along - 0.35), 2.0) * curl * 1.6 + sin(along * 9.0 + across * 2.0) * abs(across) * 0.030 * curl;
     return vec3(x * (1.0 - curl * 0.35), lift, along - 0.5);
   }
@@ -53,17 +63,22 @@ export const LEAF = /* glsl */ `
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
     vec4 dice = coverRandom(coverId * 4.7 + coverSalt), roll = coverRandom(coverId * 9.1 + 2.0 + coverSalt);
-    float size = mix(0.045, 0.105, dice.x) * grow, curl = mix(0.05, 0.75, dice.y * dice.y), fold = mix(0.05, 0.45, roll.x), slim = mix(0.24, 0.36, roll.y);
+    int whose = int(coverKind.x + 0.5);
+    float size = mix(0.045, 0.105, dice.x) * (whose == ${LITTER.birch} ? 0.62 : whose == ${LITTER.apple} ? 0.78 : whose == ${LITTER.poplar} ? 0.88 : whose == ${LITTER.broadleaf} ? 1.0 : 1.18) * grow, curl = mix(0.05, 0.75, dice.y * dice.y), fold = mix(0.05, 0.45, roll.x), slim = mix(0.24, 0.36, roll.y);
     // Some lie on their back.
     float over = roll.z < 0.35 ? -1.0 : 1.0, turn = dice.z * 6.2831;
-    vec3 at = floorLeaf(position.x, position.y, curl, fold, slim), aside = floorLeaf(position.x + 0.25, position.y, curl, fold, slim) - floorLeaf(position.x - 0.25, position.y, curl, fold, slim);
-    vec3 along = floorLeaf(position.x, position.y + 0.06, curl, fold, slim) - floorLeaf(position.x, position.y - 0.06, curl, fold, slim), way = normalize(cross(along, aside + vec3(0.0001, 0.0, 0.0)));
+    vec3 at = floorLeaf(position.x, position.y, curl, fold, slim, whose), aside = floorLeaf(position.x + 0.25, position.y, curl, fold, slim, whose) - floorLeaf(position.x - 0.25, position.y, curl, fold, slim, whose);
+    vec3 along = floorLeaf(position.x, position.y + 0.06, curl, fold, slim, whose) - floorLeaf(position.x, position.y - 0.06, curl, fold, slim, whose), way = normalize(cross(along, aside + vec3(0.0001, 0.0, 0.0)));
     // Lying on other leaves tips it to one side.
     float tip = (roll.w - 0.5) * 0.9;
-    at.y = (over > 0.0 ? at.y : curl * 0.5 - at.y) + at.x * tip + 0.06 + dice.w * 0.16; way = normalize(way + vec3(-tip, 0.0, 0.0));
+    at.y = (over > 0.0 ? at.y : curl * 0.5 - at.y) + at.x * tip + 0.06 + dice.w * 0.16 + coverKind.y * (0.15 + roll.x * 0.9); way = normalize(way + vec3(-tip, 0.0, 0.0));
     point = coverRoot + floorLie(floorTurn(at, turn)) * size;
     facing = floorLie(floorTurn(way, turn));
     vec3 tone = dice.w < 0.34 ? vec3(0.50, 0.33, 0.19) : dice.w < 0.62 ? vec3(0.62, 0.43, 0.23) : dice.w < 0.80 ? vec3(0.42, 0.25, 0.16) : dice.w < 0.95 ? vec3(0.70, 0.53, 0.25) : vec3(0.55, 0.28, 0.17);
+    // Two in three have the colour that this kind turns, the others are old and brown like all.
+    if (dice.w > 0.34) tone = whose == ${LITTER.oak} ? mix(vec3(0.47, 0.33, 0.20), vec3(0.62, 0.48, 0.29), roll.w)
+      : whose == ${LITTER.birch} ? mix(vec3(0.66, 0.50, 0.20), vec3(0.80, 0.68, 0.28), roll.w) : whose == ${LITTER.poplar} ? mix(vec3(0.58, 0.44, 0.20), vec3(0.80, 0.68, 0.27), roll.w)
+      : whose == ${LITTER.willow} ? mix(vec3(0.52, 0.44, 0.24), vec3(0.64, 0.61, 0.33), roll.w) : whose == ${LITTER.apple} ? mix(vec3(0.52, 0.37, 0.20), vec3(0.60, 0.53, 0.28), roll.w) : tone;
     tone *= mix(0.78, 1.12, roll.x) * (0.90 + coverLocal * 0.2) * mix(0.82, 1.0, smoothstep(0.0, 0.4, position.y));
     vCover = tone * tone;
     vBlade = vec4(position.x, position.y, 1.0 - smoothstep(3.0, 7.0, coverAway), 0.35);
@@ -134,6 +149,29 @@ export const CONE = /* glsl */ `
     facing = floorLie(floorTurn(normalize(out3 + vec3(0.0, 0.0, open * 0.8 - 0.4)), turn));
     vec3 tone = mix(vec3(0.34, 0.22, 0.14), vec3(0.60, 0.44, 0.29), open * (0.45 + scale * 0.55)) * mix(0.85, 1.1, dice.x);
     vCover = tone * tone;
+  }
+`;
+
+/** A cushion of moss: a low lump with a soft, uneven top. */
+export const MOSS = /* glsl */ `
+  ${LIE}
+  float mossBump(vec3 way, vec2 seed) { return groundNoise(way.xz * 2.3 + seed) * 0.65 + groundNoise(way.xz * 6.0 + way.y * 3.0 + seed.yx) * 0.35 - 0.5; }
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    vec4 dice = coverRandom(coverId * 4.1 + coverSalt);
+    float size = mix(0.035, 0.15, dice.x * dice.x) * grow, turn = dice.y * 6.2831;
+    vec2 seed = dice.zw * 30.0;
+    vec3 way = normalize(position), shape = vec3(1.0, mix(0.34, 0.56, dice.z), mix(0.62, 1.0, dice.w));
+    float bump = mossBump(way, seed);
+    vec3 body = way * (1.0 + bump * 0.42) * shape, slope = vec3(mossBump(way + vec3(0.12, 0.0, 0.0), seed) - bump, 0.0, mossBump(way + vec3(0.0, 0.0, 0.12), seed) - bump);
+    point = coverRoot + floorLie(floorTurn(body, turn)) * size;
+    facing = normalize(floorLie(floorTurn(normalize(way / shape) - slope * 2.2, turn)));
+    vec3 tone = mix(vec3(0.20, 0.29, 0.08), vec3(0.44, 0.53, 0.17), clamp(0.45 + bump * 1.3 + coverKind.x * 0.25, 0.0, 1.0)) * mix(0.55, 1.0, smoothstep(-0.2, 0.7, way.y));
+    vCover = tone * tone;
+    vBlade = vec4(1.0, 0.0, 0.0, 0.0);
   }
 `;
 

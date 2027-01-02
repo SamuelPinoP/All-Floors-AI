@@ -13,7 +13,7 @@ import { treeKind } from "./forest";
 import { NAMED_TREES } from "./treeHabits";
 import type { TreeKind } from "./treeShapes";
 import type { Trodden } from "./meadow/trodden";
-import { CONE, FLOOR, LEAF, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
+import { CONE, FLOOR, LEAF, MOSS, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
 import type { Wind } from "./wind";
 
 interface Planting {
@@ -111,7 +111,7 @@ export class GroundCover {
     this.heights.needsUpdate = true;
     this.map = { value: new THREE.Vector3(corner, cell / times, wide) };
     this.places = new Places(
-      Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
+      Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => name === "groundFallen" || new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
       surface.uniforms.groundTints, { value: this.heights }, this.map);
     this.places.paths = preview.paths ?? [];
     this.shared = {
@@ -168,16 +168,18 @@ export class GroundCover {
     const trees = fine ? preview.objects.map(treeKind) : [], share = (kind: TreeKind) => trees.filter((own) => own === kind).length / Math.max(1, trees.filter(Boolean).length);
     const own = share("broadleaf") + NAMED_TREES.reduce((sum, kind) => sum + share(kind), 0), firs = share("pine");
     if (own + firs > 0) {
+      // Each tree has its own below it (groundUse.ts), however few of its kind there are.
       if (own) {
-        add("leaf", "all", { reach: 7, gap: 0.075, amount: own * 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF);
+        add("leaf", "all", { reach: 7, gap: 0.075, amount: 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF);
         add("seedling", "all", { reach: 26, gap: 0.55, amount: own * 0.9 }, [FLOOR.seedling(true), FLOOR.seedling(false)], SEEDLING);
-        add("leaf", "all", { reach: 20, gap: 0.12, amount: own * 1.8, from: 5.5 }, [FLOOR.leaf(false)], LEAF);
+        add("leaf", "all", { reach: 20, gap: 0.12, amount: 1.8, from: 5.5 }, [FLOOR.leaf(false)], LEAF);
       }
       if (firs) {
-        add("needles", "all", { reach: 9, gap: 0.10, amount: firs * 1.4 }, [FLOOR.needles()], NEEDLES);
-        add("cone", "all", { reach: 14, gap: 0.62, amount: firs * 0.5 }, [FLOOR.cone()], CONE, {}, false);
+        add("needles", "all", { reach: 9, gap: 0.10, amount: 1.4 }, [FLOOR.needles()], NEEDLES);
+        add("cone", "all", { reach: 14, gap: 0.62, amount: 0.5 }, [FLOOR.cone()], CONE, {}, false);
       }
       add("twig", "all", { reach: 15, gap: 0.52, amount: 0.55 }, [FLOOR.twig()], TWIG, {}, false);
+      add("moss", "all", { reach: 13, gap: 0.17, amount: 0.75 }, [FLOOR.moss()], MOSS, {}, false);
     }
     if (plants.mushrooms && fine) add("mushroom", "mushrooms", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM);
     if (plants.shells && fine) add("shell", "shells", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL);

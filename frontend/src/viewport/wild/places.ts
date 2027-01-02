@@ -6,7 +6,7 @@ import { BANK_REACH } from "../groundUse";
 import type { TreeKind } from "../treeShapes";
 import { NAMED_TREES } from "../treeHabits";
 
-export type WildKind = "log" | "stump" | "driftwood" | "cactus" | "bush" | "branch";
+export type WildKind = "log" | "stump" | "driftwood" | "cactus" | "bush" | "branch" | "sapling";
 
 /** One thing that lies or grows in the wild. It is scenery, like grass: it follows the ground and can't be picked. */
 export interface WildThing {
@@ -18,7 +18,7 @@ export interface WildThing {
   turn: number;
   /** Metres: how long a log or a branch is, anything else's height. */
   size: number;
-  /** Which tree a log, stump or bush comes from. */
+  /** Which tree a log, stump or bush comes from, and a young tree is. */
   tree: TreeKind;
   /** The way the ground faces here. */
   up: [number, number, number];
@@ -33,7 +33,7 @@ export interface Ground {
 }
 
 /** Metres between tries for each kind, before chance decides. */
-const GAP: Record<WildKind, number> = { log: 13, stump: 15, driftwood: 11, cactus: 13, bush: 6.5, branch: 6 };
+const GAP: Record<WildKind, number> = { log: 13, stump: 15, driftwood: 11, cactus: 13, bush: 6.5, branch: 6, sapling: 5 };
 const KINDS = Object.keys(GAP) as WildKind[];
 const DRY = ["canyon", "plateau"];
 /** What lies along the ground. */
@@ -71,7 +71,7 @@ for (const kind of NAMED_TREES) TREES[kind] = TREES[`${kind}_tree`] = kind;
 /**
  * Where fallen trunks, stumps, bushes, driftwood and cacti belong in this world.
  *
- * The land decides: woods drop trunks, bushes keep to the edges of
+ * The land decides: woods drop trunks and have young trees at their rim, bushes keep to the edges of
  * woods and to damp ground, driftwood lies along a beach. Nothing lands on a road, in a river
  * inside a building or in one of the rocks of scenery/rockPlaces.ts, and the same world always gets the same things.
  */
@@ -81,7 +81,7 @@ export function wildThings(preview: Pick<Preview, "terrain" | "objects" | "water
 }
 
 /** The highest chance that each kind has anywhere, by the sums in `wildOn`. */
-const MOST: Record<WildKind, number> = { log: 0.42 * 1.4, stump: 0.24 * 1.4, branch: 0.5 * 1.35, driftwood: 0.42 * 1.3, cactus: 0.30 * 1.5, bush: Infinity };
+const MOST: Record<WildKind, number> = { log: 0.42 * 1.4, stump: 0.24 * 1.4, branch: 0.5 * 1.35, driftwood: 0.42 * 1.3, cactus: 0.30 * 1.5, bush: Infinity, sapling: 0.46 * 1.25 };
 
 function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground: Ground, land: Land): WildThing[] {
   const { terrain } = preview, { theme, preset } = land;
@@ -138,7 +138,7 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
       const [x, z] = land.out(u, v);
       if (!land.holds(x, z)) continue;
       const near = kind === "driftwood" || kind === "cactus" ? [] : treesNear(x, z);
-      if (!near.length && (kind === "log" || kind === "stump" || kind === "branch")) continue;
+      if (!near.length && (kind === "log" || kind === "stump" || kind === "branch" || kind === "sapling")) continue;
       const [litter, , taken, mark] = read(ground.use, side, x, z);
       if (taken > 0.1) continue;
       const [grass, sand, rock, snow] = read(ground.cover, n, x, z), bank = (mark - 0.5) * BANK_REACH * 2;
@@ -163,6 +163,11 @@ function wildOn(preview: Pick<Preview, "terrain" | "objects" | "water">, ground:
         // A palm has no branches to lose.
         if (near[0]?.kind === "palm" || chance > 0.5 * ease(0, 4, near.length) * (0.35 + grouped) || slope > 0.7 || y < sea + 1.2 || bank < 1 || !free(x, z, 0.8) || near[0]?.away < 0.7) continue;
         place(kind, x, z, 1.1 + c * 1.5, d, e, b * 6.28, near[0].kind);
+      } else if (kind === "sapling") {
+        // Young trees come up where a wood ends and light gets in, in groups, and each is a child of one of the trees around it.
+        const parents = near.filter((tree) => tree.kind !== "palm" && tree.kind !== "dead");
+        if (!parents.length || chance > 0.46 * edge * (0.05 + 1.2 * ease(0.40, 0.75, grouped)) * grass * (1 - snow) || slope > 0.6 || y < sea + 1.6 || bank < 2 || near[0].away < 2.2 || !free(x, z, 0.9)) continue;
+        place(kind, x, z, 1.1 + c * c * 2.6, d, e, a * 6.28, parents[Math.floor(b * parents.length) % parents.length].kind);
       } else if (kind === "driftwood") {
         const rise = y - sea;
         if (rise < 0.45 || rise > 2.1 || sand < 0.45 || slope > 0.4 || chance > 0.42 * (0.3 + grouped) || !free(x, z, 1.2)) continue;
@@ -195,6 +200,7 @@ export class WildBlocks {
       if (kind === "bush" || kind === "branch") continue;
       if (kind === "stump") { this.add({ x, z, reach: 0.32, tall: size }); continue; }
       if (kind === "cactus") { this.add({ x, z, reach: 0.22, tall: size }); continue; }
+      if (kind === "sapling") { if (size > 1.8) this.add({ x, z, reach: 0.05, tall: size }); continue; }
       // A trunk is a row of posts closer together than a person is wide.
       const thick = kind === "log" ? 0.26 : 0.12, posts = Math.ceil(size / 0.45);
       if (kind === "driftwood" && size < 2.4) continue;

@@ -66,7 +66,7 @@ const FOLIAGE: Record<LeafKind, () => Foliage> = {
 };
 /** A palm's leaflets are its own, and bare trees have none. */
 const hasSprigs = (kind: LeafKind | null): kind is SprigKind => kind !== null && kind !== "palm";
-const isLow = (kind: TreeKind) => kind === "bush" || kind === "scrub";
+export const isLow = (kind: TreeKind) => kind === "bush" || kind === "scrub";
 
 const WHITE = new THREE.Color(1, 1, 1);
 /** What a tree is drawn with when it is a picture of itself. */
@@ -89,6 +89,9 @@ function hash(text: string) {
 
 /** What the planner calls every tree's bark. It means that nobody chose a colour, so each kind has its own. */
 const PLAIN_BARK = "#4a3628";
+
+/** The colour of a kind's bark as it grows. */
+export const barkOf = (kind: TreeKind) => new THREE.Color(BARK_TONE[kind] ?? NATURAL_BARK[BARK_OF[kind]]);
 
 function treeOf(planted: SceneObject, kind: TreeKind, terrain?: Preview["terrain"]): Tree {
   const object = terrain ? seated(planted, terrain) : planted;
@@ -654,8 +657,11 @@ export class Forest extends THREE.Object3D {
     return found;
   }
 
-  /** The woods around the land stand so close that their trees are models only nearer by. */
-  private share(tree: Tree) { return tree.scenery && this.far ? 0.4 : 1; }
+  /** How much nearer than usual a tree becomes a model: the woods around the land stand very close, and a young tree looks small from a few steps away. */
+  private share({ id, kind, height, scenery }: Tree) {
+    if (id || !this.far || isLow(kind)) return 1;
+    return scenery ? 0.4 : THREE.MathUtils.clamp(height / 9, 0.3, 1);
+  }
 
   /** Between which distances a tree goes over from its shape of this detail into the next. */
   private edge(tree: Tree, detail: 0 | 1): [number, number] {

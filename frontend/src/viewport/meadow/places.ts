@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
+import { LITTER, TRUNK_REACH } from "../groundUse";
 import { GROUND_RULES } from "../terrainSurface";
 
 /** What can grow or lie on the ground. The number picks its rule below. */
-export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9, daisy: 10, dandelion: 11, poppy: 12, bellflower: 13, lavender: 14, leaf: 15, needles: 16, twig: 17, cone: 18, seedling: 19, crumb: 20, verge: 21 } as const;
+export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9, daisy: 10, dandelion: 11, poppy: 12, bellflower: 13, lavender: 14, leaf: 15, needles: 16, twig: 17, cone: 18, seedling: 19, crumb: 20, verge: 21, moss: 22 } as const;
 export type Plant = keyof typeof PLANTS;
 
 /** Parts of footpaths that the places near you know exactly: the map of what people did to the ground is too coarse for their edges. */
@@ -34,6 +35,8 @@ const FRAGMENT = /* glsl */ `
   ${GROUND_RULES}
   ${DICE_GLSL}
   uniform sampler2D coverHeights;
+  // Whose leaves fall where, and how near a trunk is (groundUse.ts).
+  uniform sampler2D groundFallen;
   // Corner in metres, metres per point, and points per side of the height map.
   uniform vec3 coverMap;
   uniform ivec2 placeFirst;
@@ -72,6 +75,15 @@ const FRAGMENT = /* glsl */ `
     up = normalize(vec3(-mix(d - a, c - b, f.y), coverMap.y, -mix(b - a, c - d, f.x)));
     return f.x + f.y <= 1.0 ? a + f.x * (d - a) + f.y * (b - a) : c + (1.0 - f.x) * (b - c) + (1.0 - f.y) * (d - c);
   }
+
+  // How much lower the ground is here than a step or two away, from 0 to 1. Wind leaves there what it carries.
+  float hollowAt(vec2 at, float high) {
+    vec3 up;
+    float around = coverHeight(at + vec2(1.6, 0.0), up) + coverHeight(at - vec2(1.6, 0.0), up) + coverHeight(at + vec2(0.0, 1.6), up) + coverHeight(at - vec2(0.0, 1.6), up);
+    return clamp((around * 0.25 - high) * 9.0, 0.0, 1.0);
+  }
+  // Metres from the nearest trunk, as far as TRUNK_REACH.
+  float trunkAway(vec2 at) { return (1.0 - texture2D(groundFallen, at / groundSize + 0.5).g) * ${TRUNK_REACH.toFixed(1)}; }
 
   // Grass grows in bunches: every tuft belongs to the nearest one, and shares its height, lean and tone.
   vec4 bunch(vec2 at, float metres) {
@@ -154,6 +166,24 @@ const FRAGMENT = /* glsl */ `
       float fallen = texture2D(groundWear, at / groundSize + 0.5).r * step(beyond, 0.0), heaps = groundNoise(at * 0.55 + 19.0) * 0.6 + groundNoise(at * 1.9 + 3.0) * 0.4;
       bool small = placePlant <= ${PLANTS.needles};
       share = max(w[5] * (small ? mix(0.35, 1.0, smoothstep(0.30, 0.62, heaps)) : 0.8), (w[0] + w[1]) * fallen * (small ? 0.42 : 0.30)) * room;
+      // Whose they are: mostly those of the tree above, and some that the wind brought from the next one.
+      ivec2 under = textureSize(groundFallen, 0);
+      vec2 blown = (coverRandom(id * 1.7 + coverSalt).xy - 0.5) * 3.4;
+      float whose = floor(texelFetch(groundFallen, clamp(ivec2((at + blown) / groundSize * vec2(under)) + under / 2, ivec2(0), under - 1), 0).r * 255.0 / 16.0 + 0.5);
+      bool fir = abs(whose - ${LITTER.pine}.0) < 0.5, bare = whose > ${LITTER.palm}.0 - 0.5;
+      if (placePlant != ${PLANTS.twig}) share *= (placePlant == ${PLANTS.leaf}) == fir || bare ? 0.0 : 1.0;
+      kind.x = whose;
+      // They gather against trunks and in hollows, and lie higher there.
+      if (small && share > 0.0) {
+        kind.y = max(smoothstep(1.7, 0.2, trunkAway(at)), hollowAt(at, root.y) * 0.8) * mix(0.5, 1.0, heaps);
+        share *= 1.0 + kind.y * 1.6;
+      }
+    } else if (placePlant == ${PLANTS.moss}) {
+      float shade = texture2D(groundWear, at / groundSize + 0.5).r * step(beyond, 0.0);
+      // Cushions stand on the carpet (terrainSurface.ts), and up on the roots of the trees, on the side that the sun never sees.
+      float roots = smoothstep(1.3, 0.5, trunkAway(at)) * smoothstep(-0.05, 0.15, trunkAway(at - vec2(0.0, 0.5)) - trunkAway(at + vec2(0.0, 0.5)));
+      share = max(groundMoss(at, up, shade), roots * step(0.05, shade)) * (w[5] + w[0] * 0.7 + w[1]) * room;
+      kind.x = groundNoise(at * 0.9 + 15.0);
     } else if (placePlant == ${PLANTS.seedling}) {
       // Young trees grow where seeds fell and some light still gets in: at the rim of a crown, in groups.
       float fallen = texture2D(groundWear, at / groundSize + 0.5).r * step(beyond, 0.0), rim = smoothstep(0.02, 0.20, fallen) * smoothstep(0.85, 0.45, fallen);

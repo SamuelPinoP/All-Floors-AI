@@ -10,6 +10,7 @@ it("keeps what lies under trees cheap, because thousands of pieces lie close by"
   expect(triangles(FLOOR.leaf(false))).toBeLessThan(triangles(FLOOR.leaf(true)));
   expect(triangles(FLOOR.needles())).toBeLessThanOrEqual(18);
   expect(triangles(FLOOR.seedling(true))).toBeLessThanOrEqual(160);
+  expect(FLOOR.moss().getAttribute("position").count / 3).toBeLessThanOrEqual(80);
 });
 
 it("gives every plant and piece a number of its own", () => {

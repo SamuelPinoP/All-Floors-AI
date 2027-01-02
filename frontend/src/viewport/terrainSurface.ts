@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
-import { BANK_REACH, groundUse } from "./groundUse";
+import { BANK_REACH, fallenUnder, groundUse } from "./groundUse";
 import { RIVERSIDE } from "./surroundings";
 import { MASSIF, MASSIF_METRES, SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
@@ -229,6 +229,12 @@ export const GROUND_RULES = /* glsl */ `
     weight[6] = rest * groundPaved;
     weight[0] = rest * (1.0 - groundPaved - groundSandy * (1.0 - tuft));
   }
+  // Moss likes shade and damp: patches of it under trees, more of them where the ground falls away from the sun.
+  float groundMoss(vec2 at, vec3 up, float shade) {
+    if (shade < 0.05) return 0.0;
+    float patches = groundNoise(at * 0.38 + 70.0) * 0.62 + groundNoise(at * 1.5 + 21.0) * 0.38;
+    return smoothstep(0.15, 0.6, shade) * smoothstep(0.56, 0.68, patches + clamp(-up.z * 0.45, -0.10, 0.12) + smoothstep(0.5, 1.0, shade) * 0.04);
+  }
   ${GROUND_MEADOW}
 `;
 
@@ -396,9 +402,23 @@ export const GROUND_SURFACES = /* glsl */ `
       bumps += bump * w; finishes += finish * w; total += w;
     }
     sum /= total; bumps /= total; finishes /= total;
+    vec4 worn = texture2D(groundWear, at.xz / groundSize + 0.5);
+    #ifdef GROUND_DETAILED
+    float moss = beyond > 0.0 ? 0.0 : groundMoss(at.xz, up, worn.r) * (weight[5] + weight[0] * 0.7 + weight[1]);
+    if (moss > 0.01) {
+      // A soft carpet: small cushions with light tips and dark gaps, and hardly a glint on it.
+      vec2 fine = at.xz * 17.0;
+      float tips = groundNoise(fine) * 0.55 + groundNoise(at.xz * 6.0 + 9.0) * 0.45, near = 1.0 - smoothstep(4.0, 22.0, distance);
+      vec3 carpet = mix(vec3(0.022, 0.040, 0.007), vec3(0.120, 0.170, 0.030), mix(0.45, smoothstep(0.25, 0.75, tips), 0.35 + 0.65 * near)) * (0.8 + 0.4 * local);
+      moss *= smoothstep(0.0, 0.35, moss + (tips - 0.5) * 0.5);
+      sum = mix(sum, carpet, moss * 0.9);
+      bumps = mix(bumps, vec3(tips - groundNoise(fine + vec2(0.9, 0.0)), 0.0, tips - groundNoise(fine + vec2(0.0, 0.9))) * 0.9 * near, moss);
+      finishes = mix(finishes, vec2(0.98, 0.9), moss);
+    }
+    #endif
     sum *= 0.88 + broad * 0.24;
     float water = groundWaterAt(at.xz), wet = 1.0 - smoothstep(water + 0.05, water + 0.7 + local * 0.5, at.y);
-    float riverside = beyond < 0.001 ? texture2D(groundWear, at.xz / groundSize + 0.5).a : 1.0 - groundSide / 16.0;
+    float riverside = beyond < 0.001 ? worn.a : 1.0 - groundSide / 16.0;
     wet = max(wet, smoothstep(0.4, -1.4, groundBank(riverside) + (local - 0.5) * 1.6));
     sum *= mix(1.0, 0.46, wet);
     // Water fills the dips of damp ground, and from afar its glints are too small to see.
@@ -489,10 +509,13 @@ export function createTerrainSurface(
   const grass = new GrassPaint(size);
   grass.set(preview.grass);
   const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
+  const fallen = new THREE.DataTexture(fallenUnder(preview), 1024, 1024, THREE.RGFormat);
+  fallen.minFilter = fallen.magFilter = THREE.LinearFilter;
+  fallen.needsUpdate = true;
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
     groundGrass: grass.groundGrass, groundGrown: grass.groundGrown,
-    groundMasks: { value: maskMap }, groundWear: { value: wearMap },
+    groundMasks: { value: maskMap }, groundWear: { value: wearMap }, groundFallen: { value: fallen },
     groundTints: { value: filled(KINDS, (kind) => (kinds[kind] ?? kinds[0]).look.tints).flat().map((tint) => {
       const shade = new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace);
       return new THREE.Vector3(shade.r, shade.g, shade.b);
@@ -573,7 +596,9 @@ export function createTerrainSurface(
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
+      (fallen.image.data as Uint8Array).set(fallenUnder(next));
+      fallen.needsUpdate = true;
     },
-    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); grass.dispose(); },
+    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); fallen.dispose(); grass.dispose(); },
   };
 }
