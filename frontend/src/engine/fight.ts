@@ -4,7 +4,7 @@ import { Ally, GETS_UP, HIT, MINDS, STRAYS } from "./allies";
 import type { FoeAttack } from "./parts";
 import { ATTACKS, FROM, RESTS, Foe } from "./foes";
 import { Puppet } from "./puppet";
-import { chance, layOut, moveBolt, moveShip, movesOf, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
+import { chance, HANDS, layOut, moveBolt, moveShip, movesOf, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
 
 export type Spot = readonly [x: number, z: number];
 
@@ -40,7 +40,7 @@ export interface Cast {
 }
 
 /** A stone that an enemy threw. */
-export interface Stone { from: V3; to: V3; at: V3; age: number; lasts: number; size: number; seed: number; by: Foe; landed: boolean }
+export interface Stone { from: V3; to: V3; at: V3; age: number; lasts: number; size: number; seed: number; by: Foe; landed: boolean; arrow?: boolean }
 
 /** What happened in the last step, for whoever draws it or makes it sound. */
 export type Happening =
@@ -49,7 +49,7 @@ export type Happening =
   | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "blinds" | "sees" | "falls"; foe: Foe }
   | { what: "strikes" | "hits" | "sinks" | "rises"; ally: Ally }
   | { what: "opens" | "closes"; field: Field }
-  | { what: "crashes"; stone: Stone }
+  | { what: "flies" | "crashes"; stone: Stone }
   /** An effect that came to somebody, or to the player where that is null. `way` is where a push or a pull goes. */
   | { what: "touches"; effect: Effect["what"]; who: Foe | Ally | null; way: V3 }
   | { what: "hurt" | "down" };
@@ -286,7 +286,7 @@ export class Fight {
     if (cast.time < 0) return;
     if (early) this.begin(cast, this.happened);
     if (target) cast.goal = [target.x, target.y, target.z];
-    const { by } = cast, caster: Caster = by ? { x: by.foe.x, y: by.foe.y + (by.foe.tall - 1.75) * 0.6, z: by.foe.z, ahead: cast.ahead } : { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
+    const { by } = cast, caster: Caster = by?.foe.mouth ? { x: by.foe.x + Math.sin(by.foe.turn) * by.foe.mouth, y: by.foe.y + by.foe.tall * 0.82 - HANDS, z: by.foe.z + Math.cos(by.foe.turn) * by.foe.mouth, ahead: cast.ahead, apart: 0.35 } : by ? { x: by.foe.x, y: by.foe.y + (by.foe.tall - 1.75) * 0.6, z: by.foe.z, ahead: cast.ahead } : { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
     // What comes down from the sky is for where somebody stood when it began, so they see it in time to walk away.
     if (by && spell.way !== "fall" && bolts.every(({ state }) => state === "waits" || state === "forms")) { const { x, y, z } = this.prey(by.foe); cast.goal = [x, y, z]; }
     for (const bolt of bolts) {
@@ -683,7 +683,15 @@ export class Fight {
   /** It throws a stone at where somebody will be if they go on like this. */
   private toss(foe: Foe, prey: Prey, away: number) {
     const sin = Math.sin(foe.turn), cos = Math.cos(foe.turn), size = Math.min(0.5, 0.16 + foe.tall * 0.07), from: V3 = [foe.x + sin * foe.wide * 0.4, foe.y + foe.tall * 0.9, foe.z + cos * foe.wide * 0.4];
-    this.stones.push({ from, to: [prey.x, prey.y + 0.8, prey.z], at: [...from], age: 0, lasts: Math.min(1.7, Math.max(0.45, away / 13)), size, seed: chance(foe.x + this.stones.length, foe.z + away), by: foe, landed: false });
+    const arrow = foe.attack.thrown === "arrow", seed = chance(foe.x + this.stones.length, foe.z + away), stone: Stone = { from, to: [prey.x, prey.y + 0.8, prey.z], at: [...from], age: 0, lasts: Math.min(1.7, Math.max(0.45, away / 13)), size, seed, by: foe, landed: false, arrow };
+    if (arrow) {
+      // An arrow goes for the chest, and sticks in the ground behind whoever it misses.
+      const beyond = 1 + 2.4 / Math.max(2, away);
+      from[1] = foe.y + foe.tall * 0.72;
+      Object.assign(stone, { to: [foe.x + (prey.x - foe.x) * beyond, prey.y, foe.z + (prey.z - foe.z) * beyond], lasts: Math.max(0.2, (away + 2.4) / 27), size: Math.min(1.5, Math.max(0.6, foe.tall * 0.42)) });
+      this.happened.push({ what: "flies", stone });
+    }
+    this.stones.push(stone);
   }
 
   /** Stones fly in an arc and come down where they were thrown at. */
@@ -691,13 +699,14 @@ export class Fight {
     for (let i = this.stones.length - 1; i >= 0; i--) {
       const stone = this.stones[i], { from, to, at, lasts } = stone;
       if (stone.landed) { this.stones.splice(i, 1); continue; }
-      const t = Math.min(1, (stone.age += dt) / lasts), high = 0.5 + Math.hypot(to[0] - from[0], to[2] - from[2]) * 0.13;
+      const t = Math.min(1, (stone.age += dt) / lasts), far = Math.hypot(to[0] - from[0], to[2] - from[2]), high = stone.arrow ? far * 0.035 : 0.5 + far * 0.13;
       for (let k = 0; k < 3; k++) at[k] = from[k] + (to[k] - from[k]) * t;
       at[1] += 4 * t * (1 - t) * high;
-      if (t < 1) continue;
+      const way = unit([to[0] - from[0], 0, to[2] - from[2]]), hits = stone.arrow && this.touches(at, stone.by.strength, way, 2.5, -0.3);
+      if (t < 1 && !hits) continue;
       stone.landed = true;
       this.happened.push({ what: "crashes", stone });
-      this.touches(at, stone.by.strength, unit([to[0] - from[0], 0, to[2] - from[2]]), 6, stone.size);
+      if (!stone.arrow) this.touches(at, stone.by.strength, way, 6, stone.size);
     }
   }
 
@@ -719,14 +728,16 @@ export class Fight {
     return [x + Math.sin(round) * 0.22 * out, y + 0.25 + up * 1.35, z + Math.cos(round) * 0.22 * out];
   }
 
-  /** Something of an enemy's came down here. It hurts the player and their allies, if they are still there. */
-  private touches([x, y, z]: V3, amount: number, way: V3, hard: number, wide = 0) {
+  /** Something of an enemy's came down here. It hurts the player and their allies, if they are still there. Gives whether it hit anybody. */
+  private touches([x, y, z]: V3, amount: number, way: V3, hard: number, wide = 0): boolean {
+    let hits = false;
     const near = (who: { x: number; y: number; z: number }) => Math.hypot(who.x - x, who.z - z) < 0.75 + wide && y > who.y - 0.6 && y < who.y + 2.3;
-    for (const ally of this.allies) if (!ally.beaten && near(ally)) { ally.push.x += way[0] * hard; ally.push.z += way[2] * hard; this.woundAlly(ally, amount); }
-    if (!near(this.at)) return;
+    for (const ally of this.allies) if (!ally.beaten && near(ally)) { hits = true; ally.push.x += way[0] * hard; ally.push.z += way[2] * hard; this.woundAlly(ally, amount); }
+    if (!near(this.at)) return hits;
     this.thrown.x += way[0] * hard;
     this.thrown.z += way[2] * hard;
     this.wound(amount);
+    return true;
   }
 
   /** The player is hit, or somebody at their side. */
@@ -867,9 +878,9 @@ export class Fight {
   /** Moves an enemy a little, but not into a wall, water or another enemy. */
   private step(foe: Body, x: number, z: number) {
     if (!x && !z) return;
-    const lift = foe instanceof Foe ? foe.lift : 0, inside = foe instanceof Foe && foe.moves === "fly" || !this.place.open(foe.x, foe.z);
+    const lift = foe instanceof Foe ? foe.lift : 0, room = foe instanceof Foe ? foe.room : foe.wide, inside = foe instanceof Foe && foe.moves === "fly" || !this.place.open(foe.x, foe.z);
     const free = (nx: number, nz: number) => (inside || this.place.open(nx, nz)) && this.foes.every(({ foe: other, live }) =>
-      other === foe || other.beaten || !live.shown || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.wide + foe.wide) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z)));
+      other === foe || other.beaten || !live.shown || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.room + room) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z)));
     if (free(foe.x + x, foe.z)) foe.x += x;
     if (free(foe.x, foe.z + z)) foe.z += z;
     foe.y = this.place.height(foe.x, foe.z) + lift;
@@ -884,7 +895,7 @@ export class Fight {
   passes(x: number, z: number, toX: number, toZ: number): boolean {
     return this.foes.every(({ live, foe }) => {
       if (!live.shown || foe.beaten) return true;
-      const room = foe.wide * 0.36 + PLAYER_WIDE, before = Math.hypot(foe.x - x, foe.z - z), after = Math.hypot(foe.x - toX, foe.z - toZ);
+      const room = foe.room * 0.36 + PLAYER_WIDE, before = Math.hypot(foe.x - x, foe.z - z), after = Math.hypot(foe.x - toX, foe.z - toZ);
       return after >= room || after >= before;
     });
   }

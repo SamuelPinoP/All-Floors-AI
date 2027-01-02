@@ -239,7 +239,9 @@ const smooth = (low: number, high: number, value: number) => { const t = Math.mi
 const mix = (a: V3, b: V3, t: number): V3 => add(a, between(a, b), t);
 
 /** Who casts, from above: where their feet are and which way they face. */
-export interface Caster { x: number; y: number; z: number; ahead: { x: number; z: number } }
+/** About how high over the ground things form between two hands, in metres. */
+export const HANDS = 1.35;
+export interface Caster { x: number; y: number; z: number; ahead: { x: number; z: number }; /** How far apart things form, next to between two hands. */ apart?: number }
 
 /** A ghost ship rises beside the caster and sails over the ground, in a curve, until its bow is in whoever it was sent at. `other` has it come up on the right instead of the left. */
 export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster, goal: V3, speed: number = TIMING.ghost.speed, other = false) {
@@ -296,7 +298,7 @@ export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way" | "loo
   if (bolt.state === "landed" || time < bolt.born) return;
   if (time < bolt.leaves) {
     bolt.state = "forms";
-    const [side, up, front] = bolt.slot, still = time * 2.3 + bolt.seed * 6.3, there = falls || moves === "around" || moves === "rise", grown = smooth(bolt.born, bolt.born + Math.min(grows, bolt.leaves - bolt.born), time);
+    const still = time * 2.3 + bolt.seed * 6.3, there = falls || moves === "around" || moves === "rise", apart = there ? 1 : caster.apart ?? 1, side = bolt.slot[0] * apart, up = HANDS + (bolt.slot[1] - HANDS) * apart, front = bolt.slot[2] * apart, grown = smooth(bolt.born, bolt.born + Math.min(grows, bolt.leaves - bolt.born), time);
     // In the ground at first, and its tip comes out as it grows.
     const high = moves === "rise" ? floor - 1.15 + 0.75 * grown : there ? goal[1] + up : caster.y + up + Math.sin(still) * 0.035;
     let place: V3 = [(there ? goal[0] : caster.x) + right.x * side + ahead.x * front, high, (there ? goal[2] : caster.z) + right.z * side + ahead.z * front];

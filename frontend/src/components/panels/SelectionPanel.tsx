@@ -16,6 +16,8 @@ import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
 import { BridgeEditor } from "../BridgeEditor";
+import { CreatureEditor } from "../CreatureEditor";
+import { isCreature } from "../../lib/creatures";
 import { WallEditor } from "../WallEditor";
 import { isBridge } from "../../viewport/pieces/bridges";
 import { isWall } from "../../viewport/pieces/walls";
@@ -182,7 +184,8 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {isBridge(object) && <BridgeEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {isWall(object) && <WallEditor object={object} busy={busy} edit={edit} onTry={onTry} onBrush={onBrush} ground={ground} />}
-      {!object.person && <>{!brought && <FieldGroup title="Look">
+      {isCreature(object) && <CreatureEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
+      {!object.person && <>{!brought && !isCreature(object) && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
         {madeOf(object) && <ColorField label="Glows" value={glow.value} onChange={glow.change} onCommit={() => void glow.commit()} />}
       </FieldGroup>}
@@ -197,7 +200,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
         {copies > 1 && <Switch label={`Change all ${copies} copies`} checked={every} onChange={setEvery} />}
         <FileField label="Changed GLB file" accept=".glb" fileName={bringing ? "Bringing it back…" : undefined} onFile={(file) => { if (file && !bringing) void bringBack(file); }} />
       </FieldGroup>
-      {!brought && <FieldGroup folded title="Surface">
+      {!brought && !isCreature(object) && <FieldGroup folded title="Surface">
         {object.kind === "building" && <Tabs label="Which part" value={covered} onChange={setCovered}
           tabs={[{ id: "walls", label: "Walls" }, { id: "roof", label: "Roof" }]} />}
         {covered === "roof" && object.kind === "building"

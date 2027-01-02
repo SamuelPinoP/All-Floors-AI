@@ -85,14 +85,18 @@ export interface FoePart {
   weak?: Element[];
   tough?: Element[];
   /** What it sounds like. Without one it sounds like its body. */
-  voice?: "stone" | "glass" | "none";
+  voice?: FoeVoice;
   /** How high that is: 1 is as it was recorded, lower numbers are deeper. */
   pitch?: number;
 }
+/** Grinding stone, cold glass, the throat of a beast, the hiss of a snake or an insect, somebody dead, slime, armor, a tree, a bird, or nothing. */
+export type FoeVoice = "stone" | "glass" | "beast" | "hiss" | "dead" | "slime" | "metal" | "wood" | "bird" | "none";
 export type FoeMoves = "walk" | "float" | "fly" | "crawl";
 /** Striking close by, running at somebody, throwing a stone from afar, or casting a spell. */
 export interface FoeAttack {
   how: "strike" | "charge" | "throw" | "cast";
+  /** Only for a throw: what flies. Without one it's a stone. */
+  thrown?: "stone" | "arrow";
   /** Only for a spell: what it is made of, how it gets there and how many there are. What all of them take together is the enemy's strength. */
   element?: "ice" | "fire" | "lightning" | "stone";
   moves?: Moves;

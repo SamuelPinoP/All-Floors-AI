@@ -21,7 +21,7 @@ it("keeps weak and tough apart", () => {
 
 it("shows what an enemy does", () => {
   const own = panel({ moves: "fly", attacks: [{ how: "throw" }, { how: "cast", element: "ice", moves: "lob" }], weak: ["fire"] });
-  for (const label of ["Gets about", "Strikes close by", "Runs at you", "Throws stones", "Casts a spell", "Its spell", "Ghost ship"]) expect(own).toContain(label);
+  for (const label of ["Gets about", "Strikes close by", "Runs at you", "Throws or shoots from afar", "Casts a spell", "Its spell", "Ghost ship"]) expect(own).toContain(label);
   expect(own).toMatch(/<option value="fly" selected=""/);
   expect(own).toMatch(/<option value="ice" selected=""/);
   expect(own).toMatch(/<option value="weak" selected=""/);
@@ -30,7 +30,7 @@ it("shows what an enemy does", () => {
 
 it("has a voice, which is silent when it makes no sound", () => {
   expect(panel({})).toMatch(/<option value="stone" selected=""/);
-  expect(renderToStaticMarkup(<FoeEditor foe={{}} glass busy={false} onChange={() => {}} />)).toMatch(/<option value="glass" selected=""/);
+  expect(renderToStaticMarkup(<FoeEditor foe={{}} sounds="glass" busy={false} onChange={() => {}} />)).toMatch(/<option value="glass" selected=""/);
   // A number from the chat shows as the nearest of the steps.
   expect(panel({ pitch: 0.75 })).toMatch(/<option value="0.8" selected=""/);
   expect(panel({ voice: "none" })).not.toContain("Its voice");

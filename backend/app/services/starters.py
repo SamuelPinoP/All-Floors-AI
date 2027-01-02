@@ -98,7 +98,7 @@ def _made() -> dict[str, dict[str, Any]]:
             "kind": obj["kind"], "category": obj["category"], "size": obj["size"], "recipe": obj["asset"],
         }
     # What games are made of comes ready made, with what it does.
-    return made | {key: {**entry, "group": "For games"} for key, entry in PIECES.items()}
+    return made | {key: {**entry, "group": entry["category"]} for key, entry in PIECES.items()}
 
 
 def starters() -> dict[str, dict[str, Any]]:

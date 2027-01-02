@@ -1,4 +1,4 @@
-import type { FoeAttack, FoeMoves, FoePart } from "../engine/parts";
+import type { FoeAttack, FoeMoves, FoePart, FoeVoice } from "../engine/parts";
 import { ELEMENTS, type Element } from "../engine/spells";
 import { Select, Switch } from "../ui/Field";
 
@@ -7,13 +7,17 @@ const MOVES: Array<{ value: FoeMoves; label: string }> = [
 ];
 type How = FoeAttack["how"];
 const ATTACKS: Array<{ how: How; label: string }> = [
-  { how: "strike", label: "Strikes close by" }, { how: "charge", label: "Runs at you" }, { how: "throw", label: "Throws stones" }, { how: "cast", label: "Casts a spell" },
+  { how: "strike", label: "Strikes close by" }, { how: "charge", label: "Runs at you" }, { how: "throw", label: "Throws or shoots from afar" }, { how: "cast", label: "Casts a spell" },
 ];
 const SPELLS = [{ value: "fire", label: "Fire" }, { value: "ice", label: "Ice" }, { value: "lightning", label: "Lightning" }, { value: "stone", label: "Rocks" }] as const;
 const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship" };
 /** Dark glass takes no health, so nobody is weak to it. */
 const HURTS = ELEMENTS.filter((element) => element !== "dark");
-const VOICES = [{ value: "stone", label: "Like grinding stone" }, { value: "glass", label: "Like cold glass" }, { value: "none", label: "No sound" }] as const;
+const THROWN = [{ value: "stone", label: "Stones" }, { value: "arrow", label: "Arrows" }] as const;
+const VOICES: Array<{ value: FoeVoice; label: string }> = [
+  { value: "beast", label: "Growls like a beast" }, { value: "hiss", label: "Hisses like a snake" }, { value: "bird", label: "Screams like a bird" }, { value: "dead", label: "Groans like the dead" }, { value: "slime", label: "Gurgles like slime" },
+  { value: "metal", label: "Clanks like armor" }, { value: "wood", label: "Creaks like a tree" }, { value: "stone", label: "Like grinding stone" }, { value: "glass", label: "Like cold glass" }, { value: "none", label: "No sound" },
+];
 /** How high it sounds. 1 is as it was recorded. */
 const PITCHES: ReadonlyArray<[number, string]> = [[0.6, "Very deep"], [0.8, "Deep"], [1, "As it is"], [1.3, "High"], [1.7, "Very high"]];
 type Feels = "usual" | "weak" | "tough";
@@ -36,9 +40,9 @@ export function feeling(foe: FoePart, element: Element, feels: Feels): Pick<FoeP
   return { weak: weak.length ? weak : undefined, tough: tough.length ? tough : undefined };
 }
 
-/** How an enemy gets about, what it does to you, what hurts it and how it sounds. Its numbers are beside this. `glass` is for a body that sounds like glass by itself. */
-export function FoeEditor({ foe, glass = false, busy, onChange }: { foe: FoePart; glass?: boolean; busy: boolean; onChange: (change: Partial<FoePart>) => void }) {
-  const attacks = foe.attacks?.length ? foe.attacks : [{ how: "strike" as const }], cast = attacks.find(({ how }) => how === "cast");
+/** How an enemy gets about, what it does to you, what hurts it and how it sounds. Its numbers are beside this. `sounds` is how its body sounds by itself. */
+export function FoeEditor({ foe, sounds = "stone", busy, onChange }: { foe: FoePart; sounds?: FoeVoice; busy: boolean; onChange: (change: Partial<FoePart>) => void }) {
+  const attacks = foe.attacks?.length ? foe.attacks : [{ how: "strike" as const }], cast = attacks.find(({ how }) => how === "cast"), throws = attacks.find(({ how }) => how === "throw");
   return <>
     <Select label="Gets about" value={foe.moves ?? "walk"} options={MOVES} disabled={busy} onChange={(moves) => onChange({ moves })} />
     <div role="group" aria-label="What it does to you">
@@ -47,11 +51,12 @@ export function FoeEditor({ foe, glass = false, busy, onChange }: { foe: FoePart
         return <Switch key={how} label={label} checked={on} disabled={busy || (on && attacks.length === 1)} onChange={(next) => onChange({ attacks: withAttack(attacks, how, next) })} />;
       })}
     </div>
+    {throws && <Select label="What flies" value={throws.thrown ?? "stone"} options={THROWN} disabled={busy} onChange={(thrown) => onChange({ attacks: attacks.map((each) => (each === throws ? { how: each.how, ...(thrown === "arrow" ? { thrown } : {}) } : each)) })} />}
     {cast && <Select label="Its spell" value={cast.element ?? "fire"} options={SPELLS} disabled={busy} onChange={(element) => onChange({ attacks: attacks.map((each) => (each === cast ? { ...each, element } : each)) })} />}
     {HURTS.map((element) => <Select key={element} label={NAMES[element]} value={foe.weak?.includes(element) ? "weak" : foe.tough?.includes(element) ? "tough" : "usual"} disabled={busy}
       options={[{ value: "usual", label: "Hurts it as usual" }, { value: "weak", label: "Hurts it twice as much" }, { value: "tough", label: "Hardly hurts it" }]}
       onChange={(feels: Feels) => onChange(feeling(foe, element, feels))} />)}
-    <Select label="Sounds" value={foe.voice ?? (glass ? "glass" : "stone")} options={VOICES} disabled={busy} onChange={(voice) => onChange({ voice })} />
+    <Select label="Sounds" value={foe.voice ?? sounds} options={VOICES} disabled={busy} onChange={(voice) => onChange({ voice })} />
     {foe.voice !== "none" && <Select label="Its voice" value={String(nearest(foe.pitch ?? 1))} options={PITCHES.map(([value, label]) => ({ value: String(value), label }))} disabled={busy} onChange={(pitch) => onChange({ pitch: Number(pitch) })} />}
   </>;
 }

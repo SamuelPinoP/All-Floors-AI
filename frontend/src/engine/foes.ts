@@ -1,6 +1,6 @@
 import type { Element, Spell } from "./spells";
 import type { SceneObject } from "../types";
-import type { FoeAttack, FoeMoves, FoePart } from "./parts";
+import type { FoeAttack, FoeMoves, FoePart, FoeVoice } from "./parts";
 
 /** What an enemy is busy with. */
 export type Doing = "rest" | "walk" | "strike" | "beaten";
@@ -27,9 +27,12 @@ export const THROUGH = { weak: 2, tough: 0.35 };
 const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
 
 /** Enemies with a body of their own (`viewport/foes`). Everything else is moved as one piece, and people by their bones. */
-export const MADE = ["golem", "wraith"];
+export const MADE = ["golem", "wraith", "creature"];
 /** Which of those bodies an enemy has. One whose model somebody changed or brought along has none, and moves as one piece. */
 export const madeOf = ({ prop_kind, asset }: Pick<SceneObject, "prop_kind" | "asset">) => (asset?.archetype === "own_model" ? undefined : MADE.find((kind) => kind === prop_kind));
+
+/** What an enemy sounds like when nobody said. */
+export const soundsLike = (home: Pick<SceneObject, "prop_kind" | "asset">): FoeVoice => ({ wraith: "glass", creature: "beast" } as const)[madeOf(home) ?? ""] ?? "stone";
 
 const STRIKE: FoeAttack = { how: "strike" };
 
@@ -42,6 +45,10 @@ export class Foe {
   readonly notice: number;
   readonly tall: number;
   readonly wide: number;
+  /** How much room it takes among others, in metres. One on four legs is longer than wide. */
+  readonly room: number;
+  /** How far ahead of its middle its mouth is, for an animal, which casts from there. Without one it casts from its hands. */
+  readonly mouth: number;
   x: number; y: number; z: number;
   /** Radians round the upright. At 0 it looks along +z, like every object. */
   turn: number;
@@ -99,7 +106,7 @@ export class Foe {
   attacked = 0;
   /** What it means to do next. */
   plans: FoeAttack | null = null;
-  readonly voice: NonNullable<FoePart["voice"]>;
+  readonly voice: FoeVoice;
   readonly pitch: number;
   private weak: readonly Element[];
   private tough: readonly Element[];
@@ -113,7 +120,7 @@ export class Foe {
     this.hears = part.hears ?? 0;
     this.attacks = part.attacks?.length ? part.attacks : [STRIKE];
     this.keeps = part.keeps ?? 0;
-    this.voice = part.voice ?? (madeOf(home) === "wraith" ? "glass" : "stone");
+    this.voice = part.voice ?? soundsLike(home);
     this.pitch = part.pitch ?? 1;
     this.weak = part.weak ?? [];
     this.tough = part.tough ?? [];
@@ -122,6 +129,8 @@ export class Foe {
     this.turn = home.rotation_y;
     this.tall = home.size[1];
     this.wide = home.size[0];
+    this.mouth = madeOf(home) === "creature" && home.size[2] >= home.size[0] ? home.size[2] * 0.44 : 0;
+    this.room = madeOf(home) === "creature" ? Math.max(this.wide, home.size[2] * 0.6) : this.wide;
   }
 
   /** It is over for this one. */

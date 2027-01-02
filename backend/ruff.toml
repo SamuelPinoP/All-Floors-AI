@@ -18,3 +18,6 @@ ignore = ["ASYNC109"]
 "app/llm/prompts.py" = ["E501"]
 # Tables of words, one meaning on each line. Wrapped, they can't be read as tables any more.
 "app/services/describe.py" = ["E501"]
+"app/services/creature_words.py" = ["E501"]
+"app/services/creature_ways.py" = ["E501"]
+"app/engines/creatures.py" = ["E501"]

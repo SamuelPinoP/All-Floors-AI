@@ -108,6 +108,8 @@ class Attack(PartModel):
     element: Literal["ice", "fire", "lightning", "stone"] | None = None
     moves: Moves | None = None
     count: int | None = Field(default=None, ge=1, le=20)
+    # Only for a throw: what it is. None is a stone.
+    thrown: Literal["stone", "arrow"] | None = None
     # What its light is colored in. None has the element's own.
     color: str | None = Field(default=None, pattern=HEX_COLOR)
 
@@ -115,7 +117,13 @@ class Attack(PartModel):
     def _only_a_spell_has_more(self) -> Attack:
         if self.how != "cast" and (self.element or self.moves or self.count or self.color):
             raise ValueError("only an attack that casts has an element, a way to move, a count and a color.")
+        if self.thrown and self.how != "throw":
+            raise ValueError("only a throw has something thrown.")
         return self
+
+
+# Grinding stone, cold glass, a beast, a snake or an insect, somebody dead, slime, armor, a tree, a bird, or nothing.
+Voice = Literal["stone", "glass", "beast", "hiss", "dead", "slime", "metal", "wood", "bird", "none"]
 
 
 class Foe(PartModel):
@@ -139,8 +147,8 @@ class Foe(PartModel):
     # What hurts it twice as much, and what hardly gets through.
     weak: list[Element] | None = Field(default=None, max_length=6)
     tough: list[Element] | None = Field(default=None, max_length=6)
-    # What it sounds like: grinding stone, cold glass, or nothing. None is how its body sounds.
-    voice: Literal["stone", "glass", "none"] | None = None
+    # What it sounds like. None is how its body sounds.
+    voice: Voice | None = None
     # How high that is. 1 is as it was recorded, lower numbers are deeper.
     pitch: float | None = Field(default=None, ge=0.4, le=2.5, allow_inf_nan=False)
 
@@ -296,15 +304,17 @@ WRAITH: dict[str, Any] = {
 
 def behaviour(
     name: str, size: list[float], *, text: str | None = None, target: str | None = None, shines: bool = False,
-    kind: str | None = None
+    kind: str | None = None, creature: str | None = None
 ) -> Parts | None:
     """A ready-made set of parts, fitted to the size of an object. A button's target opens, or `shines`."""
+    from app.engines.creatures import KINDS
     from app.services.enemy_words import foe_of
 
     width, height, depth = size
     across = max(width, depth)
     # A wraith keeps its distance and throws cold fire, unless the words say something else.
-    foe = (WRAITH if kind == "wraith" else {}) | foe_of(text) if name == "enemy" else {}
+    usual = KINDS[creature].foe if kind == "creature" and creature in KINDS else WRAITH if kind == "wraith" else {}
+    foe = usual | foe_of(text) if name == "enemy" else {}
     ready: dict[str, dict] = {
         "door": {
             "motion": {"way": "swing", "angle": 100, "hinge": "left", "seconds": 0.8},

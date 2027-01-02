@@ -25,8 +25,16 @@ def _listed(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def _plural(name: str) -> str:
-    return name if name.endswith("s") else name + ("es" if name.endswith(("ch", "sh", "x")) else "s")
+def plural(name: str) -> str:
+    if name.endswith("s"):
+        return name
+    for ending, many in (
+        (r"(?<=wol|hie|cal|lea|hal|she|kni)fe?", "ves"), (r"(?<!sha)(?<!hu)(?<!ger)man", "men"),
+        (r"(?<=[^aeiou])y", "ies"),
+    ):
+        if found := re.search(rf"{ending}$", name):
+            return name[:found.start()] + many
+    return name + ("es" if name.endswith(("ch", "sh", "x")) else "s")
 
 
 def _new_one(label: str) -> str:
@@ -45,7 +53,7 @@ def _named(objects: list[dict[str, Any]]) -> str:
     names = [re.sub(r"\s*\d+$", "", str(obj.get("label") or "")).strip() for obj in objects]
     if len(set(names)) == 1 and names[0]:
         name = names[0]
-        return f"{len(objects)} {_plural(name[0].lower() + name[1:])}"
+        return f"{len(objects)} {plural(name[0].lower() + name[1:])}"
     if len(objects) <= 3:
         return _listed([str(obj.get("label")) for obj in objects])
     kinds = Counter(str(obj.get("kind")) for obj in objects)
@@ -70,6 +78,12 @@ def _updated(change: dict[str, Any], label: str, obj: dict[str, Any]) -> str:
         size = f"{_metres(height)} tall" if values <= {"height", "floors"} else (
             f"{_metres(width)} wide, {_metres(height)} tall and {_metres(depth)} deep")
         return f"made {label} {size}"
+    if "creature" in values:
+        kind = change["values"]["creature"].get("kind")
+        name = str(obj.get("label"))
+        if kind:
+            return f"turned it into {_new_one(name)}" if label == name else f"turned them into {plural(name.lower())}"
+        return f"changed how {label} look{'s' if label == name else ''}"
     if values == {"label"}:
         return f"renamed it to {label}"
     return f"changed {label}"
@@ -151,7 +165,11 @@ def describe(
     if moved:
         parts.append(f"moved {linked(moved)}")
     updates = [change for change in changes if change.get("type") == "update_object" and change.get("object_id") in new]
-    if len(updates) > 3:
+    same = {(new[change["object_id"]].get("label"), str(change.get("values"))) for change in updates}
+    if len(updates) > 1 and len(same) == 1:
+        several = [new[change["object_id"]] for change in updates]
+        parts.append(_updated(updates[0], linked(several), several[0]))
+    elif len(updates) > 3:
         parts.append(f"changed {linked([new[change['object_id']] for change in updates])}")
     else:
         parts += [_updated(change, linked([new[change["object_id"]]]), new[change["object_id"]])
@@ -164,9 +182,10 @@ def describe(
                 for item in change["object_ids"] if item in where), (None, None)) for where in (new, old))
             ally = now if now != before else None
             if foe and foe != was:
-                it = "they all do this" if len(change["object_ids"]) > 1 else "it"
-                does = foe_in_words(foe)
-                parts.append(f"changed how {name} fights: {it} {does}" if was else f"made {name} an enemy: {it} {does}")
+                several = len(change["object_ids"]) > 1
+                it, does = "each of them" if several else "it", foe_in_words(foe)
+                how = f"changed how {name} fight{'' if several else 's'}" if was else f"made {name} an enemy"
+                parts.append(f"{how}: {it} {does}")
             elif was and not foe and not change.get("behaviour"):
                 parts.append(f"made {name} leave you alone")
             elif ally and not change.get("behaviour"):

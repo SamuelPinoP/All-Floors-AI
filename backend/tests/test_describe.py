@@ -157,8 +157,8 @@ def test_a_change_can_be_taken_back_and_is_saved(say, client):
 @pytest.mark.parametrize(
     ("words", "reply"),
     [
-        ("Create a robot with a laser gun", "can't make a robot yet"),
-        ("make a dog", "can't make a dog yet"),
+        ("make a dog", 'Say "add a dog that attacks me"'),
+        ("create a mermaid", "I have no body for a mermaid yet"),
         ("a knight in shining armour", "can't make armour yet"),
         ("add a pirate with an eye patch and a hook", "can't make an eye patch and a hook yet"),
     ],

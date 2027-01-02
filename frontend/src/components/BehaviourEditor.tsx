@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { Action, Parts, Rule } from "../engine/parts";
 import type { EditScene } from "../lib/edits";
 import type { Preview, SceneObject } from "../types";
-import { madeOf } from "../engine/foes";
+import { soundsLike } from "../engine/foes";
 import { listen } from "../sound/listen";
 import { FoeEditor } from "./FoeEditor";
 import { PracticeGround, type Shows } from "./PracticeGround";
@@ -39,14 +39,17 @@ function Words({ label, value, max = 240, disabled, onSave }: { label: string; v
 }
 
 /** What trying an enemy beside its settings takes: the world it is in, how loud that is, and its model as a file. */
-export interface Trial { preview: Preview; volume: number; file: (thing: SceneObject) => Promise<Blob> }
+export interface Trial { preview: Preview; volume: number; file: (thing: SceneObject) => Promise<Blob>; /** Plays the world, and begins in front of it. */ meet: (id: string) => void }
 
 /** An enemy that fights beside its settings, once somebody wants to see it. Drawing it takes the graphics card's time, so it doesn't start by itself. */
-function TryFoe({ object, trial: { preview, volume, file } }: { object: SceneObject; trial: Trial }) {
+function TryFoe({ object, trial: { preview, volume, file, meet }, busy }: { object: SceneObject; trial: Trial; busy: boolean }) {
   const [open, setOpen] = useState(false), shows = useCallback<Shows>((ground) => ground.fight(object, file), [object, file]);
   return <>
     {open && <PracticeGround shows={shows} label={`${object.label} fights, again and again`} preview={preview} volume={volume} />}
-    <Button aria-pressed={open} onClick={() => setOpen(!open)}>{open ? "Stop trying it" : "Try it here"}</Button>
+    <div className="editor__actions">
+      <Button aria-pressed={open} onClick={() => setOpen(!open)}>{open ? "Stop trying it" : "Try it here"}</Button>
+      <Button disabled={busy} onClick={() => meet(object.id)}>Meet it in Play</Button>
+    </div>
   </>;
 }
 
@@ -110,7 +113,7 @@ export function BehaviourEditor({ object, objects, busy, edit, trial }: { object
         options={[{ value: "box", label: "A box: it doesn't roll" }, { value: "barrel", label: "A barrel" }, { value: "ball", label: "A ball" }]} />
     </>}
     {foe && <>
-      {trial && <TryFoe object={object} trial={trial} />}
+      {trial && <TryFoe object={object} trial={trial} busy={busy} />}
       <div className="rule__pair">
         <Amount label="Health" value={foe.health ?? 300} min={1} max={100000} disabled={busy} onSave={(health) => setFoe({ health })} />
         <Amount label="A blow takes" unit="%" value={foe.strength ?? 18} max={1000} disabled={busy} onSave={(strength) => setFoe({ strength })} />
@@ -121,7 +124,7 @@ export function BehaviourEditor({ object, objects, busy, edit, trial }: { object
       </div>
       <Amount label="Stays this far away (0 comes close)" unit="m" value={foe.keeps ?? 0} max={40} disabled={busy} onSave={(keeps) => setFoe({ keeps })} />
       <Amount label="Hears you walk from" unit="m" value={foe.hears ?? 0} max={200} disabled={busy} onSave={(hears) => setFoe({ hears })} />
-      <FoeEditor foe={foe} glass={madeOf(object) === "wraith"} busy={busy} onChange={setFoe} />
+      <FoeEditor foe={foe} sounds={soundsLike(object)} busy={busy} onChange={setFoe} />
     </>}
     {item && (
       <div className="rule__pair">

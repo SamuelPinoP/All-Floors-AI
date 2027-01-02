@@ -58,12 +58,14 @@ def test_size_color_and_body_are_what_was_said() -> None:
     assert small == pytest.approx(usual * 0.6, abs=0.02)
     boss = fresh(read("Create a boss"), rng())
     assert min(foe["health"] for foe in foes(boss)) == 900
-    # Nobody said which body, so both are there.
-    assert {each["thing"]["prop_kind"] for each in fresh(read("Add an enemy"), rng())} == {"golem", "wraith"}
+    # Nobody said which body, so there are several.
+    kinds = {(each["thing"]["prop_kind"], each["thing"]["asset"]["params"].get("kind"))
+             for each in fresh(read("Add an enemy"), rng())}
+    assert len(kinds) == COUNT
 
 
 @pytest.mark.parametrize("message", [
-    "Add three enemies", "make the golem an enemy", "add a house", "the enemy is too strong",
+    "make the golem an enemy", "add a house", "the enemy is too strong",
     "Create an ice spell that hits the enemy",
     "remove the enemy", "add a ghost ship spell on Q", "make the enemy faster",
 ])

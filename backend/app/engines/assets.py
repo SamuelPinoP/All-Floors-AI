@@ -26,7 +26,7 @@ from app.engines.asset_mesh import (
     mix_color,
     rgb_to_hex,
 )
-from app.engines import bridges, walls
+from app.engines import bridges, creatures, walls
 from app.schemas import EnvironmentBlueprint
 
 ASSET_ENGINE = "p2w-assets-v1"
@@ -74,6 +74,7 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "barrel": ("Oak barrel", "prop", "For games"),
     "golem": ("Stone golem", "prop", "For games"),
     "wraith": ("Wraith", "prop", "For games"),
+    "creature": ("Creature", "prop", "Creatures"),
 }
 
 PALETTE_MODIFIERS: dict[str, tuple[float, float, float]] = {
@@ -353,6 +354,7 @@ def _prop_recipe(
         "fence": "fence",
         "wall": "wall",
         "bridge": "bridge",
+        "creature": "creature",
         **{piece: piece for piece in GAME_PIECES},
         "prop": "crate",
     }.get(kind, "crate")
@@ -405,6 +407,12 @@ def _prop_recipe(
         params |= bridges.look(obj.pop("_bridge", None))
         trim = body
         detail = f"{params['material']} · railings on both sides"
+    elif archetype == "creature":
+        chosen, materials = obj.pop("_creature", None) or creatures.made(None)
+        label = creatures.KINDS[chosen["kind"]].name
+        obj["color"], obj["accent"] = materials["body"], materials["glow"]
+        obj["detail"] = f"{label} · modelled from a description"
+        return archetype, params | chosen, materials
     else:
         detail = "detailed street furniture"
     obj["color"] = body

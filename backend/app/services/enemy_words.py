@@ -56,7 +56,8 @@ _MOVES = (
 )
 _THROWS = r"(?:throw|hurl|toss|fling|lob|chuck)(?:s|es|ing)?"
 _SHOOTS = r"(?:cast|shoot|throw|hurl|launch|fire|send|spit|breath|rain|call|summon)(?:s|es|ing|e)?"
-_RUNS = r"(?:charg(?:e|es|ing)|ram(?:s|ming)?|runs?\s+(?:at|into|after)|rush(?:es|ing)?)"
+_RUNS = (r"(?:charg(?:e|es|ing)|ram(?:s|ming)?|runs?\s+(?:at|into|after)|rush(?:es|ing)?"
+         r"|(?:jump|leap|lunge|dive|swoop)(?:s|ing)?\s+(?:down\s+)?(?:at|on|onto|towards?)|pounc(?:e|es|ing)(?:\s+on)?)")
 _STRIKES = (r"(?:strik(?:e|es|ing)|bit(?:e|es|ing)|hit(?:s|ting)?|punch(?:es|ing)?|smash(?:es|ing)?|claw(?:s|ing)?"
             r"|slam(?:s|ming)?)")
 _THEM = r"(?:me|you|us|the\s+player|people)"
@@ -71,6 +72,14 @@ _COUNTS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5
 # How it sounds, and how high that is.
 _VOICES = (("none", r"silent(?:ly)?|quiet|mute|(?:mak(?:e|es|ing)|with)\s+no\s+(?:sounds?|noise)"),
            ("glass", r"sounds?\s+(?:more\s+)?like\s+(?:(?:cold|breaking|an?|the)\s+)*(?:glass|ice|ghosts?|wraiths?)"),
+           ("beast", r"growls?|roars?|snarls?|sounds?\s+(?:more\s+)?like\s+(?:an?\s+)?"
+                     r"(?:beast|lion|wolf|bear|animal|dragon)"),
+           ("hiss", r"hisses|hiss|sounds?\s+(?:more\s+)?like\s+(?:an?\s+)?(?:snake|insect|lizard)"),
+           ("dead", r"groans?|moans?|sounds?\s+(?:more\s+)?like\s+(?:an?\s+|the\s+)?(?:zombie|dead|skeleton)"),
+           ("slime", r"gurgles?|bubbles|sounds?\s+(?:more\s+)?like\s+(?:slime|water|mud)"),
+           ("metal", r"clanks?|rattles?|sounds?\s+(?:more\s+)?like\s+(?:metal|armor|iron|a\s+machine|a\s+robot)"),
+           ("wood", r"creaks?|sounds?\s+(?:more\s+)?like\s+(?:wood|an?\s+(?:old\s+)?tree)"),
+           ("bird", r"screech(?:es)?|shrieks?|sounds?\s+(?:more\s+)?like\s+(?:an?\s+)?(?:bird|eagle|bat)"),
            ("stone", r"sounds?\s+(?:more\s+)?like\s+(?:(?:grinding|falling|an?|the)\s+)*(?:stones?|rocks?|golems?)"))
 _PITCHES = ((0.6, r"(?:very|much)\s+(?:deep(?:er)?|low(?:er)?)"), (0.8, r"deep(?:er)?|low(?:er)?"),
             (1.7, r"(?:very|much)\s+high(?:er)?|squeaky"), (1.3, r"high(?:er)?"))
@@ -176,6 +185,10 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
         if found:
             least, most = _LIMITS[name]
             change[name] = min(most, max(least, float(found[1])))
+    found, text = _take(text, r"(?:shoot(?:s|ing)?|fir(?:es?|ing)|attacks?\s+with|throws?)\s+(?:\w+\s+)?arrows?"
+                              rf"(?:\s+(?:at|from)\s+{_THEM})?")
+    if found:
+        attacks.append({"how": "throw", "thrown": "arrow"})
     # A spell before a stone: "throws fireballs" is one.
     kinds = "|".join(_ELEMENTS.values())
     while found := re.search(
@@ -187,6 +200,14 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
                             r"(?:\s+(?:spells?|magic))?(?:\s+in\s+[^,;]*?(?=\s+(?:and|but)\s|[,;]|\s*$))?")
     if found:
         attacks.append(_spell(found[0]))
+    for name, more, less in (
+            ("strength", r"(?:much\s+)?stronger|strong|more\s+dangerous|(?:hits?|strikes?|bites?|punch(?:es)?|kicks?)"
+                         r"\s+(?:very\s+|really\s+|much\s+)?hard(?:er)?", r"(?:much\s+)?weaker|weak|harmless"),
+            ("speed", r"(?:much\s+)?faster|fast|quick(?:er)?", r"(?:much\s+)?slower|slow")):
+        for times, pattern in ((1.6, more), (1 / 1.6, less)):
+            found, text = _take(text, pattern)
+            if found and name not in change:
+                change[name] = ("times", times)
     for name, pattern in (("throw", _THROWS + _STONES + _FROM), ("charge", rf"{_RUNS}(?:\s+(?:at\s+)?{_THEM})?"),
                           ("strike", rf"{_STRIKES}(?:\s+{_THEM})?")):
         found, text = _take(text, pattern)
@@ -199,13 +220,6 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
         if found:
             change["moves"] = name
             break
-    for name, more, less in (
-            ("strength", r"(?:much\s+)?stronger|strong|more\s+dangerous", r"(?:much\s+)?weaker|weak|harmless"),
-            ("speed", r"(?:much\s+)?faster|fast|quick(?:er)?", r"(?:much\s+)?slower|slow")):
-        for times, pattern in ((1.6, more), (1 / 1.6, less)):
-            found, text = _take(text, pattern)
-            if found and name not in change:
-                change[name] = ("times", times)
     return change, _left(text)
 
 
@@ -305,7 +319,9 @@ def foe_in_words(foe: dict[str, Any]) -> str:
     moves = {"float": "floats", "fly": "flies", "crawl": "crawls"}.get(foe.get("moves") or "", "walks")
     does = {"strike": "strikes", "charge": "runs at you", "throw": "throws stones"}
     attacks = foe.get("attacks") or [{"how": "strike"}]
-    said = [moves, *dict.fromkeys(does.get(each["how"], f"casts {each.get('element') or 'fire'}") for each in attacks)]
+    said = [moves, *dict.fromkeys(
+        "shoots arrows" if each.get("thrown") == "arrow" else
+        does.get(each["how"], f"casts {each.get('element') or 'fire'}") for each in attacks)]
     if not foe.get("notice", 22):
         said.append("can't see")
     if foe.get("hears"):

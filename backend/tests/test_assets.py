@@ -312,6 +312,8 @@ EXPECTED_PARAMS = {
     "vending_machine": {"rows"},
     "dumpster": {"wheels"},
     "antenna": {"crossbars"},
+    # With what somebody chose about it, which `test_creatures.py` checks.
+    "creature": {"kind"},
     **{piece: set() for piece in GAME_PIECES},
 }
 
