@@ -1292,6 +1292,8 @@ export default function App() {
         onEdit={() => { setClosely(null); setEditing({ thing: closely.thing, placed: !closely.add }); }} />}
       {sending && project && <TakeModelFurther key={sending.id} thing={sending} projectId={project.id} copies={copiesOf(sending, preview?.objects ?? [])}
         file={() => viewportRef.current?.modelFile(sending) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        now={() => viewportRef.current?.meet(sending) ?? Promise.resolve(null)}
+        compare={(first, back) => viewportRef.current?.cameBack(first, back) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         onKeep={(file, { name, program }, every) => bringBack(sending.id, file, every, false, { version: name, program })} onClose={() => setSending(null)} />}
       {editing && project && <Suspense fallback={null}><ModelEditor key={editing.thing.id} thing={editing.thing} placed={editing.placed} view={viewNow} onClose={() => setEditing(null)}
         copies={copiesOf(editing.thing, preview?.objects ?? [])}

@@ -249,3 +249,31 @@ def test_a_model_goes_out_and_is_seen_when_it_changed(world):  # noqa: F811
     now = client.get(place).json()
     assert (now["thing"], now["found"][0]["state"], now["others"]) == ("lamp-1", "changed", ["lamp.blend"])
     assert client.get(f"{place}/lamp.glb").content == raw + b"more"
+
+
+@pytest.fixture
+def lamp(world):  # noqa: F811
+    client, url, _ = world
+    new = {"project": url.rpartition("/")[2], "of": "model", "thing": "lamp-1", "label": "Lamp", "program": "Blender",
+           "files": [{"name": "lamp.glb"}]}
+    place = client.post("/api/further", json=new).json()["id"]
+    assert client.put(f"/api/further/{place}/lamp.glb", content=b"glTF" + b"1" * 20).status_code == 204
+    return client, place, Path(client.get(f"/api/further/{place}").json()["folder"])
+
+
+def test_blender_opens_a_model_with_the_studios_own_file(lamp, windows):
+    client, place, folder = lamp
+    there, ran = windows
+    blender = there / "Blender Foundation/Blender 5.3/blender.exe"
+    blender.parent.mkdir(parents=True)
+    blender.write_bytes(b"MZ")
+    (folder / "lamp.blend").write_bytes(b"BLENDER")
+    # Somebody's own project is pointed out, since the studio can't show it.
+    assert client.get(f"/api/further/{place}").json()["others"] == ["lamp.blend"]
+    assert client.post(f"/api/further/{place}/start/blender").json() == {"started": True}
+    [(command, where)] = ran
+    assert command[0] == str(blender) and command[1] == "--python" and command[3:] == ["--", str(folder / "lamp.glb")]
+    assert Path(command[2]).read_text(encoding="utf-8").startswith('"""What Blender does') and where == folder
+    # The project that this makes writes the model itself whenever it is saved.
+    (folder / "lamp.blend1").write_bytes(b"BLENDER")
+    assert client.get(f"/api/further/{place}").json()["others"] == []

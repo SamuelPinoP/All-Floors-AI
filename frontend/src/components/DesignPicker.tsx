@@ -1,65 +1,13 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { neighbour, roundAfter, type Design, type Preview, type Round, type Stand, type StyleQuestion } from "../lib/designs";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { neighbour, roundAfter, type Design, type Preview, type Round, type StyleQuestion } from "../lib/designs";
 import { Button, Spinner } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Notice, Tabs } from "../ui/Panel";
+import { OnStand } from "./OnStand";
 import "./DesignPicker.css";
 
 const VIEWS = [{ id: "whole", label: "Head to foot" }, { id: "face", label: "Face" }] as const;
 type View = (typeof VIEWS)[number]["id"];
-const TURN = 0.45;
-
-/** A model that turns when it is dragged. */
-function Model({ open, name, view }: { open: () => Promise<Stand | null>; name: string; view: View }) {
-  const canvas = useRef<HTMLCanvasElement>(null), turn = useRef(TURN), from = useRef<number | null>(null), redraw = useRef(() => {});
-  const [stand, setStand] = useState<Stand | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let live = true, made: Stand | null = null;
-    open().then((next) => {
-      made = next;
-      if (live && next) setStand(next); else next?.dispose();
-    }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; made?.dispose(); };
-    // It opens once: `open` is made anew on every render of the panel.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const page = canvas.current;
-    if (!stand || !page) return;
-    let asked = 0;
-    const draw = () => {
-      asked = 0;
-      const dots = Math.min(2, window.devicePixelRatio || 1), wide = Math.round(page.clientWidth * dots), tall = Math.round(page.clientHeight * dots);
-      if (!wide || !tall) return;
-      const picture = stand.draw({ turn: turn.current, near: view === "face" ? 1 : 0 }, wide, tall);
-      page.width = wide;
-      page.height = tall;
-      page.getContext("2d")?.drawImage(picture, 0, 0);
-    };
-    redraw.current = () => { asked ||= requestAnimationFrame(draw); };
-    redraw.current();
-    const sizes = new ResizeObserver(() => redraw.current());
-    sizes.observe(page);
-    return () => { cancelAnimationFrame(asked); sizes.disconnect(); };
-  }, [stand, view]);
-
-  const drag = (event: PointerEvent) => {
-    if (from.current === null) return;
-    turn.current += (event.clientX - from.current) * 0.011;
-    from.current = event.clientX;
-    redraw.current();
-  };
-  if (failed) return <p className="design__note">The picture could not be made.</p>;
-  return <>
-    {!stand && <Spinner />}
-    <canvas ref={canvas} className="design__model" role="img" aria-label={name} data-ready={stand ? "" : undefined}
-      onPointerDown={(event) => { from.current = event.clientX; event.currentTarget.setPointerCapture(event.pointerId); }}
-      onPointerMove={drag} onLostPointerCapture={() => { from.current = null; }} />
-  </>;
-}
 
 /** A spell that is cast, or an enemy that fights, again and again. */
 function Moving({ play, name }: { play: (page: HTMLCanvasElement) => () => void; name: string }) {
@@ -71,7 +19,7 @@ function Moving({ play, name }: { play: (page: HTMLCanvasElement) => () => void;
 }
 
 function Shown({ preview, name, view }: { preview: Preview; name: string; view: View }) {
-  if (preview.kind === "model") return <Model open={preview.open} name={name} view={view} />;
+  if (preview.kind === "model") return <OnStand open={preview.open} name={name} near={view === "face" ? 1 : 0} />;
   if (preview.kind === "moving") return <Moving play={preview.play} name={name} />;
   if (preview.kind === "picture") return <img className="design__model" src={preview.url} alt={name} />;
   if (preview.kind === "loop") return <video className="design__model" src={preview.url} aria-label={name} autoPlay loop muted playsInline />;

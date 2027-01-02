@@ -11,7 +11,7 @@ import { Button, ButtonLink } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { TextField } from "../ui/Field";
 import { Notice } from "../ui/Panel";
-import { useLook, words } from "../lib/useLook";
+import { useHere, useLook, words } from "../lib/useLook";
 import { FolderPlace, Programs } from "./Handover";
 import { Play } from "./Icons";
 import "./TakeFurther.css";
@@ -42,8 +42,7 @@ export function TakeFurther({ of, label, preview, projectId, program: named, sen
   const kind: Kind = of === "music" ? "music" : "sound", choices = useMemo(() => studiosFor(kind), [kind]);
   const [picked, pick] = useState((choices.find(({ studio }) => studio.id === named) ?? choices[0]).studio.id), [out, setOut] = useState(sent);
   const [busy, setBusy] = useState(false), [trouble, setTrouble] = useState(""), [opened, setOpened] = useState(true);
-  const [here, setHere] = useState<string[]>([]);
-  useEffect(() => { api.programsHere().then(({ installed }) => setHere(installed), () => undefined); }, []);
+  const here = useHere();
   const program = out?.program ?? choices.find(({ studio }) => studio.id === picked)!.studio.name;
   const [name, setName] = useState<string | null>(null);
   const place = out?.id, called = name ?? `Improved in ${program || "another program"}`;

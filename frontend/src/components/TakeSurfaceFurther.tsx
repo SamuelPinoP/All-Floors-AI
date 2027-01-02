@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { api, type Handover, type SurfacePart } from "../api";
 import { AT_ONCE, greenPointsDown, PICTURE_NAMES, pictureUrl, PREVIEW, returnedPictures, seams, SHADE, surfaceFile, turnGreen, withPictures } from "../lib/surfaceFiles";
 import { drawSurface, litPicture, shadeOf, surfaceMaterial, toCanvas, type Surface } from "../lib/surfaces";
-import { useLook, words } from "../lib/useLook";
+import { useHere, useLook, words } from "../lib/useLook";
 import { studiosFor } from "../studios/studios";
 import type { MaterialChannel, MaterialSettings } from "../types";
 import { Button, ButtonLink } from "../ui/Button";
@@ -91,7 +91,7 @@ export function TakeSurfaceFurther({ settings, drawn, further: { projectId, part
     api.sentFurther(projectId).then(({ sent }) => { setOut(sent.find((item) => item.of === "surface" && item.part === part && item.thing === thing) ?? null); setKnown(true); }, () => setKnown(true));
   }, [projectId, part, thing]);
   useLook(out?.id, setOut, setTrouble);
-  const program = out?.program ?? choices.find(({ studio }) => studio.id === picked)!.studio.name, used = choices.find(({ studio }) => studio.name === program)?.studio;
+  const program = out?.program ?? choices.find(({ studio }) => studio.id === picked)!.studio.name, used = choices.find(({ studio }) => studio.name === program)?.studio, here = useHere(), starts = used && here.includes(used.id);
   const { back, strangers } = useMemo(() => (out ? returnedPictures(out) : { back: {}, strangers: [] }), [out]);
   // What lies there now, so that a picture that is saved again is read again.
   const lies = JSON.stringify(Object.values(back).map((name) => [name, out?.found.find((file) => file.name === name)?.bytes])), ready = read?.of === lies ? read : null;
@@ -140,6 +140,11 @@ export function TakeSurfaceFurther({ settings, drawn, further: { projectId, part
     return () => { live = false; };
   }, [lies]);
 
+  async function start() {
+    setTrouble("");
+    const { started } = await api.startFurther(out!.id, used!.id).catch(() => ({ started: false }));
+    if (!started) setTrouble(`${program} didn't start. Open it yourself, and the pictures from the folder.`);
+  }
   async function use() {
     setBusy(true);
     if (await onUse(ready!.maps, every && others > 0)) {
@@ -162,7 +167,7 @@ export function TakeSurfaceFurther({ settings, drawn, further: { projectId, part
     </>}>
       <div className="further">
         <p>The color, the bumps and the roughness of this surface go out as pictures. Change any of them in another program, and they come back as a new surface.</p>
-        <Programs choices={choices} here={[]} picked={picked} onPick={pick} />
+        <Programs choices={choices} here={here} picked={picked} onPick={pick} />
         <p className="further__note">The pictures stay in a folder on this PC. Nobody pays to be in this list.</p>
         {trouble && <Notice tone="bad" role="alert">{trouble}</Notice>}
       </div>
@@ -170,7 +175,8 @@ export function TakeSurfaceFurther({ settings, drawn, further: { projectId, part
   }
   return <Dialog wide title={`${out.label} in ${program || "another program"}`} onClose={onClose} actions={<>
     <Button kind="quiet" onClick={() => void stop()}>Call it off</Button>
-    {ready ? <Button kind="main" disabled={busy} onClick={() => void use()}>Use it</Button> : <Button onClick={onClose}>Later</Button>}
+    {ready ? <Button kind="main" disabled={busy} onClick={() => void use()}>Use it</Button>
+      : starts ? <Button kind="main" onClick={() => void start()}>Open in {program}</Button> : <Button onClick={onClose}>Later</Button>}
   </>}>
     <div className="further">
       {ready ? <>
@@ -184,7 +190,7 @@ export function TakeSurfaceFurther({ settings, drawn, further: { projectId, part
         {others > 0 && <Switch label={`Change all ${others + 1} things with this surface`} checked={every} onChange={setEvery} />}
       </> : <>
         <ol className="further__steps">
-          <li>Open the pictures from this folder in {program || "the program"}.</li>
+          <li>{starts ? `Press Open in ${program}, and the picture of the color opens. The others lie in the folder.` : `Open the pictures from this folder in ${program || "the program"}.`}</li>
           <li>Save what you changed as PNG or JPG into the same folder, under the same name.</li>
           <li>Come back here, also next week. What you didn't change stays as it is.</li>
         </ol>

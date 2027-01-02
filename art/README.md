@@ -14,6 +14,7 @@ The studio's rocks, fallen wood, street things, cars and enemies are made here a
 | `surfaces.py` | What they are made of: paint that chips and rusts, wood, iron, plastic, concrete, leaves |
 | `noise.py` | Noise, cells and rough blocks on many points at once |
 | `studio.py` | Blender steps every model goes through: light copies, picture layout, baking, collision shape |
+| `round_trip.py` | Makes the small crates in `frontend/src/viewport/models/fixtures`, which Blender wrote, for the tests of the way to Blender and back |
 | `glb.py` | Writes the binary glTF file |
 | `catalog.py` | Checks every model and lists them in `frontend/src/viewport/models/catalog.json` |
 | `look.py` | Draws models up close in daylight |
@@ -35,7 +36,7 @@ A car is made of parts that a game can move, so it is built a little differently
 
 ## Make or change a model
 
-Blender is only needed here. The app doesn't ship it or use it.
+Blender is only needed here. The app doesn't ship it. It only opens the one that somebody has on their PC.
 
 ```bash
 python3.13 -m venv .venv-art

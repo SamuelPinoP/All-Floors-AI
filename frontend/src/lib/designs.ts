@@ -8,6 +8,23 @@ export interface Stand {
   dispose: () => void;
 }
 
+/** A model that came back from another program, as the studio takes it. */
+export interface CameBack {
+  file: Blob; open: () => Promise<Stand | null>;
+  /** What that program lost and the studio put back, and what it couldn't, each as a sentence. */
+  mended: string[]; lost: string[];
+}
+
+/** How far models are turned. Those that share one turn together, however one of them is dragged. */
+export class Turning {
+  at = 0.45;
+  private all = new Set<() => void>();
+
+  /** `draw` is called whenever it turns, until what comes back is called. */
+  join(draw: () => void) { this.all.add(draw); return () => { this.all.delete(draw); }; }
+  by(angle: number) { this.at += angle; for (const draw of this.all) draw(); }
+}
+
 /** How a design is shown before it is picked. */
 export type Preview =
   | { kind: "model"; open: () => Promise<Stand | null> }

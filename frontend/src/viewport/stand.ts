@@ -35,6 +35,23 @@ export class ThingStand implements Stand {
   dispose() { this.booth.dispose(); }
 }
 
+/** A model from a file, which nothing else in the world needs. */
+export class FileStand extends ThingStand {
+  constructor(renderer: THREE.WebGLRenderer, private model: THREE.Object3D) { super(renderer, model); }
+
+  dispose() {
+    super.dispose();
+    this.model.traverse((part) => {
+      if (!(part instanceof THREE.Mesh)) return;
+      part.geometry.dispose();
+      for (const look of [part.material].flat() as THREE.Material[]) {
+        for (const picture of Object.values(look)) if (picture instanceof THREE.Texture) picture.dispose();
+        look.dispose();
+      }
+    });
+  }
+}
+
 /** Somebody on a stand, from head to foot or close to the face. */
 export class PersonStand implements Stand {
   private booth: Booth;

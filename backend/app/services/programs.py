@@ -1,4 +1,4 @@
-"""Programs on this PC that can take a sound further (#448).
+"""Programs on this PC that can take a sound, a model or a surface further (#448).
 
 Only the ones that `frontend/src/studios/studios.json` suggests are looked for, in the places where Windows keeps
 programs, and only they can be started. Whoever asks says which one by its name in that list, never by a path.
@@ -18,7 +18,13 @@ PROGRAMS: dict[str, tuple[tuple[str, ...], tuple[str, ...], int]] = {
     "audacity": (("audacity.exe",), ("Audacity*/Audacity*.exe",), 64),
     "reaper": (("reaper.exe",), ("REAPER*/reaper.exe",), 1),
     "rx": ((), ("iZotope/RX* Audio Editor/**/iZotope RX*Audio Editor.exe",), 64),
+    "blender": (("blender.exe",), ("Blender Foundation/Blender*/blender.exe",
+                                  "Steam/steamapps/common/Blender/blender.exe"), 1),
+    # The first picture of a surface is its color. The others lie beside it.
+    "krita": (("krita.exe",), ("Krita*/bin/krita.exe",), 1),
 }
+# Blender opens no models from its command line. This file of the studio's own tells it how.
+_BEFORE = {"blender": ("--python", str(Path(__file__).with_name("in_blender.py")), "--")}
 
 
 def _known_to_windows(names: tuple[str, ...]) -> Iterator[Path]:
@@ -71,7 +77,8 @@ def start(program: str, files: list[Path]) -> bool:
         return False
     try:
         # It lives on by itself, also when the studio closes.
-        subprocess.Popen([str(path), *map(str, files[:PROGRAMS[program][2]])], cwd=files[0].parent, close_fds=True,
+        subprocess.Popen([str(path), *_BEFORE.get(program, ()), *map(str, files[:PROGRAMS[program][2]])],
+                         cwd=files[0].parent, close_fds=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except OSError:

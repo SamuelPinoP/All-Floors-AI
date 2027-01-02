@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { api, type Handover } from "../api";
 
 export const words = (error: unknown, otherwise: string) => (error instanceof Error && error.message ? error.message : otherwise);
@@ -20,4 +20,11 @@ export function useLook(place: string | undefined, found: Dispatch<SetStateActio
     window.addEventListener("focus", look);
     return () => { clearInterval(timer); window.removeEventListener("focus", look); };
   }, [place, look]);
+}
+
+/** Which of the suggested programs are on this PC. */
+export function useHere(): string[] {
+  const [here, setHere] = useState<string[]>([]);
+  useEffect(() => { api.programsHere().then(({ installed }) => setHere(installed), () => undefined); }, []);
+  return here;
 }

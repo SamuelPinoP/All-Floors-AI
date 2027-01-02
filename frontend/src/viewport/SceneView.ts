@@ -43,7 +43,8 @@ import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./wor
 import { packScene, plainName } from "./gamePack";
 import { dressed, toWorkOn } from "./models/dress";
 import { readModel } from "./models/files";
-import { openGlb } from "./models/glbFile";
+import { closeGlb, openGlb, without } from "./models/glbFile";
+import { checkRoundTrip, isHelper } from "./models/roundTrip";
 import { propFile } from "./streets/props";
 import { hasSeaSurface, WADE, waterLevelAt, waterOver } from "./water";
 import { Below } from "./waters/below";
@@ -99,8 +100,9 @@ import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettin
 import { portrait, Sitter } from "./portrait";
 import { surfaceLook } from "./surfaceLook";
 import type { Portrait } from "../lib/usePortraits";
-import type { Stand } from "../lib/designs";
-import { PersonStand, ThingStand } from "./stand";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { CameBack, Stand } from "../lib/designs";
+import { FileStand, PersonStand, ThingStand } from "./stand";
 import type { Settings } from "../lib/settings";
 import { keyView, orbited } from "./keyView";
 import type { Facing } from "../lib/axisBall";
@@ -1537,6 +1539,19 @@ export class SceneView {
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
     }).finally(() => leavers.dispose());
+  }
+
+  /** A model that came back from another program, next to the one that went out: what got lost on the way, and a look at it. */
+  async cameBack(first: Blob, back: ArrayBuffer): Promise<CameBack> {
+    const { file, mended, lost } = checkRoundTrip(openGlb(await first.arrayBuffer()), openGlb(back)), raw = closeGlb(file);
+    return {
+      file: new Blob([raw], { type: "model/gltf-binary" }), mended, lost,
+      open: async () => {
+        // Lighter copies and shapes to bump into would stand in the same place.
+        const { scene } = await new GLTFLoader().parseAsync(closeGlb(without(file, isHelper)).buffer, "");
+        return this.disposed ? null : new FileStand(this.renderer, scene);
+      },
+    };
   }
 
   /** A surface on a ball and a wall. */

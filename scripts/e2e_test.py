@@ -1871,7 +1871,10 @@ def model_goes_out(studio: Studio) -> str:
     # What another program would do: export another shape under the same name.
     out.write_bytes((rocks / "granite_spire_a.glb").read_bytes())
     keep = window.get_by_role("button", name="Keep as a new version")
-    expect(keep).to_be_visible(timeout=WAIT_MS)
+    expect(keep).to_be_enabled(timeout=WAIT_MS)
+    # Both stand side by side, and turn together.
+    for which in ("now", "changed"):
+        expect(window.get_by_role("img", name=f"Boulder, {which}")).to_have_attribute("data-ready", "", timeout=WAIT_MS)
     studio.shot("model-came-back")
     window.get_by_role("textbox", name="Name of the new version").fill("Tall one")
     keep.click()

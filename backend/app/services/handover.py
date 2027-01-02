@@ -63,6 +63,8 @@ class NewHandover(BaseModel):
 class Handover(NewHandover):
     id: str = Field(pattern=PLACE.pattern)
     made: str = Field(max_length=40)
+    # The program that the studio started with these files.
+    started: str | None = Field(default=None, max_length=20)
 
 
 class Gone(LookupError):
@@ -178,6 +180,9 @@ def look(root: Path, place: str) -> dict[str, Any]:
             continue
         with path.open("rb") as file:
             if _kind(_ENDS.get(handover.of, ""), file.read(16)) is None:
+                if handover.started == "blender" and re.search(r"\.blend\d?$", path.name):
+                    # Blender writes the model beside its own project whenever that is saved.
+                    continue
                 others.append(path.name)
                 continue
             file.seek(0)
@@ -231,7 +236,11 @@ def end(root: Path, place: str) -> None:
 def start_in(root: Path, place: str, program: str) -> bool:
     """Opens what went out in one of the programs that the studio knows. False when that can't be done here."""
     handover, there = _read(root, place), {path.name: path for path in _inside(root / place)}
-    return programs.start(program, [there[item.name] for item in handover.files if item.name in there])
+    if not programs.start(program, [there[item.name] for item in handover.files if item.name in there]):
+        return False
+    handover.started = program
+    _write(root, handover)
+    return True
 
 
 def show(root: Path, place: str) -> bool:
