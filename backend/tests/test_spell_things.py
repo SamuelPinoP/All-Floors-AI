@@ -17,7 +17,7 @@ from app.services.spells import Spell, complete, known_spells
 
 DRAGON = {
     **object_of(PIECES["piece_bell"]),
-    "id": "d1",
+    "id": "my_dragon",
     "label": "My dragon",
     "position": [30, 0, 0],
     "rotation": 0,
@@ -112,7 +112,7 @@ def test_an_object_of_the_world_is_sent_as_it_looks() -> None:
     assert spell["thing"]["size"] == [6.0, 3.0, 8.0]
     assert spell["thing"]["body"]["asset"] == DRAGON["asset"]
     # It keeps working when the thing itself is gone: nothing in it points at the world.
-    assert "d1" not in json.dumps(spell)
+    assert "my_dragon" not in json.dumps(spell)
 
 
 def test_a_model_of_ones_own_goes_along_with_the_world() -> None:
