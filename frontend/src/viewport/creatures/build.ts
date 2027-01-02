@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Clay, type Hide, type V3 } from "./clay";
+import type { SkinKind } from "./coat";
 import type { Body, Eye, Hard, Ridge, Sail } from "./beast";
 
 const PARTS = ["position", "normal", "way", "coatColor", "coat", "coatGlow", "eyeAt", "skinIndex", "skinWeight"] as const;
@@ -126,26 +127,34 @@ function spiked(body: Body, { chain, size, kind, color, tip, along }: Ridge, cla
   return out;
 }
 
-/** The body as meshes, from fine to coarse. */
-export function bodied(body: Body, paint?: Parameters<Clay["mesh"]>[3], fine = 1): { levels: THREE.BufferGeometry[]; joints: Body["joints"] } {
+/** What a body is like, made once for all that are alike: for each material its meshes, from fine to coarse. */
+export interface Model { body: Body; parts: { kind: SkinKind; levels: THREE.BufferGeometry[] }[] }
+
+export function modelled(body: Body, kind: SkinKind, paint?: Parameters<Clay["mesh"]>[3]): Model {
+  const plain = (lumps: Body["lumps"], hard: Hard[], sails: Sail[]): Body => ({ ...body, lumps, hard, eyes: [], sails, ridge: null });
+  return { body, parts: [{ kind, levels: meshes(body, paint, true) }, ...(body.layers ?? []).map(({ kind: other, lumps, hard, sails }) => ({ kind: other, levels: meshes(plain(lumps, hard, sails), undefined, false) }))] };
+}
+
+function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean): THREE.BufferGeometry[] {
   const names = body.joints.map(({ name }) => name), clay = new Clay(body.lumps, names);
   const joint = (name: string, x: number) => { const one = names.indexOf(name); return one >= 0 ? one : Math.max(0, names.indexOf(`${name}${x < 0 ? "R" : "L"}`)); };
   const low: V3 = [Infinity, Infinity, Infinity], high: V3 = [-Infinity, -Infinity, -Infinity];
-  for (const { a, b, ra, rb, cut, wide } of body.lumps) if (!cut) for (const [end, r] of [[a, ra], [b, rb]] as const) for (let i = 0; i < 3; i++) {
+  for (const { a, b, ra, rb, cut, wide, single } of body.lumps) if (!cut) for (const [end, r] of [[a, ra], [b, rb]] as const) for (let i = 0; i < 3; i++) {
     const around = r * (i === 0 ? Math.max(1, wide) : 1) + 0.03;
-    low[i] = Math.min(low[i], (i === 0 ? -Math.abs(end[0]) : end[i]) - around);
-    high[i] = Math.max(high[i], (i === 0 ? Math.abs(end[0]) : end[i]) + around);
+    low[i] = Math.min(low[i], (i === 0 && !single ? -Math.abs(end[0]) : end[i]) - around);
+    high[i] = Math.max(high[i], (i === 0 && !single ? Math.abs(end[0]) : end[i]) + around);
   }
   const hard = body.ridge ? [...body.hard, ...spiked(body, body.ridge, clay)] : body.hard;
   // The head is finer than the rest, because that's where people look.
-  const levels = [[0.0125, 0.0052, 10, 7, 18], [0.022, 0.011, 7, 5, 10], [0.045, 0.026, 4, 3, 6]].map(([cell, face, sides, steps, round]) => {
+  return [[0.0125, 0.0052, 10, 7, 18], [0.022, 0.011, 7, 5, 10], [0.045, 0.026, 4, 3, 6]].map(([cell, face, sides, steps, round]) => {
     const pile = new Pile(), [from, to] = body.head, reach = cell * 2;
-    pile.hide(clay.mesh(cell / fine, [low, high], [from.map((v) => v + reach) as V3, to.map((v) => v - reach) as V3], paint));
-    pile.hide(clay.mesh(face / fine, [from, to], null, paint));
+    if (faced) {
+      pile.hide(clay.mesh(cell * (body.fine ?? 1), [low, high], [from.map((v) => v + reach) as V3, to.map((v) => v - reach) as V3], paint));
+      pile.hide(clay.mesh(face, [from, to], null, paint));
+    } else if (body.lumps.length) pile.hide(clay.mesh(cell * 0.6, [low, high]));
     for (const each of hard) grow(pile, each, joint, sides, steps);
     for (const each of body.sails) stretch(pile, each, joint, steps + 3);
     for (const each of body.eyes) look(pile, each, joint, round);
     return pile.geometry();
   });
-  return { levels, joints: body.joints };
 }

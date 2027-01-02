@@ -14,6 +14,8 @@ export interface Lump {
   soft: number;
   /** How wide it is next to how tall, from side to side. */
   wide: number;
+  /** It's at one side only. Everything else is at both. */
+  single?: boolean;
   /** Takes clay away instead of adding some. */
   cut: boolean;
   /** What the skin over it is like. */
@@ -57,9 +59,10 @@ export interface Hide {
 
 const clamp = (value: number, low: number, high: number) => (value < low ? low : value > high ? high : value);
 
-/** The distance to a lump, negative inside. `side` is -1 for its mirror image. */
-function away(lump: Lump, x: number, y: number, z: number): number {
-  const { a, b, ra, rb, wide } = lump, squeeze = wide === 1 ? 1 : wide;
+/** The distance to a lump, negative inside. */
+function away(lump: Lump, along: number, y: number, z: number): number {
+  // What it holds in one hand isn't in the other.
+  const { a, b, ra, rb, wide } = lump, x = lump.single ? along : Math.abs(along), squeeze = wide === 1 ? 1 : wide;
   // Its width is measured from its own middle line.
   const px = (x - a[0]) / squeeze, py = y - a[1], pz = z - a[2], bx = (b[0] - a[0]) / squeeze, by = b[1] - a[1], bz = b[2] - a[2];
   const long = bx * bx + by * by + bz * bz, t = long < 1e-9 ? 0 : clamp((px * bx + py * by + pz * bz) / long, 0, 1);
@@ -73,10 +76,9 @@ export class Clay {
 
   /** The distance to the skin. */
   at(x: number, y: number, z: number, near: readonly Lump[] = this.lumps): number {
-    const px = Math.abs(x);
     let d = 1e3;
     for (const lump of near) {
-      const next = away(lump, px, y, z), { soft } = lump;
+      const next = away(lump, x, y, z), { soft } = lump;
       if (lump.cut) {
         const h = Math.max(soft - Math.abs(d + next), 0) / soft;
         d = Math.max(d, -next) + h * h * soft * 0.25;
@@ -90,7 +92,7 @@ export class Clay {
 
   /** The lumps that matter within `reach` of a place. */
   near(x: number, y: number, z: number, reach: number): Lump[] {
-    const px = Math.abs(x), far = this.lumps.map((lump) => away(lump, px, y, z));
+    const far = this.lumps.map((lump) => away(lump, x, y, z));
     let least = Infinity;
     this.lumps.forEach((lump, i) => { if (!lump.cut) least = Math.min(least, far[i]); });
     return this.lumps.filter((lump, i) => far[i] < Math.max(least, 0) + 2 * reach + lump.soft * 1.5);
@@ -98,9 +100,9 @@ export class Clay {
 
   /** What the skin is like at a place, and which joints hold it. */
   skin(x: number, y: number, z: number, near: readonly Lump[] = this.lumps) {
-    const px = Math.abs(x), held = new Map<string, number>(), look = { color: [0, 0, 0] as V3, hair: 0, rough: 0, relief: 0, grain: 0, glow: 0, mark: 0 }, way: V3 = [0, 0, 0];
+    const held = new Map<string, number>(), look = { color: [0, 0, 0] as V3, hair: 0, rough: 0, relief: 0, grain: 0, glow: 0, mark: 0 }, way: V3 = [0, 0, 0];
     let all = 0;
-    const far = near.map((lump) => (lump.cut ? Infinity : away(lump, px, y, z))), least = Math.min(...far);
+    const far = near.map((lump) => (lump.cut ? Infinity : away(lump, x, y, z))), least = Math.min(...far);
     near.forEach((lump, i) => {
       const over = far[i] - least, reach = 0.005 + lump.soft * 0.75;
       if (over > reach) return;

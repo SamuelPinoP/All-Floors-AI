@@ -47,6 +47,15 @@ export interface Body {
   tall: number;
   /** How high its belly is over the ground. */
   belly: number;
+  /** How it holds itself: each has a way to move of its own. */
+  stance: "beast" | "bug" | "biped" | "snake" | "blob";
+  /** What it has in its hands. */
+  holds?: string;
+  shield?: boolean;
+  /** What it wears or carries, in another material. */
+  layers?: { kind: "metal" | "bark" | "bone" | "hide" | "shell"; lumps: Lump[]; hard: Hard[]; sails: Sail[] }[];
+  /** How much finer than usual it is made, for bodies with sharp edges. */
+  fine?: number;
 }
 
 /** A skin stretched between two lines, such as a wing's. Each line goes out from its root, and every corner of it is held by a joint. */
@@ -76,11 +85,24 @@ export interface HeadShape {
   nose: number;
 }
 
-const mixed = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const shaded = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+export const mixed = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+export const shaded = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+
+/** What every body has, whatever it's built like. */
+export interface Coloured {
+  colors: { body: V3; second: V3; dark: V3; claw: V3; nose: V3; mouth: V3 };
+  /** Metres of hair along its flanks. */
+  hair: number;
+  relief: number;
+  grain: number;
+  rough: number;
+  /** What is drawn on its coat, and how strongly. */
+  pattern: "plain" | "saddle" | "stripes" | "spots" | "patches";
+  marks: number;
+}
 
 /** What a body on four legs is built from. All measures are next to a wolf's, where 1 is the wolf. */
-export interface BeastPlan {
+export interface BeastPlan extends Coloured {
   /** How heavy its muscles are. */
   mass: number;
   legs: number;
@@ -92,20 +114,12 @@ export interface BeastPlan {
   /** How large the head is. */
   head: number;
   face: HeadShape;
-  /** Metres of hair along its flanks, and how much more its neck has. */
-  hair: number;
+  /** How much more hair its neck has. */
   mane: number;
   paws: number;
-  colors: { body: V3; second: V3; dark: V3; claw: V3; nose: V3; mouth: V3 };
-  relief: number;
-  grain: number;
-  rough: number;
-  /** What is drawn on its coat, and how strongly. */
   horns: { kind: HornKind; size: number };
   wings: { kind: "none" | "skin"; size: number; color: V3 };
   ridge: { kind: Ridge["kind"]; size: number } | null;
-  pattern: "plain" | "saddle" | "stripes" | "spots" | "patches";
-  marks: number;
 }
 
 export type HornKind = "none" | "short" | "curved" | "ram" | "long" | "antlers" | "crown" | "nose";
@@ -116,10 +130,10 @@ function noise(x: number, y: number, z: number): number {
   const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), e = (t: number) => t * t * (3 - 2 * t), u = e(x - i), v = e(y - j), w = e(z - k), m = (a: number, b: number, t: number) => a + (b - a) * t;
   return m(m(m(hash(i, j, k), hash(i + 1, j, k), u), m(hash(i, j + 1, k), hash(i + 1, j + 1, k), u), v), m(m(hash(i, j, k + 1), hash(i + 1, j, k + 1), u), m(hash(i, j + 1, k + 1), hash(i + 1, j + 1, k + 1), u), v), w);
 }
-const ease = (from: number, to: number, value: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
+export const ease = (from: number, to: number, value: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 
 /** Draws the coat's marks: darker above and paler below, as most animals are, and what its kind has on top. */
-export function marked({ colors, pattern, marks }: BeastPlan, head: readonly [V3, V3]) {
+export function marked({ colors, pattern, marks }: Coloured, head: readonly [V3, V3]) {
   return ([x, y, z]: V3, [, ny]: V3, skin: { color: V3; mark: number }) => {
     if (skin.mark < 0.02) return;
     const rough = noise(x * 26, y * 26, z * 26) - 0.5, broad = noise(x * 5 + 9, y * 5, z * 5), ax = Math.abs(x);
@@ -258,7 +272,7 @@ export function beast(plan: BeastPlan): Body {
   for (let i = 0; i < bones_; i++) add(neck[i], i ? under(points[i], 0.02 / slim) : [0, root[1] - 0.03, root[2] + 0.03], under(points[i + 1], i === bones_ - 1 ? 0.012 : 0.02 / slim), thick_(i / bones_), thick_((i + 1) / bones_), { wide: 0.83, soft: 0.07 / slim, skin: ruff, way: fall });
   add(neck[bones_ - 1], under(points[bones_ - 1], 0.085 / slim), under(nape, 0.060), 0.062 / slim, 0.050, { wide: 0.95, soft: 0.06 / slim, skin: { ...pale, hair: hair * (1 + plan.mane * 0.8) }, way: [0, -1, -0.5] });
 
-  const head = face_(plan, face, nape, neck[bones_ - 1], { add, joint, skin, hard, eyes, S });
+  const head = headOn(plan, face, nape, neck[bones_ - 1], { add, joint, skin, hard, eyes, S });
   const sails: Sail[] = [];
   let tips: V3[] | undefined;
   if (plan.wings.kind === "skin") tips = wing(plan, at([0.055, 0.80, 0.13]), at([0.075, 0.72, -0.36]), { add, pair, skin, hard, sails });
@@ -267,7 +281,7 @@ export function beast(plan: BeastPlan): Body {
     { upper: `thigh${side}`, lower: `shin${side}`, end: `hock${side}`, foot: `toes${side}`, side: sign, fore: false, steps: sign > 0 ? [0, 0, 0] : [0.5, 0.5, 0.12] },
     { upper: `arm${side}`, lower: `fore${side}`, end: `wrist${side}`, foot: `paw${side}`, side: sign, fore: true, steps: sign > 0 ? [0.25, 0.5, 0.52] : [0.75, 1, 0.64] },
   ]);
-  return { joints, lumps, hard, eyes, head, limbs, neck: [...neck, "head"], sails, ridge, tips, wings: plan.wings.kind !== "none", tail: Array.from({ length: links }, (_, i) => `tail${i}`), tall: Math.max(at([0, 0.86, 0])[1], nape[1] + 0.06 * S), belly: at([0, 0.47, 0])[1] };
+  return { joints, lumps, hard, eyes, head, limbs, neck: [...neck, "head"], sails, ridge, tips, wings: plan.wings.kind !== "none", tail: Array.from({ length: links }, (_, i) => `tail${i}`), tall: Math.max(at([0, 0.86, 0])[1], nape[1] + 0.06 * S), belly: at([0, 0.47, 0])[1], stance: "beast" };
 }
 
 /** A wing of skin: an arm, and fingers that hold the skin out. It's made spread, and folds in the pose. */
@@ -296,7 +310,7 @@ function wing(plan: BeastPlan, root: V3, side: V3, { add, pair, skin, hard, sail
 }
 
 /** Horns of a kind, from above the brow. */
-function crowned({ horns: { kind, size }, colors }: BeastPlan, at: (x: number, y: number, z: number) => V3, [sw, sh]: V3, S: number, hard: Hard[], nose: V3) {
+export function crowned({ horns: { kind, size }, colors }: Pick<Headed, "horns" | "colors">, at: (x: number, y: number, z: number) => V3, [sw, sh]: V3, S: number, hard: Hard[], nose: V3) {
   if (kind === "none") return;
   const k = size, top = 1.000 + (sh - 1) * 0.06, h = (dx: number, dy: number, dz: number): V3 => at(0.034 * sw + dx * k, top + dy * k, 0.645 + dz * k);
   const grown = (line: V3[], ra: number, rings = 0, both = true) => hard.push({ bone: "head", line, ra: ra * S * Math.sqrt(k), rb: 0.0016 * S, color: mixed(colors.claw, colors.dark, 0.35), tip: shaded(colors.claw, 1.7), rough: 0.5, rings, both });
@@ -312,7 +326,10 @@ function crowned({ horns: { kind, size }, colors }: BeastPlan, at: (x: number, y
   else for (const [i, [dx, dy, dz]] of ([[0, 0.10, -0.030], [0.016, 0.075, -0.055], [0.036, 0.040, -0.062], [0.044, -0.004, -0.060]] as V3[]).entries()) grown([h(dx * 0.35 - 0.012, -0.014 - i * 0.012, -0.014), h(dx * 0.7, dy * 0.45 - i * 0.008, dz * 0.55), h(dx, dy * 0.9, dz * 1.7)], 0.0110, 2);
 }
 
-interface Hands {
+/** What a head needs to know about the body that it's on. */
+export type Headed = Coloured & Pick<BeastPlan, "mane" | "horns">;
+
+export interface Hands {
   add: (bone: string, a: V3, b: V3, ra: number, rb: number, more?: { soft?: number; wide?: number; cut?: boolean; skin?: Skin; way?: V3 }) => void;
   joint: (name: string, parent: string | null, place: V3) => V3;
   skin: (color: V3, more?: Partial<Skin>) => Skin;
@@ -322,7 +339,7 @@ interface Hands {
 }
 
 /** The head, with its mouth open: the pose shuts it. Gives the box that it's in. */
-function face_(plan: BeastPlan, face: HeadShape, nape: V3, holds: string, { add, joint, skin, hard, eyes, S }: Hands): [V3, V3] {
+export function headOn(plan: Headed, face: HeadShape, nape: V3, holds: string, { add, joint, skin, hard, eyes, S }: Hands): [V3, V3] {
   const { colors, hair } = plan, [sw, sh, sl] = face.skull, [mw, md, ml] = face.muzzle;
   // Measured from where the neck ends; the wolf's nape is at 0.945, 0.60.
   const at = (x: number, y: number, z: number): V3 => [x * S, nape[1] + (y - 0.945) * S, nape[2] + (z - 0.595) * S], r = (value: number) => value * S;

@@ -67,11 +67,12 @@ const SURFACE: Record<SkinKind, string> = {
     coatTall = vCoat.z * thin * 0.0012 * wrinkle;
     coatBase *= mix(0.42, 0.86 + 0.28 * wrinkle, thin);`,
   hide: `
-    float folds = coatRough(vRest / grain * vec3(0.5, 1.6, 0.9)), pores = coatNoise(vRest / grain * 7.0), broad = coatRough(vRest * 9.0);
-    float crease = 1.0 - abs(folds * 2.0 - 1.0);
-    coatTall = vCoat.z * grain * (0.22 * folds - 0.16 * crease * crease + 0.05 * pores);
-    coatBase *= 0.74 + 0.34 * broad + 0.16 * folds - 0.20 * vCoat.z * crease * crease;
-    coatWet = 1.0 - 0.25 * (1.0 - folds);`,
+    vec3 bump_ = coatCells(vRest / grain * 1.5);
+    float folds = coatRough(vRest / grain * vec3(0.55, 0.95, 0.55)), pores = coatNoise(vRest / grain * 8.0), broad = coatRough(vRest * 9.0), blotch = coatRough(vRest * 31.0 + 5.0);
+    float crease = smoothstep(0.72, 1.0, 1.0 - abs(folds * 2.0 - 1.0)), pebble = smoothstep(0.05, 0.45, bump_.y - bump_.x);
+    coatTall = vCoat.z * grain * (0.10 * folds - 0.10 * crease + 0.055 * pebble + 0.02 * pores);
+    coatBase *= 0.66 + 0.40 * broad + 0.24 * blotch - vCoat.z * (0.16 * crease + 0.14 * (1.0 - pebble));
+    coatWet = 1.06 - 0.30 * pebble;`,
   scales: `
     vec3 cells = coatCells(vRest / grain), fine = coatCells(vRest / grain * 2.6 + 5.0);
     float plate = smoothstep(0.02, 0.34, cells.y - cells.x), small = smoothstep(0.02, 0.4, fine.y - fine.x), broad = coatRough(vRest * 7.0);
@@ -91,15 +92,15 @@ const SURFACE: Record<SkinKind, string> = {
     coatWet = 0.75 + 0.6 * broad;`,
   metal: `
     float eaten = coatRough(vRest * 8.0), flake = coatRough(vRest * 42.0), line_ = coatNoise(vRest * vec3(310.0, 14.0, 310.0));
-    float rust = smoothstep(0.44, 0.62, eaten * 0.72 + flake * 0.28 + 0.30 * (1.0 - vCoatColor.a) + vCoat.z * 0.18 - 0.09);
-    coatBase = mix(coatBase * (0.80 + 0.25 * line_), mix(vec3(0.105, 0.040, 0.018), vec3(0.34, 0.135, 0.045), flake), rust);
+    float rust = smoothstep(0.46, 0.60, eaten * 0.72 + flake * 0.28 + 0.34 * (1.0 - vCoatColor.a) + vCoat.z * 0.20 - 0.20), worn = coatRough(vRest * 21.0 + 9.0);
+    coatBase = mix(coatBase * (0.74 + 0.22 * line_ + 0.24 * worn), mix(vec3(0.105, 0.040, 0.018), vec3(0.34, 0.135, 0.045), flake), rust);
     coatTall = 0.0022 * rust * flake + 0.0003 * line_;
-    coatWet = mix(0.72 + 0.35 * line_, 1.9, rust);
+    coatWet = mix(0.66 + 0.25 * line_ + 0.45 * worn, 1.9, rust);
     coatMetal = 1.0 - rust;`,
   bark: `
     vec3 long_ = vRest / grain;
     float warp = coatNoise(long_ * 0.8) * 1.6, ridge = abs(coatRough(vec3(long_.x * 1.5 + warp, long_.y * 0.34, long_.z * 1.5 - warp)) * 2.0 - 1.0), grainy = coatRough(vRest * 120.0);
-    float gap = smoothstep(0.26, 0.02, ridge), moss = smoothstep(0.52, 0.70, coatRough(vRest * 6.0) + 0.22 * vRestUp.y - 0.05) * vCoat.z;
+    float gap = smoothstep(0.26, 0.02, ridge), moss = smoothstep(0.52, 0.70, coatRough(vRest * 6.0) + 0.22 * vRestUp.y - 0.05) * smoothstep(0.5, 1.0, vCoat.z);
     coatTall = vCoat.z * grain * (0.55 * smoothstep(0.0, 0.4, ridge) + 0.05 * grainy);
     coatBase *= (1.0 - 0.72 * gap * clamp(vCoat.z, 0.0, 1.0)) * (0.70 + 0.5 * grainy);
     coatBase = mix(coatBase, vec3(0.060, 0.105, 0.022) * (0.6 + 0.9 * grainy), moss * 0.85);`,
@@ -115,7 +116,7 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, slit, strand = 0.004
   const dress = (material: THREE.MeshStandardMaterial, hair: boolean) => {
     material.onBeforeCompile = (shader, renderer) => {
       Object.assign(shader.uniforms, own, { shells: { value: 1 } });
-      shader.defines = { ...shader.defines, ...(hair ? { SHELLS: "" } : {}) };
+      shader.defines = { ...shader.defines, ...(hair ? { SHELLS: "", SHELL_COUNT } : {}) };
       frozen.call(material, shader, renderer);
       shader.vertexShader = VERTEX_HEAD + shader.vertexShader
         .replace("#include <skinnormal_vertex>", "#include <skinnormal_vertex>\n  vWay = way;\n  #ifdef USE_SKINNING\n    vWay = (skinMatrix * vec4(way, 0.0)).xyz;\n  #endif\n  vWay = normalize(normalMatrix * vWay);")
@@ -173,7 +174,9 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, slit, strand = 0.004
             vec3 lies = normalize(vWay);
             normal = normalize(normal * 0.85 + lies * (0.10 + 0.5 * vShell) + 0.55 * cross(normal, lies) * (own_ - 0.5));
           #else
-            if (isEye < 0.5) normal = coatBump(-vViewPosition, normal, coatTall, faceDirection);
+            // What is smaller than a dot of the picture would only flicker.
+            vec3 dot_w = fwidth(vRest);
+            if (isEye < 0.5) normal = coatBump(-vViewPosition, normal, coatTall * (1.0 - smoothstep(0.10, 0.45, max(dot_w.x, max(dot_w.y, dot_w.z)) / max(0.004, grain))), faceDirection);
           #endif`)
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance = coatShine + vCoatColor.rgb * vCoatGlow;\n  #include <emissivemap_fragment>");
     };
@@ -184,7 +187,6 @@ export function coatOf(kind: SkinKind, { grain, iris, glow, slit, strand = 0.004
   let shells: THREE.MeshStandardMaterial | null = null;
   if (kind === "fur") {
     shells = base.clone();
-    shells.defines = { ...shells.defines, SHELL_COUNT: SHELL_COUNT };
     dress(shells, true);
   }
   return { base, shells, look, eyes, sway };

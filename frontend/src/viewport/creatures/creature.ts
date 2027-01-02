@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { ATTACKS, type Foe } from "../../engine/foes";
 import { dyeOf, PLAIN } from "../magic/dye";
 import type { Thud } from "../magic/earth";
-import type { Body, Limb } from "./beast";
+import type { Limb } from "./beast";
+import type { Model } from "./build";
 import { OPEN } from "./beast";
 import { SHELL_COUNT, type Coat } from "./coat";
 import { bend, ease, footfall, gait, placed, turnOf } from "./stride";
@@ -12,16 +13,13 @@ const mix = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp, around = (axis:
 /** x bends down in front, y turns to its left, z leans to its right. */
 const tilt = (x: number, y = 0, z = 0) => around(Y, y).multiply(around(X, x)).multiply(around(Z, z));
 
-/** What a body is like, made once for all that are alike. */
-export interface Model { body: Body; levels: THREE.BufferGeometry[] }
-
 /** One creature on the screen. Every pose is worked out from what the fight says. */
 export class Creature {
   readonly group = new THREE.Group();
   readonly bones: Record<string, THREE.Bone> = {};
   private rest: Record<string, THREE.Vector3>;
-  private meshes: THREE.SkinnedMesh[];
-  private furs: THREE.SkinnedMesh[] = [];
+  /** Everything that is drawn, and at which level. */
+  private meshes: { mesh: THREE.SkinnedMesh; level: number }[] = [];
   private skeleton: THREE.Skeleton;
   private scale: number;
   private time = Math.random() * 30;
@@ -37,6 +35,8 @@ export class Creature {
   private falls = Math.random() < 0.5 ? 1 : -1;
   private wag = { at: 0, speed: 0, turn: 0 };
   private down = new Map<string, boolean>();
+  /** How much it sways from foot to foot: the heavier, the more. */
+  private heavy: number;
   private spread = 0;
   private beat = Math.random() * 6;
   private low = 0;
@@ -44,10 +44,12 @@ export class Creature {
   /** What came down in this frame. */
   thuds: Thud[] = [];
 
-  constructor(private model: Model, private coat: Coat, readonly foe: Foe) {
+  /** `coats` holds one for each of the model's materials. */
+  constructor(private model: Model, private coats: readonly Coat[], readonly foe: Foe) {
     const { joints, tall } = model.body;
     this.rest = placed(model.body);
     this.scale = foe.tall / tall;
+    this.heavy = Math.min(2, Math.max(0.7, this.scale));
     for (const { name, parent } of joints) {
       const bone = this.bones[name] = new THREE.Bone();
       bone.name = name;
@@ -64,18 +66,21 @@ export class Creature {
       mesh.frustumCulled = false;
       return mesh;
     };
-    this.meshes = model.levels.map((geometry) => dress(geometry, coat.base, true));
-    if (coat.shells) this.furs = model.levels.slice(0, 2).map((geometry) => {
+    model.parts.forEach(({ levels }, i) => levels.forEach((geometry, level) => {
+      const { base, shells } = coats[i];
+      this.meshes.push({ mesh: dress(geometry, base, true), level });
+      // Nobody sees single hairs from far away.
+      if (!shells || level > 1) return;
       const layers = new THREE.InstancedBufferGeometry();
       layers.index = geometry.index;
       for (const [name, part] of Object.entries(geometry.attributes)) layers.setAttribute(name, part);
       layers.instanceCount = SHELL_COUNT;
-      return dress(layers, coat.shells!, false);
-    });
+      this.meshes.push({ mesh: dress(layers, shells, false), level });
+    }));
     this.group.scale.setScalar(this.scale);
   }
 
-  get all(): THREE.Object3D[] { return [this.group, ...this.meshes, ...this.furs]; }
+  get all(): THREE.Object3D[] { return [this.group, ...this.meshes.map(({ mesh }) => mesh)]; }
 
   /** The joint that is nearest to a place. */
   nearest(at: THREE.Vector3): THREE.Bone {
@@ -90,10 +95,8 @@ export class Creature {
 
   /** `ground` is the height of the land at a place. `eye` is where it's seen from. */
   update(delta: number, eye: THREE.Vector3, ground: (x: number, z: number) => number, coarser: number) {
-    const { foe, group, coat: { look }, scale } = this, away = eye.distanceTo(group.position) / Math.max(0.4, scale), level = Math.min(this.meshes.length - 1, (away < 9 ? 0 : away < 30 ? 1 : 2) + coarser);
-    this.meshes.forEach((mesh, i) => { mesh.visible = i === level; });
-    // Hair thins out with the distance, and is gone where nobody could see it.
-    this.furs.forEach((fur, i) => { fur.visible = i === level; });
+    const { foe, group, coats: [{ look }], scale } = this, away = eye.distanceTo(group.position) / Math.max(0.4, scale), seen = Math.min(2, (away < 9 ? 0 : away < 30 ? 1 : 2) + coarser);
+    for (const { mesh, level } of this.meshes) mesh.visible = level === seen;
     this.thuds = [];
     const cold = foe.frozen > 0 ? 1 : foe.chill * 0.72;
     look.frost.value += (cold - look.frost.value) * (1 - Math.exp(-delta * (cold > look.frost.value ? 7 : 1.6)));
@@ -102,6 +105,9 @@ export class Creature {
     for (const [part, spell] of [[look.ice, foe.iced], [look.fire, foe.lit]] as const) { const { turn, full, bright } = spell ? dyeOf(spell) : PLAIN; part.value.set(turn, full, bright); }
     this.lit += ((foe.blind || foe.sleeps || foe.beaten ? 0.03 : 1) - this.lit) * (1 - Math.exp(-delta * 5));
     look.heat.value = this.lit;
+    // What it wears freezes and burns with it.
+    for (const { look: other } of this.coats.slice(1)) for (const name of ["frost", "soot", "time", "heat"] as const) other[name].value = look[name].value;
+    for (const { look: other } of this.coats.slice(1)) { other.ice.value.copy(look.ice.value); other.fire.value.copy(look.fire.value); }
     group.position.set(foe.x, foe.y, foe.z);
     group.rotation.set(0, foe.turn, 0);
     if (foe.beaten) return this.fall(delta, ground);
@@ -116,7 +122,8 @@ export class Creature {
     this.lean.clampLength(0, 0.42);
     // Frozen, it holds the pose it was caught in, and shakes before it breaks free.
     if (foe.frozen > 0) { this.bones.hips.rotation.z = foe.frozen < 0.7 ? Math.sin(this.time * 60 + foe.frozen * 90) * 0.012 * (1 - foe.frozen / 0.7) : 0; return group.updateMatrixWorld(true); }
-    this.pose(delta, ground);
+    const { stance } = this.model.body;
+    if (stance === "bug") this.scuttle(delta, ground); else if (stance === "biped") this.stride(delta, ground); else this.pose(delta, ground);
     if (foe.stunned > 0) {
       const hard = 0.05 * Math.min(1, foe.stunned * 2);
       for (const [i, name] of ["chest", "neck", "hips", "head"].entries()) { const bone = this.bones[name]; if (bone) { bone.rotation.z += Math.sin(look.time.value * (67 + i * 11)) * hard; bone.rotation.x += Math.sin(look.time.value * (53 + i * 17) + 1) * hard; } }
@@ -124,15 +131,16 @@ export class Creature {
     }
   }
 
-  private pose(delta: number, ground: (x: number, z: number) => number) {
-    const { foe, bones, rest, scale, model: { body } } = this, { limbs, neck, tail, belly } = body, slow = 1 - foe.chill * 0.5, follow = (rate: number) => 1 - Math.exp(-delta * rate);
+  /** Where it is in its steps and in what it does. */
+  private beats(delta: number, long: number) {
+    const { foe, scale } = this, slow = 1 - foe.chill * 0.5, follow = (rate: number) => 1 - Math.exp(-delta * rate);
     this.time += delta * slow;
     this.pace += (foe.pace / scale - this.pace) * follow(9);
     if (foe.awake && !this.awake && foe.health === foe.full) this.howls = 0;
     this.awake += ((foe.awake ? 1 : 0) - this.awake) * follow(3);
     this.dozes += ((foe.sleeps > 0 ? 1 : 0) - this.dozes) * follow(foe.sleeps > 0 ? 1.6 : 7);
     this.howls += delta;
-    const { time, dozes } = this, hangs = foe.lift > 0.1, goes = gait(this.pace, belly), { runs, trots, moves, cycle } = hangs ? { ...goes, moves: 0, runs: 0 } : goes, still = 1 - moves;
+    const { time, dozes } = this, hangs = foe.lift > 0.1, goes = gait(this.pace, long), { runs, trots, moves, cycle } = hangs ? { ...goes, moves: 0, runs: 0 } : goes, still = 1 - moves;
     const back = foe.reels > 0 && foe.push.x * Math.sin(foe.turn) + foe.push.z * Math.cos(foe.turn) < 0, reels = Math.min(1, foe.reels * 2.5) * (back ? -1 : 1);
     this.phase = (this.phase + (back ? 1 - delta * moves / cycle * 1.5 : delta * moves / cycle)) % 1;
     const round = this.phase * Math.PI * 2, breath = Math.sin(time * (1.5 + 2.2 * this.awake) * (1 - 0.5 * dozes));
@@ -141,7 +149,13 @@ export class Creature {
     const draws = t < 0 ? 0 : ease(0, lands * 0.7, t) * (1 - ease(lands * 0.78, lands, t)), blow = t < 0 ? 0 : leaps ? 1 : ease(lands * 0.78, lands * 0.98, t) * (1 - ease(lands + 0.12, Math.min(over, lands + 0.75), t));
     const howl = ease(0.05, 0.35, this.howls) * (1 - ease(0.9, 1.4, this.howls)), spits = how === "cast" || how === "throw";
     const cos = Math.cos(foe.turn), sin = Math.sin(foe.turn), pushed = { ahead: this.lean.x * sin + this.lean.y * cos + 0.10 * reels, side: this.lean.x * cos - this.lean.y * sin };
+    return { time, dozes, hangs, goes, runs, trots, moves, still, round, lands, over, t, leaps, draws, blow, howl, spits, pushed, breath };
+  }
 
+  private pose(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, rest, scale, model: { body } } = this, { limbs, neck, tail, belly } = body, follow = (rate: number) => 1 - Math.exp(-delta * rate);
+    const { dozes, time, hangs, goes, runs, trots, moves, still, round, lands, over, t, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, belly);
+    const sin = Math.sin(foe.turn), cos = Math.cos(foe.turn);
     // The land under its front and its back feet.
     const from = limbs.filter(({ fore }) => !fore), fores = limbs.filter(({ fore }) => fore), z = (legs: Limb[]) => legs.reduce((sum, { foot }) => sum + rest[foot].z, 0) / Math.max(1, legs.length);
     const zf = z(fores), zb = z(from), rise = (pz: number) => (hangs ? 0 : clamp((ground(foe.x + sin * pz * scale, foe.z + cos * pz * scale) - foe.y) / scale, -0.5, 0.5)), front = rise(zf), rear = rise(zb);
@@ -189,6 +203,82 @@ export class Creature {
     this.group.updateMatrixWorld(true);
   }
 
+  /** A body on two legs, with arms that swing, strike, throw and hold things. */
+  private stride(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, rest, scale, model: { body } } = this, { limbs, neck, tail, belly } = body, holds = body.holds ?? "none", follow = (rate: number) => 1 - Math.exp(-delta * rate);
+    const { dozes, time, hangs, goes, runs, moves, still, round, t, lands, leaps, draws, blow, howl, pushed, breath } = this.beats(delta, belly);
+    const sin = Math.sin(foe.turn), cos = Math.cos(foe.turn), { how } = foe.attack, shoots = holds === "bow" && t >= 0 && (how === "throw" || how === "cast"), casts = how === "cast" && !shoots, throws = how === "throw" && !shoots;
+    const land = (x: number, z: number) => (hangs ? 0 : clamp((ground(foe.x + (cos * x + sin * z) * scale, foe.z + (cos * z - sin * x) * scale) - foe.y) / scale, -0.4, 0.4)), lowest = Math.min(land(0.11, 0), land(-0.11, 0));
+    this.low += (lowest - this.low) * follow(12);
+    const swing = Math.cos(round), hips = rest.hips.clone(), sits = ease(0, 1, dozes);
+    const smash = blow * (throws || casts || shoots ? 0.35 : 1);
+    hips.x += Math.sin(round) * 0.030 * moves * (1 - runs * 0.5) * this.heavy;
+    hips.y += this.low - 0.018 - Math.abs(Math.cos(round)) * 0.035 * moves * (1 - runs) + Math.abs(Math.sin(round)) * 0.05 * runs - 0.03 * this.awake - draws * 0.03 - smash * 0.10 - sits * (rest.hips.y - 0.15) + breath * 0.003 * still + (hangs ? Math.sin(time * 2.2) * 0.04 : 0) + (leaps ? 0.04 : 0);
+    hips.z += pushed.ahead * 0.14 + smash * 0.16 - draws * 0.06 - sits * 0.12;
+    bones.hips.position.copy(hips);
+    bones.hips.quaternion.copy(tilt(0.04 * moves + 0.16 * runs + pushed.ahead * 0.25 + smash * 0.20 - draws * 0.06 - sits * 0.12 + (leaps ? 0.25 : 0), swing * -0.10 * moves, Math.sin(round) * 0.045 * moves - pushed.side * 0.3));
+    const twist = swing * 0.16 * moves + (holds === "none" && !throws ? 0 : -draws * 0.42 + blow * 0.38) * (casts || shoots ? 0.2 : 1) + (shoots ? 0.35 * Math.max(draws, blow) : 0);
+    bones.waist.quaternion.copy(tilt(0.03 * moves + pushed.ahead * 0.35 + smash * 0.22 - draws * 0.14 - howl * 0.16 + sits * 0.14, twist * 0.5, -pushed.side * 0.4));
+    bones.chest.quaternion.copy(tilt(0.03 * breath * (0.4 + 0.6 * still) + 0.06 * this.awake + pushed.ahead * 0.5 + smash * 0.34 - draws * 0.24 - howl * 0.26 + sits * 0.20, twist, -pushed.side * 0.5 - Math.sin(round) * 0.03 * moves));
+    bones.chest.scale.set(1 + breath * 0.008, 1, 1 + breath * 0.014);
+    const looks = Math.sin(time * 0.43) * 0.45 * still * (1 - this.awake) * (1 - sits);
+    neck.forEach((name, i) => bones[name].quaternion.copy(tilt((-0.05 * moves - 0.08 * runs - pushed.ahead * 0.5 - smash * 0.22 + draws * 0.16 - howl * 0.20 + sits * 0.30) * (i ? 0.8 : 0.5) + Math.sin(time * 0.31 + i) * 0.02 * still, looks * 0.4 - twist * 0.4 + pushed.side * 0.2, pushed.side * 0.2 + sits * 0.06 * this.falls)));
+    const gape = clamp(Math.max(howl * 1.1, draws * 0.45, blow * 0.9, this.awake * (0.14 + 0.06 * Math.sin(time * 7)), runs * 0.2), 0, 1.3);
+    if (bones.jaw) bones.jaw.quaternion.copy(around(X, OPEN * (gape - 1)));
+    for (const [side, sign] of [["L", 1], ["R", -1]] as const) {
+      // `forward` lifts the whole arm ahead, `out` to its side, and `fold` bends the elbow.
+      const armed = side === "R" ? holds !== "none" && holds !== "bow" : body.shield || holds === "bow", beat = swing * sign * moves * (armed ? 0.35 : 1), strikes = side === "R" || holds === "none" ? 1 : 0.25, guard = body.shield && side === "L" ? 1 : 0;
+      let forward = beat * mix(0.45, 0.85, runs) + 0.03 * breath + (armed ? 0.22 : 0.05) + guard * (0.20 + 0.25 * this.awake), out = 0.03 + 0.02 * breath * still + 0.06 * this.awake + howl * 0.65 + Math.abs(pushed.ahead) * 0.3, fold = 0.16 + 0.10 * moves + runs * 1.15 + (armed ? 0.75 + 0.2 * this.awake : 0.12 * this.awake) + guard * 0.55 + howl * 0.55 + Math.abs(pushed.ahead) * 0.5, turn = guard * -0.55;
+      if (casts) { forward += (draws * 1.5 + blow * 1.35) * (holds === "staff" && side === "L" ? 0.4 : 1); out += draws * 0.45 - blow * 0.10; fold += draws * 0.9 - blow * 0.35; }
+      else if (shoots) {
+        const aims = Math.max(draws, blow, ease(0, lands * 0.35, t) * (1 - ease(lands + 0.35, lands + 0.8, t))), pulls = ease(lands * 0.3, lands * 0.85, t) * (1 - ease(lands * 0.98, lands, t));
+        if (side === "L") { forward = mix(forward, 1.45, aims); fold = mix(fold, 0.02, aims); out = mix(out, 0.28, aims); } else { forward = mix(forward, 1.38, aims); fold = mix(fold, 0.5 + 1.7 * pulls, aims); out = mix(out, 0.45 + 0.25 * pulls, aims); }
+      } else if (throws) { if (side === "R") { forward += draws * 2.5 + blow * 1.25; fold += draws * 1.2; out += draws * 0.35; } else forward += draws * 0.7; }
+      else { forward += (draws * 2.65 + blow * 0.92) * strikes; fold += (draws * 0.95 - blow * (armed ? 0.55 : 0.1)) * strikes; out += draws * 0.30 * strikes - blow * 0.16 * strikes; }
+      if (leaps) { forward += 0.5; out += 0.25; }
+      if (hangs) { out += 0.35; fold += 0.3; }
+      forward = mix(forward, 0.35, sits); out = mix(out, 0.10, sits); fold = mix(fold, 0.45, sits);
+      bones[`armA${side}`].quaternion.copy(around(X, -forward)).multiply(around(Z, sign * out)).multiply(around(Y, sign * turn));
+      bones[`armB${side}`].quaternion.copy(around(X, -fold)).multiply(around(Z, -sign * (0.06 + guard * 0.35 + draws * 0.1)));
+      bones[`armC${side}`].quaternion.copy(armed ? around(X, 0.30 * (1 - blow) - draws * 0.35 + blow * 0.45) : around(X, 0.10 + 0.25 * howl));
+    }
+    tail.forEach((name, i) => bones[name].quaternion.copy(tilt(0.10 * runs + Math.sin(time * 1.3 - i * 0.5) * 0.03, Math.sin(time * 1.5 - i * 0.6) * 0.09 * (1 - sits) + Math.sin(round - i * 0.5) * 0.08 * moves, 0)));
+    this.group.updateMatrixWorld(true);
+    for (const limb of limbs) this.step(limb, { goes: hangs ? { ...goes, moves: 0 } : goes, ground, hangs, draws: 0, blow: 0, leaps: false, spits: false, howl: 0, lies: 0, flat: false, human: true, reaches: sits * 0.52 + smash * (limb.side === this.falls ? 0.20 : -0.10), pulls: 0, spread: 0.02 + 0.03 * this.awake * still + 0.03 * sits });
+    this.group.updateMatrixWorld(true);
+  }
+
+  /** A body on many legs: it lies low, lifts its front legs to threaten, and darts at whoever it bites. */
+  private scuttle(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, rest, scale, model: { body } } = this, { limbs, tail, belly } = body, follow = (rate: number) => 1 - Math.exp(-delta * rate);
+    const { dozes, time, hangs, goes, moves, round, t, lands, leaps, draws, blow, howl, spits, pushed, breath } = this.beats(delta, belly);
+    const rise = (x: number, z: number) => (hangs ? 0 : clamp((ground(foe.x + (Math.cos(foe.turn) * x + Math.sin(foe.turn) * z) * scale, foe.z + (Math.cos(foe.turn) * z - Math.sin(foe.turn) * x) * scale) - foe.y) / scale, -0.4, 0.4)), front = rise(0, 0.35), rear = rise(0, -0.35);
+    this.low += ((front + rear) / 2 - this.low) * follow(12);
+    this.slope += (Math.atan2(front - rear, 0.7) - this.slope) * follow(12);
+    const threat = Math.max(draws, howl) + this.awake * 0.12;
+    bones.hips.position.set(Math.sin(round) * 0.008 * moves, rest.hips.y + this.low + Math.abs(Math.sin(round * 2)) * 0.010 * moves - dozes * belly * 0.62 - draws * 0.03 + blow * 0.02 + breath * 0.002 + (hangs ? 0.06 : 0), (blow * (leaps ? 0.05 : 0.16) - draws * 0.10) + pushed.ahead * 0.10);
+    bones.hips.quaternion.copy(tilt(-this.slope - threat * 0.34 + blow * (spits ? -0.1 : 0.16) + pushed.ahead * 0.4, Math.cos(round) * 0.02 * moves, pushed.side * -0.6 + Math.sin(round) * 0.012 * moves));
+    bones.chest.quaternion.copy(tilt(breath * 0.004, Math.sin(time * 0.5) * 0.05 * (1 - moves), 0));
+    // The rear body sways behind, and breathes. A tail over the back strikes ahead.
+    const whips = spits ? blow : 0, stings = tail.length > 1;
+    tail.forEach((name, i) => {
+      if (!i) { bones[name].quaternion.copy(tilt(0.05 * Math.sin(time * 1.3) + threat * 0.20 + Math.sin(round * 2) * 0.03 * moves - dozes * 0.12, Math.sin(time * 0.7) * 0.05 + Math.sin(round) * 0.04 * moves, 0)); return bones[name].scale.setScalar(1 + breath * 0.012); }
+      const strike = stings ? (t >= 0 ? draws * -0.16 + blow * 0.34 : 0) + whips * 0.1 : 0;
+      bones[name].quaternion.copy(tilt(strike + Math.sin(time * 1.1 - i * 0.4) * 0.018 - dozes * 0.10, Math.sin(time * 0.8 - i * 0.3) * 0.03 * (1 - blow), 0));
+    });
+    for (const [hand, sign] of [["L", 1], ["R", -1]] as const) {
+      const bites = Math.max(draws, howl) * 0.9 - blow * 0.35 + Math.max(0, Math.sin(time * 2.1 + sign)) ** 8 * 0.25, one = (name: string, to: THREE.Quaternion) => bones[name + hand]?.quaternion.copy(to);
+      one("fang", tilt(-bites * 0.8, sign * bites * 0.30));
+      one("feeler", tilt(Math.sin(time * 2.3 + sign) * 0.16 + moves * 0.1, sign * Math.sin(time * 1.7 + sign * 2) * 0.18));
+      const grabs = blow * 0.9 - draws * 0.35;
+      one("claw0", tilt(-threat * 0.3, sign * (0.10 * Math.sin(time * 0.9) - grabs * 0.35 + threat * 0.35))); one("claw1", tilt(-threat * 0.25, sign * (-grabs * 0.45 + threat * 0.25)));
+      one("claw3", around(Y, -sign * (0.10 + 0.55 * Math.max(draws, howl, 0.4 * Math.max(0, Math.sin(time * 1.3 + sign)) ** 6) - blow * 0.15)));
+    }
+    this.group.updateMatrixWorld(true);
+    for (const [i, limb] of limbs.entries()) this.step(limb, { goes: hangs ? { ...goes, moves: 0 } : goes, ground, hangs, draws: 0, blow: 0, leaps: false, spits, howl, lies: 0, flat: true, raised: i < 2 ? Math.max(threat * 0.9, blow * 0.5) : 0, reaches: i < 2 ? blow * 0.30 : 0, pulls: dozes * 0.14 });
+    this.group.updateMatrixWorld(true);
+  }
+
   /** Its wings beat in the air, and lie folded along its back on the ground. */
   private flap(delta: number, hangs: boolean, opens: number, side: number) {
     const { bones, rest, foe } = this, slow = Math.sqrt(Math.max(0.3, this.scale)), want = hangs ? 1 : opens;
@@ -212,20 +302,23 @@ export class Creature {
   }
 
   /** One leg: where its foot is, and how the bones above it bend to reach there. */
-  private step(limb: Limb, { goes, ground, hangs, draws, blow, leaps, spits, lies }: { goes: ReturnType<typeof gait>; ground: (x: number, z: number) => number; hangs: boolean; draws: number; blow: number; leaps: boolean; spits: boolean; howl: number; lies: number }) {
+  private step(limb: Limb, { goes, ground, hangs, draws, blow, leaps, spits, lies, flat = false, human = false, raised = 0, reaches = 0, pulls = 0, spread = 0 }: { goes: ReturnType<typeof gait>; ground: (x: number, z: number) => number; hangs: boolean; draws: number; blow: number; leaps: boolean; spits: boolean; howl: number; lies: number; flat?: boolean; human?: boolean; raised?: number; reaches?: number; pulls?: number; spread?: number }) {
     const { foe, bones, rest, scale, dozes } = this, { upper, lower, end, foot, side, fore } = limb, stands = rest[foot], at = stands.clone();
     const fall = footfall(this.phase + turnOf(limb, goes), goes, this.pace);
-    let heel = fall.heel, { up } = fall;
+    let heel = flat ? 0 : fall.heel, { up } = fall;
+    if (flat) { const far = Math.hypot(stands.x, stands.z) || 1; up += raised * far * 0.55; at.z += reaches * far + raised * far * 0.12 - stands.z * pulls; at.x -= stands.x * (pulls + raised * 0.25); }
     at.z += fall.ahead * goes.moves;
+    // A foot on a long sole rolls from its heel to its toes.
+    if (human) { heel *= 0.62; at.z += reaches; at.x += Math.sign(stands.x) * spread; }
     // A paw strikes out with the bite, and both front legs reach ahead in a leap.
     if (fore && blow && !spits) { const claws = leaps ? 1 : side === this.falls ? 1 : 0.25; at.z += blow * claws * 0.24; up += blow * claws * (leaps ? 0.20 : 0.16); heel += blow * claws * 0.5; }
     if (!fore && leaps) at.z -= 0.16;
     if (fore) at.z += draws * (spits ? 0 : 0.06);
-    at.x += Math.sign(stands.x) * (draws * 0.03 + dozes * 0.035);
-    if (dozes) at.z += dozes * (fore ? 0.10 : 0.10);
+    if (!flat && !human) at.x += Math.sign(stands.x) * (draws * 0.03 + dozes * 0.035);
+    if (dozes && !flat && !human) at.z += dozes * (fore ? 0.10 : 0.10);
     const wx = foe.x + (Math.cos(foe.turn) * at.x + Math.sin(foe.turn) * at.z) * scale, wz = foe.z + (-Math.sin(foe.turn) * at.x + Math.cos(foe.turn) * at.z) * scale;
     const land = hangs ? 0 : clamp((ground(wx, wz) - foe.y) / scale, -0.5, 0.5);
-    if (hangs) { at.y = stands.y - 0.02 + Math.sin(this.time * 2.2 + side) * 0.02 + 0.16; at.z += fore ? -0.10 : -0.18; heel = 1.1; } else at.y = stands.y + land + up;
+    if (hangs) { at.y = stands.y - 0.02 + Math.sin(this.time * 2.2 + side) * 0.02 + 0.16; if (!flat) { at.z += fore ? -0.10 : -0.18; heel = 1.1; } else at.x *= 0.8; } else at.y = stands.y + land + up;
     if (fall.down && this.down.get(foot) === false && goes.moves > 0.4) this.thuds.push({ at: new THREE.Vector3(wx, foe.y + land * scale, wz), hard: clamp(0.02 + 0.045 * (scale - 0.6) + 0.05 * goes.runs, 0.02, 0.35) });
     this.down.set(foot, fall.down);
     if (fall.down) at.y += heel * 0.02;
@@ -242,11 +335,13 @@ export class Creature {
     const held = own.multiply(hold);
     bones[end].quaternion.copy(second).invert().multiply(held);
     // The foot lies flat while it carries, and hangs while it swings.
-    bones[foot].quaternion.copy(hold).invert().multiply(around(X, fall.down && !hangs ? heel * 0.35 - this.slope * 0.6 : heel * 0.9));
+    bones[foot].quaternion.copy(hold).invert().multiply(around(X, flat ? 0 : fall.down && !hangs ? heel * 0.35 - this.slope * 0.6 : heel * 0.9));
   }
 
   /** Its legs give way, it rolls onto its side, and in the end the ground takes it. */
   private fall(delta: number, ground: (x: number, z: number) => number) {
+    if (this.model.body.stance === "bug") return this.curl(delta, ground);
+    if (this.model.body.stance === "biped") return this.drop(delta, ground);
     const { foe, bones, group, scale, model: { body: { limbs, neck, tail, belly } }, rest } = this, t = foe.since, side = this.falls, follow = 1 - Math.exp(-delta * 7);
     const sags = ease(0, 0.45, t), rolls = Math.min(1, Math.max(0, t - 0.16) / 0.62) ** 2, settles = t > 0.78 ? Math.exp(-(t - 0.78) * 7) * Math.sin((t - 0.78) * 19) * 0.07 : 0, sinks = ease(4.8, 7, t);
     const height = rest.hips.y, over = (rolls * 1.50 + settles) * side, wide = belly * 0.36;
@@ -268,11 +363,53 @@ export class Creature {
     group.updateMatrixWorld(true);
   }
 
+  /** Its knees give way and it falls over backwards, or onto its face when it was running. */
+  private drop(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, group, scale, model: { body: { limbs, neck, tail } }, rest } = this, t = foe.since, side = this.falls, follow = 1 - Math.exp(-delta * 7);
+    if (!this.down.has("ahead")) this.down.set("ahead", this.pace > 2.5);
+    const ahead = this.down.get("ahead") ? 1 : -1, sags = ease(0, 0.45, t), rolls = Math.min(1, Math.max(0, t - 0.20) / 0.70) ** 2, settles = t > 0.90 ? Math.exp(-(t - 0.90) * 6) * Math.sin((t - 0.90) * 17) * 0.05 : 0, sinks = ease(4.8, 7, t), lies = 0.14;
+    if (t > 0.86 && !this.down.get("body")) { this.down.set("body", true); this.thuds.push({ at: new THREE.Vector3(foe.x, foe.y, foe.z), hard: clamp(0.30 * scale, 0.1, 0.7) }); }
+    const turn = (bone: THREE.Bone | undefined, to: THREE.Quaternion, fast = 1) => bone?.quaternion.slerp(to, Math.min(1, follow * fast));
+    bones.hips.position.lerp(new THREE.Vector3(0, mix(rest.hips.y * (1 - 0.42 * sags), lies, rolls), ahead * 0.35 * rolls), Math.min(1, follow * 2.5));
+    turn(bones.hips, tilt(ahead * (0.18 * sags + 1.38 * rolls + settles), 0.10 * side * rolls, 0.05 * side), 3);
+    turn(bones.waist, tilt(0.10 * (1 - rolls) * ahead, 0.08 * side, 0.05 * side)); turn(bones.chest, tilt(ahead * 0.05, 0.08 * side, 0.04 * side));
+    neck.forEach((name) => turn(bones[name], tilt(ahead * 0.12, 0.22 * side, 0.05 * side)));
+    turn(bones.jaw, around(X, -OPEN * 0.3));
+    for (const [hand, sign] of [["L", 1], ["R", -1]] as const) {
+      const wide = sign === side ? 1 : 0.55;
+      turn(bones[`armA${hand}`], tilt(ahead < 0 ? 0.20 : -1.4 * wide, 0, sign * (0.35 + 0.75 * wide * rolls)), 0.8); turn(bones[`armB${hand}`], around(X, -0.35 - 0.5 * (1 - wide))); turn(bones[`armC${hand}`], around(X, 0.3));
+    }
+    for (const { upper, lower, end, foot, side: own } of limbs) {
+      const bent = own === side ? 1 : 0.25;
+      turn(bones[upper], tilt(-0.75 * sags * (1 - rolls) - (ahead < 0 ? 0.42 * bent : -0.02) * rolls, 0, own * 0.10)); turn(bones[lower], around(X, 1.30 * sags * (1 - rolls) + (ahead < 0 ? 0.80 * bent : 0.35 * bent) * rolls)); turn(bones[end], around(X, 0.25 + 0.3 * rolls)); turn(bones[foot], around(X, 0.1));
+    }
+    tail.forEach((name) => turn(bones[name], tilt(0.12, 0.10 * side, 0)));
+    group.position.y = foe.y + ((ground(foe.x, foe.z) - foe.y) / scale - sinks * 0.5) * scale;
+    group.updateMatrixWorld(true);
+  }
+
+  /** It tips over onto its back, and its legs draw together. */
+  private curl(delta: number, ground: (x: number, z: number) => number) {
+    const { foe, bones, group, scale, model: { body: { limbs, tail, belly } }, rest } = this, t = foe.since, side = this.falls, follow = 1 - Math.exp(-delta * 6);
+    const rolls = ease(0.10, 0.75, t), sinks = ease(4.8, 7, t), hops = Math.sin(Math.PI * Math.min(1, t / 0.75)) * 0.5;
+    if (t > 0.72 && !this.down.get("body")) { this.down.set("body", true); this.thuds.push({ at: new THREE.Vector3(foe.x, foe.y, foe.z), hard: clamp(0.2 * scale, 0.05, 0.5) }); }
+    bones.hips.position.set(0, mix(rest.hips.y, belly * 0.52, rolls) + hops * belly, 0);
+    bones.hips.quaternion.slerp(tilt(0.08, 0.15 * side, rolls * Math.PI * 0.97 * side), Math.min(1, follow * 3));
+    bones.chest.quaternion.slerp(new THREE.Quaternion(), follow);
+    tail.forEach((name, i) => bones[name].quaternion.slerp(tilt(i ? -0.18 : 0.10, 0.04 * side, 0), follow));
+    const pulls = ease(0.5, 1.7, t) * (1 + 0.04 * Math.sin(t * 23) * Math.exp(-Math.max(0, t - 1) * 2));
+    for (const { upper, lower, end } of limbs) {
+      const out = rest[lower].clone().sub(rest[upper]).setY(0).normalize(), hinge = new THREE.Vector3(out.z, 0, -out.x).normalize();
+      bones[upper].quaternion.slerp(around(hinge, -0.55 * pulls), follow * 1.6); bones[lower].quaternion.slerp(around(hinge, 1.15 * pulls), follow * 1.6); bones[end].quaternion.slerp(around(hinge, 0.5 * pulls), follow);
+    }
+    group.position.y = foe.y + ((ground(foe.x, foe.z) - foe.y) / scale - sinks * belly * 1.3) * scale;
+    group.updateMatrixWorld(true);
+  }
+
   dispose() {
     this.group.removeFromParent();
-    for (const mesh of [...this.meshes, ...this.furs]) mesh.removeFromParent();
-    this.coat.base.dispose();
-    this.coat.shells?.dispose();
+    for (const { mesh } of this.meshes) mesh.removeFromParent();
+    for (const { base, shells } of this.coats) { base.dispose(); shells?.dispose(); }
     this.skeleton.dispose();
   }
 }
