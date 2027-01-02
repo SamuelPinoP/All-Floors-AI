@@ -18,6 +18,13 @@ BURN, BURNS, FROZEN, STUNNED, KNOCK, SLEEPS = 0.08, 4.0, 2.8, 1.6, 1.8, 6.0
 # What each kind does by itself, so a sentence that only says so adds nothing.
 _OWN = {"ice": ("slow", "freeze"), "fire": ("burn",), "lightning": ("stop",), "stone": ("push",), "dark": ("blind",),
         "ghost": ()}
+
+
+def _own(part: dict[str, Any]) -> tuple[str, ...]:
+    """What a part does by itself. A model does what it's made of."""
+    return _OWN.get(part["thing"]["shown"], ("push",)) if part["element"] == "thing" else _OWN[part["element"]]
+
+
 _THEM = (r"(?:him|her|it|them|(?:the |an |all |every |each |any )*"
          r"(?:enem(?:y|ies)|targets?|golems?|foes?|monsters?)(?:\s+inside)?)")
 _WHOM = (r"(?P<whom>me|my\s+health|myself|you|us|the\s+player|(?:my\s+|all\s+|the\s+)*(?:allies|friends|team|people)"
@@ -66,6 +73,9 @@ class Said(NamedTuple):
 def usual_effects(part: dict[str, Any]) -> list[dict[str, Any]]:
     """What a kind does by itself, as effects. `usualEffects` in `lib/spellParts.ts` does the same."""
     element = part["element"]
+    if element == "thing":
+        # One of ice slows and one of fire burns, and what is heavy makes whoever it hits stagger back.
+        element = {"itself": "stone"}.get(part["thing"]["shown"], part["thing"]["shown"])
     if element == "dark":
         return [{"what": "blind", "whom": "enemies", "much": 0.0, "lasts": 0.0}] if part["field"]["blinds"] else []
     hits = [Effect(what="damage", much=part["damage"])]
@@ -122,7 +132,7 @@ def give(part: dict[str, Any], wanted: list[Said]) -> list[dict[str, Any]]:
     """What a finished part does once it also does what somebody asks for. Nothing when that is what it does anyway."""
     does, usual = part.get("does") or usual_effects(part), usual_effects(part)
     for effect, exact, each, _ in wanted:
-        if not exact and effect.what in _OWN[part["element"]] and not part.get("does"):
+        if not exact and effect.what in _own(part) and not part.get("does"):
             continue
         # What is healed or pushed adds up over everything that lands, and the sentence means all of it.
         if effect.what in ("heal", "push", "pull") and not each and part["count"] > 1:

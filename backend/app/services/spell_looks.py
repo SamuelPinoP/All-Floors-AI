@@ -26,7 +26,7 @@ HAS: dict[str, tuple[str, ...]] = {
     "ice": tuple(SpellLook.model_fields), "fire": tuple(SpellLook.model_fields),
     "lightning": ("color", "bright", "size", "light", "loud", "pitch"),
     "stone": ("color", "size", "speed", "trail", "loud", "pitch"),
-    "ghost": ("bright", "light", "loud", "pitch"), "dark": ("loud", "pitch"),
+    "ghost": ("bright", "light", "loud", "pitch"), "dark": ("loud", "pitch"), "thing": ("speed", "loud", "pitch"),
 }
 # What a kind looks like anyway: "blue ice" asks for nothing.
 _ITS_OWN = {"ice": ("blue", "white", "cyan"), "fire": ("orange", "amber"), "lightning": ("blue", "white"),

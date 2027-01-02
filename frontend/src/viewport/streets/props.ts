@@ -7,6 +7,7 @@ import type { Point } from "../buildings/shape";
 import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
+import { isRelicKind, relicModel, type Relic } from "../relics/relics";
 import { lighten } from "../models/lighterCopies";
 import { standing } from "../creatures/den";
 import { creatureKey } from "../creatures/recipe";
@@ -18,21 +19,27 @@ import type { Clutter } from "./clutter";
 
 /** Every finished model that stands in a street or a yard. */
 export const PROPS = { ...catalog.props, ...catalog.cars };
-export type PropModel = keyof typeof PROPS | `own/${string}` | `creature/${string}`;
+export type PropModel = keyof typeof PROPS | `own/${string}` | `creature/${string}` | `relic/${string}`;
 
 export const isCar = (name: string): name is keyof typeof catalog.cars => name in catalog.cars;
 /** A model that somebody brought. It fills a box of one metre, whatever its size was. */
 export const isOwn = (name: string): name is `own/${string}` => name.startsWith("own/");
 /** A creature that the studio models from its recipe. Its name is that recipe, and it is a metre tall. */
 export const isCreature = (name: string): name is `creature/${string}` => name.startsWith("creature/");
-/** Where a model's file is. A creature has none. */
+/** Something made of iron that the studio models, with the colour of its wood in its name. It fills a box of one metre. */
+export const isRelic = (name: string): name is `relic/${string}` => name.startsWith("relic/");
+/** Whether the studio makes a model itself, so that there is no file for it. */
+export const isMade = (name: string) => isCreature(name) || isRelic(name);
+/** Where a model's file is. One that the studio makes has none. */
 export const propFile = (name: string) => isOwn(name) ? `${name}.glb` : `${isCar(name) ? "cars" : "props"}/${name}.glb`;
-const sizeOf = (name: PropModel): number[] => isOwn(name) || isCreature(name) ? [1, 1, 1] : PROPS[name].size;
+const sizeOf = (name: PropModel): number[] => isOwn(name) || isMade(name) ? [1, 1, 1] : PROPS[name as keyof typeof PROPS].size;
 
 /** How many times its own size away a thing changes to a lighter copy, and where it is too small to see. */
 const REACH = [6, 22, 220];
 /** The same for cars, which have a level more and an inside that shows only up close. */
 const CAR_REACH = [2.6, 8, 34, 260];
+
+const relicOf = (name: `relic/${string}`) => { const [kind, wood] = name.slice("relic/".length).split("|"); return relicModel(kind as Relic, wood); };
 
 /** The size each kind of thing was made for, when that isn't simply how large its model is. */
 const MADE_FOR: Partial<Record<PropModel, [number, number, number]>> = {
@@ -50,6 +57,7 @@ export function propModel(object: SceneObject, old: boolean): PropModel | null {
   if (archetype === "creature") return `creature/${creatureKey(resolveAsset(object))}`;
   // Something with a surface of its own is wrapped in that instead.
   if (object.material) return null;
+  if (isRelicKind(archetype)) return `relic/${archetype}|${resolveAsset(object).materials.trim || object.accent}`;
   if (archetype === "vehicle") return carModel(Math.trunc(Number(params.seed) || 1) + 1, params.type === "van");
   return archetype === "streetlight" ? (old ? "streetlight_old" : "streetlight_modern") : KINDS[archetype] ?? null;
 }
@@ -77,6 +85,8 @@ function tintOf(object: SceneObject, name: PropModel): THREE.Color | undefined {
   if (isCar(name)) return carPaint(body);
   if (name === "dumpster") return overPaint(body.lerp(DUMPSTER, 0.55));
   if (name === "stone_golem") return stoneOf(object).body;
+  // Dark scale and dirt lie over most of it, so the iron under them is lighter than it looks.
+  if (isRelic(name)) return body.multiplyScalar(2.1);
   if (name === "vending_machine") return overPaint(body);
   return name === "planter" ? overPaint(new THREE.Color(materials.trim || object.accent).lerp(PETALS, 0.5)) : undefined;
 }
@@ -238,7 +248,7 @@ export class Props extends THREE.Group {
   private async fetch(name: PropModel) {
     this.asked.add(name);
     try {
-      const own = isOwn(name), model = await (isCreature(name) ? standing(name.slice("creature/".length)) : own ? openModel("own", name.slice(4)) : openModel(isCar(name) ? "cars" : "props", name)), before = model.levels.length;
+      const own = isOwn(name), model = await (isCreature(name) ? standing(name.slice("creature/".length)) : isRelic(name) ? relicOf(name) : own ? openModel("own", name.slice(4)) : openModel(isCar(name) ? "cars" : "props", name)), before = model.levels.length;
       if (this.gone) return;
       this.draw(name, model);
       for (const { name: was, copy } of this.before.get(name) ?? []) { const list = this.copies.get(was); list?.splice(list.indexOf(copy), 1); }
@@ -262,7 +272,7 @@ export class Props extends THREE.Group {
     old?.forEach((copies) => copies.dispose());
     const all = [model, ...model.also ?? []].map((part, i) => {
       const tree = old ? { material: old[i].material, shadow: old[i].meshes[0].customDepthMaterial } : grows ? swaying(part, this.wind!) : null;
-      const made = new Copies(part, tree?.material ?? (isCreature(name) ? part.material : car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
+      const made = new Copies(part, tree?.material ?? (isMade(name) ? part.material : car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
       if (tree) for (const mesh of made.meshes) mesh.customDepthMaterial = tree.shadow;
       return made;
     });
@@ -331,7 +341,7 @@ export class Props extends THREE.Group {
       const geometry = coloured(part, i ? undefined : tintOf(object, name), level);
       if (!geometry.index?.count) return [];
       const mesh = new THREE.Mesh(geometry, painted(part.material));
-      mesh.name = `SM_${isCreature(name) ? "creature" : name}`;
+      mesh.name = `SM_${isCreature(name) ? "creature" : isRelic(name) ? part.name : name}`;
       mesh.scale.copy(propScale(name, object.size));
       mesh.castShadow = !part.material.transparent;
       mesh.receiveShadow = true;

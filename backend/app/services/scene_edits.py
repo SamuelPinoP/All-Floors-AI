@@ -71,12 +71,14 @@ ObjectKind = Literal[
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
     "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
     "wraith", "creature", "wall", "bridge",
+    "anvil", "hammer", "axe", "sword", "spear", "anchor", "bell", "cannonball",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
     "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
     "wraith", "creature", "wall", "bridge",
+    "anvil", "hammer", "axe", "sword", "spear", "anchor", "bell", "cannonball",
 ]
 
 

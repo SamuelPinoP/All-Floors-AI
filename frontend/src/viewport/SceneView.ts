@@ -63,6 +63,7 @@ import { Foes } from "./foes/foes";
 import { FieldPreview } from "./magic/fieldPreview";
 import { FieldPull } from "./magic/fieldPull";
 import { Magic } from "./magic/magic";
+import { Models } from "./magic/models";
 import type { FieldShape } from "../engine/fields";
 import { TIMING } from "../engine/spells";
 import type { Fight, Look as Gaze } from "../engine/fight";
@@ -346,6 +347,8 @@ export class SceneView {
   /** Enemies and spells on the screen, in a world that has any. */
   private foes: Foes | null = null;
   private magic: Magic | null = null;
+  /** The models that spells of a played world send. */
+  private sent: Models | null = null;
   private sound = new WorldSound();
   private fightSound = new FightSound(this.sound);
   /** A field spell that is being set up, shown in the world. */
@@ -1443,6 +1446,8 @@ export class SceneView {
     await this.buildings.props.ready;
     const { id } = object;
     const placed = { ...object, position: [0, 0, 0] as [number, number, number], rotation_y: 0 };
+    // What isn't in the world may have a model that nobody has asked for yet.
+    await this.buildings.props.bring(placed, this.buildings.old);
     const body = object.kind === "person" && (await this.crowd.outfits("near", id)).get(id);
     if (body) {
       const { group, clips } = personModel(placed, body);
@@ -2012,7 +2017,9 @@ export class SceneView {
     const ground = (x: number, z: number) => this.walkSurface(x, z);
     this.crowd.side([...fight.allies, ...fight.foes.flatMap(({ foe }) => (foe.home.kind === "person" ? [foe] : []))]);
     this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
-    this.magic = new Magic(this.quality, this.camera, this.foes, ground);
+    this.sent = new Models((object) => this.modelFile(object, 512));
+    this.magic = new Magic(this.quality, this.camera, this.foes, ground, this.sent);
+    void this.magic.expect(fight.spells);
     this.scene.add(this.foes, this.magic.solid);
     const { pass, scene } = this.magic, { finish, wings } = this;
     if (!pass || !finish) { this.scene.add(scene); return; }
@@ -2055,6 +2062,8 @@ export class SceneView {
     if (!this.stage) return;
     this.finish?.show(null);
     this.magic?.dispose();
+    this.sent?.dispose();
+    this.sent = null;
     this.foes?.dispose();
     this.magic = this.foes = null;
     this.crowd.side(null);
