@@ -2593,6 +2593,9 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
     try:
         detail = TESTS[name][1](Studio(page, base, out))
         assert not page_errors, f"uncaught errors in the page: {page_errors}"
+        # What the graphics card can't build isn't drawn: whole worlds went missing that way, with every other check passing.
+        unbuilt = [line for line in logged if "Shader Error" in line]
+        assert not unbuilt, f"{len(unbuilt)} surfaces can't be drawn, the first: {unbuilt[0][:1500]}"
     except Exception as exc:  # report every failure the same way, with the evidence saved
         failure = f"{type(exc).__name__}: {exc}"
         # A test that ran out of time often did so because the page broke first: say how.
