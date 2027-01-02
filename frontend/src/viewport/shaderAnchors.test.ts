@@ -1,15 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 
 // The surfaces are three.js' own shaders with parts put in. A part whose place is gone is left out without a word.
-const sources = readdirSync(__dirname, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-  .map((file) => ({ file, code: readFileSync(join(__dirname, file), "utf8") }));
+const sources = Object.entries(import.meta.glob<string>("./**/*.ts", { query: "?raw", import: "default", eager: true })).filter(([file]) => !file.endsWith(".test.ts"));
 
 describe("the places in three.js' shaders that the viewport puts its own parts in", () => {
   it("are all still there", () => {
-    const gone = sources.flatMap(({ file, code }) => [...code.matchAll(/#include <(\w+)>/g)].filter(([, name]) => !(name in THREE.ShaderChunk)).map(([, name]) => `${file}: ${name}`));
+    const gone = sources.flatMap(([file, code]) => [...code.matchAll(/#include <(\w+)>/g)].filter(([, name]) => !(name in THREE.ShaderChunk)).map(([, name]) => `${file}: ${name}`));
+    expect(sources.length).toBeGreaterThan(50);
     expect(gone).toEqual([]);
   });
 
