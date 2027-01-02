@@ -99,9 +99,9 @@ export function moveThing(bolt: Bolt, { thing, look }: Pick<Spell, "look"> & { t
     if (t >= 1) bolt.state = "landed";
     return;
   } else {
-    // Beside the shoulder, and the larger it is the further out and up, so the way ahead stays free to see.
-    const out = side * (0.85 + Math.min(wide, 3) * 0.5 + row * (wide * 0.9 + 0.35)), up = 1.75 + Math.min(tall, long) * 0.28 + (row % 2) * 0.55, grown = smooth(bolt.born, bolt.born + THING.grows, time);
-    const wait: V3 = [caster.x + right.x * out - ahead.x * 0.1, caster.y + up * (0.72 + 0.28 * grown) + still * 0.05, caster.z + right.z * out - ahead.z * 0.1];
+    // Beside the shoulder, and the larger it is the further out, up and ahead: the way stays free to see, and nobody has it in the face.
+    const out = side * (0.85 + Math.min(wide, 12) * 0.5 + row * (wide * 0.9 + 0.35)), up = Math.max(1.75 + Math.min(tall, long) * 0.28, pointed(thing) ? 0 : tall / 2 + 0.25) + (row % 2) * 0.55, before = Math.max(-0.1, Math.min(Math.hypot(goal[0] - caster.x, goal[2] - caster.z) * 0.5, (pointed(thing) ? tall * 0.3 : deep * 0.5 + Math.max(0, Math.max(wide, tall) - 2.5) * 0.9) - 0.9)), grown = smooth(bolt.born, bolt.born + THING.grows, time);
+    const wait: V3 = [caster.x + right.x * out + ahead.x * before, caster.y + up * (0.72 + 0.28 * grown) + still * 0.05, caster.z + right.z * out + ahead.z * before];
     const end: V3 = [goal[0] + off.x * 0.6, aimed ? goal[1] + Math.max(aimed.tall * 0.55, Math.min(tall / 2, aimed.tall)) : height(goal[0] + off.x, goal[2] + off.z) + Math.min(tall, long) * 0.4, goal[2] + off.z * 0.6];
     const line: V3 = [end[0] - wait[0], end[1] - wait[1], end[2] - wait[2]], far = Math.hypot(...line) || 1;
     if (!leaves) {

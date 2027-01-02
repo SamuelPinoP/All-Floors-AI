@@ -129,7 +129,15 @@ export class Things {
     for (const mesh of meshes) {
       mesh.frustumCulled = false;
       if (shown === "ghost") { this.haunt(item, mesh, mesh.parent!); continue; }
-      const mine = (source: THREE.Material) => own.get(source) ?? own.set(source, remade(source.clone(), shown, worn)).get(source)!;
+      const mine = (source: THREE.Material) => {
+        const known = own.get(source);
+        if (known) return known;
+        const copy = remade(source.clone(), shown, worn);
+        // A house stands on the ground in the world, so it has no underside. Thrown, it shows its floors from below.
+        if (!copy.transparent && copy.side === THREE.FrontSide) copy.side = THREE.DoubleSide;
+        own.set(source, copy);
+        return copy;
+      };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(mine) : mine(mesh.material);
       mesh.castShadow = mesh.receiveShadow = true;
     }
