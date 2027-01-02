@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 from app.services.music import Piece
+from app.services import own_pictures
 from app.services.own_sounds import heard_in
 from app.services.parts import Voice
 from app.services.sound_mix import left_out
@@ -90,6 +91,8 @@ class GameOptions:
     own_sounds: Path | None = None
     # Where the models are kept that people brought.
     own_models: Path | None = None
+    # Where the large pictures of surfaces are kept.
+    own_pictures: Path | None = None
 
 
 def _without(item: dict[str, Any], names: set[str]) -> dict[str, Any]:
@@ -111,6 +114,9 @@ def game_file(project: dict[str, Any], options: GameOptions) -> dict[str, Any]:
     world = _without(preview, STUDIO_ONLY)
     world["terrain"] = _without(terrain, STUDIO_ONLY_TERRAIN)
     world["objects"] = [_without(item, STUDIO_ONLY_OBJECT) for item in objects]
+    if options.own_pictures and own_pictures.pictures_in(world):
+        world |= {key: own_pictures.written_out(world[key], options.own_pictures)
+                  for key in ("objects", "terrain_material") if world.get(key)}
     world["stats"] = {"object_count": len(objects)}
     return {"format": FORMAT, "version": VERSION, "id": project["id"], "title": options.title,
             "author": options.author, "about": options.about, "goal": options.goal, "collect": options.collect,

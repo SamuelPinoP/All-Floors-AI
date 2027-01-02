@@ -31,7 +31,7 @@ from app.schemas import EnvironmentBlueprint
 from app.services.atmosphere import AtmosphereTrack
 from app.services.foliage import WindSettings
 from app.services.materials import MaterialSettings
-from app.services import own_models, own_sounds
+from app.services import own_models, own_pictures, own_sounds
 from app.services.own_models import inspect, models_in
 from app.services.own_sounds import Kept, Take, kept_in
 from app.services.sound_versions import Version
@@ -254,7 +254,8 @@ class World(Open):
 class _Writer:
     """Collects the files that lie beside world.json. The same content is written once."""
 
-    def __init__(self) -> None:
+    def __init__(self, pictures: Path | None = None) -> None:
+        self.own = pictures
         self.files: dict[str, bytes] = {}
         self.surfaces: dict[str, dict[str, Any]] = {}
         self.shapes: dict[str, dict[str, Any]] = {}
@@ -265,6 +266,12 @@ class _Writer:
             rest = {key: value for key, value in material.items() if key != "maps"}
             pictures = {}
             for channel, picture in (material.get("maps") or {}).items():
+                if own := own_pictures.path_of(self.own or Path(), picture):
+                    # One that got lost leaves the surface with the rest of its pictures.
+                    if self.own and own.is_file():
+                        pictures[channel] = f"surfaces/{picture}"
+                        self.files[pictures[channel]] = own.read_bytes()
+                    continue
                 raw = base64.b64decode(picture.removeprefix(PNG))
                 pictures[channel] = f"surfaces/{_short(raw)}.png"
                 self.files[pictures[channel]] = raw
@@ -332,16 +339,16 @@ def _heights(values: list[float]) -> tuple[bytes, int]:
 def write_world(
     project: dict[str, Any], picture: bytes | None = None, models: Path | None = None,
     beside: dict[str, bytes] | None = None, family: dict[str, Any] | None = None,
-    sounds: Path | None = None,
+    sounds: Path | None = None, pictures: Path | None = None,
 ) -> bytes:
-    """One world. ``models`` and ``sounds`` are where those are kept that people brought, ``beside`` are the world files
-    of its floors, and ``family`` says what they are."""
+    """One world. ``models``, ``sounds`` and ``pictures`` are where those are kept that people brought, ``beside`` are
+    the world files of its floors, and ``family`` says what they are."""
     preview = project.get("preview") or {}
     terrain = dict(preview.get("terrain") or {})
     count = int(terrain.get("resolution") or 0)
     if count < 2 or len(terrain.get("heights") or []) != count * count:
         raise WorldFileError("Make a world first, then save it as a file.")
-    writer = _Writer()
+    writer = _Writer(pictures)
     writer.files["land/heights.f32"], decimals = _heights(terrain.pop("heights"))
     masks = terrain.pop("masks", None)
     for name, mask in (masks or {}).items():
@@ -474,7 +481,9 @@ def _read_mesh(raw: bytes) -> dict[str, Any]:
 
 def _read_surface(surface: dict[str, Any], archive: _Archive) -> dict[str, Any]:
     rest = {key: value for key, value in surface.items() if key != "pictures"}
-    maps = {channel: PNG + base64.b64encode(archive.read(name)).decode("ascii")
+    # A large one stays a file, which `take_pictures` keeps once the world is read.
+    maps = {channel: own if own_pictures.NAME.match(own := name.removeprefix("surfaces/"))
+            else PNG + base64.b64encode(archive.read(name)).decode("ascii")
             for channel, name in (surface.get("pictures") or {}).items()}
     try:
         MaterialSettings.model_validate(rest | {"maps": maps})
@@ -612,6 +621,22 @@ def take_sounds(raw: bytes, project: dict[str, Any], folder: Path) -> None:
             same = False
         if not same:
             raise WorldFileError("This world file is damaged: a sound isn't the one it says.")
+
+
+def take_pictures(raw: bytes, project: dict[str, Any], folder: Path) -> None:
+    """Keeps the large pictures of surfaces that a world file brought along, once each has been checked."""
+    if raw[:1] == b"{" or not (needed := own_pictures.pictures_in(project["preview"])):
+        return
+    archive = _Archive(raw)
+    for name in needed:
+        if f"surfaces/{name}" not in archive.sizes:
+            continue
+        try:
+            same = own_pictures.keep(folder, archive.read(f"surfaces/{name}")) == name
+        except ValueError:
+            same = False
+        if not same:
+            raise WorldFileError("This world file is damaged: a picture isn't the one it says.")
 
 
 def read_beside(raw: bytes) -> tuple[Any, Callable[[str], bytes]]:

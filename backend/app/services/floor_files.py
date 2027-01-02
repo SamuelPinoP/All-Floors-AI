@@ -13,7 +13,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.services.floors import MOST_FLOORS, Floors, PlaceRequest, brought, content_of, version_of
 from app.store import Store
-from app.world_file import WorldFileError, as_opened, read_beside, read_world, take_models, take_sounds, write_world
+from app.world_file import (
+    WorldFileError,
+    as_opened,
+    read_beside,
+    read_world,
+    take_models,
+    take_pictures,
+    take_sounds,
+    write_world,
+)
 
 # Versions that only an undo step needs are kept as well, newest first, up to this many.
 MOST_VERSIONS = 60
@@ -53,7 +62,7 @@ def _bring_ins(project: dict[str, Any]) -> list[dict[str, Any]]:
 
 def save(
     store: Store, floors: Floors, project: dict[str, Any], picture: bytes | None, models: Path | None = None,
-    sounds: Path | None = None,
+    sounds: Path | None = None, pictures: Path | None = None,
 ) -> bytes:
     """The world file of any world. That of a master holds its floors too."""
     beside: dict[str, bytes] = {}
@@ -66,7 +75,7 @@ def save(
         place = dict(floor["place"])
         number, version = place.pop("number"), floors.version(floor["id"])
         name = f"floors/{len(family['floors']) + 1}.allfloors"
-        beside[name] = write_world(own, store.picture(floor["id"]), models, sounds=sounds)
+        beside[name] = write_world(own, store.picture(floor["id"]), models, sounds=sounds, pictures=pictures)
         family["floors"].append({"file": name, "number": number, "place": place, "version": version})
         lying.add(version)
     for edit in _bring_ins(project):
@@ -76,13 +85,14 @@ def save(
         lying.add(version)
         if content := store.kept_floor(version):
             name = f"versions/{len(family['versions']) + 1}.allfloors"
-            beside[name] = write_world({"name": edit["name"], "preview": content}, None, models, sounds=sounds)
+            beside[name] = write_world({"name": edit["name"], "preview": content}, None, models,
+                                       sounds=sounds, pictures=pictures)
             family["versions"].append({"file": name, "id": version, "made": content["made"]})
-    return write_world(project, picture, models, beside, family if beside else None, sounds)
+    return write_world(project, picture, models, beside, family if beside else None, sounds, pictures)
 
 
 def open_file(
-    store: Store, raw: bytes, models: Path | None = None, sounds: Path | None = None,
+    store: Store, raw: bytes, models: Path | None = None, sounds: Path | None = None, pictures: Path | None = None,
 ) -> dict[str, Any]:
     """A new project from a world file, and one more for each floor in it. Nothing that is there is replaced."""
     def reader(content: bytes) -> tuple[dict[str, Any], bytes | None]:
@@ -91,6 +101,8 @@ def open_file(
             take_models(content, world, models)
         if sounds:
             take_sounds(content, world, sounds)
+        if pictures:
+            take_pictures(content, world, pictures)
         return world, small
 
     project, picture = reader(raw)

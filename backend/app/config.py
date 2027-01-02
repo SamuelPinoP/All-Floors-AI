@@ -53,6 +53,11 @@ class Settings:
         return self.data_dir / "models"
 
     @property
+    def pictures_dir(self) -> Path:
+        """Where the pictures of surfaces are kept that came back from another program."""
+        return self.data_dir / "pictures"
+
+    @property
     def maker_dir(self) -> Path:
         """Where the optional program that makes objects is."""
         return self.log_path.parent.parent / "object-maker"

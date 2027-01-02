@@ -17,15 +17,17 @@ import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.services import own_models, programs
+from app.services import own_models, own_pictures, programs
 from app.services.own_sounds import MAX_BYTES, TOO_LARGE, kind_of
 
 PLACE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{8}$")
-NAME = r"^[a-z0-9]+(-[a-z0-9]+)*\.(wav|glb)$"
+# A picture is called what game engines and paint programs look for: T_Red_brick_BaseColor.png.
+NAME = (r"^([a-z0-9]+(-[a-z0-9]+)*\.(wav|glb)"
+        r"|T_[A-Za-z0-9]+(_[A-Za-z0-9]+)*_(BaseColor|Normal|Roughness|Metallic|AO|Opacity|Preview)\.png)$")
 README = "Read me.txt"
 MOST_FILES = 200
 
@@ -47,10 +49,11 @@ class NewHandover(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project: str = Field(min_length=1, max_length=80)
-    # The name of a sound, "music" or "model".
+    # The name of a sound, "music", "model" or "surface".
     of: str = Field(pattern=r"^[a-z]+(-[a-z]+)*$", max_length=40)
-    # The object in the world that a model belongs to.
+    # The object in the world that a model or a surface belongs to, and which part of it a surface covers.
     thing: str | None = Field(default=None, min_length=1, max_length=80)
+    part: Literal["walls", "roof", "ground"] | None = None
     # What people call it, such as "Doors".
     label: str = Field(min_length=1, max_length=80)
     program: str = Field(default="", max_length=60)
@@ -89,7 +92,13 @@ def _kind(name: str, head: bytes) -> str | None:
     """What a file is by its first bytes, as far as it can come back in place of one with this name."""
     if name.endswith(".glb"):
         return "glb" if head[:4] == b"glTF" else None
+    if name.endswith(".png"):
+        return own_pictures.kind_of(head)
     return kind_of(head)
+
+
+# What a file of each kind of thing ends in. All others are sounds.
+_ENDS = {"model": ".glb", "surface": ".png"}
 
 
 def _what_to_do(handover: Handover) -> str:
@@ -100,6 +109,20 @@ def _what_to_do(handover: Handover) -> str:
             "2. Change it as you like. It has its real size in metres, and stands on the ground at zero.",
             "3. Export it as GLB into this folder, under the same name. A project of the program can't be shown.",
             "4. Go back to All Floors AI and press Bring it back. The first one is kept beside the new one.", "",
+        ])
+    if handover.of == "surface":
+        return "\r\n".join([
+            f"{handover.label}, a surface from All Floors AI", "",
+            f"1. Open the pictures in {handover.program or 'the program you like'}. What each one is stands at the "
+            "end of its name.",
+            "2. Change what you want to. Pictures you don't change stay as they are.",
+            "3. Save them as PNG or JPG into this folder, under the same names, up to "
+            f"{own_pictures.MAX_SIDE} pixels on each side.",
+            "4. Go back to All Floors AI and press Use it. The first surface is a press away.", "",
+            "Each picture goes on at its other side, left to right and top to bottom. Keep its edges meeting.",
+            "In the picture of the bumps (Normal) green points up, as in OpenGL, Blender, Unity and Godot.",
+            "Unreal and DirectX want it down. Coming back, either way is understood.",
+            "The preview only shows how it looks in the light. It doesn't come back.", "",
         ])
     name, several = handover.files[0].name, len(handover.files) > 1
     return "\r\n".join([
@@ -132,7 +155,7 @@ def put(root: Path, place: str, name: str, raw: bytes) -> None:
     if item is None or item.sha:
         raise ValueError("This file doesn't belong here.")
     if _kind(name, raw[:16]) != name.rpartition(".")[2]:
-        raise ValueError("Only sounds and models go out this way.")
+        raise ValueError("Only sounds, models and surfaces go out this way.")
     (root / place / name).write_bytes(raw)
     item.sha = hashlib.sha256(raw).hexdigest()
     _write(root, handover)
@@ -154,7 +177,7 @@ def look(root: Path, place: str) -> dict[str, Any]:
         if path.name == README:
             continue
         with path.open("rb") as file:
-            if _kind(".glb" if handover.of == "model" else "", file.read(16)) is None:
+            if _kind(_ENDS.get(handover.of, ""), file.read(16)) is None:
                 others.append(path.name)
                 continue
             file.seek(0)
@@ -182,12 +205,12 @@ def of_project(root: Path, project: str) -> list[dict[str, Any]]:
 
 def content(root: Path, place: str, name: str) -> bytes:
     """A file that came back. Only one that lies in the folder itself."""
-    model = _read(root, place).of == "model"
+    limits = {"model": own_models, "surface": own_pictures}.get(_read(root, place).of)
     path = next((path for path in _inside(root / place) if path.name == name), None)
     if path is None:
         raise Gone(name)
-    if path.stat().st_size > (own_models.MAX_BYTES if model else MAX_BYTES):
-        raise ValueError(own_models.TOO_LARGE if model else TOO_LARGE)
+    if path.stat().st_size > (limits.MAX_BYTES if limits else MAX_BYTES):
+        raise ValueError(limits.TOO_LARGE if limits else TOO_LARGE)
     return path.read_bytes()
 
 

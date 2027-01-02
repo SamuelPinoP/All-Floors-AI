@@ -36,7 +36,7 @@ from app.services.characters import answer, greeting, persona_of
 from app.services.scene_edits import SceneEditBatch, SceneEditError
 from app.services.spells import MOST_KEPT, Spell, to_keep
 from app.services.starters import starters
-from app.services import handover, own_sounds, programs
+from app.services import handover, own_pictures, own_sounds, programs
 from app.world_file import MAX_FILE_BYTES, WorldFileError
 
 log = logging.getLogger("prompt2world.api")
@@ -483,7 +483,7 @@ async def save_world_file(project_id: str, request: Request) -> Response:
     try:
         floors, kept = request.app.state.generation.floors, _settings(request)
         content = await asyncio.to_thread(
-            floor_files.save, store, floors, project, picture, kept.models_dir, kept.sounds_dir)
+            floor_files.save, store, floors, project, picture, kept.models_dir, kept.sounds_dir, kept.pictures_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -502,7 +502,8 @@ async def open_world_file(request: Request) -> dict[str, Any]:
     try:
         kept = _settings(request)
         return await asyncio.to_thread(
-            floor_files.open_file, request.app.state.store, bytes(raw), kept.models_dir, kept.sounds_dir)
+            floor_files.open_file, request.app.state.store, bytes(raw), kept.models_dir, kept.sounds_dir,
+            kept.pictures_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -557,7 +558,8 @@ async def export_playable_game(project_id: str, body: GameRequest, request: Requ
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     kept = _settings(request)
-    options = GameOptions(**body.model_dump(), own_sounds=kept.sounds_dir, own_models=kept.models_dir)
+    options = GameOptions(**body.model_dump(), own_sounds=kept.sounds_dir, own_models=kept.models_dir,
+                          own_pictures=kept.pictures_dir)
     player = _settings(request).frontend_dist / "game"
     try:
         content = await asyncio.to_thread(export_game, project, options, player, picture)
@@ -683,6 +685,30 @@ async def own_sound(name: str, request: Request) -> FileResponse:
     if path is None or not await asyncio.to_thread(path.is_file):
         raise HTTPException(status_code=404, detail="This sound is gone.")
     return FileResponse(path, media_type=own_sounds.MEDIA[path.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.post("/pictures", status_code=201)
+async def keep_picture(request: Request) -> dict[str, str]:
+    """A picture of a surface from this PC, for any world that names it afterwards."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > own_pictures.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=own_pictures.TOO_LARGE)
+    try:
+        return {"file": await asyncio.to_thread(own_pictures.keep, _settings(request).pictures_dir, bytes(raw))}
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+
+
+@router.get("/pictures/{name}")
+async def own_picture(name: str, request: Request) -> FileResponse:
+    """A picture of a surface. Its name says what is in it, so it never changes."""
+    path = own_pictures.path_of(_settings(request).pictures_dir, name)
+    if path is None or not await asyncio.to_thread(path.is_file):
+        raise HTTPException(status_code=404, detail="This picture is gone.")
+    return FileResponse(path, media_type=own_pictures.MEDIA[path.suffix[1:]],
                         headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 

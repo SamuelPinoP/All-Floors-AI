@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services import own_pictures
+
 Channel = Literal["base_color", "roughness", "metalness", "normal", "opacity"]
 Unit = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Scale = Annotated[float, Field(ge=0.01, le=100, allow_inf_nan=False)]
@@ -31,6 +33,9 @@ class MaterialSettings(BaseModel):
     @classmethod
     def png_maps(cls, maps: dict[Channel, str]) -> dict[Channel, str]:
         for value in maps.values():
+            # A large picture is a file of its own, and the world only names it.
+            if own_pictures.NAME.match(value):
+                continue
             if not value.startswith("data:image/png;base64,") or len(value) > 1_400_000:
                 raise ValueError("Texture maps must be PNG images up to 1 MB.")
             try:
