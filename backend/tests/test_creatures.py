@@ -15,6 +15,7 @@ from app.services.enemy_designs import COUNT, alike, command_of, fresh, missing,
 from app.services.enemy_designs import changed as designs_changed
 from app.services.parts import Foe
 from app.services.scene_edits import AddObject
+from test_chat_edits import _prepare_model
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "src"
 # Ten sentences, and what every design of each must be: its kind, its looks, and how it fights.
@@ -181,6 +182,24 @@ def test_several_come_as_a_group_and_another_design_takes_their_place(world) -> 
     assert {each["parts"]["foe"]["keeps"] for each in pack} == {9.0}
     pick(turn, 1)
     assert len(beasts()) == 3 and beasts()[0]["label"] != "Wolf"
+
+
+@pytest.mark.parametrize("with_ai", [False, True])
+def test_the_ten_come_the_same_with_and_without_the_local_ai(client, tmp_path, world, with_ai) -> None:
+    say, pick, beasts = world
+    model = _prepare_model(client, tmp_path, []) if with_ai else None
+    for message, kind, look, _, many in TEN:
+        before = {each["id"] for each in beasts()}
+        turn = say(message)
+        assert len(turn["designs"]["rounds"][-1]["designs"]) == 4, message
+        pick(turn)
+        new = [each for each in beasts() if each["id"] not in before]
+        assert len(new) == many, message
+        for each in new:
+            params = each["asset"]["params"]
+            assert params["kind"] == kind and {name: params.get(name) for name in look} == look, message
+    # The sentence itself says all of it, so the AI has nothing to guess.
+    assert model is None or not model.messages
 
 
 def test_what_it_holds_gets_larger_and_goes(world) -> None:
