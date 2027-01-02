@@ -2,6 +2,41 @@
 
 Written on Dec 25, 2026; the pull requests in it brought up to date on Dec 27. Everything you need is in this repository: the code on `main`, the unfinished work in branches that start with `handover/`, and the notes in this folder, which exists only on the branch `handover/start-here`. Read it from there and work on branches from `main`. Never merge this folder into `main`: the house rules keep no notes files there. The notes are claims to check, not orders. Where they disagree with the code or with GitHub, trust the code and GitHub.
 
+## 0. Where things stand on Jan 1, 2027, 9:15 PM ET (read this first)
+
+Everything under it was written on Dec 25 to 30 and is older. Where it disagrees with this part, this part is right; where this part disagrees with GitHub, GitHub is.
+
+**Out.** `main` is at the merge of #590, and v0.5.49 is the newest version seen. Merged since Dec 30, each with its ticket closed:
+
+| Version | What it brought |
+|---|---|
+| 0.5.35 to 0.5.41 | updates by itself and one top bar (#546, #548), a see-through floor (#530), swimming (#556), stairs, lifts and designs of blocks (#408), no stop on first use (#527, #532), quiet worlds (#529, #522), leaves (#538, #515), running and wind sounds (#520, #521) |
+| 0.5.42 to 0.5.46 | calmer mouse and doors (#525, #526), running hands (#516), grass on Low (#517), fire of spells (#518), walls, roads and mountains (#477) |
+| 0.5.47, 0.5.48 | rain and snow (#477), several designs for a spell and for an enemy (#483), enemies from anything (#441), the wraith (#426) |
+| 0.5.49 and the next | trying an enemy in its panel (#443), soil, rock, sand, snow and litter (#480), the stone spell (#411) |
+
+**Nobody has tried any of it on a real graphics card or listened to it.** Every picture so far was drawn without one.
+
+**In work: #438** (effects that are seen on whoever they touch), branch `feature/438-seen`, no pull request yet. Begun there: `touches` events in `engine/fight.ts`, the new effects `pull` and `sleep` (backend `spell_effects.py`, `spells.py`, `edit_prompts.py`; panel `lib/spellParts.ts`), a shield as a shell of panes, sounds, tests, HELP and ARCHITECTURE. Since 8:54 PM ET another session goes on with it there, so it is that session's. Still missing for the ticket: **summon a helper for a while** and **jump to where you look** (`Host.sendPlayer` in `engine/gameWorld.ts` can move the player; `spell_wishes.py` still answers that both can't be done). Before its pull request: run all tests, and check that fire which burns on doesn't wake a sleeper.
+
+**Order after it:** #442 (describe any enemy, more bodies), #434 (spells that throw any model), #439 (shapes of fields), #481 (morning light, large). Left alone: #435 needs a PC with a graphics card; #466 (characters) needs a sculpted or AI-made model first, see 6; #491 is on hold under #495; #178 and #174 need Samuel's yes; #212, #214, #463, #35, #57, #275 to #278; #514 hasn't been looked at.
+
+**Comments still owed on tickets,** once the version is out: #443, #480 and #411 (which version, what was tested, that nobody has tried it on a real card), and one line on #477 that the ground surfaces are out. #477 itself stays open for a look at every surface from 1 and 10 metres on the RTX 4070 Laptop, and the speed there.
+
+### Two sessions work here from Saturday, Jan 2, about 2:24 PM ET
+- Comment on a ticket before you start on it, and don't take one that somebody else has commented on as theirs. Leave each other's branches and pull requests alone.
+- One merge at a time. Before you merge, look for another merge or a check of `main` that is under way, and wait for it.
+- Merge only when the pull request's checks pass and `main` is green. Join the newest `main` first. Every merge that stays green publishes a version, so merge only what is ready for users. Never push to a branch while its checks run.
+- Ask Samuel before deleting branches, changing the AI model, changing repository settings or spending money. Where something of his PC or his taste is needed, write it on the ticket and go on.
+
+### How it's built and tested
+- Set up: `python3 -m venv .venv`, `.venv/bin/pip install -r backend/requirements-dev.txt`, `npm --prefix frontend ci`.
+- Backend: `.venv/bin/ruff check backend`, one file with `cd backend; ../.venv/bin/python -m pytest -q tests/<file>`, all with `../.venv/bin/python ../scripts/run_backend_tests.py` (4 to 11 minutes, prints at the end).
+- Studio, in `frontend`: `npx tsc -b`, `npx eslint src`, `npx vitest run` (about a minute; `--shard=1/2` and `2/2` side by side). On a busy machine `finds.test.ts` can run out of time; alone it passes.
+- Guards: `.venv/bin/python scripts/check_local_only.py` and `.venv/bin/python scripts/check_repo_hygiene.py --pr-base main --commits origin/main..HEAD`.
+- Browser tests run on GitHub only. A pull request takes about 25 minutes, its body follows the template in `.github`.
+- Pictures without a graphics card, and the script that opens and merges one pull request after another: `tools/newer/README.md`.
+
 ## 1. What this is
 An app for Windows that makes playable 3D worlds from words: a studio (React, three.js, in `frontend/`), a backend (Python, in `backend/`), a local AI model, and a one-click installer (`packaging/`). The owner is an engineer and game developer. He builds it so that he and others can use it for real game work. He says it isn't there yet, and he's right.
 

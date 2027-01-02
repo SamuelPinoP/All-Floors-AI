@@ -1,0 +1,4 @@
+[{"element":"lightning","count":1,"way":"fall","does":[{"what":"heal","whom":"you","much":30,"lasts":0}]},
+{"element":"lightning","count":1,"way":"fall","does":[{"what":"shield","whom":"you","much":60,"lasts":10}]},
+{"element":"fire","count":1,"does":[{"what":"sleep","whom":"enemies","much":0,"lasts":9}]},
+{"element":"ice","count":3,"does":[{"what":"pull","whom":"enemies","much":14,"lasts":0}]}]

@@ -1,0 +1,1 @@
+[{"element":"stone","count":6,"name":"Rocks"},{"element":"stone","count":1,"look":{"color":null,"bright":1,"size":2.6,"speed":0.75,"trail":1,"light":1,"loud":1,"pitch":1}},{"element":"stone","count":8,"moves":"rise"},{"element":"stone","count":10,"moves":"around"},{"element":"stone","count":9,"way":"fall"}]

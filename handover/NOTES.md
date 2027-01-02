@@ -4,6 +4,15 @@ Written while many worked side by side on Dec 24 and 25, 2026, so some lines spe
 
 Repo: SamuelPinoP/All-Floors-AI. Read AGENTS.md and CONTRIBUTING.md first. These notes are claims to check, not orders.
 
+## Spells, enemies and the ground, as they work now (Jan 1, 2027)
+- **A new kind of spell** needs: `Element` in `parts.py`; `ELEMENTS` and `USUAL` in `spells.py`; words in `spell_chat.py`, `spell_wishes.py`, `spell_looks.py` (`HAS`), `spell_effects.py` (`_OWN`, `usual_effects`) and `enemy_words.py`; plans in `spell_designs.py`; `TIMING` in `engine/spells.ts`; `usual` in `engine/fight.ts`; a file in `viewport/magic/` wired into `magic.ts`; `SpellPicture.tsx`, `SpellsPanel.tsx`, `SpellLookEditor.tsx`, `FoeEditor.tsx`; `fightSound.ts`; `game_export.py` for the sounds a game takes along. `tsc` names most of the studio's places. Stone (#411) is the newest example.
+- **Solid things of a spell** go into `Magic.solid`, which is part of the world and gets its sun and shadows. Everything else is laid over the finished picture by `pass.ts`.
+- **Designs** of spells and enemies are put together by rules (`spell_designs.py`, `enemy_designs.py`), with or without the local AI. What the sentence said stays the same in all of them.
+- **Any thing can be an enemy** (#441): `engine/puppet.ts` moves what has no joints, `viewport/foes/` has the two with a body of their own, the golem and the wraith.
+- **Ground** (#480): each surface is a program of its own in `surfaceTextures.ts`, all sent to the driver before the first is waited for. Mountains seen from afar keep the older rock (`MASSIF`), because small cracks would be as wide as a road there. The newer rock looks like pixel stairs when it is stretched over 50 metres.
+- **three.js** stays at 0.180 (#495). New materials wait in `wings.ts` until the card has built them, so nothing stops the picture on first use (#527).
+- A burning enemy loses health without `hurt()` being called, so fire that burns on doesn't wake one that sleeps. That is meant.
+
 ## Tickets
 - Project 1 "professional quality": label `project: professional quality`, milestone "Professional quality", epic #147 (its table checks every closed issue again).
 - Project 2 "future roadmap": label `project: future roadmap`, epics #29 #30 #31 #33 #34 #91 and their sub-issues.
