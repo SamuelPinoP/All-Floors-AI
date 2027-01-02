@@ -6,6 +6,7 @@ import { buildAssetGeometry, resolveAsset } from "./assets";
 import { chosen, standOn, type Clad, type Own, type Surface } from "./buildings/buildings";
 import { BuildingModels, PlainWalls } from "./buildings/models";
 import type { Wall } from "./buildings/wallSurfaces";
+import type { Leaver } from "./creatures/leave";
 import { exportTrees, treeKind, type TreeLooks } from "./forest";
 import type { Outfit } from "./people/tailor";
 import type { SurfacePictures } from "./surfacePictures";
@@ -32,6 +33,8 @@ export interface WorldParts {
   objects: SceneObject[];
   /** The bodies and clothes of everybody. */
   people?: Map<string, Outfit>;
+  /** Animals and monsters with their bones and movements, by object id. */
+  creatures?: Map<string, Leaver>;
   /** Surfaces that people made for single objects, by object id, with their pictures loaded. */
   surfaces: Map<string, Own>;
   /** Pictures of what walls and roofs are made of. */
@@ -292,7 +295,11 @@ export function worldScene(parts: WorldParts): THREE.Scene {
       scene.animations.push(...clips);
     }
   }
-  for (const object of parts.objects) if (!treeKind(object) && object.kind !== "person") scene.add(models.model(object, parts.surfaces.get(object.id)));
+  for (const { group, clips } of parts.creatures?.values() ?? []) {
+    scene.add(group);
+    scene.animations.push(...clips);
+  }
+  for (const object of parts.objects) if (!treeKind(object) && object.kind !== "person" && !parts.creatures?.has(object.id)) scene.add(models.model(object, parts.surfaces.get(object.id)));
   if (trees.length) scene.add(...exportTrees(trees, parts.bark));
 
   if (parts.sky) {

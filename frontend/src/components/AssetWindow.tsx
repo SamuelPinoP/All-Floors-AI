@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import type { SceneObject } from "../types";
 import { FIRST_VIEW, inReach, type AssetView, type Turntable } from "../viewport/turntable";
 import { Button, Spinner } from "../ui/Button";
-import { Switch } from "../ui/Field";
+import { Select, Switch } from "../ui/Field";
 import { Dialog } from "../ui/Dialog";
 import { Facts, Notice, Tabs } from "../ui/Panel";
 import type { WorldLook } from "../viewport/worldLook";
@@ -27,31 +27,37 @@ export function AssetWindow({ thing, busy, inspect, onAdd, onEdit, onSave, onClo
   const [table, setTable] = useState<Turntable | null>(null);
   const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState(false);
-  const [shown, setShown] = useState({ level: 0, look: "finished" as WorldLook, solid: false });
+  const [shown, setShown] = useState<Pick<AssetView, "level" | "look" | "solid" | "clip">>({ level: 0, look: "finished", solid: false });
   const stage = useRef<HTMLCanvasElement>(null), view = useRef<AssetView>(FIRST_VIEW), turning = useRef(true), pointer = useRef<[number, number] | null>(null), stale = useRef(true);
 
   useEffect(() => {
     let live = true, made: Turntable | null = null;
     inspect(thing).then((next) => {
       made = next;
-      if (live && next) setTable(next); else next?.dispose();
+      if (live && next) {
+        setTable(next);
+        if (next.facts.clips.length) setShown((now) => ({ ...now, clip: next.facts.clips[0] }));
+      } else next?.dispose();
     }).catch((cause: Error) => { if (live) setProblem(cause.message); });
     return () => { live = false; made?.dispose(); };
   }, [thing, inspect]);
 
-  useEffect(() => { view.current = { ...view.current, ...shown }; stale.current = true; }, [shown]);
+  useEffect(() => { view.current = { ...view.current, ...shown, at: 0 }; stale.current = true; }, [shown]);
 
   useEffect(() => {
     const canvas = stage.current;
     if (!table || !canvas) return;
     // It turns by itself until someone takes hold of it.
-    turning.current &&= !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    turning.current &&= !calm;
     let request = 0, last = performance.now();
     const frame = (now: number) => {
       const past = Math.min(0.1, (now - last) / 1000), dots = Math.min(2, window.devicePixelRatio || 1);
       const wide = Math.max(1, Math.round(canvas.clientWidth * dots)), tall = Math.max(1, Math.round(canvas.clientHeight * dots));
       last = now;
       if (turning.current) view.current = { ...view.current, turn: view.current.turn + past * 0.45 };
+      // Whoever wants things to keep still picks a movement to see it, and not the first one.
+      if (view.current.clip && (!calm || view.current.clip !== table.facts.clips[0])) { view.current = { ...view.current, at: (view.current.at ?? 0) + past }; stale.current = true; }
       if (turning.current || stale.current || canvas.width !== wide || canvas.height !== tall) {
         stale.current = false;
         const picture = table.draw(view.current, wide, tall);
@@ -131,7 +137,10 @@ export function AssetWindow({ thing, busy, inspect, onAdd, onEdit, onSave, onClo
               ))}
             </div>}
             {facts.solid && <Switch label="Show its collision shape" checked={shown.solid} onChange={(solid) => setShown((now) => ({ ...now, solid }))} />}
-            <p className="asset__note">The ZIP holds a GLB with every level of detail and its collision shape, for Unreal, Unity, Godot and Blender.</p>
+            {shown.clip && <Select label="Movement" value={shown.clip} options={facts.clips.map((name) => ({ value: name, label: name }))} onChange={(clip) => setShown((now) => ({ ...now, clip }))} />}
+            <p className="asset__note">{facts.clips.length
+              ? `The ZIP holds a GLB with its skeleton, its skin and ${facts.clips.length} movements, for Unreal, Unity, Godot and Blender.`
+              : "The ZIP holds a GLB with every level of detail and its collision shape, for Unreal, Unity, Godot and Blender."}</p>
           </>}
         </div>
       </div>
