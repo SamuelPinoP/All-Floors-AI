@@ -13,7 +13,7 @@ import catalog from "./models/catalog.json";
 import { dressed } from "./models/dress";
 import { readModel } from "./models/files";
 import type { TreeKind } from "./treeShapes";
-import type { WildModel } from "./wild/wildModels";
+import { stemOf, type WildModel } from "./wild/wildModels";
 import { ObjectModels, toGlb } from "./worldExport";
 
 export interface PackSource {
@@ -155,7 +155,7 @@ export async function worldPack(world: string, { objects, creature, buildings, s
   }
   for (const [i, { key, name, at, turn, scale, parts, solid }] of wild.entries()) {
     const sized = (mesh: THREE.Mesh) => { mesh.scale.copy(scale); return mesh; };
-    const model = known.get(key) ?? await add(key, name, scale.toArray(), ([0, 1, 2] as const).map((detail) => parts(detail).map(sized)), solid ? undefined : []);
+    const model = known.get(key) ?? await add(key, name, scale.toArray(), ([0, 1, 2] as const).map((detail) => parts(detail).map(sized)), solid === "stem" ? [stemOf(scale.y)] : solid ? undefined : []);
     placements.push(placementOf(model.name, `${name} ${i + 1}`, new THREE.Matrix4().compose(at, turn, scale.clone().divide(new THREE.Vector3(...model.size)))));
   }
   if (files.length) for (const { name, levels } of meadow) await add(name, name, [1, 1, 1], levels, []);
