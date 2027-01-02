@@ -233,10 +233,15 @@ ${COAT}
   #pragma unroll_loop_start
   for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
     {
-      vec3 place = abs( vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w - 0.5 ) * 2.0;
+      vec4 shadowAt = vDirectionalShadowCoord[ i ];
+      #ifdef SHADOW_STEP
+        // What is drawn on a card stands out of it.
+        shadowAt.xyz += SHADOW_STEP[ i ] * SHADOW_OUT;
+      #endif
+      vec3 place = abs( shadowAt.xyz / shadowAt.w - 0.5 ) * 2.0;
       float inside = ( 1.0 - smoothstep( 0.84, 0.98, max( place.x, place.y ) ) ) * step( place.z, 1.0 );
       if ( receiveShadow && sunLeft > 0.001 && inside > 0.0 ) {
-        sunShade -= sunLeft * inside * ( 1.0 - sunReaches( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize, directionalLightShadows[ i ].shadowBias, vDirectionalShadowCoord[ i ] ) )
+        sunShade -= sunLeft * inside * ( 1.0 - sunReaches( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize, directionalLightShadows[ i ].shadowBias, shadowAt ) )
           * directionalLightShadows[ i ].shadowIntensity;
         sunLeft *= 1.0 - inside;
       }

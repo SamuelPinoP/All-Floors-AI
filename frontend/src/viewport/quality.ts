@@ -31,6 +31,8 @@ export interface Quality {
   coverReach: number;
   /** Metres within which trees have all their leaves, and most of them. */
   treeReach: [number, number];
+  /** Trees beyond that are pictures of themselves: how many dots at most each side gets, and how many megabytes all may take. Null draws them with a few large leaves. */
+  farPictures: [number, number] | null;
   /** Within how many metres leaves have a shape of their own, and on how many sprigs at most. */
   closeLeaves: [number, number];
   /** How near a trunk has to be, in metres, for its bark to stand out at its edges. */
@@ -51,10 +53,10 @@ export interface Quality {
 }
 
 const LEVELS: Record<QualityLevel, Omit<Quality, "level">> = {
-  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, airSteps: 0, clouds: null, bounce: null, surfaceSize: 256, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.14, coverReach: 0.6, treeReach: [0, 30], closeLeaves: [0, 0], barkReach: 0, sceneryTrees: 150, leafSize: 256, figureDetail: "middle", figureReach: 7, buildingDetail: 0, lampCells: 256, mirror: 0 },
-  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, airSteps: 10, clouds: { picture: [1536, 384], steps: 72, noise: 64, shade: 256 }, bounce: null, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], closeLeaves: [6, 260], barkReach: 8, sceneryTrees: 1100, leafSize: 512, figureDetail: "middle", figureReach: 12, buildingDetail: 1, lampCells: 384, mirror: 0.35 },
-  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, airSteps: 16, clouds: { picture: [3072, 768], steps: 96, noise: 96, shade: 512 }, bounce: { cells: [112, 48], rays: 48 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], closeLeaves: [8, 600], barkReach: 10, sceneryTrees: 2400, leafSize: 1024, figureDetail: "near", figureReach: 16, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
-  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, airSteps: 28, clouds: { picture: [4096, 1024], steps: 128, noise: 128, shade: 512 }, bounce: { cells: [160, 64], rays: 72 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], closeLeaves: [11, 1100], barkReach: 13, sceneryTrees: 4000, leafSize: 1024, figureDetail: "near", figureReach: 24, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
+  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, airSteps: 0, clouds: null, bounce: null, surfaceSize: 256, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.14, coverReach: 0.6, treeReach: [0, 30], farPictures: null, closeLeaves: [0, 0], barkReach: 0, sceneryTrees: 150, leafSize: 256, figureDetail: "middle", figureReach: 7, buildingDetail: 0, lampCells: 256, mirror: 0 },
+  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, airSteps: 10, clouds: { picture: [1536, 384], steps: 72, noise: 64, shade: 256 }, bounce: null, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], farPictures: [96, 60], closeLeaves: [6, 260], barkReach: 8, sceneryTrees: 7000, leafSize: 512, figureDetail: "middle", figureReach: 12, buildingDetail: 1, lampCells: 384, mirror: 0.35 },
+  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, airSteps: 16, clouds: { picture: [3072, 768], steps: 96, noise: 96, shade: 512 }, bounce: { cells: [112, 48], rays: 48 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], farPictures: [128, 110], closeLeaves: [8, 600], barkReach: 10, sceneryTrees: 14000, leafSize: 1024, figureDetail: "near", figureReach: 16, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
+  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, airSteps: 28, clouds: { picture: [4096, 1024], steps: 128, noise: 128, shade: 512 }, bounce: { cells: [160, 64], rays: 72 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], farPictures: [160, 220], closeLeaves: [11, 1100], barkReach: 13, sceneryTrees: 24000, leafSize: 1024, figureDetail: "near", figureReach: 24, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
 };
 
 export const QUALITY_KEY = "p2w-quality";
