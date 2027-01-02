@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Grass } from "../lib/grass";
 import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
-import { CLOVER, clover, FERN, fern, leafyFern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
+import { CLOVER, clover, CRUMB, crumbs, FERN, fern, leafyFern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
 import { Field, type Lands, type Spread } from "./meadow/field";
 import { BLOOM, BLOOM_COLOUR, BLOOMS } from "./meadow/flowers";
 import { Places, type Plant } from "./meadow/places";
@@ -108,6 +108,7 @@ export class GroundCover {
     this.places = new Places(
       Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
       surface.uniforms.groundTints, { value: this.heights }, this.map);
+    this.places.paths = preview.paths ?? [];
     this.shared = {
       coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: this.mown,
       windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction,
@@ -131,7 +132,7 @@ export class GroundCover {
 
     const { coverDensity: density, coverReach: stretch } = quality, fine = density >= 0.5;
     const add = (plant: Plant, what: Amount | "flowers" | "all", { reach, gap, from = 0, ...rest }: Spread, shapes: THREE.BufferGeometry[], code: string, extra: Record<string, THREE.IUniform> = {}, both = true) =>
-      this.add(plant, { ...rest, reach: reach * stretch, gap: gap / Math.sqrt(density), from: from * stretch, layer: what === "stones" ? 2 : 0, kinds: shares(what) }, shapes, code, extra, both);
+      this.add(plant, { ...rest, reach: reach * stretch, gap: gap / Math.sqrt(density), from: from * stretch, layer: plant === "crumb" ? 1 : what === "stones" ? 2 : 0, kinds: shares(what) }, shapes, code, extra, both);
     if (plants.grass) {
       const tall = plants.grass * 1.12, thick = Math.min(2.4, 1 / Math.sqrt(density));
       // Few tufts read as tufts on short turf when their blades stand together. Spread out, they would be single hairs.
@@ -141,6 +142,8 @@ export class GroundCover {
       grass({ reach: 16, gap: 0.105, amount: 1.35 }, [tuft(fine ? 5 : 6, fine ? 5 : 2), tuft(fine ? 5 : 6, fine ? 3 : 2)], 0.0052);
       grass({ reach: 48, gap: 0.29, amount: 1.25, from: 8 }, [tuft(5, fine ? 3 : 2), tuft(5, 2)], 0.0095);
       if (fine) grass({ reach: 128, gap: 0.84, amount: 1.15, from: 34 }, [tuft(5, 2), tuft(5, 1)], 0.026, 1.08);
+      // At a path's edge tufts lean out over it.
+      if (fine && preview.paths?.length) add("verge", "grass", { reach: 13, gap: 0.075, amount: 1.5 }, [tuft(5, 5), tuft(5, 3)], GRASS, { coverTall: { value: tall * 0.62 }, coverWide: { value: 0.0062 * thick }, coverLoose: loose });
       if (fine) add("thatch", "grass", { reach: 9, gap: 0.10, amount: 1.5 }, [tuft(5, 2), tuft(4, 1)], THATCH);
       add("stalk", "grass", { reach: 36, gap: 0.40, amount: fine ? 0.62 : 0.22 }, [stalk(20, 4), stalk(9, 2)], STALK, { coverTall: { value: tall } });
       if (fine && clovers) add("clover", "flowers", { reach: 12, gap: 0.135, amount: 1.05 }, [clover()], CLOVER);
@@ -172,6 +175,8 @@ export class GroundCover {
     }
     if (plants.mushrooms && fine) add("mushroom", "mushrooms", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM);
     if (plants.shells && fine) add("shell", "shells", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL);
+    // What the ground is made of, as far as you can see it: from a few steps away it's only its colour.
+    if (fine) add("crumb", "all", { reach: 5, gap: 0.085, amount: 1 }, [crumbs([1, 1, 0, 0, 0, 0, 0]), crumbs([0, 0, 0, 0])], CRUMB, {}, false);
     if (plants.stones) {
       const stone = (detail: number) => new THREE.IcosahedronGeometry(1, detail).deleteAttribute("uv").deleteAttribute("normal");
       add("stone", "stones", { reach: 30, gap: 0.75, amount: plants.stones }, [stone(1)], STONE, { coverBig: { value: 0.11 } }, false);
@@ -184,7 +189,7 @@ export class GroundCover {
       const material = new THREE.MeshStandardMaterial({ roughness: both ? 0.78 : 0.93, metalness: 0, side: both ? THREE.DoubleSide : THREE.FrontSide });
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, this.shared, own, extra);
-        shader.vertexShader = `#define COVER_STANDS ${plant === "grass" ? "1.0" : "coverKind.w"}\n` + PLANT + code + shader.vertexShader
+        shader.vertexShader = `#define COVER_STANDS ${plant === "grass" || plant === "verge" ? "1.0" : "coverKind.w"}\n` + PLANT + code + shader.vertexShader
           .replace("#include <beginnormal_vertex>", "vec3 coverPoint, objectNormal;\n coverVertex(coverPoint, objectNormal);\n vSunlit = coverLight(coverPoint);")
           // Plants know their place in the world, and a tile stands somewhere in it.
           .replace("#include <begin_vertex>", "vec3 transformed = coverPoint - modelMatrix[3].xyz;");

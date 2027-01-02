@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Preview } from "../types";
 import { BANK_REACH, groundUse } from "./groundUse";
 import { RIVERSIDE } from "./surroundings";
-import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
+import { MASSIF, MASSIF_METRES, SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import { rocksOf } from "./scenery/rockPlaces";
 import { GrassPaint } from "./grassPaint";
@@ -265,7 +265,7 @@ export const GROUND_SURFACES = /* glsl */ `
   #ifdef GROUND_RIVERS
   varying float vGroundRiver;
   #endif
-  const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
+  const float GROUND_METRES[8] = float[8](${[...SURFACE_METRES, MASSIF_METRES].map((metres) => metres.toFixed(2)).join(", ")});
   float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0, groundFar = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   // A surface's colour here, between the kinds of land that meet.
@@ -317,21 +317,23 @@ export const GROUND_SURFACES = /* glsl */ `
       vec4 shape = sx * side.x + sy * side.y + sz * side.z;
       bump = vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z;
       // Broad faces and ledges, seen from far away.
-      groundTap(layer, at.zy * 0.16, dx.zy * 0.16, dy.zy * 0.16, cx, sx);
-      groundTap(layer, at.xz * 0.16, dx.xz * 0.16, dy.xz * 0.16, cy, sy);
-      groundTap(layer, at.xy * 0.16, dx.xy * 0.16, dy.xy * 0.16, cz, sz);
+      groundTap(${MASSIF}, at.zy * 0.16, dx.zy * 0.16, dy.zy * 0.16, cx, sx);
+      groundTap(${MASSIF}, at.xz * 0.16, dx.xz * 0.16, dy.xz * 0.16, cy, sy);
+      groundTap(${MASSIF}, at.xy * 0.16, dx.xy * 0.16, dy.xy * 0.16, cz, sz);
       vec4 broad = cx * side.x + cy * side.y + cz * side.z;
-      colour.rgb = mix(colour.rgb, broad.rgb, 0.35 + far * 0.35);
-      bump += (vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z) * 0.9;
+      // Close by this copy is only soft patches, because each of its points is as wide as a hand.
+      float stands = smoothstep(3.0, 20.0, groundFar);
+      colour.rgb = mix(colour.rgb, broad.rgb, mix(0.14, 0.35, stands) + far * 0.35);
+      bump += (vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z) * mix(0.22, 0.9, stands);
       finish = shape.zw;
       // A mountain seen from across the valley: gullies that run down its faces, buttresses between them, and broken ground on top.
       // Without them a cliff would be as smooth as plaster from there.
       float massive = smoothstep(25.0, 140.0, groundFar);
       if (massive > 0.0) {
         const vec2 fall = vec2(0.046, 0.017);
-        groundTap(layer, at.zy * fall, dx.zy * fall, dy.zy * fall, cx, sx);
-        groundTap(layer, at.xz * 0.034, dx.xz * 0.034, dy.xz * 0.034, cy, sy);
-        groundTap(layer, at.xy * fall, dx.xy * fall, dy.xy * fall, cz, sz);
+        groundTap(${MASSIF}, at.zy * fall, dx.zy * fall, dy.zy * fall, cx, sx);
+        groundTap(${MASSIF}, at.xz * 0.034, dx.xz * 0.034, dy.xz * 0.034, cy, sy);
+        groundTap(${MASSIF}, at.xy * fall, dx.xy * fall, dy.xy * fall, cz, sz);
         vec4 mass = cx * side.x + cy * side.y + cz * side.z;
         float deep = mass.a + 0.35 * (broad.a - 0.5);
         colour.rgb *= mix(1.0, mix(0.40, 1.16, smoothstep(0.14, 0.72, deep)), massive);

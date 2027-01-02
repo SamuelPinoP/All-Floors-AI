@@ -1,9 +1,15 @@
 import * as THREE from "three";
+import type { Preview } from "../../types";
 import { GROUND_RULES } from "../terrainSurface";
 
 /** What can grow or lie on the ground. The number picks its rule below. */
-export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9, daisy: 10, dandelion: 11, poppy: 12, bellflower: 13, lavender: 14, leaf: 15, needles: 16, twig: 17, cone: 18, seedling: 19 } as const;
+export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9, daisy: 10, dandelion: 11, poppy: 12, bellflower: 13, lavender: 14, leaf: 15, needles: 16, twig: 17, cone: 18, seedling: 19, crumb: 20, verge: 21 } as const;
 export type Plant = keyof typeof PLANTS;
+
+/** Parts of footpaths that the places near you know exactly: the map of what people did to the ground is too coarse for their edges. */
+export const NEAR_PATHS = 40;
+/** Plants that need to know where a path runs. */
+const BESIDE: readonly Plant[] = ["crumb", "verge"];
 
 /** Four random numbers for a slot. The same in the places' own pass and where plants are drawn. */
 export const DICE_GLSL = /* glsl */ `
@@ -38,6 +44,23 @@ const FRAGMENT = /* glsl */ `
   // Which surface's colour the plant takes: grass, or rock for stones.
   uniform vec3 groundTints[KINDS * 7];
   uniform int placeLayer;
+
+  // Straight parts of footpaths around here, from one end to the other, and half their width.
+  uniform vec4 placePaths[${NEAR_PATHS}];
+  uniform float placeHalf[${NEAR_PATHS}];
+  uniform int placePathCount;
+  // Metres from the edge of the nearest path, below 0 on it, and which way it lies.
+  vec3 pathAt(vec2 at) {
+    vec3 found = vec3(99.0, 0.0, 0.0);
+    for (int i = 0; i < ${NEAR_PATHS}; i++) {
+      if (i >= placePathCount) break;
+      vec4 part = placePaths[i];
+      vec2 along = part.zw - part.xy, to = part.xy + along * clamp(dot(at - part.xy, along) / max(dot(along, along), 0.0001), 0.0, 1.0) - at;
+      float off = length(to) - placeHalf[i];
+      if (off < found.x) found = vec3(off, to / max(length(to), 0.001));
+    }
+    return found;
+  }
 
   // The height of the very triangles the terrain is drawn with, so nothing floats or sinks.
   float coverHeight(vec2 p, out vec3 up) {
@@ -138,6 +161,24 @@ const FRAGMENT = /* glsl */ `
       // How damp and shady it is, which moss likes.
       kind.x = max(texture2D(groundWear, at / groundSize + 0.5).r * step(beyond, 0.0), woods);
       share = (w[1] * 0.55 + w[2] * 0.40 + w[3] * 0.05 + w[5] * 0.10 + w[0] * 0.022) * room;
+    } else if (placePlant == ${PLANTS.crumb}) {
+      // Crumbs of soil and small stones: in the joints of a path, spilled over its edge, and here and there on bare soil.
+      vec3 path = pathAt(at);
+      float spill = groundNoise(at * 2.3 + 31.0) * 0.6 + groundNoise(at * 0.8 + 7.0) * 0.4;
+      float beside = path.x < 0.0 ? mix(0.5, 1.0, spill) : 0.9 * smoothstep(mix(0.10, 0.62, spill), 0.0, path.x);
+      share = max(beside * (1.0 - w[4]) * smoothstep(0.1, 0.5, root.y - groundWaterAt(at)), (w[1] * 0.75 + w[5] * 0.12) * room * smoothstep(0.40, 0.66, spill));
+      kind.x = spill;
+    } else if (placePlant == ${PLANTS.verge}) {
+      // Grass at the edge of a path that leans out over it, in tufts with gaps between them.
+      vec3 path = pathAt(at);
+      float stands = groundNoise(at * 2.1 + 87.0) * 0.62 + groundNoise(at * 0.47 + 15.0) * 0.38;
+      share = smoothstep(-0.05, 0.03, path.x) * smoothstep(0.34, 0.12, path.x) * smoothstep(0.40, 0.58, stands) * (w[0] + w[1] + w[5] * 0.6) * min(grows.y, 1.0);
+      vec4 own2 = bunch(at, 0.34);
+      kind.x = own2.x > 0.5 ? 1.0 : 0.0;
+      kind.y = mix(0.55, 1.0, own2.y) * grows.x;
+      kind.z = atan(path.z, path.y);
+      kind.w = clamp(max(likes.y / max(likes.x, 0.01), smoothstep(0.75, 1.0, own2.z) * 0.6) + grows.z, 0.0, 1.0);
+      chosen = own.a;
     } else if (placePlant == ${PLANTS.reed}) {
       // Along a river's edge and around a lake, in groups. Not by the sea.
       vec4 pond = groundLakeAt(at);
@@ -154,16 +195,22 @@ const FRAGMENT = /* glsl */ `
       share = w[3] * line * smoothstep(0.35, 0.65, groundNoise(at * 0.25 + 61.0)) * room;
     }
     // Other plants know how much grass stands around them, and so keeps the sun from them.
-    if (placePlant != ${PLANTS.grass}) kind.w = min(1.0, w[0] * room * 1.4);
+    if (placePlant != ${PLANTS.grass} && placePlant != ${PLANTS.verge}) kind.w = min(1.0, w[0] * room * 1.4);
     // Blades are drawn in their own greens times this colour.
     if (chosen > 0.0) tint = tint * (1.0 - chosen) + own.rgb / vec3(${BLADE.join(", ")});
     // How much room this plant needs to grow, from 0 to 1. With less, it shrinks away.
     placeRoot = vec4(root, min(max(roll.z, 0.002) / max(share * likes.x * coverAmount, 0.0001), 9.0));
     placeLie = vec4(up.x, up.z, broad, local);
     placeKind = kind;
-    placeTint = vec4(tint, placeLayer == 0 && placePlant <= ${PLANTS.clover} ? chosen : 1.0 - groundPaved - groundSandy);
+    placeTint = vec4(tint, placeLayer == 0 && (placePlant <= ${PLANTS.clover} || placePlant == ${PLANTS.verge}) ? chosen : 1.0 - groundPaved - groundSandy);
   }
 `;
+
+/** Metres from a place to a straight part of a path. */
+export function awayFrom({ x: ax, y: az, z: bx, w: bz }: THREE.Vector4, x: number, z: number): number {
+  const dx = bx - ax, dz = bz - az, t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / Math.max(1e-6, dx * dx + dz * dz), 0, 1);
+  return Math.hypot(ax + dx * t - x, az + dz * t - z);
+}
 
 /** One plant's slots around the camera: `side` squares each way, `gap` metres apart. `amount` is how many of them it fills, `kinds` what each kind of land has of it, and `layer` the surface whose colour it takes. */
 export interface Slots { plant: Plant; gap: number; side: number; salt: number; amount: number; target: THREE.WebGLRenderTarget; layer: number; kinds: THREE.Vector3[] }
@@ -187,6 +234,7 @@ export class Places {
       uniforms: {
         ...ground, coverHeights: heights, coverMap: map, placeFirst: { value: new THREE.Vector2() },
         placeSide: { value: 1 }, placePlant: { value: 0 }, coverGap: { value: 1 }, coverSalt: { value: 0 }, coverAmount: { value: 1 },
+        placePaths: { value: Array.from({ length: NEAR_PATHS }, () => new THREE.Vector4()) }, placeHalf: { value: new Float32Array(NEAR_PATHS) }, placePathCount: { value: 0 },
         groundTints: tints, placeLayer: { value: 0 }, placeKinds: { value: [] },
       },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: FRAGMENT,
@@ -194,6 +242,20 @@ export class Places {
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     this.sheet.frustumCulled = false;
     this.scene.add(this.sheet);
+  }
+
+  private parts: { ends: THREE.Vector4; half: number }[] = [];
+  /** The footpaths of the world, cut into their straight parts. */
+  set paths(paths: NonNullable<Preview["paths"]>) {
+    this.parts = paths.flatMap(({ points, width_m }) => points.slice(1).map(([x, , z], i) => ({ ends: new THREE.Vector4(points[i][0], points[i][2], x, z), half: width_m / 2 })));
+  }
+
+  /** The parts of paths nearest to a square, as many as the graphics card is told of. */
+  private near(x: number, z: number, wide: number) {
+    const { placePaths, placeHalf, placePathCount } = this.material.uniforms;
+    const close = this.parts.map((part) => ({ part, away: awayFrom(part.ends, x, z) })).filter(({ away }) => away < wide * Math.SQRT1_2 + 2).sort((a, b) => a.away - b.away).slice(0, NEAR_PATHS);
+    close.forEach(({ part }, i) => { (placePaths.value as THREE.Vector4[])[i].copy(part.ends); (placeHalf.value as Float32Array)[i] = part.half; });
+    placePathCount.value = close.length;
   }
 
   static slots(plant: Plant, gap: number, side: number, salt: number, amount: number, layer: number, kinds: THREE.Vector3[]): Slots {
@@ -221,6 +283,7 @@ export class Places {
     uniforms.coverAmount.value = amount;
     uniforms.placeLayer.value = layer;
     uniforms.placeKinds.value = kinds;
+    if (BESIDE.includes(plant)) this.near((first.x + side / 2) * gap, (first.y + side / 2) * gap, side * gap);
     renderer.setRenderTarget(target);
     renderer.autoClear = false;
     renderer.render(this.scene, this.camera);
