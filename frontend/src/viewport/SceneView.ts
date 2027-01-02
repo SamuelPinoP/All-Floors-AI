@@ -39,7 +39,7 @@ import { firstView } from "./firstView";
 import { overlook } from "./tableModel";
 import { PICTURE_SIDE } from "../lib/exportPictures";
 import { isBeast, Leavers, type Leaver } from "./creatures/leave";
-import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
+import { inWorldSize, ObjectModels, personModel, toGlb, worldScene, type WorldParts } from "./worldExport";
 import { packScene, plainName } from "./gamePack";
 import { dressed, toWorkOn } from "./models/dress";
 import { readModel } from "./models/files";
@@ -82,7 +82,9 @@ import { Wild } from "./wild/wild";
 import { woodPictures } from "./wild/wildModels";
 import type { BarkKind } from "./treeShapes";
 import { Rocks } from "./scenery/rocks";
-import { PackMaker, solidsOf, worldPack } from "./worldPack";
+import { scatterMeadow } from "./unreal/meadow";
+import { unrealProject } from "./unreal/project";
+import { collectPack, PackMaker, solidsOf, worldPack, type PackSource } from "./worldPack";
 import { Workbench } from "./editor/workbench";
 import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
@@ -1437,25 +1439,63 @@ export class SceneView {
   async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
     const [people] = await Promise.all([this.crowd.outfits("middle"), this.rocks?.ready, this.wild.ready, this.buildings.props.ready]), looks = this.treeLooks(walls);
-    const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
-    if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
+    const { preview } = this;
+    if (!preview) throw new Error("Open a world before you export it.");
     // Many of them would make a file that few programs open, so then each has less to do and a lighter body.
     const beasts = preview.objects.filter(isBeast), few = beasts.length <= 6, leavers = new Leavers(this.renderer, few ? 2048 : 1024, few ? 0 : 1), creatures = new Map<string, Leaver>();
     for (const beast of beasts) creatures.set(beast.id, await leavers.bring(beast, { title: (name) => `${beast.label} ${name}`, only: few ? undefined : ["Stand", "Walk"] }));
+    const ground = this.groundParts(side);
+    return toGlb(worldScene({
+      ...ground.parts, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people, creatures,
+      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
+    })).finally(() => {
+      ground.done();
+      for (const outfit of people.values()) free(outfit);
+      leavers.dispose();
+    });
+  }
+
+  /** The land and the hills around it with pictures of their surfaces, for a file. */
+  private groundParts(side: number): { parts: Pick<WorldParts, "terrain" | "around" | "ground" | "aroundGround">; done: () => void } {
+    const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
+    if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
     // A material moves the ground's places on its pictures; the natural ground needs its own.
     const natural = !preview.terrain_material, terrain = new THREE.Mesh(land.whole(), preview.terrain_material ? this.groundMaterial.set(preview.terrain_material) : surface.material);
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
-    return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people, creatures,
-      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
-      ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
-      aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
-    })).finally(() => {
-      terrain.geometry.dispose();
-      for (const outfit of people.values()) free(outfit);
-      leavers.dispose();
+    return {
+      parts: {
+        terrain, around, ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
+        aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
+      },
+      done: () => terrain.geometry.dispose(),
+    };
+  }
+
+  /** This world as a project for Unreal, which builds its own level from it the first time it opens. */
+  async exportUnreal(title: string, side: number = PICTURE_SIDE): Promise<Blob> {
+    this.settle();
+    await Promise.all([this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
+    await this.buildings.props.lighter;
+    const { preview } = this;
+    if (!preview) throw new Error("Open a world before you export it.");
+    const objects = preview.objects.filter((object) => !isBeast(object)).map((object) => treeKind(object) ? seated(object, preview.terrain) : object);
+    const { files, placements } = await collectPack(this.packSource(objects, false, side));
+    const ground = this.groundParts(4096), none = { terrain: null, ground: null, around: null, aroundGround: null }, bytes = async (scene: THREE.Scene) => new Uint8Array(await (await toGlb(scene)).arrayBuffer());
+    const shared = { old: this.buildings.old, objects: [], surfaces: new Map<string, Own>(), walls: this.buildings.pictures(side), bark: this.treeLooks(side), sky: null };
+    const land = await bytes(worldScene({ ...shared, ...ground.parts, roads: this.lanes, water: new THREE.Group(), dressing: this.dressing })).finally(ground.done);
+    const wet = worldScene({ ...shared, ...none, roads: [], water: this.waters, dressing: [] }), water = wet.children.length ? await bytes(wet) : null;
+    const begin = this.opening(preview), spot = begin ?? { x: 0, z: 0, yaw: 0 }, walkable = this.streets(), { terrain } = preview, mask = decodeMask(terrain.masks?.grass);
+    const green = (x: number, z: number) => {
+      if (!walkable.open(x, z) || walkable.paved(x, z) || this.roadHeights?.at(x, z)) return 0;
+      const at = (value: number) => Math.round((value / terrain.size_m + 0.5) * (terrain.resolution - 1));
+      return mask ? mask[at(z) * terrain.resolution + at(x)] / 255 : 1;
+    };
+    const names = files.filter(({ kind }) => kind === "Meadow").map(({ name }) => name), sky = this.rig.state;
+    return unrealProject({
+      title, files, placements, land, water, meadow: scatterMeadow(names, [spot.x, spot.z], green, (x, z) => this.ground(x, z)),
+      sun: { way: [...sky?.lightDirection ?? [0.4, 0.8, 0.3]], night: sky?.night ?? 0 }, haze: sky?.hazeDensity ?? 0.001, clouds: sky?.cloud ?? 0.3, start: [spot.x, this.walkSurface(spot.x, spot.z), spot.z, spot.yaw + Math.PI / 2],
     });
   }
 
@@ -1550,15 +1590,19 @@ export class SceneView {
   }
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
-    const { buildings } = this, bark = this.treeLooks(side);
     const leavers = new Leavers(this.renderer, Math.max(2048, side));
-    return worldPack(title, {
-      objects, creature: (object) => leavers.bring(object), buildings, side, bark, surfaces: this.ownSurfaces(),
+    return worldPack(title, this.packSource(objects, only, side, leavers)).finally(() => leavers.dispose());
+  }
+
+  private packSource(objects: SceneObject[], only: boolean, side: number, leavers?: Leavers): PackSource {
+    const { buildings } = this, bark = this.treeLooks(side);
+    return {
+      objects, creature: leavers && ((object) => leavers.bring(object)), buildings, side, bark, surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)), meadow: only || !this.preview ? [] : meadowModels(this.preview),
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
-    }).finally(() => leavers.dispose());
+    };
   }
 
   /** A picture of something that needn't be in the world, as it would stand there. */

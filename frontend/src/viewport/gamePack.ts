@@ -16,7 +16,16 @@ export interface PackModel {
 /** Where a copy of a model stands: metres, y up, turned around y in radians. */
 export interface Placement { model: string; name: string; position: number[]; rotation: number[]; scale: number[] }
 /** A model file that was finished ahead of time and goes in as it is. */
-export interface PackFile { name: string; bytes: Uint8Array; picture?: Uint8Array }
+export interface PackFile {
+  name: string;
+  bytes: Uint8Array;
+  picture?: Uint8Array;
+  /** What it is, for a program that sorts models into folders. */
+  kind?: PackKind;
+  /** People walk through it. */
+  airy?: boolean;
+}
+export type PackKind = "Buildings" | "Plants" | "Cars" | "Rocks" | "Creatures" | "Things" | "Meadow";
 
 export const plainName = (label: string) => label.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Model";
 

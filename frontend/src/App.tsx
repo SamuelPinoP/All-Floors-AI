@@ -1289,6 +1289,7 @@ export default function App() {
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        unreal={(side) => viewportRef.current?.exportUnreal(project.name, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         canReach={canReach} />}
       {alert}
     </div>
