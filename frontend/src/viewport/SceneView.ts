@@ -37,7 +37,7 @@ import { overlook } from "./tableModel";
 import { PICTURE_SIDE } from "../lib/exportPictures";
 import { isBeast, Leavers, type Leaver } from "./creatures/leave";
 import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
-import { plainName } from "./gamePack";
+import { packScene, plainName } from "./gamePack";
 import { dressed, toWorkOn } from "./models/dress";
 import { readModel } from "./models/files";
 import { openGlb } from "./models/glbFile";
@@ -1492,7 +1492,12 @@ export class SceneView {
   async inspect(object: SceneObject): Promise<Turntable | null> {
     await this.buildings.props.ready;
     if (this.disposed) return null;
-    return new Turntable(this.renderer, object.label, new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), object.size, solidsOf(object));
+    if (isBeast(object)) {
+      const leavers = new Leavers(this.renderer), { group, clips } = await leavers.bring({ ...object, position: [0, 0, 0], rotation_y: 0 }), done = () => leavers.dispose();
+      if (this.disposed) { done(); return null; }
+      return new Turntable(this.renderer, group, object.size, clips, done);
+    }
+    return new Turntable(this.renderer, packScene({ name: object.label, levels: new PackMaker(this.buildings, PICTURE_SIDE, this.treeLooks(PICTURE_SIDE)).levels(object), solids: solidsOf(object) }), object.size);
   }
 
   /** A table to change a model on. Dispose of it afterwards. */

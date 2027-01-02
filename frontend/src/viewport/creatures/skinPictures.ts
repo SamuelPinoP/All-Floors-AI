@@ -127,7 +127,8 @@ export function skinPictures(renderer: THREE.WebGLRenderer, { geometry, dot }: F
     return pixels;
   };
   const base = draw("BaseColor"), normal = draw("Normal"), finish = draw("ORM"), light = draw("Emissive"), hair = hairy ? draw("Hair") : null, height = hairy ? draw("Height") : null;
-  if (hair && height) for (let i = 0; i < hair.length; i += 4) hair[i + 3] = height[i];
+  // Every hair has a colour and a height of its own, which makes a large file. Coarser steps halve it, and nobody sees them.
+  if (hair && height) for (let i = 0; i < hair.length; i += 4) { for (let k = 0; k < 3; k++) hair[i + k] = hair[i + k] & 0xf8 | 4; hair[i + 3] = height[i] & 0xf0 | 8; }
   renderer.setRenderTarget(before);
   renderer.shadowMap.needsUpdate = shadows;
   renderer.autoClear = clear;

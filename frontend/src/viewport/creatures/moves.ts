@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ATTACKS, Foe } from "../../engine/foes";
+import { ATTACKS, Foe, HIGH } from "../../engine/foes";
 import type { FoeAttack, FoePart } from "../../engine/parts";
 import type { SceneObject } from "../../types";
 import type { Model } from "./build";
@@ -28,7 +28,9 @@ export interface Moves { clips: THREE.AnimationClip[]; root: THREE.Bone; bones: 
 
 /** What it can do, told as the fight would tell it. */
 function scenes({ body }: Model, foe: Foe, scale: number): { list: Scene[]; speeds: Record<string, number> } {
-  const { stance } = body, long = stance === "blob" ? 0.30 : stance === "snake" ? 0.35 : body.belly, quick = (share: number) => share * Math.sqrt(9.8 * long) * scale, air = foe.high > 0.1;
+  const { stance } = body, long = stance === "blob" ? 0.30 : stance === "snake" ? 0.35 : body.belly, quick = (share: number) => share * Math.sqrt(9.8 * long) * scale;
+  // One with wings can fly, whether or not it does in this world.
+  const high = body.wings ? Math.max(foe.high, HIGH.fly) : foe.high, air = high > 0.1;
   const wings = (pace: number) => 2 * Math.PI / ((6.4 + 2.2 * Math.min(1, pace / 6)) / Math.sqrt(Math.max(0.3, scale)));
   // A snake's waves are as long as it is, whatever its speed.
   const round = (pace: number) => stance === "snake" ? 2 * Math.PI / 3.6 / (pace / scale) : gait(pace / scale, long).cycle;
@@ -42,8 +44,8 @@ function scenes({ body }: Model, foe: Foe, scale: number): { list: Scene[]; spee
   const speeds: Record<string, number> = { Walk: walk, Run: run };
   if (air) {
     const flies = Math.max(foe.speed, 3) * 1.4;
-    list.push({ name: "Hover", seconds: whole(wings(0), 3), repeats: true, lift: foe.high, at: calm });
-    list.push({ name: "Fly", seconds: whole(wings(flies), 2), repeats: true, lift: foe.high, at: (one) => { one.awake = true; one.pace = flies; } });
+    list.push({ name: "Hover", seconds: whole(wings(0), 3), repeats: true, lift: high, at: calm });
+    list.push({ name: "Fly", seconds: whole(wings(flies), 2), repeats: true, lift: high, at: (one) => { one.awake = true; one.pace = flies; } });
     speeds.Fly = flies;
   }
   list.push({ name: "Wait", seconds: 3, repeats: true, at: (one) => { one.awake = true; } });
@@ -58,7 +60,8 @@ function scenes({ body }: Model, foe: Foe, scale: number): { list: Scene[]; spee
       one.pace = attack.how === "charge" && time > lands && time < over ? run * 0.6 : 0;
     } });
     list.push(strikes(NAMES[attack.how], 0));
-    if (air) list.push(strikes(`Air${NAMES[attack.how].toLowerCase()}`, foe.high));
+    // One word each, so that a world's file can put the name of whoever does it in front.
+    if (air) list.push(strikes(`Air${NAMES[attack.how].toLowerCase()}`, high));
   }
   list.push({ name: "Hit", seconds: 0.9, repeats: false, at: (one, time) => { one.awake = true; if (!time) one.shaken = { x: 0, z: -3 }; } });
   list.push({ name: "Sleep", seconds: 5, repeats: true, before: 5, at: (one) => { calm(one); one.sleeps = 9; } });

@@ -458,7 +458,7 @@ export class Creature {
     turn(bones.waist, tilt(0.05, 0.06 * side, -0.05 * side)); turn(bones.chest, tilt(0.10, 0.10 * side, 0.06 * side));
     neck.forEach((name, i) => turn(bones[name], tilt(i === neck.length - 1 ? 0.15 : 0.16, 0.10 * side, 0.12 * side)));
     turn(bones.jaw, around(X, -OPEN * 0.45));
-    tail.forEach((name, i) => turn(bones[name], tilt(-0.05, 0.12 * side * (i % 2 ? 1 : 0.6), 0.04)));
+    tail.forEach((name, i) => turn(bones[name], tilt(-0.05, side * (0.10 - 0.16 * rolls) * (i % 2 ? 1 : 0.6), 0.04)));
     for (const { upper, lower, end, foot, side: own, fore } of limbs) {
       const under = own === side ? 1 : 0;
       turn(bones[upper], tilt(fore ? -0.35 - 0.25 * under : 0.25 - 0.3 * under, 0, own * (0.05 - 0.14 * (1 - under)) + side * 0.06));
@@ -517,22 +517,27 @@ export class Creature {
 
   /** Whatever would reach into the ground lies on it instead: each bone from `from` outwards turns up at its joint until the next one is on top. */
   private settle(ground: (x: number, z: number) => number, from: string | undefined, sunk = 0) {
-    const { rest, scale } = this, here = new THREE.Vector3(), there = new THREE.Vector3(), flat = new THREE.Vector3(), turn = new THREE.Quaternion(), held = new THREE.Quaternion();
-    const over = (bone: THREE.Object3D, at: THREE.Vector3) => ground(at.x, at.z) + (Math.min(rest[bone.name]?.y ?? 0, 0.04) - sunk) * scale;
+    const { rest, scale, model: { body: { tips } } } = this, here = new THREE.Vector3(), one = new THREE.Vector3(), there = new THREE.Vector3(), flat = new THREE.Vector3(), turn = new THREE.Quaternion(), held = new THREE.Quaternion();
     const next = (bone: THREE.Object3D) => {
-      let low: THREE.Object3D | null = null, deep = 1e-3 * scale;
       // The trunk carries the rest, so it stays as it fell.
-      if (!TRUNK.has(bone.name)) for (const child of bone.children) { there.setFromMatrixPosition(child.matrixWorld); const gap = over(child, there) - there.y; if (gap > deep) { low = child; deep = gap; } }
-      if (low) {
-        here.setFromMatrixPosition(bone.matrixWorld); there.setFromMatrixPosition(low.matrixWorld);
-        const top = over(low, there), long = there.distanceTo(here), rise = clamp(top - here.y, -long * 0.98, long * 0.98);
-        flat.subVectors(there, here).setY(0);
-        if (flat.lengthSq() < 1e-8) flat.set(Math.sin(this.foe.turn), 0, Math.cos(this.foe.turn));
-        flat.setLength(Math.sqrt(long * long - rise * rise)).setY(rise).normalize();
-        turn.setFromUnitVectors(there.sub(here).normalize(), flat);
-        bone.parent!.getWorldQuaternion(held);
-        bone.quaternion.premultiply(held).premultiply(turn).premultiply(held.invert());
-        bone.updateMatrixWorld(true);
+      if (!TRUNK.has(bone.name)) {
+        let deep = 1e-3 * scale, top = 0;
+        const check = (thick: number) => { const floor = ground(one.x, one.z) + (thick - sunk) * scale; if (floor - one.y > deep) { deep = floor - one.y; top = floor; there.copy(one); } };
+        for (const child of bone.children) { one.setFromMatrixPosition(child.matrixWorld); check(clamp(rest[child.name]?.y ?? 0, 0, 0.04)); }
+        // No bone hangs on the finger of a wing, so its end is asked for by itself.
+        const finger = tips && /^finger(\d)([LR])$/.exec(bone.name), tip = finger && tips[Number(finger[1])];
+        if (tip) { one.set(tip[0] * (finger[2] === "L" ? 1 : -1), tip[1], tip[2]).sub(rest[bone.name]).applyMatrix4(bone.matrixWorld); check(0.005); }
+        if (deep > 1e-3 * scale) {
+          here.setFromMatrixPosition(bone.matrixWorld);
+          const long = there.distanceTo(here), rise = clamp(top - here.y, -long * 0.98, long * 0.98);
+          flat.subVectors(there, here).setY(0);
+          if (flat.lengthSq() < 1e-8) flat.set(Math.sin(this.foe.turn), 0, Math.cos(this.foe.turn));
+          flat.setLength(Math.sqrt(long * long - rise * rise)).setY(rise).normalize();
+          turn.setFromUnitVectors(there.sub(here).normalize(), flat);
+          bone.parent!.getWorldQuaternion(held);
+          bone.quaternion.premultiply(held).premultiply(turn).premultiply(held.invert());
+          bone.updateMatrixWorld(true);
+        }
       }
       for (const child of bone.children) next(child);
     };

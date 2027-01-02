@@ -2396,12 +2396,33 @@ def describe_an_enemy(studio: Studio) -> str:
     page.wait_for_timeout(3000)
     studio.shot("creature-panel")
 
+    # By itself it shows its movements, and leaves with them, its bones and its skin.
+    studio.button("Add").click()
+    page.get_by_label("Search things to add").fill("Wolf")
+    card = page.get_by_role("button", name="Add Wolf", exact=True)
+    card.hover()
+    page.get_by_role("button", name="Look closer at Wolf").click()
+    alone = page.get_by_role("dialog", name="Wolf")
+    movement = alone.get_by_label("Movement")
+    movement.select_option("Run", timeout=180_000)
+    page.wait_for_timeout(2000)
+    studio.shot("creature-alone")
+    with page.expect_download(timeout=180_000) as packed:
+        alone.get_by_role("button", name="Save for a game").click()
+    with zipfile.ZipFile(packed.value.path()) as pack_file:
+        model = pack_file.read("Models/SK_Wolf.glb")
+    file = json.loads(model[20:20 + int.from_bytes(model[12:16], "little")])
+    clips = [clip["name"] for clip in file["animations"]]
+    assert {"Stand", "Walk", "Run", "Strike", "Fall"} <= set(clips), clips
+    assert len(file["skins"][0]["joints"]) > 20 and len(file["images"]) >= 4, "the wolf left without its bones or its skin"
+    alone.get_by_role("button", name="Close Wolf").click()
+
     # The place where Play usually begins can be far from where somebody put an enemy, so it can begin in front of one.
     panel.get_by_role("button", name="Meet it in Play").click(timeout=GENERATION_TIMEOUT_MS)
     page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
     page.wait_for_timeout(4000)
     studio.shot("creature-play")
-    return f"three wolves {close:.1f} m apart got horns by a sentence, a minotaur turned to ice by hand, and both came in Play"
+    return f"three wolves {close:.1f} m apart got horns by a sentence, a minotaur turned to ice by hand, both came in Play, and a wolf left with {len(clips)} movements"
 
 
 def call_a_helper(studio: Studio) -> str:
@@ -2710,7 +2731,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "helper": 170, "thing": 190, "field": 180, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 240, "helper": 170, "thing": 190, "field": 180, "keyboard": 65,
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
