@@ -62,6 +62,8 @@ export class Foe {
   charred = 0;
   /** Seconds it can't move, because lightning went through it. */
   stunned = 0;
+  /** Seconds it still staggers back, after a rock hit it. */
+  reels = 0;
   /** The spells that made it so, for the colour of their ice, their fire and their sparks. */
   iced: Spell | null = null;
   lit: Spell | null = null;

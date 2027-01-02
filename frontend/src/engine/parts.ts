@@ -94,7 +94,7 @@ export type FoeMoves = "walk" | "float" | "fly" | "crawl";
 export interface FoeAttack {
   how: "strike" | "charge" | "throw" | "cast";
   /** Only for a spell: what it is made of, how it gets there and how many there are. What all of them take together is the enemy's strength. */
-  element?: "ice" | "fire" | "lightning";
+  element?: "ice" | "fire" | "lightning" | "stone";
   moves?: Moves;
   count?: number;
   /** What its light is coloured in, such as fire that is cold and blue. */

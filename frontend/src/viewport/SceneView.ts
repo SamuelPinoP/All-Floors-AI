@@ -1999,7 +1999,7 @@ export class SceneView {
     this.crowd.side([...fight.allies, ...fight.foes.flatMap(({ foe }) => (foe.home.kind === "person" ? [foe] : []))]);
     this.foes = new Foes(fight, this.quality.level === "low", ground, (text) => this.host.trouble(text));
     this.magic = new Magic(this.quality, this.camera, this.foes, ground);
-    this.scene.add(this.foes);
+    this.scene.add(this.foes, this.magic.solid);
     const { pass, scene } = this.magic, { finish, wings } = this;
     if (!pass || !finish) { this.scene.add(scene); return; }
     finish.show(pass);

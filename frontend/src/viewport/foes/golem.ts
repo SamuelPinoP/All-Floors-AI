@@ -141,13 +141,15 @@ export class Golem {
     this.awake += ((foe.awake ? 1 : 0) - this.awake) * follow(3);
     this.roar += delta;
     const time = this.time, hangs = foe.lift > 0.1, moving = hangs ? 0 : ease(0.05, 0.9, this.pace), cycle = mix(1.9, 1.28, ease(0.6, 2, this.pace));
-    this.phase = (this.phase + delta * moving / cycle) % 1;
+    // A rock that hits it from the front makes it step back.
+    const back = foe.reels > 0 && foe.push.x * Math.sin(foe.turn) + foe.push.z * Math.cos(foe.turn) < 0, reels = Math.min(1, foe.reels * 2.5) * (back ? -1 : 1);
+    this.phase = (this.phase + (back ? 1 - delta * moving / cycle * 1.5 : delta * moving / cycle)) % 1;
     const round = this.phase * Math.PI * 2, breath = Math.sin(time * 1.35), idle = 1 - moving;
     // The blow: both arms go up and back, the body opens, and everything comes down at once.
     const t = foe.doing === "strike" ? foe.since : -1, up = t < 0 ? 0 : ease(0, BLOW.lands * 0.72, t) * (1 - ease(BLOW.lands * 0.80, BLOW.lands, t)), smash = t < 0 ? 0 : ease(BLOW.lands * 0.80, BLOW.lands, t) * (1 - ease(BLOW.lands + 0.45, BLOW.over, t));
     const roar = ease(0, 0.18, this.roar) * (1 - ease(0.6, 1.1, this.roar));
     // Which way the last hits push it, seen from itself.
-    const cos = Math.cos(foe.turn), sin = Math.sin(foe.turn), pushed = { ahead: this.lean.x * sin + this.lean.y * cos, side: this.lean.x * cos - this.lean.y * sin };
+    const cos = Math.cos(foe.turn), sin = Math.sin(foe.turn), pushed = { ahead: this.lean.x * sin + this.lean.y * cos + 0.13 * reels, side: this.lean.x * cos - this.lean.y * sin };
 
     // Feet: each stays where it is while it carries, and swings ahead in between.
     const carries = 0.64, reach = this.pace * cycle * carries;

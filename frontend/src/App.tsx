@@ -686,7 +686,7 @@ export default function App() {
     let finished = false;
     const controller = abortRef.current = new AbortController();
     // Finding it takes a moment, and only a spell needs an enemy near the start.
-    const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
+    const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|rocks?\b|boulder|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
       const part = selectedObject && !["person", "building", "tree"].includes(selectedObject.kind) ? readPartTalk(message) : null;
       if (part && await changePart(selectedObject!, part, message)) return;

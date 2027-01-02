@@ -1,6 +1,17 @@
 import * as THREE from "three";
 import { DYED } from "../magic/dye";
 
+/** Smooth noise from 0 to 1, for anything made of stone. */
+export const STONE_NOISE = /* glsl */ `
+      float stoneHash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float stoneNoise(vec3 p) {
+        vec3 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(stoneHash(i), stoneHash(i + vec3(1, 0, 0)), f.x), mix(stoneHash(i + vec3(0, 1, 0)), stoneHash(i + vec3(1, 1, 0)), f.x), f.y),
+          mix(mix(stoneHash(i + vec3(0, 0, 1)), stoneHash(i + vec3(1, 0, 1)), f.x), mix(stoneHash(i + vec3(0, 1, 1)), stoneHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+`;
+
 /** A surface that can freeze over: frost creeps across it, and what glows in it goes out. Fire leaves soot on it, with embers in the cracks. */
 export function feels(source: THREE.MeshStandardMaterial): { material: THREE.MeshStandardMaterial; ice: { value: THREE.Vector3 }; fire: { value: THREE.Vector3 }; frost: { value: number }; heat: { value: number }; glow: { value: THREE.Vector4 }; soot: { value: number }; time: { value: number } } {
   const material = source.clone(), ice = { value: new THREE.Vector3(0, 1, 1) }, fire = { value: new THREE.Vector3(0, 1, 1) }, frost = { value: 0 }, heat = { value: 1 }, glow = { value: new THREE.Vector4() }, soot = { value: 0 }, time = { value: 0 };
@@ -14,13 +25,7 @@ export function feels(source: THREE.MeshStandardMaterial): { material: THREE.Mes
       uniform vec4 foeGlow;
       ${DYED}
       varying vec3 vStone, vStoneUp;
-      float stoneHash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float stoneNoise(vec3 p) {
-        vec3 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(stoneHash(i), stoneHash(i + vec3(1, 0, 0)), f.x), mix(stoneHash(i + vec3(0, 1, 0)), stoneHash(i + vec3(1, 1, 0)), f.x), f.y),
-          mix(mix(stoneHash(i + vec3(0, 0, 1)), stoneHash(i + vec3(1, 0, 1)), f.x), mix(stoneHash(i + vec3(0, 1, 1)), stoneHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-      }
+      ${STONE_NOISE}
       float stoneIced = 0.0;\n` + shader.fragmentShader
       .replace("#include <color_fragment>", `#include <color_fragment>
         // Turned and bent, or the squares that the noise is made of would show.

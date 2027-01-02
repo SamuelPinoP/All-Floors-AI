@@ -18,8 +18,8 @@ import { SpellLookEditor } from "./SpellLookEditor";
 import "../Editor.css";
 import "./SpellsPanel.css";
 
-const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", dark: "Dark glass", ghost: "Ghost ship" };
-const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", dark: "Blinds enemies", ghost: "Runs an enemy down" };
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship" };
+const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", stone: "Throws an enemy back", dark: "Blinds enemies", ghost: "Runs an enemy down" };
 const MOVE: Record<Moves, string> = {
   stream: "One after the other", drill: "In a spiral", lob: "In a high arc", swarm: "In wide curves", around: "From all around the enemy", rise: "Out of the ground", row: "Side by side",
 };
@@ -29,7 +29,7 @@ const waysFor = (way: SpellPart["way"]) => [
 ];
 const MOST = 10;
 /** What spells are called until somebody gives them a name. `backend/app/services/spells.py` has the same. */
-const USUAL = ["Ice shards", "Fireballs", "Lightning", "Dark glass", "Ghost ship"];
+const USUAL = ["Ice shards", "Fireballs", "Lightning", "Rocks", "Dark glass", "Ghost ship"];
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */

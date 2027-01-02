@@ -40,6 +40,13 @@ export class FightSound {
           else { at("golem-slam", x, z, 1.2, 0.8); at("ice-burst", x, z, 1, 0.6); }
           continue;
         }
+        // It grinds as it comes out of the ground, and cracks where it breaks.
+        if (element === "stone") {
+          if (event.what === "forms") { at("golem-step", x, z, 1.1 * share, 0.7 * own); at("knock-stone", x, z, 0.5 * share, 0.6 * own); }
+          else if (event.what === "leaves") at("golem-swing", x, z, 0.8 * share, 1.15 * own);
+          else { at("golem-slam", x, z, 1.1 * share, 1.35 * own); at("knock-stone", x, z, 0.9 * share, 0.8 * own); }
+          continue;
+        }
         if (element === "lightning") { if (event.what === "lands") at("bolt-hit", x, z, 1.15 * share, own); }
         else if (event.what === "forms") at(`${element}-form`, x, z, 0.85 * share, element === "ice" ? own * 1.35 : own);
         else if (event.what === "leaves") at(`${element}-fly`, x, z, 0.95 * share, own * 1.25);
@@ -49,6 +56,7 @@ export class FightSound {
         if (element === "ghost") continue;
         if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6 * voice.loud, 0, 0.55 * voice.pitch); }
         else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55 * voice.loud, 0, 1.2 * voice.pitch); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
+        else if (element === "stone") at("golem-fall", goal[0], goal[2], 0.55 * much, 1.3);
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
       } else if ("foe" in event) {
