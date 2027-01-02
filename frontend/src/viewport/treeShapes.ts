@@ -313,7 +313,7 @@ function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
     const wide = (i: number) => Math.min(thick, joints[path[i]].thick) + (first ? 0 : Math.max(0, 0.19 - thick) * Math.max(0, 1 - i * (detail ? 0.7 : 0.2)));
     limb(wood, path.map((i) => joints[i].at), (t) => wide(Math.round(t * (path.length - 1))), [!first ? 9 : thick > 0.07 ? 7 : thick > 0.03 ? 5 : 3, first ? 3 : 4, 3][detail], swayAt, first ? barkRound(thick) : 4, (i) => { wood.hinge = hinges[path[i]]; });
   });
-  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: [0.62, 0.30], open: 0.7, hang: 0.12, most: 6, boughs: [1, 4, 22], bough: [0, 1.6, 2.9] });
+  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: [0.62, 0.30], open: 0.7, hang: 0.12, most: 6, boughs: [1, 4, 8], bough: [0, 1.6, 2.2] });
   return { wood: wood.finish(NATURAL_SIZE.broadleaf), leaves: leaves.finish(NATURAL_SIZE.broadleaf), sprigs: sprigsOf(leaves, NATURAL_SIZE.broadleaf) };
 }
 
@@ -466,7 +466,7 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
     wood.hinge = null;
   }
   const scale = (sprig.size[0] + sprig.size[1] / 2) / 0.77;
-  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: sprig.size, open: sprig.open, hang: sprig.hang, most: sprig.most, boughs: [1, 4, 22], bough: [0, 1.6 * scale, 2.9 * scale * Math.min(1, R / 2.4)], more });
+  dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size: sprig.size, open: sprig.open, hang: sprig.hang, most: sprig.most, boughs: [1, 4, 8], bough: [0, 1.6 * scale, 2.2 * scale * Math.min(1, R / 1.3)], more });
   return { wood: wood.finish(habit), leaves: leaves.finish(habit), sprigs: sprigsOf(leaves, habit), ...(habit.fruit && detail < 2 ? { fruit: apples(habit, joints, hinges, crown, random, detail) } : {}) };
 }
 
