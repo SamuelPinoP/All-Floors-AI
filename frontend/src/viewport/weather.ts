@@ -284,6 +284,9 @@ export class Weather {
     }
   }
 
+  /** How much rain and snow come down right now. */
+  get falling(): { readonly rain: number; readonly snow: number } { return this.wanted; }
+
   /** A new world starts in its own weather instead of drying from the last one. */
   reset(winter: boolean) {
     this.winter = winter ? 0.85 : 0;

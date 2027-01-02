@@ -3,6 +3,7 @@ import { holdPointer } from "./holdPointer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
+import { Life } from "./life/life";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
 import { doorOf } from "./buildings/doors";
@@ -318,6 +319,7 @@ export class SceneView {
     direction: { value: new THREE.Vector2(0.82, 0.57) },
   };
   private weather: Weather;
+  private life: Life;
   /** Light that bounces around the viewer, from high quality up. */
   private bounce: Bounce | null = null;
   private clock = new THREE.Timer();
@@ -454,6 +456,7 @@ export class SceneView {
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
     this.weather.onStrike = (storm) => this.sound.thunder(storm);
+    this.life = new Life(this.quality.level, this.rig.suns);
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.stale());
@@ -476,6 +479,7 @@ export class SceneView {
       this.roadGroup,
       this.lampLight.light,
       this.weather.group,
+      this.life.group,
       ...(this.bounce ? [this.bounce.light] : []),
       this.objectGroup,
     );
@@ -778,7 +782,7 @@ export class SceneView {
       this.rocks?.place(preview);
     }
     this.applyAtmosphere();
-    if (changed.has("objects") || changed.has("ground")) { this.rig.invalidate(); this.weather.stale(); }
+    if (changed.has("objects") || changed.has("ground")) { this.rig.invalidate(); this.weather.stale(); this.settleLife(preview); }
     // A change that is only being tried out keeps the handles as they are.
     if (preview === this.saved) this.setSelection(this.selected);
   }
@@ -805,6 +809,7 @@ export class SceneView {
     this.waters.fill(preview, this.outsideHeight, this.streams);
     this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
+    this.settleLife(preview);
     this.resetView();
     if (view) {
       this.camera.position.copy(view.position);
@@ -821,6 +826,7 @@ export class SceneView {
     this.test?.cancel();
     this.probe?.cancel();
     this.preview = this.saved = null;
+    this.life.leave();
     this.setSelection([]);
     this.clearScene();
     this.rig.hide();
@@ -916,7 +922,7 @@ export class SceneView {
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
-    open: () => [this.rig.group, this.waters, this.selectionHelper, this.walker, this.guide, this.groundCover?.group].filter((item) => item !== null && item !== undefined) as THREE.Object3D[],
+    open: () => [this.rig.group, this.waters, this.selectionHelper, this.walker, this.guide, this.groundCover?.group, this.life.group].filter((item) => item !== null && item !== undefined) as THREE.Object3D[],
     waterLevel: (x: number, z: number) => (this.preview && waterLevelAt(this.preview, x, z)) ?? -1e4,
   };
   private ground = (x: number, z: number) => (this.preview ? groundHeight(this.preview.terrain, x, z) : 0);
@@ -1776,6 +1782,7 @@ export class SceneView {
       { name: "buildings", here: this.buildings.parent !== null, change: without(() => [this.buildings]) },
       { name: "streets", here: this.roadGroup.children.length > 0, change: without(() => [this.roadGroup]) },
       { name: "things", change: without(() => this.objectGroup.children.filter((child) => !own.includes(child))) },
+      { name: "life", change: without(() => [this.life.group]) },
       { name: "people", here: this.crowd.weights().length > 0, change: without(() => [this.crowd.group]) },
       { name: "water", here: this.waters.children.length > 0, change: without(() => [this.waters]) },
       { name: "mirror", here: this.reflections.on, change: () => { this.mirrored = false; return () => { this.mirrored = true; }; } },
@@ -2296,6 +2303,22 @@ export class SceneView {
     this.rig.weather(lying, lightning);
   }
 
+  /** Tells leaves, butterflies and birds what the world is like. */
+  private settleLife(preview: Preview) {
+    const ground = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0;
+    this.life.settle(preview, { ground, water: this.outdoors.waterLevel, meadow: (x, z) => this.grassAt(x, z) });
+  }
+
+  /** Leaves that fall, seeds in the light, butterflies and birds. */
+  private drawLife(delta: number, indoors: boolean) {
+    const { state } = this.rig;
+    if (!this.preview || !state) return;
+    this.life.update(delta, {
+      camera: this.camera, you: this.walker?.position ?? null, focus: this.controls.target, wind: this.foliageWind, state,
+      snow: this.weather.falling.snow, white: this.weather.lying.snow, indoors, rows: this.renderer.domElement.height,
+    });
+  }
+
   private walkSurface(x: number, z: number): number {
     if (!this.preview) return 0;
     const terrain = groundHeight(this.preview.terrain, x, z);
@@ -2481,6 +2504,7 @@ export class SceneView {
     this.reflections.dispose();
     this.lampLight.dispose();
     this.weather.dispose();
+    this.life.dispose();
     this.bounce?.dispose();
     this.roadMaterial?.dispose();
     this.stoneMaterial?.dispose();
@@ -3105,7 +3129,9 @@ export class SceneView {
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.stale();
-    this.finish?.indoors(this.buildings.holds(position));
+    const indoors = this.buildings.holds(position);
+    this.finish?.indoors(indoors);
+    this.drawLife(this.paused ? 0 : delta, indoors);
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
