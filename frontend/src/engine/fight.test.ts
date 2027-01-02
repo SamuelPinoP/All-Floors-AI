@@ -606,6 +606,14 @@ describe("effects that are seen on whoever they touch", () => {
     expect(foe.awake).toBe(true);
   });
 
+  it("lets a burning enemy sleep on", () => {
+    const { foe, run } = after(spell({ what: "sleep", lasts: 6 }), 2), health = foe.health;
+    Object.assign(foe, { burning: 3, burnt: 5 });
+    run(2);
+    expect(foe.health).toBeLessThan(health);
+    expect(foe.sleeps).toBeGreaterThan(0);
+  });
+
   it("tells of what comes to the player, and of many at once only now and then", () => {
     const { told, fight } = after(spell({ what: "shield", whom: "you", much: 30, lasts: 20 }, { count: 30, aim: "look" }));
     expect(told.length).toBeGreaterThan(0);
