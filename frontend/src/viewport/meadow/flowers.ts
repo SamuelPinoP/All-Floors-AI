@@ -238,6 +238,10 @@ function lavender(): THREE.BufferGeometry {
   return plant.finish();
 }
 
+const spike = dice(89);
+/** Where on each plant a butterfly finds the open flower, in metres from its foot. Of lavender's stems, it's the first one's tip. */
+export const HEADS: readonly (readonly [number, number, number])[] = [[0.03, 0.508, 0.01], [0.02, 0.312, 0.02], [0.03, 0.56, 0], [0.05, 0.59, 0.02], [0.03 + spike() * 0.09, 0.40 + spike() * 0.15, 0]];
+
 /** The flowers of a meadow, in the order of `kind` in places.ts, and which of a theme's colours each has. */
 export const BLOOMS = { daisy, dandelion, poppy, bellflower, lavender } as const;
 export const BLOOM_COLOUR = { daisy: 0, dandelion: 1, poppy: 2, bellflower: 3, lavender: 3 } as const;

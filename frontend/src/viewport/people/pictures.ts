@@ -3,6 +3,7 @@ import { pathOf } from "./files";
 import type { Portion } from "./build";
 import { paintSkin, type Paint } from "./marks";
 import { ENDS, HANGING, SOLID, strands, thinEnds } from "./hair";
+import { sunThrough } from "../worldShading";
 
 /** Where the relief of skin is read. The head takes the left half of the picture, and more of it than its size asks for. */
 const PORES = "vMapUv * (vMapUv.x < 0.531 ? vec2(24.0, 24.0) : vec2(62.0, 62.0))";
@@ -29,7 +30,8 @@ function softenSkin(material: THREE.MeshStandardMaterial, relief: THREE.Texture,
         vec3 through = saturate((dot(geometryNormal, directLight.direction) + deep) / (1.0 + deep)) * directLight.color;`).replace("reflectedLight.directDiffuse += irradiance * diffuseBRDF", "reflectedLight.directDiffuse += through * diffuseBRDF"))
       .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         float grazing = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
-        reflectedLight.indirectDiffuse *= vec3(1.14, 0.98, 0.93) * (1.0 + grazing * 0.35);`);
+        reflectedLight.indirectDiffuse *= vec3(1.14, 0.98, 0.93) * (1.0 + grazing * 0.35);
+${sunThrough("vec3(1.55, 0.55, 0.32)", 2.6)}`);
   };
   material.customProgramCacheKey = () => "skin";
 }
@@ -52,7 +54,8 @@ function weave(material: THREE.MeshStandardMaterial, threads: THREE.Texture, bum
       .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         float fuzz = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
         reflectedLight.directDiffuse *= 1.0 + fuzz * 0.45;
-        reflectedLight.indirectDiffuse *= 1.0 + fuzz * 0.7;`);
+        reflectedLight.indirectDiffuse *= 1.0 + fuzz * 0.7;
+${sunThrough("vec3(1.15, 1.0, 0.82)", 3.4)}`);
   };
   material.customProgramCacheKey = () => "weave";
 }

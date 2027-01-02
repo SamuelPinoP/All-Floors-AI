@@ -2,11 +2,11 @@ import type { SceneObject } from "../types";
 import type { QualityLevel } from "./quality";
 
 /** The parts of a picture that can be drawn with and without. */
-export type PartName = "shadows" | "ground" | "rocks" | "wild" | "grass" | "trees" | "buildings" | "streets" | "things" | "people" | "water" | "mirror" | "finish" | "bounce";
+export type PartName = "shadows" | "ground" | "rocks" | "wild" | "grass" | "trees" | "buildings" | "streets" | "things" | "life" | "people" | "water" | "mirror" | "finish" | "bounce";
 
 export const PART_NAMES: Record<PartName | "work" | "rest", string> = {
   shadows: "Shadows", ground: "Ground and hills", rocks: "Rocks", wild: "Fallen trunks and reeds", grass: "Grass and stones", trees: "Trees", buildings: "Buildings", streets: "Streets",
-  things: "Other things", people: "People", water: "Water", mirror: "Reflections", finish: "Shading and glow", bounce: "Bounced light",
+  things: "Other things", life: "Leaves, seeds, butterflies and birds", people: "People", water: "Water", mirror: "Reflections", finish: "Shading and glow", bounce: "Bounced light",
   work: "Moving things", rest: "Sky and the rest",
 };
 
@@ -128,6 +128,7 @@ const LOWER: Partial<Record<PartCost["name"], string>> = {
   ground: "A lower picture quality paints the ground more simply.",
   wild: "A lower picture quality leaves the small ones out sooner.",
   grass: "A lower picture quality grows less grass, and not as far out.",
+  life: "A lower picture quality has fewer of them.",
   mirror: "A lower picture quality mirrors the world in a smaller picture.",
   finish: "A lower picture quality shades corners more simply.",
   bounce: "A lower picture quality leaves out the light that walls throw on each other.",

@@ -10,7 +10,7 @@ export const PLAIN: Readonly<Dye> = { turn: 0, full: 1, bright: 1 };
 
 /** The colour that each kind of spell shines in by itself, as light. */
 const OWN: Record<Element, THREE.Color> = {
-  ice: new THREE.Color(0.42, 0.80, 1.0), fire: new THREE.Color(1.0, 0.42, 0.10), lightning: new THREE.Color(0.52, 0.64, 1.0), stone: new THREE.Color(0.48, 0.455, 0.424), dark: new THREE.Color(0.4, 0.5, 0.7), ghost: new THREE.Color(SHIP_COLOR), thing: new THREE.Color(1.0, 0.82, 0.55),
+  ice: new THREE.Color(0.42, 0.80, 1.0), fire: new THREE.Color(1.0, 0.42, 0.10), lightning: new THREE.Color(0.52, 0.64, 1.0), stone: new THREE.Color(0.48, 0.455, 0.424), dark: new THREE.Color(0.4, 0.5, 0.7), mist: new THREE.Color(0.78, 0.84, 0.88), ghost: new THREE.Color(SHIP_COLOR), thing: new THREE.Color(1.0, 0.82, 0.55),
 };
 /** What it is called on a colour picker. */
 export const ownColour = (element: Element) => { const own = OWN[element]; if (element === "stone") return `#${own.getHexString()}`; const most = Math.max(own.r, own.g, own.b); return `#${own.clone().multiplyScalar(1 / most).getHexString()}`; };

@@ -4,6 +4,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
 import { Trodden, type Tread } from "./meadow/trodden";
+import { Life } from "./life/life";
+import { gradeOf, sunShare } from "./grade";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
 import { Buildings, chosen, ironLamps, lay, type Clad, type Own } from "./buildings/buildings";
 import { doorOf } from "./buildings/doors";
@@ -65,7 +67,7 @@ import { FieldPreview } from "./magic/fieldPreview";
 import { FieldPull } from "./magic/fieldPull";
 import { Magic } from "./magic/magic";
 import { Models } from "./magic/models";
-import type { FieldShape } from "../engine/fields";
+import type { FieldPulled, FieldShown } from "../engine/fields";
 import { TIMING } from "../engine/spells";
 import type { Fight, Look as Gaze } from "../engine/fight";
 import { underfoot, type Cover } from "../sound/hearing";
@@ -319,6 +321,7 @@ export class SceneView {
     direction: { value: new THREE.Vector2(0.82, 0.57) },
   };
   private weather: Weather;
+  private life: Life;
   /** Light that bounces around the viewer, from high quality up. */
   private bounce: Bounce | null = null;
   private clock = new THREE.Timer();
@@ -457,6 +460,7 @@ export class SceneView {
     this.lampLight = new LampLight(this.quality.level === "low");
     this.weather = new Weather(this.renderer, this.quality.level, this.lampLight.light);
     this.weather.onStrike = (storm) => this.sound.thunder(storm);
+    this.life = new Life(this.quality.level, this.rig.suns, this.foliageWind);
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.stale());
@@ -480,6 +484,7 @@ export class SceneView {
       this.roadGroup,
       this.lampLight.light,
       this.weather.group,
+      this.life.group,
       ...(this.bounce ? [this.bounce.light] : []),
       this.objectGroup,
     );
@@ -504,7 +509,7 @@ export class SceneView {
       (path) => this.callbacks.onStroke(path), (held) => this.steering.setBrushing(held), (at) => this.moveCarried(at));
     this.fieldPull = new FieldPull(this.renderer.domElement, this.camera, {
       field: () => (this.field?.pulled && !this.walker ? this.field : null),
-      pull: (long, done) => this.field?.pulled?.(long, done),
+      pull: (side, size, done) => this.field?.pulled?.({ [side]: size }, done),
       hold: (on) => { this.controls.enabled = !on; },
       note: (note) => this.callbacks.onNote(note),
     });
@@ -782,7 +787,7 @@ export class SceneView {
       this.rocks?.place(preview);
     }
     this.applyAtmosphere();
-    if (changed.has("objects") || changed.has("ground")) { this.rig.invalidate(); this.weather.stale(); }
+    if (changed.has("objects") || changed.has("ground")) { this.rig.invalidate(); this.weather.stale(); this.settleLife(preview); }
     // A change that is only being tried out keeps the handles as they are.
     if (preview === this.saved) this.setSelection(this.selected);
   }
@@ -809,6 +814,7 @@ export class SceneView {
     this.waters.fill(preview, this.outsideHeight, this.streams);
     this.air?.fill(preview, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0);
     this.buildObjects(preview.objects, preview);
+    this.settleLife(preview);
     this.resetView();
     if (view) {
       this.camera.position.copy(view.position);
@@ -825,6 +831,7 @@ export class SceneView {
     this.test?.cancel();
     this.probe?.cancel();
     this.preview = this.saved = null;
+    this.life.leave();
     this.setSelection([]);
     this.clearScene();
     this.rig.hide();
@@ -920,7 +927,7 @@ export class SceneView {
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
-    open: () => [this.rig.group, this.waters, this.selectionHelper, this.walker, this.guide, this.groundCover?.group].filter((item) => item !== null && item !== undefined) as THREE.Object3D[],
+    open: () => [this.rig.group, this.waters, this.selectionHelper, this.walker, this.guide, this.groundCover?.group, this.life.group].filter((item) => item !== null && item !== undefined) as THREE.Object3D[],
     waterLevel: (x: number, z: number) => (this.preview && waterLevelAt(this.preview, x, z)) ?? -1e4,
   };
   private ground = (x: number, z: number) => (this.preview ? groundHeight(this.preview.terrain, x, z) : 0);
@@ -1543,24 +1550,28 @@ export class SceneView {
     return treeKind(object) ? exportTrees([object], this.pictured.trees)[0] : this.pictured.models.model(object);
   }
 
-  /** Shows how large and dark a field spell is, ahead of where Play begins. Null takes it away. With `pulled` its far end can be pulled, which says how long it is then. */
-  showField(shape: FieldShape | null, pulled: ((long: number, done: boolean) => void) | null = null) {
+  /** Shows how large a field spell is and what it looks like, where Play begins. Null takes it away. With `pulled` it can be pulled longer, wider and higher, which says how large it is then. */
+  showField(shown: FieldShown | null, pulled: FieldPulled | null = null) {
     if (this.disposed) return;
-    if (!shape || this.walker || !this.preview) {
+    if (!shown || this.walker || !this.preview) {
       if (this.field) { if (this.field.pass) this.finish?.show(null); this.field.dispose(); this.field = null; }
       return;
     }
-    if (this.field) { this.field.shape = shape; this.field.pulled = pulled; return; }
-    const start = this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }, x = (start?.x ?? target.x) + ahead.x * 1.2, z = (start?.z ?? target.z) + ahead.z * 1.2;
-    const field = this.field = new FieldPreview(this.quality, this.camera, shape, { x, z, ahead }, (px, pz) => this.walkSurface(px, pz));
+    const before = this.field;
+    if (before) {
+      const was = before.shape.outline;
+      before.show(shown);
+      before.pulled = pulled;
+      // Another outline stands in another place. One that is pulled leaves the view where it is.
+      if (was === shown.shape.outline) return;
+    }
+    const start = before ? null : this.opening(this.preview), { target } = this.controls, yaw = start?.yaw ?? 0, ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+    const field = this.field ??= new FieldPreview(this.quality, this.camera, shown, { x: start?.x ?? target.x, z: start?.z ?? target.z, ahead }, (x, z) => this.walkSurface(x, z));
     field.pulled = pulled;
-    if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene);
-    // From above and beside it, so that its whole length can be seen.
-    const long = Math.min(shape.long, 220), middle = new THREE.Vector3(x + ahead.x * long * 0.46, 0, z + ahead.z * long * 0.46), away = long * Math.max(0.62, 0.9 / this.camera.aspect) + 9;
-    middle.y = this.walkSurface(middle.x, middle.z) + shape.high * 0.4;
-    const from = new THREE.Vector3(middle.x - ahead.z * away * 0.9 - ahead.x * away * 0.35, middle.y + away * 0.4 + 3, middle.z + ahead.x * away * 0.9 - ahead.z * away * 0.35);
+    if (!before) { if (field.pass) this.finish?.show(field.pass); else this.scene.add(field.scene); }
+    const { from, to } = field.view(this.camera.aspect);
     from.y = Math.max(from.y, this.lowest(from.x, from.z));
-    this.steering.go([from.toArray(), middle.toArray()]);
+    this.steering.go([from.toArray(), to.toArray()]);
   }
 
   /** Draws what an enemy and what a friend sees who stands in the field that is shown. */
@@ -1780,6 +1791,7 @@ export class SceneView {
       { name: "buildings", here: this.buildings.parent !== null, change: without(() => [this.buildings]) },
       { name: "streets", here: this.roadGroup.children.length > 0, change: without(() => [this.roadGroup]) },
       { name: "things", change: without(() => this.objectGroup.children.filter((child) => !own.includes(child))) },
+      { name: "life", change: without(() => [this.life.group]) },
       { name: "people", here: this.crowd.weights().length > 0, change: without(() => [this.crowd.group]) },
       { name: "water", here: this.waters.children.length > 0, change: without(() => [this.waters]) },
       { name: "mirror", here: this.reflections.on, change: () => { this.mirrored = false; return () => { this.mirrored = true; }; } },
@@ -2314,6 +2326,22 @@ export class SceneView {
     }
   }
 
+  /** Tells leaves, butterflies and birds what the world is like. */
+  private settleLife(preview: Preview) {
+    const ground = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < preview.terrain.size_m / 2 ? this.ground(x, z) : this.outsideHeight?.(x, z) ?? 0;
+    this.life.settle(preview, { ground, water: this.outdoors.waterLevel, meadow: (x, z) => this.grassAt(x, z) });
+  }
+
+  /** Leaves that fall, seeds in the light, butterflies and birds. */
+  private drawLife(delta: number, indoors: boolean) {
+    const { state } = this.rig;
+    if (!this.preview || !state) return;
+    this.life.update(delta, {
+      camera: this.camera, you: this.walker?.position ?? null, focus: this.controls.target, wind: this.foliageWind, flowers: this.groundCover?.blossoms ?? [], state,
+      snow: this.weather.falling.snow, white: this.weather.lying.snow, indoors, rows: this.renderer.domElement.height,
+    });
+  }
+
   private walkSurface(x: number, z: number): number {
     if (!this.preview) return 0;
     const terrain = groundHeight(this.preview.terrain, x, z);
@@ -2500,6 +2528,7 @@ export class SceneView {
     this.reflections.dispose();
     this.lampLight.dispose();
     this.weather.dispose();
+    this.life.dispose();
     this.bounce?.dispose();
     this.roadMaterial?.dispose();
     this.stoneMaterial?.dispose();
@@ -2612,6 +2641,8 @@ export class SceneView {
       this.buildings.light(this.rig.state, preview.lighting.neon);
       this.lampLight.shine(this.rig.state.lamps);
       this.air?.apply(this.rig.state, settings, this.below.on);
+      this.finish?.grade(gradeOf(this.rig.state, settings.hour));
+      this.finish?.sun(this.rig.state.lightDirection, sunShare(this.rig.state));
       this.bounce?.apply(this.rig.state, groundColour(this.rig.state), gradual);
       this.skyline?.light(this.rig.state);
       if (this.haloPoints) this.haloPoints.material.opacity = this.rig.state.lamps * 0.4;
@@ -3124,11 +3155,13 @@ export class SceneView {
       this.crowd.update(delta, position, player, this.guide ? [this.guide.position] : []),
     ];
     if (moved.includes(true)) this.rig.stale();
-    this.finish?.indoors(this.buildings.holds(position));
+    const indoors = this.buildings.holds(position);
+    this.finish?.indoors(indoors);
+    this.drawLife(this.paused ? 0 : delta, indoors);
     if (this.foes && this.magic && this.fight && this.rig.state) {
       const thuds = this.foes.update(this.paused ? 0 : delta, position);
       this.magic.update(this.paused ? 0 : delta, this.fight, thuds, this.camera, this.rig.state, this.scene.environment, this.foliageWind.direction.value);
-      if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw });
+      if (!this.paused && delta > 0) this.fightSound.hear(this.fight.happened, thuds, { ...this.walk, yaw: this.walkYaw }, this.fight.fields);
     }
     if (this.field && this.rig.state) this.field.update(delta, this.rig.state, this.scene.environment);
     if (this.groundCover && this.preview) {

@@ -10,7 +10,7 @@ import { COIL, GUST, HALO, RING, Ribbons, TETHER, type Band } from "./ribbons";
 
 const LIFE = new THREE.Color(1.1, 3.4, 0.9), GOLD = new THREE.Color(3.6, 2.7, 0.9), AIR = new THREE.Color(1.25, 1.32, 1.38), DUST = new THREE.Color(0.52, 0.45, 0.36), DRAG = new THREE.Color(1.5, 0.75, 2.9), SLEEP = new THREE.Color(0.42, 0.46, 1.5), SIDE = new THREE.Color(0.55, 2.1, 1.0);
 /** What somebody comes in, by what the spell that calls them is made of. */
-const COMES: Record<Spell["element"], THREE.Color> = { ice: new THREE.Color(0.9, 2.0, 3.4), fire: new THREE.Color(4.2, 1.5, 0.35), lightning: new THREE.Color(2.0, 1.9, 4.2), stone: new THREE.Color(2.3, 1.55, 0.75), dark: new THREE.Color(1.3, 0.55, 2.6), ghost: new THREE.Color(0.7, 3.0, 2.5), thing: new THREE.Color(2.6, 2.1, 1.3) };
+const COMES: Record<Spell["element"], THREE.Color> = { ice: new THREE.Color(0.9, 2.0, 3.4), fire: new THREE.Color(4.2, 1.5, 0.35), lightning: new THREE.Color(2.0, 1.9, 4.2), stone: new THREE.Color(2.3, 1.55, 0.75), dark: new THREE.Color(1.3, 0.55, 2.6), mist: new THREE.Color(1.5, 1.7, 1.9), ghost: new THREE.Color(0.7, 3.0, 2.5), thing: new THREE.Color(2.6, 2.1, 1.3) };
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 
 const VERTEX = `

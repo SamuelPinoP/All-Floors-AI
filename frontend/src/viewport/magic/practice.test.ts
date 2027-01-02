@@ -95,6 +95,18 @@ describe("the practice ground of a spell", () => {
     expect(round.fits(spell("fire"))).toBe(false);
   });
 
+  it("puts the golem where a field of any outline catches it, and walks where one follows the player", () => {
+    const field = { darkness: 0.7, stays: 60, blinds: true }, sizes = { wall: [12, 1.5, 4], ring: [12, 2, 3], dome: [12, 2, 6], cone: [14, 12, 4], path: [30, 3, 2], line: [18, 2.5, 3] } as const;
+    for (const outline of ["ring", "dome", "cone", "path", "line"] as const) for (const at of outline === "dome" ? ["aim", undefined] as const : [undefined]) {
+      const [long, wide, high] = sizes[outline], shown = shownHere(spell("fire", { count: 1, damage: 9, field: { ...field, long, wide, high, outline, at } })), round = new Round(shown);
+      let least = Infinity;
+      for (let t = 0; t < 6; t += 1 / 60) { round.step(1 / 60); least = Math.min(least, round.fight.foes[0].foe.health); }
+      expect(least, `${outline} ${at}`).toBeLessThan(1e9);
+    }
+    const changed = spell("fire", { field: { ...field, long: 12, wide: 2, high: 3, outline: "ring" } });
+    expect(new Round(changed).fits({ ...changed, field: { ...changed.field!, outline: "dome" } })).toBe(false);
+  });
+
   it("casts every part of a spell but its dark glass, and shows what changes about any of them", () => {
     const FIELD = { long: 30, wide: 8, high: 5, darkness: 0.7, stays: 6, blinds: true };
     const fire = { element: "fire", way: "throw", count: 3, damage: 9 } as const, dark = { element: "dark", way: "throw", count: 1, damage: 0, field: FIELD } as const;
