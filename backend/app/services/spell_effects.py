@@ -12,7 +12,7 @@ from typing import Any, NamedTuple
 from app.services.spells import MOST_EFFECTS, Effect
 
 # The same numbers as in `engine/fight.ts`: how much of a hit burns on each second, and how long things last.
-BURN, BURNS, FROZEN, STUNNED, KNOCK = 0.08, 4.0, 2.8, 1.6, 1.8
+BURN, BURNS, FROZEN, STUNNED, KNOCK, SLEEPS = 0.08, 4.0, 2.8, 1.6, 1.8, 6.0
 # What each kind does by itself, so a sentence that only says so adds nothing.
 _OWN = {"ice": ("slow", "freeze"), "fire": ("burn",), "lightning": ("stop",), "stone": ("push",), "dark": ("blind",),
         "ghost": ()}
@@ -31,6 +31,10 @@ _SAID = [(what, re.compile(rf"\b(?:{said}){_TAIL}(?![\w'])", re.I)) for what, sa
                rf"{_WHOM.replace('<whom>', '<whom2>')})?|protect(?:s|ing)?\s+{_WHOM.replace('<whom>', '<whom3>')}"),
     ("push", rf"(?:push|knock|blow|fling)(?:e?s|ing)?\s+{_THEM}(?:\s+(?:back(?:wards)?|away|over|down))?"
              rf"|(?:push|knock|blow)(?:e?s|ing)?\s+(?:back|away)\s+{_THEM}|knock\s?back|pushing"),
+    ("pull", rf"(?:pull|drag|draw|suck|yank)(?:s|ing)?\s+{_THEM}"
+             r"(?:\s+(?:closer|in|near(?:er)?|towards?\s+(?:me|you|us)|to\s+(?:me|you|us)))*"),
+    ("sleep", rf"(?:puts?|sends?|lulls?|putting)\s+{_THEM}\s+(?:in)?to\s+sleep"
+              rf"|(?:makes?|lets?)\s+{_THEM}\s+(?:fall\s+a)?sleep"),
     ("slow", rf"slow(?:s|ing)(?:\s+down)?(?:\s+{_THEM})?(?:\s+down)?|slow\s+(?:down\s+)?{_THEM}(?:\s+down)?"),
     ("freeze", rf"freez(?:es?|ing)\s+{_THEM}"),
     ("stop", rf"(?:stun|paraly[sz]|immobili[sz])(?:n?e?s|n?ing|e)?\s+{_THEM}|(?:hold|stop)s?\s+{_THEM}"
@@ -40,7 +44,8 @@ _SAID = [(what, re.compile(rf"\b(?:{said}){_TAIL}(?![\w'])", re.I)) for what, sa
 )]
 _USUAL = {"heal": Effect(what="heal", whom="you", much=20),
           "shield": Effect(what="shield", whom="you", much=40, lasts=8),
-          "push": Effect(what="push", much=8), "slow": Effect(what="slow", much=0.5),
+          "push": Effect(what="push", much=8), "pull": Effect(what="pull", much=14),
+          "sleep": Effect(what="sleep", much=0, lasts=SLEEPS), "slow": Effect(what="slow", much=0.5),
           "freeze": Effect(what="freeze", much=0, lasts=FROZEN), "stop": Effect(what="stop", much=0, lasts=STUNNED),
           "blind": Effect(what="blind", much=0, lasts=4), "burn": Effect(what="burn", much=5, lasts=BURNS)}
 
@@ -79,7 +84,7 @@ def read_effects(text: str) -> tuple[list[Said], str]:
             parts = match.groupdict()
             much, lasts = parts["much"], parts["lasts"]
             values: dict[str, Any] = {"whom": _whom(parts, _USUAL[what].whom)}
-            if much and what in ("heal", "shield", "push", "burn"):
+            if much and what in ("heal", "shield", "push", "pull", "burn"):
                 values["much"] = float(much)
             elif much and what == "slow":
                 values["much"] = min(1.0, float(much) / 100 if float(much) > 1 else float(much))
@@ -110,7 +115,7 @@ def give(part: dict[str, Any], wanted: list[Said]) -> list[dict[str, Any]]:
         if not exact and effect.what in _OWN[part["element"]] and not part.get("does"):
             continue
         # What is healed or pushed adds up over everything that lands, and the sentence means all of it.
-        if effect.what in ("heal", "push") and not each and part["count"] > 1:
+        if effect.what in ("heal", "push", "pull") and not each and part["count"] > 1:
             effect = effect.model_copy(update={"much": round(effect.much / part["count"], 2)})
         does = [old for old in does if (old["what"], old["whom"]) != (effect.what, effect.whom)] + [effect.model_dump()]
     return [] if does == usual else does[:MOST_EFFECTS]
@@ -138,7 +143,8 @@ def effects_told(part: dict[str, Any]) -> str:
         while_ = f" for {lasts:g} second{'' if lasts == 1 else 's'}" if lasts else ""
         said.append({
             "heal": f"heals {whom} {round(much * count):g}", "shield": f"shields {whom} against {much:g}{while_}",
-            "push": f"pushes {whom} away", "slow": f"slows {whom} by {round(much * 100)}%",
+            "push": f"pushes {whom} away", "pull": f"pulls {whom} closer",
+            "sleep": f"puts {whom} to sleep{while_}", "slow": f"slows {whom} by {round(much * 100)}%",
             "freeze": f"freezes {whom}{while_}", "stop": f"holds {whom} still{while_}",
             "blind": f"blinds {whom}{while_}", "burn": f"burns {whom}{while_}",
             "damage": f"takes {much * count:g} of your own health",

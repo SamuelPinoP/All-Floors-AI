@@ -17,7 +17,7 @@ ICE = {"id": "s1", "name": "Ice shards", "key": "q", "element": "ice", "way": "t
     ("Create a fire spell with R that drains their health", "fire", "with health", "that heals me 20"),
     ("Make a lightning spell that jumps from one enemy to the next", "lightning", "jump from one enemy",
      "as many as 60"),
-    ("Create an ice spell that pulls the enemy closer", "ice", "move enemies like that", "pushes enemies away"),
+    ("Create an ice spell that lifts the enemy up", "ice", "move enemies like that", "pulls enemies closer"),
     ("Create a fire spell that explodes on impact and hurts everyone nearby", "fire", "blow up", "hurts what it hits"),
     ("Create an ice spell on F that summons three wolves", "ice", "call creatures", "a ghost ship"),
     ("Create a dark spell with a field of purple glass", "dark", "take another color", "can take any color"),
@@ -52,7 +52,7 @@ def test_nothing_is_said_when_nothing_is_missing(message) -> None:
 
 
 def test_several_missing_things_share_one_sentence() -> None:
-    notes = read("Create an ice spell that makes me invincible and pulls enemies closer", EMPTY).notes
+    notes = read("Create an ice spell that makes me invincible and lifts enemies up", EMPTY).notes
     assert notes == ("A spell can't make anybody invincible or move enemies like that yet, so I left that out. It can "
                      "shield you: say \"that shields me against 50\".",)
 

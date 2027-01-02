@@ -94,7 +94,7 @@ export class Round {
     const [{ foe }] = fight.foes, [x, , z] = foe.home.position;
     // Every cast finds the golem as the first one did, so two looks can be compared.
     foe.health = foe.full;
-    foe.chill = foe.frozen = foe.burning = foe.burnt = foe.charred = foe.stunned = foe.reels = foe.push.x = foe.push.z = 0;
+    foe.chill = foe.frozen = foe.burning = foe.burnt = foe.charred = foe.stunned = foe.reels = foe.sleeps = foe.push.x = foe.push.z = 0;
     foe.x = x; foe.z = z;
     this.mine[0] = this.copy();
     fight.waits.clear();

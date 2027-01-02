@@ -59,6 +59,13 @@ export class FightSound {
         else if (element === "stone") at("golem-fall", goal[0], goal[2], 0.55 * much, 1.3);
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
+      } else if (event.what === "touches") {
+        // Light things ring, and what moves somebody rushes.
+        const { x, z } = event.who ?? ear;
+        if (event.effect === "heal") { at("ice-form", x, z, 0.5, 1.9); at("ice-form", x, z, 0.35, 2.4); }
+        else if (event.effect === "shield") at("ice-frost", x, z, 0.7, 1.5);
+        else if (event.effect === "sleep") at("ice-form", x, z, 0.5, 0.55);
+        else if (event.effect === "push" || event.effect === "pull") at("golem-swing", x, z, 0.7, event.effect === "push" ? 1.2 : 0.75);
       } else if ("foe" in event) {
         const { x, z, tall } = event.foe, own = event.foe.pitch ?? 1, size = Math.min(1.5, Math.max(0.65, 3.6 / tall)) * own;
         if (event.what === "freezes") at("ice-frost", x, z, 0.9);

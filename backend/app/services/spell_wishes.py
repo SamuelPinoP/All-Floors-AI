@@ -38,7 +38,7 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
     (rf"(?:push|pull|knock|blow|fling|toss|drag|lift|suck)\w*\s+(?:{_THEM}\s*)?(?:back(?:wards)?|away|up"
      rf"|towards? \w+|in(?:to)?"
      rf" the \w+|down|over|closer|together)|knock\s?back|(?:push|pull|fling|drag|lift)\w*\s+{_THEM}",
-     "move enemies like that", "It can push them: say \"that pushes enemies away\"."),
+     "move enemies like that", "It can push them or pull them: say \"that pulls enemies closer\"."),
     (r"(?:bounc|ricochet|chain)\w*(?:\s+(?:to|between|from|off|the|nearby|other|enem\w+|walls?|one|next|another))*"
      rf"|(?:jump|leap|spread|arc)\w*\s+(?:from\s+(?:one \w+|{_THEM})\s+to\s+"
      rf"(?:(?:the )?(?:next|others?)|another|{_THEM})(?:\s+(?:one|enemy|target))?|between\s+\w+|to (?:other"

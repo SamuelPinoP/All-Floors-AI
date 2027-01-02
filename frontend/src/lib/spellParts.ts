@@ -1,4 +1,4 @@
-import { BURN, BURNS, FROZEN, KNOCK, STUNNED } from "../engine/fight";
+import { BURN, BURNS, FROZEN, KNOCK, SLEEPS, STUNNED } from "../engine/fight";
 import type { Effect, Spell, SpellPart } from "../engine/spells";
 import { PLAIN_LOOK } from "../engine/spells";
 
@@ -15,6 +15,8 @@ export const EFFECTS: Record<What, { name: string; much?: [label: string, unit: 
   stop: { name: "Stops for a moment", lasts: true, starts: { what: "stop", whom: "enemies", much: 0, lasts: STUNNED } },
   blind: { name: "Blinds", lasts: true, starts: { what: "blind", whom: "enemies", much: 0, lasts: 4 } },
   push: { name: "Pushes away", much: ["How hard", "m/s", 40], starts: { what: "push", whom: "enemies", much: 8, lasts: 0 } },
+  pull: { name: "Pulls closer", much: ["How hard", "m/s", 40], starts: { what: "pull", whom: "enemies", much: 14, lasts: 0 } },
+  sleep: { name: "Puts to sleep", lasts: true, starts: { what: "sleep", whom: "enemies", much: 0, lasts: SLEEPS } },
   heal: { name: "Heals", much: ["Health", "", 300], starts: { what: "heal", whom: "you", much: 20, lasts: 0 } },
   shield: { name: "Shields", much: ["Health it holds back", "", 300], lasts: true, starts: { what: "shield", whom: "you", much: 40, lasts: 8 } },
 };

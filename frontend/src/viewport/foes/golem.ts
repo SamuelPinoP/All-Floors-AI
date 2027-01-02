@@ -40,6 +40,7 @@ export class Golem {
   private phase = Math.random();
   private time = Math.random() * 20;
   private pace = 0;
+  private dozes = 0;
   private awake = 0;
   /** How much of its glow is left: it goes out when it can't see. */
   private lit = 1;
@@ -103,7 +104,7 @@ export class Golem {
     look.time.value += delta;
     for (const [part, spell] of [[look.ice, foe.iced], [look.fire, foe.lit]] as const) { const { turn, full, bright } = spell ? dyeOf(spell) : PLAIN; part.value.set(turn, full, bright); }
     if (foe.beaten) return this.lie(delta, ground);
-    this.lit += ((foe.blind ? 0.04 : 1) - this.lit) * (1 - Math.exp(-delta * 5));
+    this.lit += ((foe.blind || foe.sleeps ? 0.04 : 1) - this.lit) * (1 - Math.exp(-delta * 5));
     look.heat.value = 2.4 + 1.3 * Math.sin(this.time * 1.7) * 0.4 + (foe.doing === "strike" ? 2.5 * ease(0, BLOW.lands, foe.since) * (1 - ease(BLOW.lands, BLOW.over, foe.since)) : 0);
     // In the dark its eyes and the fire inside go out.
     look.heat.value *= this.lit;
@@ -149,7 +150,9 @@ export class Golem {
     const t = foe.doing === "strike" ? foe.since : -1, up = t < 0 ? 0 : ease(0, BLOW.lands * 0.72, t) * (1 - ease(BLOW.lands * 0.80, BLOW.lands, t)), smash = t < 0 ? 0 : ease(BLOW.lands * 0.80, BLOW.lands, t) * (1 - ease(BLOW.lands + 0.45, BLOW.over, t));
     const roar = ease(0, 0.18, this.roar) * (1 - ease(0.6, 1.1, this.roar));
     // Which way the last hits push it, seen from itself.
-    const cos = Math.cos(foe.turn), sin = Math.sin(foe.turn), pushed = { ahead: this.lean.x * sin + this.lean.y * cos + 0.13 * reels, side: this.lean.x * cos - this.lean.y * sin };
+    // Asleep, it hangs over where it stands.
+    this.dozes += ((foe.sleeps > 0 ? 1 : 0) - this.dozes) * follow(foe.sleeps > 0 ? 2 : 7);
+    const cos = Math.cos(foe.turn), sin = Math.sin(foe.turn), pushed = { ahead: this.lean.x * sin + this.lean.y * cos + 0.13 * reels + 0.34 * this.dozes, side: this.lean.x * cos - this.lean.y * sin };
 
     // Feet: each stays where it is while it carries, and swings ahead in between.
     const carries = 0.64, reach = this.pace * cycle * carries;

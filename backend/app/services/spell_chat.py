@@ -1006,8 +1006,8 @@ def told(
         said.append(more)
     if spell["aim"] == "enemy" and spell["element"] != "ice" and (not spell.get("does") or any(
             effect in spell["does"] for effect in usual_effects(spell)[1:])):
-        burns = spell["element"] == "fire"
-        said.append("It keeps burning for a while." if burns else "It can't move for a moment after.")
+        said.append({"fire": "It keeps burning for a while.", "stone": "Each hit makes it stagger back."}.get(
+            spell["element"], "It can't move for a moment after."))
     if looks := look_told(spell.get("look")):
         said.append(looks)
     said += _with_it(spell)

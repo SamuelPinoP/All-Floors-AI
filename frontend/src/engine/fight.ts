@@ -50,6 +50,8 @@ export type Happening =
   | { what: "strikes" | "hits" | "sinks" | "rises"; ally: Ally }
   | { what: "opens" | "closes"; field: Field }
   | { what: "crashes"; stone: Stone }
+  /** An effect that came to somebody, or to the player where that is null. `way` is where a push or a pull goes. */
+  | { what: "touches"; effect: Effect["what"]; who: Foe | Ally | null; way: V3 }
   | { what: "hurt" | "down" };
 
 /** Metres from which an enemy can be aimed at, and how far from the middle of the view, in radians. */
@@ -66,6 +68,8 @@ export const BURNS = 4;
 export const BURN = 0.08;
 /** Seconds an enemy stands still after lightning. */
 export const STUNNED = 1.6;
+/** Seconds of sleep when nobody says how long. */
+export const SLEEPS = 6;
 /** What a rock does: how hard it knocks an enemy back, the fastest that one as tall as a golem stumbles, both in metres a second, and for how many seconds. */
 export const KNOCK = 1.8, STUMBLES = 3.4, REELS = 0.85;
 /** Seconds after darkness until an enemy sees again. */
@@ -156,6 +160,7 @@ export class Fight {
     const fade = Math.exp(-dt * 5.5);
     this.thrown.x *= fade;
     this.thrown.z *= fade;
+    this.clock += dt;
     this.player.calm += dt;
     if ((this.player.shielded -= dt) <= 0) this.player.shield = this.player.shielded = 0;
     if (this.player.calm > RECOVERS) this.player.health = Math.min(this.player.full, this.player.health + HEALS * dt);
@@ -337,9 +342,24 @@ export class Fight {
   private affect(foe: Foe, { what, much, lasts }: Effect, share: number, way: V3, spell: Spell | null) {
     const inside = spell === null;
     if (what === "shield") return;
+    if (what === "pull") {
+      // Towards whoever cast it, and not into them.
+      const x = this.at.x - foe.x, z = this.at.z - foe.z, away = Math.hypot(x, z);
+      way = away > 0.01 ? [x / away, 0, z / away] : way;
+      // What it slides is a seventh of how fast it goes, and that ends before them.
+      const room = Math.max(0, (away - foe.wide * 0.5 - 1.6) * 7 - foe.push.x * way[0] - foe.push.z * way[2]);
+      much = Math.min(much, inside ? room / Math.max(1e-6, share * 7) : room);
+    }
+    this.tell(what, foe, way);
     if (what === "damage") this.hurt(foe, much * share * foe.through(spell?.element), way, spell ? this.force(spell) : 0);
     else if (what === "heal") foe.health = Math.min(foe.full, foe.health + much * share);
-    else if (what === "push") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); if (spell?.element === "stone") this.stagger(foe); }
+    else if (what === "sleep") {
+      foe.sleeps = Math.max(foe.sleeps, lasts || SLEEPS);
+      foe.awake = false;
+      foe.heard = null;
+      if (foe.doing === "strike") foe.begin("rest");
+    }
+    else if (what === "push" || what === "pull") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); if (what === "push" && spell?.element === "stone") this.stagger(foe); }
     else if (what === "slow") { foe.chill = Math.max(foe.chill, much); foe.iced = spell; }
     else if (what === "blind") foe.blind = Math.max(foe.blind, lasts || (inside ? SEES_AFTER : 4));
     else if (what === "burn") {
@@ -364,6 +384,7 @@ export class Fight {
 
   private affectPlayer({ what, much, lasts }: Effect, share: number, x: number, z: number) {
     const { player, thrown } = this;
+    this.tell(what, null, [x, 0, z]);
     if (what === "damage") this.wound(much * share);
     else if (what === "heal") player.health = Math.min(player.full, player.health + much * share);
     else if (what === "shield") { player.shield = Math.max(player.shield, much); player.shielded = Math.max(player.shielded, lasts || 8); }
@@ -371,11 +392,26 @@ export class Fight {
   }
 
   private affectAlly(ally: Ally, { what, much, lasts }: Effect, share: number, x: number, z: number) {
+    this.tell(what, ally, [x, 0, z]);
     if (what === "damage") this.woundAlly(ally, much * share);
     else if (what === "heal") ally.health = Math.min(ally.full, ally.health + much * share);
     else if (what === "shield") { ally.shield = Math.max(ally.shield, much); ally.shielded = Math.max(ally.shielded, lasts || 8); }
     else if (what === "push") { ally.push.x += x * much * share; ally.push.z += z * much * share; }
   }
+
+  /** Says that an effect came to somebody. Many at once, or a field that goes on and on, are told now and then. */
+  private tell(effect: Effect["what"], who: Foe | Ally | null, way: V3) {
+    if (effect === "damage") return;
+    const key = who ?? this.player, told = this.told.get(key) ?? {};
+    if (this.clock - (told[effect] ?? -1) < 0.3) return;
+    told[effect] = this.clock;
+    this.told.set(key, told);
+    this.happened.push({ what: "touches", effect, who, way });
+  }
+  private told = new WeakMap<object, Partial<Record<Effect["what"], number>>>();
+  private clock = 0;
+  /** Where the player stands. */
+  get feet() { const { x, y, z } = this.at; return { x, y, z }; }
 
   /** What each kind does by itself. */
   private usual(target: Foe, spell: Spell, bolt: Bolt) {
@@ -424,6 +460,7 @@ export class Fight {
   hurt(foe: Foe, amount: number, way: V3, force: number) {
     foe.health = Math.max(0, foe.health - amount);
     foe.awake = true;
+    foe.sleeps = 0;
     foe.shaken.x += way[0] * force;
     foe.shaken.z += way[2] * force;
     if (!foe.frozen) { foe.push.x += way[0] * force * 0.16; foe.push.z += way[2] * force * 0.16; }
@@ -467,6 +504,12 @@ export class Fight {
     if (foe.stunned > 0) {
       foe.stunned = Math.max(0, foe.stunned - dt);
       foe.pace = 0;
+      return this.put(foe, live);
+    }
+    if (foe.sleeps > 0) {
+      foe.sleeps = Math.max(0, foe.sleeps - dt);
+      foe.pace = 0;
+      this.rise(foe, dt, 0, 1.2);
       return this.put(foe, live);
     }
     if (foe.reels > 0) {

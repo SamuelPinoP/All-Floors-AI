@@ -574,3 +574,44 @@ describe("a stone spell", () => {
     }
   });
 });
+
+describe("effects that are seen on whoever they touch", () => {
+  const spell = (effect: Partial<Effect>, more: Partial<Spell> = {}): Spell => ({ ...ICE, count: 1, does: [{ what: "heal", whom: "enemies", much: 0, lasts: 0, ...effect }], ...more });
+  const after = (one: Spell, seconds = 3) => {
+    const all = begin([golem("g", 0, -12)], [one]), [{ foe }] = all.fight.foes;
+    all.run(0.1);
+    all.fight.cast("q", all.look);
+    all.run(seconds);
+    return { ...all, foe, told: all.happened.flatMap((event) => (event.what === "touches" ? [event] : [])) };
+  };
+
+  it("pulls an enemy closer, but not into the player", () => {
+    const { foe, told } = after(spell({ what: "pull", much: 14 }));
+    expect(foe.z).toBeGreaterThan(-10.5);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ effect: "pull", who: foe });
+    expect(told[0].way[2]).toBeCloseTo(1);
+    expect(after(spell({ what: "pull", much: 40 }, { count: 40 }), 5).foe.z).toBeLessThan(-1.5);
+  });
+
+  it("puts an enemy to sleep until the time is over or a blow wakes it", () => {
+    const { foe, run, fight } = after(spell({ what: "sleep", lasts: 4 }), 2);
+    expect(foe.sleeps).toBeGreaterThan(0);
+    const before = foe.sleeps;
+    run(1);
+    expect(foe.sleeps).toBeCloseTo(before - 1, 1);
+    expect(foe.pace).toBe(0);
+    fight.hurt(foe, 1, [0, 0, -1], 1);
+    expect(foe.sleeps).toBe(0);
+    expect(foe.awake).toBe(true);
+  });
+
+  it("tells of what comes to the player, and of many at once only now and then", () => {
+    const { told, fight } = after(spell({ what: "shield", whom: "you", much: 30, lasts: 20 }, { count: 30, aim: "look" }));
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.length).toBeLessThan(6);
+    expect(told.every(({ effect, who }) => effect === "shield" && who === null)).toBe(true);
+    expect(fight.player.shield).toBe(30);
+    expect(fight.feet).toEqual({ x: 0, y: 0, z: 0 });
+  });
+});

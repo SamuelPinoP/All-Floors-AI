@@ -69,6 +69,7 @@ export class Puppet {
       if (how === "charge" && t < lands) roll += Math.sin(t * 46) * 0.05 * ease(0, lands, t);
     }
     if (foe.reels > 0) { pitch -= 0.20 * Math.min(1, foe.reels * 2.5); roll += Math.sin(time * 9) * 0.12 * Math.min(1, foe.reels * 2); }
+    if (foe.sleeps > 0) { roll += 0.16 + Math.sin(time * 1.1) * 0.03; pitch += 0.10; }
     if (foe.stunned > 0) { roll += Math.sin(time * 71) * 0.06; pitch += Math.sin(time * 83) * 0.05; }
     // It shakes before it breaks out of the ice.
     if (still && foe.frozen < 0.7) roll += Math.sin(foe.frozen * 90) * 0.03 * (1 - foe.frozen / 0.7);

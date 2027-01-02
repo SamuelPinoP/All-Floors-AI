@@ -183,7 +183,7 @@ export class Wraith {
     }
     this.follow(delta);
     if (foe.beaten) return this.ends(delta, ground);
-    this.lit += ((foe.blind ? 0.02 : 1) * (1 - 0.8 * (foe.frozen > 0 ? 1 : 0)) - this.lit) * (1 - Math.exp(-delta * 5));
+    this.lit += ((foe.blind || foe.sleeps ? 0.02 : 1) * (1 - 0.8 * (foe.frozen > 0 ? 1 : 0)) - this.lit) * (1 - Math.exp(-delta * 5));
     group.position.set(foe.x, foe.y, foe.z);
     group.rotation.y = foe.turn;
     if (foe.frozen > 0) {
