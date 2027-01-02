@@ -217,7 +217,9 @@ export class Touches {
       if (!sleeps && dream.there <= 0) { this.dreams.delete(foe); continue; }
       this.dreams.set(foe, dream);
       // Mist of light that circles slowly over its head, and sinks around it grain by grain.
-      const over = Math.max(0.36, foe.tall * 0.24), head = new THREE.Vector3(foe.x + Math.sin(foe.turn) * foe.tall * 0.07, foe.y + foe.tall * 0.94, foe.z + Math.cos(foe.turn) * foe.tall * 0.07);
+      // People sit down on the ground to sleep, so their head is lower. Whoever is large has a wide head.
+      const person = foe.home.kind === "person", over = 0.22 + Math.max(0, foe.tall - 1.8) * 0.42, ahead = foe.tall * (person ? 0.02 : 0.07);
+      const head = new THREE.Vector3(foe.x + Math.sin(foe.turn) * ahead, foe.y + foe.tall * (person ? 0.52 : 1.01), foe.z + Math.cos(foe.turn) * ahead);
       for (const seed of dream.seeds) shown.push({ kind: HALO, from: head, to: new THREE.Vector3(over * (0.75 + 0.5 * seed), foe.tall * 0.12, 0), age: 0, seed, wide: 1, power: dream.there * 0.9, colour: SLEEP });
       if (sleeps) for (dream.due += delta * 12 * (0.5 + 0.5 * share); dream.due > 1; dream.due--) {
         const turn = roll(0, 6.28), wide = over * roll(0.8, 1.4);

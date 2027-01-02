@@ -84,7 +84,7 @@ const FRAGMENT = `
     #ifdef PICTURE
       there *= clamp((farAt(gl_FragCoord.xy / screen) - vAway) / 0.15, 0.0, 1.0);
     #endif
-    there *= smoothstep(0.3, 1.0, vAway);
+    there *= smoothstep(0.35, vKind > 0.5 && vKind < 1.5 ? 2.6 : 1.3, vAway);
     float thick = there * (0.55 * body + 0.35 * core) * vTint.w;
     vec3 day = skyLight * 0.9 + sunLight * 0.10;
     // Air is lit by the world. Light shines by itself, but covers a little too, so it shows before a bright sky.
@@ -122,7 +122,7 @@ export class Ribbons extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Sha
       const { kind, from, to, age, seed, wide, power, colour } = bands[i];
       start.setXYZW(i, from.x, from.y, from.z, kind);
       goal.setXYZW(i, to.x, to.y, to.z, age);
-      is.setXYZW(i, seed, wide, kind === GUST ? wide * 0.30 : kind === RING ? wide * 0.17 * (1 - 0.6 * age) : kind === TETHER ? 0.07 + wide * 0.04 : to.x * (kind === HALO ? 0.34 : 0.13), power);
+      is.setXYZW(i, seed, wide, kind === GUST ? wide * 0.30 : kind === RING ? wide * 0.17 * (1 - 0.6 * age) : kind === TETHER ? 0.07 + wide * 0.04 : kind === HALO ? to.x * 0.34 : wide * 0.155, power);
       tint.setXYZW(i, colour.r, colour.g, colour.b, kind === GUST || kind === RING ? 1.7 : kind === TETHER ? 0.55 : kind === HALO ? 1.6 : 0.6);
     }
     for (const part of this.parts) part.needsUpdate = shown > 0;

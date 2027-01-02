@@ -52,7 +52,7 @@ it("blows the way of a push, and the gust is gone soon after", () => {
 
 it("draws threads from whoever is pulled to the player, and lets light circle over a sleeper until they wake", () => {
   const { touches, group } = stage(), bands = group.children[1] as THREE.Mesh<THREE.InstancedBufferGeometry>;
-  const foe = { x: 8, y: 1, z: -4, tall: 3, turn: 0, sleeps: 5, beaten: false } as unknown as Foe;
+  const foe = { x: 8, y: 1, z: -4, tall: 3, turn: 0, sleeps: 5, beaten: false, home: { kind: "prop" } } as unknown as Foe;
   touches.happen({ what: "touches", effect: "pull", who: foe, way: [-1, 0, 0] }, nobody.feet);
   for (let i = 0; i < 12; i++) touches.update(1 / 60, nobody, EYE);
   const start = bands.geometry.getAttribute("start"), goal = bands.geometry.getAttribute("goal");
