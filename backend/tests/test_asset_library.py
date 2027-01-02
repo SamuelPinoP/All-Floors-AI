@@ -91,7 +91,7 @@ def test_every_world_can_use_the_starters(client):
     """The Add panel draws its pictures from these recipes, so what lands has to be the same thing."""
     offered = client.get("/api/starters").json()["starters"]
     assert len({item["id"] for item in offered}) == len(offered) > 20
-    groups = {"Homes", "Walls", "Bridges", "City", "Trees and plants", "For games", "Cars", "Street"}
+    groups = {"Homes", "Walls", "Bridges", "City", "Trees and plants", "For games", "Creatures", "Cars", "Street"}
     assert groups == {item["group"] for item in offered}
     project = client.get("/api/projects").json()["projects"][0]
     for item in offered:

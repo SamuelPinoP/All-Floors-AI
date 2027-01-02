@@ -202,7 +202,7 @@ def test_his_sentence_makes_twenty_shards_on_q_and_an_enemy_to_land_them_on(worl
 
 def test_what_an_enemy_glows_in_and_sounds_like_stays_with_another_size(world):
     client, project = world
-    world_now = say(client, project, "Add two enemies")["project"]
+    world_now = say(client, project, "Add two golems")["project"]
     first, other = [each for each in world_now["preview"]["objects"] if (each.get("parts") or {}).get("foe")]
     edit = {"commands": [{"type": "update_object", "object_id": first["id"], "glow": "#5aa8ff"},
                          {"type": "update_object", "object_id": first["id"], "height": 6}]}
@@ -281,12 +281,23 @@ def test_a_new_enemy_comes_in_several_designs_and_one_step_undoes_it(world):
 
 
 @pytest.mark.parametrize(("message", "count"), [
-    ("Add two enemies", 2), ("add three stone golems", 3), ("Add 2 enemies", 2)])
+    ("Add two golems", 2), ("add three stone golems", 3), ("Add 2 wraiths", 2)])
 def test_the_chat_adds_enemies(world, message, count):
     client, project = world
     preview = say(client, project, message)["project"]["preview"]
     foes = [item for item in preview["objects"] if (item.get("parts") or {}).get("foe")]
     assert len(foes) == count
+
+
+@pytest.mark.parametrize(("message", "count"), [("Add two enemies", 2), ("Add 3 enemies", 3)])
+def test_enemies_without_a_name_come_as_designs_of_so_many(world, message, count):
+    client, project = world
+    turn = say(client, project, message)["project"]["chat_messages"][-1]
+    offered = turn["designs"]["rounds"][-1]["designs"]
+    assert len(offered) == 4 and f"{count} of them" in turn["reply"]
+    answer = client.post(f"/api/projects/{project['id']}/designs/{turn['id']}/pick", json={"design": offered[0]["id"]})
+    foes = [item for item in answer.json()["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert len(foes) == count and len({item["label"] for item in foes}) == 1
 
 
 def test_a_new_world_that_begins_with_a_spell_has_it(client):
