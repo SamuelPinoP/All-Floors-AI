@@ -23,13 +23,17 @@ const PARTS: ReadonlyArray<[keyof CreatureLook, string, number, number]> = [
 const IDLE = 220;
 
 /** What a creature is: its kind, its parts, what it wears and its colors. Each change models it anew, which takes a moment. */
-export function CreatureEditor({ object, busy, edit, onTry }: { object: SceneObject; busy: boolean; edit: EditScene; onTry: (object: SceneObject | null) => void }) {
+export function CreatureEditor({ object, busy, edit, onTry, own: mine }: {
+  object: SceneObject; busy: boolean; edit?: EditScene; onTry: (object: SceneObject | null) => void;
+  /** For one that isn't in the world: the kinds it can be, and what to do with another kind and with a changed look. */
+  own?: { kinds: typeof KIND_NAMES; turn: (kind: string) => void; keep: (object: SceneObject) => void };
+}) {
   const wait = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(wait.current), []);
   const draft = useDraft(creatureOf(object), (shape) => {
     window.clearTimeout(wait.current);
     if (shape) wait.current = window.setTimeout(() => onTry(creatureAs(object, shape)), IDLE); else onTry(null);
-  }, (shape) => edit(creatureEdit(object, shape)));
+  }, async (shape) => { if (!mine) return edit?.(creatureEdit(object, shape)); mine.keep(creatureAs(object, shape)); return true; });
   const shape = draft.value, { look } = shape, { kind } = look, commit = () => void draft.commit();
   const put = (change: Partial<Look>) => ({ ...shape, look: { ...look, ...change } }), choose = (change: Partial<Look>) => void draft.choose(put(change));
   const slider = (name: keyof CreatureLook, label: string, min: number, max: number) => (
@@ -41,7 +45,7 @@ export function CreatureEditor({ object, busy, edit, onTry }: { object: SceneObj
 
   return <>
     <FieldGroup title="Creature" hint="100% is as its kind usually is.">
-      <Select label="Kind" value={kind} options={KIND_NAMES} disabled={busy} onChange={(value) => void edit({ type: "update_object", object_id: object.id, creature: { kind: value } })} />
+      <Select label="Kind" value={kind} options={mine?.kinds ?? KIND_NAMES} disabled={busy} onChange={(value) => (mine ? mine.turn(value) : void edit?.({ type: "update_object", object_id: object.id, creature: { kind: value } }))} />
       <Select label="Covered in" value={look.coat} options={COATS} disabled={busy} onChange={(coat) => choose({ coat })} />
       <Select label="Pattern" value={look.pattern} options={PATTERNS} disabled={busy} onChange={(pattern) => choose({ pattern })} />
       {PARTS.filter(([name]) => has(name) && (name !== "hair" || look.coat === "fur")).map(([name, label, min, max]) => slider(name, label, min, max))}

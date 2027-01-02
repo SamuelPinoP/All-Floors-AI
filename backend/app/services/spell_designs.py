@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from app.services.designs import MAX_ROUNDS, NoDesign
+from app.services.spell_helpers import MOST_HELPERS, Helper, called, resized, whole
 from app.services.spell_looks import HAS
 from app.services.spells import (
-    FALLING, FREE, MOST_AT_ONCE, PLAIN, SHIP_SPEED, USUAL, FieldShape, Spell, complete_part, usual_damage,
+    FALLING, FREE, MOST_AT_ONCE, ONLY_YOU, PLAIN, SHIP_SPEED, USUAL, FieldShape, Spell, complete_part, usual_damage,
 )
 
 Design = dict[str, Any]
@@ -126,6 +127,44 @@ _PLANS = (
     Plan("Rising dark", "Low before you, and higher towards the far end", "dark", "rising"),
     Plan("Dark hall", "A high middle with a low side on each hand", "dark", "hall"),
 )
+# How somebody comes whom a spell calls, and how the player gets where the spell lands.
+_CALLS = (
+    Plan("Out of the ground", "Rocks break out of the ground, with {who} between them", "stone", "rise", count=7,
+         size=1.15),
+    Plan("Struck down", "One bolt of lightning hits the ground and leaves {who} behind", "lightning", way="fall",
+         count=1, size=1.9, look={"bright": 1.2, "loud": 1.3, "pitch": 0.8}),
+    Plan("Out of the fire", "A ball of fire falls from the sky, with {who} inside", "fire", way="fall", count=1,
+         size=2.2, speed=0.9, look={"trail": 1.6, "pitch": 0.8}),
+    Plan("Out of the frost", "Shards of ice close in on one spot, with {who} where they meet", "ice", "around",
+         count=14),
+    Plan("Stone circle", "Rocks come up in a ring and close in, with {who} where they meet", "stone", "around",
+         count=10),
+    Plan("Ring of fire", "Flames burn in a ring and close in, with {who} where they meet", "fire", "around", count=10),
+    Plan("In a thunderstorm", "Bolts strike without a pause, and {who} with the first", "lightning", "stream", "fall",
+         7, 0.9),
+    Plan("With the hail", "Ice falls from the sky, and {who} with it", "ice", way="fall", count=20, size=0.7),
+    Plan("Ice out of the ground", "Ice breaks out of the ground, with {who} between it", "ice", "rise", count=9,
+         size=1.2),
+    Plan("Out of the flames", "Flames burst out of the ground, with {who} between them", "fire", "rise", count=8),
+)
+_JUMPS = (
+    Plan("Flash", "One bolt of lightning, and you stand where it hits", "lightning", way="fall", count=1, size=1.6),
+    Plan("Ember step", "A ball of fire flies ahead, and you stand where it lands", "fire", count=1, size=1.5,
+         speed=1.6),
+    Plan("Frost step", "Ice breaks out of the ground, and you stand between it", "ice", "rise", count=9),
+    Plan("Stone step", "Rocks break out of the ground, and you stand between them", "stone", "rise", count=6),
+    Plan("Comet step", "Fire falls from the sky, and you come down with it", "fire", way="fall", count=1, size=2.0,
+         speed=1.2),
+    Plan("Storm step", "Bolts strike without a pause, and you come with the first", "lightning", "stream", "fall", 6,
+         0.8),
+    Plan("Ice step", "A row of ice flies ahead, and you stand where it lands", "ice", "row", count=5, speed=1.5),
+    Plan("Stone throw", "One rock flies ahead, and you stand where it lands", "stone", count=1, size=1.4, speed=1.4),
+)
+# Who else could come, when nobody says who.
+_ANYBODY = ("wolf", "golem", "knight", "bear", "wraith", "griffin", "skeleton", "tiger", "treant", "hellhound", "lion")
+# The same one in other ways: what the card calls it, how many more, and the size, health, harm and pace next to theirs.
+_OTHERWISE = (("A pack", 3, 0.78, 0.45, 0.5, 1.1), ("A giant", 1, 1.6, 2.0, 1.7, 0.85),
+              ("A pair", 2, 0.9, 0.65, 0.65, 1.0), ("A quick one", 1, 0.8, 0.7, 0.9, 1.5))
 # What is said of a plan for many when the sentence asks for one.
 _ONE = {
     ("fan", "throw"): "flies straight from above your shoulder", ("fan", "fall"): "falls from the sky onto the enemy",
@@ -153,6 +192,13 @@ _LIKE = (
     ("brighter, with longer trails", "Bright", {"bright": 1.5, "light": 1.7, "trail": 1.8}),
     ("with a softer light and less noise", "Soft", {"loud": 0.55, "bright": 0.7, "light": 0.6, "trail": 0.7}),
 )
+# The same for somebody that a spell calls: how many, and the size, health, harm and pace next to theirs.
+_ALIKE = (
+    ("Huge", "much larger and stronger", 1, 1.7, 2.0, 1.7, 0.85),
+    ("Three", "three smaller ones", 3, 0.8, 0.5, 0.5, 1.1),
+    ("Quick", "smaller and faster", 1, 0.75, 0.8, 0.9, 1.6), ("Two", "two of them", 2, 1.0, 0.7, 0.7, 1.0),
+    ("Tough", "with twice the health, and slower", 1, 1.15, 2.0, 1.0, 0.8),
+)
 # The same for dark glass.
 _MEASURES = (
     ("Long", "half as long again", {"long": 1.5}), ("Wide", "nearly twice as wide", {"wide": 1.8}),
@@ -175,8 +221,9 @@ WISHES = {
 # fmt: on
 
 
-def recipe_of(spell: Spell, notes: tuple[str, ...] = (), free: bool = False) -> Recipe:
-    """What a sentence asked for. `free` when it didn't say what the spell is made of."""
+def recipe_of(spell: Spell, notes: tuple[str, ...] = (), free: bool = False, anybody: bool = False) -> Recipe:
+    """What a sentence asked for. `free` when it didn't say what the spell is made of, and `anybody` when it calls
+    somebody without saying who."""
     kept = spell.model_dump(exclude_none=True, exclude={"id"})
     said = [part for part in ("count", "way", "moves", "damage", "name", "key", "tall") if kept.get(part) is not None]
     said += [] if free else ["element"]
@@ -187,7 +234,17 @@ def recipe_of(spell: Spell, notes: tuple[str, ...] = (), free: bool = False) -> 
         usual = FieldShape()
         said += [part for part in ("form", "long", "wide", "high", "darkness", "stays")
                  if getattr(spell.field, part) != getattr(usual, part)]
-    if free and _mine(kept):
+    if call := _call(kept):
+        helper = call["helper"]
+        usual_, health = whole(None if anybody else Helper(look=helper["look"]))
+        said += [] if anybody else ["who"]
+        said += ["many"] if helper.get("count", 1) != 1 else []
+        said += ["stature"] if (
+            list(helper.get("size") or usual_["size"]) != usual_["size"] or call["much"] not in (0, health)) else []
+    if free and _only_you(kept):
+        # Somebody can come, and go, in any light.
+        said = [part for part in said if part not in ("way", "moves", "count")]
+    elif free and _mine(kept):
         # What helps somebody comes down as a light, and only how it comes is open.
         said = [*(part for part in said if part != "way"), "element"]
     return Recipe(kept, said, list(notes))
@@ -197,6 +254,69 @@ def _mine(kept: dict[str, Any]) -> bool:
     """Whether everything that it does is for the player and those at their side."""
     does = kept.get("does") or []
     return bool(does) and all(effect["whom"] in ("you", "allies") for effect in does)
+
+
+def _call(kept: dict[str, Any]) -> dict[str, Any] | None:
+    """What of a spell calls somebody."""
+    return next((effect for effect in kept.get("does") or [] if effect["what"] == "summon"), None)
+
+
+def _only_you(kept: dict[str, Any]) -> bool:
+    """Whether it does nothing but call somebody or take the player somewhere."""
+    does = kept.get("does") or []
+    return bool(does) and all(effect["what"] in ONLY_YOU for effect in does)
+
+
+def _plans(recipe: Recipe) -> tuple[Plan, ...]:
+    """The ways that fit what it's for."""
+    if not _mine(recipe.spell):
+        return _PLANS
+    return _CALLS if _call(recipe.spell) else _JUMPS if any(
+        effect["what"] == "jump" for effect in recipe.spell["does"]) else _PLANS
+
+
+def _comes(recipe: Recipe, design: Design, at: int, rng: random.Random) -> Design:
+    """The same spell with who comes in this design, and that on its card. The first has the one that was asked for."""
+    spell = design["spell"]
+    effect = _call(spell)
+    if effect is None:
+        return design
+    helper, much = effect["helper"], effect["much"]
+    if "who" not in recipe.said:
+        others = [kind for kind in _ANYBODY if kind not in recipe.seen] or list(_ANYBODY)
+        kind = others[0] if at == 0 and not recipe.seen else rng.choice(others)
+        recipe.seen.append(kind)
+        helper, much = whole(Helper(look={"kind": kind}, count=helper["count"]))
+    elif at and "stature" not in recipe.said:
+        ways = [way for way in _OTHERWISE if "many" not in recipe.said or way[1] == 1]
+        helper, much = _otherwise(helper, much, *ways[(at - 1 + len(recipe.seen) // COUNT) % len(ways)][1:],
+                                  many="many" not in recipe.said)
+    return _with_helper(design, helper, much)
+
+
+def _otherwise(helper: dict[str, Any], much: float, count: int, size: float, health: float, harm: float, pace: float,
+               many: bool = True) -> tuple[dict[str, Any], float]:
+    return {
+        **helper, "count": min(MOST_HELPERS, count) if many else helper["count"],
+        "size": resized(helper, max(0.3, min(12.0, helper["size"][1] * size))),
+        "strength": round(max(4.0, helper["strength"] * harm), 1),
+        "speed": round(min(8.0, max(1.2, helper["speed"] * pace)), 1),
+    }, float(round(max(20.0, much * health)))
+
+
+def _with_helper(design: Design, helper: dict[str, Any], much: float) -> Design:
+    does = [{**effect, "helper": helper, "much": much} if effect["what"] == "summon" else effect
+            for effect in design["spell"]["does"]]
+    who, each = called(helper), "each " if helper["count"] > 1 else ""
+    says = design["differs"].split(". ")[0].replace("{who}", who).rstrip(".")
+    if who not in says:
+        says += f", and {who} comes" if helper["count"] == 1 else f", and {who} come"
+    about = f"{each}{helper['size'][1]:g} m tall, with {much:g} health"
+    spell = {**design["spell"], "does": does}
+    if design["name"] == spell["name"] and _only_you(spell):
+        # Its name says who comes, and the card how.
+        spell["name"] = f"Call {who}"[:60]
+    return {**design, "differs": f"{says}. {about[0].upper()}{about[1:]}.", "spell": spell}
 
 
 def _fits(recipe: Recipe, plan: Plan) -> bool:
@@ -222,7 +342,7 @@ def _count(recipe: Recipe, wanted: int) -> int:
     kept = recipe.spell
     if "count" in recipe.said:
         return kept["count"]
-    if "damage" in recipe.said or kept.get("does"):
+    if "damage" in recipe.said or kept.get("does") and not _only_you(kept):
         return USUAL[kept["element"]].count
     return max(1, min(MOST_AT_ONCE, wanted))
 
@@ -297,7 +417,7 @@ def _whole(spell: Spell) -> dict[str, Any]:
 
 def fresh(recipe: Recipe, rng: random.Random) -> list[Design]:
     """Four ways for the same words to come true. The first round begins with the one that everybody expects."""
-    plans = [plan for plan in _PLANS if _fits(recipe, plan)]
+    plans = [plan for plan in _plans(recipe) if _fits(recipe, plan)]
     new = [plan for plan in plans if plan.name not in recipe.seen] or plans
     if len(new) < COUNT and len(plans) >= COUNT:
         new += [plan for plan in plans if plan not in new][:COUNT - len(new)]
@@ -316,6 +436,7 @@ def fresh(recipe: Recipe, rng: random.Random) -> list[Design]:
         other = rng.sample(ways := _ways(recipe, _MEASURES if chosen[0].element == "dark" else _WEIGHTS[1:]), len(ways))
         out = [_other(recipe, plan, *other[at % len(other)]) if plan.name in recipe.seen and other
                else _design(recipe, plan, plan.name, plan.says) for at, plan in enumerate(chosen)]
+    out = [_comes(recipe, design, at, rng) for at, design in enumerate(out)]
     recipe.seen = [*recipe.seen, *(design["plan"] for design in out)][-40:]
     return out
 
@@ -323,6 +444,8 @@ def fresh(recipe: Recipe, rng: random.Random) -> list[Design]:
 def _expected(recipe: Recipe, plans: list[Plan]) -> list[Plan]:
     """The plan that is closest to what a spell of this kind is when nobody says more."""
     usual = USUAL[recipe.spell["element"]]
+    if _only_you(recipe.spell) and "element" not in recipe.said:
+        return sorted(plans, key=lambda plan: plan.element != recipe.spell["element"])[:1]
     return [plan for plan in plans if plan.element == recipe.spell["element"]
             and (plan.element in ("dark", "ghost") or plan.way == (recipe.spell.get("way") or usual.way))][:1]
 
@@ -332,7 +455,7 @@ def _own(recipe: Recipe) -> list[Plan]:
     kept, element = recipe.spell, recipe.spell["element"]
     usual = USUAL[element]
     moves = (kept.get("field") or {}).get("form", "wall") if element == "dark" else kept.get("moves") or "fan"
-    plan = next((plan for plan in _PLANS if plan.element == element and plan.moves == moves and (
+    plan = next((plan for plan in _plans(recipe) if plan.element == element and plan.moves == moves and (
         element in ("dark", "ghost") or plan.way == (kept.get("way") or usual.way))), None)
     return [plan or Plan(usual.name, "{n}", element, moves, kept.get("way") or usual.way, usual.count)]
 
@@ -381,7 +504,19 @@ def _weights(recipe: Recipe, plans: list[Plan]) -> list[Design]:
 
 def alike(recipe: Recipe, design: Design, rng: random.Random) -> list[Design]:
     """The one somebody liked, with something else about each."""
-    plan = next((each for each in _PLANS if each.name == design.get("plan")), None) or _own(recipe)[0]
+    every = (*_plans(recipe), *_PLANS)
+    plan = next((each for each in every if each.name == design.get("plan")), None) or _own(recipe)[0]
+    if (call := _call(design["spell"])) and _only_you(design["spell"]):
+        # What people like about it is who comes.
+        made = []
+        for name, says, *other in _ALIKE:
+            helper, much = _otherwise(call["helper"], call["much"], *other)
+            if helper["count"] != call["helper"]["count"] and "many" in recipe.said:
+                continue
+            one = _design(recipe, plan, f"{name} {plan.name[0].lower()}{plan.name[1:]}", plan.says)
+            made.append((_with_helper(one, helper, much), says))
+        return [{**one, "differs": f"Like it, {says}. {one['differs'].split('. ')[-1]}"}
+                for one, says in rng.sample(made, min(COUNT, len(made)))]
     if plan.element == "dark":
         ways = [(name, says, change) for name, says, change in _MEASURES if not set(change) & set(recipe.said)]
     else:

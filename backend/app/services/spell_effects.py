@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
+from app.services.spell_calls import read_call, read_jump
+from app.services.spell_helpers import called
 from app.services.spells import MOST_EFFECTS, Effect
 
 # The same numbers as in `engine/fight.ts`: how much of a hit burns on each second, and how long things last.
@@ -57,6 +59,8 @@ class Said(NamedTuple):
     # Whether they gave a number, and whether it's for each shard rather than for all of them.
     exact: bool
     each: bool
+    # Whether it calls somebody without saying who.
+    open: bool = False
 
 
 def usual_effects(part: dict[str, Any]) -> list[dict[str, Any]]:
@@ -79,6 +83,12 @@ def usual_effects(part: dict[str, Any]) -> list[dict[str, Any]]:
 def read_effects(text: str) -> tuple[list[Said], str]:
     """The effects that a sentence asks for, and the sentence without them."""
     found: list[Said] = []
+    one, text = read_call(text)
+    if one:
+        found.append(Said(one.effect, True, True, one.open))
+    jump, text = read_jump(text)
+    if jump:
+        found.append(Said(jump, True, True))
     for what, said in _SAID:
         while match := said.search(text):
             parts = match.groupdict()
@@ -111,13 +121,13 @@ def _whom(parts: dict[str, str | None], usual: str) -> str:
 def give(part: dict[str, Any], wanted: list[Said]) -> list[dict[str, Any]]:
     """What a finished part does once it also does what somebody asks for. Nothing when that is what it does anyway."""
     does, usual = part.get("does") or usual_effects(part), usual_effects(part)
-    for effect, exact, each in wanted:
+    for effect, exact, each, _ in wanted:
         if not exact and effect.what in _OWN[part["element"]] and not part.get("does"):
             continue
         # What is healed or pushed adds up over everything that lands, and the sentence means all of it.
         if effect.what in ("heal", "push", "pull") and not each and part["count"] > 1:
             effect = effect.model_copy(update={"much": round(effect.much / part["count"], 2)})
-        does = [old for old in does if (old["what"], old["whom"]) != (effect.what, effect.whom)] + [effect.model_dump()]
+        does = [old for old in does if (old["what"], old["whom"]) != (effect.what, effect.whom)] + [effect.complete()]
     return [] if does == usual else does[:MOST_EFFECTS]
 
 
@@ -128,6 +138,9 @@ def hits_for(part: dict[str, Any]) -> float:
     return sum(effect["much"] for effect in does if effect["what"] == "damage" and effect["whom"] != "you")
 
 
+# How a helper fights, where it doesn't run up to an enemy.
+FIGHTS = {"close": "", "arrows": " and shoots arrows", "stone": " and throws rocks"} | {
+    element: f" and casts {element}" for element in ("ice", "fire", "lightning")}
 _WHOM_TOLD = {"enemies": "enemies", "allies": "your allies", "you": "you", "everyone": "everyone"}
 
 
@@ -141,6 +154,14 @@ def effects_told(part: dict[str, Any]) -> str:
             continue
         whom, much, lasts = _WHOM_TOLD[effect["whom"]], effect["much"], effect["lasts"]
         while_ = f" for {lasts:g} second{'' if lasts == 1 else 's'}" if lasts else ""
+        if effect["what"] == "summon":
+            helper, many = effect["helper"], effect["helper"]["count"] > 1
+            said.append(f"calls {called(helper)} to your side{while_} ({'each ' if many else ''}with {much:g} health, "
+                        f"{helper['strength']:g} a blow){FIGHTS[helper['fights']]}")
+            continue
+        if effect["what"] == "jump":
+            said.append(f"takes you there, {much:g} meters at most")
+            continue
         said.append({
             "heal": f"heals {whom} {round(much * count):g}", "shield": f"shields {whom} against {much:g}{while_}",
             "push": f"pushes {whom} away", "pull": f"pulls {whom} closer",

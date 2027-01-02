@@ -20,6 +20,11 @@ describe("the models a game takes along", () => {
     expect(modelFiles(world([thing("streetlight", 0)]))).toEqual(["props/streetlight_old.glb"]);
     expect(modelFiles(world([thing("streetlight", 0)], "cyberpunk", true))).toEqual(["props/streetlight_modern.glb"]);
   });
+  it("have the golem that a spell calls, though none stands in the world", () => {
+    const calls = (kind: string) => ({ ...world([]), spells: [{ id: "s", name: "Call", key: "q", element: "stone", way: "throw", count: 6, damage: 0, aim: "look", reach: 45, cooldown: 5, does: [{ what: "summon", whom: "you", much: 90, lasts: 20, helper: { look: { kind } } }] }] }) as unknown as Preview;
+    expect(modelFiles(calls("golem"))).toEqual(["props/stone_golem.glb"]);
+    expect(modelFiles(calls("wolf"))).toEqual([]);
+  });
   it("are the rocks that stand in the mountains, too", async () => {
     const side = 65, heights = Array.from({ length: side * side }, (_, i) => Math.max(10, ((i % side) - 40) * 5));
     const mountain = { theme: "natural", objects: [], lighting: { neon: false }, roads: [], rivers: [], paths: [], water: { visible: false, kind: "none", level_m: 0 },

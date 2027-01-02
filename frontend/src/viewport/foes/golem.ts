@@ -93,8 +93,12 @@ export class Golem {
     return best;
   }
 
+  /** How much of it is there, for one that a spell calls. */
+  grown = 1;
+
   /** `ground` is the height of the land at a place. `eye` is where it's seen from. */
   update(delta: number, eye: THREE.Vector3, ground: (x: number, z: number) => number, coarser: number) {
+    this.group.scale.setScalar(this.scale * Math.max(0.001, this.grown));
     const { foe, group, look } = this, away = eye.distanceTo(group.position), level = Math.min(this.meshes.length - 1, (away < 16 ? 0 : away < 45 ? 1 : 2) + coarser);
     this.meshes.forEach((mesh, i) => { mesh.visible = i === level; });
     this.thuds = [];
