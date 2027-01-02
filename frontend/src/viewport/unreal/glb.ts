@@ -110,7 +110,7 @@ export function forUnreal(bytes: Uint8Array, name: string, plant: boolean): Unre
     const node = nodes[index], here = placeOf(node).map((value, i) => value + at[i]), found = /^(.*)_LOD(\d)$/.exec(node.name ?? ""), far = found ? (found[2] === "0" ? "" : `_Far${found[2]}`) : level;
     if (node.mesh !== undefined && node.name?.startsWith("UCX_")) node.name = file.meshes![node.mesh].name = node.name.replace(/[^A-Za-z0-9_]/g, "_");
     else if (node.mesh !== undefined) {
-      const part = (found?.[1] ?? node.name ?? "").replace(new RegExp(`^${name}_?`), ""), main = !part || !taken.has(name + (far ?? ""));
+      const part = (found?.[1] ?? node.name ?? "").replace(new RegExp(`^${name}_?`), "").replace(/[^A-Za-z0-9_]/g, "_"), main = !part || !taken.has(name + (far ?? ""));
       const called = own(node, main ? name + (far ?? "") : `${name}_${part}${far ?? ""}`);
       if (!main && !far) parts[called] = here as [number, number, number];
     } else node.name = `${node.name ?? name}_Group`;

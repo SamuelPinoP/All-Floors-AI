@@ -97,7 +97,7 @@ export async function unrealProject(world: UnrealWorld): Promise<Blob> {
   placements.push({ model: "SM_Land", name: "Land", ...here });
   if (world.water) { model({ name: "SM_Water", bytes: world.water }, "Land", null); placements.push({ model: "SM_Water", name: "Water", ...here }); }
   for (const file of world.files) if (file.kind !== "Creatures") model(file, file.kind ?? "Things", file.airy ? null : "shapes");
-  entries["World/Models/SM_Check.glb"] = [new Uint8Array(await (await toGlb(checkBox())).arrayBuffer()), { level: 0 }];
+  entries["World/Models/SM_Check.glb"] = [forUnreal(new Uint8Array(await (await toGlb(checkBox())).arrayBuffer()), "SM_Check", false).bytes, { level: 0 }];
   const { title, sun, haze, clouds, start, meadow } = world, text = (words: string): [Uint8Array, { level: 6 }] => [strToU8(words), { level: 6 }];
   entries["World/world.json"] = text(JSON.stringify({ name: title, sun, haze, clouds, start, models, placements, meadow }));
   entries[`${name}.uproject`] = text(PROJECT);

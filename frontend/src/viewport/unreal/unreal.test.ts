@@ -34,7 +34,7 @@ function painted(name: string, colours: string[]) {
 function house() {
   const group = new THREE.Group(), fine = painted("SM_House_LOD0", ["#ff0000", "#00ff00"]), door = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1), WHITE);
   group.name = "SM_House";
-  door.name = "SM_House_Door_1_LOD0";
+  door.name = "SM_House_Door 1_LOD0";
   door.position.set(2, 0, 3);
   fine.add(door);
   group.add(fine, painted("SM_House_LOD1", ["#ff0000", "#00ff00"]), painted("SM_House_LOD2", ["#ff0000"]));
