@@ -101,7 +101,7 @@ export const PLAIN_LOOK: Readonly<SpellLook> = { color: null, bright: 1, size: 1
 /** What a ghost ship glows in when nobody chose a colour. */
 export const SHIP_COLOR = "#91ffed";
 
-export const ELEMENTS = ["ice", "fire", "lightning", "stone", "dark", "ghost", "thing"] as const;
+export const ELEMENTS = ["ice", "fire", "lightning", "stone", "dark", "mist", "ghost", "thing"] as const;
 export type Element = (typeof ELEMENTS)[number];
 export type V3 = [number, number, number];
 /** One after the other, winding around one line, in a high arc, in wide curves from everywhere, from all around the enemy, out of the ground, or side by side.
@@ -130,6 +130,7 @@ export const TIMING: Record<Element, Timing> = {
   lightning: { first: 0.34, forming: 0.5, grows: 0.05, holds: 0, leaving: 0.5, speed: 400, ends: 0.1 },
   stone: { first: 0.12, forming: 0.5, grows: 0.72, holds: 0.55, leaving: 0.8, speed: 25, ends: 0.3 },
   dark: { first: 0.2, forming: 0, grows: 0.2, holds: 0, leaving: 0.3, speed: 30, ends: 0.9 },
+  mist: { first: 0.2, forming: 0, grows: 0.2, holds: 0, leaving: 0.3, speed: 30, ends: 0.9 },
   ghost: { first: 0.25, forming: 0, grows: 1.5, holds: 0.15, leaving: 0, speed: 13, ends: 1.4 },
   thing: THING,
 };

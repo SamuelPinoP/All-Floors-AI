@@ -10,6 +10,7 @@ const TONES: Record<Element, { light: string; body: string; shade: string; night
   lightning: { light: "#ffffff", body: "#a9b8ff", shade: "#5a4bd6", night: "#15102e" },
   stone: { light: "#e6ddd0", body: "#a79c8d", shade: "#5f554a", night: "#1f1a15" },
   dark: { light: "#d9cdf2", body: "#6f5f96", shade: "#2c2440", night: "#0a0811" },
+  mist: { light: "#f2f6f8", body: "#a9b9c2", shade: "#5b6d78", night: "#18222a" },
   ghost: { light: "#d6fff5", body: "#3f9d92", shade: "#1d5a5c", night: "#06181b" },
   thing: { light: "#dfe5ee", body: "#8b95a5", shade: "#444c5a", night: "#161a21" },
 };
@@ -52,6 +53,11 @@ function Drawing({ element, tone }: { element: Element; tone: (typeof TONES)["ic
   if (element === "dark") return <>{[[15, 20, 0.95], [25, 16, 0.85], [35, 12, 0.8]].map(([x, y, thick]) => (
     <path key={x} d={`M${x} ${y + 6}L${x + 22} ${y}V${y + 38}L${x} ${y + 44}Z`} fill={tone.night} fillOpacity={thick} stroke={tone.light} strokeWidth="1.4" strokeLinejoin="round" />
   ))}<path d="M40 22L52 18.7V30L40 42Z" fill={tone.light} opacity="0.22" /></>;
+  // Banks of mist, one before the other, over a far hill.
+  if (element === "mist") return <>
+    <path d="M6 36L24 20 34 29 48 14 68 36V60H6z" fill={tone.shade} />
+    {[[14, 34, 0.5], [9, 43, 0.75], [16, 52, 0.95]].map(([x, y, thick]) => <path key={y} d={`M${x} ${y}c5-6 12-5 15-1 4-6 14-5 16 0 6-3 11 0 11 4 0 3-3 5-7 5H${x - 2}c-6 0-5-7 2-8z`} fill={tone.light} fillOpacity={thick} />)}
+  </>;
   // An anvil over the ground that cracks under it.
   if (element === "thing") return <>
     <path d="M20 8v9M32 5v9M45 8v9" stroke={tone.light} strokeWidth="1.8" strokeLinecap="round" opacity="0.5" />

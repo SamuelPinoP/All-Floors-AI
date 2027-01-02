@@ -16,7 +16,8 @@ from app.services.spells import MOST_EFFECTS, Effect
 # The same numbers as in `engine/fight.ts`: how much of a hit burns on each second, and how long things last.
 BURN, BURNS, FROZEN, STUNNED, KNOCK, SLEEPS = 0.08, 4.0, 2.8, 1.6, 1.8, 6.0
 # What each kind does by itself, so a sentence that only says so adds nothing.
-_OWN = {"ice": ("slow", "freeze"), "fire": ("burn",), "lightning": ("stop",), "stone": ("push",), "dark": ("blind",),
+_OWN = {"ice": ("slow", "freeze"), "fire": ("burn",), "lightning": ("stop",), "stone": ("push",),
+        "dark": ("blind",), "mist": ("blind",),
         "ghost": ()}
 
 
@@ -76,7 +77,7 @@ def usual_effects(part: dict[str, Any]) -> list[dict[str, Any]]:
     if element == "thing":
         # One of ice slows and one of fire burns, and what is heavy makes whoever it hits stagger back.
         element = {"itself": "stone"}.get(part["thing"]["shown"], part["thing"]["shown"])
-    if element == "dark":
+    if element in ("dark", "mist"):
         return [{"what": "blind", "whom": "enemies", "much": 0.0, "lasts": 0.0}] if part["field"]["blinds"] else []
     hits = [Effect(what="damage", much=part["damage"])]
     if element == "ice":
