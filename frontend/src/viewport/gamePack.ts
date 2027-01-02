@@ -19,11 +19,11 @@ export interface PackFile { name: string; bytes: Uint8Array; picture?: Uint8Arra
 
 export const plainName = (label: string) => label.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Model";
 
-/** Names in plain English letters, each used once, with the SM_ that Unreal users expect of a static mesh. */
+/** Names in plain English letters, each used once, with what Unreal users expect in front: SM_ for a static mesh, SK_ for one with bones. */
 export class PackNames {
   private used = new Set<string>();
-  take(label: string): string {
-    const base = `SM_${plainName(label)}`;
+  take(label: string, kind: "SM" | "SK" = "SM"): string {
+    const base = `${kind}_${plainName(label)}`;
     let name = base;
     for (let i = 2; this.used.has(name.toLowerCase()); i++) name = `${base}_${String(i).padStart(2, "0")}`;
     this.used.add(name.toLowerCase());
@@ -130,6 +130,8 @@ Every model
   - UCX_<name>_01 is a simple shape to collide with. Buildings have many, _01, _02 and on: their walls, floors and furniture, so people can walk in.
   - Buildings have rooms behind their doors. Each door is a part of its own that turns around its hinge, or slides: <name>_Door_1 and on. The lighter copies have no rooms.
   - A car is one node for each level, and in it a node for every part that moves, with its origin where it turns: wheels at their hubs, doors, bonnet and boot at their hinges, and the steering wheel. Its paint, trim and glass are three materials: change the colour of M_Car_Paint to paint it.
+  - SK_ models are animals and monsters. Each has its skeleton, its skin and a clip for every movement: Stand, Walk, Run, its attacks, Hit, Sleep, Fall and more. It has one level, and no UCX_ shape: give it a capsule.
+  - Hair is eight layers around the body, each with its picture cut off at another height, so every program shows it. For hair of its own, hide them and grow fur in your program from the BaseColor.
   - Its pictures are BaseColor, Normal (OpenGL, green up) and ORM (occlusion, roughness and metalness in red, green and blue).
   - Colours at the corners (vertex colours) paint walls: multiply BaseColor by them if your engine doesn't by itself.
 

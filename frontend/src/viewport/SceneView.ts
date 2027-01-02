@@ -35,6 +35,7 @@ import { GroundCover, planting, wantsFlowers } from "./groundCover";
 import { firstView } from "./firstView";
 import { overlook } from "./tableModel";
 import { PICTURE_SIDE } from "../lib/exportPictures";
+import { isBeast, Leavers, type Leaver } from "./creatures/leave";
 import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
 import { plainName } from "./gamePack";
 import { dressed, toWorkOn } from "./models/dress";
@@ -1404,19 +1405,23 @@ export class SceneView {
     const [people] = await Promise.all([this.crowd.outfits("middle"), this.rocks?.ready, this.wild.ready, this.buildings.props.ready]), looks = this.treeLooks(walls);
     const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
     if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
+    // Many of them would make a file that few programs open, so then each has less to do and a lighter body.
+    const beasts = preview.objects.filter(isBeast), few = beasts.length <= 6, leavers = new Leavers(this.renderer, few ? 2048 : 1024, few ? 0 : 1), creatures = new Map<string, Leaver>();
+    for (const beast of beasts) creatures.set(beast.id, await leavers.bring(beast, { title: (name) => `${beast.label} ${name}`, only: few ? undefined : ["Stand", "Walk"] }));
     this.scene.updateMatrixWorld(true);
     // A material moves the ground's places on its pictures; the natural ground needs its own.
     const natural = !preview.terrain_material, terrain = new THREE.Mesh(land.whole(), preview.terrain_material ? this.groundMaterial.set(preview.terrain_material) : surface.material);
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
     return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people,
+      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people, creatures,
       surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
       ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
       aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
     })).finally(() => {
       terrain.geometry.dispose();
       for (const outfit of people.values()) free(outfit);
+      leavers.dispose();
     });
   }
 
@@ -1453,6 +1458,11 @@ export class SceneView {
       const { group, clips } = personModel(placed, body);
       group.animations = clips;
       return toGlb(group).finally(() => free(body));
+    }
+    if (isBeast(object)) {
+      const leavers = new Leavers(this.renderer, Math.max(2048, side)), { group, clips } = await leavers.bring(placed);
+      group.animations = clips;
+      return toGlb(group).finally(() => leavers.dispose());
     }
     // Finished models have parts and names of their own, which are what somebody needs who wants to change them.
     const { props, old } = this.buildings, car = props.carOf(object, old), brought = props.broughtFor(object, old);
@@ -1502,13 +1512,14 @@ export class SceneView {
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
     const { buildings } = this, bark = this.treeLooks(side);
+    const leavers = new Leavers(this.renderer, Math.max(2048, side));
     return worldPack(title, {
-      objects, buildings, side, bark, surfaces: this.ownSurfaces(),
+      objects, creature: (object) => leavers.bring(object), buildings, side, bark, surfaces: this.ownSurfaces(),
       small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)),
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
-    });
+    }).finally(() => leavers.dispose());
   }
 
   /** A picture of something that needn't be in the world, as it would stand there. */
