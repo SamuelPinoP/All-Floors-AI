@@ -47,11 +47,14 @@ export function creatureModel(key: string): Promise<Model> {
   return model;
 }
 
-/** A coat for each of a model's materials. */
-export function coatsOf(key: string, model: Model, unit = 1): Coat[] {
+/** What the coat on each of a model's materials is like. */
+export function coatLooks(key: string, model: Model): { grain: number; iris: THREE.Color; glow: THREE.Color | null; orbs: boolean; slit: boolean }[] {
   const recipe = recipeOf(key), { grain, slit, orbs, glows } = planned(recipe), iris = new THREE.Color(recipe.materials.glow), glow = glows ? iris.clone().multiplyScalar(2.4) : null;
-  return model.parts.map(({ kind }, i) => coatOf(kind, { grain: i ? (kind === "bark" ? 0.03 : 0.014) : grain, iris, glow: i ? null : glow, orbs, slit, unit }));
+  return model.parts.map(({ kind }, i) => ({ grain: i ? (kind === "bark" ? 0.03 : 0.014) : grain, iris, glow: i ? null : glow, orbs: Boolean(orbs), slit: Boolean(slit) }));
 }
+
+/** A coat for each of a model's materials. */
+export const coatsOf = (key: string, model: Model, unit = 1): Coat[] => coatLooks(key, model).map((look, i) => coatOf(model.parts[i].kind, { ...look, unit }));
 
 /** One that stands still, for a world that isn't played: everything where its bones are, and a metre tall. */
 export async function standing(key: string): Promise<Finished> {

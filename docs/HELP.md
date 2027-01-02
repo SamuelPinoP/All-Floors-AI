@@ -277,7 +277,9 @@ There are fifty bodies: wolves, big cats, bears, dragons, griffins, spiders, sco
 
 Change one the same way, whenever you like: `Give the wolves curved horns`, `Make the ogre's axe bigger`, `Turn the wolf into a bear`, `Make them twice as big and faster`. Or choose it and use the lists and sliders under **Creature** and **Look**; each change shows at once.
 
-Ask for something that has no body yet, such as a kraken, and the answer says so, names the two closest, and says how to bring a model of your own instead. Creatures leave the studio as one piece so far, without their bones and movements. They don't look as good as the ones in a large studio's game yet.
+Ask for something that has no body yet, such as a kraken, and the answer says so, names the two closest, and says how to bring a model of your own instead. They don't look as good as the ones in a large studio's game yet.
+
+An animal or a monster leaves the studio ready for a game: a GLB with its skeleton, its skin as pictures and a clip for every movement, which are Stand, Walk, Run, Wait, Roar, each of its attacks, Hit, Sleep and Fall, and Hover, Fly and the attacks in the air for one with wings. Its hair goes along as eight layers around the body, which every program can show. Right-click one, choose **Look at the model** and pick a **Movement** to see it as the file has it. It faces the same way in every clip and stays in its place, so your game moves it; the file says how fast each walk goes. Take it with **Save for a game**, with the world as GLB or a Godot project, or with **Game-ready models**. In a world with more than six creatures the world's own file gives each one only Stand and Walk and smaller pictures, so that it stays small enough to open.
 
 Anything in a world can be an enemy, apart from trees, buildings, walls and bridges. Say what it should do:
 

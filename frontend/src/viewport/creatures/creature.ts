@@ -12,6 +12,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 const mix = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp, around = (axis: THREE.Vector3, angle: number) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
 /** x bends down in front, y turns to its left, z leans to its right. */
 const tilt = (x: number, y = 0, z = 0) => around(Y, y).multiply(around(X, x)).multiply(around(Z, z));
+const TRUNK = new Set(["hips", "waist", "chest"]);
 
 /** One creature on the screen. Every pose is worked out from what the fight says. */
 export class Creature {
@@ -51,7 +52,7 @@ export class Creature {
 
   /** `coats` holds one for each of the model's materials. `still` is the moment that one is caught in which never moves. */
   constructor(private model: Model, private coats: readonly Coat[], readonly foe: Foe, still?: number) {
-    if (still !== undefined) { this.time = still; this.phase = 0.1; this.falls = 1; }
+    if (still !== undefined) { this.time = still; this.phase = 0.1; this.beat = 0; this.falls = 1; }
     const { joints, tall } = model.body;
     this.rest = placed(model.body);
     this.scale = foe.tall / tall;
@@ -210,6 +211,7 @@ export class Creature {
     this.group.updateMatrixWorld(true);
     for (const limb of limbs) this.step(limb, { goes: hangs ? { ...goes, moves: 0 } : goes, ground, hangs, draws, blow, leaps, spits, howl, lies });
     this.group.updateMatrixWorld(true);
+    this.settle(ground, tail[0]);
   }
 
   /** A body on two legs, with arms that swing, strike, throw and hold things. */
@@ -256,6 +258,7 @@ export class Creature {
     this.group.updateMatrixWorld(true);
     for (const limb of limbs) this.step(limb, { goes: hangs ? { ...goes, moves: 0 } : goes, ground, hangs, draws: 0, blow: 0, leaps: false, spits: false, howl: 0, lies: 0, flat: false, human: true, reaches: sits * 0.52 + smash * (limb.side === this.falls ? 0.20 : -0.10), pulls: 0, spread: 0.02 + 0.03 * this.awake * still + 0.03 * sits });
     this.group.updateMatrixWorld(true);
+    this.settle(ground, tail[0]);
   }
 
   /** A body on many legs: it lies low, lifts its front legs to threaten, and darts at whoever it bites. */
@@ -374,6 +377,7 @@ export class Creature {
     if (bones.jaw) bones.jaw.quaternion.slerp(around(X, -OPEN * 0.35), follow);
     group.position.y = foe.y - sinks * 0.35 * scale;
     group.updateMatrixWorld(true);
+    this.settle(ground, "hips", sinks * 0.35);
   }
 
   /** Its wings beat in the air, and lie folded along its back on the ground. */
@@ -454,7 +458,7 @@ export class Creature {
     turn(bones.waist, tilt(0.05, 0.06 * side, -0.05 * side)); turn(bones.chest, tilt(0.10, 0.10 * side, 0.06 * side));
     neck.forEach((name, i) => turn(bones[name], tilt(i === neck.length - 1 ? 0.15 : 0.16, 0.10 * side, 0.12 * side)));
     turn(bones.jaw, around(X, -OPEN * 0.45));
-    tail.forEach((name, i) => turn(bones[name], tilt(-0.05, 0.12 * side * (i % 2 ? 1 : 0.6), 0.04)));
+    tail.forEach((name, i) => turn(bones[name], tilt(-0.05, side * (0.10 - 0.16 * rolls) * (i % 2 ? 1 : 0.6), 0.04)));
     for (const { upper, lower, end, foot, side: own, fore } of limbs) {
       const under = own === side ? 1 : 0;
       turn(bones[upper], tilt(fore ? -0.35 - 0.25 * under : 0.25 - 0.3 * under, 0, own * (0.05 - 0.14 * (1 - under)) + side * 0.06));
@@ -463,6 +467,7 @@ export class Creature {
     const low = (ground(foe.x, foe.z) - foe.y) / scale;
     group.position.y = foe.y + (low - sinks * belly * 1.1) * scale;
     group.updateMatrixWorld(true);
+    this.settle(ground, "hips", sinks * belly * 1.1);
   }
 
   /** Its knees give way and it falls over backwards, or onto its face when it was running. */
@@ -488,6 +493,7 @@ export class Creature {
     tail.forEach((name) => turn(bones[name], tilt(0.12, 0.10 * side, 0)));
     group.position.y = foe.y + ((ground(foe.x, foe.z) - foe.y) / scale - sinks * 0.5) * scale;
     group.updateMatrixWorld(true);
+    this.settle(ground, "hips", sinks * 0.5);
   }
 
   /** It tips over onto its back, and its legs draw together. */
@@ -506,6 +512,36 @@ export class Creature {
     }
     group.position.y = foe.y + ((ground(foe.x, foe.z) - foe.y) / scale - sinks * belly * 1.3) * scale;
     group.updateMatrixWorld(true);
+    this.settle(ground, "hips", sinks * belly * 1.3);
+  }
+
+  /** Whatever would reach into the ground lies on it instead: each bone from `from` outwards turns up at its joint until the next one is on top. */
+  private settle(ground: (x: number, z: number) => number, from: string | undefined, sunk = 0) {
+    const { rest, scale, model: { body: { tips } } } = this, here = new THREE.Vector3(), one = new THREE.Vector3(), there = new THREE.Vector3(), flat = new THREE.Vector3(), turn = new THREE.Quaternion(), held = new THREE.Quaternion();
+    const next = (bone: THREE.Object3D) => {
+      // The trunk carries the rest, so it stays as it fell.
+      if (!TRUNK.has(bone.name)) {
+        let deep = 1e-3 * scale, top = 0;
+        const check = (thick: number) => { const floor = ground(one.x, one.z) + (thick - sunk) * scale; if (floor - one.y > deep) { deep = floor - one.y; top = floor; there.copy(one); } };
+        for (const child of bone.children) { one.setFromMatrixPosition(child.matrixWorld); check(clamp(rest[child.name]?.y ?? 0, 0, 0.04)); }
+        // No bone hangs on the finger of a wing, so its end is asked for by itself.
+        const finger = tips && /^finger(\d)([LR])$/.exec(bone.name), tip = finger && tips[Number(finger[1])];
+        if (tip) { one.set(tip[0] * (finger[2] === "L" ? 1 : -1), tip[1], tip[2]).sub(rest[bone.name]).applyMatrix4(bone.matrixWorld); check(0.005); }
+        if (deep > 1e-3 * scale) {
+          here.setFromMatrixPosition(bone.matrixWorld);
+          const long = there.distanceTo(here), rise = clamp(top - here.y, -long * 0.98, long * 0.98);
+          flat.subVectors(there, here).setY(0);
+          if (flat.lengthSq() < 1e-8) flat.set(Math.sin(this.foe.turn), 0, Math.cos(this.foe.turn));
+          flat.setLength(Math.sqrt(long * long - rise * rise)).setY(rise).normalize();
+          turn.setFromUnitVectors(there.sub(here).normalize(), flat);
+          bone.parent!.getWorldQuaternion(held);
+          bone.quaternion.premultiply(held).premultiply(turn).premultiply(held.invert());
+          bone.updateMatrixWorld(true);
+        }
+      }
+      for (const child of bone.children) next(child);
+    };
+    if (from) next(this.bones[from]);
   }
 
   /** Gives back what is its own. The model and its coats stay. */
