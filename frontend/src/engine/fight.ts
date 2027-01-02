@@ -4,7 +4,7 @@ import { Ally, GETS_UP, HIT, MINDS, STRAYS } from "./allies";
 import type { FoeAttack } from "./parts";
 import { ATTACKS, FROM, RESTS, Foe } from "./foes";
 import { Puppet } from "./puppet";
-import { chance, layOut, moveBolt, moveShip, movesOf, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
+import { chance, HANDS, layOut, moveBolt, moveShip, movesOf, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
 
 export type Spot = readonly [x: number, z: number];
 
@@ -286,7 +286,7 @@ export class Fight {
     if (cast.time < 0) return;
     if (early) this.begin(cast, this.happened);
     if (target) cast.goal = [target.x, target.y, target.z];
-    const { by } = cast, caster: Caster = by ? { x: by.foe.x, y: by.foe.y + (by.foe.tall - 1.75) * 0.6, z: by.foe.z, ahead: cast.ahead } : { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
+    const { by } = cast, caster: Caster = by?.foe.mouth ? { x: by.foe.x + Math.sin(by.foe.turn) * by.foe.mouth, y: by.foe.y + by.foe.tall * 0.82 - HANDS, z: by.foe.z + Math.cos(by.foe.turn) * by.foe.mouth, ahead: cast.ahead, apart: 0.35 } : by ? { x: by.foe.x, y: by.foe.y + (by.foe.tall - 1.75) * 0.6, z: by.foe.z, ahead: cast.ahead } : { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
     // What comes down from the sky is for where somebody stood when it began, so they see it in time to walk away.
     if (by && spell.way !== "fall" && bolts.every(({ state }) => state === "waits" || state === "forms")) { const { x, y, z } = this.prey(by.foe); cast.goal = [x, y, z]; }
     for (const bolt of bolts) {

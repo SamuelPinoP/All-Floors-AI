@@ -47,6 +47,8 @@ export class Foe {
   readonly wide: number;
   /** How much room it takes among others, in metres. One on four legs is longer than wide. */
   readonly room: number;
+  /** How far ahead of its middle its mouth is, for an animal, which casts from there. Without one it casts from its hands. */
+  readonly mouth: number;
   x: number; y: number; z: number;
   /** Radians round the upright. At 0 it looks along +z, like every object. */
   turn: number;
@@ -127,6 +129,7 @@ export class Foe {
     this.turn = home.rotation_y;
     this.tall = home.size[1];
     this.wide = home.size[0];
+    this.mouth = madeOf(home) === "creature" && home.size[2] >= home.size[0] ? home.size[2] * 0.44 : 0;
     this.room = madeOf(home) === "creature" ? Math.max(this.wide, home.size[2] * 0.6) : this.wide;
   }
 

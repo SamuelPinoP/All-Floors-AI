@@ -125,6 +125,18 @@ describe("an enemy made of anything", () => {
     expect(moves.fight.stones).toHaveLength(0);
   });
 
+  it("breathes fire from its mouth when it is an animal, and from its hands when it isn't", () => {
+    const from = (size: [number, number, number]) => {
+      const all = begin([chest("a", 0, -14, { strength: 0, attacks: [{ how: "cast", element: "fire" }] }, { kind: "prop", prop_kind: "creature", size })]);
+      all.run(6, () => all.fight.casts.some(({ bolts }) => bolts.some(({ state }) => state === "forms")));
+      const { foe } = all.fight.foes[0], bolt = all.fight.casts[0].bolts.find(({ state }) => state === "forms")!;
+      return [(bolt.at[2] - foe.z) * Math.cos(foe.turn) + (bolt.at[0] - foe.x) * Math.sin(foe.turn), bolt.at[1]];
+    };
+    const [ahead, high] = from([2.4, 3.4, 7.6]);
+    expect(ahead).toBeGreaterThan(3);
+    expect(high).toBeGreaterThan(2.4);
+    expect(from([1.5, 2.4, 1.1])[0]).toBeLessThan(1.6);
+  });
   it.each(["fire", "ice", "lightning"] as const)("casts %s at the player, who can walk away from it", (element) => {
     const caster: FoePart = { attacks: [{ how: "cast", element }] }, stays = begin([chest("a", 0, -12, caster)], [spell("ice")]);
     stays.run(4);
