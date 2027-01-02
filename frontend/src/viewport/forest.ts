@@ -287,6 +287,8 @@ export class Forest extends THREE.Object3D {
   /** Which card stands for which tree, and whether all of them have to be laid out again. */
   private cards = new Map<Tree, number>();
   private moved = false;
+  /** Shapes have to be photographed again while somebody sees their cards. */
+  private again = false;
 
   /** Without a renderer, leaves have no picture. */
   constructor(private quality: Quality, wind: Wind, private anisotropy: number, private renderer: THREE.WebGLRenderer | null = null, trodden: Trodden["uniforms"] = new Trodden(false).uniforms) {
@@ -320,7 +322,9 @@ export class Forest extends THREE.Object3D {
     if (outside && drawn.size >= 12) this.trees.push(...this.beyond(preview, outside, wet));
     this.trees.push(...wild.map((plant) => ({ ...plant, id: null })));
     this.moved = true;
+    const seen = this.cards.size > 0;
     this.unpictured = this.unseen();
+    this.again = seen && this.waiting;
     this.fill();
     const wanted = new Map<string, Forest["coming"][number]>();
     for (const { kind, shape } of this.trees.map((tree) => ({ kind: tree.kind, shape: growingShape(tree) }))) for (const detail of [0, 1, 2] as const) for (const close of detail || isLow(kind) || !this.quality.barkReach ? [false] : [true, false]) {
@@ -341,7 +345,7 @@ export class Forest extends THREE.Object3D {
     const index = this.trees.findIndex((tree) => tree.id === object.id), kind = treeKind(object);
     if (index < 0 || !kind) return false;
     const before = this.trees[index], after = this.trees[index] = treeOf(object, kind, this.terrain), card = this.cards.get(before);
-    if (!isLow(kind) && !this.far?.knows(treeKey(after))) this.unpictured.push(...this.unseen());
+    if (!isLow(kind) && !this.far?.knows(treeKey(after))) { this.unpictured.push(...this.unseen()); this.again = true; }
     // While a tree is dragged about, the thousands around it stay as they are.
     if (this.far && card !== undefined && !isLow(kind) && this.far.has(treeKey(after))) {
       this.cards.delete(before);
@@ -517,7 +521,7 @@ export class Forest extends THREE.Object3D {
    * who flies up to a wood would see the world stop at each of them. One a picture, and they are there before that.
    */
   private prepare() {
-    const next = this.cards.size && this.unpictured.length ? undefined : this.coming.pop();
+    const next = this.again ? undefined : this.coming.pop();
     if (next) { this.shape(...next); return; }
     const photo = this.unpictured.pop();
     if (!this.far || !photo) return;
@@ -676,9 +680,9 @@ export class Forest extends THREE.Object3D {
   update(camera: THREE.Vector3, hurry = false): boolean {
     if (!this.trees.length) return false;
     const until = performance.now() + (hurry ? 120 : 0);
-    // When shapes had to be photographed again while cards are seen, all of it happens at once, so that no wood is gone for a moment.
-    const again = this.cards.size > 0 && this.waiting;
-    do this.prepare(); while (this.waiting && (again || performance.now() < until));
+    // When shapes have to be photographed again, all of it happens at once, so that no wood is gone for a moment.
+    do this.prepare(); while (this.waiting && (this.again || performance.now() < until));
+    this.again = false;
     this.uniforms.treeEye.value.copy(camera);
     const moved = camera.distanceToSquared(this.seenFrom) >= LOOK_AGAIN * LOOK_AGAIN;
     if (moved) {
