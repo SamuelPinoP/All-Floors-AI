@@ -39,6 +39,8 @@ export interface Spread {
   tiles?: number;
   /** Fields with the same salt and gap have their plants at the same places. */
   salt?: number;
+  /** Hears where the plants stand and of what kind they are, four numbers for each slot, whenever the square around you has moved. */
+  told?: (roots: Float32Array, kinds: Float32Array) => void;
 }
 
 /** The surface whose colour a plant takes, and what each kind of land has of it (places.ts). */
@@ -82,9 +84,11 @@ export class Field {
   private asked = false;
   private needs: Float32Array;
   private material: THREE.Material;
+  private told: Spread["told"];
+  private kinds: Float32Array | null = null;
 
   constructor(
-    group: THREE.Group, plant: Plant, { from = 0, reach, gap, amount, layer, kinds, tiles = 6 }: Spread & Lands, salt: number,
+    group: THREE.Group, plant: Plant, { from = 0, reach, gap, amount, layer, kinds, tiles = 6, told }: Spread & Lands, salt: number,
     shapes: THREE.BufferGeometry[], makeMaterial: (slots: Slots, uniforms: Record<string, THREE.IUniform>) => THREE.Material,
     private range: (x: number, z: number, wide: number) => [number, number],
   ) {
@@ -93,6 +97,8 @@ export class Field {
     this.across = tiles; this.wide = this.each * gap; this.from = from; this.reach = reach;
     this.slots = Places.slots(plant, gap, this.each * tiles, salt, amount, layer, kinds);
     this.needs = new Float32Array(this.slots.side ** 2 * 4);
+    this.told = told;
+    if (told) this.kinds = new Float32Array(this.needs.length);
     const [root, lie, kind, tint] = this.slots.target.textures;
     this.material = makeMaterial(this.slots, {
       meadowRoot: { value: root }, meadowLie: { value: lie }, meadowKind: { value: kind }, meadowTint: { value: tint },
@@ -143,7 +149,10 @@ export class Field {
     if (this.asked) return;
     this.asked = true;
     const { side, target } = this.slots, drawn = this.drawn;
-    const known = await renderer.readRenderTargetPixelsAsync(target, 0, 0, side, side, this.needs).then(() => true, () => false);
+    const known = await Promise.all([
+      renderer.readRenderTargetPixelsAsync(target, 0, 0, side, side, this.needs),
+      this.kinds && renderer.readRenderTargetPixelsAsync(target, 0, 0, side, side, this.kinds, undefined, 2),
+    ]).then(() => true, () => false);
     this.asked = false;
     if (!known || !this.tiles.length) return;
     if (drawn !== this.drawn) return void this.ask(renderer);
@@ -152,6 +161,7 @@ export class Field {
       tile.count = sortSlots(this.needs, side, this.each, index % this.across, Math.floor(index / this.across), tile.slots.array as Float32Array);
       tile.slots.needsUpdate = true;
     });
+    if (this.kinds) this.told?.(this.needs, this.kinds);
   }
 
   /** `stamp` changes with the ground. Nothing is drawn when `seen` is false. */
