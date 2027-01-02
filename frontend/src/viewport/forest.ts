@@ -49,7 +49,11 @@ export interface Growing {
   bark: THREE.Color;
 }
 
-interface Tree extends Growing { id: string | null }
+interface Tree extends Growing {
+  id: string | null;
+  /** It stands on the hills around the land. */
+  scenery?: boolean;
+}
 
 /** Whose bark and leaves a kind has. */
 const BARK_OF: Record<TreeKind, BarkKind> = { pine: "pine", broadleaf: "broadleaf", palm: "palm", dead: "dead", bush: "broadleaf", scrub: "dead", oak: "oak", birch: "birch", willow: "oak", poplar: "broadleaf", apple: "broadleaf" };
@@ -367,13 +371,13 @@ export class Forest extends THREE.Object3D {
       if (y < sea || y > treeline * (0.85 + broad * 0.3) || wet(x, z)) continue;
       if (Math.hypot(outside(x + 4, z) - y, outside(x, z + 4) - y) / 4 > 0.75) continue;
       // Those by themselves and next to the terrain always count.
-      found.push({ i, x, y, z, out, edge: 1 - woods, worth: luck < along * (1 - out * 0.95) ? 2 : wooded - Math.abs(beyond - 0.25) * 0.12 - ((i * 0.2360679775) % 1) * 0.04 });
+      found.push({ i, x, y, z, out, edge: 1 - woods, worth: !this.far ? (i * 0.2360679775) % 1 : luck < along * (1 - out * 0.95) ? 2 : wooded - Math.abs(beyond - 0.25) * 0.12 - ((i * 0.2360679775) % 1) * 0.04 });
     }
-    // Where there is room for more trees than may be drawn, there are fewer woods, not thinner ones.
+    // Where there is room for more trees than may be drawn, there are fewer woods, not thinner ones. Without pictures they are so few that they stand by themselves.
     return found.sort((one, other) => other.worth - one.worth).slice(0, this.quality.sceneryTrees).map(({ i, x, y, z, out, edge }) => {
       // The edge of a wood is young. Far out crowns are wider, so that they close over the wood with fewer trees.
       const like = inside[(i * 7919) % inside.length], scale = (0.8 + ((i * 0.381966) % 1) * 0.5) * (1 - 0.4 * out * edge * ((i * 0.7236) % 1));
-      return { ...like, id: null, shape: i % 60, at: new THREE.Vector3(x, y - 0.1, z), height: like.height * scale * (1 + 0.15 * out), width: like.width * scale * (1 + 0.6 * out), turn: i * 2.4 };
+      return { ...like, id: null, shape: i % 60, at: new THREE.Vector3(x, y - 0.1, z), height: like.height * scale * (1 + 0.1 * out), width: like.width * scale * (1 + 0.35 * out), turn: i * 2.4, scenery: true };
     });
   }
 
@@ -510,7 +514,7 @@ export class Forest extends THREE.Object3D {
    * who flies up to a wood would see the world stop at each of them. One a picture, and they are there before that.
    */
   private prepare() {
-    const next = this.coming.pop();
+    const next = this.cards.size && this.unpictured.length ? undefined : this.coming.pop();
     if (next) { this.shape(...next); return; }
     const photo = this.unpictured.pop();
     if (!this.far || !photo) return;
@@ -571,7 +575,7 @@ export class Forest extends THREE.Object3D {
     this.changed = true;
     for (const tree of this.trees) {
       // Most trees of a wide world are nothing but a card from here.
-      if (this.cards.has(tree) && tree.at.distanceTo(this.seenFrom) > (this.quality.treeReach[1] + tree.height * 0.5) * (1 + FADE_SHARE) + LOOK_AGAIN) continue;
+      if (this.cards.has(tree) && tree.at.distanceTo(this.seenFrom) > (this.quality.treeReach[1] * this.share(tree) + tree.height * 0.5) * (1 + FADE_SHARE) + LOOK_AGAIN) continue;
       for (const { key, shape, detail, close, fades } of this.looks(tree)) {
         if (key === FAR) continue;
         let group = groups.get(key);
@@ -635,7 +639,7 @@ export class Forest extends THREE.Object3D {
     const end = isLow(tree.kind) ? middle * 4 / smaller + tree.height * 0.5 : Infinity, found: Look[] = [];
     if (far > end) return found;
     // Where each shape begins and ends, and over how many metres.
-    const edges = [near, middle].map((metres) => metres / smaller + (metres ? tree.height * 0.5 : 0)), wide = edges.map((metres) => metres * FADE_SHARE);
+    const share = this.share(tree), edges = [near, middle].map((metres) => metres * share / smaller + (metres ? tree.height * 0.5 : 0)), wide = edges.map((metres) => metres * FADE_SHARE);
     for (const detail of [0, 1, 2] as const) {
       const from = detail ? edges[detail - 1] : -Infinity, to = detail < 2 ? edges[detail] : Infinity, [soft, softer] = [wide[detail - 1] ?? 0, wide[detail] ?? 0];
       // This is asked again after three metres, and the other shape has to be there by then.
@@ -643,21 +647,32 @@ export class Forest extends THREE.Object3D {
       // Next to a trunk, its bark stands out at its edges.
       const close = detail === 0 && !isLow(tree.kind) && Math.abs(this.seenFrom.y - tree.at.y) < 6 && Math.hypot(this.seenFrom.x - tree.at.x, this.seenFrom.z - tree.at.z) < this.quality.barkReach;
       const pictured = detail === 2 && !isLow(tree.kind) && this.far?.has(treeKey(tree));
+      // Thousands of them as models would be too much, so they wait for their pictures.
+      if (detail === 2 && !pictured && share < 1) continue;
       found.push({ key: pictured ? FAR : `${tree.kind}-${shape}-${close ? "close" : detail}`, shape, detail, close, fades: [from > 0 ? from - soft : -2, from > 0 ? from + soft : -1, to < Infinity ? to - softer : 1e6, to < Infinity ? to + softer : 1e6 + 1] });
     }
     return found;
   }
 
+  /** The woods around the land stand so close that their trees are models only nearer by. */
+  private share(tree: Tree) { return tree.scenery && this.far ? 0.4 : 1; }
+
   /** Between which distances a tree goes over from its shape of this detail into the next. */
   private edge(tree: Tree, detail: 0 | 1): [number, number] {
-    const metres = this.quality.treeReach[detail] + tree.height * 0.5;
+    const metres = this.quality.treeReach[detail] * this.share(tree) + tree.height * 0.5;
     return [metres * (1 - FADE_SHARE), metres * (1 + FADE_SHARE)];
   }
 
-  /** Call once per frame. Returns true when trees changed their detail. */
-  update(camera: THREE.Vector3): boolean {
+  /** Some trees have no pictures for far away yet. */
+  get waiting() { return this.unpictured.length > 0; }
+
+  /** Call once per frame. Returns true when trees changed their detail. With `hurry`, nobody sees the world yet, so there is time to get more ready. */
+  update(camera: THREE.Vector3, hurry = false): boolean {
     if (!this.trees.length) return false;
-    this.prepare();
+    const until = performance.now() + (hurry ? 120 : 0);
+    // When shapes had to be photographed again while cards are seen, all of it happens at once, so that no wood is gone for a moment.
+    const again = this.cards.size > 0 && this.waiting;
+    do this.prepare(); while (this.waiting && (again || performance.now() < until));
     this.uniforms.treeEye.value.copy(camera);
     const moved = camera.distanceToSquared(this.seenFrom) >= LOOK_AGAIN * LOOK_AGAIN;
     if (moved) {

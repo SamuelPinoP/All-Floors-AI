@@ -593,8 +593,8 @@ export class SceneView {
     return this.arrival.active || this.wings.opening || this.loadsModels();
   }
 
-  /** Models of rocks, animals and things are still being read. */
-  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting);
+  /** Models of rocks, animals and things are still being read, or trees still get their pictures. */
+  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting || this.forest.waiting);
 
   /** The world with the light of its own sky, where it has one. */
   private resolved(preview: Preview): Preview {
@@ -3147,7 +3147,7 @@ export class SceneView {
     const { position } = this.camera, player = this.walker?.position ?? null;
     const moved = [
       this.land?.update(position),
-      this.forest.update(position),
+      this.forest.update(position, this.wings.opening),
       this.wild.update(position),
       this.rocks?.update(position),
       this.buildings.props.update(position),

@@ -117,6 +117,26 @@ describe("woods on the hills around a world (#385)", () => {
     }
   });
 
+  it("are models only close by, and wait for their pictures", () => {
+    const forest = grown(some, () => 20), { trees, looks, seenFrom, far } = inside(forest), one = trees.find(({ id }) => !id)!, keys = (metres: number) => {
+      seenFrom.set(one.at.x + metres, one.at.y, one.at.z);
+      return looks.call(forest, one).map(({ key }) => key.split("-").pop());
+    };
+    expect(keys(300)).toEqual([]);
+    expect(forest.waiting).toBe(true);
+    forest.update(new THREE.Vector3(), true);
+    forest.finish();
+    expect(forest.waiting).toBe(false);
+    expect([keys(1), keys(30), keys(70)]).toEqual([["close"], ["1"], ["far"]]);
+    expect(far.mesh.count).toBe(trees.length);
+    // Another kind of tree needs all pictures again when there is no room for more. They are there with the next picture.
+    forest.plant([...some, ...["pine", "palm", "birch", "willow", "poplar", "apple"].flatMap((kind) => Array.from({ length: 9 }, (_, i) => tree(`${kind}${i}`, i * 9, 90, `${kind}_tree`)))], preview(), () => 20);
+    forest.update(new THREE.Vector3());
+    expect(forest.waiting).toBe(false);
+    expect(far.mesh.count).toBe(inside(forest).trees.length);
+    forest.dispose();
+  });
+
   it("keep off steep slopes", () => {
     for (const { at } of around(800, (x) => x * 0.9)) expect(at).toBeUndefined();
   });
