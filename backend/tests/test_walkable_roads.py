@@ -44,7 +44,8 @@ def _ways(preview: dict[str, Any]) -> list[dict[str, Any]]:
     return [road for road in preview["roads"] if "turning circle" not in road["label"]]
 
 
-@pytest.mark.parametrize(("preset", "seed"), [*((preset, 7) for preset in LANDS), ("mountains", 2), ("plateau", 3), ("valley", 2)])
+@pytest.mark.parametrize(
+    ("preset", "seed"), [*((preset, 7) for preset in LANDS), ("mountains", 2), ("plateau", 3), ("valley", 2)])
 def test_no_road_climbs_more_than_somebody_walks(preset: str, seed: int) -> None:
     bp = EnvironmentBlueprint.model_validate(heuristic_blueprint(LANDS[preset]))
     bp.terrain.preset, bp.terrain.seed = preset, seed  # type: ignore[assignment]
