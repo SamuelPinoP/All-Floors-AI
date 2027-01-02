@@ -4,11 +4,12 @@ import { ColorField, FieldGroup, Slider } from "../../ui/Field";
 import { ownColour } from "../../viewport/magic/dye";
 
 type Share = Exclude<keyof SpellLook, "color">;
-/** What each kind has to change. A ship's height, speed and color are its own, and darkness gives no light. */
+/** What each kind has to change. A ship's height, speed and color are its own, and neither darkness nor rock gives light. */
 const HAS: Record<Element, readonly Share[]> = {
   ice: ["bright", "size", "speed", "trail", "light", "loud", "pitch"],
   fire: ["bright", "size", "speed", "trail", "light", "loud", "pitch"],
   lightning: ["bright", "size", "light", "loud", "pitch"],
+  stone: ["size", "speed", "trail", "loud", "pitch"],
   ghost: ["bright", "light", "loud", "pitch"],
   dark: ["loud", "pitch"],
 };

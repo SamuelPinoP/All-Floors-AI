@@ -21,7 +21,7 @@ Seconds = Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)]
 Distance = Annotated[float, Field(ge=0.2, le=200, allow_inf_nan=False)]
 Name = Annotated[str, Field(min_length=1, max_length=40)]
 # What a spell is made of (`spells.py`).
-Element = Literal["ice", "fire", "lightning", "dark", "ghost"]
+Element = Literal["ice", "fire", "lightning", "stone", "dark", "ghost"]
 # How what is sent out gets there: one after the other, winding around one line, in a high arc, in wide curves, from all
 # around the enemy, out of the ground, or side by side. "fan" is the way it goes when nobody says otherwise.
 # `frontend/src/engine/spells.ts` has the same list.
@@ -105,7 +105,7 @@ class Attack(PartModel):
     how: Literal["strike", "charge", "throw", "cast"] = "strike"
     # Only for a spell: what it's made of, how it gets there and how many there are. What all of them take together is
     # the enemy's strength.
-    element: Literal["ice", "fire", "lightning"] | None = None
+    element: Literal["ice", "fire", "lightning", "stone"] | None = None
     moves: Moves | None = None
     count: int | None = Field(default=None, ge=1, le=20)
     # What its light is colored in. None has the element's own.
@@ -137,8 +137,8 @@ class Foe(PartModel):
     # Metres it likes to stay away, and circles there. None comes as close as its attacks need.
     keeps: float | None = Field(default=None, ge=0, le=40, allow_inf_nan=False)
     # What hurts it twice as much, and what hardly gets through.
-    weak: list[Element] | None = Field(default=None, max_length=5)
-    tough: list[Element] | None = Field(default=None, max_length=5)
+    weak: list[Element] | None = Field(default=None, max_length=6)
+    tough: list[Element] | None = Field(default=None, max_length=6)
     # What it sounds like: grinding stone, cold glass, or nothing. None is how its body sounds.
     voice: Literal["stone", "glass", "none"] | None = None
     # How high that is. 1 is as it was recorded, lower numbers are deeper.

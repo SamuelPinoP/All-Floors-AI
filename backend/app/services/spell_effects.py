@@ -12,9 +12,10 @@ from typing import Any, NamedTuple
 from app.services.spells import MOST_EFFECTS, Effect
 
 # The same numbers as in `engine/fight.ts`: how much of a hit burns on each second, and how long things last.
-BURN, BURNS, FROZEN, STUNNED = 0.08, 4.0, 2.8, 1.6
+BURN, BURNS, FROZEN, STUNNED, KNOCK = 0.08, 4.0, 2.8, 1.6, 1.8
 # What each kind does by itself, so a sentence that only says so adds nothing.
-_OWN = {"ice": ("slow", "freeze"), "fire": ("burn",), "lightning": ("stop",), "dark": ("blind",), "ghost": ()}
+_OWN = {"ice": ("slow", "freeze"), "fire": ("burn",), "lightning": ("stop",), "stone": ("push",), "dark": ("blind",),
+        "ghost": ()}
 _THEM = (r"(?:him|her|it|them|(?:the |an |all |every |each |any )*"
          r"(?:enem(?:y|ies)|targets?|golems?|foes?|monsters?)(?:\s+inside)?)")
 _WHOM = (r"(?P<whom>me|my\s+health|myself|you|us|the\s+player|(?:my\s+|all\s+|the\s+)*(?:allies|friends|team|people)"
@@ -65,6 +66,8 @@ def usual_effects(part: dict[str, Any]) -> list[dict[str, Any]]:
         hits.append(Effect(what="burn", much=round(part["damage"] * BURN, 2), lasts=BURNS))
     elif element == "lightning":
         hits.append(_USUAL["stop"])
+    elif element == "stone":
+        hits.append(Effect(what="push", much=KNOCK))
     return [effect.model_dump() for effect in hits]
 
 

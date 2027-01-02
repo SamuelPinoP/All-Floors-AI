@@ -66,6 +66,8 @@ export const BURNS = 4;
 export const BURN = 0.08;
 /** Seconds an enemy stands still after lightning. */
 export const STUNNED = 1.6;
+/** What a rock does: how hard it knocks an enemy back, the fastest that one as tall as a golem stumbles, both in metres a second, and for how many seconds. */
+export const KNOCK = 1.8, STUMBLES = 3.4, REELS = 0.85;
 /** Seconds after darkness until an enemy sees again. */
 const SEES_AFTER = 0.6;
 /** Seconds a beaten enemy lies about before it's gone. */
@@ -310,7 +312,7 @@ export class Fight {
 
   private land(cast: Cast, bolt: Bolt) {
     this.happened.push({ what: "lands", cast, bolt });
-    if (cast.by) return this.touches(bolt.at, cast.spell.damage, bolt.way, 2.5);
+    if (cast.by) return this.touches(bolt.at, cast.spell.damage, bolt.way, cast.spell.element === "stone" ? 6 : 2.5);
     const { target, spell } = cast, [x, , z] = bolt.at, { does } = spell;
     // Aimed at a spot, it touches whoever stands where it lands.
     const touched = target ? [target] : this.foes.filter(({ live, foe }) => live.shown && Math.hypot(foe.x - x, foe.z - z) < foe.wide * 0.5 + 0.5).map(({ foe }) => foe);
@@ -329,7 +331,7 @@ export class Fight {
   }
 
   /** How hard a part shakes whoever it hits. */
-  private force = ({ element }: Spell) => (element === "fire" ? 2.6 : element === "lightning" ? 1.8 : element === "ghost" ? 6 : 1.1);
+  private force = ({ element }: Spell) => (element === "fire" ? 2.6 : element === "lightning" ? 1.8 : element === "ghost" ? 6 : element === "stone" ? 3.2 : 1.1);
 
   /** One of the things that an effect does. `share` is the part of a second that a field has had for it, or 1 for a hit. */
   private affect(foe: Foe, { what, much, lasts }: Effect, share: number, way: V3, spell: Spell | null) {
@@ -337,7 +339,7 @@ export class Fight {
     if (what === "shield") return;
     if (what === "damage") this.hurt(foe, much * share * foe.through(spell?.element), way, spell ? this.force(spell) : 0);
     else if (what === "heal") foe.health = Math.min(foe.full, foe.health + much * share);
-    else if (what === "push") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); }
+    else if (what === "push") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); if (spell?.element === "stone") this.stagger(foe); }
     else if (what === "slow") { foe.chill = Math.max(foe.chill, much); foe.iced = spell; }
     else if (what === "blind") foe.blind = Math.max(foe.blind, lasts || (inside ? SEES_AFTER : 4));
     else if (what === "burn") {
@@ -391,6 +393,10 @@ export class Fight {
       if (!target.burning) this.happened.push({ what: "burns", foe: target });
       target.burning = BURNS;
       target.lit = spell;
+    } else if (spell.element === "stone") {
+      target.push.x += bolt.way[0] * KNOCK;
+      target.push.z += bolt.way[2] * KNOCK;
+      this.stagger(target);
     } else if (spell.element === "ghost") {
       // It carries whoever it hits along for a moment, further the faster it sails.
       const pace = (spell.speed ?? TIMING.ghost.speed) * (target.frozen ? 0.4 : 1.1);
@@ -403,6 +409,15 @@ export class Fight {
       target.struck = spell;
       if (target.doing === "strike") target.begin("rest");
     }
+  }
+
+  /** A rock throws an enemy off its feet: it stumbles back, and what it was about to do is over. Small ones go further than large ones. */
+  private stagger(foe: Foe) {
+    const most = STUMBLES * Math.min(1.5, Math.max(0.7, Math.sqrt(3.6 / foe.tall))), fast = Math.hypot(foe.push.x, foe.push.z), less = fast > most ? most / fast : 1;
+    foe.push.x *= less;
+    foe.push.z *= less;
+    foe.reels = REELS;
+    if (foe.doing === "strike") foe.begin("rest");
   }
 
   /** Takes health from an enemy and shakes it. It falls when nothing else is about to hit it. */
@@ -428,7 +443,7 @@ export class Fight {
       if (foe.since > LIES) this.game.show(live, false);
       return;
     }
-    const slide = Math.exp(-dt * 7);
+    const slide = Math.exp(-dt * (foe.reels > 0 ? 3 : 7));
     this.step(foe, foe.push.x * dt, foe.push.z * dt);
     foe.push.x *= slide;
     foe.push.z *= slide;
@@ -452,6 +467,11 @@ export class Fight {
     if (foe.stunned > 0) {
       foe.stunned = Math.max(0, foe.stunned - dt);
       foe.pace = 0;
+      return this.put(foe, live);
+    }
+    if (foe.reels > 0) {
+      foe.reels = Math.max(0, foe.reels - dt);
+      foe.pace = Math.hypot(foe.push.x, foe.push.z);
       return this.put(foe, live);
     }
     const prey = this.prey(foe), slow = 1 - foe.chill * 0.65, { x, y, z } = prey, away = Math.hypot(x - foe.x, z - foe.z), level = Math.abs(y - foe.y + foe.lift) < 6, dark = foe.blind > 0 || !foe.notice;
@@ -640,7 +660,7 @@ export class Fight {
 
   /** An enemy casts a spell of its own at somebody. */
   private conjure(foe: Foe, prey: Prey, away: number) {
-    const { element = "fire", moves, color, count = element === "ice" ? 6 : element === "fire" ? 2 : 1 } = foe.attack, id = ++this.made;
+    const { element = "fire", moves, color, count = element === "ice" ? 6 : element === "stone" ? 3 : element === "fire" ? 2 : 1 } = foe.attack, id = ++this.made;
     const spell: Spell = {
       id: `${foe.home.id} casts`, name: foe.home.label, key: "", element, way: element === "lightning" && !moves ? "fall" : "throw", moves, count, damage: foe.strength / count, aim: "look", reach: 60, cooldown: 0,
       ...(color ? { look: { color, bright: 1, size: 1, speed: 1, trail: 1, light: 1, loud: 1, pitch: 1 } } : {}),

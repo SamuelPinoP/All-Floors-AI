@@ -70,7 +70,8 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      "The wait between two casts is what holds it back, such as \"every 10 seconds\"."),
     (r"(?:in\s+)?(?:purple|pink|green|violet|golden|gold|rainbow|silver|turquoise|teal|crimson|multi[\s-]?colou?red"
      r"|colou?r(?:s|ed|ful)?)", "take another color with dark glass",
-     "Ice, fire, lightning and a ghost ship can shine in any color.", ("ice", "fire", "lightning", "ghost")),
+     "Ice, fire, lightning, rocks and a ghost ship can take any color.",
+     ("ice", "fire", "lightning", "stone", "ghost")),
     (r"walls?|bridges?|platforms?|domes?|cages?|pillars?|barriers?", "build something that stays",
      "A field of dark glass is the one thing that stands for a while.", ("dark",)),
     (r"beams?|lasers?|rays?|spirals?|circl(?:e|es|ing)(?:\s+(?:around|of)\s+\w+)?"
@@ -92,6 +93,9 @@ DOES = {
     "ice": r"freez\w*|frozen|cold|chill\w*|slow\w*|sharp|pierc\w*|stab\w*|impal\w*",
     "fire": r"burn\w*|hot|heat|melt\w*|ignit\w*|flam\w*|smok\w*|glow\w*|red|orange",
     "lightning": r"shock\w*|stun\w*|zap\w*|electr\w*|thunder\w*|storm\w*|bright|glow\w*",
+    "stone": r"push\w*|knock\w*|stagger\w*|stumbl\w*|heav\w*|ground|dirt|dust\w*|soil|break\w*|broken|shatter\w*"
+                r"|crumbl\w*|crush\w*|smash\w*|tear\w*|torn|rip\w*|pull\w*|lift\w*|ris(?:e|es|ing)|hang\w*|hover\w*"
+                r"|float\w*|huge|large|giant|pieces?|rubble|mountains?|gr[ae]y|black",
     "dark": r"blind\w*|see|sees|seeing|vision|sight|light|allies|ally|friends?|people|normal\w*|eyes?|darken\w*"
                 r"|intensity|percent"
             r"|line|corridor|tunnel|zones?|areas?|fields?|spaces?|walls?|barriers?|veils?|glass|obsidian|inside"

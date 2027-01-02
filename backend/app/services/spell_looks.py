@@ -20,14 +20,17 @@ GLOWS = {
     "indigo": "#6a5bff", "purple": "#b56bff", "violet": "#b56bff", "magenta": "#ff4de1", "pink": "#ff7ad1",
     "white": "#f4f8ff", "silver": "#dfe8f2", "gray": "#a9b4bd", "grey": "#a9b4bd", "black": "#14181d",
 }  # fmt: skip
-# Which values do something for each kind. A ship has a color and a speed of its own, and darkness gives no light.
+# Which values do something for each kind. A ship has a color and a speed of its own, and neither
+# darkness nor rock gives light.
 HAS: dict[str, tuple[str, ...]] = {
     "ice": tuple(SpellLook.model_fields), "fire": tuple(SpellLook.model_fields),
     "lightning": ("color", "bright", "size", "light", "loud", "pitch"),
+    "stone": ("color", "size", "speed", "trail", "loud", "pitch"),
     "ghost": ("bright", "light", "loud", "pitch"), "dark": ("loud", "pitch"),
 }
 # What a kind looks like anyway: "blue ice" asks for nothing.
-_ITS_OWN = {"ice": ("blue", "white", "cyan"), "fire": ("orange", "amber"), "lightning": ("blue", "white")}
+_ITS_OWN = {"ice": ("blue", "white", "cyan"), "fire": ("orange", "amber"), "lightning": ("blue", "white"),
+            "stone": ("gray", "grey")}
 
 _SOMEBODY = r"(?:enem\w+|targets?|golems?|foes?|monsters?|opponents?|people|knights?|dragons?)"
 _COLOR = re.compile(
@@ -164,7 +167,7 @@ def read_look(
     if "color" in has:
         for found in reversed(list(_COLOR.finditer(text))):
             name = (found["name"] or "").casefold()
-            if name == "black":
+            if name == "black" and element != "stone":
                 notes.append("Light can't be black, so I left that out.")
             elif not change and not found["shade"] and name in _ITS_OWN[element]:
                 pass

@@ -78,7 +78,7 @@ export const PLAIN_LOOK: Readonly<SpellLook> = { color: null, bright: 1, size: 1
 /** What a ghost ship glows in when nobody chose a colour. */
 export const SHIP_COLOR = "#91ffed";
 
-export const ELEMENTS = ["ice", "fire", "lightning", "dark", "ghost"] as const;
+export const ELEMENTS = ["ice", "fire", "lightning", "stone", "dark", "ghost"] as const;
 export type Element = (typeof ELEMENTS)[number];
 export type V3 = [number, number, number];
 /** One after the other, winding around one line, in a high arc, in wide curves from everywhere, from all around the enemy, out of the ground, or side by side.
@@ -105,6 +105,7 @@ export const TIMING: Record<Element, Timing> = {
   ice: { first: 0.16, forming: 0.62, grows: 0.36, holds: 0.16, leaving: 0.78, speed: 34, ends: 0.34 },
   fire: { first: 0.18, forming: 0.45, grows: 0.42, holds: 0.05, leaving: 0.7, speed: 24, ends: 0.12 },
   lightning: { first: 0.34, forming: 0.5, grows: 0.05, holds: 0, leaving: 0.5, speed: 400, ends: 0.1 },
+  stone: { first: 0.12, forming: 0.5, grows: 0.72, holds: 0.55, leaving: 0.8, speed: 25, ends: 0.3 },
   dark: { first: 0.2, forming: 0, grows: 0.2, holds: 0, leaving: 0.3, speed: 30, ends: 0.9 },
   ghost: { first: 0.25, forming: 0, grows: 1.5, holds: 0.15, leaving: 0, speed: 13, ends: 1.4 },
 };
@@ -167,6 +168,11 @@ export function layOut(spell: Pick<Spell, "element" | "way" | "count" | "moves">
       spot: { round: (roll(10) - 0.5) * 2.1, up: 0.22 + 0.68 * ((rank[index] * 0.618034 + roll(11) * 0.2) % 1), out: 0.8 + roll(12) * 0.2 },
       state: "waits", at: [0, -1000, 0], way: [0, 1, 0], from: null,
     };
+    if (spell.element === "stone" && !falls) {
+      // Large, so they hang further apart than what is light and leave the view ahead free, and they go in a low arc.
+      bolt.slot = [slot[0] * 1.55 + Math.sign(slot[0] || roll(14) - 0.5) * (count === 1 ? 1.1 : 0.35), 1.0 + (slot[1] - 1.05) * 0.72 + roll(13) * 0.3, slot[2] + 0.25];
+      bolt.bend[1] += 0.07;
+    }
     return moves ? arrange(bolt, moves, { share, rank: rank[index] / all, count, falls, ready, roll }) : bolt;
   });
 
@@ -263,6 +269,16 @@ export function moveShip(bolt: Bolt, tall: number, time: number, caster: Caster,
   if (share >= 1) bolt.state = "landed";
 }
 
+/** Metres in the ground where a rock begins. */
+const DEEP = 0.45;
+/** How far a rock is out of the ground, from 0 to 1, `share` of the way through its rise: it strains against the earth first, comes free all at once and swings a little too high. */
+export function torn(share: number): number {
+  if (share <= 0) return 0;
+  if (share < 0.34) return 0.16 * smooth(0, 0.34, share);
+  const t = Math.min(1, (share - 0.34) / 0.66) - 1;
+  return 0.16 + 0.84 * (1 + 2.1 * t ** 3 + 1.1 * t * t);
+}
+
 /** Radians a second that a ring turns while it waits, and how far it turns on its way. */
 const TURNS = 2.6, WINDS = 9.5;
 /** How much longer it takes along a way that isn't straight. */
@@ -284,6 +300,12 @@ export function moveBolt(bolt: Bolt, spell: Pick<Spell, "element" | "way" | "loo
     // In the ground at first, and its tip comes out as it grows.
     const high = moves === "rise" ? floor - 1.15 + 0.75 * grown : there ? goal[1] + up : caster.y + up + Math.sin(still) * 0.035;
     let place: V3 = [(there ? goal[0] : caster.x) + right.x * side + ahead.x * front, high, (there ? goal[2] : caster.z) + right.z * side + ahead.z * front];
+    if (spell.element === "stone" && !falls && moves !== "rise") {
+      // It comes out of the ground further out than where it will hang, and jolts while the earth still holds it.
+      const share = (time - bolt.born) / Math.max(0.01, Math.min(grows, bolt.leaves - bolt.born)), free = torn(share), held = share < 0.34 ? 0.02 * Math.sin(time * 90 + bolt.seed * 20) : 0, out = 1 + 0.5 * (1 - free);
+      const ground = (there ? floor : caster.y) - DEEP;
+      place = [(there ? goal[0] : caster.x) + (right.x * side + ahead.x * front) * out + held, ground + (high - ground) * free, (there ? goal[2] : caster.z) + (right.z * side + ahead.z * front) * out - held];
+    }
     if (wind) place = add(place, ring(across(unit(between(place, goal)), caster), wind.turn + time * TURNS, wind.wide * (0.4 + 0.6 * grown)));
     const aim: V3 = moves === "rise" ? [0, 1, 0] : unit(between(place, goal));
     // It grows outwards like a frozen spike, then turns to what it will hit.

@@ -95,6 +95,21 @@ _PLANS = (
     Plan("Lightning fence", "{n} from the sky along a line, from one end to the other", "lightning", "row", "fall", 7),
     Plan("Lightning comb", "{n} shoot straight ahead, side by side", "lightning", "row", count=7),
 
+    Plan("Rocks", "{n} tear out of the ground around you, hang there and fly at the enemy", "stone", count=6),
+    Plan("Boulder", "{n}, huge and slow", "stone", count=1, size=2.6, speed=0.75, look={"pitch": 0.7, "loud": 1.3}),
+    Plan("Rockslide", "{n} fall from the sky, all over the enemy", "stone", way="fall", count=14, size=1.1),
+    Plan("Stone fangs", "{n} break out of the ground under the enemy", "stone", "rise", count=8, size=1.2),
+    Plan("Stone circle", "{n} come up all around the enemy, then close in at once", "stone", "around", count=10),
+    Plan("Catapult", "{n} fly up in a high arc and come down on the enemy", "stone", "lob", count=5, size=1.4),
+    Plan("Stone drill", "{n} wind around one line on their way", "stone", "drill", count=12, size=0.75),
+    Plan("Gravel blast", "{n} one after the other in a straight line", "stone", "stream", count=26, size=0.5,
+         speed=1.3),
+    Plan("Stone swarm", "{n} come in wide curves from both sides", "stone", "swarm", count=14, size=0.8),
+    Plan("Stone rank", "{n} side by side, all at the same moment", "stone", "row", count=6, size=1.25, speed=0.9),
+    Plan("Falling boulders", "{n} from one spot in the sky, one after the other", "stone", "stream", "fall", 6, 1.8,
+         0.9),
+    Plan("Stone hail", "{n} come down along a line, from one end to the other", "stone", "row", "fall", 10, 1.1),
+
     Plan("Ghost ship", "One ship that rises on your left", "ghost"),
     Plan("Two ghost ships", "One on your left, and a smaller one on your right a moment later", "ghost",
          more=({"element": "ghost", "after": 0.9}, 0.4)),
@@ -326,7 +341,9 @@ def _ways(recipe: Recipe, ways: Any) -> list[tuple[str, str, dict[str, float]]]:
     """Those of them that change something the sentence left open."""
     can = _can(recipe.spell["element"]) if "element" in recipe.said else _can("ice") & _can("lightning")
     return [(name, says, change) for name, says, change in ways
-            if any(part in can and part not in recipe.said for part in change)]
+            if any(part in can and part not in recipe.said for part in change)
+            # Nothing makes a rock shine.
+            and ("light" in can or "light" not in change)]
 
 
 def _can(element: str) -> set[str]:

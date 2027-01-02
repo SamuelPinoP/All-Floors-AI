@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { DYED, PLAIN, type Dye } from "./dye";
 import { AROUND, type Around } from "./light";
 
-/** Frost that melts, soot with embers in it, or the forks that lightning burns into the ground. */
-export const TRACE = { frost: 0, soot: 1, forks: 2 } as const;
+/** Frost that melts, soot with embers in it, the forks that lightning burns into the ground, or earth that something was torn out of. */
+export const TRACE = { frost: 0, soot: 1, forks: 2, torn: 3 } as const;
 
 /** Something left on the ground and on whatever stands low there. */
 export interface Mark {
@@ -64,6 +64,19 @@ const FRAGMENT = `
     vec2 swirl = vec2(noise(vec3(off.xz * 1.7, seed)) - 0.5, noise(vec3(off.xz * 1.7, seed + 9.0)) - 0.5);
     vec2 q = off.xz + swirl * 0.5;
     vec3 under = texture2D(picture, uv).rgb;
+    if (vKind.x > 2.5) {
+      // Bare earth in clods, dark in the middle, with cracks that run outwards from it.
+      vec2 clods = spots(q * 4.2 + seed * 17.0), cells = spots(q * 1.9 + swirl * 1.6 + seed * 23.0);
+      float rough = noise(vec3(q * 3.0, seed)) * 0.6 + noise(vec3(q * 13.0, seed)) * 0.4, reach = far / max(0.05, grown) + (rough - 0.5) * 0.55;
+      float bare = smoothstep(0.66, 0.46, reach), crack = (1.0 - smoothstep(0.0, 0.05 + 0.05 * rough, cells.y - cells.x)) * smoothstep(1.0, 0.6, reach);
+      float thick = max(bare, crack * 0.85) * smoothstep(1.0, 0.55, abs(up)) * smoothstep(going * 1.4 - 0.4, going * 1.4, rough);
+      if (thick < 0.004) discard;
+      float light = dot(under, vec3(0.30, 0.50, 0.20)), round = smoothstep(0.55, 0.05, clods.x);
+      // Never brighter than earth is, on snow either.
+      vec3 soil = vec3(0.92, 0.72, 0.55) * min(light * 1.5, 0.16 * dot(sunLight + skyLight, vec3(0.3333))) * (0.42 + 0.72 * round) * (0.75 + 0.5 * rough) * mix(0.5, 1.0, smoothstep(0.05, 0.45, reach));
+      gl_FragColor = vec4(mix(soil, under * 0.18, crack * (1.0 - bare)), min(0.95, thick));
+      return;
+    }
     if (vKind.x > 0.5) {
       // Burnt ground. What glows in it goes out from the edge inwards.
       float cracks, cover, hot = vKind.y, rough = noise(vec3(q * 5.0, seed)) * 0.6 + noise(vec3(q * 17.0, seed)) * 0.4;

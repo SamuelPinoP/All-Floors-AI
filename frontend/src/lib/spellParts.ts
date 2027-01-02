@@ -1,4 +1,4 @@
-import { BURN, BURNS, FROZEN, STUNNED } from "../engine/fight";
+import { BURN, BURNS, FROZEN, KNOCK, STUNNED } from "../engine/fight";
 import type { Effect, Spell, SpellPart } from "../engine/spells";
 import { PLAIN_LOOK } from "../engine/spells";
 
@@ -33,6 +33,7 @@ export function usualEffects({ element, damage, field }: Pick<SpellPart, "elemen
   const hits: Effect = { ...EFFECTS.damage.starts, much: damage };
   if (element === "ice") return [hits, { ...EFFECTS.slow.starts }];
   if (element === "fire") return [hits, { ...EFFECTS.burn.starts, much: Number((damage * BURN).toFixed(2)) }];
+  if (element === "stone") return [hits, { ...EFFECTS.push.starts, much: KNOCK }];
   return element === "lightning" ? [hits, { ...EFFECTS.stop.starts }] : [hits];
 }
 

@@ -148,7 +148,10 @@ def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
     foes = [foe for item in preview["objects"] if (foe := (item.get("parts") or {}).get("foe")) is not None]
     casts = preview.get("spells") or any(
         attack["how"] == "cast" for foe in foes for attack in foe.get("attacks") or [])
-    needless = (() if casts else ("ice-", "fire-", "bolt-")) + (() if foes else ("golem-",))
+    # Rocks and a ghost ship sound like the steps and blows of a golem.
+    heavy = any(part.get("element") in ("stone", "ghost") for spell in preview.get("spells") or []
+                for part in (spell, *(spell.get("more") or [])))
+    needless = (() if casts else ("ice-", "fire-", "bolt-")) + (() if foes or heavy else ("golem-",))
     piece, unheard = (preview.get("music") or {}).get("piece"), left_out(preview.get("sound") or {})
     names = [path.name for path in folder.glob("*.mp3")
              if not path.name.startswith(needless) and path.name not in unheard]

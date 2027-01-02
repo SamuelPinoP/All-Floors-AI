@@ -10,10 +10,10 @@ export const PLAIN: Readonly<Dye> = { turn: 0, full: 1, bright: 1 };
 
 /** The colour that each kind of spell shines in by itself, as light. */
 const OWN: Record<Element, THREE.Color> = {
-  ice: new THREE.Color(0.42, 0.80, 1.0), fire: new THREE.Color(1.0, 0.42, 0.10), lightning: new THREE.Color(0.52, 0.64, 1.0), dark: new THREE.Color(0.4, 0.5, 0.7), ghost: new THREE.Color(SHIP_COLOR),
+  ice: new THREE.Color(0.42, 0.80, 1.0), fire: new THREE.Color(1.0, 0.42, 0.10), lightning: new THREE.Color(0.52, 0.64, 1.0), stone: new THREE.Color(0.48, 0.455, 0.424), dark: new THREE.Color(0.4, 0.5, 0.7), ghost: new THREE.Color(SHIP_COLOR),
 };
 /** What it is called on a colour picker. */
-export const ownColour = (element: Element) => { const own = OWN[element], most = Math.max(own.r, own.g, own.b); return `#${own.clone().multiplyScalar(1 / most).getHexString()}`; };
+export const ownColour = (element: Element) => { const own = OWN[element]; if (element === "stone") return `#${own.getHexString()}`; const most = Math.max(own.r, own.g, own.b); return `#${own.clone().multiplyScalar(1 / most).getHexString()}`; };
 
 const A = new THREE.Vector3(2, -1, -1).normalize(), B = new THREE.Vector3(0, 1, -1).normalize(), at = new THREE.Vector3();
 /** Where a colour lies on the wheel, and how far it is from grey. */
@@ -23,7 +23,7 @@ function wheel(colour: THREE.Color): [turn: number, full: number] {
   return [Math.atan2(y, x), Math.hypot(x, y) / Math.max(1e-6, colour.r + colour.g + colour.b)];
 }
 
-/** What a spell is dyed in. A ship takes its colour whole (`ghost.ts`), so its light needs none, but its picture does. */
+/** What a spell is dyed in. Rocks are painted in theirs (`stone.ts`), and their dust stays dust. A ship takes its colour whole (`ghost.ts`), so its light needs none, but its picture does. */
 export function dyeOf(spell: Pick<Spell, "element" | "look">, picture = false): Dye {
   if (!spell.look) return PLAIN;
   // It's asked for in every frame, and a look is never changed, only replaced.
@@ -35,6 +35,7 @@ const DYES = new WeakMap<SpellLook, Dye>();
 
 function work({ element, look }: Pick<Spell, "element" | "look">, picture: boolean): Dye {
   const bright = look?.bright ?? 1;
+  if (element === "stone") return PLAIN;
   if (!look?.color || element === "ghost" && !picture) return { ...PLAIN, bright };
   const own = OWN[element], colour = new THREE.Color(look.color), [from, was] = wheel(own), [to, full] = wheel(colour);
   // A dark colour is less light of it.

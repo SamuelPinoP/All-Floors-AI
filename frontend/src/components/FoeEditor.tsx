@@ -9,8 +9,8 @@ type How = FoeAttack["how"];
 const ATTACKS: Array<{ how: How; label: string }> = [
   { how: "strike", label: "Strikes close by" }, { how: "charge", label: "Runs at you" }, { how: "throw", label: "Throws stones" }, { how: "cast", label: "Casts a spell" },
 ];
-const SPELLS = [{ value: "fire", label: "Fire" }, { value: "ice", label: "Ice" }, { value: "lightning", label: "Lightning" }] as const;
-const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", dark: "Dark glass", ghost: "Ghost ship" };
+const SPELLS = [{ value: "fire", label: "Fire" }, { value: "ice", label: "Ice" }, { value: "lightning", label: "Lightning" }, { value: "stone", label: "Rocks" }] as const;
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship" };
 /** Dark glass takes no health, so nobody is weak to it. */
 const HURTS = ELEMENTS.filter((element) => element !== "dark");
 const VOICES = [{ value: "stone", label: "Like grinding stone" }, { value: "glass", label: "Like cold glass" }, { value: "none", label: "No sound" }] as const;

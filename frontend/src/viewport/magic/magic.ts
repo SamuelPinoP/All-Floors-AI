@@ -13,6 +13,7 @@ import { Ice } from "./ice";
 import { around, takeLight, type Around } from "./light";
 import { Lightning } from "./lightning";
 import { Marks } from "./marks";
+import { Stone } from "./stone";
 import { Motes } from "./motes";
 import { EffectsPass } from "./pass";
 import { Trails } from "./trails";
@@ -72,6 +73,8 @@ const SHARE = { low: 0.15, medium: 0.55, high: 1, ultra: 1 } as const;
 export class Magic {
   /** Drawn by `pass`, over the finished picture; or part of the world itself when there is no such pass. */
   readonly scene = new THREE.Scene();
+  /** What is as solid as the world and belongs into it: it has shadows, and the sun lights it. */
+  readonly solid: THREE.Object3D;
   readonly pass: EffectsPass | null;
   readonly lights: SpellLights;
   /** How far the view is pushed now, in metres. */
@@ -84,6 +87,7 @@ export class Magic {
   private dark: Dark;
   private ghost: Ghost;
   private earth: Earth;
+  private stone: Stone;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
   private shaken = 0;
@@ -111,10 +115,12 @@ export class Magic {
     this.dark = new Dark(this.stage);
     this.ghost = new Ghost(this.stage);
     this.earth = new Earth(this.stage);
+    this.stone = new Stone(this.stage, this.earth);
+    this.solid = this.stone.group;
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -131,6 +137,7 @@ export class Magic {
         if (!kind || kind === "ice") this.ice.happen(event);
         else if (kind === "fire") this.fire.happen(event);
         else if (kind === "lightning") this.lightning.happen(event, cast);
+        else if (kind === "stone") this.stone.happen(event);
         this.dark.happen(event);
         this.ghost.happen(event, cast);
         this.earth.happen(event);
@@ -147,6 +154,7 @@ export class Magic {
     stage.wear(null);
     this.dark.update(delta, fight.fields, foes, this.eye);
     this.ghost.update(delta, fight.casts);
+    this.stone.update(delta, fight.casts);
     stage.wear(null);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
@@ -164,6 +172,7 @@ export class Magic {
     this.lightning.dispose();
     this.dark.dispose();
     this.ghost.dispose();
+    this.stone.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();

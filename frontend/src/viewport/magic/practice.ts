@@ -94,7 +94,7 @@ export class Round {
     const [{ foe }] = fight.foes, [x, , z] = foe.home.position;
     // Every cast finds the golem as the first one did, so two looks can be compared.
     foe.health = foe.full;
-    foe.chill = foe.frozen = foe.burning = foe.burnt = foe.charred = foe.stunned = foe.push.x = foe.push.z = 0;
+    foe.chill = foe.frozen = foe.burning = foe.burnt = foe.charred = foe.stunned = foe.reels = foe.push.x = foe.push.z = 0;
     foe.x = x; foe.z = z;
     this.mine[0] = this.copy();
     fight.waits.clear();
@@ -359,10 +359,11 @@ export class Practice {
     if (this.on === booth) return;
     this.on?.foes.removeFromParent();
     this.on?.magic.scene.removeFromParent();
+    this.on?.magic.solid.removeFromParent();
     this.on = booth;
     this.finish?.show(booth?.magic.pass ?? null);
     if (!booth) return;
-    this.scene.add(booth.foes);
+    this.scene.add(booth.foes, booth.magic.solid);
     if (!booth.magic.pass) this.scene.add(booth.magic.scene);
     this.sun.target.position.set(0, 0, -booth.round.far * 0.6);
     this.sun.position.set(...EVENING.lightDirection).multiplyScalar(40).add(this.sun.target.position);
