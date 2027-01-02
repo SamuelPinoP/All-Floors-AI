@@ -1262,7 +1262,8 @@ def _build_creature(
     else:
         for side in (-1, 1):
             for end in (-1, 1):
-                _box(solid, side * w * (0.42 if form == "bug" else 0.3), 0, end * d * 0.2, w * 0.1, h * 0.5, w * 0.1, dark, "body")
+                out = w * (0.42 if form == "bug" else 0.3)
+                _box(solid, side * out, 0, end * d * 0.2, w * 0.1, h * 0.5, w * 0.1, dark, "body")
         _box(solid, 0, h * 0.4, -d * 0.04, w * (0.4 if form == "bug" else 0.7), h * 0.45, d * 0.55, body, "body")
         _box(solid, 0, h * 0.6, d * 0.32, w * 0.4, h * 0.4, d * 0.2, c["trim"], "trim")
         eyes = (h * 0.85, d * 0.43)

@@ -28,9 +28,9 @@ _COLOR = rf"(?:(?P<{{0}}shade>dark|deep|light|pale|bright)[\s-]+)?(?P<{{0}}color
 _WOVEN = r"(?:,\s*|\s+(?:and|with|has|having|have|who|that|which|is|are|a|an|the|its|his|her|their|some|two|of|in|wearing|carrying|holding|wielding|armed)\b)*\s*"
 # Not one a game would mean by these words alone: somebody has to say that it's a monster.
 _TAME = (r"dogs?|cats?|cows?|birds?|pigs?|hogs?|sheep|goats?|mouse|mice|machines?|giants?|insects?|bugs?|ox(?:en)?|walkers?|crows?"
-         r"|owls?|ravens?|deers?|jell(?:y|ies)|puddings?|paladins?|ents?|cyborgs?|hounds?|falcons?|hawks?")
+         r"|owls?|ravens?|deers?|jell(?:y|ies)|puddings?|paladins?|ents?|cyborgs?|hounds?|falcons?|hawks?|knights?")
 _WILD = (r"giant|huge|evil|angry|wild|mad|enem(?:y|ies)|monsters?|hostile|dangerous|attacks?|hunts?|chases?|fights?|bites?|kills?"
-         r"|charges?|boss|demonic|undead|mutant|killer|strikes?|circles?|throws?|breathes?|casts?|feral|rabid")
+         r"|charges?|hits?|hurts?|guards?\s+the|comes?\s+(?:at|after)|boss|demonic|undead|mutant|killer|strikes?|circles?|throws?|breathes?|casts?|feral|rabid")
 # What's made of something: its coat, its color, and more about it.
 _MADE_OF: tuple[tuple[str, dict[str, Any], str | None], ...] = (
     (r"(?P<rust>rust(?:y|ed|ing)\s+)?(?:iron|metal|steel)", {"coat": "metal"}, "#8d9094"),
@@ -98,7 +98,7 @@ def named(text: str) -> Named | None:
     for name, said in _SAID:
         for found in said.finditer(text):
             # "A ring of bones" and "the bear's cave" are about something else.
-            if text[found.end():found.end() + 2] in ("'s", "’s"):
+            if text[found.end() : found.end() + 2] in ("'s", "’s"):
                 continue
             key = (len(found[0]), found.start(), name, found)
             if best is None or key[:2] > best[:2]:
@@ -109,18 +109,37 @@ def named(text: str) -> Named | None:
     if re.fullmatch(_TAME, found[0], re.I) and not re.search(rf"\b(?:{_WILD})\b", text, re.I):
         return None
     word = found[0]
-    one, many = _single(word)
+    one, many = single(word)
     return Named(name, one, found.start(), found.end(), many)
 
 
-def _single(word: str) -> tuple[str, bool]:
+def any_kind(word: str) -> str | None:
+    """A word that names a creature by itself, also a tame one. None when it names none."""
+    return word.casefold() if any(re.fullmatch(said.pattern, word, re.I) for _, said in _SAID) else None
+
+
+def single(word: str) -> tuple[str, bool]:
     """One of them, and whether the word meant more."""
     low = word.casefold()
-    for ending, one in (("wolves", "wolf"), ("men", "man"), ("mice", "mouse"), ("oxen", "ox"), ("mummies", "mummy"), ("foxes", "fox"),
-                        ("liches", "lich"), ("phoenixes", "phoenix"), ("sasquatches", "sasquatch"), ("oozes", "ooze"),
-                        ("jellies", "jelly"), ("grizzlies", "grizzly"), ("cyclopses", "cyclops"), ("cockroaches", "cockroach"), ("buffaloes", "buffalo")):
+    for ending, one in (
+        ("wolves", "wolf"),
+        ("men", "man"),
+        ("mice", "mouse"),
+        ("oxen", "ox"),
+        ("mummies", "mummy"),
+        ("foxes", "fox"),
+        ("liches", "lich"),
+        ("phoenixes", "phoenix"),
+        ("sasquatches", "sasquatch"),
+        ("oozes", "ooze"),
+        ("jellies", "jelly"),
+        ("grizzlies", "grizzly"),
+        ("cyclopses", "cyclops"),
+        ("cockroaches", "cockroach"),
+        ("buffaloes", "buffalo"),
+    ):
         if low.endswith(ending):
-            return word[:len(word) - len(ending)] + one, True
+            return word[: len(word) - len(ending)] + one, True
     plain = low.endswith("s") and not low.endswith(("ss", "us", "ibex", "cyclops", "walking dead"))
     return (word[:-1], True) if plain else (word, low in ("undead", "sheep", "bison", "moose") and False)
 
@@ -128,10 +147,19 @@ def _single(word: str) -> tuple[str, bool]:
 def toned(color: str, shade: str | None) -> str:
     if not shade:
         return color
-    hue, light, full = colorsys.rgb_to_hls(*(int(color[at:at + 2], 16) / 255 for at in (1, 3, 5)))
+    hue, light, full = colorsys.rgb_to_hls(*(int(color[at : at + 2], 16) / 255 for at in (1, 3, 5)))
     shade = shade.casefold()
-    light = light * 0.58 if shade in ("dark", "deep") else min(0.92, light * 1.25 + 0.06) if shade == "bright" else light + (1 - light) * 0.45
-    return "#" + "".join(f"{round(part * 255):02x}" for part in colorsys.hls_to_rgb(hue, light, min(1.0, full * (1.25 if shade == "bright" else 1))))
+    light = (
+        light * 0.58
+        if shade in ("dark", "deep")
+        else min(0.92, light * 1.25 + 0.06)
+        if shade == "bright"
+        else light + (1 - light) * 0.45
+    )
+    return "#" + "".join(
+        f"{round(part * 255):02x}"
+        for part in colorsys.hls_to_rgb(hue, light, min(1.0, full * (1.25 if shade == "bright" else 1)))
+    )
 
 
 def _painted(found: re.Match[str], tag: str = "", palette: dict[str, str] = COLORS) -> str:
@@ -160,30 +188,60 @@ def looks(words: str, form: str = "beast") -> Seen:
         nonlocal text
         found = re.search(rf"(?:{pattern})(?![\w-])", text, re.I)
         if found:
-            text = f"{text[:found.start()]} {text[found.end():]}"
+            text = f"{text[: found.start()]} {text[found.end() :]}"
         return found
 
     paint = _COLOR.format("")
     # What isn't there comes first: "without horns" has the word horns in it.
-    for name, said, value in (("horns", r"(?:horns?|antlers?)|hornless", "none"), ("wings", r"wings?|wingless", "none"), ("spikes", r"spikes?|spines?|plates|ridges?", "none"),
-                              ("shield", r"shields?", False), ("armor", r"armor|helmets?|pauldrons?", 0.0), ("tail", r"tails?", 0.0), ("hair", r"hair|fur", 0.0),
-                              ("weapon", r"(?:weapons?|" + "|".join(said for _, said in _WEAPONS) + ")", "none")):
-        bare = rf"|\b(?:{name.rstrip('s')}less|hornless|wingless|hairless|tailless|unarmed|unarmored)\b"
-        if name == "horns" and take(r"\bhornless\b") or name == "wings" and take(r"\bwingless\b") or name == "tail" and take(r"\btailless\b") \
-                or name == "hair" and take(r"\b(?:hairless|bald)\b") or name == "weapon" and take(r"\bunarmed\b") or name == "armor" and take(r"\bunarmored\b") \
-                or take(rf"\b{_WITHOUT}(?:{said})"):
+    for name, said, bare, value in (
+        ("horns", r"horns?|antlers?", "hornless", "none"),
+        ("wings", r"wings?", "wingless", "none"),
+        ("spikes", r"spikes?|spines?|plates|ridges?", None, "none"),
+        ("shield", r"shields?", None, False),
+        ("armor", r"armor|helmets?|pauldrons?", "unarmored", 0.0),
+        ("tail", r"tails?", "tailless", 0.0),
+        ("hair", r"hair|fur", "hairless|bald", 0.0),
+        ("weapon", "weapons?|" + "|".join(said for _, said in _WEAPONS), "unarmed", "none"),
+    ):
+        if take((rf"\b(?:{bare})|" if bare else "") + rf"\b{_WITHOUT}(?:{said})"):
             look[name] = value
-        del bare
+    unsaid: list[str] = []
+    # A color right before a part of it is that part's, and not the color of all of it. Some parts have none of their own.
+    for name, said in (
+        ("horn_color", r"horns?|antlers?|claws?|talons?"),
+        ("wing_color", r"wings?"),
+        ("", r"tails?|manes?|hair|teeth|fangs?|heads?|legs?|arms?|feet|paws?|ears?|spikes?|spines?|plates|noses?|tusks?"),
+    ):
+        if found := re.search(rf"\b{paint}\s+(?=(?:\w+\s+)?(?P<part>{said})\b)", text, re.I):
+            text = f"{text[: found.start()]} {text[found.end() :]}"
+            if name:
+                look[name] = _painted(found)
+                text = re.sub(r"\b(?:claws?|talons?)\b", " ", text, flags=re.I)
+            else:
+                unsaid.append(f"{found['color']}-{found['part']}")
     # Eyes.
-    if found := take(rf"\b(?:(?P<lit>glowing|shining|burning|bright)\s+)?{paint}\s+(?:(?P<lit2>glowing|shining|burning)\s+)?eyes?"):
+    if found := take(
+        rf"\b(?:(?P<lit>glowing|shining|burning|bright)\s+)?{paint}\s+(?:(?P<lit2>glowing|shining|burning)\s+)?eyes?"
+    ):
         look["iris"] = _painted(found, palette={**COLORS, **_LIGHTS})
-        look["eyes"] = "glow" if found["lit"] or found["lit2"] or found["color"].casefold() in _LIGHTS and found["color"].casefold() != "black" else "calm"
+        look["eyes"] = (
+            "glow"
+            if found["lit"]
+            or found["lit2"]
+            or found["color"].casefold() in _LIGHTS
+            and found["color"].casefold() != "black"
+            else "calm"
+        )
     elif found := take(rf"\beyes?\s+(?:that\s+|which\s+)?(?:(?P<lit>glow|shine|burn)\w*\s+)?(?:in\s+)?{paint}"):
         look["iris"], look["eyes"] = _painted(found, palette={**COLORS, **_LIGHTS}), "glow"
     elif take(r"\b(?:glowing|shining|burning)\s+eyes?|\beyes?\s+(?:that\s+)?(?:glow|shine|burn)\w*"):
         look["eyes"] = "glow"
     # Marks and belly, with their colors.
-    for pattern, said in (("stripes", r"strip(?:es?|ed)"), ("spots", r"spot(?:s|ted)|dots"), ("patches", r"patch(?:es|ed|y)|blotch(?:es|ed)")):
+    for pattern, said in (
+        ("stripes", r"strip(?:es?|ed)"),
+        ("spots", r"spot(?:s|ted)|dots"),
+        ("patches", r"patch(?:es|ed|y)|blotch(?:es|ed)"),
+    ):
         if found := take(rf"\b(?:{paint}[\s-]+)?{said}"):
             look["pattern"] = pattern
             if found["color"]:
@@ -197,29 +255,43 @@ def looks(words: str, form: str = "beast") -> Seen:
         look["wings"] = "skin"
     if found := re.search(rf"\b(?:(?P<big>{_BIG})|(?P<small>{_SMALL}))\s+wings?\b", text, re.I):
         look["wing_size"] = 1.35 if found["big"] else 0.7
-        text = f"{text[:found.start()]} wings {text[found.end():]}"
+        text = f"{text[: found.start()]} wings {text[found.end() :]}"
     if "wings" not in look and take(r"\b(?:winged|wings?)"):
         look["wings"] = "skin"
-    if found := re.search(rf"\b(?:(?P<big>{_BIG})|(?P<small>{_SMALL}))\s+(?=(?:\w+\s+)?(?:horns?|antlers?)\b)", text, re.I):
-        if not re.match(r"long\s+horns?", text[found.start():], re.I):
+    if found := re.search(
+        rf"\b(?:(?P<big>{_BIG})|(?P<small>{_SMALL}))\s+(?=(?:\w+\s+)?(?:horns?|antlers?)\b)", text, re.I
+    ):
+        if not re.match(r"long\s+horns?", text[found.start() :], re.I):
             look["horn_size"] = 1.6 if found["big"] else 0.65
-            text = f"{text[:found.start()]} {text[found.end():]}"
+            text = f"{text[: found.start()]} {text[found.end() :]}"
     if "horns" not in look:
         for kind, said in _HORNS:
             if take(rf"\b(?:{said})"):
                 look["horns"] = kind
                 break
     if "spikes" not in look:
-        if take(r"\b(?:spik(?:es?|y|ed)|spin(?:es?|y)|thorns?|thorny)(?:\s+(?:on|along|down)\s+(?:its|his|her|their|the)\s+backs?)?"):
+        if take(
+            r"\b(?:spik(?:es?|y|ed)|spin(?:es?|y)|thorns?|thorny)(?:\s+(?:on|along|down)\s+(?:its|his|her|their|the)\s+backs?)?"
+        ):
             look["spikes"] = "spikes"
-        elif take(r"\b(?:plates|plated)(?:\s+(?:on|along|down)\s+(?:its|his|her|their|the)\s+backs?)?|\bdorsal\s+fins?"):
+        elif take(
+            r"\b(?:plates|plated)(?:\s+(?:on|along|down)\s+(?:its|his|her|their|the)\s+backs?)?|\bdorsal\s+fins?"
+        ):
             look["spikes"] = "plates"
     # What it's made of or covered in. "Made of" first, because iron may also be what its armor is.
     for said, own, tone in _MADE_OF:
         cover = {"stones?": "stony|rocky", "wood": "wooden", "bones?": "skeletal|bony", "ice": "crystal|glassy"}
-        plain = next((word for key, word in cover.items() if re.search(rf"\b{re.escape(key)}|\({re.escape(key)}", said)), None)
-        if found := take(rf"\b(?:made|built|formed|carved|forged|covered|consisting)\s+(?:entirely\s+|only\s+|all\s+)?(?:out\s+)?(?:of|from|in|with)\s+(?:solid\s+|living\s+|old\s+|pure\s+|dark\s+)?(?:{said})"
-                         + (rf"|\b(?:{plain})(?!\s+(?:\w+\s+)?(?:shields?|clubs?|armor|swords?|staffs?|spears?|sticks?|axes?|hammers?|skulls?))" if plain else "")):
+        plain = next(
+            (word for key, word in cover.items() if re.search(rf"\b{re.escape(key)}|\({re.escape(key)}", said)), None
+        )
+        if found := take(
+            rf"\b(?:made|built|formed|carved|forged|covered|consisting)\s+(?:entirely\s+|only\s+|all\s+)?(?:out\s+)?(?:of|from|in|with)\s+(?:solid\s+|living\s+|old\s+|pure\s+|dark\s+)?(?:{said})"
+            + (
+                rf"|\b(?:{plain})(?!\s+(?:\w+\s+)?(?:shields?|clubs?|armor|swords?|staffs?|spears?|sticks?|axes?|hammers?|skulls?))"
+                if plain
+                else ""
+            )
+        ):
             look |= own
             color = color or tone
             if "rust" in found.groupdict() and found["rust"]:
@@ -229,7 +301,12 @@ def looks(words: str, form: str = "beast") -> Seen:
         look["rust"] = 1.0
         if form == "biped" and "coat" not in look:
             look.setdefault("metal", "#84776c")
-    for coat, said in (("scales", r"scal(?:es|y|ed)"), ("fur", r"furr?y|fur|hairy|shaggy|wooll?y|fluffy"), ("shell", r"chitin(?:ous)?|shiny\s+shell"), ("hide", r"leathery|smooth\s+skin")):
+    for coat, said in (
+        ("scales", r"scal(?:es|y|ed)"),
+        ("fur", r"furr?y|fur|hairy|shaggy|wooll?y|fluffy"),
+        ("shell", r"chitin(?:ous)?|shiny\s+shell"),
+        ("hide", r"leathery|smooth\s+skin"),
+    ):
         if found := take(rf"\b(?:{paint}[\s-]+)?(?:{said})(?:\s+(?:skin|hide|coat))?"):
             look.setdefault("coat", coat)
             if found["color"]:
@@ -238,11 +315,16 @@ def looks(words: str, form: str = "beast") -> Seen:
                 look["hair"] = 1.6
     # What it wears and carries.
     for kind, said in _WEAPONS:
-        if found := take(rf"\b(?:(?P<big>{_BIG})\s+)?(?:\w+\s+)?(?:{said})") if "weapon" not in look and form == "biped" and re.search(rf"\b(?:{said})\b", text, re.I) else None:
+        if "weapon" not in look and form == "biped" and take(rf"\b(?:{_BIG}\s+)?(?:\w+\s+)?(?:{said})"):
             look["weapon"] = kind
-            del found
             break
-    for kind, said in (("bow", r"archers?|bowm[ae]n"), ("spear", r"spearm[ae]n|lancers?"), ("sword", r"swordsm[ae]n|fighters?|warriors?|soldiers?|guards?"), ("staff", r"mages?|wizards?|shamans?|sorcerers?|casters?|priests?|witch(?:es)?"), ("axe", r"berserkers?|executioners?|butchers?")):
+    for kind, said in (
+        ("bow", r"archers?|bowm[ae]n"),
+        ("spear", r"spearm[ae]n|lancers?"),
+        ("sword", r"swordsm[ae]n|fighters?|warriors?|soldiers?|guards?"),
+        ("staff", r"mages?|wizards?|shamans?|sorcerers?|casters?|priests?|witch(?:es)?"),
+        ("axe", r"berserkers?|executioners?|butchers?"),
+    ):
         if form == "biped" and take(rf"\b(?:{said})"):
             look.setdefault("weapon", kind)
             if kind in ("bow", "staff"):
@@ -250,7 +332,11 @@ def looks(words: str, form: str = "beast") -> Seen:
     if form == "biped":
         if "shield" not in look and take(r"\b(?:\w+\s+)?shields?"):
             look["shield"] = True
-        if "armor" not in look and (found := take(rf"\b(?:in\s+)?(?:(?P<much>heavy|full|thick)\s+|(?P<less>light|little|some)\s+)?(?:{paint}\s+)?(?:(?P<of>iron|steel|golden|bronze|plate)\s+)?(?:armor(?:ed)?|plate\s?mail|pauldrons?)")):
+        if "armor" not in look and (
+            found := take(
+                rf"\b(?:in\s+)?(?:(?P<much>heavy|full|thick)\s+|(?P<less>light|little|some)\s+)?(?:{paint}\s+)?(?:(?P<of>iron|steel|golden|bronze|plate)\s+)?(?:armor(?:ed)?|plate\s?mail|pauldrons?)"
+            )
+        ):
             look["armor"] = 0.4 if found["less"] else 1.0
             if found["color"]:
                 look["metal"] = _painted(found)
@@ -263,38 +349,68 @@ def looks(words: str, form: str = "beast") -> Seen:
         if name in look and name not in ("hair",):
             take(rf"\b(?:{_BIG}|{_SMALL})\s+(?:{said})")
             continue
-        if found := take(rf"\b(?P<very>very\s+|really\s+)?(?:(?P<more>{_BIG}|thick|longer|bigger|larger)|(?P<less>{_SMALL}|shorter|smaller|thin))(?:[\s-]+)(?:{said})(?:ed)?|\b(?P<more2>long)[\s-]?(?:{said})(?:ed)?"):
+        if found := take(
+            rf"\b(?P<very>very\s+|really\s+)?(?:(?P<more>{_BIG}|thick|longer|bigger|larger)|(?P<less>{_SMALL}|shorter|smaller|thin))(?:[\s-]+)(?:{said})(?:ed)?|\b(?P<more2>long)[\s-]?(?:{said})(?:ed)?"
+        ):
             times = more if found["more"] or found["more2"] else less
             look[name] = round(times ** (1.4 if found["very"] else 1), 2)
-    for name, said, times in (("bulk", r"muscular|bulky|beefy|stocky|fat|thick|chubby|sturdy|strong-looking|heavyset|burly", 1.35), ("bulk", r"thin|skinny|lean|slim|slender|bony|starving|gaunt|lanky", 0.68)):
+    for said, times in (
+        (r"muscular|bulky|beefy|stocky|fat|thick|chubby|sturdy|strong-looking|heavyset|burly", 1.35),
+        (r"thin|skinny|lean|slim|slender|bony|starving|gaunt|lanky", 0.68),
+    ):
         if "bulk" not in look and take(rf"\b(?:{said})"):
             look["bulk"] = times
     # Full of ice, fire or shadow.
     for _, (said, own, tone, fights) in ELEMENTS.items():
         # "Breathes fire" and "casts ice" say what it does. Only a word by itself says what it is.
-        if re.search(rf"^\s*(?:(?:\w+)\s+){{0,3}}?(?:{said})\s*(?:$|\b(?!\w*\s*(?:balls?|bolts?|shards?|spells?|rays?)))", text, re.I) and not re.search(
-                rf"\b(?:breath\w*|spit\w*|cast\w*|shoot\w*|throw\w*|hurl\w*|from|to|against|of|with|and)\s+(?:\w+\s+)?(?:{said})\b", text, re.I):
+        if re.search(
+            rf"^\s*(?:(?:\w+)\s+){{0,3}}?(?:{said})\s*(?:$|\b(?!\w*\s*(?:balls?|bolts?|shards?|spells?|rays?)))",
+            text,
+            re.I,
+        ) and not re.search(
+            rf"\b(?:breath\w*|spit\w*|cast\w*|shoot\w*|throw\w*|hurl\w*|from|to|against|of|with|and)\s+(?:\w+\s+)?(?:{said})\b",
+            text,
+            re.I,
+        ):
             take(rf"\b(?:{said})")
             look = {**own, **look}
             color = color or tone
             foe = {**fights, **foe}
             break
     # Its own color is what's left.
-    if color is None and (found := take(rf"\b{paint}(?:[\s-]+colou?r(?:ed)?)?(?!\s+(?:fire\w*|flames?|ice|light\w*|balls?|bolts?|magic))")):
+    if color is None and (
+        found := take(
+            rf"\b{paint}(?:[\s-]+colou?r(?:ed)?)?"
+            r"(?![\s-]+(?:fire\w*|flames?|ice|light\w*|balls?|bolts?|magic|(?:\w+\s+)?(?:horns?|antlers?|claws?|teeth"
+            r"|tails?|wings?|manes?|hair|spikes?|plates|heads?|legs?|arms?|feet|paws?|ears?)))"
+        )
+    ):
         color = _painted(found)
+    for each in unsaid:
+        text = f"{re.sub(rf'(?<![-]){chr(92)}b{each.split('-')[1]}{chr(92)}b', ' ', text)}, {each}"
     return Seen(look, color, foe, re.sub(r"\s+", " ", text).strip())
 
 
 # Creatures that people ask for and the studio has no body for yet, and the closest that it has.
 MISSING: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (r"octopus(?:es)?|squids?|krakens?|jellyfish", ("sea_serpent", "slime")), (r"sharks?|whales?|orcas?|dolphins?|fish(?:es)?|piranhas?|eels?", ("crocodile", "sea_serpent")),
-    (r"horses?|unicorns?|pegasus(?:es)?|zebras?|donkeys?|centaurs?|camels?", ("deer", "bull")), (r"elephants?|mammoths?|rhinos?(?:ceros(?:es)?)?|hippos?|triceratops", ("bull", "bear")),
-    (r"(?:t[- ]?rex(?:es)?|tyrannosaurus(?:es)?|(?:veloci)?raptors?|dinosaurs?)", ("wyvern", "lizard")), (r"frogs?|toads?|turtles?|tortoises?|snails?|slugs?", ("slime", "crab")),
-    (r"bees?|wasps?|hornets?|mosquito(?:e?s)?|fl(?:y|ies)|dragonfl(?:y|ies)|butterfl(?:y|ies)|moths?|mantis(?:es)?|centipedes?|millipedes?", ("ant", "beetle")),
-    (r"cerberus|chimeras?|manticores?|sphinx(?:es)?", ("hellhound", "griffin")), (r"medusas?|gorgons?|mermaids?|lamias?", ("cobra", "lizardman")),
-    (r"(?:man-?eating\s+|carnivorous\s+)?plants?|venus\s+flytraps?|mushrooms?|scarecrows?", ("treant", "zombie")), (r"mimics?|beholders?|floating\s+eyes?|tentacles?", ("slime", "worm")),
-    (r"monkeys?|chimpanzees?|kangaroos?|pandas?|giraffes?", ("yeti", "bear")), (r"chickens?|ducks?|geese|goose|penguins?|ostrich(?:es)?|roosters?|peacocks?|swans?", ("eagle", "griffin")),
-    (r"tanks?|helicopters?|drones?|turrets?|ufos?|spaceships?", ("robot", "beetle")), (r"aliens?|mutants?", ("lizardman", "scorpion")),
+    (r"octopus(?:es)?|squids?|krakens?|jellyfish", ("sea_serpent", "slime")),
+    (r"sharks?|whales?|orcas?|dolphins?|fish(?:es)?|piranhas?|eels?", ("crocodile", "sea_serpent")),
+    (r"horses?|unicorns?|pegasus(?:es)?|zebras?|donkeys?|centaurs?|camels?", ("deer", "bull")),
+    (r"elephants?|mammoths?|rhinos?(?:ceros(?:es)?)?|hippos?|triceratops", ("bull", "bear")),
+    (r"(?:t[- ]?rex(?:es)?|tyrannosaurus(?:es)?|(?:veloci)?raptors?|dinosaurs?)", ("wyvern", "lizard")),
+    (r"frogs?|toads?|turtles?|tortoises?|snails?|slugs?", ("slime", "crab")),
+    (
+        r"bees?|wasps?|hornets?|mosquito(?:e?s)?|fl(?:y|ies)|dragonfl(?:y|ies)|butterfl(?:y|ies)|moths?|mantis(?:es)?|centipedes?|millipedes?",
+        ("ant", "beetle"),
+    ),
+    (r"cerberus|chimeras?|manticores?|sphinx(?:es)?", ("hellhound", "griffin")),
+    (r"medusas?|gorgons?|mermaids?|lamias?", ("cobra", "lizardman")),
+    (r"(?:man-?eating\s+|carnivorous\s+)?plants?|venus\s+flytraps?|mushrooms?|scarecrows?", ("treant", "zombie")),
+    (r"mimics?|beholders?|floating\s+eyes?|tentacles?", ("slime", "worm")),
+    (r"monkeys?|chimpanzees?|kangaroos?|pandas?|giraffes?", ("yeti", "bear")),
+    (r"chickens?|ducks?|geese|goose|penguins?|ostrich(?:es)?|roosters?|peacocks?|swans?", ("eagle", "griffin")),
+    (r"tanks?|helicopters?|drones?|turrets?|ufos?|spaceships?", ("robot", "beetle")),
+    (r"aliens?|mutants?", ("lizardman", "scorpion")),
 )
 _GONE = [(re.compile(rf"\b(?:{said})\b", re.I), near) for said, near in MISSING]
 
@@ -303,19 +419,22 @@ def without_body(text: str) -> tuple[str, tuple[str, ...]] | None:
     """A creature in a sentence that the studio can't model yet, as it was called, with the closest ones."""
     for said, near in _GONE:
         if found := said.search(text):
-            one, _ = _single(found[0].casefold())
+            one, _ = single(found[0].casefold())
             return ("fly" if one == "flie" else one), near
     return None
 
 
 def nobody_like(name: str, near: tuple[str, ...]) -> str:
     """What the chat says about that, with ways to get one all the same."""
+
     def called(kind: str) -> str:
         label = KINDS[kind].name
         label = label if label.startswith("King ") else label[0].lower() + label[1:]
         return f"{'an' if label[0] in 'aeiou' else 'a'} {label}"
 
     one = f"{'an' if name[0] in 'aeiou' else 'a'} {name}"
-    return (f"I have no body for {one} yet, so I didn't add one. The closest that I can model are {called(near[0])} and "
-            f"{called(near[1])}: ask for one of them, with the colors and parts you want. You can also bring a model of {one} "
-            f"from another program, or make one from a picture, both under Add. Then say \"make it an enemy\".")
+    return (
+        f"I have no body for {one} yet, so I didn't add one. The closest that I can model are {called(near[0])} and "
+        f"{called(near[1])}: ask for one of them, with the colors and parts you want. You can also bring a model of {one} "
+        f'from another program, or make one from a picture, both under Add. Then say "make it an enemy".'
+    )

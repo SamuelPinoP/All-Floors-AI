@@ -1071,6 +1071,8 @@ def _apply_update(
         grown = max((new / old for new, old in zip(size, obj["size"], strict=True) if old > 0),
                     key=lambda times: abs(math.log(max(1e-3, times))))
         size = [round(each * grown, 3) for each in obj["size"]]
+        if kind := (changes.get("creature") or {}).get("kind"):
+            size = creatures.sized(kind, changes.get("height") or changes.get("size", size)[1])
     size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
@@ -1144,13 +1146,16 @@ def _apply_update(
         decorate_assets(blueprint, [obj])
         _set_object_color(obj, color)
     elif is_creature:
+        # Its colors first, so that red stripes on a black one stay red.
+        if "color" in changes:
+            _set_object_color(obj, color)
         if "creature" in changes:
             creatures.changed(obj["asset"], changes["creature"])
             if "kind" in (changes["creature"] or {}) and not size_change:
                 obj["size"] = creatures.sized(changes["creature"]["kind"], obj["size"][1])
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
-    if not regenerate_parametric and ("color" in changes or size_change and not is_creature):
+    if not regenerate_parametric and not is_creature and ("color" in changes or size_change):
         _set_object_color(obj, color)
     # Another size makes its surfaces anew, and what somebody let it glow in stays.
     if "glow" in changes or size_change and obj.get("prop_kind") in GLOWING and not is_creature:

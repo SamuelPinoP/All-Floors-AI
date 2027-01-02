@@ -18,6 +18,7 @@ from typing import Any
 
 from app.engines import people
 from app.schemas import EnvironmentBlueprint
+from app.services import creature_words
 from app.services.describe import COLORS, Looks, read_looks, wear
 from app.services.designs import Recipe
 from app.services.foliage import ground
@@ -687,12 +688,15 @@ def not_a_person(message: str) -> str | None:
     text = _clean(message)
     made = _MAKE.match(text)
     found = made and re.search(rf"\b(?P<who>{_NO_BODY})s?\b", made["rest"], re.I)
-    if not made or not found:
+    if not made or not found or re.match(r"(?:make|let|have)\s+(?:the|my|all|both)\b", text, re.I):
         return None
     before = made["rest"][: found.start()]
     if _ELSE.search(before) or re.search(rf"\b(?:{_NOUN})\b", before, re.I):
         return None
-    return f"I can only make people so far, so I can't make a {found['who'].casefold()} yet. Nothing changed."
+    if one := creature_words.any_kind(found["who"]):
+        ask = f"add {'an' if one[0] in 'aeiou' else 'a'} {one} that attacks me"
+        return f"I make animals and monsters as enemies so far. Say \"{ask}\" and pick a design."
+    return f"I have no body for a {found['who'].casefold()} yet, so I can't make one. Nothing changed."
 
 
 def _read_direct(text: str, known: Callable[[str], bool]) -> DirectPerson | None:

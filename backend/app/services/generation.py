@@ -57,6 +57,8 @@ from app.services import (
     wishes,
 )
 from app.services.chat_edit_fallback import deterministic_edit, sound_edit
+from app.services.creature_edits import creature_changes, is_creature
+from app.services.creature_words import nobody_like
 from app.services.floors import (
     CUT,
     SMALLEST_M,
@@ -70,7 +72,7 @@ from app.services.floors import (
 )
 from app.services.picture_prompt import SEEN_SCHEMA, Grid, look_messages, seen_by_colours, seen_by_model
 from app.services.placing import Asked, along_a_road, settle
-from app.services.replies import TOO_MUCH, describe, links_in, nothing_changed
+from app.services.replies import TOO_MUCH, describe, links_in, nothing_changed, plural
 from app.services.scene_edits import (
     AddAssetInstance,
     AddObject,
@@ -1025,11 +1027,17 @@ class GenerationService:
             if not selected_object_id and re.search(
                 r"\b(?:it|its|this object|that object|him|her|he|she|them|they)\b", message, re.I
             ):
-                turns = project.get("chat_messages") or []
-                changes = (turns[-1].get("changes") or []) if turns else []
-                previous_id = changes[0].get("object_id") if len(changes) == 1 else None
-                if previous_id and any(obj.get("id") == previous_id for obj in objects):
-                    selected_object_id = previous_id
+                # What the last messages changed, past the ones that changed nothing.
+                turns = (project.get("chat_messages") or [])[-4:]
+                changes = next((turn["changes"] for turn in reversed(turns) if turn.get("changes")), [])
+                ids = {each for change in changes
+                       for each in (change.get("object_id"), *(change.get("object_ids") or []))}
+                before = [obj for obj in objects if obj.get("id") in ids]
+                # "Them" after three wolves came are all three.
+                group = (len(before) > 1 and len({obj.get("label") for obj in before}) == 1
+                         and all(map(is_creature, before)))
+                if len(before) == 1 or group:
+                    selected_object_id = before[0]["id"]
 
             asked = Asked(message, selected_object_id, looking_at)
             started = time.perf_counter()
@@ -1073,6 +1081,15 @@ class GenerationService:
             # "Make it green" right after designs were shown is about those.
             if again := await self._designs_changed(project, message):
                 return again
+
+            # "Give the wolf horns" is about one that's there, also where a knight could be a person.
+            if looks := await asyncio.to_thread(creature_changes, message, objects, selected_object_id):
+                applied = await self._apply_edits_unlocked(project_id, looks, message)
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about a creature, which needs no local AI.")
+                return await self._record_chat(
+                    project_id, message, self._chat_edit_result(applied, engine, project, None))
 
             # An enemy comes in several designs. What the rules don't understand of it goes to the AI, if there is one.
             foe = None if at_once else await asyncio.to_thread(enemy_designs.read, message)
@@ -1466,7 +1483,9 @@ class GenerationService:
         looking_at: tuple[float, float] | None, at: tuple[float, float] | None = None, turn_to: float = 0.0,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """A design on its place, or in the place of the house or wall that a message built, as one step to undo."""
-        standing = next((obj for obj in project["preview"]["objects"] if obj["id"] == kept.get("placed")), None)
+        mine = kept.get("group") or [kept.get("placed")]
+        group = [obj for obj in project["preview"]["objects"] if obj["id"] in mine]
+        standing = group[0] if group else None
         try:
             made = PLACED[kept["kind"]].command_of(design, standing)
             if kept["kind"] == "bridge" and not standing and (at or not kept.get("where")):
@@ -1475,10 +1494,15 @@ class GenerationService:
                 await asyncio.to_thread(bridge_chat.place, project, recipe, near, None, near, turn_to)
                 made = bridge_chat.laid(made, recipe.lies or {})
             command = AddObject.model_validate(made)
-            several = [command] * (1 if standing else design.get("count") or 1)
+            # A group comes as one, each of them turned a little. Another design takes the place of every one.
+            several = [command, *(AddObject.model_validate(PLACED[kept["kind"]].command_of(design, each))
+                                  for each in group[1:])]
+            if not group:
+                several += [command.model_copy(update={"rotation_y": round(math.sin(nth * 2.4) * 0.6, 2)})
+                            for nth in range(1, design.get("count") or 1)]
         except (KeyError, ValidationError) as exc:
             raise designs.NoDesign("This design can't be read.") from exc
-        gone = [{"type": "delete_objects", "object_ids": [standing["id"]]}] if standing else []
+        gone = [{"type": "delete_objects", "object_ids": [each["id"] for each in group]}] if group else []
         batch = SceneEditBatch.model_validate({"commands": [*gone, *several]})
         # One that takes another's place knows where it stands.
         spot = at or (tuple(kept["at"]) if kept.get("at") else None)
@@ -1492,10 +1516,12 @@ class GenerationService:
         said = f" {kept['where']}" if kept.get("where") and not at else ""
         reply = f"{design['name']} stands{' there now' if standing else said or ' in the world'}."
         if len(several) > 1:
-            reply = f"{len(several)} of them stand{said or ' in the world'}: {design['name'].lower()}."
+            where = " there now" if standing else said or " in the world"
+            reply = f"{len(several)} {plural(design['name'].lower())} stand{where}."
         result = self._chat_edit_result(applied, EngineInfo.model_validate(turn["engine"]), project, reply)
         added = [change["object_id"] for change in applied["changes"] if change["type"] == "add_object"]
-        return result, {"designs": kept | {"picked": [design["id"]], "placed": added[-1]}}
+        return result, {"designs": kept | {"picked": [design["id"]], "placed": added[-1]} | (
+            {"group": added} if len(added) > 1 else {})}
 
     @staticmethod
     def _designs(

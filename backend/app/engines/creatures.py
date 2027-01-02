@@ -143,7 +143,7 @@ KINDS: dict[str, Kind] = {
     "lich": Kind("Lich", r"lich(?:es)?|necromancers?|skeleton (?:kings?|mages?|wizards?|lords?)|undead (?:kings?|mages?|wizards?)",
                  (1.0, 2.1, 0.7), ("#b8ae94", "#b8ae94", "#5c4c3a", "#9a5bff"),
                  _foe(360, 2.4, 22, _casts("ice", 6), _casts("lightning"), keeps=10, tough=["ice"]), "biped"),
-    "knight": Kind("Knight", r"(?:armou?red |black |dark |evil |haunted |living |iron )?(?:knights?|armou?rs?|paladins?|crusaders?)|suits? of armou?r",
+    "knight": Kind("Knight", r"(?:armou?red |black |dark |evil |haunted |living |iron )?(?:knights?|(?:living|haunted|cursed|animated)\s+armou?r|paladins?|crusaders?)|suits? of armou?r",
                    (1.1, 1.95, 0.7), ("#9b9b9e", "#9b9b9e", "#272729", "#ff4a1c"),
                    _foe(300, 2.4, 24, _BITE, tough=["fire"], weak=["lightning"]), "biped"),
     "robot": Kind("Robot", r"robots?|androids?|mech(?:a|as|s)?|machines?|cyborgs?|automatons?|droids?|war machines?", (1.3, 2.2, 0.9),
@@ -184,6 +184,9 @@ class CreatureLook(BaseModel):
     eyes: Literal["calm", "glow"] | None = None
     cloth: str | None = Field(default=None, pattern=HEX)
     metal: str | None = Field(default=None, pattern=HEX)
+    # Its horns and claws, and the skin or feathers of its wings.
+    horn_color: str | None = Field(default=None, pattern=HEX)
+    wing_color: str | None = Field(default=None, pattern=HEX)
     # Its belly, its marks and its eyes. The back is the object's own color.
     belly: str | None = Field(default=None, pattern=HEX)
     marks: str | None = Field(default=None, pattern=HEX)
@@ -192,6 +195,7 @@ class CreatureLook(BaseModel):
 
 # Which of its colors is kept under which name of a model.
 _TONES = {"belly": "trim", "marks": "glass", "iris": "glow"}
+_KEPT = ("body", "trim", "glass", "glow")
 _CHOSEN = tuple(name for name in CreatureLook.model_fields if name not in (*_TONES, "kind"))
 
 
@@ -200,7 +204,7 @@ def kind_of(name: Any) -> str:
 
 
 def _mixed(one: str, other: str, share: float) -> str:
-    pairs = ((int(one[at:at + 2], 16), int(other[at:at + 2], 16)) for at in (1, 3, 5))
+    pairs = ((int(one[at : at + 2], 16), int(other[at : at + 2], 16)) for at in (1, 3, 5))
     return "#" + "".join(f"{round(a + (b - a) * share):02x}" for a, b in pairs)
 
 
@@ -226,6 +230,9 @@ def changed(asset: dict[str, Any], change: dict[str, Any]) -> None:
     change = {key: value for key, value in change.items() if value is not None}
     params, materials = asset["params"], asset["materials"]
     if "kind" in change:
+        old, new = KINDS[kind_of(params.get("kind"))].colors, KINDS[kind_of(change["kind"])].colors
+        if all(materials.get(name) == color for name, color in zip(_KEPT, old, strict=True)):
+            materials |= dict(zip(_KEPT, new, strict=True))
         params["kind"] = kind_of(change["kind"])
     params |= {name: change[name] for name in _CHOSEN if name in change}
     materials |= {name: change[tone] for tone, name in _TONES.items() if tone in change}

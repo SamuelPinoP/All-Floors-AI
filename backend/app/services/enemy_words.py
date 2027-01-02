@@ -177,6 +177,10 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
         if found:
             least, most = _LIMITS[name]
             change[name] = min(most, max(least, float(found[1])))
+    found, text = _take(text, r"(?:shoot(?:s|ing)?|fir(?:es?|ing)|attacks?\s+with|throws?)\s+(?:\w+\s+)?arrows?"
+                              rf"(?:\s+(?:at|from)\s+{_THEM})?")
+    if found:
+        attacks.append({"how": "throw", "thrown": "arrow"})
     # A spell before a stone: "throws fireballs" is one.
     kinds = "|".join(_ELEMENTS.values())
     while found := re.search(
@@ -188,6 +192,14 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
                             r"(?:\s+(?:spells?|magic))?(?:\s+in\s+[^,;]*?(?=\s+(?:and|but)\s|[,;]|\s*$))?")
     if found:
         attacks.append(_spell(found[0]))
+    for name, more, less in (
+            ("strength", r"(?:much\s+)?stronger|strong|more\s+dangerous|(?:hits?|strikes?|bites?|punch(?:es)?|kicks?)"
+                         r"\s+(?:very\s+|really\s+|much\s+)?hard(?:er)?", r"(?:much\s+)?weaker|weak|harmless"),
+            ("speed", r"(?:much\s+)?faster|fast|quick(?:er)?", r"(?:much\s+)?slower|slow")):
+        for times, pattern in ((1.6, more), (1 / 1.6, less)):
+            found, text = _take(text, pattern)
+            if found and name not in change:
+                change[name] = ("times", times)
     for name, pattern in (("throw", _THROWS + _STONES + _FROM), ("charge", rf"{_RUNS}(?:\s+(?:at\s+)?{_THEM})?"),
                           ("strike", rf"{_STRIKES}(?:\s+{_THEM})?")):
         found, text = _take(text, pattern)
@@ -200,13 +212,6 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
         if found:
             change["moves"] = name
             break
-    for name, more, less in (
-            ("strength", r"(?:much\s+)?stronger|strong|more\s+dangerous", r"(?:much\s+)?weaker|weak|harmless"),
-            ("speed", r"(?:much\s+)?faster|fast|quick(?:er)?", r"(?:much\s+)?slower|slow")):
-        for times, pattern in ((1.6, more), (1 / 1.6, less)):
-            found, text = _take(text, pattern)
-            if found and name not in change:
-                change[name] = ("times", times)
     return change, _left(text)
 
 
@@ -304,9 +309,11 @@ def _listed(words: list[str]) -> str:
 def foe_in_words(foe: dict[str, Any]) -> str:
     """What an enemy does, like "flies, throws stones and casts fire", with what hurts it more or less."""
     moves = {"float": "floats", "fly": "flies", "crawl": "crawls"}.get(foe.get("moves") or "", "walks")
-    does = {"strike": "strikes", "charge": "runs at you", "throw": "throws stones", "arrow": "shoots arrows"}
+    does = {"strike": "strikes", "charge": "runs at you", "throw": "throws stones"}
     attacks = foe.get("attacks") or [{"how": "strike"}]
-    said = [moves, *dict.fromkeys(does.get(each.get("thrown") if each.get("thrown") == "arrow" else each["how"], f"casts {each.get('element') or 'fire'}") for each in attacks)]
+    said = [moves, *dict.fromkeys(
+        "shoots arrows" if each.get("thrown") == "arrow" else does.get(each["how"], f"casts {each.get('element') or 'fire'}")
+        for each in attacks)]
     if not foe.get("notice", 22):
         said.append("can't see")
     if foe.get("hears"):

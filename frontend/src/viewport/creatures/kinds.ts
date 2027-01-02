@@ -24,6 +24,8 @@ export interface CreatureLook {
   eyes: "calm" | "glow";
   cloth: string;
   metal: string;
+  /** Its horns and claws, and the skin or feathers of its wings. Null is what its kind has. */
+  horn_color: string | null; wing_color: string | null;
 }
 export type Form = Body["stance"];
 
@@ -129,14 +131,14 @@ export function lookOf({ params }: Pick<AssetRecipe, "params">): CreatureLook {
   const kind = String(params.kind) in KINDS ? String(params.kind) : "wolf", own = kindOf(kind), usual = own.usual ?? {};
   const much = (name: keyof CreatureLook, least: number, most: number) => { const value = Number(params[name] ?? usual[name as keyof typeof usual] ?? 1); return Number.isFinite(value) ? Math.min(most, Math.max(least, value)) : 1; };
   const one = <T extends string>(name: string, known: readonly string[], otherwise: string) => { const value = String(params[name] ?? (usual as Record<string, unknown>)[name] ?? otherwise); return (known.includes(value) ? value : otherwise) as T; };
-  const tone = (name: "cloth" | "metal", otherwise: string) => { const value = String(params[name] ?? usual[name] ?? otherwise); return /^#[0-9a-f]{6}$/i.test(value) ? value : otherwise; };
+  const tone = <T extends string | null>(name: "cloth" | "metal" | "horn_color" | "wing_color", otherwise: T) => { const value = String(params[name] ?? usual[name] ?? otherwise); return /^#[0-9a-f]{6}$/i.test(value) ? value : otherwise; };
   return {
     kind, coat: one("coat", SKINS, own.coat), pattern: one("pattern", PATTERNS, "plain"),
     bulk: much("bulk", 0.4, 2.5), head: much("head", 0.4, 2.5), legs: much("legs", 0.4, 2), arms: much("arms", 0.5, 2), neck: much("neck", 0.4, 2.5), tail: much("tail", 0, 2.5), hair: much("hair", 0, 3),
     horns: one("horns", HORNS, "none"), horn_size: much("horn_size", 0.3, 3), wings: one("wings", ["none", "skin", "feathers"], "none"), wing_size: much("wing_size", 0.4, 2.5), spikes: one("spikes", ["none", "spikes", "plates"], "none"),
     weapon: one("weapon", WEAPONS, "none"), shield: Boolean(params.shield ?? usual.shield ?? false), armor: Math.min(1, Math.max(0, Number(params.armor ?? usual.armor ?? 0) || 0)),
     rust: Math.min(1, Math.max(0, Number(params.rust ?? usual.rust ?? 0.5) || 0)),
-    eyes: one("eyes", ["calm", "glow"], "calm"), cloth: tone("cloth", "#6e2a22"), metal: tone("metal", "#8f9297"),
+    eyes: one("eyes", ["calm", "glow"], "calm"), cloth: tone("cloth", "#6e2a22"), metal: tone("metal", "#8f9297"), horn_color: tone("horn_color", null), wing_color: tone("wing_color", null),
   };
 }
 
@@ -153,10 +155,10 @@ export function planned(asset: Pick<AssetRecipe, "params" | "materials">): Plann
   const look = lookOf(asset), own = kindOf(look.kind), { materials } = asset, surface = COATS[look.coat], of = own.plan as Record<string, number | undefined>, same = look.coat === own.coat;
   const body = light(materials.body), second = light(materials.trim), dark = light(materials.glass), times = (name: string, by: number, otherwise = 1) => (of[name] ?? otherwise) * by;
   const coloured: Coloured = {
-    colors: { body, second, dark, claw: own.claw ?? [0.05, 0.04, 0.035], nose: own.nose ?? [dark[0] * 0.6, dark[1] * 0.6, dark[2] * 0.6], mouth: [0.17, 0.03, 0.025] },
+    colors: { body, second, dark, claw: look.horn_color ? light(look.horn_color) : own.claw ?? [0.05, 0.04, 0.035], nose: own.nose ?? [dark[0] * 0.6, dark[1] * 0.6, dark[2] * 0.6], mouth: [0.17, 0.03, 0.025] },
     hair: look.coat === "fur" ? (of.hair ?? (own.form === "beast" ? 0.034 : 0.016)) * look.hair : 0, ...surface, ...(same ? { rough: of.rough ?? surface.rough, relief: of.relief ?? surface.relief, grain: of.grain ?? surface.grain } : {}), ...(look.coat === "metal" ? { relief: rusted(look.rust) } : {}), pattern: look.pattern, marks: 1,
   };
-  const horns = { kind: look.horns, size: look.horn_size }, sail = own.sails ?? 0.5, wings = { kind: look.wings, size: look.wing_size, color: [body[0] * sail, body[1] * sail, body[2] * sail] as V3 }, ridge = look.spikes === "none" ? null : { kind: look.spikes, size: own.form === "biped" ? 0.9 : 1 };
+  const horns = { kind: look.horns, size: look.horn_size }, sail = own.sails ?? 0.5, wings = { kind: look.wings, size: look.wing_size, color: look.wing_color ? light(look.wing_color) : [body[0] * sail, body[1] * sail, body[2] * sail] as V3 }, ridge = look.spikes === "none" ? null : { kind: look.spikes, size: own.form === "biped" ? 0.9 : 1 };
   let made: Body;
   if (own.form === "beast") {
     const tailed = (own.plan.tail ?? tail(1)) as BeastPlan["tail"];
