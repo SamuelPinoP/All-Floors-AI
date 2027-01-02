@@ -2353,6 +2353,56 @@ def cast_a_spell(studio: Studio) -> str:
     return f"a sentence gave four designs, the picked one came with an enemy, and one press of Q left it {left:.0%} of its health"
 
 
+def describe_an_enemy(studio: Studio) -> str:
+    """Describe animals and monsters in the chat, change them in words and by hand, then meet them in Play."""
+    page = studio.page
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def creatures() -> list[dict]:
+        now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]["objects"]
+        return [item for item in now if item.get("prop_kind") == "creature"]
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Three wolves that circle me")
+    prompt.press("Enter")
+    # Each design is modelled, moves and attacks in its own window before one is picked.
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(1500)
+    studio.shot("creature-designs")
+    assert not creatures(), "a creature was made before a design was picked"
+    studio.pick_first("3 of them")
+    pack = creatures()
+    assert [item["asset"]["params"]["kind"] for item in pack] == ["wolf"] * 3, pack
+    spots = [(item["position"][0], item["position"][2]) for item in pack]
+    close = min(math.dist(one, other) for at, one in enumerate(spots) for other in spots[at + 1:])
+    assert close > 0.8, f"two wolves stand {close:.2f} m apart"
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    prompt.fill("Give the wolves curved horns")
+    prompt.press("Enter")
+    expect(page.locator(".prompt__answer").last).to_contain_text("Changed how 3 wolves look", timeout=60_000)
+    assert {item["asset"]["params"].get("horns") for item in creatures()} == {"curved"}
+
+    # One by itself opens in the panel where each part of it can be changed.
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    prompt.fill("Add a minotaur with a huge axe that charges at me")
+    prompt.press("Enter")
+    studio.pick_first("")
+    [bull] = [item for item in creatures() if item["asset"]["params"]["kind"] == "minotaur"]
+    panel = page.get_by_role("complementary", name=bull["label"])
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        panel.get_by_label("Covered in").select_option("ice")
+    assert Studio.command(saved.value, "What covers a creature")["creature"] == {"coat": "ice"}
+    page.wait_for_timeout(3000)
+    studio.shot("creature-panel")
+
+    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
+    page.wait_for_timeout(4000)
+    studio.shot("creature-play")
+    return f"three wolves {close:.1f} m apart got horns by a sentence, a minotaur turned to ice by hand, and both came in Play"
+
+
 WINDOWS_APP = """(() => {
     // Plays packaging/windows/installer/StudioWindow.cs: what the page says is kept, and answered as the window would.
     const listeners = new Set(), news = { kind: 'update', state: 'looking', version: '', installed: '0.5.9', share: 0, why: '', automatic: true };
@@ -2443,6 +2493,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "talk": ("Talk to somebody", talk_to_someone),
     "person": ("Somebody from a description", describe_somebody),
     "spell": ("A spell from a sentence", cast_a_spell),
+    "creature": ("Animals and monsters from a sentence", describe_an_enemy),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
@@ -2504,7 +2555,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "keyboard": 65,
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
