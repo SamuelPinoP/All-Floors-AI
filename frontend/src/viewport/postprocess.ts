@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import type { Air } from "./air";
+import { GradePass, type Grade } from "./grade";
 import type { EffectsPass } from "./magic/pass";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
@@ -27,29 +27,55 @@ const WHOLE = `
     return vec3(light.r >= 0.0 ? min(light.r, 500.0) : 0.0, light.g >= 0.0 ? min(light.g, 500.0) : 0.0, light.b >= 0.0 ? min(light.b, 500.0) : 0.0);
   }`;
 
-/** Soft darkening in corners and where things touch, worked out from the depth of the picture alone. */
-class ContactShadePass extends Pass {
+/**
+ * Soft darkening in corners and where things touch, and the small shadows that the sun's shadow maps are too coarse for: of
+ * a foot, a stone, a leaf on the ground. All of it is worked out from the depth of the picture alone.
+ */
+export class ContactShadePass extends Pass {
   private target: THREE.WebGLRenderTarget;
   private shade: THREE.ShaderMaterial;
   private blend: THREE.ShaderMaterial;
   private quad = new FullScreenQuad();
+  private sunWay = new THREE.Vector3(0, 1, 0);
   /** How far away everything in the picture is. Later passes get the picture in a buffer without it. */
   depth: THREE.DepthTexture | null = null;
 
   constructor(private camera: THREE.PerspectiveCamera, samples: number) {
     super();
-    this.target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, format: THREE.RedFormat });
+    this.target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, format: THREE.RGFormat });
     const uniforms = () => ({
       depthMap: { value: null }, unproject: { value: new THREE.Matrix4() }, pixel: { value: new THREE.Vector2() },
     });
     this.shade = new THREE.ShaderMaterial({
-      uniforms: { ...uniforms(), scale: { value: 1 }, strength: { value: 1 } }, defines: { SAMPLES: samples }, vertexShader: VERTEX,
+      uniforms: { ...uniforms(), project: { value: new THREE.Matrix4() }, sunWay: { value: new THREE.Vector3(0, 1, 0) }, sun: { value: 0 }, scale: { value: 1 }, strength: { value: 1 } },
+      defines: { SAMPLES: samples, HOPS: Math.max(6, Math.round(samples * 0.75)) }, vertexShader: VERTEX,
       fragmentShader: `${DEPTH}
-        uniform float scale, strength;
+        uniform mat4 project;
+        uniform vec3 sunWay;
+        uniform float scale, strength, sun;
+        /** How much of the sun something small and close by keeps from a place. */
+        float hiddenSun(vec3 p, vec3 n, float turn) {
+          float away = -p.z, facing = dot(n, sunWay);
+          if (sun < 0.01 || away > 42.0 || facing < 0.02) return 0.0;
+          // As far as a shadow map's own detail begins: a hand's width close by, a little more further off.
+          float reach = 0.16 + away * 0.018, hides = 0.0;
+          vec3 from = p + n * (0.004 + away * 0.0016);
+          for (int i = 0; i < HOPS; i++) {
+            float share = (float(i) + turn) / float(HOPS);
+            vec3 q = from + sunWay * reach * share * share;
+            vec4 c = project * vec4(q, 1.0);
+            vec2 uv = c.xy / c.w * 0.5 + 0.5;
+            if (any(greaterThan(abs(uv - 0.5), vec2(0.5)))) break;
+            float front = viewAt((floor(uv / pixel) + 0.5) * pixel).z - q.z;
+            // Something lies in front of the way to the sun, and isn't so far in front that it only looks like it.
+            if (front > 0.003 + away * 0.0012 && front < 0.05 + reach * 0.6) { hides = 1.0 - share * share * 0.6; break; }
+          }
+          return hides * sun * smoothstep(0.02, 0.2, facing) * smoothstep(42.0, 24.0, away);
+        }
         void main() {
           // This runs at half size, so aim at the middle of a full-size pixel.
           vec2 spot = (floor(at / pixel) + 0.5) * pixel;
-          if (texture2D(depthMap, spot).x >= 0.99999) { gl_FragColor = vec4(1.0); return; }
+          if (texture2D(depthMap, spot).x >= 0.99999) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
           vec3 p = viewAt(spot);
           vec3 r = viewAt(spot + vec2(pixel.x, 0.0)) - p, l = p - viewAt(spot - vec2(pixel.x, 0.0));
           vec3 u = viewAt(spot + vec2(0.0, pixel.y)) - p, d = p - viewAt(spot - vec2(0.0, pixel.y));
@@ -64,7 +90,7 @@ class ContactShadePass extends Pass {
             hidden += max(0.0, dot(v, n) - 0.015 * -p.z * 0.12 - 0.01) / (far + 0.06 * reach) * step(far, reach * reach * 2.0);
           }
           float open = max(0.0, 1.0 - hidden * 2.1 * strength * sqrt(reach) / float(SAMPLES));
-          gl_FragColor = vec4(mix(open, 1.0, smoothstep(180.0, 520.0, -p.z)));
+          gl_FragColor = vec4(mix(open, 1.0, smoothstep(180.0, 520.0, -p.z)), hiddenSun(p, n, fract(spin * 7.31)), 0.0, 1.0);
         }`,
     });
     this.blend = new THREE.ShaderMaterial({
@@ -74,20 +100,30 @@ class ContactShadePass extends Pass {
         void main() {
           vec4 colour = texture2D(picture, at);
           colour.rgb = whole(colour.rgb);
-          float here = viewAt(at).z, sum = 0.0, total = 0.0;
+          float here = viewAt(at).z, total = 0.0;
+          vec2 sum = vec2(0.0);
           for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) {
             vec2 spot = at + (vec2(x, y) + 0.5) * pixel * 2.0;
             float weight = 1.0 / (0.02 + abs(viewAt(spot).z - here) / max(1.0, -here * 0.02));
-            sum += texture2D(shadeMap, spot).r * weight;
+            sum += texture2D(shadeMap, spot).rg * weight;
             total += weight;
           }
-          float shade = sum / total;
+          float shade = sum.x / total, small = sum.y / total;
           if (!(shade >= 0.0)) shade = 1.0;
+          if (!(small >= 0.0)) small = 0.0;
           // Bright, sunlit places keep more of their light than places already in shadow.
           float light = dot(colour.rgb, vec3(0.2126, 0.7152, 0.0722));
-          gl_FragColor = vec4(colour.rgb * mix(shade, 1.0, smoothstep(0.35, 2.4, light) * 0.55), colour.a);
+          colour.rgb *= mix(shade, 1.0, smoothstep(0.35, 2.4, light) * 0.55);
+          // A small shadow takes the sun away and leaves the sky, so it is a little blue. Where it's dark already there is no sun to take.
+          gl_FragColor = vec4(colour.rgb * mix(vec3(1.0), vec3(0.40, 0.44, 0.52), small * smoothstep(0.05, 0.4, light)), colour.a);
         }`,
     });
+  }
+
+  /** Where the sun stands, and how much of the light is its own, from 0 to 1. */
+  sun(way: readonly [number, number, number], share: number) {
+    this.sunWay.set(...way).normalize();
+    this.shade.uniforms.sun.value = share;
   }
 
   /** How dark corners get, next to 1. */
@@ -104,6 +140,8 @@ class ContactShadePass extends Pass {
       material.uniforms.depthMap.value = this.depth;
       material.uniforms.unproject.value.copy(this.camera.projectionMatrixInverse);
     }
+    this.shade.uniforms.project.value.copy(this.camera.projectionMatrix);
+    this.shade.uniforms.sunWay.value.copy(this.sunWay).transformDirection(this.camera.matrixWorldInverse);
     this.shade.uniforms.scale.value = 0.5 / Math.tan(this.camera.fov * Math.PI / 360);
     this.blend.uniforms.picture.value = readBuffer.texture;
     this.blend.uniforms.shadeMap.value = this.target.texture;
@@ -203,6 +241,7 @@ export class Finish {
   private passes: Pass[];
   private shade: ContactShadePass;
   private effects: EffectsPass | null = null;
+  private last = new GradePass();
   /** Off, except in photo mode. */
   readonly lens: LensPass;
 
@@ -220,7 +259,7 @@ export class Finish {
     if (air) air.depth = () => shade.depth;
     this.lens = new LensPass(camera);
     this.lens.depth = () => shade.depth;
-    this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.lens, this.bloom, new OutputPass()];
+    this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.lens, this.bloom, this.last];
     for (const pass of this.passes) this.composer.addPass(pass);
   }
 
@@ -248,6 +287,12 @@ export class Finish {
   setSize(width: number, height: number, pixelRatio: number) {
     this.composer.setSize(...wholePixels(width, height, pixelRatio));
   }
+
+  /** Where the sun stands for the small shadows, and how much of the light is its own. */
+  sun(way: readonly [number, number, number], share: number) { this.shade.sun(way, share); }
+
+  /** Colours the finished picture for the hour and the weather. */
+  grade(grade: Grade) { this.last.set(grade); }
 
   /** Rooms have the shade of their corners in their own light, so little is added to it there. */
   indoors(inside: boolean) { this.shade.strength = inside ? 0.35 : 1; }
