@@ -64,7 +64,9 @@ export const PLANT = /* glsl */ `
   }
   // How high the grass stands at a place: by parts of the meadow, and bunch by bunch.
   float coverTop(vec2 at) {
-    return coverMown * mix(0.40, 0.96, smoothstep(0.30, 0.70, groundLocal(at) * 0.6 + coverBroad * 0.4)) * mix(0.72, 1.12, groundNoise(at * 1.7 + 4.0));
+    return coverMown * mix(0.40, 0.96, smoothstep(0.30, 0.70, groundLocal(at) * 0.6 + coverBroad * 0.4)) * mix(0.72, 1.12, groundNoise(at * 1.7 + 4.0))
+      // Where it was trodden down, the sun gets to what lies there.
+      * (1.0 - 0.85 * smoothstep(0.15, 0.75, troddenAt(at).z));
   }
   float coverLight(vec3 at) {
     float stands = COVER_STANDS;
@@ -90,7 +92,7 @@ export const PLANT = /* glsl */ `
     // Where somebody went a while ago it still lies, and gets up again: each plant in its own time, first a little and then all the way.
     vec4 trod = troddenAt(at);
     float late = coverDice.w * 0.5, lies = smoothstep(late, late + 0.45, trod.z) * 0.92;
-    push = mix(trod.xy * lies * height * 0.85, push, pressed);
+    push = mix(trod.xy * lies * height * 0.95, push, pressed);
     pressed = max(pressed, lies);
     return push;
   }
@@ -142,7 +144,7 @@ export const GRASS = /* glsl */ `
     // Each blade swings back and forth a little in the gust that holds it down.
     float swing = sin(windTime * (5.0 + dice.z * 3.0) + dice.w * 40.0 + root.x * 1.7) * (0.03 + gust * 0.10);
     vec2 push = windDirection * windStrength * height * (0.10 + gust * 1.15 + swing) + coverPush(root.xz, height, pressed);
-    height *= 1.0 - pressed * 0.55;
+    height *= 1.0 - pressed * 0.74;
     vec2 tip = lean * height * arch * 0.75 + push;
     float over = min(length(tip) / max(height, 0.01), 1.5);
     // It curves over instead of growing longer: the further out its tip, the lower it hangs.
