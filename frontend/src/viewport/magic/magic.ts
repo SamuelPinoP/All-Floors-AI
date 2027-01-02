@@ -13,6 +13,7 @@ import { Ice } from "./ice";
 import { around, takeLight, type Around } from "./light";
 import { Lightning } from "./lightning";
 import { Marks } from "./marks";
+import { Spaces } from "./spaces";
 import { Stone } from "./stone";
 import type { Models } from "./models";
 import { Motes } from "./motes";
@@ -88,6 +89,7 @@ export class Magic {
   private fire: Fire;
   private lightning: Lightning;
   private dark: Dark;
+  private spaces: Spaces;
   private ghost: Ghost;
   private earth: Earth;
   private stone: Stone;
@@ -119,6 +121,7 @@ export class Magic {
     this.fire = new Fire(this.stage);
     this.lightning = new Lightning(this.stage);
     this.dark = new Dark(this.stage);
+    this.spaces = new Spaces(this.stage);
     this.ghost = new Ghost(this.stage);
     this.earth = new Earth(this.stage);
     this.stone = new Stone(this.stage, this.earth);
@@ -128,7 +131,7 @@ export class Magic {
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.things.busy || this.touches.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.spaces.busy || this.ghost.busy || this.stone.busy || this.things.busy || this.touches.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** Brings the models that these spells send, so that they are there when they are cast. */
   expect(spells: readonly Spell[]): Promise<void> { return this.things.expect(spells); }
@@ -150,7 +153,9 @@ export class Magic {
         else if (kind === "lightning") this.lightning.happen(event, cast);
         else if (kind === "stone") this.stone.happen(event);
         else if (kind === "thing") this.things.happen(event, cast);
+        if ("field" in event) stage.wear({ element: event.field.of ?? "dark", look: event.field.look });
         this.dark.happen(event);
+        if ("field" in event) this.spaces.happen(event);
         this.ghost.happen(event, cast);
         this.earth.happen(event);
         if (event.what === "touches" || event.what === "comes" || event.what === "goes" || event.what === "jumps") { stage.wear(null); this.touches.happen(event, fight.feet); }
@@ -165,7 +170,8 @@ export class Magic {
     this.fire.update(delta, fight.casts, foes, this.eye);
     this.lightning.update(delta, fight.casts, foes, this.calm);
     stage.wear(null);
-    this.dark.update(delta, fight.fields, foes, this.eye);
+    this.dark.update(delta, fight.fields.filter(({ of = "dark" }) => of === "dark"), foes, this.eye);
+    this.spaces.update(delta, fight.fields, this.eye);
     this.ghost.update(delta, fight.casts);
     this.stone.update(delta, fight.casts);
     this.things.update(delta, fight.casts, this.eye);
@@ -186,6 +192,7 @@ export class Magic {
     this.fire.dispose();
     this.lightning.dispose();
     this.dark.dispose();
+    this.spaces.dispose();
     this.ghost.dispose();
     this.stone.dispose();
     this.things.dispose();

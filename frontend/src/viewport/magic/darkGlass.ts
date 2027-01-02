@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { FieldShape } from "../../engine/fields";
+import { edge, opens, turnOf, type Field, type FieldShape, type Spot } from "../../engine/fields";
 import { AROUND, SKY_LOOKUP, skyDefines, type Around } from "./light";
 
 /** A field of dark glass as it is drawn: how much of it is there, and how far its panes have fallen. */
@@ -7,9 +7,11 @@ export interface Standing {
   shape: FieldShape;
   x: number;
   z: number;
-  ahead: { x: number; z: number };
-  /** Metres that are there. */
-  reached: number;
+  ahead: Spot;
+  /** Where the player went, for one that follows them. */
+  trail?: Spot[];
+  /** How much of it is there, from 0 to 1. */
+  come: number;
   /** 0 stands, 1 is gone. */
   fallen: number;
 }
@@ -21,7 +23,7 @@ const MOST = 160;
 interface Block { across: number; wide: number; along: number; long: number; high: number; turn: number; dark: number; joins: number }
 const WHOLE: Block = { across: 0, wide: 1, along: 0, long: 1, high: 1, turn: 0, dark: 1, joins: 0 };
 /** Both its ends are closed, its left or right side lies against another block, or it's only darkness without any glass. */
-const CLOSED = 3, LEFT = 4, RIGHT = 8, HAZE = 16;
+const CLOSED = 3, LEFT = 4, RIGHT = 8, HAZE = 16, DOME = 32;
 /** How high the sides of a hall are, next to its middle. */
 const SIDES = 0.58;
 /** The blocks that stand at one step of a field. `t` is how far along the line that is, from 0 to 1. */
@@ -38,11 +40,47 @@ export function blocksAt(form: FieldShape["form"], step: number, t: number): Blo
   ];
   return [WHOLE];
 }
+/** A piece of a field from above: its middle, which way it runs, how wide and long it is, and how much longer it gets to its outer side, or wider to its far end, for each metre. */
+interface Step { x: number; z: number; way: Spot; wide: number; long: number; ends: number; sides: number; first: boolean; last: boolean }
+/** The steps that a field is built of, one after the other. A dome is one piece, and isn't among them. */
+export function stepsOf(field: Pick<Field, "shape" | "x" | "z" | "ahead" | "trail">): Step[] {
+  const { shape, x, z, ahead, trail = [] } = field, { long, wide, outline = "line" } = shape, right = { x: -ahead.z, z: ahead.x };
+  if (outline === "ring") {
+    // As many flat panes as it takes to look round, each a little longer on its outer side.
+    const middle = (long - wide) / 2, count = Math.max(8, Math.min(48, Math.round(middle * Math.PI * 2 / PANE))), half = Math.PI / count;
+    return Array.from({ length: count }, (_, i) => {
+      const turn = (i + 0.5) / count * Math.PI * 2, out = { x: ahead.x * Math.cos(turn) + right.x * Math.sin(turn), z: ahead.z * Math.cos(turn) + right.z * Math.sin(turn) };
+      // Its own right side is the outer one, and the block counts to the left.
+      return { x: x + out.x * middle * Math.cos(half), z: z + out.z * middle * Math.cos(half), way: { x: out.z, z: -out.x }, wide, long: 2 * middle * Math.sin(half), ends: -Math.tan(half), sides: 0, first: false, last: false };
+    });
+  }
+  if (outline === "path") {
+    // Steps of somebody's feet are short, so a few of them share a pane. The newest one grows with each step.
+    const at: Spot[] = trail.slice(0, 1);
+    for (const spot of trail.slice(1, -1)) if (Math.hypot(spot.x - at[at.length - 1].x, spot.z - at[at.length - 1].z) >= PANE * 0.72) at.push(spot);
+    if (trail.length > 1) at.push(trail[trail.length - 1]);
+    return at.slice(1).flatMap((b, i) => {
+      const a = at[i], far = Math.hypot(b.x - a.x, b.z - a.z);
+      // They lie over each other a little where it turns.
+      return far < 1e-3 ? [] : [{ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, way: { x: (b.x - a.x) / far, z: (b.z - a.z) / far }, wide, long: far + 0.02, ends: 0, sides: 0, first: i === 0, last: i === at.length - 2 }];
+    });
+  }
+  const count = Math.max(1, Math.min(MOST, Math.round(long / Math.max(PANE, long / 90)))), each = long / count, way = outline === "wall" ? right : ahead, off = outline === "wall" ? -long / 2 : 0, slope = outline === "cone" ? Math.tan(opens(shape)) : 0;
+  return Array.from({ length: count }, (_, i) => {
+    const middle = off + (i + 0.5) * each;
+    return { x: x + way.x * middle, z: z + way.z * middle, way, wide: outline === "cone" ? Math.max(0.5, 2 * slope * middle) : wide, long: each, ends: 0, sides: slope, first: i === 0, last: i === count - 1 };
+  });
+}
+/** Metres from side to side of the panes that a dome is made of. */
+const FACET = 1.7;
 /** How much of the darkness is left for a friend who stands in it. */
 const FRIENDS = 0.34;
 
 const VERTEX = `
   attribute vec4 place, size, more;
+  // How much longer on one side, how much wider towards one end, and how far from its point the round end of a cone is.
+  attribute vec3 skew;
+  flat varying vec3 vSkew;
   flat varying vec3 vMiddle, vHalf;
   flat varying vec2 vAhead;
   flat varying vec4 vMore;
@@ -53,7 +91,10 @@ const VERTEX = `
     vMiddle = place.xyz + vec3(0.0, vHalf.y, 0.0);
     vAhead = vec2(sin(place.w), cos(place.w));
     vMore = vec4(more.xyz, size.w);
+    vSkew = skew;
     vec3 own = position * size.xyz;
+    // Wider towards one end, or longer on one side: then pieces of a cone and of a ring lie flush.
+    own.xz += sign(position.xz) * skew.yx * own.zx;
     vWorld = vMiddle + vec3(own.x * vAhead.y + own.z * vAhead.x, own.y, -own.x * vAhead.x + own.z * vAhead.y);
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
   }`;
@@ -67,6 +108,7 @@ const FRAGMENT = `
   uniform float eyes, veil;
   flat varying vec3 vMiddle, vHalf;
   flat varying vec2 vAhead;
+  flat varying vec3 vSkew;
   flat varying vec4 vMore;
   varying vec3 vWorld;
   #include <common>
@@ -76,23 +118,58 @@ const FRAGMENT = `
   /** The outer side a place lies on, or none for the side that joins the next pane. */
   vec3 sideAt(vec3 p) {
     if (vMore.y > 15.5) return vec3(0.0);
-    vec3 near = vHalf - abs(p);
+    // The far end of a cone is round.
+    if (vSkew.z > 0.0) { vec2 out_ = vec2(p.x, p.z + vHalf.x / vSkew.y); if (length(out_) > vSkew.z - 0.02 && vHalf.y - abs(p.y) > 0.01) return vec3(normalize(out_), 0.0).xzy; }
+    vec3 near = vec3((vHalf.x + vSkew.y * p.z - abs(p.x)) / sqrt(1.0 + vSkew.y * vSkew.y), vHalf.y - abs(p.y), (vHalf.z + vSkew.x * p.x - abs(p.z)) / sqrt(1.0 + vSkew.x * vSkew.x));
     if (near.y < near.x && near.y < near.z) return vec3(0.0, sign(p.y), 0.0);
     if (near.x < near.z) {
       // The middle of a hall is open to its sides as high as they are, and those are open to it all the way.
       float joins = floor(vMore.y / 4.0);
       bool open = joins > 2.5 ? p.y < vHalf.y * ${(2 * SIDES - 1).toFixed(3)} : joins > 1.5 ? p.x > 0.0 : joins > 0.5 && p.x < 0.0;
-      return open ? vec3(0.0) : vec3(sign(p.x), 0.0, 0.0);
+      return open ? vec3(0.0) : normalize(vec3(sign(p.x), 0.0, -vSkew.y));
     }
     float side = sign(p.z);
     return (side < 0.0 && mod(vMore.y, 2.0) > 0.5) || (side > 0.0 && mod(vMore.y, 4.0) > 1.5) ? vec3(0.0, 0.0, side) : vec3(0.0);
+  }
+  /** Cuts the eye's line at a flat side: what lies beyond it isn't glass. */
+  void cut(vec3 n, float off, vec3 from, vec3 own, inout float in_, inout float out_) {
+    float into = dot(n, own), t = (off - dot(n, from)) / (abs(into) < 1e-6 ? 1e-6 : into);
+    if (into < 0.0) in_ = max(in_, t); else out_ = min(out_, t);
+  }
+  /** The flat pane of a dome that a place lies in: its middle on the ball, and how far the place is from the pane's own edge, in metres. */
+  vec4 facet(vec3 ball, float radius) {
+    float rows = max(3.0, floor(radius * 1.5708 / ${FACET.toFixed(2)} + 0.5)), up = asin(clamp(ball.y, 0.0, 1.0)) / 1.5708 * rows, row = min(floor(up), rows - 1.0), mid = (row + 0.5) / rows * 1.5708;
+    float many = max(4.0, floor(cos(mid) * radius * 6.2832 / ${FACET.toFixed(2)} + 0.5)), round = (atan(ball.z, ball.x) / 6.2832 + 0.5) * many + 0.5 * mod(row, 2.0), at = floor(round);
+    float turn = ((at + 0.5 - 0.5 * mod(row, 2.0)) / many - 0.5) * 6.2832;
+    float beside = min(fract(round), 1.0 - fract(round)) * cos(mid) * radius * 6.2832 / many, over = min(up - row, row + 1.0 - up) * radius * 1.5708 / rows;
+    return vec4(vec3(cos(turn) * cos(mid), sin(mid), sin(turn) * cos(mid)), min(beside, over));
   }
   void main() {
     // Whoever is a friend sees well inside: their eyes get used to it.
     float dark = vMore.w * eyes;
     vec3 way = normalize(vWorld - cameraPosition), own = toOwn(way), from = toOwn(cameraPosition - vMiddle);
-    vec3 inv = 1.0 / (own + vec3(equal(own, vec3(0.0))) * 1e-6), a = (-vHalf - from) * inv, b = (vHalf - from) * inv, low = min(a, b), high = max(a, b);
-    float in_ = max(max(low.x, low.y), low.z), out_ = min(min(high.x, high.y), high.z), start = max(in_, 0.0), stop = out_;
+    bool dome = vMore.y > 31.5;
+    vec3 reach = vec3(vHalf.x, vHalf.y * 2.0, vHalf.z), foot = vec3(0.0, -vHalf.y, 0.0);
+    float in_ = -1e6, out_ = 1e6;
+    if (dome) {
+      // Half of a ball that stands on the ground.
+      vec3 o = (from - foot) / reach, d = own / reach;
+      float a = dot(d, d), b = dot(o, d), c = dot(o, o) - 1.0, e = b * b - a * c;
+      if (e < 0.0) discard;
+      in_ = (-b - sqrt(e)) / a; out_ = (-b + sqrt(e)) / a;
+      cut(vec3(0.0, -1.0, 0.0), vHalf.y, from, own, in_, out_);
+    } else {
+      cut(vec3(0.0, 1.0, 0.0), vHalf.y, from, own, in_, out_); cut(vec3(0.0, -1.0, 0.0), vHalf.y, from, own, in_, out_);
+      cut(vec3(1.0, 0.0, -vSkew.y), vHalf.x, from, own, in_, out_); cut(vec3(-1.0, 0.0, -vSkew.y), vHalf.x, from, own, in_, out_);
+      if (vSkew.z > 0.0) {
+        vec2 o = vec2(from.x, from.z + vHalf.x / vSkew.y);
+        float a = dot(own.xz, own.xz), b = dot(o, own.xz), c = dot(o, o) - vSkew.z * vSkew.z, e = b * b - a * c;
+        if (e < 0.0) discard;
+        in_ = max(in_, (-b - sqrt(e)) / a); out_ = min(out_, (-b + sqrt(e)) / a);
+      }
+      cut(vec3(-vSkew.x, 0.0, 1.0), vHalf.z, from, own, in_, out_); cut(vec3(-vSkew.x, 0.0, -1.0), vHalf.z, from, own, in_, out_);
+    }
+    float start = max(in_, 0.0), stop = out_;
     bool within_ = false;
     #ifdef PICTURE
       // How far away what was drawn here is, along this very way.
@@ -117,12 +194,21 @@ const FRAGMENT = `
     for (int i = 0; i < 2; i++) {
       float t = i == 0 ? in_ : out_;
       if (t <= 0.0 || t > stop + 1e-3 || (i == 1 && within_)) continue;
-      vec3 p = from + own * t, n = sideAt(p);
+      vec3 p = from + own * t, n;
+      vec4 flat_ = vec4(0.0);
+      if (dome) {
+        vec3 ball = (p - foot) / reach;
+        // Its floor is the ground.
+        if (ball.y < 0.01) continue;
+        flat_ = facet(normalize(ball), length(reach.xy) * 0.7071);
+        n = normalize(flat_.xyz / reach);
+      } else n = sideAt(p);
       if (dot(n, n) < 0.5) continue;
       // Each pane leans a little in its own way, so the sky breaks from one to the next.
-      vec2 grid = n.x != 0.0 ? vec2(p.z + vHalf.z, p.y + vHalf.y) : n.y != 0.0 ? vec2(p.x + vHalf.x, p.z + vHalf.z) : vec2(p.x + vHalf.x, p.y + vHalf.y);
-      vec2 cell = n.x != 0.0 ? vec2(vHalf.z * 2.0, vHalf.y) : n.y != 0.0 ? vec2(vHalf.x, vHalf.z * 2.0) : vHalf.xy * 2.0;
-      vec2 pane = floor(grid / cell), inside_ = fract(grid / cell) * cell;
+      bool beside = abs(n.x) > abs(n.z) && n.y == 0.0;
+      vec2 grid = beside ? vec2(p.z + vHalf.z, p.y + vHalf.y) : n.y != 0.0 ? vec2(p.x + vHalf.x, p.z + vHalf.z) : vec2(p.x + vHalf.x, p.y + vHalf.y);
+      vec2 cell = beside ? vec2(vHalf.z * 2.0, vHalf.y) : n.y != 0.0 ? vec2(vHalf.x, vHalf.z * 2.0) : vHalf.xy * 2.0;
+      vec2 pane = dome ? flat_.xz * 31.0 : floor(grid / cell), inside_ = fract(grid / cell) * cell;
       vec3 roll = vec3(hash(vec3(pane, vMore.x)), hash(vec3(pane + 7.0, vMore.x)), hash(vec3(pane + 13.0, vMore.x))) - 0.5;
       vec3 wave = vec3(noise(p * 1.1 + vMore.x), noise(p * 1.1 + vMore.x + 9.0), noise(p * 1.1 + vMore.x + 17.0)) - 0.5;
       vec3 bent = normalize(n * (i == 0 ? 1.0 : -1.0) + roll * 0.055 + wave * 0.030);
@@ -131,7 +217,7 @@ const FRAGMENT = `
       float hits = max(0.0, dot(back, sunWay));
       vec3 glass = textureCubeUV(envMap, back, 0.04).rgb * skyPower * shine * 0.9 + sunLight * (pow(hits, 900.0) * 14.0 + pow(hits, 60.0) * 0.10) * (0.2 + shine);
       // Thin dark bars between the panes, with light on their edges.
-      float edge = min(min(inside_.x, cell.x - inside_.x), min(inside_.y, cell.y - inside_.y)), soft = fwidth(edge) + 0.004;
+      float edge = dome ? flat_.w : min(min(inside_.x, cell.x - inside_.x), min(inside_.y, cell.y - inside_.y)), soft = fwidth(edge) + 0.004;
       float bar = 1.0 - smoothstep(0.012, 0.012 + soft, edge), lit = (1.0 - smoothstep(0.0, 0.022 + soft, abs(edge - 0.028))) * (1.0 - bar);
       // From far away a bar is thinner than a dot of the picture, and only darkens it a little.
       float fine = clamp(0.045 / soft, 0.12, 1.0);
@@ -162,6 +248,7 @@ export class DarkGlass extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.S
   private place = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
   private size = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
   private more = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  private skew = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3).setUsage(THREE.DynamicDrawUsage);
 
   constructor(private around: Around, private pictured: boolean) {
     const box = new THREE.BoxGeometry(1, 1, 1), geometry = new THREE.InstancedBufferGeometry();
@@ -176,6 +263,7 @@ export class DarkGlass extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.S
     geometry.setAttribute("place", this.place);
     geometry.setAttribute("size", this.size);
     geometry.setAttribute("more", this.more);
+    geometry.setAttribute("skew", this.skew);
     geometry.instanceCount = 0;
     this.frustumCulled = false;
     this.visible = false;
@@ -188,37 +276,48 @@ export class DarkGlass extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.S
     const sky = skyDefines(this.around.sky.value), { defines } = this.material;
     if (defines.SKY_MAX_LOD !== sky.SKY_MAX_LOD) { Object.assign(defines, sky); this.material.needsUpdate = true; }
     let k = 0, inside = false;
-    for (const { shape, x, z, ahead, reached, fallen } of fields) {
-      const most = Math.floor(MOST / blocksAt(shape.form, 0, 0).length), count = Math.max(1, Math.min(most, Math.round(shape.long / Math.max(PANE, shape.long / 90)))), each = shape.long / count, turn = Math.atan2(ahead.x, ahead.z);
-      for (let i = 0; i < count; i++) {
-        const middle = (i + 0.5) * each, mx = x + ahead.x * middle, mz = z + ahead.z * middle;
-        // It rises when the line gets there, a little too far, and settles. When it falls it sinks, the far end last.
-        const risen = Math.min(1, Math.max(0, (reached - i * each) / Math.max(each * 2.4, shape.long * 0.10))), s = risen - 1, up = 1 + 2.2 * s ** 3 + 1.2 * s * s;
+    for (const field of fields) {
+      const { shape, x, z, come, fallen } = field, { outline = "line" } = shape, ground = height(eye.x, eye.z);
+      if (edge(field, eye.x, eye.z) < 0 && eye.y < ground + shape.high * (outline === "dome" ? Math.sqrt(Math.max(0, 1 - (Math.hypot(eye.x - x, eye.z - z) / (shape.long / 2)) ** 2)) : 1)) inside = true;
+      if (outline === "dome") {
+        // It grows out of the ground as a whole, and sinks back into it.
+        const s = come - 1, up = (1 + 2.2 * s ** 3 + 1.2 * s * s) * (1 - fallen * fallen), wide = shape.long * (0.72 + 0.28 * Math.min(1, come * 1.6));
+        if (up < 0.02 || k >= MOST) continue;
+        this.place.setXYZW(k, x, height(x, z) - 0.05, z, Math.atan2(field.ahead.x, field.ahead.z));
+        this.size.setXYZW(k, wide, shape.high * up, wide, shape.darkness);
+        this.more.setXYZW(k, 1, DOME, (1 - come) * 0.9 + fallen * 0.5, 0);
+        this.skew.setXYZ(k++, 0, 0, 0);
+        continue;
+      }
+      const form = outline === "line" || outline === "wall" ? shape.form : undefined, steps = stepsOf(field), most = Math.floor(MOST / blocksAt(form, 0, 0).length), count = steps.length;
+      for (const [i, step] of steps.slice(-most).entries()) {
+        const { x: mx, z: mz, way, wide: across, long: each, first, last } = step, comes = outline === "path" ? 0 : turnOf(field, mx, mz);
+        // It rises when its turn comes, a little too far, and settles. When it falls it sinks, the far end last.
+        const risen = Math.min(1, Math.max(0, (come * 1.1 - comes) / 0.1)), s = risen - 1, up = 1 + 2.2 * s ** 3 + 1.2 * s * s;
         const sinks = Math.min(1, Math.max(0, fallen * 1.7 - 0.7 * i / count)), stands = up * (1 - sinks * sinks);
         if (stands < 0.02) continue;
         let low = Infinity, high = -Infinity;
-        for (const along of [-0.5, 0, 0.5]) for (const across of [-0.5, 0, 0.5]) {
-          const ground = height(mx + ahead.x * along * each - ahead.z * across * shape.wide, mz + ahead.z * along * each + ahead.x * across * shape.wide);
-          low = Math.min(low, ground); high = Math.max(high, ground);
+        for (const along of [-0.5, 0, 0.5]) for (const side of [-0.5, 0, 0.5]) {
+          const here = height(mx + way.x * along * each - way.z * side * across, mz + way.z * along * each + way.x * side * across);
+          low = Math.min(low, here); high = Math.max(high, here);
         }
         // Panes differ a little in height, like stones that were set by hand.
-        const roll = Math.sin(i * 12.9898 + 4.1) * 43758.5453, uneven = (roll - Math.floor(roll) - 0.5) * Math.min(0.5, shape.high * 0.08), ends = (i === 0 ? 1 : 0) + (i === count - 1 || reached < (i + 1) * each ? 2 : 0);
-        const fresh = (1 - risen) * 0.9 + 0.35 * Math.max(0, 1 - Math.abs(reached - (i + 1) * each) / (shape.long * 0.12 + 1)) * (reached < shape.long - 0.01 ? 1 : 0) + sinks * 0.5;
-        for (const block of blocksAt(shape.form, i, count === 1 ? 1 : i / (count - 1))) {
+        const roll = Math.sin(i * 12.9898 + 4.1) * 43758.5453, uneven = (roll - Math.floor(roll) - 0.5) * Math.min(0.5, shape.high * 0.08), next = come < 1 && comes + 1.5 / count > come, ends = (first ? 1 : 0) + (last || next ? 2 : 0);
+        const fresh = (1 - risen) * 0.9 + (next ? 0.35 : 0) + sinks * 0.5;
+        for (const block of blocksAt(form, i, count === 1 ? 1 : i / (count - 1))) {
           if (k >= MOST) break;
-          const side = block.across * shape.wide, along = block.along * each, bx = mx - ahead.z * side + ahead.x * along, bz = mz + ahead.x * side + ahead.z * along;
-          const tall = (high - low + (shape.high + uneven) * block.high) * stands + 0.1, wide = block.wide * shape.wide, long = block.long * each;
-          this.place.setXYZW(k, bx, low - 0.1, bz, turn + block.turn);
+          const side = block.across * across, along = block.along * each, bx = mx - way.z * side + way.x * along, bz = mz + way.x * side + way.z * along;
+          const tall = (high - low + (shape.high + uneven) * block.high) * stands + 0.1, wide = block.wide * across, long = block.long * each;
+          this.place.setXYZW(k, bx, low - 0.1, bz, Math.atan2(way.x, way.z) + block.turn);
           this.size.setXYZW(k, wide, tall, long, shape.darkness * block.dark);
           this.more.setXYZW(k, i + 1, block.joins % 4 === CLOSED ? block.joins : block.joins + ends, block.joins === HAZE ? 0 : fresh, 0);
-          const ex = eye.x - bx, ez = eye.z - bz;
-          if (Math.abs(ex * ahead.x + ez * ahead.z) < long / 2 && Math.abs(-ex * ahead.z + ez * ahead.x) < wide / 2 && eye.y < low + tall) inside = true;
-          k++;
+          // The far end of a cone is round.
+          this.skew.setXYZ(k++, step.ends, step.sides, outline === "cone" && last ? shape.long : 0);
         }
         if (k >= MOST) break;
       }
     }
-    this.place.needsUpdate = this.size.needsUpdate = this.more.needsUpdate = true;
+    this.place.needsUpdate = this.size.needsUpdate = this.more.needsUpdate = this.skew.needsUpdate = true;
     this.geometry.instanceCount = k;
     this.visible = k > 0;
     const { eyes, veil } = this.material.uniforms, wide = inside && whose === "friend" ? FRIENDS : 1;
